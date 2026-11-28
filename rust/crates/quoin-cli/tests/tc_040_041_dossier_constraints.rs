@@ -190,7 +190,7 @@ fn write_undecided_risk(root: &Path) {
     .unwrap();
     fs::write(
         spec.join("EST-1.md"),
-        "---\nid: EST-1\ntitle: Estimate\ntype: risk_estimate\nobject: risk_estimate\nphase: post_control\nrelationships:\n  - target: SIT-1\n    type: estimates\n---\n## Judgement\n\n| Severity | Probability | Rationale |\n| --- | --- | --- |\n| unknown | unknown | not assessed |\n\n## Provenance\n\n| Asserted by | Asserted at |\n| --- | --- |\n|  |  |\n\n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n| --- | --- | --- | --- |\n| record_id | UUID | 1..1 | identity |\n",
+        "---\nid: EST-1\ntitle: Estimate\ntype: risk_estimate\nobject: risk_estimate\nphase: post_control\nrelationships:\n  - target: SIT-1\n    type: estimates\n---\n## Judgement\n\n| Severity | Probability | Rationale |\n| --- | --- | --- |\n| serious | likely | not assessed |\n\n## Provenance\n\n| Asserted by | Asserted at |\n| --- | --- |\n| Test Author | 2026-01-01 |\n\n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n| --- | --- | --- | --- |\n| record_id | UUID | 1..1 | identity |\n",
     )
     .unwrap();
     fs::write(
@@ -362,7 +362,7 @@ fn replace_table_cell(
     lines.join("\n")
 }
 
-#[trace("NFR-040-AC-3", "NFR-040-M-3")]
+#[trace("NFR-040-AC-3")]
 #[test]
 fn outputs_do_not_supply_unrecorded_criticality_or_safety_values() {
     let work = tempfile::tempdir().unwrap();
@@ -373,7 +373,7 @@ fn outputs_do_not_supply_unrecorded_criticality_or_safety_values() {
     assert!(documents["DOS-TRACE"].contains("Authored statement"));
 }
 
-#[trace("NFR-040-AC-3", "NFR-040-M-3")]
+#[trace("NFR-040-AC-3")]
 #[test]
 fn unrecorded_values_in_any_generated_field_or_table_cell_are_rejected() {
     let work = tempfile::tempdir().unwrap();
@@ -454,7 +454,7 @@ fn untimed_document_selection_writes_no_evaluation_time() {
     }
 }
 
-#[trace("NFR-041-AC-3", "NFR-041-M-3")]
+#[trace("NFR-041-AC-3")]
 #[test]
 fn authored_requirement_bytes_are_preserved_and_change_only_the_srs_content() {
     let before = tempfile::tempdir().unwrap();
@@ -507,7 +507,7 @@ fn clause_binding(path: &Path, id: &str, clause: &str) {
     .unwrap();
 }
 
-#[trace("NFR-041-AC-1", "NFR-041-M-1")]
+#[trace("NFR-041-AC-1")]
 #[test]
 fn missing_values_remain_explicit_gaps_in_the_selected_m2_documents() {
     let work = tempfile::tempdir().unwrap();
@@ -633,6 +633,42 @@ fn missing_values_remain_explicit_gaps_in_the_selected_m2_documents() {
                 .is_file()
         );
     }
+}
+
+#[trace("NFR-041-AC-1")]
+#[test]
+fn missing_decider_is_reported_in_the_decider_column() {
+    let work = tempfile::tempdir().unwrap();
+    write_fixture(work.path(), &["FR-001"]);
+    write_undecided_risk(work.path());
+
+    let scope = repo(work.path());
+    let safety = safety_module();
+    let output = quoin(
+        work.path(),
+        &[
+            "dossier",
+            "generate",
+            "--version",
+            "1",
+            "--doc",
+            "risk-management",
+            "--scope",
+            &scope,
+            "--module",
+            &scope,
+            "--module",
+            &safety,
+        ],
+    );
+    assert!(matches!(output.status.code(), Some(0 | 1)), "{output:?}");
+    let markdown = fs::read_to_string(work.path().join("dossier/DOS-RISK.md")).unwrap();
+    assert!(
+        markdown.contains("| Residual risk | Decision | Decider | Rationale |")
+            && markdown.contains("| RR-1 | undecided | not stated | not recorded |")
+            && markdown.contains("residual_risk_undecided"),
+        "DOS-RISK must show the missing source value in the Decider column: {markdown}"
+    );
 }
 
 #[trace("NFR-041-AC-4")]
