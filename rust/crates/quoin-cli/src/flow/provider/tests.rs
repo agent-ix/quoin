@@ -40,9 +40,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
+use std::sync::Mutex;
 
 #[cfg(unix)]
 type ExpectedClaimSpan = (String, String, u64, u64);
+
+#[cfg(unix)]
+static EXECUTABLE_STUB_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 fn request() -> Value {
     json!({"protocol":"quoin.workflow-invariants/v1","evaluated_at":"2026-10-24T00:00:00Z","invariants":["unknown"],"run":{"instance_id":"run-1","state_version":0,"state":"checking","transition_key":"proposing->checking"},"instance":{"defName":"review","items":{},"gateConfig":{}}})
@@ -108,8 +113,16 @@ fn failed_checks_are_ordered_provider_outcomes_and_not_infrastructure_success() 
 
 #[cfg(unix)]
 fn executable(directory: &Path, name: &str, body: &str) -> PathBuf {
+    // Test threads may create and execute stubs concurrently; never reopen a stub path for writing.
+    let _write_lock = EXECUTABLE_STUB_WRITE_LOCK
+        .lock()
+        .expect("executable stub write lock");
     let path = directory.join(name);
-    let mut file = fs::File::create(&path).expect("create executable");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .expect("create unique executable stub");
     file.write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
         .expect("write executable");
     file.sync_all().expect("sync executable");
