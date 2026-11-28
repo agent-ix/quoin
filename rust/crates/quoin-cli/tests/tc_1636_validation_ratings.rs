@@ -125,7 +125,7 @@ fn tc_235_ratings_coverage_reports_ratings_without_reading_selftest_assets() {
 
     write(
         scratch.path(),
-        "selftest/cases/marked/run.sh",
+        "selftest/unlisted/run.sh",
         "#!/bin/sh\n# Trace: FR-999-AC-1\n# Trace: malformed\nexit 0\n",
     );
     let with_selftest_assets = invoke_coverage(scratch.path());
