@@ -160,6 +160,49 @@ fn tc_502_014_design_matrix_returns_coverage_entries_without_design_relations() 
     );
 }
 
+/// `quire.advise_inputs` returns coverage and property shapes for the same
+/// selected Spec documents; the host's one-load guarantee is checked beside
+/// the operation in `ops::quire::tests`.
+#[trace("FR-096-AC-2")]
+#[test]
+fn tc_502_015_advise_inputs_returns_both_views_of_the_selected_spec() {
+    let result = run("quire.advise_inputs", &request().to_string());
+    let payload = payload(&result);
+    let obligations = payload["coverage"]["obligations"].as_array().unwrap();
+    let shapes = payload["properties"]["shapes"].as_object().unwrap();
+
+    assert_eq!(obligations.len(), 2, "the fixture declares two criteria");
+    assert_eq!(obligations[0]["id"], "FR-001-AC-1");
+    assert_eq!(obligations[1]["id"], "FR-001-AC-2");
+    for obligation in obligations {
+        let id = obligation["id"].as_str().unwrap();
+        assert!(shapes.contains_key(id), "no property shape for {id}");
+    }
+    assert_eq!(shapes.len(), obligations.len());
+}
+
+/// `quire.document_snapshot` returns the exact selected document path and
+/// bytes through the operation boundary, for consumers that reuse the loaded
+/// Spec instead of reopening it.
+#[trace("FR-096-AC-2")]
+#[test]
+fn tc_502_016_document_snapshot_returns_the_selected_spec_bytes() {
+    let repository = repo().canonicalize().unwrap();
+    let document_path = repository.join("spec/FR-001-example.md");
+    let expected = std::fs::read_to_string(&document_path).unwrap();
+    let result = run(
+        "quire.document_snapshot",
+        &json!({ "scope": repository.display().to_string() }).to_string(),
+    );
+    let payload = payload(&result);
+    let documents = payload["documents"].as_array().unwrap();
+
+    assert_eq!(documents.len(), 1, "the fixture selects one Spec document");
+    assert_eq!(documents[0]["path"], document_path.display().to_string());
+    assert_eq!(documents[0]["content"], expected);
+    assert!(documents[0].get("error").is_none());
+}
+
 /// `quire.design_join` preserves Quire's empty design-relations answer through
 /// the production host and dispatch path.
 #[trace("FR-161-AC-4")]
