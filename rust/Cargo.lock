@@ -640,7 +640,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "filament-analyze"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-analyze?branch=main#e2a8d1b2b2ad4ff3ed80201dac1b6c91457e6d3d"
+source = "git+https://github.com/agent-ix/filament-analyze?tag=v0.1.0#059b01544bbf92e63af8c705b6d0ad9b13a8bdd0"
 dependencies = [
  "filament-analyze-method-contract",
  "filament-contract-model",
@@ -655,12 +655,12 @@ dependencies = [
 [[package]]
 name = "filament-analyze-method-contract"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-analyze?branch=main#e2a8d1b2b2ad4ff3ed80201dac1b6c91457e6d3d"
+source = "git+https://github.com/agent-ix/filament-analyze?tag=v0.1.0#059b01544bbf92e63af8c705b6d0ad9b13a8bdd0"
 
 [[package]]
 name = "filament-contract-model"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-contract-ir?branch=main#8eb5201f5ac80c877508b76aa862c0846241cc40"
+source = "git+https://github.com/agent-ix/filament-contract-ir?branch=main#58fb1d86acc04bd2962e8ce34a032a42248f7a55"
 dependencies = [
  "filament-exact",
  "filament-semantic-value",
