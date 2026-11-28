@@ -3286,6 +3286,7 @@ dependencies = [
  "quoin-semantic",
  "quoin-soup",
  "quoin-store",
+ "quoin-test-support",
  "quoin-validators",
  "quoin-yaml",
  "rustix",
@@ -3365,6 +3366,7 @@ dependencies = [
  "quoin-quire-types",
  "quoin-semantic",
  "quoin-store",
+ "quoin-test-support",
  "quoin-validators",
  "schemars 1.2.2",
  "serde",
@@ -3406,6 +3408,7 @@ dependencies = [
  "quoin-quire-types",
  "quoin-risk-advice",
  "quoin-soup",
+ "quoin-test-support",
  "serde",
  "serde_json",
  "tempfile",
@@ -3664,6 +3667,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quoin-test-support"
+version = "0.31.2"
+
+[[package]]
 name = "quoin-validators"
 version = "0.31.2"
 dependencies = [
@@ -3681,6 +3688,7 @@ name = "quoin-workflow-check"
 version = "0.31.2"
 dependencies = [
  "ix-trace-rs",
+ "quoin-test-support",
  "serde_json",
  "tempfile",
  "yaml_serde",

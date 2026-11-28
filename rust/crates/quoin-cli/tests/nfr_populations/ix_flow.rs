@@ -199,17 +199,14 @@ fn launch(
     command: &CommandHelp,
     stub_mode: Option<&str>,
 ) -> (std::process::Output, Vec<String>) {
-    use std::os::unix::fs::PermissionsExt;
-
     let scratch = tempfile::tempdir().expect("scratch is creatable");
     let bin = scratch.path().join("bin");
     std::fs::create_dir_all(&bin).expect("bin is creatable");
     let log = scratch.path().join("ix-flow.log");
     if stub_mode.is_some() {
         let stub = bin.join("ix-flow");
-        std::fs::write(&stub, STUB).expect("the stub is writable");
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("the stub is executable");
+        quoin_test_support::write_executable(&stub, STUB.as_bytes(), 0o755)
+            .expect("publish the ix-flow stub atomically");
         link_sleep(&bin);
         if command.id() == "design-gate" {
             link_node(&bin);

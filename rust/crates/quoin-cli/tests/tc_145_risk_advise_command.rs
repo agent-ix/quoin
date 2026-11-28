@@ -127,16 +127,12 @@ impl SignatureVerifier {
             "fixture@example.invalid ssh-ed25519 AAAA\n",
         )
         .unwrap();
-        std::fs::write(
+        quoin_test_support::write_executable(
             &ea,
-            "#!/bin/sh\ncat > \"$SIGNATURE_VERIFY_REQUEST\"\ncat \"$SIGNATURE_VERIFY_RESULT\"\nexit \"$SIGNATURE_VERIFY_EXIT_CODE\"\n",
+            b"#!/bin/sh\ncat > \"$SIGNATURE_VERIFY_REQUEST\"\ncat \"$SIGNATURE_VERIFY_RESULT\"\nexit \"$SIGNATURE_VERIFY_EXIT_CODE\"\n",
+            0o755,
         )
         .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&ea, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
         Self {
             _tools: tools,
             ea,

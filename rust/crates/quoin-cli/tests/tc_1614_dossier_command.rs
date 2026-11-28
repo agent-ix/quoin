@@ -20,11 +20,11 @@
 //! Provenance: PLAT-1614, PLAT-1436.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
+
 use serde_json::Value;
 
 mod dropped_relation_support;
@@ -90,8 +90,7 @@ fn fake_quire(work: &Path, status: i32, refusal: &str) -> PathBuf {
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{args}\"\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\nif [ {status} -ne 0 ]; then\n  echo partial > \"$out\"\n  printf '%s' '{refusal}' >&2\n  exit {status}\nfi\necho bundle > \"$out\"\n",
         args = work.join("quire-args").display(),
     );
-    fs::write(&script, body).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    quoin_test_support::write_executable(&script, body.as_bytes(), 0o755).unwrap();
     script
 }
 
@@ -807,12 +806,12 @@ fn failed_quire_does_not_recursively_delete_a_nonempty_output_directory() {
     let work = tempfile::tempdir().unwrap();
     generate_stubs(work.path(), &["stub-a"]);
     let quire = work.path().join("quire-directory-output");
-    fs::write(
+    quoin_test_support::write_executable(
         &quire,
-        "#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\nmkdir -p \"$out/inner\"\nprintf 'keep this file' > \"$out/inner/keep\"\nprintf 'refused' >&2\nexit 7\n",
+        b"#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\nmkdir -p \"$out/inner\"\nprintf 'keep this file' > \"$out/inner/keep\"\nprintf 'refused' >&2\nexit 7\n",
+        0o755,
     )
     .unwrap();
-    fs::set_permissions(&quire, fs::Permissions::from_mode(0o755)).unwrap();
 
     let output = quoin(
         work.path(),

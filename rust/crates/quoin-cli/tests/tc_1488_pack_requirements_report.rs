@@ -280,16 +280,16 @@ fn record_output(
 /// A verifier that approves every request as `r` with the given meaning,
 /// standing in for engineering-assurance.
 fn stub_verifier(env: &Env, meaning: &str) -> (String, String) {
-    use std::os::unix::fs::PermissionsExt as _;
     let script = env.base.join("stub-ea");
-    std::fs::write(
+    quoin_test_support::write_executable(
         &script,
         format!(
             "#!/bin/sh\ncat >/dev/null\necho '{{\"protocol\":\"engineering-assurance.approval-verify-result/v1\",\"status\":\"approved\",\"meaning\":[\"{meaning}\"],\"approver\":\"r\"}}'\n"
-        ),
+        )
+        .as_bytes(),
+        0o755,
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let signers = env.base.join("allowed-signers");
     std::fs::write(&signers, "").unwrap();
     (
@@ -763,15 +763,14 @@ fn tc_208_003_approval_role_is_verified_only_with_verifier() {
 /// `request.json` and then runs `body`. Returns the script and an
 /// allowed-signers file.
 fn scripted_verifier(env: &Env, body: &str) -> (String, String) {
-    use std::os::unix::fs::PermissionsExt as _;
     let script = env.base.join("scripted-ea");
     let log = env.base.join("request.json");
-    std::fs::write(
+    quoin_test_support::write_executable(
         &script,
-        format!("#!/bin/sh\ncat > '{}'\n{body}\n", log.display()),
+        format!("#!/bin/sh\ncat > '{}'\n{body}\n", log.display()).as_bytes(),
+        0o755,
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let signers = env.base.join("allowed-signers");
     std::fs::write(&signers, "").unwrap();
     (
@@ -987,18 +986,17 @@ fn tc_211_the_dossier_rmm_leaves_an_approval_class_clause_not_verified_offline()
 #[trace("FR-211-AC-11")]
 #[test]
 fn tc_211_a_refused_trust_file_exits_two_and_an_absent_verifier_exits_three() {
-    use std::os::unix::fs::PermissionsExt as _;
     let env = env();
     install_approval_fixture(&env);
     let signers = env.base.join("allowed-signers");
     std::fs::write(&signers, "").unwrap();
     let refusing = env.base.join("refusing-ea");
-    std::fs::write(
+    quoin_test_support::write_executable(
         &refusing,
-        "#!/bin/sh\ncat >/dev/null\necho '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"approval_verify_allowed_signers_invalid\"}'\nexit 2\n",
+        b"#!/bin/sh\ncat >/dev/null\necho '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"approval_verify_allowed_signers_invalid\"}'\nexit 2\n",
+        0o755,
     )
     .unwrap();
-    std::fs::set_permissions(&refusing, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut fact = direct("art-35(1)");
     fact["approvalRef"] = serde_json::json!("tag-1");
     let signers = signers.to_str().unwrap();

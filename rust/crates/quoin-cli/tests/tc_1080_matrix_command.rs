@@ -1189,16 +1189,12 @@ fn tc_1080_205_never_spawns_ix_flow() {
     let bin = tempfile::tempdir().unwrap();
     let marker = bin.path().join("ran");
     let script = bin.path().join("ix-flow");
-    std::fs::write(
+    quoin_test_support::write_executable(
         &script,
-        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()).as_bytes(),
+        0o755,
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let path = std::env::join_paths(
         std::iter::once(bin.path().to_path_buf())
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
