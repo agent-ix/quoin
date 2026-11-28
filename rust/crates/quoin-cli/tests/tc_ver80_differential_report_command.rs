@@ -397,7 +397,7 @@ fn tc_002_audit_reports_the_obligation_undischarged_until_it_is_stated() {
     assert!(!undischarged(&after, "FR-001-AC-1"), "{after}");
 }
 
-#[trace("FR-184-AC-26", "FR-189-AC-16")]
+#[trace("FR-184-AC-26")]
 #[test]
 fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consumer()
 -> Result<(), String> {
