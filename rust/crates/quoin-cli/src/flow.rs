@@ -701,12 +701,8 @@ mod tests {
         std::fs::set_permissions(&shadow, permissions).expect("shadow is not executable");
 
         let runner = second.join("ix-flow");
-        std::fs::write(&runner, "#!/bin/sh\nexit 0\n").expect("runner candidate is written");
-        let mut permissions = std::fs::metadata(&runner)
-            .expect("runner metadata")
-            .permissions();
-        permissions.set_mode(0o700);
-        std::fs::set_permissions(&runner, permissions).expect("runner is executable");
+        quoin_test_support::write_executable(&runner, b"#!/bin/sh\nexit 0\n", 0o700)
+            .expect("publish runner candidate atomically");
 
         let path = std::env::join_paths([first, second]).expect("PATH is valid");
         let selected = executable_path_in("ix-flow", &path);
@@ -722,13 +718,10 @@ mod tests {
     #[trace("FR-099-AC-10")]
     #[test]
     fn ix_flow_resolution_honors_command_path_override() {
-        use std::os::unix::fs::PermissionsExt;
-
         let directory = tempfile::tempdir().expect("runner directory is created");
         let runner = directory.path().join("ix-flow");
-        std::fs::write(&runner, "#!/bin/sh\nprintf selected\n").expect("runner fixture is written");
-        std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o700))
-            .expect("runner fixture is executable");
+        quoin_test_support::write_executable(&runner, b"#!/bin/sh\nprintf selected\n", 0o700)
+            .expect("publish runner fixture atomically");
 
         let mut command = ProcessCommand::new("ix-flow");
         command.env("PATH", directory.path());

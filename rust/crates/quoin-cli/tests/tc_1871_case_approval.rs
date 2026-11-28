@@ -14,6 +14,7 @@
 
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -433,8 +434,8 @@ fn sacm_case_approval_refuses_wrong_bindings_expired_keys_and_non_acceptance_mea
 }
 
 fn executable(path: &Path, script: &str) {
-    fs::write(path, script).expect("fixture executable");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    quoin_test_support::write_executable(path, script.as_bytes(), 0o700)
+        .expect("publish fixture executable atomically");
 }
 
 #[trace("FR-225-AC-3", "FR-225-AC-5")]

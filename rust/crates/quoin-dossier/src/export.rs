@@ -394,16 +394,16 @@ mod tests {
     /// A `quire` that runs `body` with `$out` set to its `--output`.
     #[cfg(unix)]
     fn script(work: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt as _;
         let path = work.join("quire");
-        fs::write(
+        quoin_test_support::write_executable(
             &path,
             format!(
                 "#!/bin/sh\nall=\"$*\"\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\n{body}\n"
-            ),
+            )
+            .as_bytes(),
+            0o755,
         )
         .unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         path
     }
 

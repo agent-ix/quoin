@@ -13,8 +13,6 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use ix_trace_rs::trace;
@@ -23,12 +21,8 @@ use serde_json::json;
 
 fn executable(directory: &Path, name: &str, body: &str) -> PathBuf {
     let path = directory.join(name);
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write verifier stub");
-    let mut permissions = fs::metadata(&path)
-        .expect("verifier metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&path, permissions).expect("verifier permissions");
+    quoin_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n").as_bytes(), 0o755)
+        .expect("publish verifier stub atomically");
     path
 }
 

@@ -117,6 +117,7 @@ schema = [
 ]
 
 [dev-dependencies]
+quoin-test-support = { path = "../quoin-test-support" }
 quire-fixtures = { workspace = true }
 # quoin does not grow its own syn-based source auditor: `source_audit` is the
 # shared home for "is this library half actually I/O-free".

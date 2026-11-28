@@ -47,16 +47,8 @@ fn executable(directory: &Path, name: &str, body: &str, windows_body: &str) -> R
     } else {
         format!("#!/bin/sh\n{body}\n")
     };
-    write(&path, content)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(&path)
-            .map_err(|e| e.to_string())?
-            .permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&path, permissions).map_err(|e| e.to_string())?;
-    }
+    quoin_test_support::write_executable(&path, content.as_bytes(), 0o755)
+        .map_err(|error| error.to_string())?;
     Ok(path)
 }
 fn text(value: &Value, pointer: &str) -> Result<String> {
@@ -170,7 +162,7 @@ impl Harness {
                 .join(if cfg!(windows) { "quoin.exe" } else { "quoin" });
             fs::create_dir_all(relocated.parent().ok_or("native bin has no parent")?)
                 .map_err(|e| e.to_string())?;
-            fs::copy(&binary, &relocated).map_err(|e| e.to_string())?;
+            quoin_test_support::copy_executable(&binary, &relocated).map_err(|e| e.to_string())?;
             relocated
         };
         let installed_plugin = scratch.path().join("installed plugins/quoin");
@@ -1402,13 +1394,8 @@ fn runner_failures(h: &Harness) -> Result<()> {
                 "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{version}'; exit 0; fi\necho 'synthetic runner failure' >&2\nexit 7\n"
             )
         };
-        write(&program, body)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
-                .map_err(|e| e.to_string())?;
-        }
+        quoin_test_support::write_executable(&program, body.as_bytes(), 0o755)
+            .map_err(|error| error.to_string())?;
         let output = h
             .command(&h.binary)?
             .env("PATH", &search)

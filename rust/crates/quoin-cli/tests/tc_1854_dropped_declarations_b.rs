@@ -21,7 +21,6 @@
 //! Provenance: PLAT-1854.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -164,8 +163,7 @@ fn git_commit_all(dir: &Path) {
 
 fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    fs::write(&path, body).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    quoin_test_support::write_executable(&path, body.as_bytes(), 0o755).unwrap();
     path
 }
 

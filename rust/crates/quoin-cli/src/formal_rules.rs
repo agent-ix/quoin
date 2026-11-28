@@ -887,15 +887,16 @@ mod tests {
 
     #[cfg(unix)]
     fn executable(directory: &Path, name: &str, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = directory.join(name);
         // A stand-in verifier still answers `--version`: the report names it.
         let version =
             "if [ \"$1\" = --version ]; then echo 'engineering-assurance 0.0.0-test'; exit 0; fi";
-        fs::write(&path, format!("#!/bin/sh\n{version}\n{body}\n")).expect("write executable");
-        let mut permissions = fs::metadata(&path).expect("metadata").permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&path, permissions).expect("executable permissions");
+        quoin_test_support::write_executable(
+            &path,
+            format!("#!/bin/sh\n{version}\n{body}\n").as_bytes(),
+            0o755,
+        )
+        .expect("publish executable atomically");
         path
     }
 
@@ -2098,7 +2099,6 @@ mod tests {
     #[trace("FR-188-AC-24")]
     #[test]
     fn a_verifier_that_reports_no_version_is_unavailable() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("directory");
         for (index, line) in [
             "",
@@ -2110,10 +2110,12 @@ mod tests {
         .enumerate()
         {
             let ea = dir.path().join(format!("ea-{index}"));
-            fs::write(&ea, format!("#!/bin/sh\necho '{line}'\n")).expect("write");
-            let mut permissions = fs::metadata(&ea).expect("metadata").permissions();
-            permissions.set_mode(0o755);
-            fs::set_permissions(&ea, permissions).expect("permissions");
+            quoin_test_support::write_executable(
+                &ea,
+                format!("#!/bin/sh\necho '{line}'\n").as_bytes(),
+                0o755,
+            )
+            .expect("publish version fixture atomically");
             assert!(
                 matches!(
                     super::tool_version(&ea),

@@ -787,18 +787,13 @@ mod tests {
 
     #[cfg(unix)]
     fn executable(directory: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = directory.join(name);
-        fs::write(
+        quoin_test_support::write_executable(
             &path,
-            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'engineering-assurance 0.10.1'; exit 0; fi\n{body}\n"),
+            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'engineering-assurance 0.10.1'; exit 0; fi\n{body}\n").as_bytes(),
+            0o755,
         )
-        .expect("write verifier");
-        let mut permissions = fs::metadata(&path)
-            .expect("verifier metadata")
-            .permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&path, permissions).expect("verifier executable");
+        .expect("publish verifier atomically");
         path
     }
 

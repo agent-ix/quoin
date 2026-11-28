@@ -10,7 +10,6 @@
 
 use ix_trace_rs::trace;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
@@ -29,13 +28,8 @@ impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().expect("fixture root");
         let binary = root.path().join("relocated/quoin");
-        fs::create_dir_all(binary.parent().expect("binary parent")).expect("binary directory");
-        fs::copy(env!("CARGO_BIN_EXE_quoin"), &binary).expect("copy the native CLI");
-        let mut permissions = fs::metadata(&binary)
-            .expect("binary metadata")
-            .permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&binary, permissions).expect("make copied CLI executable");
+        quoin_test_support::copy_executable(Path::new(env!("CARGO_BIN_EXE_quoin")), &binary)
+            .expect("copy the native CLI atomically");
 
         let home = root.path().join("empty home");
         let subject = root.path().join("subject repository");
@@ -62,12 +56,14 @@ impl Fixture {
     }
 
     fn install_runner(&self, version: &str) {
-        write_executable(
+        quoin_test_support::write_executable(
             &self.bin.join("ix-flow"),
             format!(
-                "printf '%s\\n' \"$1\" >> \"$IX_FLOW_LOG\"\ncase \"$1\" in\n  --version) printf '%s\\n' '{version}' ;;\n  run) printf '%s\\n' \"$@\" >> \"$IX_FLOW_LOG\"; printf '%s\\n' '{{\"ok\":true,\"instance_id\":\"fixture-run\"}}' ;;\n  add-item) printf '%s\\n' \"$@\" >> \"$IX_FLOW_LOG\"; printf '%s\\n' '{{\"ok\":true}}' ;;\nesac"
-            ),
-        );
+                "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$IX_FLOW_LOG\"\ncase \"$1\" in\n  --version) printf '%s\\n' '{version}' ;;\n  run) printf '%s\\n' \"$@\" >> \"$IX_FLOW_LOG\"; printf '%s\\n' '{{\"ok\":true,\"instance_id\":\"fixture-run\"}}' ;;\n  add-item) printf '%s\\n' \"$@\" >> \"$IX_FLOW_LOG\"; printf '%s\\n' '{{\"ok\":true}}' ;;\nesac"
+            ).as_bytes(),
+            0o755,
+        )
+        .expect("publish ix-flow fixture atomically");
     }
 
     fn call(&self, args: &[&str]) -> Output {
@@ -85,15 +81,6 @@ impl Fixture {
     fn log(&self) -> String {
         fs::read_to_string(&self.log).unwrap_or_default()
     }
-}
-
-fn write_executable(path: &Path, body: String) {
-    fs::write(path, format!("#!/bin/sh\n{body}\n")).expect("write fixture executable");
-    let mut permissions = fs::metadata(path)
-        .expect("executable metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(path, permissions).expect("set executable mode");
 }
 
 fn text(output: &Output) -> String {

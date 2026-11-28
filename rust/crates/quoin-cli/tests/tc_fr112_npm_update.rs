@@ -51,7 +51,8 @@ fn tc_fr112_update_refuses_an_npm_install_without_changing_its_files() {
         .file_name()
         .expect("built Quoin binary has a filename");
     let installed_binary = binary_dir.join(binary_name);
-    fs::copy(native_binary, &installed_binary).expect("built binary is copied into node_modules");
+    quoin_test_support::copy_executable(native_binary, &installed_binary)
+        .expect("built binary is copied into node_modules atomically");
 
     let mut before = BTreeMap::new();
     snapshot(temporary.path(), Path::new("node_modules"), &mut before);

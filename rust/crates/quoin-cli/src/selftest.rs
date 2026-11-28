@@ -1070,20 +1070,12 @@ mod tests {
     fn tc_229_runner_test_list_is_read_from_compiled_target() {
         let root = tempfile::tempdir().expect("temporary runner root");
         let runner = root.path().join("runner");
-        std::fs::write(
+        quoin_test_support::write_executable(
             &runner,
-            "#!/bin/sh\nprintf 'tc_selftest_runner_cli_reports_exact_installed_version: test\\ntc_selftest_runner_cli_lists_configured_test_ids: test\\n'\n",
+            b"#!/bin/sh\nprintf 'tc_selftest_runner_cli_reports_exact_installed_version: test\\ntc_selftest_runner_cli_lists_configured_test_ids: test\\n'\n",
+            0o755,
         )
-        .expect("the fake test target is written");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mut permissions = std::fs::metadata(&runner)
-                .expect("runner metadata")
-                .permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&runner, permissions).expect("runner is executable");
-        }
+        .expect("publish the fake test target atomically");
         assert!(
             runner_test_ids(&runner)
                 .expect("the list command succeeds")

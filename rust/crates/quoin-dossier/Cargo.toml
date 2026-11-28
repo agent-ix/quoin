@@ -38,6 +38,7 @@ thiserror = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 
 [dev-dependencies]
+quoin-test-support = { path = "../quoin-test-support" }
 quoin-core = { workspace = true }
 quoin-evidence = { workspace = true }
 quire-rs = { version = "=0.63.5", git = "https://github.com/agent-ix/quire-rs", rev = "a31c3629276dba1966f88e698323d22038cdc551" }

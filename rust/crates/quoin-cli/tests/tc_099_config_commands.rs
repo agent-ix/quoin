@@ -9,7 +9,6 @@
 #![cfg(unix)]
 
 use ix_trace_rs::trace;
-use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Output};
 
 fn invoke(
@@ -66,13 +65,12 @@ fn tc_099_native_config_commands_read_write_validate_and_edit() {
     assert!(String::from_utf8_lossy(&doctor.stdout).contains("quoin valid"));
 
     let editor = root.path().join("editor.sh");
-    std::fs::write(&editor, "#!/bin/sh\nprintf 'org: edited\\n' > \"$1\"\n")
-        .expect("editor fixture is written");
-    let mut permissions = std::fs::metadata(&editor)
-        .expect("editor metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&editor, permissions).expect("editor is executable");
+    quoin_test_support::write_executable(
+        &editor,
+        b"#!/bin/sh\nprintf 'org: edited\\n' > \"$1\"\n",
+        0o755,
+    )
+    .expect("publish editor fixture atomically");
     let edited = invoke(root.path(), &["config", "edit"], Some(&editor));
     assert!(
         edited.status.success(),

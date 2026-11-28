@@ -28,16 +28,11 @@ fn write_flow_stub(directory: &Path) -> std::path::PathBuf {
         directory.join("ix-flow.cmd"),
         "@echo off\r\nif \"%~1\"==\"--version\" (echo 0.3.1 & exit /b 0)\r\nif \"%~1\"==\"run\" (shift & call :capture_args > \"%IX_FLOW_CAPTURE%\" & echo {\"instance_id\":\"test-run\"} & exit /b 0)\r\nif \"%~1\"==\"add-item\" (echo {} & exit /b 0)\r\nexit /b 2\r\n:capture_args\r\nif \"%~1\"==\"\" exit /b\r\necho %~1\r\nshift\r\ngoto capture_args\r\n",
     );
-    std::fs::write(&stub, contents).expect("stub is written");
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&stub)
-            .expect("stub metadata exists")
-            .permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&stub, permissions).expect("stub is executable");
-    }
+    quoin_test_support::write_executable(&stub, contents.as_bytes(), 0o755)
+        .expect("publish the ix-flow stub atomically");
+    #[cfg(windows)]
+    quoin_test_support::write_file(&stub, contents.as_bytes()).expect("publish ix-flow stub");
     stub
 }
 

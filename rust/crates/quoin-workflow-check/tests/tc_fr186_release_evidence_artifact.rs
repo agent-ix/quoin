@@ -15,7 +15,6 @@ use ix_trace_rs::trace;
 use serde_yaml_ng::Value;
 use std::{
     env, fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -53,12 +52,8 @@ fn sha256(path: &Path) -> String {
 }
 
 fn write_executable(path: &Path, contents: &str) {
-    fs::write(path, contents).expect("write workflow fixture command");
-    let mut permissions = fs::metadata(path)
-        .expect("read command metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(path, permissions).expect("make fixture command executable");
+    quoin_test_support::write_executable(path, contents.as_bytes(), 0o755)
+        .expect("publish workflow fixture command atomically");
 }
 
 fn copy_tree(source: &Path, destination: &Path) {
