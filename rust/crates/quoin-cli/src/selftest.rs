@@ -152,10 +152,10 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let target = linux_target(std::env::consts::OS, std::env::consts::ARCH)?;
     let runner = cached_runner_path(&release_version, target)?;
     if !runner.is_file() {
-        return Err(format!(
-            "matching self-test runner is unavailable for Quoin {} on {target}; expected {}",
-            release_version,
-            runner.display()
+        return Err(missing_runner_instructions(
+            &release_version,
+            target,
+            &runner,
         ));
     }
     ensure_executable(&runner)?;
@@ -349,7 +349,9 @@ fn retain_run_record(
 #[implements("FR-235-AC-10")]
 fn linux_target(os: &str, architecture: &str) -> Result<&'static str, String> {
     if os != "linux" {
-        return Err(format!("unsupported-platform: self-test runner requires Linux, got {os}"));
+        return Err(format!(
+            "unsupported-platform: self-test runner requires Linux, got {os}"
+        ));
     }
     match architecture {
         "x86_64" => Ok("x86_64-unknown-linux-gnu"),
@@ -383,6 +385,26 @@ fn cached_runner_path_for_root(
         .join(RUNNER_NAME)
 }
 
+#[implements("FR-235-AC-10")]
+fn runner_asset_name(version: &semver::Version, target: &str) -> String {
+    format!("{RUNNER_NAME}-v{version}-{target}.tar.gz")
+}
+
+#[implements("FR-235-AC-10")]
+fn missing_runner_instructions(
+    version: &semver::Version,
+    target: &str,
+    runner_path: &Path,
+) -> String {
+    let asset = runner_asset_name(version, target);
+    let url = format!("https://github.com/agent-ix/quoin/releases/download/v{version}/{asset}");
+    let cache_directory = runner_path.parent().unwrap_or_else(|| Path::new("."));
+    format!(
+        "matching self-test runner is unavailable for Quoin {version} on {target}; `quoin selftest --run` makes no network requests and started no tests. Download {url} and extract its {RUNNER_NAME} file to {} before running self-test again",
+        cache_directory.display()
+    )
+}
+
 fn ensure_executable(path: &Path) -> Result<(), String> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|error| format!("inspect self-test runner {}: {error}", path.display()))?;
@@ -409,8 +431,8 @@ fn ensure_executable(path: &Path) -> Result<(), String> {
 fn runner_test_ids(runner: &Path) -> Result<BTreeSet<String>, String> {
     let directory = tempfile::tempdir()
         .map_err(|error| format!("create runner inspection directory: {error}"))?;
-    let home = tempfile::tempdir()
-        .map_err(|error| format!("create runner inspection HOME: {error}"))?;
+    let home =
+        tempfile::tempdir().map_err(|error| format!("create runner inspection HOME: {error}"))?;
     let mut command = ProcessCommand::new(runner);
     command.args(["--list", "--format", "terse"]);
     let output = execute_command(command, directory.path(), home.path(), CASE_TIMEOUT, &[])?;
@@ -547,7 +569,10 @@ fn run_case(
         timeout,
         &[
             ("QUOIN_SELFTEST_BINARY", quoin_binary.as_os_str()),
-            ("QUOIN_SELFTEST_EXPECT_VERSION", std::ffi::OsStr::new(tool_version)),
+            (
+                "QUOIN_SELFTEST_EXPECT_VERSION",
+                std::ffi::OsStr::new(tool_version),
+            ),
         ],
     ) {
         Ok(output) => output,
@@ -566,9 +591,9 @@ fn run_case(
     let case_passed = runner_stdout
         .lines()
         .any(|line| line.starts_with(&case_line) && line.trim_end().ends_with("ok"));
-    let case_failed = runner_stdout.lines().any(|line| {
-        line.starts_with(&case_line) && line.trim_end().ends_with("FAILED")
-    });
+    let case_failed = runner_stdout
+        .lines()
+        .any(|line| line.starts_with(&case_line) && line.trim_end().ends_with("FAILED"));
     if !case_passed && !case_failed {
         return case_error(
             case,
@@ -589,8 +614,7 @@ fn run_case(
         } else {
             format!(
                 "runner test exited with {}: {}",
-                output.status,
-                runner_stdout
+                output.status, runner_stdout
             )
         },
         stderr,
@@ -916,13 +940,15 @@ mod tests {
                 "agent-ix/spec-objects-security",
             ]
             .into_iter()
-            .map(|expected_repository| crate::validation::RepositoryCheckout {
-                expected_repository: expected_repository.to_owned(),
-                repository: None,
-                revision: None,
-                path: None,
-                available: false,
-            })
+            .map(
+                |expected_repository| crate::validation::RepositoryCheckout {
+                    expected_repository: expected_repository.to_owned(),
+                    repository: None,
+                    revision: None,
+                    path: None,
+                    available: false,
+                },
+            )
             .collect(),
             temporary_directory: crate::validation::TemporaryDirectory {
                 path: None,
@@ -947,30 +973,41 @@ mod tests {
             ])
             .expect("the repeated case flags parse");
         let selected = select_cases(&matches).expect("the case ids are configured");
-        assert_eq!(selected, [
-            &SELF_TEST_CASES[0],
-            &SELF_TEST_CASES[1],
-        ]);
+        assert_eq!(selected, [&SELF_TEST_CASES[0], &SELF_TEST_CASES[1],]);
     }
 
     #[trace("FR-235-AC-6")]
     #[test]
     fn tc_229_command_requires_one_mode_and_cases_require_run() {
         assert!(command().try_get_matches_from(["selftest"]).is_err());
-        assert!(command().try_get_matches_from(["selftest", "--list", "--run"]).is_err());
-        assert!(command()
-            .try_get_matches_from(["selftest", "--list", "--case", SELF_TEST_CASES[0].id])
-            .is_err());
-        assert!(command()
-            .try_get_matches_from(["selftest", "--run", "--out", "result.json"])
-            .is_ok());
+        assert!(
+            command()
+                .try_get_matches_from(["selftest", "--list", "--run"])
+                .is_err()
+        );
+        assert!(
+            command()
+                .try_get_matches_from(["selftest", "--list", "--case", SELF_TEST_CASES[0].id])
+                .is_err()
+        );
+        assert!(
+            command()
+                .try_get_matches_from(["selftest", "--run", "--out", "result.json"])
+                .is_ok()
+        );
     }
 
     #[trace("FR-235-AC-10")]
     #[test]
     fn tc_229_runner_target_requires_supported_linux_architecture() {
-        assert_eq!(linux_target("linux", "x86_64"), Ok("x86_64-unknown-linux-gnu"));
-        assert_eq!(linux_target("linux", "aarch64"), Ok("aarch64-unknown-linux-gnu"));
+        assert_eq!(
+            linux_target("linux", "x86_64"),
+            Ok("x86_64-unknown-linux-gnu")
+        );
+        assert_eq!(
+            linux_target("linux", "aarch64"),
+            Ok("aarch64-unknown-linux-gnu")
+        );
         assert!(linux_target("macos", "aarch64").is_err());
         assert!(linux_target("linux", "riscv64").is_err());
     }
@@ -979,15 +1016,27 @@ mod tests {
     #[test]
     fn tc_229_runner_cache_is_keyed_by_exact_version_and_target() {
         let root = tempfile::tempdir().expect("temporary cache root");
-        let path = cached_runner_path_for_root(
-            root.path(),
-            &semver::Version::parse("0.38.2").expect("release version parses"),
-            "x86_64-unknown-linux-gnu",
-        );
+        let version = semver::Version::parse("0.38.2").expect("release version parses");
+        let path = cached_runner_path_for_root(root.path(), &version, "x86_64-unknown-linux-gnu");
         assert_eq!(
             path,
             root.path()
                 .join("quoin/selftest/v0.38.2/x86_64-unknown-linux-gnu/quoin-selftest-runner")
+        );
+        assert_eq!(
+            runner_asset_name(&version, "x86_64-unknown-linux-gnu"),
+            "quoin-selftest-runner-v0.38.2-x86_64-unknown-linux-gnu.tar.gz"
+        );
+        let missing = missing_runner_instructions(&version, "x86_64-unknown-linux-gnu", &path);
+        assert!(missing.contains("makes no network requests and started no tests"));
+        assert!(missing.contains("https://github.com/agent-ix/quoin/releases/download/v0.38.2/quoin-selftest-runner-v0.38.2-x86_64-unknown-linux-gnu.tar.gz"));
+        assert!(
+            missing.contains(
+                path.parent()
+                    .expect("runner parent")
+                    .to_str()
+                    .expect("utf-8 path")
+            )
         );
     }
 
@@ -1006,8 +1055,13 @@ mod tests {
     fn tc_229_list_shows_release_configuration_order() {
         let listed = list();
         assert_eq!(
-            listed.payload.get("rendered").and_then(serde_json::Value::as_str),
-            Some("tc_selftest_runner_cli_reports_exact_installed_version\ntc_selftest_runner_cli_lists_configured_test_ids")
+            listed
+                .payload
+                .get("rendered")
+                .and_then(serde_json::Value::as_str),
+            Some(
+                "tc_selftest_runner_cli_reports_exact_installed_version\ntc_selftest_runner_cli_lists_configured_test_ids"
+            )
         );
     }
 
@@ -1024,13 +1078,17 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let mut permissions = std::fs::metadata(&runner).expect("runner metadata").permissions();
+            let mut permissions = std::fs::metadata(&runner)
+                .expect("runner metadata")
+                .permissions();
             permissions.set_mode(0o755);
             std::fs::set_permissions(&runner, permissions).expect("runner is executable");
         }
-        assert!(runner_test_ids(&runner).expect("the list command succeeds").contains(
-            "tc_selftest_runner_cli_reports_exact_installed_version"
-        ));
+        assert!(
+            runner_test_ids(&runner)
+                .expect("the list command succeeds")
+                .contains("tc_selftest_runner_cli_reports_exact_installed_version")
+        );
     }
 
     #[trace("FR-236-AC-6")]
@@ -1044,7 +1102,10 @@ mod tests {
             .expect("the nested evidence store exists");
         let start = nested.join("worktree");
         std::fs::create_dir_all(&start).expect("the nested working directory exists");
-        assert_eq!(find_evidence_store(&start), Some(nested.join("spec/evidence")));
+        assert_eq!(
+            find_evidence_store(&start),
+            Some(nested.join("spec/evidence"))
+        );
         assert_eq!(
             record_path(Path::new("/repo/spec/evidence"), "2026-11-24T19:30:01.123Z"),
             PathBuf::from("/repo/spec/evidence/runs/SELFTEST/2026-11-24T193001123Z.json")
@@ -1095,10 +1156,16 @@ mod tests {
         assert_eq!(record["results"].as_array().expect("case results").len(), 2);
         assert_eq!(record["results"][0]["status"], "pass");
         assert_eq!(record["results"][1]["status"], "error");
-        assert_eq!(record["results"][1]["detail"], "matching runner is unavailable");
+        assert_eq!(
+            record["results"][1]["detail"],
+            "matching runner is unavailable"
+        );
         assert!(record["runEnvironment"].is_object());
         assert!(record["validationInputs"].is_object());
-        assert_eq!(record["anomalySet"]["producerVersion"], record["toolVersion"]);
+        assert_eq!(
+            record["anomalySet"]["producerVersion"],
+            record["toolVersion"]
+        );
     }
 
     #[trace("FR-235-AC-8")]
@@ -1111,13 +1178,25 @@ mod tests {
         let stdout = retain_run_record(bytes, Some(&store_path), Some(&output_path))
             .expect("the run record is retained");
         assert_eq!(stdout, None);
-        assert_eq!(std::fs::read(&store_path).expect("store record exists"), bytes);
-        assert_eq!(std::fs::read(&output_path).expect("output record exists"), bytes);
+        assert_eq!(
+            std::fs::read(&store_path).expect("store record exists"),
+            bytes
+        );
+        assert_eq!(
+            std::fs::read(&output_path).expect("output record exists"),
+            bytes
+        );
         let stdout_path = root.path().join("stdout.json");
         let stdout = retain_run_record(bytes, Some(&stdout_path), None)
             .expect("stdout is retained at the evidence store");
-        assert_eq!(stdout.as_deref(), Some(std::str::from_utf8(bytes).expect("record is UTF-8")));
-        assert_eq!(std::fs::read(&stdout_path).expect("stdout record exists"), bytes);
+        assert_eq!(
+            stdout.as_deref(),
+            Some(std::str::from_utf8(bytes).expect("record is UTF-8"))
+        );
+        assert_eq!(
+            std::fs::read(&stdout_path).expect("stdout record exists"),
+            bytes
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -1141,10 +1220,15 @@ mod tests {
         )
         .expect("the timed-out child is terminated and reaped");
         assert!(output.timed_out);
-        let unrelated_status = unrelated.try_wait().expect("the unrelated child can be checked");
+        let unrelated_status = unrelated
+            .try_wait()
+            .expect("the unrelated child can be checked");
         let _ = unrelated.kill();
         let _ = unrelated.wait();
-        assert!(unrelated_status.is_none(), "timeout cleanup killed an unrelated child");
+        assert!(
+            unrelated_status.is_none(),
+            "timeout cleanup killed an unrelated child"
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -1177,11 +1261,15 @@ mod tests {
             .expect("the recorded pid is numeric");
         let survived = Path::new(&format!("/proc/{pid}")).exists();
         if survived {
-            if let Some(pid) = rustix::process::Pid::from_raw(i32::try_from(pid).expect("pid fits")) {
+            if let Some(pid) = rustix::process::Pid::from_raw(i32::try_from(pid).expect("pid fits"))
+            {
                 let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
             }
         }
-        assert!(!survived, "detached child {pid} survived after closing both case pipes");
+        assert!(
+            !survived,
+            "detached child {pid} survived after closing both case pipes"
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -1202,6 +1290,9 @@ mod tests {
         )
         .expect_err("the scan failure is reported after cleanup");
         assert!(error.contains("simulated proc enumeration failure"));
-        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "case process was not reaped");
+        assert!(
+            !Path::new(&format!("/proc/{pid}")).exists(),
+            "case process was not reaped"
+        );
     }
 }
