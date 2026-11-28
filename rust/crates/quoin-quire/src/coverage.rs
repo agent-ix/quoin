@@ -41,6 +41,8 @@ pub struct Outcome {
     pub report: quire_rs::CoverageReport,
     /// Advisory notices from the module, corpus and symbol walks.
     pub notices: Vec<Notice>,
+    /// Selected document contents when a consumer requested the snapshot.
+    pub documents: Vec<DocumentRead>,
 }
 
 /// One selected-document result projected from Quire's loaded `Spec`.
@@ -67,16 +69,34 @@ pub struct DocumentRead {
 /// That last one is the diagnostic agent-ix/quoin#106 was filed about: the
 /// subprocess printed it to stderr, the stderr was discarded, and the operator
 /// got "quire exited 1". Here it is a variant of the return type.
+#[implements("NFR-011-M-2")]
 pub fn compute(request: &Request) -> Result<Outcome> {
+    compute_with_spec_loader(request, false, |root| quire_rs::Spec::from_path(root))
+}
+
+pub(crate) fn compute_with_spec_loader(
+    request: &Request,
+    include_documents: bool,
+    load_spec: impl FnOnce(&std::path::Path) -> quire_rs::Spec,
+) -> Result<Outcome> {
     let Walked {
         registry,
         spec,
         graph,
         notices,
-    } = walk(request)?;
+    } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
-    Ok(Outcome { report, notices })
+    let documents = if include_documents {
+        snapshot_from_spec(&spec)
+    } else {
+        Vec::new()
+    };
+    Ok(Outcome {
+        report,
+        notices,
+        documents,
+    })
 }
 
 /// Load the canonical document set selected by Quire's repository walker.
@@ -90,6 +110,10 @@ pub fn compute(request: &Request) -> Result<Outcome> {
 pub fn document_snapshot(scope: &ScopeRoot) -> Result<Vec<DocumentRead>> {
     let root = scope.document_root()?;
     let spec = quire_rs::Spec::from_path(&root);
+    Ok(snapshot_from_spec(&spec))
+}
+
+fn snapshot_from_spec(spec: &quire_rs::Spec) -> Vec<DocumentRead> {
     let mut reads = spec
         .documents()
         .iter()
@@ -112,7 +136,7 @@ pub fn document_snapshot(scope: &ScopeRoot) -> Result<Vec<DocumentRead>> {
         }
     }
     reads.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(reads)
+    reads
 }
 
 /// What one coverage run reads before it reconciles.
@@ -290,8 +314,47 @@ pub fn test_traces(request: &Request) -> Result<(Vec<TestTrace>, Vec<Notice>)> {
 )]
 mod tests {
     use super::*;
+    use crate::ids::ModuleRoot;
     use ix_trace_rs::trace;
     use tempfile::tempdir;
+
+    /// Provenance: PLAT-2045.
+    #[trace("NFR-011-M-2")]
+    #[test]
+    fn coverage_snapshot_uses_one_loader_call_for_the_caller_document_root() {
+        let repository = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("repo");
+        let request = Request {
+            scope: ScopeRoot::open(&repository).expect("fixture scope"),
+            modules: ModuleSelection::Closed(vec![
+                ModuleRoot::open(repository).expect("fixture module"),
+            ]),
+        };
+        let expected_root = request.scope.document_root().expect("caller document root");
+        let mut calls = 0;
+        let mut roots = Vec::new();
+        let outcome = compute_with_spec_loader(&request, true, |root| {
+            calls += 1;
+            roots.push(root.to_path_buf());
+            quire_rs::Spec::from_path(root)
+        })
+        .expect("coverage computation");
+
+        assert_eq!(calls, 1, "coverage calls the selected-document loader once");
+        assert_eq!(roots, [expected_root], "coverage uses the caller's root");
+        assert!(
+            !outcome.documents.is_empty(),
+            "requested snapshot is retained"
+        );
+        assert!(
+            outcome
+                .documents
+                .iter()
+                .all(|document| { document.content.is_some() ^ document.error.is_some() })
+        );
+    }
 
     #[trace("NFR-011-M-2")]
     #[test]

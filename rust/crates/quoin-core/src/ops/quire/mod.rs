@@ -74,9 +74,10 @@ use crate::protocol::Response;
 
 pub use self::taxonomy::{declarations_dropped, map_error};
 pub use self::wire::{
-    CoveragePayload, CoverageRequest, DesignJoinRequest, DesignMatrixPayload, DesignMatrixRequest,
-    DocumentSnapshotEntry, DocumentSnapshotPayload, DocumentSnapshotRequest, FormalizationIdentity,
-    MAX_REQUEST_BYTES, MAX_SCALAR_BYTES, PropertiesPayload, PropertiesRequest,
+    AdviseInputsPayload, AdviseInputsRequest, CoveragePayload, CoverageRequest, DesignJoinRequest,
+    DesignMatrixPayload, DesignMatrixRequest, DocumentSnapshotEntry, DocumentSnapshotPayload,
+    DocumentSnapshotRequest, FormalizationIdentity, MAX_REQUEST_BYTES, MAX_SCALAR_BYTES,
+    PropertiesPayload, PropertiesRequest,
 };
 
 /// Return the canonical `spec/` document contents loaded by Quire's walker.
@@ -134,19 +135,49 @@ pub fn coverage(
     // which the retained TypeScript read exactly two fields across six
     // commands. Carrying the rest would put quire's whole rollup vocabulary on
     // quoin's boundary for nobody.
-    ok(&CoveragePayload {
-        obligations: outcome.report.obligations.iter().map(obligation).collect(),
-        diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
-        coverage_matrix: outcome
-            .report
+    ok(&coverage_payload(
+        &outcome,
+        request.include_formalization_identities,
+    ))
+}
+
+/// Load coverage and property shapes for `quoin advise` from one Quire `Spec`.
+#[implements("NFR-011-M-2")]
+pub fn advise_inputs(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
+    const OP: &str = "quire.advise_inputs";
+    let request: AdviseInputsRequest = read(request, OP)?;
+    check_bound(OP, "scope", &request.scope)?;
+    for module in &request.modules {
+        check_bound(OP, "modules", module)?;
+    }
+    let inputs = host(capabilities, OP)?
+        .advise_inputs(Path::new(&request.scope), &paths(&request.modules))
+        .map_err(|error| map_error(&error, OP))?;
+    ok(&AdviseInputsPayload {
+        coverage: coverage_payload(&inputs.coverage, false),
+        properties: properties_payload(&inputs.properties),
+    })
+}
+
+fn coverage_payload(
+    outcome: &quoin_quire::coverage::Outcome,
+    include_formalization_identities: bool,
+) -> CoveragePayload {
+    let report = &outcome.report;
+    CoveragePayload {
+        obligations: report.obligations.iter().map(obligation).collect(),
+        diagnostics: report.diagnostics.iter().map(diagnostic).collect(),
+        coverage_matrix: report
             .coverage_matrix
             .iter()
             .map(matrix_requirement)
             .collect(),
-        carried_vocabulary: outcome.report.carried_vocabulary.clone(),
-        formalization_identities: request.include_formalization_identities.then(|| {
-            outcome
-                .report
+        carried_vocabulary: report.carried_vocabulary.clone(),
+        formalization_identities: include_formalization_identities.then(|| {
+            report
                 .obligations
                 .iter()
                 .map(|row| FormalizationIdentity {
@@ -156,7 +187,7 @@ pub fn coverage(
                 })
                 .collect()
         }),
-    })
+    }
 }
 
 /// Answer a `quire.design_matrix` over the same request as `quire.coverage`.
@@ -268,6 +299,10 @@ pub fn properties(
         )
         .map_err(|e| map_error(&e, OP))?;
 
+    ok(&properties_payload(&outcome))
+}
+
+fn properties_payload(outcome: &quoin_quire::properties::Outcome) -> PropertiesPayload {
     // Keyed by `row_id`, and a criterion without one is skipped rather than
     // keyed on something else: `row_id` IS the obligation id the advisor joins
     // on, so a criterion the classifier could not tie to a row has no shape to
@@ -286,14 +321,14 @@ pub fn properties(
             }
         }
     }
-    ok(&PropertiesPayload {
+    PropertiesPayload {
         shapes,
         unresolved: outcome
             .unresolved
             .iter()
             .map(|entry| entry.document.clone())
             .collect(),
-    })
+    }
 }
 
 /// Project one engine obligation onto the boundary's reader.

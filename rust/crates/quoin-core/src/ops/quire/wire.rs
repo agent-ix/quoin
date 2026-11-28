@@ -55,6 +55,18 @@ pub struct CoverageRequest {
     pub include_formalization_identities: bool,
 }
 
+/// The request accepted by `quire.advise_inputs`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AdviseInputsRequest {
+    /// The repository root to derive obligations and selected documents from.
+    pub scope: String,
+    /// Module roots supplying the traceability and property models.
+    #[serde(default)]
+    pub modules: Vec<String>,
+}
+
 /// The request accepted by `quire.document_snapshot`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +165,16 @@ pub struct CoveragePayload {
     /// Exact row identities, present only for the FR-205 consumer request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formalization_identities: Option<Vec<FormalizationIdentity>>,
+}
+
+/// The combined Quire results consumed by `quoin advise` from one Spec load.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AdviseInputsPayload {
+    /// Coverage obligations and diagnostics.
+    pub coverage: CoveragePayload,
+    /// Property shapes classified from the same selected document snapshot.
+    pub properties: PropertiesPayload,
 }
 
 /// The `quire.design_matrix` payload, retaining the engine's matrix entries
