@@ -75,7 +75,13 @@ fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
-#[trace("FR-186-AC-4", "FR-186-AC-5", "FR-186-AC-7", "FR-186-AC-8")]
+#[trace(
+    "FR-186-AC-2",
+    "FR-186-AC-4",
+    "FR-186-AC-5",
+    "FR-186-AC-7",
+    "FR-186-AC-8"
+)]
 #[test]
 fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_committing_runs() {
     let definition = workflow();
@@ -181,7 +187,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     );
     write_executable(
         &bin.join("quoin"),
-        "#!/bin/sh\nset -eu\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"document\":\"FR-186\",\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"status\":\"active\"}]}]}'\n",
+        "#!/bin/sh\nset -eu\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"document\":\"FR-186\",\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"status\":\"active\",\"method\":\"Test\"}]}]}'\n",
     );
     let runner_temp = temp.path().join("runner-temp");
     fs::create_dir_all(&runner_temp).expect("create runner temp directory");
@@ -249,7 +255,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         fs::read(artifact_root.join("test-matrix.json")).expect("complete matrix retained");
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&matrix).expect("matrix JSON"),
-        serde_json::json!([{"document":"FR-186","id":"FR-186","criteria":[{"id":"FR-186-AC-4","status":"active"}]}])
+        serde_json::json!([{"document":"FR-186","id":"FR-186","criteria":[{"id":"FR-186-AC-4","status":"active","method":"Test"}]}])
     );
     let predicate: serde_json::Value = serde_json::from_slice(
         &fs::read(runner_temp.join("execution-provenance-predicate.json"))
@@ -357,5 +363,53 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     assert_eq!(
         incomplete["runs"][0]["recordPath"],
         "runs/SUITE-001/absent.json"
+    );
+
+    let failed_metadata: serde_json::Value = serde_json::from_slice(
+        &fs::read(evidence.join("release-provenance.json"))
+            .expect("failure metadata remains in the evidence tree"),
+    )
+    .expect("failure metadata JSON");
+    assert_eq!(failed_metadata["evidenceExitCode"], 1);
+    assert_eq!(failed_metadata["sourceRevision"], initial_revision);
+
+    let failed_bundle = temp.path().join("failed-signed-bundle.json");
+    fs::write(&failed_bundle, b"signed failure bundle bytes").expect("fixture failure bundle");
+    let failed_retain = Command::new("bash")
+        .args([
+            "-euo",
+            "pipefail",
+            "-c",
+            retain_bundle["run"].as_str().expect("retain script"),
+        ])
+        .current_dir(&repo)
+        .env("BUNDLE_PATH", &failed_bundle)
+        .output()
+        .expect("retain the failure provenance bundle");
+    assert!(
+        failed_retain.status.success(),
+        "failure bundle retention failed"
+    );
+    let failed_artifact = temp.path().join("uploaded-failed-release-evidence");
+    copy_tree(&source, &failed_artifact);
+    let uploaded_failure: serde_json::Value = serde_json::from_slice(
+        &fs::read(failed_artifact.join("release-provenance.json"))
+            .expect("failed evidence metadata is uploaded"),
+    )
+    .expect("uploaded failure metadata JSON");
+    assert_eq!(uploaded_failure["evidenceExitCode"], 1);
+    let uploaded_predicate: serde_json::Value = serde_json::from_slice(
+        &fs::read(runner_temp.join("execution-provenance-predicate.json"))
+            .expect("failed predicate remains available for signing"),
+    )
+    .expect("failed predicate JSON");
+    assert_eq!(
+        uploaded_predicate["runs"][0]["sha256"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        fs::read(failed_artifact.join("execution-provenance.dsse.json"))
+            .expect("failure bundle is included in uploaded artifact"),
+        b"signed failure bundle bytes"
     );
 }

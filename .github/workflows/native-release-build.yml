@@ -351,7 +351,7 @@ jobs:
           for row in matrix:
               if not isinstance(row, dict) or not isinstance(row.get("criteria"), list):
                   raise SystemExit("release_provenance_matrix_invalid")
-              active.extend(c for c in row["criteria"] if isinstance(c, dict) and c.get("status") != "retired")
+              active.extend(c for c in row["criteria"] if isinstance(c, dict) and c.get("status") != "retired" and c.get("method") == "Test")
           if not active:
               raise SystemExit("release_provenance_matrix_empty")
           matrix_bytes = json.dumps(matrix, separators=(",", ":"), ensure_ascii=False).encode()

@@ -27,9 +27,13 @@ FR-006).
 | SUITE-005 | Behavioral mutation checks | `make mutation-test` | cargo-mutants | Integration |
 
 For the Quoin tag-attestation release-verification result, `SUITE-001` is the
-declared suite. Its required release bindings are `FR-186-AC-1` through
-`FR-186-AC-6`; each criterion must have at least one passing tagged case in the
-fresh run. The maintained suite
+declared suite. Its required Test Result bindings are the FR-186 criteria
+verified by Test: `FR-186-AC-1`, `FR-186-AC-2`, and `FR-186-AC-4` through
+`FR-186-AC-8`. Each must have at least one passing tagged case in the fresh
+run. `FR-186-AC-3` is verified by Inspection and is not a `SUITE-001` binding
+or a Test Result obligation. The tagged-source inspection record belongs in
+the by-hand release report and names the source revision, inspector, checked
+workflow path, and result. The maintained suite
 declaration and binding registry are committed. `make evidence` generates
 run-specific bindings and a run record for the tag; the workflow uploads those
 generated facts with the maintained declarations and tag/run provenance as the

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Read execution provenance for the Test Result export (FR-185-AC-11/12).
+//! Read execution provenance for the Test Result export (FR-185-AC-10/11/12).
 
 #![allow(
     clippy::expect_used,
@@ -45,9 +45,10 @@ fn payload() -> Value {
         "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(SUITES),
         "testMatrix": [
             { "document": "spec/functional/FR-1.md", "id": "FR-1", "criteria": [
-                { "id": "FR-1-AC-1", "status": "tagged" },
-                { "id": "FR-1-AC-2", "status": "untagged" },
-                { "id": "FR-1-AC-3", "status": "retired" }
+                { "id": "FR-1-AC-1", "status": "tagged", "method": "Test" },
+                { "id": "FR-1-AC-2", "status": "untagged", "method": "Test" },
+                { "id": "FR-1-AC-3", "status": "untagged", "method": "Inspection" },
+                { "id": "FR-1-AC-4", "status": "retired", "method": "Test" }
             ] }
         ],
         "runs": [
@@ -57,7 +58,7 @@ fn payload() -> Value {
     })
 }
 
-#[trace("FR-185-AC-12")]
+#[trace("FR-185-AC-10", "FR-185-AC-12", "FR-186-AC-6")]
 #[test]
 fn tc_1792_010_valid_provenance_yields_population_and_runs() {
     let provenance = read_provenance(&envelope(&payload()), SUITES).expect("valid");
@@ -69,6 +70,10 @@ fn tc_1792_010_valid_provenance_yields_population_and_runs() {
             .collect::<Vec<_>>(),
         ["FR-1-AC-1", "FR-1-AC-2"]
     );
+    assert!(
+        !provenance.required.contains("FR-1-AC-3"),
+        "an active Inspection criterion remains outside the Test Result population"
+    );
     assert_eq!(provenance.runs.len(), 2);
     assert!(provenance.runs[1].sha256.is_none());
     check_signed_subjects(
@@ -78,7 +83,7 @@ fn tc_1792_010_valid_provenance_yields_population_and_runs() {
     .expect("caller subject is bound by the signed bundle");
 }
 
-#[trace("FR-185-AC-11", "FR-185-AC-12")]
+#[trace("FR-185-AC-10", "FR-185-AC-11", "FR-185-AC-12", "FR-186-AC-6")]
 #[test]
 fn tc_1792_011_each_defect_refuses() {
     let mutate = |edit: &dyn Fn(&mut Value)| {
@@ -99,9 +104,25 @@ fn tc_1792_011_each_defect_refuses() {
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "id": "x" }])).is_err());
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x" }] }])).is_err());
     assert!(matches!(
-        mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "status": "retired" }] }])),
+        mutate(&|p| p["testMatrix"] =
+            json!([{ "criteria": [{ "id": "x", "status": "retired", "method": "Test" }] }])),
         Err(ProvenanceError::EmptyMatrix)
     ));
+    assert!(matches!(
+        mutate(
+            &|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "status": "tagged", "method": "Inspection" }] }])
+        ),
+        Err(ProvenanceError::EmptyMatrix)
+    ));
+    assert!(
+        mutate(&|p| {
+            p["testMatrix"][0]["criteria"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("method");
+        })
+        .is_err()
+    );
     assert!(mutate(&|p| p["sourceRevision"] = json!("main")).is_err());
     assert!(
         mutate(&|p| p["sourceRevision"] = json!("0123456789ABCDEF0123456789ABCDEF01234567"))
