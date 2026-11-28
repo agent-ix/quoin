@@ -121,7 +121,7 @@ behind a dynamic expression.
 | FR-036-AC-5 | The adapter is selected by `--adapter`, and by `--tool` for the tools emitting this shape (`audit-script`, `audit-static`, `import-linter`, `dependency-cruiser`, `make ci`). | Test |
 | FR-036-AC-6 | An architectural statement is advised `architecture-conformance`, with both halves of the catalog's rule matching. | Test |
 | FR-036-AC-7 | No workspace crate depends on `quoin-cli`: the CLI is a leaf and the engine crates load without it. | Test |
-| FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `/bin/sh`, and `quire` for dossier export), the operator's own `$EDITOR` (`config edit`), and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. | Test |
+| FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, `/bin/sh`, and `quire` for dossier export), the operator's own `$EDITOR` (`config edit`), and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. | Test |
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
 
 ## Constraints
