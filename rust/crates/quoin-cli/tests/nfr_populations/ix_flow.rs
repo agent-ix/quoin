@@ -17,6 +17,8 @@
 )]
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::context::Context;
 use super::help_tree::CommandHelp;
@@ -24,6 +26,9 @@ use super::{Probed, text};
 
 /// The `about` line of the commands that launch an `ix-flow` workflow.
 const WORKFLOW_ABOUT: &str = "Start a Quoin-owned workflow";
+/// Keep the population probe from overwhelming shared hosts when the full
+/// Quoin suite runs alongside other targets.
+const MAX_PARALLEL_PROBES: usize = 8;
 
 /// One way `ix-flow` fails. `operation` is the stub call the failure belongs
 /// to: the probe reaches it, or the failure was not the staged one. For
@@ -251,7 +256,21 @@ fn surfaced(cx: &Context, command: &CommandHelp, mode: &Mode) -> bool {
     };
     let reached =
         operation.is_none_or(|wanted| operations.iter().any(|operation| operation == wanted));
-    !output.status.success() && empty_success_is_refused && evidence && reached
+    let surfaced = !output.status.success() && empty_success_is_refused && evidence && reached;
+    if !surfaced {
+        eprintln!(
+            "{}:{} was not surfaced: success={}, empty_success_is_refused={}, evidence={}, reached={}, stdout={:?}, stderr={:?}, operations={operations:?}",
+            command.id(),
+            mode.id,
+            output.status.success(),
+            empty_success_is_refused,
+            evidence,
+            reached,
+            text(&output.stdout),
+            stderr
+        );
+    }
+    surfaced
 }
 
 /// A successful response with empty stdout is still an invalid ix-flow result.
@@ -295,21 +314,29 @@ pub(crate) fn external_tool_failures(cx: &Context) -> Probed {
         .flat_map(|command| MODES.iter().map(move |mode| (*command, mode)))
         .collect();
     let results: Vec<(String, bool)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = pairs
-            .iter()
-            .map(|(command, mode)| {
-                scope.spawn(move || {
-                    (
-                        format!("{}:{}", command.id(), mode.id),
-                        surfaced(cx, command, mode),
-                    )
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|handle| handle.join().expect("a probe thread finishes"))
-            .collect()
+        let next = Arc::new(AtomicUsize::new(0));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        for _ in 0..MAX_PARALLEL_PROBES {
+            let sender = sender.clone();
+            let next = Arc::clone(&next);
+            let pairs = &pairs;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((command, mode)) = pairs.get(index) else {
+                        break;
+                    };
+                    sender
+                        .send((
+                            format!("{}:{}", command.id(), mode.id),
+                            surfaced(cx, command, mode),
+                        ))
+                        .expect("the result collector remains available");
+                }
+            });
+        }
+        drop(sender);
+        receiver.into_iter().collect()
     });
     let examined: BTreeSet<String> = results.iter().map(|(id, _)| id.clone()).collect();
     let matched = results
