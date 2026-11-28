@@ -332,6 +332,8 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("quoin-cli/src/config.rs", "&editor", "$EDITOR"),
     ("quoin-dossier/src/export.rs", "&options.quire", "quire"),
     ("quoin-cli/src/selftest.rs", "binary", "quoin"),
+    ("quoin-cli/src/selftest.rs", "runner", "quoin"),
+    ("quoin-cli/src/selftest.rs", "runner_binary", "quoin"),
     (
         "quoin-cli/src/formal_rules.rs",
         "ea",
