@@ -100,6 +100,30 @@ jobs:
             (cd rust/target/release && 7z a -tzip -bso0 "../../../release/$NAME" "$BINARY")
           fi
           test -f "release/$NAME"
+      - name: Package the configured Linux self-test runner
+        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-unknown-linux-gnu'
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          cd rust
+          cargo test --locked -j 4 --release -p quoin-cli --test tc_selftest_runner --no-run --message-format=json \
+            | tee "$RUNNER_TEMP/selftest-runner-build.json" \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "tc_selftest_runner" and .executable != null) | .executable' \
+            > "$RUNNER_TEMP/selftest-runner-path"
+          RUNNER="$(tail -n 1 "$RUNNER_TEMP/selftest-runner-path")"
+          test -n "$RUNNER"
+          test -x "$RUNNER"
+          PACKAGE_DIR="$RUNNER_TEMP/quoin-selftest-package"
+          mkdir -p "$PACKAGE_DIR" "$GITHUB_WORKSPACE/release"
+          install -m 0755 "$RUNNER" "$PACKAGE_DIR/quoin-selftest-runner"
+          NAME="quoin-selftest-runner-v${VERSION}-${TARGET}.tar.gz"
+          tar -C "$PACKAGE_DIR" -czf "$GITHUB_WORKSPACE/release/$NAME" quoin-selftest-runner
+          test "$(tar -tzf "$GITHUB_WORKSPACE/release/$NAME")" = quoin-selftest-runner
+          test -s "$GITHUB_WORKSPACE/release/$NAME"
       - name: Validate the packaged native executable and module catalog
         shell: bash
         env:
@@ -127,12 +151,62 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          BINARY: release-smoke/${{ matrix.binary }}
+          BINARY: ${{ github.workspace }}/release-smoke/${{ matrix.binary }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           case "$TARGET" in
             x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu)
-              "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+              VERSION="${TAG#v}"
+              RUNNER_NAME="quoin-selftest-runner-v${VERSION}-${TARGET}.tar.gz"
+              RUNNER_ASSET="$GITHUB_WORKSPACE/release/$RUNNER_NAME"
+              CACHE_ROOT="$RUNNER_TEMP/selftest-cache"
+              RUNNER_CACHE="$CACHE_ROOT/quoin/selftest/v${VERSION}/$TARGET"
+              mkdir -p "$RUNNER_CACHE" "$RUNNER_TEMP/customer-home"
+              test "$(tar -tzf "$RUNNER_ASSET")" = quoin-selftest-runner
+              tar -xzf "$RUNNER_ASSET" -C "$RUNNER_CACHE"
+              test -x "$RUNNER_CACHE/quoin-selftest-runner"
+              ldd "$RUNNER_CACHE/quoin-selftest-runner" > "$RUNNER_TEMP/selftest-runner-ldd.txt" || true
+              if grep -F "$GITHUB_WORKSPACE" "$RUNNER_TEMP/selftest-runner-ldd.txt"; then
+                echo "self-test runner links to a private workspace library" >&2
+                exit 1
+              fi
+              cd "$RUNNER_TEMP"
+              QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
+                "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+              jq -e '.results | length == 2 and all(.[]; .status == "pass")' \
+                "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+              cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ "${1:-}" == "--version" ]]; then
+            "$REAL_QUOIN" --version
+            case "$QUOIN_SELFTEST_FAULT" in
+              exit) exit 23 ;;
+              stdout) printf 'seeded-version-mismatch\n' ;;
+              *) echo "unknown seeded fault" >&2; exit 2 ;;
+            esac
+            exit 0
+          fi
+          exec "$REAL_QUOIN" "$@"
+          WRAPPER
+              chmod 0755 "$RUNNER_TEMP/quoin-version-fault"
+              for FAULT in exit stdout; do
+                FAULT_LOG="$RUNNER_TEMP/quoin-selftest-$TARGET-$FAULT.log"
+                if REAL_QUOIN="$BINARY" QUOIN_SELFTEST_FAULT="$FAULT" \
+                  QUOIN_SELFTEST_BINARY="$RUNNER_TEMP/quoin-version-fault" \
+                  QUOIN_SELFTEST_EXPECT_VERSION="${VERSION}"$'\n' \
+                  "$RUNNER_CACHE/quoin-selftest-runner" \
+                    --exact tc_selftest_runner_cli_reports_exact_installed_version \
+                    --nocapture --test-threads=4 > "$FAULT_LOG" 2>&1; then
+                  echo "seeded $FAULT version fault unexpectedly passed" >&2
+                  exit 1
+                fi
+                case "$FAULT" in
+                  exit) grep -F "quoin --version exited with" "$FAULT_LOG" ;;
+                  stdout) grep -F "installed command version differs" "$FAULT_LOG" ;;
+                esac
+              done
               ;;
             *)
               printf 'Quoin self-test: not run on %s (native self-tests are Linux-only).\n' "$TARGET" | tee -a "$GITHUB_STEP_SUMMARY"

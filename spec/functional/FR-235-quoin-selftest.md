@@ -46,8 +46,11 @@ without checking out the source repository.
   remain internal normal-suite evidence.
 - When `quoin selftest --run` is requested, it SHALL select only the runner
   file matching the installed command's exact `--version` output and the
-  current target. It SHALL fetch and execute that release asset when the
-  matching runner is not already available locally.
+  current target. The matching runner SHALL already be installed locally
+  before the command starts. The command SHALL make zero network requests.
+  When the runner is absent, it SHALL fail before starting a case and report
+  the exact release asset name and the cache path where the customer can
+  install it.
 - A selected runner SHALL invoke the installed Quoin command through its
   executable path; it SHALL NOT test library behavior by linking to Quoin's
   implementation crates. Tests that link and exercise those libraries remain
@@ -90,9 +93,10 @@ without checking out the source repository.
 - When `quoin selftest --run` is requested on macOS, Windows, or another
   unsupported operating system, the command SHALL return an
   `unsupported-platform` error before starting a case.
-- When the target is unsupported, the matching release runner is absent, or
-  the asset cannot be fetched, the command SHALL return an error before a case
-  starts.
+- When the target is unsupported, `quoin selftest --run` SHALL return an error
+  before a case starts. When the matching release runner is absent,
+  `quoin selftest --run` SHALL return an error before any case starts, report
+  the asset name and installation cache path, and make no network requests.
 - When no matching runner is available, the command SHALL NOT report a case as
   passed. `quoin selftest --list` MAY list supported release-runner targets
   without implying that an unavailable target can run locally.
@@ -153,7 +157,7 @@ without checking out the source repository.
 | FR-235-AC-7 | Given a case that exceeds 60 seconds, the runner terminates and reaps its process and descendants, records `error` with timeout detail, continues to the next selected case, and exits non-zero. | Test |
 | FR-235-AC-8 | Given `--out <path>`, the command writes the retained FR-236 run record's exact JSON bytes to that path and writes no run-result JSON to stdout; without `--out` and with a repository evidence store, it writes those bytes to stdout; without a repository evidence store it rejects before starting any case. | Test |
 | FR-235-AC-9 | Given a case owned by a linked engine and invoked through the installed Quoin command, its source and trace tags remain with that engine and the result reports test outcomes only; it does not create or imply an accepted `FeatureRiskRating`. | Inspection |
-| FR-235-AC-10 | Given `quoin selftest --run` on Linux, a matching version-and-target runner is used; when the version or target has no release runner, or the runner cannot be fetched, execution returns an error before a case starts and reports no case as passed. Given macOS, Windows, or another unsupported operating system, it returns `unsupported-platform` before a case starts. | Test |
+| FR-235-AC-10 | Given `quoin selftest --run` on Linux, a matching version-and-target runner already installed locally is used; when that runner is absent, execution makes no network request, returns an error before a case starts, and reports no case as passed. Given macOS, Windows, or another unsupported operating system, it returns `unsupported-platform` before a case starts. | Test |
 | FR-235-AC-11 | Given a not-high-process-risk or unrated FR and any contents of a self-test asset tree, `quoin validation ratings --coverage` reports rating state and authored values, leaves the unrated FR as `unrated`, and does not inspect or report test trace markers; unreadable spec documents remain partial results. | Test |
 | FR-235-AC-12 | Given a published self-test runner, its executable and declared runtime files contain no private library linkage or private data beyond content already present in the installed command; the normal-suite library test harness is not published as a customer self-test runner. | Inspection |
 | FR-235-AC-13 | Given the matching runner release asset is available but no sibling source or specification repositories are checked out, `quoin selftest --run` invokes the installed command and records its result without attempting to access those repositories. | Test |

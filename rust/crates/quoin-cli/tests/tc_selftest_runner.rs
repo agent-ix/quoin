@@ -1,132 +1,135 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The installed binary's self-test command and retained result contract.
+//! Command-level test IDs shipped in the Quoin self-test runner (FR-235).
+
+#[cfg(target_os = "linux")]
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::Command;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 use ix_trace_rs::trace;
-use serde_json::Value;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
 
-#[trace("FR-235-AC-1")]
+fn quoin_binary() -> PathBuf {
+    std::env::var_os("QUOIN_SELFTEST_BINARY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_quoin")))
+}
+
+#[trace("FR-235-AC-1", "FR-235-AC-10")]
 #[test]
-fn installed_binary_runs_selected_embedded_case_and_retains_its_result() {
-    let temp_result = tempfile::tempdir();
-    assert!(
-        temp_result.is_ok(),
-        "temporary working directory is created"
-    );
-    let Some(temp) = temp_result.ok() else {
-        return;
-    };
-    let record_path = temp.path().join("selftest-result.json");
-    let output_result = Command::new(env!("CARGO_BIN_EXE_quoin"))
-        .current_dir(temp.path())
-        .args(["selftest", "--run", "--case", "selftest-list", "--out"])
-        .arg(&record_path)
-        .output();
-    assert!(output_result.is_ok(), "run installed Quoin binary");
-    let Some(output) = output_result.ok() else {
-        return;
-    };
+fn tc_selftest_runner_cli_reports_exact_installed_version() {
+    let output = Command::new(quoin_binary())
+        .arg("--version")
+        .output()
+        .expect("the selected Quoin binary starts");
     assert!(
         output.status.success(),
-        "selftest command failed: {}",
+        "quoin --version exited with {}: {}",
+        output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    let record_bytes = std::fs::read(&record_path).unwrap_or_default();
-    let record: Value = serde_json::from_slice(&record_bytes).unwrap_or(Value::Null);
-    let result = record
-        .get("results")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .find(|result| result.get("id").and_then(Value::as_str) == Some("selftest-list"));
-    assert_eq!(
-        result
-            .and_then(|result| result.get("status"))
-            .and_then(Value::as_str),
-        Some("pass")
+    assert!(
+        output.stderr.is_empty(),
+        "quoin --version wrote unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let actual = String::from_utf8(output.stdout).expect("version output is UTF-8");
+    if let Some(expected) = std::env::var_os("QUOIN_SELFTEST_EXPECT_VERSION") {
+        let expected = expected.to_string_lossy();
+        assert_eq!(actual, expected, "installed command version differs");
+    } else {
+        assert!(
+            actual.starts_with("0."),
+            "unexpected Quoin version output: {actual:?}"
+        );
+    }
+}
+
+#[trace("FR-235-AC-6")]
+#[test]
+fn tc_selftest_runner_cli_lists_configured_test_ids() {
+    let output = Command::new(quoin_binary())
+        .args(["selftest", "--list"])
+        .output()
+        .expect("the selected Quoin binary starts");
+    assert!(
+        output.status.success(),
+        "quoin selftest --list exited with {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let actual = String::from_utf8(output.stdout).expect("self-test list is UTF-8");
+    assert!(
+        actual.contains("tc_selftest_runner_cli_reports_exact_installed_version"),
+        "the configured version check is absent from selftest --list: {actual:?}"
+    );
+    assert!(
+        actual.contains("tc_selftest_runner_cli_lists_configured_test_ids"),
+        "the configured list check is absent from selftest --list: {actual:?}"
     );
 }
 
-#[cfg(unix)]
-#[trace("FR-235-AC-13")]
+#[cfg(target_os = "linux")]
+#[trace("FR-235-AC-10")]
 #[test]
-fn selftest_run_does_not_access_sibling_checkouts() {
-    let temp_result = tempfile::tempdir();
-    assert!(
-        temp_result.is_ok(),
-        "temporary working directory is created"
-    );
-    let Some(temp) = temp_result.ok() else {
-        return;
-    };
-    let bin = temp.path().join("bin");
-    assert!(
-        std::fs::create_dir(&bin).is_ok(),
-        "fake command directory is created"
-    );
-    let marker = temp.path().join("git-was-invoked");
-    let fake_git = bin.join("git");
-    let script = format!(
-        "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
-        marker.display()
-    );
-    assert!(
-        std::fs::write(&fake_git, script).is_ok(),
-        "fake git is written"
-    );
-    let mut permissions = match std::fs::metadata(&fake_git) {
-        Ok(metadata) => metadata.permissions(),
-        Err(error) => panic!("read fake git permissions: {error}"),
-    };
-    permissions.set_mode(0o755);
-    assert!(std::fs::set_permissions(&fake_git, permissions).is_ok());
+fn tc_selftest_missing_runner_refuses_without_network_access() {
+    let root = tempfile::tempdir().expect("temporary self-test root");
+    let cache = root.path().join("empty-cache");
+    let output_path = root.path().join("selftest.json");
+    let proxy = TcpListener::bind("127.0.0.1:0").expect("local network sentinel binds");
+    proxy
+        .set_nonblocking(true)
+        .expect("the network sentinel is nonblocking");
+    let proxy_url = format!("http://{}", proxy.local_addr().expect("sentinel address"));
 
-    let original_path = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(
-        std::iter::once(bin.clone()).chain(std::env::split_paths(&original_path)),
-    );
-    assert!(path.is_ok(), "fake command path is valid");
-    let record_path = temp.path().join("selftest-result.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
-        .current_dir(temp.path())
-        .env("PATH", path.unwrap_or_default())
-        .env("SPEC_OBJECTS_SAFETY_DIR", temp.path().join("absent-safety"))
-        .env(
-            "SPEC_OBJECTS_SECURITY_DIR",
-            temp.path().join("absent-security"),
-        )
-        .args(["selftest", "--run", "--case", "selftest-list", "--out"])
-        .arg(&record_path)
-        .output();
-    assert!(output.is_ok(), "installed self-test command runs");
-    let Some(output) = output.ok() else {
-        return;
-    };
+    let output = Command::new(quoin_binary())
+        .current_dir(root.path())
+        .args(["selftest", "--run", "--out"])
+        .arg(&output_path)
+        .env("QUOIN_SELFTEST_CACHE_DIR", &cache)
+        .env("HTTPS_PROXY", &proxy_url)
+        .env("https_proxy", &proxy_url)
+        .env("HTTP_PROXY", &proxy_url)
+        .env("http_proxy", &proxy_url)
+        .env("ALL_PROXY", &proxy_url)
+        .env("all_proxy", &proxy_url)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .output()
+        .expect("the installed Quoin binary starts");
+    assert!(!output.status.success(), "a missing runner fails closed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        output.status.success(),
-        "selftest failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        stderr.contains("matching self-test runner is unavailable"),
+        "{stderr}"
     );
     assert!(
-        !marker.exists(),
-        "selftest does not invoke git for sibling checkouts"
+        stderr.contains("makes no network requests and started no tests"),
+        "{stderr}"
     );
-    let bytes = std::fs::read(&record_path).unwrap_or_default();
-    let record: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    let result = record
-        .get("results")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .find(|result| result.get("id").and_then(Value::as_str) == Some("selftest-list"));
-    assert_eq!(
-        result
-            .and_then(|result| result.get("status"))
-            .and_then(Value::as_str),
-        Some("pass")
+    assert!(
+        !output_path.exists(),
+        "missing runner started no test and wrote no record"
+    );
+    let deadline = Instant::now() + Duration::from_millis(100);
+    let mut received_request = false;
+    while Instant::now() < deadline {
+        match proxy.accept() {
+            Ok((_stream, _address)) => {
+                received_request = true;
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("inspect local network sentinel: {error}"),
+        }
+    }
+    assert!(
+        !received_request,
+        "missing runner attempted an HTTP request before failing closed"
     );
 }
