@@ -13,9 +13,15 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard};
 use tempfile::TempDir;
 
+// Keep a fixture's copied executable setup and launches from overlapping with
+// another test thread's fixture lifecycle.
+static FIXTURE_LOCK: Mutex<()> = Mutex::new(());
+
 struct Fixture {
+    _fixture_lock: MutexGuard<'static, ()>,
     _root: TempDir,
     binary: PathBuf,
     home: PathBuf,
@@ -27,6 +33,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        let fixture_lock = FIXTURE_LOCK.lock().expect("workflow fixture lock");
         let root = tempfile::tempdir().expect("fixture root");
         let binary = root.path().join("relocated/quoin");
         fs::create_dir_all(binary.parent().expect("binary parent")).expect("binary directory");
@@ -51,6 +58,7 @@ impl Fixture {
         fs::create_dir_all(&bin).expect("runner bin directory");
 
         Self {
+            _fixture_lock: fixture_lock,
             _root: root,
             binary,
             home,
