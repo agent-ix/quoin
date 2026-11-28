@@ -13,7 +13,6 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use ix_trace_rs::trace;
