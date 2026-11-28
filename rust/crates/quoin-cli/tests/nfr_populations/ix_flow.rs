@@ -258,8 +258,14 @@ fn surfaced(cx: &Context, command: &CommandHelp, mode: &Mode) -> bool {
         operation.is_none_or(|wanted| operations.iter().any(|operation| operation == wanted));
     let surfaced = !output.status.success() && empty_success_is_refused && evidence && reached;
     if !surfaced {
+        use std::os::unix::process::ExitStatusExt;
+
+        let exit_status = output.status.code().map_or_else(
+            || format!("signal {:?}", output.status.signal()),
+            |code| format!("exit code {code}"),
+        );
         eprintln!(
-            "{}:{} was not surfaced: success={}, empty_success_is_refused={}, evidence={}, reached={}, stdout={:?}, stderr={:?}, operations={operations:?}",
+            "{}:{} was not surfaced: {exit_status}, success={}, empty_success_is_refused={}, evidence={}, reached={}, stdout={:?}, stderr={:?}, operations={operations:?}",
             command.id(),
             mode.id,
             output.status.success(),
@@ -296,8 +302,8 @@ fn tc_3004_empty_success_is_refused_with_no_stdout() {
 }
 
 /// NFR-007-M-1: each workflow command with each way `ix-flow` fails, as
-/// `command:mode`. Every pair is probed on its own thread, so the modes that
-/// run to `quoin`'s launch deadline cost one deadline, not one each.
+/// `command:mode`. A bounded worker pool runs the probes concurrently while
+/// limiting subprocess load when the full suite runs alongside other targets.
 pub(crate) fn external_tool_failures(cx: &Context) -> Probed {
     let commands = workflow_commands(cx);
     for command in &commands {
