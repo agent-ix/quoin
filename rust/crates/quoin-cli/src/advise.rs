@@ -30,6 +30,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     run_with_operations(arguments, crate::core_runtime::invoke)
 }
 
+#[implements("NFR-011-M-2")]
 fn run_with_operations(
     arguments: &ArgMatches,
     mut operation: impl FnMut(&str, &serde_json::Value) -> Result<Response, String>,

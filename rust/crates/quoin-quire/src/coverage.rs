@@ -74,6 +74,7 @@ pub fn compute(request: &Request) -> Result<Outcome> {
     compute_with_spec_loader(request, false, |root| quire_rs::Spec::from_path(root))
 }
 
+#[implements("NFR-011-M-2")]
 pub(crate) fn compute_with_spec_loader(
     request: &Request,
     include_documents: bool,
@@ -113,6 +114,7 @@ pub fn document_snapshot(scope: &ScopeRoot) -> Result<Vec<DocumentRead>> {
     Ok(snapshot_from_spec(&spec))
 }
 
+#[implements("NFR-011-M-2")]
 fn snapshot_from_spec(spec: &quire_rs::Spec) -> Vec<DocumentRead> {
     let mut reads = spec
         .documents()

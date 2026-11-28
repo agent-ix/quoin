@@ -25,6 +25,7 @@ pub fn compute(request: &Request) -> Result<Inputs> {
     compute_with_spec_loader(request, |root| quire_rs::Spec::from_path(root))
 }
 
+#[implements("NFR-011-M-2")]
 fn compute_with_spec_loader(
     request: &Request,
     load_spec: impl FnOnce(&Path) -> quire_rs::Spec,

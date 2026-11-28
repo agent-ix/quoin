@@ -786,6 +786,7 @@ impl QuireHost for HostQuire {
         })
     }
 
+    #[implements("NFR-011-M-2")]
     fn advise_inputs(
         &self,
         scope: &Path,
