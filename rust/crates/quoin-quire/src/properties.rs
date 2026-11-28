@@ -33,6 +33,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Provenance;
@@ -427,7 +428,7 @@ pub fn classify(request: &Request) -> Result<Outcome> {
 ///
 /// The snapshot's selected paths become the command's document set; unreadable
 /// entries remain unresolved and are not reopened from disk.
-#[ix_trace_rs::implements("NFR-011-M-2")]
+#[implements("NFR-011-M-2")]
 pub fn classify_with_snapshot(
     request: &Request,
     snapshot: &[crate::coverage::DocumentRead],
