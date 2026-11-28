@@ -20,7 +20,10 @@ Follow these steps:
 
 ## Export GSN
 
+Create the output directory, then export the case.
+
 ```sh
+mkdir -p build
 quoin assurance --repo . --gsn > build/assurance-case.json
 ```
 
@@ -29,7 +32,6 @@ The file contains the validated GSN model. Quoin returns an error if the model c
 ## Export SACM
 
 ```sh
-mkdir -p build
 quoin assurance --repo . --sacm > build/assurance-case.xmi
 ```
 
