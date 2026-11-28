@@ -49,6 +49,7 @@
 #![warn(missing_docs, unreachable_pub)]
 #![warn(clippy::pedantic)]
 
+pub mod advise;
 pub mod assurance;
 pub mod clauses;
 pub mod coverage;

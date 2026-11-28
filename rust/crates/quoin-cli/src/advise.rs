@@ -4,9 +4,8 @@
 //! Rust adapter for retained `quoin advise`.
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
-
-use crate::core_runtime::invoke;
 
 pub(crate) fn command() -> Command {
     Command::new("advise")
@@ -26,31 +25,35 @@ pub(crate) fn command() -> Command {
         .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
 }
 
+#[implements("NFR-011-M-2")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+    run_with_operations(arguments, crate::core_runtime::invoke)
+}
+
+#[implements("NFR-011-M-2")]
+fn run_with_operations(
+    arguments: &ArgMatches,
+    mut operation: impl FnMut(&str, &serde_json::Value) -> Result<Response, String>,
+) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let modules = arguments
         .get_one::<String>("module")
         .map_or_else(Vec::new, |module| vec![module.clone()]);
-    let coverage = invoke(
-        "quire.coverage",
+    let inputs = operation(
+        "quire.advise_inputs",
         &serde_json::json!({ "scope": repo, "modules": modules }),
     )?;
-    if !coverage.outcome.carries_payload() {
-        return Ok(coverage);
+    if !inputs.outcome.carries_payload() {
+        return Ok(inputs);
     }
-    let properties = invoke(
-        "quire.properties",
-        &serde_json::json!({ "scope": repo, "modules": [], "documents": [] }),
-    )?;
-    if !properties.outcome.carries_payload() {
-        return Ok(properties);
-    }
+    let coverage = field(&inputs.payload, "coverage")?;
+    let properties = field(&inputs.payload, "properties")?;
     let catalog_request = if modules.is_empty() {
         serde_json::json!({})
     } else {
         serde_json::json!({ "roots": modules })
     };
-    let catalog = invoke("catalog.methods", &catalog_request)?;
+    let catalog = operation("catalog.methods", &catalog_request)?;
     if !catalog.outcome.carries_payload() {
         return Ok(catalog);
     }
@@ -58,22 +61,22 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if methods.as_array().is_none_or(Vec::is_empty) {
         return Err("no active module declares a `verification_catalog`, so there is nothing to advise from".to_owned());
     }
-    let store = invoke(
+    let store = operation(
         "evidence.audit_inputs",
         &serde_json::json!({ "repo": repo }),
     )?;
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
-    let advised = invoke(
+    let advised = operation(
         "auditor.advise",
         &serde_json::json!({
             "catalog": catalog.payload,
-            "obligations": field(&coverage.payload, "obligations")?,
-            "shapes": field(&properties.payload, "shapes")?,
+            "obligations": field(&coverage, "obligations")?,
+            "shapes": field(&properties, "shapes")?,
             "bindings": field(&store.payload, "bindings")?,
             "runs": field(&store.payload, "runs")?,
-            "diagnostics": field(&coverage.payload, "diagnostics")?,
+            "diagnostics": field(&coverage, "diagnostics")?,
         }),
     )?;
     if !advised.outcome.carries_payload() {
@@ -212,10 +215,16 @@ fn recommendations(advice: &serde_json::Value) -> Result<String, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "test fixtures may panic")]
+#[allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test fixtures may panic"
+)]
 mod tests {
-    use super::render;
+    use super::{command, render, run_with_operations};
+    use ix_cli_kit::exit::Outcome;
     use ix_trace_rs::trace;
+    use quoin_core::protocol::Response;
 
     #[trace("FR-031", "FR-062", "FR-102")]
     #[test]
@@ -249,5 +258,50 @@ mod tests {
             render(rows, rows).expect("valid advice renders"),
             "FR-001-AC-1  authored=Test  recommend: Analysis (characteristic, property); Test (risk); Inspection (review)  ⚠ mismatch\nNFR-001  authored=—  inconclusive  ⚠ uncatalogued\n\n2 of 2 obligation(s) shown. Of all 2: 1 mismatch, 1 uncatalogued, 1 inconclusive. Recommendations, not verdicts: confirm the method in spec review."
         );
+    }
+
+    /// Provenance: PLAT-2045.
+    #[trace("NFR-011-M-2")]
+    #[test]
+    fn advise_requests_both_axes_from_one_quire_operation() {
+        let arguments = command()
+            .try_get_matches_from(["advise", "--repo", "/caller", "--module", "/model"])
+            .expect("valid advise arguments");
+        let mut calls = Vec::new();
+        let result = run_with_operations(&arguments, |name, request| {
+            calls.push((name.to_owned(), request.clone()));
+            let payload = match name {
+                "quire.advise_inputs" => serde_json::json!({
+                    "coverage": {"obligations": [], "diagnostics": []},
+                    "properties": {"shapes": {}, "unresolved": []}
+                }),
+                "catalog.methods" => serde_json::json!({"methods": [{"name": "Test"}]}),
+                "evidence.audit_inputs" => serde_json::json!({"bindings": [], "runs": []}),
+                "auditor.advise" => serde_json::json!({"advice": []}),
+                other => panic!("unexpected operation {other}"),
+            };
+            Ok(Response {
+                payload,
+                diagnostics: Vec::new(),
+                outcome: Outcome::Ok,
+            })
+        })
+        .expect("advice result");
+
+        assert!(result.outcome.carries_payload());
+        assert_eq!(
+            calls
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "quire.advise_inputs",
+                "catalog.methods",
+                "evidence.audit_inputs",
+                "auditor.advise"
+            ]
+        );
+        assert_eq!(calls[0].1["scope"], "/caller");
+        assert_eq!(calls[0].1["modules"], serde_json::json!(["/model"]));
     }
 }

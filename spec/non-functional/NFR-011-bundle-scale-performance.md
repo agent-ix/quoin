@@ -84,27 +84,33 @@ NFR-011-M-2 guarantees one Quoin loader invocation for the caller-provided
 document root, followed by reuse of that returned `Spec` or snapshot by command
 consumers. Quire's corpus contract owns file selection and enumeration. Quoin
 does not specify or test how many filesystem syscalls the Quire constructor
-performs. Completeness returns its
-per-invocation snapshot to the CLI, which also reuses it for the overlap with its
-`--bundle` corpus. Matrix passes one Quire `Spec` to coverage and design-matrix
-computation. Advise and evidence audit still need to adopt and test an
-invocation-scoped snapshot.
+performs. Completeness returns its per-invocation snapshot to the CLI, which
+also reuses it for the overlap with its `--bundle` corpus. Matrix passes one
+Quire `Spec` to coverage and design-matrix computation. Advise passes the
+selected snapshot from its coverage `Spec` load into property classification.
+Evidence audit derives its obligations from its single coverage `Spec` load and
+does not request a second document snapshot.
 
 Tests assert that each command invokes its loader once for the caller-provided
 roots and that command consumers reuse the returned `Spec` or snapshot. Matrix
 asserts one `Spec` loader invocation for the caller's document root before
-coverage and design-matrix computation. Quire owns document selection and
-enumeration; these tests do not list fixture paths or observe filesystem
-syscalls inside Quire's constructor. Tests fail if a command invokes its loader
-more than once or a consumer reopens selected paths.
+coverage and design-matrix computation. Advise passes the returned snapshot to
+property classification; a focused test proves classification still works once
+the selected source file has been removed. Evidence audit tests that it issues
+one coverage request and no separate snapshot request. Quire owns document
+selection and enumeration; these tests do not list fixture paths or observe
+filesystem syscalls inside Quire's constructor. Tests fail if a command invokes
+its loader more than once or a consumer reopens selected paths.
 
 **Implementation status:** completeness reuses the selected snapshot, including
 documents that overlap its `--bundle` corpus. Matrix loads one Quire `Spec` and
-reuses it for coverage and design-matrix computation; a traced test asserts one
-loader invocation for the caller-provided document root. Advise and evidence
-audit remain open and NFR-011-M-2 is not met until those routes use and test the
-shared snapshot boundary. The 250-document timing measurements also remain
-open. The gap is `agent-ix/quoin#133`.
+reuses it for coverage and design-matrix computation. Advise loads one Quire
+`Spec` through coverage and passes the selected contents to property
+classification, avoiding its prior per-document rereads. Evidence audit uses
+one coverage load and consumes the derived obligations with store records. The
+focused tests cover the caller root, one loader invocation, snapshot forwarding
+and no-reopen behavior. The 250-document timing measurements remain open. The
+gap is `agent-ix/quoin#133`.
 
 ## Dependencies
 

@@ -371,6 +371,13 @@ pub trait QuireHost {
         modules: &[PathBuf],
     ) -> Result<quoin_quire::coverage::Outcome, quoin_quire::Error>;
 
+    /// Coverage and property-classification inputs derived from one document load.
+    fn advise_inputs(
+        &self,
+        scope: &Path,
+        modules: &[PathBuf],
+    ) -> Result<quoin_quire::advise::Inputs, quoin_quire::Error>;
+
     /// The design-bearing coverage matrix for one scope and module set.
     ///
     /// # Errors

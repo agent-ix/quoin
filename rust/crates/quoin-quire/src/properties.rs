@@ -33,6 +33,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Provenance;
@@ -418,6 +419,48 @@ pub fn documents_under_spec(scope: &ScopeRoot) -> Result<Vec<PathBuf>> {
 /// A document whose *own* frontmatter does not resolve is **not** an error; it
 /// is an [`Unresolved`] entry on the outcome.
 pub fn classify(request: &Request) -> Result<Outcome> {
+    classify_with_reader(request, |path| {
+        std::fs::read_to_string(path).map_err(|error| error.to_string())
+    })
+}
+
+/// Classify selected documents using contents retained from a Quire `Spec` load.
+///
+/// The snapshot's selected paths become the command's document set; unreadable
+/// entries remain unresolved and are not reopened from disk.
+#[implements("NFR-011-M-2")]
+pub fn classify_with_snapshot(
+    request: &Request,
+    snapshot: &[crate::coverage::DocumentRead],
+) -> Result<Outcome> {
+    let selected = snapshot
+        .iter()
+        .map(|document| document.path.clone())
+        .collect::<Vec<_>>();
+    let request = Request {
+        scope: request.scope.clone(),
+        modules: request.modules.clone(),
+        documents: selected,
+        archetype: request.archetype.clone(),
+    };
+    classify_with_reader(&request, |path| {
+        let matching = snapshot.iter().find(|document| document.path == path);
+        match matching {
+            Some(document) => document.content.clone().ok_or_else(|| {
+                document
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "selected document was unreadable".to_owned())
+            }),
+            None => Err("selected document is missing from the Spec snapshot".to_owned()),
+        }
+    })
+}
+
+fn classify_with_reader(
+    request: &Request,
+    mut read_document: impl FnMut(&Path) -> std::result::Result<String, String>,
+) -> Result<Outcome> {
     let mut notices = Vec::new();
     let registry = request.modules.resolve(&request.scope, &mut notices)?;
     // Criteria are classified against the merged model's declarations, so a
@@ -430,14 +473,12 @@ pub fn classify(request: &Request) -> Result<Outcome> {
     for path in &request.documents {
         let relative = request.scope.relativize(path)?;
         let absolute = request.scope.as_path().join(relative.as_str());
-        let text = match std::fs::read_to_string(&absolute) {
+        let text = match read_document(&absolute) {
             Ok(text) => text,
             Err(error) => {
                 unresolved.push(Unresolved {
                     document: relative.as_str().to_string(),
-                    reason: UnresolvedReason::Unreadable {
-                        detail: error.to_string(),
-                    },
+                    reason: UnresolvedReason::Unreadable { detail: error },
                 });
                 continue;
             }
@@ -510,7 +551,50 @@ fn archetype_of(text: &str) -> Option<String> {
 )]
 mod tests {
     use super::*;
+    use crate::ids::ModuleRoot;
+    use crate::modules::ModuleSelection;
     use ix_trace_rs::trace;
+
+    /// Provenance: PLAT-2045.
+    #[trace("NFR-011-M-2")]
+    #[test]
+    fn classify_reuses_snapshot_contents_without_reopening_selected_documents() {
+        let fixture_module = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("repo");
+        let content = std::fs::read_to_string(fixture_module.join("spec/FR-001-example.md"))
+            .expect("fixture source");
+        let repository = tempfile::tempdir().expect("temporary scope");
+        let spec = repository.path().join("spec");
+        std::fs::create_dir_all(&spec).expect("temporary spec root");
+        let path = spec.join("FR-001-example.md");
+        std::fs::write(&path, &content).expect("write selected document");
+        let canonical_path = path.canonicalize().expect("canonical fixture path");
+        let request = Request {
+            scope: ScopeRoot::open(repository.path()).expect("fixture scope"),
+            modules: ModuleSelection::Closed(vec![
+                ModuleRoot::open(fixture_module).expect("fixture module"),
+            ]),
+            documents: Vec::new(),
+            archetype: None,
+        };
+        let snapshot = [crate::coverage::DocumentRead {
+            path: canonical_path,
+            content: Some(content),
+            error: None,
+        }];
+        std::fs::remove_file(&path).expect("remove selected document after snapshot");
+
+        let outcome = classify_with_snapshot(&request, &snapshot)
+            .expect("classification uses retained content after source removal");
+        assert_eq!(outcome.report.documents.len(), 1);
+        assert_eq!(
+            outcome.report.documents[0].document,
+            "spec/FR-001-example.md"
+        );
+        assert_eq!(outcome.report.documents[0].criteria.len(), 2);
+    }
 
     #[test]
     fn tc_379_063_local_labels_are_the_engines_labels() {

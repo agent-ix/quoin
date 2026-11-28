@@ -5,6 +5,7 @@
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::ObligationId;
 use quoin_evidence::types::{Binding, RunRecord};
@@ -138,19 +139,31 @@ fn assemble_with_coverage_operation(
     repo: &str,
     coverage_operation: &str,
 ) -> Result<Assembly, String> {
+    assemble_with_operation(options, repo, coverage_operation, |operation, request| {
+        if operation == "quire.design_matrix" {
+            crate::core_runtime::invoke_declining(operation, request)
+        } else {
+            invoke(operation, request)
+        }
+    })
+}
+
+#[implements("NFR-011-M-2")]
+fn assemble_with_operation(
+    options: &AuditOptions,
+    repo: &str,
+    coverage_operation: &str,
+    mut operation: impl FnMut(&str, &serde_json::Value) -> Result<Response, String>,
+) -> Result<Assembly, String> {
     let modules = options.modules.clone();
     let coverage_request = &serde_json::json!({ "scope": repo, "modules": modules });
-    let coverage = if coverage_operation == "quire.design_matrix" {
-        crate::core_runtime::invoke_declining(coverage_operation, coverage_request)?
-    } else {
-        invoke(coverage_operation, coverage_request)?
-    };
+    let coverage = operation(coverage_operation, coverage_request)?;
     if !coverage.outcome.carries_payload() {
         return Ok(Assembly::Declined(coverage));
     }
     let obligations = field(&coverage.payload, "obligations")?;
     let policy = policy(options.independence_policy.as_deref(), &obligations)?;
-    let store = invoke(
+    let store = operation(
         "evidence.audit_inputs",
         &serde_json::json!({ "repo": repo, "independence_policy": policy }),
     )?;
@@ -162,7 +175,7 @@ fn assemble_with_coverage_operation(
     } else {
         serde_json::json!({ "roots": modules })
     };
-    let catalog = invoke("catalog.methods", &catalog_request)?;
+    let catalog = operation("catalog.methods", &catalog_request)?;
     if !catalog.outcome.carries_payload() {
         return Ok(Assembly::Declined(catalog));
     }
@@ -191,7 +204,7 @@ fn assemble_with_coverage_operation(
     }
     let audit_input = input.clone();
     let request = serde_json::json!({ "input": input });
-    let audited = invoke("auditor.audit", &request)?;
+    let audited = operation("auditor.audit", &request)?;
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
@@ -545,11 +558,71 @@ fn class_rows(class: &serde_json::Value) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "test fixtures may panic")]
+#[allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test fixtures may panic"
+)]
 mod tests {
+    use ix_cli_kit::exit::Outcome;
     use ix_trace_rs::trace;
+    use quoin_core::protocol::Response;
 
-    use super::{command, trace_bindings, values};
+    use super::{Assembly, AuditOptions, assemble_with_operation, command, trace_bindings, values};
+
+    /// Provenance: PLAT-2045.
+    #[trace("NFR-011-M-2")]
+    #[test]
+    fn evidence_audit_uses_one_coverage_load_for_its_bundle_input() {
+        let mut calls = Vec::new();
+        let assembly = assemble_with_operation(
+            &AuditOptions::default(),
+            "/caller",
+            "quire.coverage",
+            |name, request| {
+                calls.push((name.to_owned(), request.clone()));
+                let payload = match name {
+                    "quire.coverage" => serde_json::json!({
+                        "obligations": [], "diagnostics": [], "coverage_matrix": []
+                    }),
+                    "evidence.audit_inputs" => serde_json::json!({
+                        "bindings": [], "runs": [], "scans": [], "injections": [],
+                        "mock_inspection_suites": [], "vacuous_scan_suites": [],
+                        "independence": []
+                    }),
+                    "catalog.methods" => serde_json::json!({"methods": []}),
+                    "auditor.audit" => serde_json::json!({"report": {}}),
+                    other => panic!("unexpected operation {other}"),
+                };
+                Ok(Response {
+                    payload,
+                    diagnostics: Vec::new(),
+                    outcome: Outcome::Ok,
+                })
+            },
+        )
+        .expect("audit assembly");
+
+        assert!(matches!(assembly, Assembly::Audited(_)));
+        assert_eq!(
+            calls
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "quire.coverage",
+                "evidence.audit_inputs",
+                "catalog.methods",
+                "auditor.audit"
+            ]
+        );
+        assert_eq!(calls[0].1["scope"], "/caller");
+        assert!(
+            calls
+                .iter()
+                .all(|(name, _)| name != "quire.document_snapshot")
+        );
+    }
 
     /// Repeatable `--module` arguments reach the producer one by one and in the
     /// order supplied, so the catalog loader and native coverage read one array.

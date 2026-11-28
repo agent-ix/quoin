@@ -786,6 +786,18 @@ impl QuireHost for HostQuire {
         })
     }
 
+    #[implements("NFR-011-M-2")]
+    fn advise_inputs(
+        &self,
+        scope: &Path,
+        modules: &[PathBuf],
+    ) -> Result<quoin_quire::advise::Inputs, quoin_quire::Error> {
+        quoin_quire::advise::compute(&quoin_quire::coverage::Request {
+            scope: ScopeRoot::open(scope)?,
+            modules: Self::selection(modules)?,
+        })
+    }
+
     fn design_matrix(
         &self,
         scope: &Path,

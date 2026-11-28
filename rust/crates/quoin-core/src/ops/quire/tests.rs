@@ -120,6 +120,37 @@ impl QuireHost for FakeEngine {
                 message: "an advisory nobody has ever been shown".to_owned(),
                 path: None,
             }],
+            documents: Vec::new(),
+        })
+    }
+
+    fn advise_inputs(
+        &self,
+        scope: &Path,
+        modules: &[PathBuf],
+    ) -> Result<quoin_quire::advise::Inputs, quoin_quire::Error> {
+        self.record(scope, modules);
+        let mut report = quire_report();
+        report.obligations.clone_from(&self.obligations);
+        report.diagnostics.clone_from(&self.diagnostics);
+        report.coverage_matrix.clone_from(&self.matrix);
+        report
+            .carried_vocabulary
+            .clone_from(&self.carried_vocabulary);
+        Ok(quoin_quire::advise::Inputs {
+            coverage: quoin_quire::coverage::Outcome {
+                report,
+                notices: Vec::new(),
+                documents: self.snapshot.clone(),
+            },
+            properties: quoin_quire::properties::Outcome {
+                report: quoin_quire::properties::Report {
+                    documents: self.documents.clone(),
+                    engine: None,
+                },
+                unresolved: self.unresolved.clone(),
+                notices: Vec::new(),
+            },
         })
     }
 
@@ -212,6 +243,34 @@ fn design_matrix_is_registered_and_keeps_coverage_available() {
         None,
         "quire.coverage keeps its existing shape"
     );
+}
+
+/// Provenance: PLAT-2045.
+#[trace("NFR-011-M-2")]
+#[test]
+fn advise_inputs_returns_both_axes_from_its_single_host_call() {
+    let engine = FakeEngine {
+        documents: vec![Document {
+            document: "spec/FR-001.md".to_owned(),
+            archetype: "FR".to_owned(),
+            criteria: Vec::new(),
+        }],
+        ..FakeEngine::default()
+    };
+    assert!(crate::dispatch::OPERATIONS.contains(&"quire.advise_inputs"));
+    let response = crate::dispatch::dispatch(
+        "quire.advise_inputs",
+        &json!({ "scope": "/repo", "modules": ["/module"] }),
+        &Capabilities::with_quire(&engine),
+    )
+    .expect("advise inputs response");
+
+    assert_eq!(response.payload["coverage"]["obligations"], json!([]));
+    assert_eq!(response.payload["properties"]["shapes"], json!({}));
+    let calls = engine.seen.borrow();
+    assert_eq!(calls.len(), 1, "advise inputs performs one host Spec load");
+    assert_eq!(calls[0].scope, PathBuf::from("/repo"));
+    assert_eq!(calls[0].modules, [PathBuf::from("/module")]);
 }
 
 #[trace("NFR-011-M-2")]
