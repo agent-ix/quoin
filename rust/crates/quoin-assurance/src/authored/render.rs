@@ -95,8 +95,7 @@ pub fn render_authored_argument(view: &AuthoredArgumentView) -> String {
         let reference = challenge
             .resolution_ref
             .as_deref()
-            .map(|reference| format!(": {reference}"))
-            .unwrap_or_default();
+            .map_or_else(String::new, |reference| format!(": {reference}"));
         lines.push(format!(
             "- {} `{}` ({}): {} [{}{reference}]{}",
             mark(challenge.status == ChallengeViewStatus::Resolved),
