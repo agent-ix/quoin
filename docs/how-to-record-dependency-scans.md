@@ -1,0 +1,109 @@
+---
+type: how-to
+title: Record advisory and licence scans
+description: Retain cargo-audit and cargo-deny output and check SBOM licences against your own policy.
+---
+
+# Record advisory and licence scans
+
+Retain the output of your dependency scans, so the inventory report shows each
+component's advisories and licence findings.
+
+## Before you start
+
+You need Quoin, the default modules (`quoin module ensure-defaults`), a Git
+repository and an SBOM in CycloneDX or SPDX JSON, here `build/sbom.json`. The
+advisory steps also need `cargo-audit` and `cargo-deny` for a Rust project. Run
+the commands from the repository root.
+
+Follow these steps:
+
+1. Declare the scan suites.
+2. Record the advisory scans.
+3. Check licences against your policy.
+4. Read the findings.
+
+## Declare the scan suites
+
+Save this as `spec/evidence/suites.md`:
+
+```markdown
+---
+id: SR-001
+type: SuiteRegistry
+title: "Dependency scans"
+---
+
+# SR-001: Dependency scans
+
+## Suites
+
+| ID | Name | Command | Tool | Evidence Kind |
+|----|------|---------|------|---------------|
+| SUITE-001 | Rust advisories | `cargo audit --json` | cargo-audit | Static |
+| SUITE-002 | Advisories and bans | `cargo deny --format json check` | cargo-deny | Static |
+| SUITE-004 | Licence policy | `quoin evidence record` | licence-policy | Static |
+```
+
+## Record the advisory scans
+
+Both scanners exit nonzero when they find something. Record the output either
+way. `cargo-deny` writes its JSON to standard error.
+
+```sh
+mkdir -p build
+cargo audit --json > build/cargo-audit.json
+cargo deny --format json check advisories 2> build/cargo-deny.json
+quoin evidence record --suite SUITE-001 --tool "cargo-audit 0.23.0" \
+  --adapter cargo-audit --results build/cargo-audit.json
+quoin evidence record --suite SUITE-002 --tool "cargo-deny 0.22.2" \
+  --adapter cargo-deny --results build/cargo-deny.json
+```
+
+Give `--tool` the version your scanner prints.
+
+## Check licences against your policy
+
+Write the licences your project accepts in `licence-policy.yaml`. `deny` and
+`ban` are optional:
+
+```yaml
+format: licence-policy-v1
+allow: [MIT, Apache-2.0]
+deny: [GPL-3.0-only]
+ban:
+  - purl: pkg:npm/left-pad
+    reason: "abandoned"
+```
+
+Quoin compares the licences the SBOM states with this file. It ships no policy.
+
+```sh
+quoin evidence record --suite SUITE-004 --tool "licence-policy 1.0.0" \
+  --adapter licence-policy --policy licence-policy.yaml \
+  --results build/sbom.json
+```
+
+A component whose licence is not in `allow`, or that states none, gets a finding.
+An expression such as `MIT OR Apache-2.0` matches only when `allow` holds that
+exact text.
+
+## Read the findings
+
+[Build the software inventory](how-to-build-a-soup-inventory.md) from the same
+SBOM, then run its report:
+
+```sh
+quoin soup report --binding binding.json --as-of 2026-11-29T00:00:00Z
+```
+
+Each component lists its findings, and the report ends with the scans it read:
+
+```text
+  - cargo-audit RUSTSEC-2020-0071 time@0.1.43 (severity: vulnerability; scan 2026-11-29T08:46:24.586Z): unresolved: no disposition clause; VEX: no statement
+```
+
+## Result
+
+Each scan is retained under `spec/evidence/scans/`. Commit it with the project.
+The report reads the newest scan of each tool.

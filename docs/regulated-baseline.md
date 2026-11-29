@@ -220,3 +220,11 @@ acceptance process described above.
 - Read [setup](../setup.md) to diagnose local CLI configuration.
 - Read [assurance workflows](assurance-workflows.md) for evidence and approval
   records.
+- [Generate dossier documents](how-to-generate-a-dossier.md) and
+  [export them](how-to-export-a-dossier.md).
+- [Write a change record for approval](how-to-write-a-change-record.md).
+- [Check software safety class obligations](how-to-check-safety-class-obligations.md).
+- [Record advisory and licence scans](how-to-record-dependency-scans.md).
+- [Retain a customer-supplied record](how-to-retain-customer-supplied-records.md).
+- [Find the anomalies that name a requirement or hazard](how-to-find-anomalies-for-a-requirement.md).
+- [Review supplier feature ratings](how-to-review-feature-ratings.md).
