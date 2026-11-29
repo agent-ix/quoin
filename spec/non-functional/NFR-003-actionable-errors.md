@@ -48,15 +48,12 @@ agent recover in one step, whereas a silent failure stalls the loop.
 `tc_1650_nested_unknown_command_keeps_the_oclif_path_identity` assert that unknown commands
 and subcommands are refused with a non-zero exit.
 
-NFR-003-M-1 and NFR-003-M-2 are measured over command x error-class pairs by plans
-[MP-250](../assurance/MP-250-nfr003-actionable-failures.md) and
-[MP-251](../assurance/MP-251-nfr003-silent-failures.md), whose declared set the test
-`tc_3003_the_nfr003_populations_are_stated_by_class` (FR-131-AC-9) ties to what the producer
-enumerates from the binary's help text. The classes are unknown flag, unknown
-subcommand, missing argument, missing path, unknown type
-, malformed JSON input and catalog conflict; each is a module
-under `tests/nfr_populations/` and its test names the pairs that read below the target. A
-pair is actionable when the message names the cause and points to a next step. The population
+NFR-003-M-1 and NFR-003-M-2 are tested over command x error-class pairs (FR-131-AC-9),
+enumerated from the binary's help text. The classes are unknown flag, unknown
+subcommand, missing argument, missing path, unknown type, malformed JSON input and
+catalog conflict; each is a module under `tests/nfr_populations/` and its test names the
+pairs that read below the target. A pair is actionable when the message names the cause
+and points to a next step. The population
 is the failures the help text lets the producer construct: it excludes commands with a second
 required argument for the path and input classes, failures that need a staged evidence store
 or vocabulary module, and failures inside a running command.

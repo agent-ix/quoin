@@ -234,10 +234,14 @@ fn locate(candidate: &Path) -> Option<PathBuf> {
     if candidate.join("manifest.yaml").is_file() {
         return Some(candidate.to_path_buf());
     }
-    let entries = std::fs::read_dir(candidate).ok()?;
-    entries
+    let mut entries = std::fs::read_dir(candidate)
+        .ok()?
         .flatten()
         .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    entries.sort_unstable();
+    entries
+        .into_iter()
         .find(|path| path.join("manifest.yaml").is_file())
 }
 fn default_roots() -> Vec<String> {

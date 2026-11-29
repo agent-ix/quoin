@@ -4,12 +4,11 @@
 //! diagnostic names the cause and points to a next step (NFR-003-M-1), and it
 //! is not silent or partial (NFR-003-M-2).
 
-use std::collections::BTreeSet;
 use std::process::Output;
 
 use ix_trace_rs::trace;
 
-use super::{Probed, text};
+use super::text;
 
 /// Phrases by which a message points a caller to a next step: usage text, the
 /// help, or the names that were available.
@@ -70,29 +69,6 @@ pub(crate) fn names(message: &str, token: &str) -> bool {
 /// Whether `message` points to usage, help or the available names.
 pub(crate) fn points_forward(message: &str) -> bool {
     NEXT_STEPS.iter().any(|phrase| names(message, phrase))
-}
-
-/// The ids examined, those whose diagnostic was actionable (NFR-003-M-1), and
-/// those that failed silently or with partial output (NFR-003-M-2).
-pub(crate) fn probed(failures: &[Failure]) -> (Probed, Probed) {
-    let examined: BTreeSet<String> = failures.iter().map(|f| f.id.clone()).collect();
-    let select = |keep: fn(&Failure) -> bool| -> BTreeSet<String> {
-        failures
-            .iter()
-            .filter(|f| keep(f))
-            .map(|f| f.id.clone())
-            .collect()
-    };
-    (
-        Probed {
-            examined: examined.clone(),
-            matched: select(|f| f.actionable),
-        },
-        Probed {
-            examined,
-            matched: select(|f| f.silent),
-        },
-    )
 }
 
 #[trace("FR-131-AC-9")]
