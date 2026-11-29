@@ -4,8 +4,9 @@
 //! The host's GitHub evidence collector (FR-116, FR-184). A CI execution is
 //! admitted only from a signed execution observation that Engineering Assurance
 //! `execution-observation-verify` authenticates, checked against live
-//! `gh api` reads of the run, its attempt, job, artifact and dispatching
-//! principal. Nothing a workflow or a caller writes is trusted by itself.
+//! `gh api` reads of the run attempt, its job and the dispatching principal.
+//! The signed subjects bind the files, so no artifact is consulted. Nothing a
+//! workflow or a caller writes is trusted by itself.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -19,9 +20,6 @@ use serde_json::{Value, json};
 
 const REQUEST_PROTOCOL: &str = "engineering-assurance.execution-observation-verify-request/v1";
 const RESULT_PROTOCOL: &str = "engineering-assurance.execution-observation-verify-result/v1";
-/// The name prefix of the artifact an observing job uploads; the job id and
-/// run attempt follow.
-pub(crate) const ARTIFACT_PREFIX: &str = "execution-observation";
 
 /// One file the observation must bind: its signed subject name and digest.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,7 +143,6 @@ impl Collector {
             &format!("{run}/attempts/{}/jobs?per_page=100", verified.run_attempt),
             &predicate.job,
         )?;
-        self.require_artifact(&run, &predicate.job, verified.run_id, verified.run_attempt)?;
         let dispatcher_is_owner = self.is_owner(owner, &dispatcher)?;
         let invocation = ["run-package", "doctest"]
             .iter()
@@ -286,36 +283,6 @@ impl Collector {
             .collect())
     }
 
-    /// The run holds exactly one unexpired artifact of this job and attempt.
-    fn require_artifact(
-        &self,
-        run: &str,
-        job: &str,
-        run_id: u64,
-        run_attempt: u64,
-    ) -> Result<(), NotAdmitted> {
-        let expected = format!("{ARTIFACT_PREFIX}-{job}-{run_attempt}");
-        let response = self.api(&format!("{run}/artifacts?per_page=100"))?;
-        let owned = response
-            .get("artifacts")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|artifact| {
-                text(artifact, "/name") == Some(expected.as_str())
-                    && artifact.get("expired").and_then(Value::as_bool) == Some(false)
-                    && artifact.pointer("/workflow_run/id").and_then(Value::as_u64) == Some(run_id)
-            })
-            .count();
-        if owned == 1 {
-            Ok(())
-        } else {
-            Err(unavailable(format!(
-                "the run does not hold exactly one artifact named {expected}"
-            )))
-        }
-    }
-
     /// Whether the principal is an owner of the organization. A principal
     /// GitHub reports no membership for is not one.
     fn is_owner(&self, organization: &str, login: &str) -> Result<bool, NotAdmitted> {
@@ -366,7 +333,6 @@ mod tests {
         verified: Value,
         attempt: Value,
         jobs: Value,
-        artifacts: Value,
         /// The membership document, or `None` for HTTP 404.
         membership: Option<Value>,
     }
@@ -392,8 +358,6 @@ mod tests {
                 "triggering_actor": {"login": "owner1"}}),
             jobs: json!({"jobs": [{"name": "analysis", "conclusion": "success",
                 "labels": ["ubuntu-24.04"]}]}),
-            artifacts: json!({"artifacts": [{"name": "execution-observation-analysis-2",
-                "expired": false, "workflow_run": {"id": 100}}]}),
             membership: Some(json!({"role": "admin", "state": "active"})),
         }
     }
@@ -407,11 +371,23 @@ mod tests {
     }
 
     fn collect(answers: &Answers) -> Result<super::Collected, super::NotAdmitted> {
+        collect_for(answers, "runs/unit/a.json")
+    }
+
+    fn collect_for(
+        answers: &Answers,
+        subject: &str,
+    ) -> Result<super::Collected, super::NotAdmitted> {
         let directory = tempfile::tempdir().expect("tools");
         let verifier = directory.path().join("engineering-assurance");
+        // The stand-in answers only when the subjects it is asked about are
+        // the files named below.
         script(
             &verifier,
-            &format!("cat >/dev/null\nprintf '%s\\n' '{}'", answers.verified),
+            &format!(
+                "request=$(cat)\nsubjects=$(printf '%s' \"$request\" | sed 's/.*\"subject_path\":\"\\([^\"]*\\)\".*/\\1/')\ngrep -q 'runs/unit/a.json' \"$subjects\" || exit 3\nprintf '%s\\n' '{}'",
+                answers.verified
+            ),
         );
         let membership = answers.membership.as_ref().map_or_else(
             || "echo 'gh: Not Found (HTTP 404)' >&2; exit 1".to_owned(),
@@ -421,8 +397,8 @@ mod tests {
         script(
             &gh,
             &format!(
-                "case \"$2\" in\n*/jobs*) echo '{}';;\n*/artifacts*) echo '{}';;\n*/memberships/*) {membership};;\n*) echo '{}';;\nesac",
-                answers.jobs, answers.artifacts, answers.attempt
+                "case \"$2\" in\n*/jobs*) echo '{}';;\n*/memberships/*) {membership};;\n*) echo '{}';;\nesac",
+                answers.jobs, answers.attempt
             ),
         );
         Collector {
@@ -435,7 +411,7 @@ mod tests {
         .collect(
             "/bundle.json",
             &[Subject {
-                name: "runs/unit/a.json".to_owned(),
+                name: subject.to_owned(),
                 sha256: "a".repeat(64),
             }],
         )
@@ -472,6 +448,10 @@ mod tests {
             Cause::RecordConflict
         );
         assert_eq!(
+            refused(|a| a.attempt["id"] = json!(99)),
+            Cause::RecordConflict
+        );
+        assert_eq!(
             refused(|a| a.jobs["jobs"][0]["name"] = json!("other")),
             Cause::RecordConflict
         );
@@ -490,22 +470,13 @@ mod tests {
         );
     }
 
+    /// The files a record is read from are the subjects the verifier is asked
+    /// about, so a bundle that did not sign them admits nothing.
     #[trace("FR-184-AC-22")]
     #[test]
-    fn an_artifact_of_another_run_or_attempt_admits_nothing() {
-        assert_eq!(
-            refused(|a| a.artifacts["artifacts"][0]["workflow_run"]["id"] = json!(99)),
-            Cause::Unevaluated
-        );
-        assert_eq!(
-            refused(
-                |a| a.artifacts["artifacts"][0]["name"] = json!("execution-observation-analysis-1")
-            ),
-            Cause::Unevaluated
-        );
-        assert_eq!(
-            refused(|a| a.artifacts["artifacts"][0]["expired"] = json!(true)),
-            Cause::Unevaluated
-        );
+    fn a_bundle_is_verified_against_exactly_the_files_that_were_read() {
+        assert!(collect_for(&answers(), "runs/unit/a.json").is_ok());
+        let refused = collect_for(&answers(), "runs/unit/other.json").expect_err("refused");
+        assert_eq!(refused.0, Cause::Unevaluated);
     }
 }

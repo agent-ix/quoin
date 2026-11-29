@@ -67,7 +67,7 @@ input establishes nothing.
 
 | Artifact | Form | Admission |
 |---|---|---|
-| CI execution observation | An in-toto statement of predicate type `application/vnd.agent-ix.execution-observation.v1+json`, version 1, signed by the producing GitHub workflow over the files the job produced. The predicate states the job, the selected targets, each sub-invocation (argument vector, tool and version, features, non-secret environment, configuration sources, exit code and result) and each documentation example result. | Engineering-assurance `execution-observation-verify` authenticates the bundle and its subjects. The host then reads the live run attempt, job, artifact and triggering actor through `gh api` and refuses a contradiction. |
+| CI execution observation | An in-toto statement of predicate type `application/vnd.agent-ix.execution-observation.v1+json`, version 1, signed by the producing GitHub workflow over the files the job produced. The predicate states the job, the selected targets, each sub-invocation (argument vector, tool and version, features, non-secret environment, configuration sources, exit code and result) and each documentation example result. | Engineering-assurance `execution-observation-verify` authenticates the bundle and its subjects. The host then reads the live run attempt, job and triggering actor through `gh api` and refuses a contradiction. |
 | Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the host's allowed-signers file. |
 | Waiver | `quoin.waiver/v1` JSON in the repository: obligation, exact target, approval reference and reason. | As for an Inspection attestation. |
 
@@ -81,7 +81,25 @@ input claims a scope.
 
 **Reliance.** Each act kind needs its own FR-093 decision for its positive use:
 `qualify-analysis-act`, `qualify-inspection-act`, `qualify-gate-act` and
-`qualify-doctest-act`.
+`qualify-doctest-act`. The host counts a decision only when an admitted owner's
+signed commit introduced it (FR-093-AC-10).
+
+**Store discovery.** The host reads every `*.json` file under
+`spec/evidence/inspections` and `spec/evidence/waivers`; the caller names none.
+A file the checked-out commit holds that is missing or edited in the checkout
+refuses the read, so a failing record cannot be left out. A record of a protocol
+this build does not read is `unevaluated`.
+
+**Selected HEAD.** The selected source HEAD is the commit `git rev-parse HEAD`
+reports for the checkout. A caller value that differs refuses the read.
+
+**Gate and doctest acts.** A gate lane is `cargo clippy` with exactly the
+arguments and features the definition states, `--locked` optionally, and exactly
+`-- -D warnings`; a `RUSTFLAGS`-style variable may only deny warnings. A gate or
+doctest run comes from the declared workflow, started by `workflow_dispatch` or
+`push`. Every doctest invocation passes. A `compile_fail` example qualifies only
+when the toolchain compared its declared error code, which a nightly rustdoc or
+`RUSTC_BOOTSTRAP=1` does.
 
 **Current manual act.** An Inspection's performed revision is its introducing
 commit. It stays current while every material path of the target existed at
@@ -89,9 +107,12 @@ that commit and is unchanged at the selected HEAD.
 
 `quoin observe exec` and `quoin observe doctest` run one sub-invocation and
 journal what was observed. `quoin observe seal` writes the predicate and the
-SHA-256 checksum file the workflow attests. They authenticate nothing. A tool
-that answers no `--version` is identified by the producer name and version in
-the report it wrote to `--output`, when that report names the program that ran.
+SHA-256 checksum file the workflow attests. They authenticate nothing. A tool is
+identified after its invocation. Only a known tool is asked for `--version`;
+another program is identified by the producer name and version in the report the
+invocation created at `--output`, when that report names the program that ran.
+An invocation that cannot be identified or cannot start is journalled with
+result `error`. `observe doctest` runs with `RUSTC_BOOTSTRAP=1`.
 
 ## Inputs
 
@@ -288,7 +309,7 @@ qualification and no current downstream discharge.
 | FR-116-AC-17 | A waiver produces no positive qualification and no claim, and remains distinct from Pass, Skip, Fail and absence. A waiver admitted through its signed introducing commit is the `waived` cause (quire-rs FR-078-AC-8, rejected under `WaiverPolicy::Reject`, the default); one that admits no signer is `unevaluated`. | Test |
 | FR-116-AC-18 | The result exposes the host-admission and bounded authority basis for every positive decision; an unadmitted self-asserted context cannot obtain a positive decision merely by copying the expected field values. | Test |
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
-| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
+| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error, never runs an unknown program to learn its version, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
 
 ## Dependencies
 

@@ -194,6 +194,10 @@ pub fn qualify_inspection(
         let Some(target) = admitted.signed.record.targets.get(*index) else {
             continue;
         };
+        if let Some(unread) = unread_protocol(&admitted.signed.record.protocol, &locator) {
+            refusals.push(unread);
+            continue;
+        }
         if declared_method != Some(INSPECTION_METHOD) {
             refusals.push(refusal(
                 Cause::QualificationRejected,
@@ -238,12 +242,7 @@ pub fn qualify_inspection(
                 "the attestation records no question or no examined material",
             ));
         }
-        let failing = target
-            .questions
-            .iter()
-            .filter(|question| question.finding == Finding::Fail)
-            .map(|question| question.id.as_str())
-            .collect::<Vec<_>>();
+        let failing = failing_questions(target);
         if !failing.is_empty() {
             let current = admitted.material_current.get(*index) == Some(&Some(true));
             failed |= current && actor.is_some();
@@ -281,6 +280,27 @@ pub fn qualify_inspection(
     Qualification::NotQualified(refusals)
 }
 
+fn failing_questions(target: &InspectedTarget) -> Vec<&str> {
+    target
+        .questions
+        .iter()
+        .filter(|question| question.finding == Finding::Fail)
+        .map(|question| question.id.as_str())
+        .collect()
+}
+
+/// An attestation of a protocol this build does not read is unevaluated.
+fn unread_protocol(protocol: &str, locator: &RunLocator) -> Option<Refusal> {
+    (protocol != INSPECTION_PROTOCOL).then(|| {
+        refusal(
+            Cause::Unevaluated,
+            Premise::ToolAndConfiguration,
+            locator,
+            &format!("the attestation protocol {protocol:?} is not read"),
+        )
+    })
+}
+
 fn signer_premise<'a>(
     signer: &'a Signer,
     locator: &RunLocator,
@@ -309,15 +329,6 @@ fn revision_premise(
     refusals: &mut Vec<Refusal>,
 ) {
     let premise = Premise::PerformedRevision;
-    if host.selected_head_conflict {
-        refusals.push(refusal(
-            Cause::RecordConflict,
-            premise,
-            locator,
-            "the supplied selected source HEAD values conflict",
-        ));
-        return;
-    }
     let (Some(performed), Some(head)) = (&admitted.signed.commit, &host.selected_head) else {
         refusals.push(refusal(
             Cause::Unevaluated,
@@ -354,6 +365,14 @@ fn revision_premise(
 pub fn waiver_result(admitted: &AdmittedWaiver) -> Refusal {
     let waiver = &admitted.record;
     let locator = locator(admitted, &waiver.obligation);
+    if waiver.protocol != WAIVER_PROTOCOL {
+        return refusal(
+            Cause::Unevaluated,
+            Premise::ActorAuthority,
+            &locator,
+            &format!("the waiver protocol {:?} is not read", waiver.protocol),
+        );
+    }
     match &admitted.signer {
         Signer::Admitted { actor, .. } => Refusal {
             cause: Cause::Waived,

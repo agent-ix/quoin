@@ -10,17 +10,16 @@ use std::process::{Command, Output};
 use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_evidence::EvidenceSource;
-use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path, suite_dir};
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
 use quoin_evidence::qualify::{
     ActorAdmission, Cause, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION,
     RetainedRun, RunObservation, USE_DECISIONS,
 };
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{
-    list_recorded_suites, list_runs, read_trust_decisions, validate_run_record,
-};
-use quoin_evidence::types::{Binding, MockInjection, RunRecord};
+use quoin_evidence::store::{list_recorded_suites, list_runs, validate_run_record};
+use quoin_evidence::trust::validate_trust_decision;
+use quoin_evidence::types::{Binding, MockInjection, RunRecord, TrustDecision};
 use quoin_quire::coverage::Request as ScopeRequest;
 use quoin_quire::ids::{ModuleRoot, ScopeRoot};
 use quoin_quire::modules::ModuleSelection;
@@ -95,12 +94,6 @@ pub(crate) struct HostInputs {
     pub(crate) base_branch: String,
     /// The `gh` program; `gh` on `PATH` when empty.
     pub(crate) gh: std::ffi::OsString,
-    /// Repository paths of Inspection attestations.
-    pub(crate) inspections: Vec<String>,
-    /// Repository paths of waivers.
-    pub(crate) waivers: Vec<String>,
-    /// The selected source HEAD for manual records.
-    pub(crate) selected_head: Option<String>,
 }
 
 impl HostInputs {
@@ -120,9 +113,6 @@ impl HostInputs {
             github_repository: one("github-repository"),
             base_branch: one("base-branch").unwrap_or_else(|| "main".to_owned()),
             gh: std::ffi::OsString::new(),
-            inspections: many("inspection-attestation"),
-            waivers: many("waiver"),
-            selected_head: one("selected-head"),
         })
     }
 
@@ -143,7 +133,7 @@ impl HostInputs {
 }
 
 /// The host options of the evidence read commands, beside the trust inputs.
-pub(crate) fn host_arguments() -> [clap::Arg; 5] {
+pub(crate) fn host_arguments() -> [clap::Arg; 2] {
     let value = |name: &'static str, value_name: &'static str, help: &'static str| {
         clap::Arg::new(name)
             .long(name)
@@ -161,23 +151,6 @@ pub(crate) fn host_arguments() -> [clap::Arg; 5] {
             "base-branch",
             "BRANCH",
             "Protected branch holding the signer policy (default main).",
-        ),
-        value(
-            "inspection-attestation",
-            "FILE",
-            "Signed manual Inspection record in the repository; repeat to add.",
-        )
-        .action(clap::ArgAction::Append),
-        value(
-            "waiver",
-            "FILE",
-            "Signed waiver record in the repository; repeat to add.",
-        )
-        .action(clap::ArgAction::Append),
-        value(
-            "selected-head",
-            "SHA",
-            "Selected source HEAD for the manual records.",
         ),
     ]
 }
@@ -250,20 +223,14 @@ fn request(
     let canonical_repo = canonical_repo
         .to_str()
         .ok_or_else(|| "repository path is not UTF-8".to_owned())?;
-    let mut host = host_observations(
-        canonical_repo,
-        observations,
-        inputs.selected_head.as_deref(),
-    );
+    let mut host = host_observations(canonical_repo, observations, signature_verifier)?;
     host.repository.clone_from(&inputs.github_repository);
     host.inspections = crate::manual_acts::inspections(
         canonical_repo,
-        &inputs.inspections,
         signature_verifier,
         host.selected_head.as_deref(),
     )?;
-    host.waivers =
-        crate::manual_acts::waivers(canonical_repo, &inputs.waivers, signature_verifier)?;
+    host.waivers = crate::manual_acts::waivers(canonical_repo, signature_verifier)?;
     let current_formal_rule_status = observations
         .iter()
         .any(|observation| observation.run_kind.as_deref() == Some("formal_rule"))
@@ -609,6 +576,16 @@ impl RunSnapshot {
         authorized: &[String],
     ) -> RetainedRun {
         let observation = input.map_or_else(RunObservation::default, |input| {
+            let execution_refusal =
+                (input.protocol != crate::run_observation::PROTOCOL).then(|| {
+                    (
+                        Cause::Unevaluated,
+                        format!(
+                            "the run observation protocol {:?} is not read",
+                            input.protocol
+                        ),
+                    )
+                });
             let (actor, actor_rejection) = self.pair().map_or((None, None), |pair| {
                 actor_observation(repo, input, pair, signature_verifier, authorized)
             });
@@ -616,7 +593,7 @@ impl RunSnapshot {
                 run_kind: input.run_kind.clone(),
                 performed_revision: None,
                 execution: None,
-                execution_refusal: None,
+                execution_refusal,
                 actor,
                 actor_rejection,
                 current_formal_rule_status: current_formal_rule_status.cloned(),
@@ -693,29 +670,60 @@ fn fresh_formal_rule_status(
     crate::formal_rules::status_report_with_modules(status_arguments, module_paths).ok()
 }
 
+/// The checked-out commit, as `git` measures it.
+fn measured_head(repo: &str) -> Option<String> {
+    let output = git(repo, &["rev-parse", "--verify", "HEAD"]).ok()?;
+    let head = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+    (output.status.success() && valid_object_id(&head)).then_some(head)
+}
+
+/// The trust decisions of the store that an admitted owner's signed commit
+/// introduced. Any other file relies on nothing.
+fn admitted_trust_decisions(
+    repo: &str,
+    verifier: Option<&SignatureVerifier>,
+) -> Result<Vec<TrustDecision>, String> {
+    let directory = format!("spec/evidence/{TRUST_DIR}");
+    let mut admitted = Vec::new();
+    for (file, bytes) in crate::manual_acts::discover(repo, &directory)? {
+        // One malformed decision does not hide the others (FR-093).
+        let Ok(decision) = serde_json::from_slice::<TrustDecision>(&bytes) else {
+            continue;
+        };
+        if validate_trust_decision(&decision).is_err() {
+            continue;
+        }
+        let Some(verifier) = verifier else {
+            continue;
+        };
+        let signer = introducing_commit(repo, &[(file, &bytes)])
+            .map(|commit| admitted_signer(repo, &commit, verifier));
+        if matches!(signer, Some(Signer::Admitted { .. })) {
+            admitted.push(decision);
+        }
+    }
+    Ok(admitted)
+}
+
+/// The source HEAD is measured in the checkout; a caller value that differs from
+/// it is refused.
 fn host_observations(
     repo: &str,
     observations: &[RunObservationFile],
-    selected: Option<&str>,
-) -> HostObservations {
-    let supplied_heads = observations
-        .iter()
-        .filter_map(|observation| observation.selected_head.as_deref())
-        .chain(selected)
-        .collect::<Vec<_>>();
-    let heads = supplied_heads
-        .iter()
-        .copied()
-        .filter(|head| valid_object_id(head))
-        .collect::<std::collections::BTreeSet<_>>();
-    let selected_head_conflict = heads.len() > 1;
-    let selected_head_unavailable = supplied_heads.iter().any(|head| !valid_object_id(head));
-    let selected_head = (!selected_head_conflict && !selected_head_unavailable)
-        .then(|| heads.iter().next().map(|head| (*head).to_owned()))
-        .flatten();
-    let store = DiskEvidence::new(repo);
-    let mut skipped = Vec::new();
-    let decisions = read_trust_decisions(&store, &mut skipped).unwrap_or_default();
+    verifier: Option<&SignatureVerifier>,
+) -> Result<HostObservations, String> {
+    let selected_head = measured_head(repo);
+    if let Some(head) = &selected_head
+        && let Some(differing) = observations
+            .iter()
+            .filter_map(|observation| observation.selected_head.as_deref())
+            .find(|value| !value.is_empty() && !value.eq_ignore_ascii_case(head))
+    {
+        return Err(format!(
+            "run observation selected_head {differing:?} differs from the checked-out HEAD {head}"
+        ));
+    }
+    let decisions = admitted_trust_decisions(repo, verifier)?;
     // Trust decisions are append-only, so a revalidation is a new decision: the
     // one with the latest `decided_at` governs the use. Two distinct decisions
     // sharing that instant are ambiguous, and an ambiguous reliance is no
@@ -738,13 +746,12 @@ fn host_observations(
         .filter(|use_decision| **use_decision != POSITIVE_USE_DECISION)
         .filter_map(|use_decision| governing(use_decision))
         .collect();
-    HostObservations {
+    Ok(HostObservations {
         reliance,
         act_reliance,
         selected_head,
-        selected_head_conflict,
         ..HostObservations::default()
-    }
+    })
 }
 
 fn actor_observation(
@@ -1019,7 +1026,7 @@ mod tests {
     };
     use crate::run_observation::RunObservationFile;
     use ix_trace_rs::trace;
-    use quoin_evidence::qualify::RetainedRun;
+    use quoin_evidence::qualify::{Cause, RetainedRun};
     use quoin_evidence::source::DiskEvidence;
     use quoin_quire_types::Obligation;
     use std::fs;
@@ -1684,43 +1691,85 @@ mod tests {
         assert!(rejection.is_none());
     }
 
-    /// FR-153-AC-14: the selected HEAD is caller-supplied; conflicting valid
-    /// values are preserved as a conflict instead of consulting local Git.
+    /// FR-184-AC-22: one observation naming two analysis reports admits neither.
+    #[test]
+    fn one_bundle_naming_two_reports_is_a_record_conflict() {
+        let snapshot = |path: &str| RunSnapshot {
+            run: super::ParsedFile {
+                path: path.to_owned(),
+                bytes: RUN_BYTES.to_vec(),
+                value: serde_json::from_slice(RUN_BYTES).expect("run record"),
+            },
+            projection: Some(super::ParsedFile {
+                path: format!("analysis-reports/{path}"),
+                bytes: PROJECTION_BYTES.to_vec(),
+                value: serde_json::from_slice(PROJECTION_BYTES).expect("projection"),
+            }),
+        };
+        let snapshots = [snapshot("runs/unit/a.json"), snapshot("runs/unit/b.json")];
+        let inputs = super::HostInputs {
+            observations: snapshots
+                .iter()
+                .map(|snapshot| {
+                    serde_json::from_value(serde_json::json!({
+                        "protocol": crate::run_observation::PROTOCOL,
+                        "record": snapshot.run.path,
+                        "ci_observation": "bundle.json",
+                    }))
+                    .expect("observation")
+                })
+                .collect(),
+            signature_verifier: Some(SignatureVerifier {
+                executable: "engineering-assurance".into(),
+                allowed_signers: "allowed_signers".into(),
+                gitsign: None,
+            }),
+            github_repository: Some("agent-ix/quoin".to_owned()),
+            ..super::HostInputs::default()
+        };
+        let read = super::HostRead {
+            inputs: &inputs,
+            authorized: &[],
+            current_formal_rule_status: None,
+        };
+        let collected = super::collect_bundles(".", &snapshots, &read);
+        assert!(matches!(
+            collected.get("bundle.json"),
+            Some(Err((Cause::RecordConflict, _)))
+        ));
+    }
+
+    /// FR-153-AC-14: the selected HEAD is the one git reports for the checkout,
+    /// and a caller value that differs is refused.
     #[trace("FR-153-AC-14")]
     #[test]
-    fn conflicting_selected_heads_are_not_resolved_from_git() {
+    fn the_selected_head_is_measured_and_a_differing_caller_value_is_refused() {
         let (repo, _) = pair_repo();
-        let first = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        let second = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let observations = [first, second]
-            .into_iter()
-            .map(|head| {
+        let path = repo.path().to_str().expect("repo path");
+        let head = git(repo.path(), &["rev-parse", "HEAD"]);
+        let supplied = |value: &str| -> Vec<RunObservationFile> {
+            vec![
                 serde_json::from_value(serde_json::json!({
                     "protocol": crate::run_observation::PROTOCOL,
                     "record": RUN,
-                    "selected_head": head,
+                    "selected_head": value,
                 }))
-                .expect("observation")
-            })
-            .collect::<Vec<RunObservationFile>>();
-        let host = host_observations(
-            repo.path().to_str().expect("repo path"),
-            &observations,
-            None,
-        );
-        assert!(host.selected_head_conflict);
-        assert!(host.selected_head.is_none());
+                .expect("observation"),
+            ]
+        };
+        for accepted in [Vec::new(), supplied(&head), supplied(&head.to_uppercase())] {
+            let host = host_observations(path, &accepted, None).expect("measured");
+            assert_eq!(host.selected_head.as_deref(), Some(head.as_str()));
+        }
+        for refused in ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "HEAD"] {
+            let error = host_observations(path, &supplied(refused), None).expect_err("refused");
+            assert!(error.contains("differs"), "{error}");
+        }
 
-        let malformed = vec![
-            serde_json::from_value(serde_json::json!({
-                "protocol": crate::run_observation::PROTOCOL,
-                "record": RUN,
-                "selected_head": "",
-            }))
-            .expect("typed empty observation"),
-        ];
-        let host = host_observations(repo.path().to_str().expect("repo path"), &malformed, None);
-        assert!(!host.selected_head_conflict);
+        // Without a measurable HEAD a caller value selects nothing.
+        let bare = tempfile::tempdir().expect("no repository");
+        let host = host_observations(bare.path().to_str().expect("path"), &supplied(&head), None)
+            .expect("no head");
         assert!(host.selected_head.is_none());
     }
 
@@ -1757,43 +1806,74 @@ mod tests {
     }
 
     /// The decision with the latest `decidedAt` governs; a tie is no reliance.
-    #[trace("FR-093-AC-9")]
+    /// Only a decision a signed owner commit introduced is considered.
+    #[cfg(unix)]
     #[test]
     fn the_latest_trust_decision_for_the_use_governs() {
         let repo = tempfile::tempdir().expect("repository");
         let path = repo.path().to_str().expect("repo path");
-        let mut store = quoin_evidence::DiskEvidence::new(repo.path());
-        quoin_evidence::store::write_trust_decision(
-            &mut store,
-            &trust_decision("ETD-1", "2026-01-01T00:00:00Z", true),
-        )
-        .expect("first decision");
-        assert_eq!(
-            host_observations(path, &[], None)
+        git(repo.path(), &["init", "-q"]);
+        git(repo.path(), &["config", "user.name", "trust test"]);
+        git(repo.path(), &["config", "user.email", "t@example.invalid"]);
+        git(repo.path(), &["config", "commit.gpgsign", "false"]);
+        let tools = tempfile::tempdir().expect("tools");
+        let verifier = |status: &str| {
+            let allowed_signers = tools.path().join("allowed_signers");
+            fs::write(&allowed_signers, "fixture\n").expect("allowed signers");
+            SignatureVerifier {
+                executable: executable(
+                    tools.path(),
+                    &format!("ea-{status}"),
+                    &format!(
+                        "cat >/dev/null\nprintf '%s\\n' '{{\"protocol\":\"engineering-assurance.signature-verify-result/v1\",\"kind\":\"commit\",\"status\":\"{status}\",\"signer\":{{\"mapping\":\"mapped\",\"principal\":\"owner@example.invalid\"}}}}'"
+                    ),
+                ),
+                allowed_signers,
+                gitsign: None,
+            }
+        };
+        let signed = verifier("signed_valid");
+        let unsigned = verifier("unsigned");
+        let write = |id: &str, decided_at: &str, relied: bool| {
+            let mut store = quoin_evidence::DiskEvidence::new(repo.path());
+            quoin_evidence::store::write_trust_decision(
+                &mut store,
+                &trust_decision(id, decided_at, relied),
+            )
+            .expect("decision");
+        };
+        let commit = || {
+            git(repo.path(), &["add", "spec"]);
+            git(repo.path(), &["commit", "-q", "-m", "trust decision"]);
+        };
+        let relied = |verifier: Option<&SignatureVerifier>| {
+            host_observations(path, &[], verifier)
+                .expect("host")
                 .reliance
-                .expect("reliance")
-                .id
-                .as_str(),
-            "ETD-1"
-        );
+                .map(|decision| decision.id.as_str().to_owned())
+        };
+
+        // Written and not committed: nobody signed it.
+        write("ETD-1", "2026-01-01T00:00:00Z", true);
+        assert_eq!(relied(Some(&signed)), None);
+        commit();
+        assert_eq!(relied(Some(&signed)).as_deref(), Some("ETD-1"));
+        assert_eq!(relied(Some(&unsigned)), None);
+        assert_eq!(relied(None), None);
 
         // A revocation is a new decision, and it governs.
-        quoin_evidence::store::write_trust_decision(
-            &mut store,
-            &trust_decision("ETD-2", "2026-02-01T00:00:00Z", false),
-        )
-        .expect("revocation");
-        let governing = host_observations(path, &[], None)
-            .reliance
-            .expect("reliance");
-        assert_eq!(governing.id.as_str(), "ETD-2");
+        write("ETD-2", "2026-02-01T00:00:00Z", false);
+        commit();
+        assert_eq!(relied(Some(&signed)).as_deref(), Some("ETD-2"));
 
         // Two distinct decisions at the latest instant are ambiguous.
-        quoin_evidence::store::write_trust_decision(
-            &mut store,
-            &trust_decision("ETD-3", "2026-02-01T00:00:00Z", true),
-        )
-        .expect("tied decision");
-        assert!(host_observations(path, &[], None).reliance.is_none());
+        write("ETD-3", "2026-02-01T00:00:00Z", true);
+        commit();
+        assert_eq!(relied(Some(&signed)), None);
+
+        // A committed decision cannot be removed to change what governs.
+        fs::remove_file(repo.path().join("spec/evidence/trust/ETD-3.json")).expect("remove");
+        let error = host_observations(path, &[], Some(&signed)).expect_err("removed");
+        assert!(error.contains("missing or edited"), "{error}");
     }
 }

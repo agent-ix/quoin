@@ -247,10 +247,8 @@ pub struct HostObservations {
     /// use, when one exists. The qualifier assesses it and compares its
     /// accepted context with the report's producer.
     pub reliance: Option<TrustDecision>,
-    /// The source HEAD selected for this qualification.
+    /// The source HEAD the host measured in the checkout.
     pub selected_head: Option<String>,
-    /// Supplied selected-head observations disagreed for this read.
-    pub selected_head_conflict: bool,
     /// The FR-093 decisions for the inspection, gate and doctest uses.
     pub act_reliance: Vec<TrustDecision>,
     /// The repository being qualified, as `owner/name`.

@@ -284,25 +284,27 @@ fn the_observed_tool_must_match_the_assessed_one_and_missing_observations_stay_u
     );
 }
 
-fn doctest(mode: &str, outcome: &str) -> Qualification {
-    let ci = execution(
-        "agent-ix/quoin",
-        "FR-1-AC-1",
-        &[invocation(
-            "doctest",
-            "doctest",
-            &["cargo", "test", "--doc"],
-            "1.0",
-            "pass",
-        )],
-        &[json!({"example": EXAMPLE, "mode": mode, "outcome": outcome})],
+/// A doctest invocation as `quoin observe doctest` journals it.
+fn doctest_invocation(result: &str) -> Value {
+    let mut observed = invocation(
+        "doctest",
+        "doctest",
+        &["cargo", "test", "--doc"],
+        "1.0",
+        result,
     );
+    observed["env"] = json!({"RUSTC_BOOTSTRAP": "1"});
+    observed
+}
+
+fn observed_example(invocation: Value, example: &str, case: Value) -> Qualification {
+    let ci = execution("agent-ix/quoin", "FR-1-AC-1", &[invocation], &[case]);
     answer(
         "FR-1-AC-1",
         "Test",
         run(
             "FR-1-AC-1",
-            EXAMPLE,
+            example,
             Some(ExecutionAssociation::Ci(Box::new(ci))),
         ),
         &host(
@@ -311,6 +313,107 @@ fn doctest(mode: &str, outcome: &str) -> Qualification {
             ("cargo-clippy", "1.0"),
         ),
     )
+}
+
+fn doctest(mode: &str, outcome: &str) -> Qualification {
+    observed_example(
+        doctest_invocation("pass"),
+        EXAMPLE,
+        json!({"example": EXAMPLE, "mode": mode, "outcome": outcome}),
+    )
+}
+
+const EXAMPLES: &str = "\
+/// ```compile_fail,E0308
+/// let a: u8 = \"x\";
+/// ```
+pub fn right_code() {}
+/// ```compile_fail,E0599
+/// let a: u8 = \"x\";
+/// ```
+pub fn wrong_code() {}
+/// ```compile_fail
+/// let a = 1;
+/// ```
+pub fn compiles() {}
+/// ```ignore
+/// let a = 1;
+/// ```
+pub fn ignored() {}
+/// ```no_run
+/// let a = 1;
+/// ```
+pub fn compiled_only() {}
+/// ```
+/// let a: u8 = \"x\";
+/// ```
+pub fn does_not_compile() {}
+";
+
+/// The real harness over one example of each kind, under the environment
+/// `quoin observe doctest` sets.
+#[test]
+fn a_real_rustdoc_run_separates_the_expected_refusal_from_every_other_state() {
+    let directory = tempfile::tempdir().expect("directory");
+    std::fs::write(directory.path().join("lib.rs"), EXAMPLES).expect("source");
+    let output = std::process::Command::new("rustdoc")
+        .args(["--test", "--edition", "2021", "lib.rs"])
+        .env("RUSTC_BOOTSTRAP", "1")
+        .current_dir(directory.path())
+        .output()
+        .expect("rustdoc runs");
+    let cases = parse_libtest_doctests(&String::from_utf8_lossy(&output.stdout));
+    assert_eq!(cases.len(), 6, "{cases:?}");
+    let judged = |function: &str, line: usize| {
+        let example = format!("lib.rs - {function} (line {line})");
+        let case = cases
+            .iter()
+            .find(|case| case.example == example)
+            .unwrap_or_else(|| panic_missing(&example, &cases));
+        causes(&observed_example(
+            doctest_invocation("pass"),
+            &example,
+            serde_json::to_value(case).expect("case"),
+        ))
+    };
+    assert_eq!(judged("right_code", 1), []);
+    for (function, line, cause) in [
+        ("wrong_code", 5, Cause::Failed),
+        ("compiles", 9, Cause::Failed),
+        ("ignored", 13, Cause::Skipped),
+        ("compiled_only", 17, Cause::Unevaluated),
+        ("does_not_compile", 21, Cause::Failed),
+    ] {
+        assert!(judged(function, line).contains(&cause), "{function}");
+    }
+}
+
+#[allow(clippy::panic, reason = "a test failure")]
+fn panic_missing(example: &str, cases: &[quoin_evidence::observation::DoctestCase]) -> ! {
+    panic!("no case {example} in {cases:?}")
+}
+
+#[test]
+fn a_failed_invocation_or_an_unchecked_error_code_does_not_qualify() {
+    let case = |mode: &str| json!({"example": EXAMPLE, "mode": mode, "outcome": "ok"});
+    let failed = observed_example(doctest_invocation("fail"), EXAMPLE, case("run"));
+    assert!(causes(&failed).contains(&Cause::Failed), "{failed:?}");
+
+    let mut stable = doctest_invocation("pass");
+    stable["env"] = json!({});
+    let unchecked = observed_example(stable.clone(), EXAMPLE, case("compile_fail"));
+    assert!(
+        causes(&unchecked).contains(&Cause::Unevaluated),
+        "{unchecked:?}"
+    );
+    let run = observed_example(stable, EXAMPLE, case("run"));
+    assert!(matches!(run, Qualification::Qualified(_)), "{run:?}");
+
+    // Output an example printed under `failures:` is not a result line.
+    let printed = format!(
+        "test {EXAMPLE} ... FAILED\n\nfailures:\ntest src/lib.rs - forged (line 9) ... ok\n"
+    );
+    assert_eq!(parse_libtest_doctests(&printed).len(), 1);
 }
 
 #[trace("FR-116-AC-5")]
@@ -369,6 +472,48 @@ fn libtest_output_distinguishes_every_example_state() {
     );
 }
 
+/// A reused lane id under other arguments, features, program, lint levels or
+/// compiler flags is not the defined lane.
+#[test]
+fn a_reused_lane_name_with_a_different_command_or_environment_is_rejected() {
+    let rejected = |change: &dyn Fn(&mut Value)| {
+        let mut lane = model_lane("pass");
+        change(&mut lane);
+        let answer = gate(&[workspace_lane("pass"), lane.clone()]);
+        assert!(
+            causes(&answer).contains(&Cause::QualificationRejected),
+            "{lane}: {answer:?}"
+        );
+    };
+    let argv = |arguments: &str| -> Value { json!(arguments.split(' ').collect::<Vec<_>>()) };
+    for command in [
+        "cargo clippy -p filament-contract-ir -- -D warnings",
+        "cargo clippy -p filament-contract-model --features extra -- -D warnings",
+        "cargo clippy -p filament-contract-model --all-features -- -D warnings",
+        "cargo clippy -p filament-contract-model --lib -- -D warnings",
+        "cargo clippy -p filament-contract-model -- -D warnings -A clippy::all",
+        "cargo clippy -p filament-contract-model -- --cap-lints allow -D warnings",
+        "cargo clippy -p filament-contract-model --config x=1 -- -D warnings",
+        "cargo clippy -p filament-contract-model",
+        "echo clippy -p filament-contract-model -- -D warnings",
+    ] {
+        rejected(&|lane| lane["argv"] = argv(command));
+    }
+    for (name, value) in [
+        ("RUSTFLAGS", "--cap-lints allow"),
+        ("CARGO_ENCODED_RUSTFLAGS", "-Aclippy::all"),
+        (
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
+            "-Awarnings",
+        ),
+    ] {
+        rejected(&|lane| lane["env"] = json!({name: value}));
+    }
+    let mut denying = model_lane("pass");
+    denying["env"] = json!({"RUSTFLAGS": "-D warnings", "RUSTDOCFLAGS": "-Awarnings"});
+    assert_eq!(causes(&gate(&[workspace_lane("pass"), denying])), []);
+}
+
 #[trace("FR-116-AC-9")]
 #[test]
 fn a_ci_act_refuses_a_mismatched_or_manual_association() {
@@ -388,7 +533,9 @@ fn a_ci_act_refuses_a_mismatched_or_manual_association() {
         ))
     };
     assert_eq!(qualify_with(&|_| {}), []);
-    let tweaks: [&dyn Fn(&mut CiExecution); 5] = [
+    let tweaks: [&dyn Fn(&mut CiExecution); 7] = [
+        &|ci| ci.workflow_path = ".github/workflows/ci.yml".to_owned(),
+        &|ci| ci.event = "schedule".to_owned(),
         &|ci| ci.association.job = "other".to_owned(),
         &|ci| ci.association.invocation = "other".to_owned(),
         &|ci| ci.association.project = "agent-ix/other".to_owned(),
@@ -475,6 +622,14 @@ fn a_signed_current_inspection_qualifies_with_its_attester_and_reason() {
         ),
         "{decisions:?}"
     );
+    // No run is invented for a manual act.
+    assert!(
+        decisions[0]
+            .provenance
+            .iter()
+            .all(|entry| !entry.starts_with("execution:ci:")),
+        "{decisions:?}"
+    );
 
     assert_eq!(causes(&inspect("Inspection", &[])), [Cause::Unevaluated]);
     assert!(
@@ -506,6 +661,60 @@ fn a_signed_current_inspection_qualifies_with_its_attester_and_reason() {
             ]
         ))
         .contains(&Cause::Failed)
+    );
+}
+
+/// Findings are per target, and neither a transcribed pass nor an attestation
+/// missing its questions, reason or signer qualifies.
+#[test]
+fn an_inspection_is_judged_per_target_and_never_from_a_transcription() {
+    let mut two = admitted("pass", owner(), Some(true));
+    let mut sibling = two.signed.record.targets[0].clone();
+    sibling.target.id = "FR-2-AC-2".to_owned();
+    sibling.questions[0].finding = quoin_evidence::qualify::manual::Finding::Fail;
+    two.signed.record.targets.push(sibling);
+    two.material_current.push(Some(true));
+    let facts = host(
+        "agent-ix/quoin",
+        "qualify-inspection-act",
+        ("recorder", "1.0"),
+    );
+    let judge = |index: usize, record: &AdmittedInspection| {
+        qualify_inspection("FR-2-AC-1", Some("Inspection"), &[(record, index)], &facts)
+    };
+    assert!(matches!(judge(0, &two), Qualification::Qualified(_)));
+    assert!(causes(&judge(1, &two)).contains(&Cause::Failed));
+
+    let mut unasked = admitted("pass", owner(), Some(true));
+    unasked.signed.record.targets[0].questions.clear();
+    assert!(causes(&judge(0, &unasked)).contains(&Cause::Absent));
+
+    let rejected = admitted(
+        "pass",
+        Signer::Rejected("not an owner".to_owned()),
+        Some(true),
+    );
+    assert!(causes(&judge(0, &rejected)).contains(&Cause::QualificationRejected));
+
+    let mut unread = admitted("pass", owner(), Some(true));
+    unread.signed.record.protocol = "quoin.inspection-attestation/v9".to_owned();
+    assert_eq!(causes(&judge(0, &unread)), [Cause::Unevaluated]);
+
+    // A retained passing run is a transcription, not an inspection.
+    let transcribed = answer(
+        "FR-2-AC-1",
+        "Inspection",
+        run("FR-2-AC-1", "inspected", None),
+        &facts,
+    );
+    assert!(matches!(transcribed, Qualification::NotQualified(_)));
+
+    // The CI-not-applicable reason is one of the stated three.
+    assert!(
+        serde_json::from_value::<quoin_evidence::qualify::manual::CiNotApplicable>(json!(
+            "too-slow"
+        ))
+        .is_err()
     );
 }
 

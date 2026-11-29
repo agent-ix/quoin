@@ -9,12 +9,18 @@
 use std::path::{Component, Path};
 
 use ix_trace_rs::implements;
+use quoin_evidence::observation::Tool;
 use quoin_evidence::qualify::manual::{
-    AdmittedInspection, AdmittedWaiver, INSPECTION_PROTOCOL, InspectionAttestation, Signed, Signer,
-    WAIVER_PROTOCOL, Waiver,
+    AdmittedInspection, AdmittedWaiver, CiNotApplicable, INSPECTION_PROTOCOL, InspectedTarget,
+    InspectionAttestation, Signed, Signer, WAIVER_PROTOCOL, Waiver,
 };
 
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
+
+/// Where the store holds Inspection attestations.
+const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
+/// Where the store holds waivers.
+const WAIVERS_DIR: &str = "spec/evidence/waivers";
 
 /// A repository-relative path that stays inside the repository.
 fn relative(path: &str) -> bool {
@@ -25,19 +31,75 @@ fn relative(path: &str) -> bool {
             .all(|component| matches!(component, Component::Normal(_)))
 }
 
-fn read<T: serde::de::DeserializeOwned>(
-    repo: &str,
-    file: &str,
-    kind: &str,
-) -> Result<(Vec<u8>, T), String> {
-    if !relative(file) {
-        return Err(format!("{kind} {file} must be a repository-relative path"));
+/// Every `*.json` file of one store directory, with its bytes. The caller does
+/// not choose which are judged: a file the checked-out commit holds that is
+/// missing or edited is refused, so none can be dropped from a read.
+pub(crate) fn discover(repo: &str, directory: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let json = |path: &str| Path::new(path).extension() == Some("json".as_ref());
+    let mut found = std::collections::BTreeMap::new();
+    match std::fs::read_dir(Path::new(repo).join(directory)) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry.map_err(|error| format!("cannot list {directory}: {error}"))?;
+                let name = entry
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| format!("{directory} holds a file name that is not UTF-8"))?;
+                if json(&name) {
+                    let file = format!("{directory}/{name}");
+                    let bytes = std::fs::read(entry.path())
+                        .map_err(|error| format!("cannot read {file}: {error}"))?;
+                    found.insert(file, bytes);
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot list {directory}: {error}")),
     }
-    let bytes = std::fs::read(Path::new(repo).join(file))
-        .map_err(|error| format!("cannot read {kind} {file}: {error}"))?;
-    let record = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("cannot parse {kind} {file}: {error}"))?;
-    Ok((bytes, record))
+    // Outside a git repository nothing is committed and nothing is admitted.
+    let listed = git(
+        repo,
+        &[
+            "ls-tree",
+            "-z",
+            "--name-only",
+            "HEAD",
+            "--",
+            &format!("{directory}/"),
+        ],
+    )
+    .map_err(|error| format!("cannot run git: {error}"))?;
+    if listed.status.success() {
+        for file in String::from_utf8_lossy(&listed.stdout)
+            .split('\0')
+            .filter(|file| json(file))
+        {
+            let committed = git(repo, &["show", &format!("HEAD:./{file}")])
+                .map_err(|error| format!("cannot run git: {error}"))?;
+            if !committed.status.success() {
+                return Err(format!("cannot read the committed {file}"));
+            }
+            if found.get(file) != Some(&committed.stdout) {
+                return Err(format!(
+                    "{file} is committed at HEAD but missing or edited in the checkout"
+                ));
+            }
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+/// The protocol a record states and the whole value, for a record that may not
+/// have this build's shape.
+fn stated(file: &str, bytes: &[u8]) -> Result<(String, serde_json::Value), String> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|error| format!("cannot parse {file}: {error}"))?;
+    let protocol = value
+        .get("protocol")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok((protocol, value))
 }
 
 fn sign<T>(
@@ -110,26 +172,51 @@ fn material_unchanged(
     Some(unchanged)
 }
 
-/// Read and admit each Inspection attestation.
+/// An attestation of a protocol this build does not read keeps only the
+/// targets it names, which the qualifier then reports as unevaluated.
+fn unread_attestation(protocol: String, value: &serde_json::Value) -> InspectionAttestation {
+    InspectionAttestation {
+        protocol,
+        targets: value
+            .get("targets")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| serde_json::from_value(entry.get("target")?.clone()).ok())
+            .map(|target| InspectedTarget {
+                target,
+                material: Vec::new(),
+                questions: Vec::new(),
+            })
+            .collect(),
+        procedure: String::new(),
+        recording_tool: Tool {
+            name: String::new(),
+            version: String::new(),
+        },
+        ci_not_applicable_reason: CiNotApplicable::RequiresHumanJudgement,
+    }
+}
+
+/// Read and admit every Inspection attestation in the store.
 #[implements("FR-116-AC-2")]
 pub(crate) fn inspections(
     repo: &str,
-    files: &[String],
     verifier: Option<&SignatureVerifier>,
     selected_head: Option<&str>,
 ) -> Result<Vec<AdmittedInspection>, String> {
-    files
-        .iter()
-        .map(|file| {
-            let (bytes, record): (_, InspectionAttestation) =
-                read(repo, file, "inspection attestation")?;
-            if record.protocol != INSPECTION_PROTOCOL {
-                return Err(format!(
-                    "inspection attestation {file} has protocol {:?}, expected {INSPECTION_PROTOCOL}",
-                    record.protocol
-                ));
-            }
-            let signed = sign(repo, file, &bytes, verifier, record);
+    discover(repo, INSPECTIONS_DIR)?
+        .into_iter()
+        .map(|(file, bytes)| {
+            let (protocol, value) = stated(&file, &bytes)?;
+            let record = if protocol == INSPECTION_PROTOCOL {
+                serde_json::from_value(value).map_err(|error| {
+                    format!("cannot parse inspection attestation {file}: {error}")
+                })?
+            } else {
+                unread_attestation(protocol, &value)
+            };
+            let signed = sign(repo, &file, &bytes, verifier, record);
             let material_current = signed
                 .record
                 .targets
@@ -151,23 +238,19 @@ pub(crate) fn inspections(
         .collect()
 }
 
-/// Read and admit each waiver.
+/// Read and admit every waiver in the store. A waiver of a protocol this build
+/// does not read that names no target concerns no obligation.
 #[implements("FR-116-AC-17")]
 pub(crate) fn waivers(
     repo: &str,
-    files: &[String],
     verifier: Option<&SignatureVerifier>,
 ) -> Result<Vec<AdmittedWaiver>, String> {
-    files
-        .iter()
-        .map(|file| {
-            let (bytes, record): (_, Waiver) = read(repo, file, "waiver")?;
-            if record.protocol != WAIVER_PROTOCOL {
-                return Err(format!(
-                    "waiver {file} has protocol {:?}, expected {WAIVER_PROTOCOL}",
-                    record.protocol
-                ));
-            }
+    let mut waivers = Vec::new();
+    for (file, bytes) in discover(repo, WAIVERS_DIR)? {
+        let (protocol, value) = stated(&file, &bytes)?;
+        let record = if protocol == WAIVER_PROTOCOL {
+            let record: Waiver = serde_json::from_value(value)
+                .map_err(|error| format!("cannot parse waiver {file}: {error}"))?;
             if record.target.id != record.obligation
                 || record.approval_ref.is_empty()
                 || record.reason.is_empty()
@@ -176,9 +259,24 @@ pub(crate) fn waivers(
                     "waiver {file} needs a matching target, an approval_ref and a reason"
                 ));
             }
-            Ok(sign(repo, file, &bytes, verifier, record))
-        })
-        .collect()
+            record
+        } else {
+            let Some(target) = value.get("target").and_then(|target| {
+                serde_json::from_value::<quoin_quire_types::TargetLocus>(target.clone()).ok()
+            }) else {
+                continue;
+            };
+            Waiver {
+                protocol,
+                obligation: target.id.clone(),
+                target,
+                approval_ref: String::new(),
+                reason: String::new(),
+            }
+        };
+        waivers.push(sign(repo, &file, &bytes, verifier, record));
+    }
+    Ok(waivers)
 }
 
 #[cfg(all(test, unix))]
@@ -277,7 +375,7 @@ mod tests {
         let keys = tempfile::tempdir().expect("tools");
         let signed = verifier(keys.path(), &introduced, "signed_valid");
         let read = |head: &str| {
-            inspections(path, &[FILE.to_owned()], Some(&signed), Some(head))
+            inspections(path, Some(&signed), Some(head))
                 .expect("attestation")
                 .remove(0)
         };
@@ -296,14 +394,30 @@ mod tests {
         let changed = commit(repo.path(), "change material");
         assert_eq!(read(&changed).material_current, [Some(false)]);
 
-        // Edited bytes were introduced by no commit.
+        // A committed record cannot be edited or removed to drop it from a read.
         let mut edited = attestation();
         edited["procedure"] = json!("rewritten");
         fs::write(repo.path().join(FILE), edited.to_string()).expect("edit");
-        assert!(matches!(
-            read(&changed).signed.signer,
-            Signer::Unavailable(_)
-        ));
+        let refused = inspections(path, Some(&signed), Some(&changed)).expect_err("edited");
+        assert!(refused.contains("missing or edited"), "{refused}");
+        fs::remove_file(repo.path().join(FILE)).expect("remove");
+        let refused = inspections(path, Some(&signed), Some(&changed)).expect_err("removed");
+        assert!(refused.contains("missing or edited"), "{refused}");
+
+        // A record nobody committed is read and admits nobody.
+        fs::write(repo.path().join(FILE), attestation().to_string()).expect("restore");
+        let added = "spec/evidence/inspections/b.json";
+        let mut other_protocol = attestation();
+        other_protocol["protocol"] = json!("quoin.inspection-attestation/v9");
+        fs::write(repo.path().join(added), other_protocol.to_string()).expect("added");
+        let all = inspections(path, Some(&signed), Some(&changed)).expect("both");
+        assert_eq!(all.len(), 2);
+        assert!(matches!(all[1].signed.signer, Signer::Unavailable(_)));
+        assert_eq!(
+            all[1].signed.record.protocol,
+            "quoin.inspection-attestation/v9"
+        );
+        assert_eq!(all[1].signed.record.targets.len(), 1);
     }
 
     #[trace("FR-116-AC-17")]
@@ -322,9 +436,8 @@ mod tests {
         let tools = tempfile::tempdir().expect("tools");
         let unsigned = verifier(tools.path(), &introduced, "unsigned");
         for configured in [Some(&unsigned), None] {
-            let admitted = waivers(path, &[file.to_owned()], configured).expect("waiver");
+            let admitted = waivers(path, configured).expect("waiver");
             assert!(matches!(admitted[0].signer, Signer::Unavailable(_)));
         }
-        assert!(waivers(path, &["../w.json".to_owned()], None).is_err());
     }
 }

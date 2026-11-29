@@ -34,7 +34,7 @@ impl Hosts {
 }
 
 /// A verifier that reports one verified observation of `revision`, and a `gh`
-/// that reports the matching run, job, artifact and owner.
+/// that reports the matching run, job and owner.
 pub(crate) fn hosts(directory: &Path, revision: &str) -> Hosts {
     let verified = json!({
         "protocol": "engineering-assurance.execution-observation-verify-result/v1",
@@ -69,14 +69,11 @@ pub(crate) fn hosts(directory: &Path, revision: &str) -> Hosts {
     let jobs = json!({"jobs": [
         {"name": "analysis", "conclusion": "success", "labels": ["ubuntu-24.04"]}
     ]});
-    let artifacts = json!({"artifacts": [
-        {"name": "execution-observation-analysis-1", "expired": false, "workflow_run": {"id": 100}}
-    ]});
     let membership = json!({"role": "admin", "state": "active"});
     quoin_test_support::write_script(
         &directory.join("gh"),
         format!(
-            "#!/bin/sh\ncase \"$2\" in\n*/jobs*) echo '{jobs}';;\n*/artifacts*) echo '{artifacts}';;\n*/memberships/*) echo '{membership}';;\n*) echo '{attempt}';;\nesac\n"
+            "#!/bin/sh\ncase \"$2\" in\n*/jobs*) echo '{jobs}';;\n*/memberships/*) echo '{membership}';;\n*) echo '{attempt}';;\nesac\n"
         )
         .as_bytes(),
     )

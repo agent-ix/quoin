@@ -168,10 +168,15 @@ pub fn cargo_features(argv: &[String]) -> (Vec<String>, bool) {
 
 /// Read the documentation examples from libtest's stable output: result lines
 /// `test <example>[ - <mode>] ... ok|FAILED|ignored`, and `<example>: test`
-/// listing lines, which establish discovery only.
+/// listing lines, which establish discovery only. Reading stops at the
+/// `failures:` section, which replays what failing examples printed.
 #[must_use]
 pub fn parse_libtest_doctests(output: &str) -> Vec<DoctestCase> {
-    output.lines().filter_map(parse_doctest_line).collect()
+    output
+        .lines()
+        .take_while(|line| line.trim_end() != "failures:")
+        .filter_map(parse_doctest_line)
+        .collect()
 }
 
 fn parse_doctest_line(line: &str) -> Option<DoctestCase> {

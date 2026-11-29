@@ -176,6 +176,24 @@ impl Fixture {
         command.output().unwrap()
     }
 
+    /// Make the fixture a git checkout and return the HEAD `quoin` measures.
+    fn commit_head(&self) -> String {
+        let git = |arguments: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(self.repo.path())
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", stderr(&output));
+            stdout(&output).trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "selected"]);
+        git(&["rev-parse", "HEAD"])
+    }
+
     fn runs_exist(&self) -> bool {
         self.repo.path().join("spec/evidence/runs").exists()
     }
@@ -341,7 +359,6 @@ fn tc_001_new_runs_require_a_known_kind_and_legacy_analysis_projection_defaults_
     assert_eq!(projection["run_kind"], "analysis");
 
     let observation = fixture.home.path().join("legacy-observation.json");
-    let revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let record_path = recorded["run_path"]
         .as_str()
         .unwrap()
@@ -353,7 +370,6 @@ fn tc_001_new_runs_require_a_known_kind_and_legacy_analysis_projection_defaults_
             "protocol": "quoin.analysis-run-observation/v2",
             "record": record_path,
             "run_kind": "analysis",
-            "selected_head": revision,
         })
         .to_string(),
     )
@@ -517,14 +533,12 @@ fn assert_real_matrix_consumption(
     run: &str,
 ) -> Result<(), String> {
     let observation_path = fixture.home.path().join("run-observation.json");
-    let same_revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     std::fs::write(
         &observation_path,
         serde_json::json!({
             "protocol": "quoin.analysis-run-observation/v2",
             "record": run,
             "run_kind": "analysis",
-            "selected_head": same_revision,
         })
         .to_string(),
     )
@@ -601,7 +615,6 @@ fn assert_retained_run_projection(
 #[test]
 fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
     const RUN: &str = "runs/SUITE-SMT/2026-01-01T00~3A00~3A00Z.json";
-    const SELECTED: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const PERFORMED: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     let fixture = fixture();
     let spec = SPEC.replace("|  |\n", "| Analysis |\n")
@@ -656,10 +669,11 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
     assert_eq!(sibling.len(), 1, "{sibling:?}");
     assert_eq!(sibling[0]["status"], "absent");
 
+    let selected = fixture.commit_head();
     let mut observation_data = serde_json::json!({
         "protocol": "quoin.analysis-run-observation/v2",
         "record": RUN,
-        "selected_head": SELECTED,
+        "selected_head": selected,
         "ci_observation": "bundle.json"
     });
     std::fs::write(&observation, observation_data.to_string()).unwrap();
@@ -675,7 +689,7 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
             .all(|item| item["status"] != "qualified-record")
     );
     let detail = format!(
-        "performed revision premise: performed revision {PERFORMED} is not the selected HEAD {SELECTED}"
+        "performed revision premise: performed revision {PERFORMED} is not the selected HEAD {selected}"
     );
     assert!(
         analysis.iter().any(|item| {
@@ -784,8 +798,8 @@ fn analysis_rows(
 fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     const RUN: &str = "runs/SUITE-SMT/2026-01-01T00~3A00~3A00Z.json";
     const PROJECTION: &str = "analysis-reports/SUITE-SMT/2026-01-01T00~3A00~3A00Z.json";
-    const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let fixture = fixture();
+    let head = fixture.commit_head();
     let spec = SPEC.replace("|  |\n", "| Analysis |\n")
         + "| FR-001-AC-2 | The reader shall report the refused field. | Analysis |\n";
     std::fs::write(fixture.repo.path().join("spec/FR-001-example.md"), spec).unwrap();
@@ -796,7 +810,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     let observation = serde_json::json!({
         "protocol": "quoin.analysis-run-observation/v2",
         "record": RUN,
-        "selected_head": HEAD,
+        "selected_head": head,
         "ci_observation": "bundle.json",
     });
     let statuses = |rows: &[serde_json::Value]| -> Vec<String> {
@@ -812,7 +826,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
 
     // Baseline: refused for the missing owner premises, with neither the
     // revision nor the conflict status the swaps below must introduce.
-    let rows = analysis_rows(&fixture, &observation, HEAD, "FR-001-AC-1");
+    let rows = analysis_rows(&fixture, &observation, &head, "FR-001-AC-1");
     assert!(
         !statuses(&rows).contains(&"qualified-record".to_owned()),
         "{rows:?}"
@@ -850,7 +864,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     assert!(!statuses(&rows).contains(&"qualified-record".to_owned()));
 
     // Criterion swapped: the report discharges AC-1 only; AC-2 has no record.
-    let rows = analysis_rows(&fixture, &observation, HEAD, "FR-001-AC-2");
+    let rows = analysis_rows(&fixture, &observation, &head, "FR-001-AC-2");
     assert_eq!(statuses(&rows), vec!["absent".to_owned()], "{rows:?}");
 
     // Report bytes swapped: the stored projection now claims a refuted verdict
@@ -862,7 +876,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     std::fs::write(&projection_path, projection.to_string()).unwrap();
     // The store as the command will read it, tampering included.
     let tampered = evidence_tree(&store);
-    let rows = analysis_rows(&fixture, &observation, HEAD, "FR-001-AC-1");
+    let rows = analysis_rows(&fixture, &observation, &head, "FR-001-AC-1");
     assert!(
         !statuses(&rows).contains(&"qualified-record".to_owned()),
         "{rows:?}"

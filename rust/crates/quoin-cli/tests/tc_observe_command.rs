@@ -69,6 +69,57 @@ fn a_tool_without_a_version_flag_is_identified_by_the_report_it_wrote() {
     );
 }
 
+/// A program that is not a known tool is never run a second time to be asked its
+/// version, and neither it nor one that cannot start is left out of the journal.
+#[cfg(unix)]
+#[test]
+fn an_unidentified_or_unspawnable_invocation_is_journalled_as_an_error() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let program = root.join("deploy");
+    quoin_test_support::write_script(&program, b"#!/bin/sh\necho \"$@\" >> calls\n")
+        .expect("stand-in");
+    // A report left by an earlier run identifies nothing.
+    std::fs::write(
+        root.join("old.json"),
+        json!({"producer": {"name": "deploy", "version": "9.9"}}).to_string(),
+    )
+    .expect("old report");
+    let exec = |id: &str, argv: &[&str]| {
+        let mut arguments = vec![
+            "exec",
+            "--journal",
+            "journal.json",
+            "--id",
+            id,
+            "--procedure",
+            "gate",
+            "--",
+        ];
+        arguments.extend(argv);
+        observe(root, &arguments)
+    };
+    let path = program.to_str().expect("path");
+    assert!(
+        !exec("unknown", &[path, "--output", "old.json"])
+            .status
+            .success()
+    );
+    assert!(!exec("missing", &["./no-such-program"]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("calls")).expect("calls"),
+        "--output old.json\n"
+    );
+    let journal: Value =
+        serde_json::from_slice(&std::fs::read(root.join("journal.json")).expect("journal"))
+            .expect("JSON");
+    for (index, name) in [(0, "deploy"), (1, "no-such-program")] {
+        let invocation = &journal["invocations"][index];
+        assert_eq!(invocation["result"], "error", "{invocation}");
+        assert_eq!(invocation["tool"], json!({"name": name, "version": ""}));
+    }
+}
+
 #[trace("FR-116-AC-20")]
 #[test]
 fn each_sub_invocation_is_journalled_and_sealed_with_its_result() {

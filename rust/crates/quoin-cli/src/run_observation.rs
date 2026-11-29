@@ -55,7 +55,7 @@ pub(crate) fn read_run_observations(paths: &[String]) -> Result<Vec<RunObservati
     for path in paths {
         let text = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read run observation {path}: {error}"))?;
-        let mut observation: RunObservationFile = serde_json::from_str(&text)
+        let mut observation = parse(&text)
             .map_err(|error| format!("cannot parse run observation {path}: {error}"))?;
         validate(&observation, path)?;
         if let Some(bundle) = &observation.ci_observation {
@@ -80,12 +80,29 @@ pub(crate) fn read_run_observations(paths: &[String]) -> Result<Vec<RunObservati
     Ok(observations)
 }
 
+/// One observation file. A file naming another protocol keeps only its protocol
+/// and record: nothing else in it is read, so its record stays unevaluated.
+fn parse(text: &str) -> Result<RunObservationFile, serde_json::Error> {
+    let value: Value = serde_json::from_str(text)?;
+    let text_of = |name: &str| value.get(name).and_then(Value::as_str);
+    match text_of("protocol") {
+        Some(protocol) if !protocol.is_empty() && protocol != PROTOCOL => Ok(RunObservationFile {
+            protocol: protocol.to_owned(),
+            record: text_of("record").unwrap_or_default().to_owned(),
+            run_kind: None,
+            selected_target: None,
+            selected_head: None,
+            ci_observation: None,
+            signature_result: None,
+            actor_authority: None,
+        }),
+        _ => serde_json::from_str(text),
+    }
+}
+
 fn validate(observation: &RunObservationFile, path: &str) -> Result<(), String> {
-    if observation.protocol != PROTOCOL {
-        return Err(format!(
-            "run observation {path} has protocol {:?}, expected {PROTOCOL}",
-            observation.protocol
-        ));
+    if observation.protocol.is_empty() {
+        return Err(format!("run observation {path} names no protocol"));
     }
     if observation.record.is_empty() || !canonical_run_path(&observation.record) {
         return Err(format!(
@@ -199,8 +216,8 @@ mod tests {
     }
 
     /// FR-153-AC-17: observation files reject malformed selectors, unknown
-    /// members, duplicate record selectors, the deleted self-asserted members
-    /// and the version 1 protocol.
+    /// members, duplicate record selectors and the deleted self-asserted
+    /// members; a version 1 file is not read and carries nothing but its record.
     #[trace("FR-153-AC-17")]
     #[test]
     fn malformed_and_duplicate_observation_inputs_are_refused() {
@@ -216,16 +233,16 @@ mod tests {
             "admission_ref": "policy-1",
             "authorized": ["FR-001-AC-1"],
         });
-        let mut version_one = observation("runs/unit/2026-11-13.json");
-        version_one["protocol"] = serde_json::json!("quoin.analysis-run-observation/v1");
         let traversal = observation("runs/unit/../2026-11-13.json");
+        let mut unnamed = observation("runs/unit/2026-11-13.json");
+        unnamed["protocol"] = serde_json::json!("");
         for refused in [
             unknown,
             checkout,
             association,
             authorized,
-            version_one,
             traversal,
+            unnamed,
         ] {
             let (directory, path) = file(&refused);
             assert!(
@@ -234,6 +251,18 @@ mod tests {
             );
             drop(directory);
         }
+
+        let mut version_one = observation("runs/unit/2026-11-13.json");
+        version_one["protocol"] = serde_json::json!("quoin.analysis-run-observation/v1");
+        version_one["checkout_sha"] = serde_json::json!("a".repeat(40));
+        version_one["selected_head"] = serde_json::json!("a".repeat(40));
+        version_one["run_kind"] = serde_json::json!("analysis");
+        let (directory, path) = file(&version_one);
+        let unread = read_run_observations(&[path]).expect("not an error");
+        let unread = unread.first().expect("one observation");
+        assert_eq!(unread.record, "runs/unit/2026-11-13.json");
+        assert!(unread.run_kind.is_none() && unread.selected_head.is_none());
+        drop(directory);
 
         let (directory, first) = file(&observation("runs/unit/2026-11-13.json"));
         let (directory_two, second) = file(&observation("runs/unit/2026-11-13.json"));

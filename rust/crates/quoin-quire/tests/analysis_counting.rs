@@ -189,35 +189,8 @@ fn admitted() -> HostObservations {
     HostObservations {
         reliance: Some(decision(("filament-analyze", "0.1.0"), &[])),
         selected_head: Some(HEAD.to_owned()),
-        selected_head_conflict: false,
         ..HostObservations::default()
     }
-}
-
-#[trace("FR-153-AC-14", "FR-116-AC-13")]
-#[test]
-fn conflicting_selected_heads_are_a_record_conflict() {
-    let store = satisfied_store(&[AC1]);
-    let host = HostObservations {
-        selected_head: None,
-        selected_head_conflict: true,
-        ..admitted()
-    };
-    let outcome = store.count(&[AC1], host);
-    assert_uncounted_naming(
-        &outcome,
-        CauseCode::RecordConflict,
-        "performed revision premise",
-    );
-    let refusal = evidence_result(&outcome, CauseCode::RecordConflict);
-    assert_eq!(refusal.requested_target, AC1);
-    let mut expected = expected_locator(&store.runs()[0]);
-    expected.run = format!(
-        "{}@{}",
-        store.runs()[0].record.suite,
-        store.runs()[0].record.timestamp
-    );
-    assert_eq!(refusal.locator.as_ref(), Some(&expected));
 }
 
 /// The admitted CI execution of the analysis act: the observed workflow,
@@ -1236,8 +1209,9 @@ fn count_with_execution(store: &Recorded, tweak: impl Fn(&mut CiExecution)) -> C
 fn a_differing_or_absent_context_value_gives_no_positive_decision() {
     let store = satisfied_store(&[AC1]);
     assert_eq!(counted(&count_with_execution(&store, |_| {})), 1);
-    let association: [fn(&mut CiExecution); 3] = [
+    let association: [fn(&mut CiExecution); 4] = [
         |ci| ci.workflow_path = ".github/workflows/other.yml".to_owned(),
+        |ci| ci.reference = "refs/heads/branch".to_owned(),
         |ci| ci.event = "push".to_owned(),
         |ci| ci.dispatcher_is_owner = false,
     ];
@@ -1248,7 +1222,14 @@ fn a_differing_or_absent_context_value_gives_no_positive_decision() {
             "execution association premise",
         );
     }
-    let configuration: [fn(&mut CiExecution); 2] = [
+    // The signed invocation states another version than the report the run
+    // retained: an identity only the workflow's own JSON carries.
+    let configuration: [fn(&mut CiExecution); 3] = [
+        |ci| {
+            for invocation in &mut ci.observation.invocations {
+                invocation.tool.version = "9.9.9".to_owned();
+            }
+        },
         |ci| ci.runner_labels = vec!["ubuntu-22.04".to_owned()],
         |ci| {
             for invocation in &mut ci.observation.invocations {
@@ -1268,6 +1249,26 @@ fn a_differing_or_absent_context_value_gives_no_positive_decision() {
         CauseCode::Unevaluated,
         "tool and configuration premise",
     );
+}
+
+#[test]
+fn a_missing_or_invalid_report_gives_no_positive_decision() {
+    let store = satisfied_store(&[AC1]);
+    let changed = |report: Option<Value>| {
+        let mut runs = store.runs();
+        for run in &mut runs {
+            run.report.clone_from(&report);
+        }
+        count(runs, store.bindings(), &[AC1], admitted())
+    };
+    for report in [
+        None,
+        Some(serde_json::json!({"protocol": "quoin.analysis-report-projection/v1"})),
+    ] {
+        let outcome = changed(report);
+        assert_eq!(counted(&outcome), 0, "{:?}", causes(&outcome));
+        assert_ne!(status(&outcome, AC1), CoverageMatrixStatus::QualifiedRecord);
+    }
 }
 
 #[trace("FR-184-AC-10", "FR-184-AC-11", "FR-184-AC-12", "FR-153-AC-15")]
@@ -1938,14 +1939,18 @@ fn swapping_the_report_bytes_refuses_as_a_record_conflict() {
             "consistency in suite SUITE-A reported failure".to_owned()
         )]
     );
-    // The report names another producer version than the relied-upon one.
+    // The report names another producer version than the relied-upon one and
+    // than the signed invocation.
     let outcome = count_runs(&store, admitted(), |run| {
         run.report.as_mut().unwrap()["producer"]["version"] = Value::from("9.9.9");
     });
     assert_refused_exactly(
         &outcome,
         AC1,
-        &[(CauseCode::QualificationRejected, "bounded reliance")],
+        &[
+            (CauseCode::QualificationRejected, "bounded reliance"),
+            (CauseCode::QualificationRejected, "tool and configuration"),
+        ],
     );
     // No report observation at all is unevaluated, not a pass by omission.
     let outcome = count_runs(&store, admitted(), |run| run.report = None);

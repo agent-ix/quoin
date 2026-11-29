@@ -25,13 +25,17 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const ABOUT: &str = "Record the execution observation a CI job signs.";
 
-/// The environment values an observation records. None of them is a secret.
+/// The environment values an observation records, beside the per-target
+/// `CARGO_TARGET_*_RUSTFLAGS`. None of them is a secret.
 const ENVIRONMENT: &[&str] = &[
+    "CARGO_BUILD_RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
     "CARGO_INCREMENTAL",
     "CARGO_PROFILE_DEV_DEBUG",
     "CARGO_PROFILE_TEST_DEBUG",
     "CI",
     "GITHUB_ACTIONS",
+    "RUSTC_BOOTSTRAP",
     "RUNNER_ARCH",
     "RUNNER_OS",
     "RUSTDOCFLAGS",
@@ -39,10 +43,23 @@ const ENVIRONMENT: &[&str] = &[
     "RUSTUP_TOOLCHAIN",
 ];
 
+/// Programs whose `--version` only prints a version. No other program is run a
+/// second time to be identified.
+const VERSIONED_PROGRAMS: &[&str] = &[
+    "cargo",
+    "cvc5",
+    "engineering-assurance",
+    "git",
+    "rustc",
+    "rustdoc",
+    "z3",
+];
 /// Cargo's own subcommands, which have no version of their own.
 const CARGO_BUILTINS: &[&str] = &[
     "bench", "build", "check", "doc", "run", "rustc", "rustdoc", "test",
 ];
+/// Cargo subcommands that report a version of their own.
+const CARGO_PLUGINS: &[&str] = &["audit", "clippy", "deny", "fmt", "nextest"];
 
 /// What has been observed so far in one job.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -169,51 +186,65 @@ fn write_json<T: Serialize>(path: &str, value: &T) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|error| format!("cannot write {path}: {error}"))
 }
 
-/// The tool an argument vector runs and the version it reports.
-fn tool(argv: &[String]) -> Result<Tool, String> {
-    let program = argv.first().ok_or("the argument vector is empty")?;
-    let base = Path::new(program)
-        .file_name()
-        .and_then(OsStr::to_str)
-        .ok_or("the program has no file name")?;
+/// The file name of the program an argument vector runs.
+fn program_name(argv: &[String]) -> Option<&str> {
+    Path::new(argv.first()?).file_name().and_then(OsStr::to_str)
+}
+
+/// The version a known tool reports; `None` for any other program, which is not
+/// run to find out.
+fn queried_tool(argv: &[String]) -> Option<Tool> {
+    let base = program_name(argv)?;
+    if !VERSIONED_PROGRAMS.contains(&base) {
+        return None;
+    }
+    // The toolchain selector chooses which tool answers.
+    let mut query = argv
+        .iter()
+        .skip(1)
+        .take_while(|argument| argument.starts_with('+'))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
     let subcommand = argv
         .iter()
         .skip(1)
         .find(|argument| !argument.starts_with(['+', '-']))
         .filter(|_| base == "cargo")
-        .filter(|subcommand| !CARGO_BUILTINS.contains(&subcommand.as_str()));
-    let (name, query) = match subcommand {
-        Some(subcommand) => (
-            format!("cargo-{subcommand}"),
-            vec![subcommand.as_str(), "--version"],
-        ),
-        None => (base.to_owned(), vec!["--version"]),
+        .map(String::as_str)
+        .filter(|subcommand| !CARGO_BUILTINS.contains(subcommand));
+    let name = match subcommand {
+        Some(subcommand) if CARGO_PLUGINS.contains(&subcommand) => {
+            query.push(subcommand);
+            format!("cargo-{subcommand}")
+        }
+        Some(_) => return None,
+        None => base.to_owned(),
     };
-    let output = Process::new(program)
-        .args(query)
-        .output()
-        .map_err(|error| format!("cannot read the version of {name}: {error}"))?;
+    query.push("--version");
+    let output = Process::new(argv.first()?).args(query).output().ok()?;
     let version = String::from_utf8_lossy(&output.stdout)
         .lines()
         .next()
         .map_or("", str::trim)
         .to_owned();
-    if !output.status.success() || version.is_empty() {
-        return Err(format!("{name} reported no version"));
-    }
-    Ok(Tool { name, version })
+    (output.status.success() && !version.is_empty()).then_some(Tool { name, version })
+}
+
+/// The file an invocation names with `--output`.
+fn output_argument(argv: &[String]) -> Option<&String> {
+    argv.iter()
+        .skip_while(|argument| *argument != "--output")
+        .nth(1)
 }
 
 /// The identity a tool without `--version` states in the report it wrote to
 /// `--output`, accepted only when that report names the program that ran.
-/// `filament-analyze` is such a tool.
+/// `filament-analyze` is such a tool. The caller asks only when the invocation
+/// created that file.
 fn tool_from_report(argv: &[String]) -> Option<Tool> {
-    let base = Path::new(argv.first()?).file_name()?.to_str()?;
-    let output = argv
-        .iter()
-        .skip_while(|argument| *argument != "--output")
-        .nth(1)?;
-    let report: serde_json::Value = serde_json::from_slice(&std::fs::read(output).ok()?).ok()?;
+    let base = program_name(argv)?;
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(output_argument(argv)?).ok()?).ok()?;
     let name = report.pointer("/producer/name")?.as_str()?;
     let version = report.pointer("/producer/version")?.as_str()?;
     (name == base && !version.is_empty()).then(|| Tool {
@@ -235,10 +266,18 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
     {
         return Err(format!("journal {path} already records invocation {id}"));
     }
-    let queried = tool(&argv);
+    // A report that was there before the run says nothing about this program.
+    let reported_before = output_argument(&argv).is_some_and(|file| Path::new(file).exists());
     let (program, rest) = argv.split_first().ok_or("the argument vector is empty")?;
     let mut process = Process::new(program);
     process.args(rest);
+    let mut env = recorded_environment();
+    if doctest {
+        // A stable rustdoc ignores the error code a `compile_fail` example
+        // declares; this makes it check the code.
+        process.env("RUSTC_BOOTSTRAP", "1");
+        env.insert("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned());
+    }
     let (exit_code, spawned, cases) = if doctest {
         match process.stderr(Stdio::inherit()).output() {
             Ok(output) => {
@@ -256,12 +295,27 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
             Err(_) => (None, false, Vec::new()),
         }
     };
-    let tool = queried.or_else(|error| tool_from_report(&argv).ok_or(error))?;
-    let result = match exit_code {
-        Some(0) => InvocationResult::Pass,
-        Some(_) => InvocationResult::Fail,
-        None => InvocationResult::Error,
+    // Identified only after the invocation, so asking cannot affect it.
+    let identified = spawned
+        .then(|| {
+            queried_tool(&argv).or_else(|| {
+                (!reported_before)
+                    .then(|| tool_from_report(&argv))
+                    .flatten()
+            })
+        })
+        .flatten();
+    // An invocation nobody can identify, or that did not start, is an error.
+    let result = match (&identified, exit_code) {
+        (Some(_), Some(0)) => InvocationResult::Pass,
+        (Some(_), Some(_)) => InvocationResult::Fail,
+        _ => InvocationResult::Error,
     };
+    let unidentified = identified.is_none();
+    let tool = identified.unwrap_or_else(|| Tool {
+        name: program_name(&argv).unwrap_or_default().to_owned(),
+        version: String::new(),
+    });
     journal.doctests.extend(cases);
     journal.invocations.push(Invocation {
         id: id.clone(),
@@ -269,14 +323,7 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
         features: cargo_features(&argv).0,
         argv,
         tool,
-        env: ENVIRONMENT
-            .iter()
-            .filter_map(|name| {
-                std::env::var(name)
-                    .ok()
-                    .map(|value| ((*name).to_owned(), value))
-            })
-            .collect::<BTreeMap<_, _>>(),
+        env,
         config_sources: values(arguments, "config-source"),
         exit_code,
         result,
@@ -284,14 +331,28 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
     write_json(&path, &journal)?;
     if result == InvocationResult::Pass {
         Ok(Response::ok(serde_json::json!({ "rendered": "" })))
-    } else if spawned {
+    } else if !spawned {
+        Err(format!("invocation {id} could not be run"))
+    } else if unidentified {
+        Err(format!(
+            "invocation {id}: the tool could not be identified; recorded as an error"
+        ))
+    } else {
         Err(format!(
             "invocation {id} did not pass (exit {})",
             exit_code.map_or_else(|| "none".to_owned(), |code| code.to_string())
         ))
-    } else {
-        Err(format!("invocation {id} could not be run"))
     }
+}
+
+fn recorded_environment() -> BTreeMap<String, String> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(name, _)| {
+            ENVIRONMENT.contains(&name.as_str())
+                || (name.starts_with("CARGO_TARGET_") && name.ends_with("_RUSTFLAGS"))
+        })
+        .collect()
 }
 
 #[implements("FR-116-AC-20")]

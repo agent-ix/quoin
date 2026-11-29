@@ -305,15 +305,6 @@ fn ci_actor(
 #[implements("FR-116-AC-7")]
 fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Refusal>) {
     let locator = probe.locator;
-    if probe.host.selected_head_conflict {
-        refusals.push(refusal(
-            Cause::RecordConflict,
-            Premise::PerformedRevision,
-            locator,
-            "run observations supply conflicting selected source HEAD values",
-        ));
-        return;
-    }
     let performed = probe
         .run
         .observation
@@ -336,7 +327,7 @@ fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<
             Cause::Unevaluated,
             Premise::PerformedRevision,
             locator,
-            "no selected source HEAD was supplied to compare with",
+            "no source HEAD was measured in the checkout to compare with",
         )),
         (Some(performed), Some(head)) if performed != head => refusals.push(refusal(
             Cause::WrongRevision,
@@ -481,6 +472,26 @@ fn ci_correlation(
             "the run belongs to another repository than the act's",
         );
     }
+    // The analysis act's own context is stricter; see `analysis_context`. A
+    // gate or doctest is credited to the run's actor, so a trigger without one
+    // (a schedule, for one) is refused.
+    let workflow = match act {
+        ActKind::Analysis => return,
+        ActKind::Gate(definition) => definition.workflow,
+        ActKind::Doctest => acts::OBSERVATION_WORKFLOW,
+    };
+    if execution.workflow_path != workflow {
+        refuse(
+            Cause::QualificationRejected,
+            "another workflow produced the run",
+        );
+    }
+    if !matches!(execution.event.as_str(), "workflow_dispatch" | "push") {
+        refuse(
+            Cause::QualificationRejected,
+            "the run was started by neither a manual dispatch nor a push",
+        );
+    }
 }
 
 /// The accepted FR-093 context of the analysis producer (FR-184): workflow,
@@ -542,6 +553,21 @@ fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut V
             tool,
             rejected,
             "the invocation did not run an identified filament-analyze",
+        );
+    }
+    // The report's producer is what the assessed context is compared with, so
+    // the signed invocation must name that same version.
+    let reported = probe
+        .run
+        .report
+        .as_ref()
+        .and_then(|report| report.get("producer"))
+        .and_then(|producer| text(producer, "version"));
+    if reported.is_some_and(|reported| reported != invocation.tool.version) {
+        refuse(
+            tool,
+            rejected,
+            "the observed invocation and the report state different producer versions",
         );
     }
     if !ANALYSIS_ARGUMENTS

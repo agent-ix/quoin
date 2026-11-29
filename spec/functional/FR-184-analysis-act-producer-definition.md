@@ -106,14 +106,14 @@ repository or dispatch principal differs from this context.
 The GitHub Actions runner SHALL be treated as an artifact publisher, not as the FR-116 observation authority.
 JSON the workflow emits does not authenticate itself. The host collector admits a CI observation only from the
 signed execution observation (FR-116) that engineering-assurance `execution-observation-verify` authenticates, and
-then reads the run attempt, job, artifact and triggering actor through the GitHub API. The FR-116 host SHALL reject
+then reads the run attempt, job and triggering actor through the GitHub API. The FR-116 host SHALL reject
 raw workflow output, caller-authored context and unverified collector data.
 
-The admitted artifact SHALL belong to the authenticated run and attempt. Its report SHALL validate under FR-151, and
-one `run-package` invocation yields one `filament.differential-report/v2` report. The signed observation's subjects
-are the retained run record and its FR-151 projection. No report or artifact digest is added to validation
-evidence, `RunRecord`, `RunEntry`, the report schema or its projection. Artifact filenames alone do not establish
-identity.
+The signed observation's subjects SHALL be the retained run record and its FR-151 projection, and its certificate
+states the run and attempt that signed them. The report SHALL validate under FR-151, and one `run-package`
+invocation yields one `filament.differential-report/v2` report. The signed invocation's tool version SHALL equal the
+report's producer version. No report or artifact digest is added to validation evidence, `RunRecord`, `RunEntry`,
+the report schema or its projection. No workflow artifact is required, so an expired artifact changes nothing.
 
 ### Source revision
 
@@ -349,9 +349,9 @@ The criteria describe the approved definition; none claims a live positive quali
 | FR-184-AC-17 | A report qualified with expected `run_kind: formal_rule` may qualify only when the FR-151 projection has the same run kind, its mapping matches every selected claim and source span, and a host-obtained FR-188 status recomputed at qualification for the selected repository HEAD reports every selected symbol `approved`. | Test |
 | FR-184-AC-18 | A formal-rule qualification whose projection lacks `run_kind: formal_rule`, whose report has no selection, whose mapping is missing, incomplete, extra, duplicate, or source-mismatched, or whose current FR-188 result reports a selected claim as `draft`, yields `qualification-rejected` with reason `draft_rule_in_judgement` and no positive decision; an unavailable current verifier/result remains `unevaluated`. | Test |
 | FR-184-AC-19 | An ordinary analysis report with no `formal_rule_selection` mapping remains eligible for qualification under the existing FR-116 premises and is not rejected as `draft_rule_in_judgement`. | Test |
-| FR-184-AC-20 | A `workflow_dispatch` run whose authenticated workflow, ref or dispatch principal differs from the owner-approved FR-093 context yields no positive decision. A revision or `filament-analyze` identity that is reported only by workflow-authored JSON is not admitted. | Test |
+| FR-184-AC-20 | A `workflow_dispatch` run whose authenticated workflow, ref or dispatch principal differs from the owner-approved FR-093 context yields no positive decision. A revision or `filament-analyze` identity that is reported only by workflow-authored JSON is not admitted: a signed invocation version that the report does not state is refused. | Test |
 | FR-184-AC-21 | A raw workflow-supplied run record, artifact locator, report or context object cannot establish execution association. The FR-116 host accepts a CI observation only from its host-authenticated GitHub evidence collector after collector-side API and artifact checks; missing or invalid collector authority leaves the association `unevaluated`. | Test |
-| FR-184-AC-22 | An artifact not belonging to the authenticated run and attempt, no report, multiple reports for one invocation, or a report that fails FR-151 validation yields no positive decision. The collector binds the selected report projection to the authenticated artifact/run/job/invocation observation without adding report or artifact digests. | Test |
+| FR-184-AC-22 | A signed observation whose subjects are not the files read, a run or attempt the live reads contradict, no report, multiple reports for one observation, or a report that fails FR-151 validation yields no positive decision. The collector binds the selected report projection to the authenticated run/job/invocation observation without adding report or artifact digests. | Test |
 | FR-184-AC-23 | An FR-093 assessment using the two `real-sat`/`real-unsat` controls alone, a category list without exact corpus identity, any stub-only corpus, or incomplete TC-006 validation evidence remains `unevaluated`; the owner-approved retained TC-006 corpus and its source revision, case identities, expected outcomes and observed results are required before analysis can qualify. | Test |
 | FR-184-AC-24 | An observed environment or producer/tool/configuration value that is absent from or differs from the owner-approved FR-093 context cannot produce a positive decision. The requirement names no fixed runner, language toolchain or executable version. | Test |
 | FR-184-AC-25 | A formal-rule projection whose mapping says `approved` from preparation time yields no positive decision when a fresh FR-188 verification at qualification reports the selected symbol `draft` with reason `changed_since_approval`; missing verifier/result remains `unevaluated`, and a current approved result is the positive control. | Test |

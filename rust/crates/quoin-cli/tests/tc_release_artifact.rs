@@ -26,7 +26,6 @@ use std::process::Command;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
 fn variable(name: &str) -> String {
@@ -94,7 +93,6 @@ fn lists(predicate: &Value, field: &str, id: &str) -> bool {
         .is_some_and(|tests| tests.iter().any(|test| test == id))
 }
 
-#[trace("FR-186-AC-1")]
 #[test]
 #[ignore = "needs a downloaded release-evidence artifact"]
 fn every_release_test_criterion_has_a_passing_binding() {
@@ -110,7 +108,6 @@ fn every_release_test_criterion_has_a_passing_binding() {
     }
 }
 
-#[trace("FR-186-AC-8")]
 #[test]
 #[ignore = "needs a downloaded release-evidence artifact"]
 fn a_null_run_digest_exports_a_failed_result() {
@@ -154,7 +151,6 @@ fn verify(bundle_path: &Path, tag: &str, work: &Path) -> bool {
             .is_ok_and(|result| result["status"] == "verified")
 }
 
-#[trace("FR-186-AC-6")]
 #[test]
 #[ignore = "needs a downloaded release-evidence artifact and Engineering Assurance"]
 fn engineering_assurance_accepts_only_the_signed_bytes_for_their_tag() {
@@ -165,16 +161,11 @@ fn engineering_assurance_accepts_only_the_signed_bytes_for_their_tag() {
     assert!(verify(&signed, &tag, work.path()));
 
     let mut tampered = bundle(&evidence);
-    let mut payload = STANDARD
-        .decode(
-            tampered["dsseEnvelope"]["payload"]
-                .as_str()
-                .expect("payload"),
-        )
-        .expect("base64");
-    let last = payload.len() - 2;
-    payload[last] ^= 1;
-    tampered["dsseEnvelope"]["payload"] = json!(STANDARD.encode(payload));
+    // Signed content changes and stays valid JSON, so only the signature can
+    // refuse it.
+    let mut altered = statement(&tampered);
+    altered["predicate"]["runs"][0]["recordPath"] = json!("runs/altered.json");
+    tampered["dsseEnvelope"]["payload"] = json!(STANDARD.encode(altered.to_string()));
     let tampered_path = work.path().join("tampered.json");
     fs::write(&tampered_path, tampered.to_string()).expect("tampered bundle");
     assert!(!verify(&tampered_path, &tag, work.path()));

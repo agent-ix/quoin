@@ -48,9 +48,9 @@ handling are:
 
 | Member | Contract |
 | --- | --- |
-| `protocol` | Required non-empty string. Exactly `quoin.analysis-run-observation/v2`. |
+| `protocol` | Required non-empty string. `quoin.analysis-run-observation/v2` is read. A file naming another protocol is not read beyond `protocol` and `record`, and its record is `unevaluated`. |
 | `record` | Required non-empty string. The exact canonical run-record path selected by FR-030, such as `runs/<suite>/<timestamp>.json`; it MUST be a relative canonical store path with no `.` or `..` path component and match one record in the selected store. It is a read-time locator, not a store field or pin. |
-| `selected_head` | Optional string. The full Git object id of the source HEAD selected by the host for this qualification call: exactly 40 or 64 ASCII hexadecimal characters. Empty or malformed values leave FR-116's `HostObservations.selected_head` unavailable and the performed-revision premise `unevaluated`. |
+| `selected_head` | Optional string. The caller's statement of the source HEAD. The read commands measure the HEAD themselves; a non-empty value that differs from it (ignoring hexadecimal case) refuses the read. It never supplies the HEAD. |
 | `ci_observation` | Optional non-empty string. The path of the signed execution-observation bundle (FR-116) of the CI run that produced the record; a relative path is relative to the observation file. The performed revision and the CI execution association come only from the admitted bundle. |
 | `signature_result` | Optional object containing one complete `engineering-assurance.signature-verify-result/v1` result for the commit that added the selected run and its FR-030 report projection, as defined by engineering-assurance FR-036 and FR-037. For a commit result, `verified_commit_id` MUST be present and equal the full Git object id the host resolves for that introducing commit. A missing, null, malformed, mismatched or unverifiable revision binding, or a tag result, leaves actor authority `unevaluated`; this input does not accept legacy results without `verified_commit_id`. |
 | `actor_authority` | Optional object with exactly the string members `actor` and `admission_ref`. Empty `actor` or `admission_ref`, or an absent `signature_result`, leaves actor authority `unevaluated`. `actor` MUST equal the accepted signature result's mapped signer principal; the input string does not establish identity. A key fingerprint is never an actor. The input claims no scope: an admitted owner is authorized for the selected inventory (FR-116). |
@@ -62,9 +62,8 @@ remain qualification input gaps rather than invented defaults. A present
 string is required, a missing required nested member, or an unknown member is
 malformed input and is refused; an empty required `protocol` or `record` and
 an empty `ci_observation` are also refused. Repeated option values refer to
-distinct canonical record paths and carry the same valid `selected_head` when
-that value is supplied. An empty `selected_head` is a validly typed but
-unavailable observation, not malformed JSON.
+distinct canonical record paths. An empty `selected_head` states nothing and is
+not malformed JSON.
 
 The read commands collect a bundle only when `--engineering-assurance` and
 `--github-repository` are supplied; `--base-branch` names the protected branch
@@ -74,8 +73,8 @@ its companion projection, by store-relative path and SHA-256 content identity.
 An item applies only to the canonical record named by `record`. The entry,
 obligation and declared method are taken from that selected record, its stored
 `traceIds` and the selected catalog; the observation file cannot choose or
-rewrite them. The host supplies the actual selected source HEAD as
-`selected_head`; this value is a read-time input, not persisted provenance. An
+rewrite them. The selected source HEAD is measured in the checkout at read time
+(`git rev-parse HEAD`); it is not persisted provenance. An
 observation file is a one-shot input for one read invocation, not a retained
 run history or a second evidence store.
 
@@ -204,14 +203,10 @@ Ruled by the owner; strict policy decided in quire-rs:
   `traceIds`, selected obligation and declared method.
 - The read commands SHALL NOT substitute a suite name, entry symbol, digest or another record's observation for that
   correlation.
-- The read commands SHALL use the supplied `selected_head` as FR-116's current selected source HEAD for analysis
-  qualification.
-- The host SHALL supply the actual selected source HEAD as `selected_head`.
-- The read commands SHALL NOT resolve `selected_head` from Git.
-- If `selected_head` is absent or is not a full 40- or 64-digit hexadecimal Git object id, then the qualifier SHALL
-  report `unevaluated` for the performed-revision premise.
-- If supplied `selected_head` values disagree across observation files, then the qualifier SHALL report
-  `record-conflict` for affected analysis entries.
+- The read commands SHALL use the commit `git rev-parse HEAD` reports for the checkout as FR-116's current selected
+  source HEAD for analysis qualification.
+- If a non-empty `selected_head` differs from that commit, then the read commands SHALL refuse the read.
+- If no HEAD can be measured, then the qualifier SHALL report `unevaluated` for the performed-revision premise.
 - The selected-HEAD observation SHALL apply only to the FR-116 analysis qualification path.
 - The selected-HEAD observation SHALL NOT change the legacy audit input assembly or add a commit field to the
   evidence store.
@@ -242,8 +237,10 @@ Ruled by the owner; strict policy decided in quire-rs:
 - If no `--run-observation` file selects a selected run record, then the qualifier SHALL retain its
   missing FR-116 premises as `unevaluated`.
 - The read commands SHALL NOT borrow observations from another record when no file selects a selected run record.
-- If an observation file has malformed JSON or an unsupported protocol, then the read commands SHALL refuse that
-  input without a report claiming positive qualification.
+- If an observation file has malformed JSON, then the read commands SHALL refuse that input without a report
+  claiming positive qualification.
+- If an observation file names another protocol, then the qualifier SHALL report `unevaluated` for its record.
+- If an observation file names another protocol, then the read commands SHALL read only its `protocol` and `record`.
 - If an observation file has an unknown root or authority member, then the read commands SHALL refuse that input without a report
   claiming positive qualification.
 - If multiple observation files select the same record or a file selects no canonical record in the selected store,
@@ -253,8 +250,8 @@ Ruled by the owner; strict policy decided in quire-rs:
 - The read commands SHALL validate each JSON member against the types and exact member sets in Inputs before
   constructing FR-116 typed observations; a wrongly typed or structurally incomplete input SHALL cause the read
   commands to refuse that input.
-- The read commands SHALL treat an empty `selected_head` as an unavailable performed-revision observation, and
-  empty `actor` or `admission_ref` as unavailable actor authority.
+- The read commands SHALL treat an empty `selected_head` as no statement, and empty `actor` or `admission_ref` as
+  unavailable actor authority.
 - The read commands SHALL compare `actor_authority.actor` with the mapped signer principal in the accepted signature
   result; a mismatch SHALL be `qualification-rejected` for actor authority.
 - The bridge SHALL count an analysis-backed obligation as covered only by a positive FR-116 decision, reconciled by
@@ -310,10 +307,10 @@ Ruled by the owner; strict policy decided in quire-rs:
 | FR-153-AC-11 | A passing report stated with `--discharges` for an obligation whose declared method is Test yields `qualification-rejected` naming the method and act pairing premise, with an approved producer definition and every other premise admitted, and is not counted. | Test |
 | FR-153-AC-12 | `quoin matrix` and derived `quoin assurance` accept repeatable `--run-observation FILE` inputs using one `quoin.analysis-run-observation/v2` object per canonical run-record path; the inputs name the signed observation bundle and supply actor-authority evidence without adding those fields to FR-030 run records. Both views expose the selected analysis result, FR-078 category, record locators and each unmet premise in their JSON and text output using the additive quoin-assurance output members defined by FR-115 and FR-040; the quire-rs FR-078 wire contract remains unchanged. | Test |
 | FR-153-AC-13 | An observation for another record cannot qualify the selected analysis result; the selected entry, obligation and declared method come from the canonical record and catalog; absent observations remain `unevaluated`; and no observation is reused by suite, symbol or request digest. | Test |
-| FR-153-AC-14 | A missing or malformed `selected_head`, or no admitted signed observation, remains `unevaluated` for performed revision; an observed commit differing from the selected HEAD yields `wrong-revision`; conflicting supplied `selected_head` values yield `record-conflict`; none produces `qualified-record`. | Test |
+| FR-153-AC-14 | The selected HEAD is the one git reports for the checkout, and a non-empty `selected_head` that differs refuses the read. With no measurable HEAD, or no admitted signed observation, performed revision remains `unevaluated`; an observed commit differing from the selected HEAD yields `wrong-revision`; none produces `qualified-record`. | Test |
 | FR-153-AC-15 | An absent or unverifiable signed observation remains `unevaluated` for execution association; a live read contradicting it yields `record-conflict`, an unsuccessful producing job yields `qualification-rejected`, and a caller-written CI association is refused as input; none produces `qualified-record`. | Test |
 | FR-153-AC-16 | Only an `actor_authority` with string `actor` and `admission_ref`, whose actor equals the complete FR-036 signature result's non-empty `signer.principal` for exact commit C with `kind` `commit`, `status` `signed_valid`, and `signer.mapping` `mapped`, satisfies actor authority; the host resolves C's full Git object id and requires `signature_result.verified_commit_id` to equal it. C's first-parent tree (or empty tree for a root commit) has neither selected canonical path and C adds both selected files with bytes matching the read pair. A later commit merely containing the pair, a commit adding only one member, a result for another commit with matching tree contents, or a byte mismatch does not satisfy actor authority. Empty actor/reference or missing, malformed or unverifiable signature evidence remains `unevaluated`; actor/principal mismatch, invalid, untrusted, unmapped or principal-less signatures are `qualification-rejected` naming actor authority. | Test |
-| FR-153-AC-17 | Invalid observation-file JSON/protocol, empty required `protocol` or `record`, wrongly typed or incomplete members, unknown members, duplicate record selectors or selectors outside the selected canonical store are refused without a report that claims positive qualification; a missing or invalid retained projection/run pair also cannot qualify; omitted observation files leave each affected result `unevaluated`. | Test |
+| FR-153-AC-17 | Invalid observation-file JSON, empty required `protocol` or `record`, wrongly typed or incomplete members, unknown members, duplicate record selectors or selectors outside the selected canonical store are refused without a report that claims positive qualification; a file naming another protocol, a missing or invalid retained projection/run pair cannot qualify; omitted observation files leave each affected result `unevaluated`. | Test |
 | FR-153-AC-18 | Actor authority remains `unevaluated` and no `qualified-record` is produced when C cannot be resolved, when `signature_result.verified_commit_id` is absent, null, malformed or differs from C's full Git object id, or when the supplied result is for a tag; only an exact commit-id match can continue actor qualification. | Test |
 
 ## Dependencies

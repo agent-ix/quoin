@@ -132,7 +132,6 @@ fn admitted() -> HostObservations {
     HostObservations {
         reliance: Some(decision()),
         selected_head: Some(HEAD.to_owned()),
-        selected_head_conflict: false,
         ..HostObservations::default()
     }
 }

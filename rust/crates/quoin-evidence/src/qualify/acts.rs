@@ -7,6 +7,9 @@
 //! A definition is Quoin-owned source, never a caller's file: a caller that
 //! could write the definition could also write the answer.
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use ix_trace_rs::implements;
 
 use super::premises::refusal;
@@ -21,20 +24,36 @@ use crate::observation::{
 pub const DOCTEST_METHOD: &str = "Test";
 /// The invocation procedure of a doctest run.
 pub const DOCTEST_PROCEDURE: &str = "doctest";
+/// The workflow that produces execution observations.
+pub(super) const OBSERVATION_WORKFLOW: &str = ".github/workflows/evidence-observation.yml";
+/// The only lint arguments a lane passes to Clippy.
+const DENY_WARNINGS: [&str; 2] = ["-D", "warnings"];
+/// The `RUSTFLAGS`-style values that change no lint level but deny warnings.
+const ADMITTED_RUSTFLAGS: [&str; 4] = ["", "-D warnings", "-Dwarnings", "-D\u{1f}warnings"];
 
-/// One required sub-invocation of a gate.
+/// Whether rustdoc compared the error code a `compile_fail` example declares.
+/// A stable rustdoc passes such an example on any compiler refusal; only a
+/// nightly one, or one under `RUSTC_BOOTSTRAP=1`, checks the code.
+fn checks_error_codes(invocation: &Invocation) -> bool {
+    invocation.tool.version.contains("-nightly")
+        || invocation
+            .env
+            .get("RUSTC_BOOTSTRAP")
+            .is_some_and(|value| value == "1")
+}
+
+/// One required sub-invocation of a gate: `cargo clippy`, exactly the stated
+/// arguments and features, then `-- -D warnings`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Lane {
     /// The lane's invocation id.
     pub id: &'static str,
     /// Argument runs that must appear, each contiguous.
     pub arguments: &'static [&'static [&'static str]],
-    /// Arguments that must not appear.
-    pub forbidden: &'static [&'static str],
-    /// Features that must be selected explicitly.
+    /// Arguments the definition also allows.
+    pub optional: &'static [&'static str],
+    /// The exact feature selection.
     pub features: &'static [&'static str],
-    /// Whether the lane must select no feature at all.
-    pub feature_free: bool,
 }
 
 /// The approved producer definition of one gate-shaped obligation.
@@ -48,6 +67,8 @@ pub struct GateDefinition {
     pub obligation: &'static str,
     /// The invocation procedure naming the gate.
     pub procedure: &'static str,
+    /// The workflow whose run observes the gate.
+    pub workflow: &'static str,
     /// Every lane that must have run and passed.
     pub lanes: &'static [Lane],
 }
@@ -58,29 +79,19 @@ pub const IR_MAKE_LINT: GateDefinition = GateDefinition {
     repository: "agent-ix/filament-contract-ir",
     obligation: "FR-038-AC-195",
     procedure: "make-lint",
+    workflow: OBSERVATION_WORKFLOW,
     lanes: &[
         Lane {
             id: "clippy-workspace",
-            arguments: &[
-                &["clippy"],
-                &["--workspace"],
-                &["--all-targets"],
-                &["-D", "warnings"],
-            ],
-            forbidden: &[],
+            arguments: &[&["--workspace"], &["--all-targets"]],
+            optional: &["--locked"],
             features: &["conformance-cli"],
-            feature_free: false,
         },
         Lane {
             id: "clippy-model",
-            arguments: &[
-                &["clippy"],
-                &["-p", "filament-contract-model"],
-                &["-D", "warnings"],
-            ],
-            forbidden: &["--workspace"],
+            arguments: &[&["-p", "filament-contract-model"]],
+            optional: &["--locked"],
             features: &[],
-            feature_free: true,
         },
     ],
 };
@@ -142,28 +153,66 @@ pub(super) fn act_kind(
     ActKind::Analysis
 }
 
-fn contains_run(argv: &[String], run: &[&str]) -> bool {
-    !run.is_empty()
-        && argv.windows(run.len()).any(|window| {
-            window
-                .iter()
-                .zip(run)
-                .all(|(argument, wanted)| argument == wanted)
+/// Remove the first contiguous `run` from `arguments`.
+fn take_run(arguments: &mut Vec<&str>, run: &[&str]) -> bool {
+    let found = (!run.is_empty())
+        .then(|| {
+            arguments
+                .windows(run.len())
+                .position(|window| window == run)
         })
+        .flatten();
+    let Some(at) = found else {
+        return false;
+    };
+    arguments.drain(at..at + run.len());
+    true
 }
 
+/// The invocation is `cargo clippy` with exactly what the lane states: no other
+/// program, no further flag and no lint level besides denied warnings.
 fn matches_lane(invocation: &Invocation, lane: &Lane) -> bool {
     let argv = &invocation.argv;
-    let (features, all) = cargo_features(argv);
-    lane.arguments.iter().all(|run| contains_run(argv, run))
-        && !argv
-            .iter()
-            .any(|argument| lane.forbidden.contains(&argument.as_str()))
-        && lane
-            .features
-            .iter()
-            .all(|feature| features.iter().any(|selected| selected == feature))
-        && (!lane.feature_free || (features.is_empty() && !all))
+    let program = argv
+        .first()
+        .and_then(|program| Path::new(program).file_name());
+    if program != Some("cargo".as_ref()) || invocation.tool.name != "cargo-clippy" {
+        return false;
+    }
+    let Some(separator) = argv.iter().position(|argument| argument == "--") else {
+        return false;
+    };
+    let (cargo, lint) = argv.split_at(separator);
+    if !lint.iter().skip(1).eq(DENY_WARNINGS.iter()) {
+        return false;
+    }
+    let mut rest = Vec::new();
+    let mut arguments = cargo.iter().skip(1).map(String::as_str);
+    if arguments.next() != Some("clippy") {
+        return false;
+    }
+    while let Some(argument) = arguments.next() {
+        if argument == "--features" || argument == "-F" {
+            // Read by `cargo_features`; its value is not a further argument.
+            arguments.next();
+        } else if !argument.starts_with("--features=") && !lane.optional.contains(&argument) {
+            rest.push(argument);
+        }
+    }
+    let (features, _) = cargo_features(argv);
+    lane.arguments.iter().all(|run| take_run(&mut rest, run))
+        && rest.is_empty()
+        && features.iter().map(String::as_str).collect::<BTreeSet<_>>()
+            == lane.features.iter().copied().collect::<BTreeSet<_>>()
+}
+
+/// Whether the environment sets a compiler flag that can change a lint level.
+fn overrides_lints(invocation: &Invocation) -> bool {
+    invocation.env.iter().any(|(name, value)| {
+        name.ends_with("RUSTFLAGS")
+            && name != "RUSTDOCFLAGS"
+            && !ADMITTED_RUSTFLAGS.contains(&value.as_str())
+    })
 }
 
 const fn result_cause(result: InvocationResult) -> Option<Cause> {
@@ -225,6 +274,16 @@ pub(super) fn gate_premises<'a>(
                 format!("sub-invocation {} did not pass", invocation.id),
             );
         }
+        if overrides_lints(invocation) {
+            sound = false;
+            refuse(
+                Cause::QualificationRejected,
+                format!(
+                    "sub-invocation {} ran under compiler flags that change lint levels",
+                    invocation.id
+                ),
+            );
+        }
     }
     let mut tool = None::<&Tool>;
     for lane in definition.lanes {
@@ -240,7 +299,7 @@ pub(super) fn gate_premises<'a>(
                 refuse(
                     Cause::QualificationRejected,
                     format!(
-                        "invocation {} lacks a required argument or feature selection",
+                        "invocation {} is not the defined cargo clippy command and feature selection",
                         lane.id
                     ),
                 );
@@ -323,18 +382,23 @@ pub(super) fn doctest_premises<'a>(
         refuse(cause, format!("example {example} {what}"));
         return None;
     }
-    let Some(invocation) = ci
+    let runs = ci
         .observation
         .invocations
         .iter()
-        .find(|invocation| invocation.procedure == DOCTEST_PROCEDURE)
-    else {
+        .filter(|invocation| invocation.procedure == DOCTEST_PROCEDURE)
+        .collect::<Vec<_>>();
+    let Some(invocation) = runs.first().copied() else {
         refuse(
             Cause::Unevaluated,
             "no doctest invocation was observed".into(),
         );
         return None;
     };
+    if let Some(cause) = runs.iter().find_map(|run| result_cause(run.result)) {
+        refuse(cause, "the doctest invocation did not pass".into());
+        return None;
+    }
     if invocation
         .argv
         .iter()
@@ -343,6 +407,13 @@ pub(super) fn doctest_premises<'a>(
         refuse(
             Cause::RecordConflict,
             "an example reports ok under arguments that execute nothing".into(),
+        );
+        return None;
+    }
+    if case.mode == DoctestMode::CompileFail && !runs.iter().all(|run| checks_error_codes(run)) {
+        refuse(
+            Cause::Unevaluated,
+            format!("the toolchain did not check any error code example {example} declares"),
         );
         return None;
     }
