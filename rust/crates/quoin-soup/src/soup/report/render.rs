@@ -263,6 +263,7 @@ fn flags(row: &Row) -> String {
 
 /// The row's standing for one tool: its advisories, or why it has none to show.
 /// A type that only other tools assess has nothing to show for this one.
+#[implements("FR-142-AC-39")]
 pub(super) fn tool_lines(row: &Row, tool: Tool, osv_database: Option<&str>) -> Vec<String> {
     let found: Vec<String> = row
         .join
