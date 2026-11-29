@@ -116,7 +116,7 @@ pub enum SubjectError {
 pub struct ExportScope<'a> {
     /// The immutable source revision the evidence was produced at.
     pub source_revision: &'a str,
-    /// Every active obligation the statement must give exactly one verdict.
+    /// Every active Test obligation the statement must give exactly one verdict.
     pub required: &'a BTreeSet<String>,
 }
 

@@ -156,4 +156,11 @@ fn tc_fr186_shared_consumer_receives_uploaded_release_evidence() {
         run_evidence < upload,
         "the evidence artifact uploads only after the suite attempt and provenance are prepared"
     );
+    let upload_step = &steps[upload];
+    assert!(upload_step.get("if").is_none());
+    assert_ne!(
+        upload_step["continue-on-error"].as_bool(),
+        Some(true),
+        "artifact upload failure must stop downstream attestation"
+    );
 }
