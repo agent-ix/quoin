@@ -1375,14 +1375,24 @@ fn plan_scenario(h: &Harness) -> Result<()> {
     )
 }
 
+fn write_runner_fixture(directory: &Path, windows: bool, body: &str) -> Result<PathBuf> {
+    fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+    let program = directory.join(if windows { "ix-flow.cmd" } else { "ix-flow" });
+    if windows {
+        fs::write(&program, body).map_err(|e| e.to_string())?;
+    } else {
+        #[cfg(unix)]
+        quoin_test_support::write_script(&program, body.as_bytes())
+            .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        fs::write(&program, body).map_err(|e| e.to_string())?;
+    }
+    Ok(program)
+}
+
 fn runner_failures(h: &Harness) -> Result<()> {
     let fake_dir = h.scratch.path().join("fake runner");
-    let program = fake_dir.join(if cfg!(windows) {
-        "ix-flow.cmd"
-    } else {
-        "ix-flow"
-    });
-    let mut paths = vec![fake_dir, h.runner_bin.clone()];
+    let mut paths = vec![fake_dir.clone(), h.runner_bin.clone()];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     ));
@@ -1397,11 +1407,7 @@ fn runner_failures(h: &Harness) -> Result<()> {
                 "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{version}'; exit 0; fi\necho 'synthetic runner failure' >&2\nexit 7\n"
             )
         };
-        #[cfg(unix)]
-        quoin_test_support::write_script(&program, body.as_bytes())
-            .map_err(|error| error.to_string())?;
-        #[cfg(windows)]
-        fs::write(&program, body).map_err(|error| error.to_string())?;
+        let _program = write_runner_fixture(&fake_dir, cfg!(windows), &body)?;
         let output = h
             .command(&h.binary)?
             .env("PATH", &search)
@@ -1457,8 +1463,27 @@ mod tests {
     use super::{
         Harness, design_gate_context_seeded, design_gate_incompatible_host_refused,
         design_gate_missing_host_refused, formalize_analysis_scenario, formalize_scenarios,
+        write_runner_fixture,
     };
     use ix_trace_rs::trace;
+
+    #[trace("FR-036-AC-8")]
+    #[test]
+    fn windows_runner_fixture_creates_its_nested_cmd_directory() {
+        let scratch = tempfile::tempdir().expect("fixture scratch directory");
+        let directory = scratch.path().join("fake runner");
+        let body = "@echo off\r\necho runner\r\n";
+
+        let program = write_runner_fixture(&directory, true, body)
+            .expect("write the Windows runner fixture beneath its new directory");
+
+        assert_eq!(
+            program.file_name().and_then(|name| name.to_str()),
+            Some("ix-flow.cmd")
+        );
+        assert!(directory.is_dir());
+        assert_eq!(std::fs::read_to_string(program).unwrap(), body);
+    }
 
     #[cfg(feature = "workflow-test")]
     mod formalize_criterion_tests;
