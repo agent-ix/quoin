@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_quire::evidence::{Outcome as AnalysisOutcome, Query};
 use serde::{Deserialize, Serialize};
@@ -370,6 +371,7 @@ fn disposition_for(id: &str, analysis: &AnalysisOutcome) -> String {
 
 /// The disposition of a target with no qualified record. A waiver is reported
 /// as `waived` only when no other cause stands against the target.
+#[implements("FR-204-AC-4")]
 fn disposition_of_causes<'a>(causes: impl Iterator<Item = &'a str>) -> &'static str {
     match causes.min_by_key(|cause| disposition_rank(cause)) {
         Some("failed") => "failed",
