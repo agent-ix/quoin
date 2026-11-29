@@ -4,10 +4,14 @@
 //! Rust adapters for retained evidence-store commands (quoin#373, Stage 8).
 
 use std::io::Read as _;
+use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
+use quoin_evidence::adapters::{
+    AdapterSelection, FindingParser, osv_advisory_artifact, refuse_artifact, select_finding_adapter,
+};
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
@@ -112,7 +116,8 @@ pub(crate) fn command() -> Command {
                 )
                 .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
                 .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
-                .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin."))
+                .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
+                .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
@@ -229,6 +234,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     .map_err(|error| format!("results are not UTF-8: {error}"))?;
     let formal_rule_selection = read_formal_rule_selection(arguments)?;
     let policy = read_policy(arguments)?;
+    let artifact = read_producer_artifact(arguments, &results)?;
     let lineage = arguments
         .get_one::<String>("lineage")
         .map(|source| json_input(source))
@@ -251,7 +257,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact,
             "results": results, "discharges": discharges, "obligations": coverage.payload.get("obligations").cloned().unwrap_or_else(|| serde_json::json!([])),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": coverage.payload.get("coverage_matrix").cloned().unwrap_or_else(|| serde_json::json!([])),
@@ -322,6 +328,32 @@ fn read_policy(arguments: &ArgMatches) -> Result<Option<String>, String> {
                 .map_err(|error| format!("policy is not UTF-8: {error}"))
         })
         .transpose()
+}
+
+/// The report a producer result names, read under `--capability-root`.
+#[implements("FR-149-AC-15")]
+fn read_producer_artifact(arguments: &ArgMatches, results: &str) -> Result<Option<String>, String> {
+    let Some(root) = arguments.get_one::<String>("capability-root") else {
+        return Ok(None);
+    };
+    let tool = required(arguments, "tool")?;
+    let adapter = select_finding_adapter(AdapterSelection {
+        adapter: arguments.get_one::<String>("adapter").map(String::as_str),
+        tool: Some(&tool),
+    });
+    if !adapter.is_some_and(|adapter| matches!(adapter.parse, FindingParser::ProducerResult(_))) {
+        return Err(
+            refuse_artifact(adapter.map_or("evidence record", |adapter| adapter.name)).to_string(),
+        );
+    }
+    let artifact = osv_advisory_artifact(results).map_err(|error| error.to_string())?;
+    let path = Path::new(root).join(&artifact.path);
+    let path = path
+        .to_str()
+        .ok_or_else(|| "the report artifact path is not UTF-8".to_owned())?;
+    String::from_utf8(bounded_input(path, MAX_RECORD_RESULTS_BYTES)?)
+        .map(Some)
+        .map_err(|error| format!("{path} is not UTF-8: {error}"))
 }
 
 #[implements("FR-030-AC-28")]

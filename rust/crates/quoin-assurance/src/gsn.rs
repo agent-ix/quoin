@@ -5,7 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{AssuranceCase, CaseNode, NodeKind, NodeStatus};
 
@@ -162,16 +164,25 @@ pub fn from_case(case: &AssuranceCase) -> Result<GsnCase, String> {
     Ok(model)
 }
 
+/// A supplied FR-217 validation report and the reference it was read from.
+#[derive(Debug, Clone, Copy)]
+pub struct ValidationReportSource<'a> {
+    /// Where the retained report was read from, as the caller named it.
+    pub reference: &'a str,
+    /// The report JSON, as `quoin validation report` writes it.
+    pub report: &'a Value,
+}
+
 /// Convert a derived case and attach source-owned TVK facts for exact retained
 /// run matches. A missing report never causes tool identity to be guessed.
 ///
 /// # Errors
-/// Returns a description when source facts cannot be serialized or the result
+/// Returns a description when the derived case cannot be converted or the result
 /// fails GSN validation.
 pub fn from_case_with_validation_report(
     case: &AssuranceCase,
     run_records: &[serde_json::Value],
-    report: Option<&serde_json::Value>,
+    report: Option<ValidationReportSource<'_>>,
 ) -> Result<GsnCase, String> {
     let mut model = from_case(case)?;
     let mut indexes = ToolConfidenceIndexes {
@@ -218,7 +229,7 @@ pub fn from_case_with_validation_report(
                     run_records,
                     report,
                 },
-            )?;
+            );
         }
     }
     validate(&model)?;
@@ -236,7 +247,7 @@ struct ToolSuiteContext<'a> {
     parent: &'a str,
     source: &'a str,
     run_records: &'a [serde_json::Value],
-    report: Option<&'a serde_json::Value>,
+    report: Option<ValidationReportSource<'a>>,
 }
 
 fn append_tool_suite(
@@ -244,7 +255,7 @@ fn append_tool_suite(
     suite: &crate::case::SuiteRef,
     indexes: &mut ToolConfidenceIndexes,
     context: &ToolSuiteContext<'_>,
-) -> Result<(), String> {
+) {
     let Some(at) = suite.at.as_deref() else {
         append_missing_tool_source(
             model,
@@ -257,7 +268,7 @@ fn append_tool_suite(
             ),
             &mut indexes.goal,
         );
-        return Ok(());
+        return;
     };
     let matching_run = context.run_records.iter().find(|record| {
         record.get("suite").and_then(serde_json::Value::as_str) == Some(&suite.suite)
@@ -275,7 +286,7 @@ fn append_tool_suite(
             ),
             &mut indexes.goal,
         );
-        return Ok(());
+        return;
     };
     let Some(tool) = run.get("tool").and_then(serde_json::Value::as_str) else {
         append_missing_tool_source(
@@ -289,19 +300,12 @@ fn append_tool_suite(
             ),
             &mut indexes.goal,
         );
-        return Ok(());
+        return;
     };
-    let tool_row = context
+    let reported = context
         .report
-        .and_then(|value| value.get("tools"))
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .find(|row| row.get("tool").and_then(serde_json::Value::as_str) == Some(tool));
-    let package_identity = tool_row
-        .and_then(|row| row.get("packageIdentity"))
-        .and_then(serde_json::Value::as_str);
-    let displayed_identity = package_identity.unwrap_or(tool);
+        .and_then(|source| reported_tool(source, tool));
+    let displayed_identity = reported.as_ref().map_or(tool, |reported| reported.name);
     let strategy_id = format!("S{}", indexes.strategy);
     indexes.strategy += 1;
     model.nodes.push(GsnNode {
@@ -320,7 +324,7 @@ fn append_tool_suite(
         from: context.parent.to_owned(),
         to: strategy_id.clone(),
     });
-    let gaps = append_tool_facts(model, &strategy_id, tool_row, package_identity, indexes)?;
+    let gaps = append_tool_facts(model, &strategy_id, reported.as_ref(), indexes);
     finish_tool_strategy(
         model,
         &strategy_id,
@@ -328,18 +332,86 @@ fn append_tool_suite(
         &gaps,
         &mut indexes.goal,
     );
-    Ok(())
+}
+
+/// One tool's rows of a validation report, selected by a retained run's identity.
+struct ReportedTool<'a> {
+    source: ValidationReportSource<'a>,
+    /// The tool's package identity: the report row's `name`.
+    name: &'a str,
+    /// The version number of the matched rows.
+    version: &'a str,
+    /// The report's `tools` rows of that name and version.
+    runs: Vec<&'a Value>,
+}
+
+impl ReportedTool<'_> {
+    /// Whether the report holds only the matched version of the tool, which
+    /// attributing a row that names no version needs.
+    fn one_version(&self) -> bool {
+        rows(self.source.report, "tools")
+            .filter(|row| text(row, "name") == Some(self.name))
+            .all(|row| {
+                text(row, "version").map(|version| version_number(self.name, version))
+                    == Some(self.version)
+            })
+    }
+}
+
+fn rows<'a>(value: &'a Value, member: &str) -> impl Iterator<Item = &'a Value> {
+    value
+        .get(member)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+fn text<'a>(row: &'a Value, member: &str) -> Option<&'a str> {
+    row.get(member).and_then(Value::as_str)
+}
+
+/// A report states a version either as the number alone or as the tool's own
+/// version output, `<name> <number>`, possibly with a trailing newline.
+fn version_number<'a>(name: &str, version: &'a str) -> &'a str {
+    let version = version.trim();
+    version
+        .strip_prefix(name)
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .map_or(version, str::trim_start)
+}
+
+/// The name and version number of a report `tools` row, when the row is the
+/// producer a run record names as `<name> <version number>`.
+fn run_identity<'a>(row: &'a Value, tool: &str) -> Option<(&'a str, &'a str)> {
+    let name = text(row, "name")?;
+    let version = version_number(name, text(row, "version")?);
+    let stated = tool.trim().strip_prefix(name)?.strip_prefix(' ')?;
+    (stated == version).then_some((name, version))
+}
+
+/// Select the report rows of the producer a run record names.
+#[implements("FR-224-AC-5", "FR-224-AC-6")]
+fn reported_tool<'a>(source: ValidationReportSource<'a>, tool: &str) -> Option<ReportedTool<'a>> {
+    let (name, version) = rows(source.report, "tools").find_map(|row| run_identity(row, tool))?;
+    let runs = rows(source.report, "tools")
+        .filter(|row| run_identity(row, tool) == Some((name, version)))
+        .collect();
+    Some(ReportedTool {
+        source,
+        name,
+        version,
+        runs,
+    })
 }
 
 fn append_tool_facts(
     model: &mut GsnCase,
     strategy_id: &str,
-    tool_row: Option<&serde_json::Value>,
-    package_identity: Option<&str>,
+    reported: Option<&ReportedTool<'_>>,
     indexes: &mut ToolConfidenceIndexes,
-) -> Result<Vec<String>, String> {
+) -> Vec<String> {
     let mut gaps = Vec::new();
-    let mut add_fact = |id: &str, statement: String, fact: serde_json::Value| {
+    let mut add_fact = |id: &str, statement: String, fact: Value| {
         let context_id = format!("C{}", indexes.context);
         indexes.context += 1;
         model.nodes.push(GsnNode {
@@ -359,90 +431,136 @@ fn append_tool_facts(
             to: context_id,
         });
     };
-    let Some(row) = tool_row else {
-        return Ok(vec!["validation-report tool entry not provided".to_owned()]);
+    let Some(reported) = reported else {
+        return vec!["validation-report tool entry not provided".to_owned()];
     };
-    if package_identity.is_none() {
-        gaps.push("tool package identity not provided".to_owned());
-    }
-    append_intended_use(row, &mut add_fact, &mut gaps)?;
-    append_validation_report_ref(row, &mut add_fact, &mut gaps);
-    append_self_tests(row, &mut add_fact, &mut gaps)?;
-    append_anomalies(row, &mut add_fact, &mut gaps)?;
-    Ok(gaps)
+    append_incompleteness(reported, &mut gaps);
+    append_intended_use(reported, &mut add_fact, &mut gaps);
+    add_fact(
+        reported.source.reference,
+        "retained validation report".to_owned(),
+        serde_json::json!({"id": reported.source.reference}),
+    );
+    append_self_tests(reported, &mut add_fact, &mut gaps);
+    append_anomalies(reported, &mut add_fact, &mut gaps);
+    gaps
 }
 
+#[implements("FR-224-AC-1", "FR-224-AC-2")]
 fn append_intended_use(
-    row: &serde_json::Value,
-    add_fact: &mut impl FnMut(&str, String, serde_json::Value),
-    gaps: &mut Vec<String>,
-) -> Result<(), String> {
-    if let Some(intended_use) = row.get("intendedUse") {
-        let id = intended_use
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("IntendedUse");
-        let statement = serde_json::to_string(intended_use).map_err(|error| error.to_string())?;
-        add_fact(id, statement, intended_use.clone());
-    } else {
-        gaps.push("IntendedUse record not provided".to_owned());
-    }
-    Ok(())
-}
-
-fn append_validation_report_ref(
-    row: &serde_json::Value,
-    add_fact: &mut impl FnMut(&str, String, serde_json::Value),
+    reported: &ReportedTool<'_>,
+    add_fact: &mut impl FnMut(&str, String, Value),
     gaps: &mut Vec<String>,
 ) {
-    if let Some(validation_id) = row
-        .get("validationReportId")
-        .and_then(serde_json::Value::as_str)
+    let mut found = false;
+    for intended_use in rows(reported.source.report, "intendedUse")
+        .filter(|row| text(row, "tool") == Some(reported.name))
     {
+        found = true;
         add_fact(
-            validation_id,
-            "retained validation report".to_owned(),
-            serde_json::json!({"id": validation_id}),
+            &format!("IntendedUse:{}", reported.name),
+            intended_use.to_string(),
+            intended_use.clone(),
         );
-    } else {
-        gaps.push("validation report reference not provided".to_owned());
+    }
+    if !found {
+        gaps.push("IntendedUse record not provided".to_owned());
     }
 }
 
-fn append_self_tests(
-    row: &serde_json::Value,
-    add_fact: &mut impl FnMut(&str, String, serde_json::Value),
-    gaps: &mut Vec<String>,
-) -> Result<(), String> {
-    if let Some(self_tests) = row
-        .get("selfTestRuns")
-        .and_then(serde_json::Value::as_array)
-        .filter(|items| !items.is_empty())
+/// An unexecuted case, or a reason of an incomplete report that names the tool,
+/// leaves its facts incomplete.
+#[implements("FR-224-AC-7")]
+fn append_incompleteness(reported: &ReportedTool<'_>, gaps: &mut Vec<String>) {
+    let report = reported.source.report;
+    for case in rows(report, "results").filter(|row| {
+        text(row, "tool") == Some(reported.name) && text(row, "result") == Some("not-executed")
+    }) {
+        gaps.push(format!(
+            "self-test case {} was not executed",
+            text(case, "id").unwrap_or("not stated")
+        ));
+    }
+    if text(report, "status") == Some("complete") {
+        return;
+    }
+    for reason in rows(report, "incompleteReasons")
+        .filter_map(Value::as_str)
+        .filter(|reason| reason.split_whitespace().any(|word| word == reported.name))
     {
-        for self_test in self_tests {
-            let id = self_test
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("self-test run");
-            let statement = serde_json::to_string(self_test).map_err(|error| error.to_string())?;
-            add_fact(id, statement, self_test.clone());
-        }
-    } else {
-        gaps.push("retained self-test run not provided".to_owned());
+        gaps.push(format!("validation report is incomplete: {reason}"));
     }
-    Ok(())
 }
 
-fn append_anomalies(
-    row: &serde_json::Value,
-    add_fact: &mut impl FnMut(&str, String, serde_json::Value),
+/// The report's `results` rows name a tool but no version, so they are shown
+/// only where the report holds one version of that tool.
+#[implements("FR-224-AC-1", "FR-224-AC-2", "FR-224-AC-3")]
+fn append_self_tests(
+    reported: &ReportedTool<'_>,
+    add_fact: &mut impl FnMut(&str, String, Value),
     gaps: &mut Vec<String>,
-) -> Result<(), String> {
-    let Some(anomalies) = row.get("anomalies").and_then(serde_json::Value::as_array) else {
+) {
+    for run in &reported.runs {
+        let id = text(run, "retainedLocation").unwrap_or("self-test run");
+        add_fact(id, run.to_string(), (*run).clone());
+    }
+    if !reported.one_version() {
+        gaps.push(format!(
+            "self-test results cannot be attributed to one version of {}",
+            reported.name
+        ));
+        return;
+    }
+    let results = rows(reported.source.report, "results")
+        .filter(|row| text(row, "tool") == Some(reported.name))
+        .collect::<Vec<_>>();
+    if results.is_empty() {
+        gaps.push("retained self-test run not provided".to_owned());
+        return;
+    }
+    let fact = serde_json::json!({"results": results});
+    add_fact(
+        &format!("self-test-results:{}", reported.name),
+        fact.to_string(),
+        fact,
+    );
+}
+
+#[implements("FR-224-AC-1", "FR-224-AC-2", "FR-224-AC-3")]
+fn append_anomalies(
+    reported: &ReportedTool<'_>,
+    add_fact: &mut impl FnMut(&str, String, Value),
+    gaps: &mut Vec<String>,
+) {
+    // Anomaly rows name no version either.
+    if !reported.one_version() {
+        gaps.push(format!(
+            "anomalies cannot be attributed to one version of {}",
+            reported.name
+        ));
+        return;
+    }
+    let known = reported.source.report.get("knownAnomalies");
+    let statuses = known
+        .into_iter()
+        .flat_map(|known| rows(known, "producers"))
+        .filter(|row| {
+            text(row, "tool") == Some(reported.name)
+                && text(row, "version").map(|version| version_number(reported.name, version))
+                    == Some(reported.version)
+        })
+        .map(|row| text(row, "status"))
+        .collect::<Vec<_>>();
+    if statuses.is_empty() || statuses.iter().any(|status| *status != Some("provided")) {
         gaps.push("Anomaly inventory not provided".to_owned());
-        return Ok(());
-    };
-    if anomalies.is_empty() {
+        return;
+    }
+    let mut anomalies = known
+        .into_iter()
+        .flat_map(|known| rows(known, "anomalies"))
+        .filter(|row| text(row, "tool") == Some(reported.name))
+        .peekable();
+    if anomalies.peek().is_none() {
         add_fact(
             "anomaly-inventory",
             "none known".to_owned(),
@@ -450,19 +568,14 @@ fn append_anomalies(
         );
     }
     for anomaly in anomalies {
+        let id = text(anomaly, "anomaly").unwrap_or("Anomaly");
         let mut fact = anomaly.clone();
         if let Some(fields) = fact.as_object_mut() {
             fields.remove("fixingChange");
             fields.remove("rationaleChange");
         }
-        let id = anomaly
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("Anomaly");
-        let statement = serde_json::to_string(&fact).map_err(|error| error.to_string())?;
-        add_fact(id, statement, fact);
+        add_fact(id, fact.to_string(), fact);
     }
-    Ok(())
 }
 
 fn finish_tool_strategy(
@@ -1381,6 +1494,22 @@ mod tests {
         }
     }
 
+    /// The members of `quoin validation report` JSON the export reads. The
+    /// generator-to-export path is `tc_224_tool_confidence_report.rs`.
+    fn validation_report(result: &str, anomalies: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "status":"complete",
+            "incompleteReasons":[],
+            "tools":[{"name":"pkg","version":"pkg 1.2.3\n","retainedLocation":"runs/pkg.json"}],
+            "intendedUse":[{"tool":"pkg","statement":"Purpose: test"}],
+            "results":[{"id":"case-1","tool":"pkg","result":result}],
+            "knownAnomalies":{
+                "producers":[{"tool":"pkg","version":"pkg 1.2.3\n","status":"provided"}],
+                "anomalies":anomalies
+            }
+        })
+    }
+
     fn model(nodes: Vec<GsnNode>, edges: Vec<GsnEdge>) -> GsnCase {
         GsnCase {
             format: "quoin.gsn-case/v1".to_owned(),
@@ -1547,15 +1676,14 @@ mod tests {
         let runs = vec![serde_json::json!({
             "suite":"SUITE-1","timestamp":"2026-01-01T00:00:00Z","tool":"pkg 1.2.3"
         })];
-        let report = serde_json::json!({"tools":[{
-            "tool":"pkg 1.2.3",
-            "packageIdentity":"pkg",
-            "intendedUse":{"id":"IU-1","purpose":"test","limits":["bounded"]},
-            "validationReportId":"VR-1",
-            "selfTestRuns":[{"id":"RUN-1","outcome":"pass","tool":"pkg 1.2.3"}],
-            "anomalies":[]
-        }]});
-        let converted = super::from_case_with_validation_report(&case, &runs, Some(&report))
+        let report = validation_report("pass", &serde_json::json!([]));
+        let source = |report| {
+            Some(super::ValidationReportSource {
+                reference: "build/validation-report.json",
+                report,
+            })
+        };
+        let converted = super::from_case_with_validation_report(&case, &runs, source(&report))
             .expect("source facts map");
         assert!(
             converted
@@ -1563,8 +1691,17 @@ mod tests {
                 .iter()
                 .any(|node| node.source == "tool-confidence:FR-1-AC-1:pkg")
         );
-        for source in ["IU-1", "VR-1", "RUN-1", "anomaly-inventory"] {
-            assert!(converted.nodes.iter().any(|node| node.source == source));
+        for expected in [
+            "IntendedUse:pkg",
+            "build/validation-report.json",
+            "runs/pkg.json",
+            "self-test-results:pkg",
+            "anomaly-inventory",
+        ] {
+            assert!(
+                converted.nodes.iter().any(|node| node.source == expected),
+                "{expected}"
+            );
         }
         assert!(
             converted
@@ -1576,7 +1713,8 @@ mod tests {
             converted
                 .nodes
                 .iter()
-                .all(|node| !node.source.contains("score")
+                .all(|node| !node.source.contains("tool-confidence-gap")
+                    && !node.source.contains("score")
                     && !node.statement.contains("confidence score"))
         );
 
@@ -1595,15 +1733,13 @@ mod tests {
                 .contains("validation-report tool entry not provided")
         );
 
-        let changed_report = serde_json::json!({"tools":[{
-            "tool":"pkg 1.2.3", "packageIdentity":"pkg",
-            "intendedUse":{"id":"IU-1","purpose":"test","limits":["bounded"]},
-            "validationReportId":"VR-1",
-            "selfTestRuns":[{"id":"RUN-1","outcome":"error","tool":"pkg 1.2.3"}],
-            "anomalies":[{"id":"AN-1","status":"open","safetyImpact":"high","fixingChange":{"commit":"deadbeef"},"rationaleChange":{"commit":"cafebabe"}}]
-        }]});
-        let changed = super::from_case_with_validation_report(&case, &runs, Some(&changed_report))
-            .expect("changed source facts are retained");
+        let changed_report = validation_report(
+            "error",
+            &serde_json::json!([{"tool":"pkg","anomaly":"AN-1","status":"open","safetyImpact":"high","fixingChange":{"commit":"deadbeef"},"rationaleChange":{"commit":"cafebabe"}}]),
+        );
+        let changed =
+            super::from_case_with_validation_report(&case, &runs, source(&changed_report))
+                .expect("changed source facts are retained");
         let original_root = converted
             .nodes
             .iter()
@@ -1631,13 +1767,96 @@ mod tests {
             converted
                 .nodes
                 .iter()
-                .find(|node| node.source == "RUN-1")
+                .find(|node| node.source == "self-test-results:pkg")
                 .and_then(|node| node.source_data.as_ref()),
             changed
                 .nodes
                 .iter()
-                .find(|node| node.source == "RUN-1")
+                .find(|node| node.source == "self-test-results:pkg")
                 .and_then(|node| node.source_data.as_ref())
+        );
+    }
+
+    /// The open reason of the tool-confidence goal for one run of `tool`, or
+    /// none when every fact is sourced.
+    fn confidence_gap(tool: &str, report: &serde_json::Value) -> Option<String> {
+        let case: crate::AssuranceCase = serde_json::from_value(serde_json::json!({
+            "claims":[{"id":"StR-1","kind":"goal","statement":"Claim","status":"supported","children":[
+                {"id":"FR-1-AC-1","kind":"solution","statement":"Evidence","status":"supported","evidence":{"suites":[{"suite":"SUITE-1","at":"2026-01-01T00:00:00Z"}]},"children":[]}
+            ]}],"unreachable":[],"unreadable":[],"producerTrust":[]
+        }))
+        .expect("case fixture deserializes");
+        let runs = [serde_json::json!({
+            "suite":"SUITE-1","timestamp":"2026-01-01T00:00:00Z","tool":tool
+        })];
+        let source = super::ValidationReportSource {
+            reference: "validation-report.json",
+            report,
+        };
+        super::from_case_with_validation_report(&case, &runs, Some(source))
+            .expect("source facts map")
+            .nodes
+            .into_iter()
+            .find(|node| node.source == "tool-confidence-gap:FR-1-AC-1")
+            .and_then(|node| node.open_reason)
+    }
+
+    #[trace("FR-224-AC-2", "FR-224-AC-5")]
+    #[test]
+    fn a_report_of_another_version_name_or_producer_status_leaves_a_named_gap() {
+        let report = validation_report("pass", &serde_json::json!([]));
+        assert_eq!(confidence_gap("pkg 1.2.3", &report), None);
+        // Another version, and names that only share a prefix.
+        for tool in ["pkg 1.2.4", "pkg 1.2", "pk 1.2.3", "pkg-cli 1.2.3"] {
+            assert_eq!(
+                confidence_gap(tool, &report).as_deref(),
+                Some("validation-report tool entry not provided"),
+                "{tool}"
+            );
+        }
+
+        let mut two_versions = report.clone();
+        two_versions["tools"]
+            .as_array_mut()
+            .expect("tools")
+            .push(serde_json::json!({"name":"pkg","version":"2.0.0"}));
+        let reason = confidence_gap("pkg 1.2.3", &two_versions).expect("open gap");
+        assert!(
+            reason.contains("self-test results cannot be attributed"),
+            "{reason}"
+        );
+        assert!(
+            reason.contains("anomalies cannot be attributed"),
+            "{reason}"
+        );
+
+        let mut unprovided = report.clone();
+        unprovided["knownAnomalies"]["producers"][0]["status"] = "version mismatch".into();
+        assert_eq!(
+            confidence_gap("pkg 1.2.3", &unprovided).as_deref(),
+            Some("Anomaly inventory not provided")
+        );
+    }
+
+    #[trace("FR-224-AC-7")]
+    #[test]
+    fn an_incomplete_report_naming_the_tool_leaves_a_gap() {
+        let mut report = validation_report("not-executed", &serde_json::json!([]));
+        assert_eq!(
+            confidence_gap("pkg 1.2.3", &report).as_deref(),
+            Some("self-test case case-1 was not executed")
+        );
+        report["results"][0]["result"] = "pass".into();
+        report["status"] = "incomplete".into();
+        report["incompleteReasons"] = serde_json::json!([
+            "result missing for tool pkg-cli",
+            "intended use not provided"
+        ]);
+        assert_eq!(confidence_gap("pkg 1.2.3", &report), None);
+        report["incompleteReasons"] = serde_json::json!(["missing tool version for pkg"]);
+        assert_eq!(
+            confidence_gap("pkg 1.2.3", &report).as_deref(),
+            Some("validation report is incomplete: missing tool version for pkg")
         );
     }
 

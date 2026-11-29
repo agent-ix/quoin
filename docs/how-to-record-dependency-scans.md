@@ -13,15 +13,17 @@ component's advisories and license findings.
 
 You need Quoin, the default modules (`quoin module ensure-defaults`), a Git
 repository and an SBOM in CycloneDX or SPDX JSON, here `build/sbom.json`. The
-advisory steps also need `cargo-audit` and `cargo-deny` for a Rust project. Run
-the commands from the repository root.
+advisory steps also need `cargo-audit` and `cargo-deny` for a Rust project, and
+the OSV-Scanner step needs Engineering Assurance, `osv-scanner` and a local copy
+of its database. Run the commands from the repository root.
 
 Follow these steps:
 
 1. Declare the scan suites.
 2. Record the advisory scans.
-3. Check licenses against your policy.
-4. Read the findings.
+3. Record an OSV-Scanner scan.
+4. Check licenses against your policy.
+5. Read the findings.
 
 ## Declare the scan suites
 
@@ -61,6 +63,37 @@ quoin evidence record --suite SUITE-002 --tool "cargo-deny 0.22.2" \
 ```
 
 Give `--tool` the version your scanner prints.
+
+## Record an OSV-Scanner scan
+
+OSV-Scanner covers npm, PyPI, Go and Debian components. A run that fails can
+still write a report that looks clean, so Quoin does not take the report on its
+own. Run the scanner through Engineering Assurance and record the result of that
+run.
+
+Add the suite to `spec/evidence/suites.md`:
+
+```markdown
+| SUITE-004 | OSV advisories | `engineering-assurance producer-execute` | osv-scanner | Static |
+```
+
+Write `build/osv-request.json`, the OSV-Scanner producer request that
+Engineering Assurance defines (its FR-044). The request scans the CycloneDX SBOM
+placed at `in/sbom.cdx.json` under its `capabilityRoot`, offline, with
+`--all-packages`, and admits exit codes 0 and 1 only.
+`engineering-assurance producer-execute --schema request` prints the request
+schema.
+
+```sh
+engineering-assurance producer-execute --request - \
+  < build/osv-request.json > build/osv-result.json
+quoin evidence record --suite SUITE-004 --tool "osv-scanner 2.7.1" \
+  --results build/osv-result.json --capability-root /path/to/capability-root
+```
+
+`--capability-root` is the `capabilityRoot` of the request. Quoin reads the
+`advisory-report` file the result names beneath it. It records nothing unless the
+result is `completed` with exit status 0 or 1.
 
 ## Check licenses against your policy
 

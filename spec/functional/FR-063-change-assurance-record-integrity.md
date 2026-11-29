@@ -441,7 +441,8 @@ The record digest is `sha256:` followed by the lowercase hexadecimal SHA-256 of 
 exact bytes of the file `records/<record_id>/<revision>.json`, which are the
 deterministic serialization with no trailing newline. The reader hashes the bytes it
 reads, with no newline, end-of-line or encoding normalization, and a repository
-holding records SHALL mark `records/**` as `-text` so a checkout converts nothing.
+holding records SHALL mark `spec/evidence/change-assurance/records/**` as `-text` in its
+root `.gitattributes` so a checkout converts nothing.
 It is computed by the
 reader from those bytes (a local computation, not a Git, network or identity
 operation) and is never stored in the record, so the record body stays digest-free.
@@ -486,6 +487,7 @@ standing, that Quoin retains and does not check.
 | FR-063-AC-15 | The record digest of a stored revision equals `sha256:` plus the lowercase SHA-256 hex of its stored bytes, is identical across two writes of the same body, differs for a one-byte change, is computed without newline or end-of-line normalization, and the record body, schema and stored file contain no digest member. | Test |
 | FR-063-AC-16 | A `signed_approval` with `required` true and no `signature_kinds`, with `required` false and any kind or approver, with a repeated or unknown kind, or with an empty or repeated approver, is refused when the record is written, and the published schema refuses the same; a record without `signed_approval` is refused as v2; changing `signed_approval` changes the record digest; and the schema has no member that names an allowed-signers file, a revision, a gitsign identity, an issuer or a key. | Test |
 | FR-063-AC-17 | A well-formed `approved` `verified_approval` carries exactly one of `signed_at` with `signed_at_source`, or `signed_at_missing`, and each is retained and reported unchanged; both forms, neither, a lone `signed_at` or `signed_at_source`, a `signed_at` not of the form `YYYY-MM-DDTHH:MM:SSZ`, a `transparency_log` or other unknown source, an unknown reason, and any time member on a status other than `approved` make the event a refused candidate. | Test |
+| FR-063-AC-18 | The `.gitattributes` line the `record-digest` and `write-record` help pages state, placed in a repository root, unsets the `text` attribute of `spec/evidence/change-assurance/records/<record_id>/<revision>.json`. | Test |
 
 ## Dependencies
 

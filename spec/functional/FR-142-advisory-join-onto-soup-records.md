@@ -140,7 +140,7 @@ own fact.
 - If a retained scan of a tool has a `timestamp` that is not an instant, then the join SHALL report that tool's scan as unordered.
 - If a tool's scan is unordered, the join SHALL NOT read any scan of that tool.
 - If a tool's scan is unordered, the join SHALL NOT report any record free of that tool's advisories.
-- If a cargo-deny log was refused at recording by FR-034-AC-23 or FR-034-AC-25, or a osv-scanner report was refused at recording by FR-149-AC-3, FR-149-AC-4 or FR-149-AC-5, then the join SHALL report that tool as not run, because a refused input leaves no retained record.
+- If a cargo-deny log was refused at recording by FR-034-AC-23 or FR-034-AC-25, or a osv-scanner report was refused at recording by FR-149-AC-3, FR-149-AC-4, FR-149-AC-5 or FR-149-AC-15, then the join SHALL report that tool as not run, because a refused input leaves no retained record.
 - The join SHALL observe only retained `FindingRecord` entries.
 - The join SHALL NOT observe the producer run: a run whose result was not `completed` leaves no report to record, so nothing is retained from it.
 - If an older osv-scanner scan is retained while a later producer run failed, then the join SHALL read the older scan as the newest.
@@ -224,6 +224,7 @@ own fact.
 | FR-142-AC-35 | A record promoted after the `licence-policy` scan, or from another SBOM, is absent from `evaluated` and is stated not evaluated, never `no policy findings`. | Test |
 | FR-142-AC-36 | A record with a disposition attested after an advisory scan but before a later `licence-policy` scan that reports a ban finding on it shows the advisory resolved and the ban finding unresolved with `scan newer than attestation`; attesting again after the later scan resolves both. | Test |
 | FR-142-AC-37 | Two records carrying the same `disposition_clause`, each with an advisory and a current approved disposition under that clause attested after the scan, each show the advisory unresolved with `disposition clause shared by 2 records`; giving each record its own clause with its own fact resolves each advisory, and one fact never resolves the advisory of the record that does not name its clause. | Test |
+| FR-142-AC-38 | An osv-scanner finding whose path is `pkg:cargo/time@0.1.43` attaches to the record with that purl and is listed in no unmatched list, although `cargo` is not a type osv-scanner is assessed for. | Test |
 
 ## Constraints
 

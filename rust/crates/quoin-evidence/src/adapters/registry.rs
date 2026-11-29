@@ -61,27 +61,64 @@ pub enum FindingParser {
     Results(fn(&str) -> Result<FindingResult, EvidenceError>),
     /// The results and the policy they are evaluated against.
     ResultsAndPolicy(fn(&str, &str) -> Result<FindingResult, EvidenceError>),
+    /// A producer-execution result line and the text of the artifact it names
+    /// (`osv-scanner`, FR-149).
+    ProducerResult(fn(&str, Option<&str>) -> Result<FindingResult, EvidenceError>),
 }
 
 impl FindingAdapter {
+    /// Run the adapter over its inputs, for a caller that holds no producer
+    /// artifact.
+    ///
+    /// # Errors
+    ///
+    /// As [`FindingAdapter::run_with_artifact`] with no artifact.
+    pub fn run(&self, results: &str, policy: Option<&str>) -> Result<FindingResult, EvidenceError> {
+        self.run_with_artifact(results, policy, None)
+    }
+
     /// Run the adapter over its inputs.
     ///
     /// # Errors
     ///
-    /// Refuses a policy given to an adapter that takes none, and a missing
-    /// policy for one that needs it, each naming the adapter; and whatever the
-    /// parser refuses.
-    pub fn run(&self, results: &str, policy: Option<&str>) -> Result<FindingResult, EvidenceError> {
-        match (self.parse, policy) {
-            (FindingParser::Results(parse), None) => parse(results),
-            (FindingParser::ResultsAndPolicy(parse), Some(policy)) => parse(results, policy),
-            (FindingParser::Results(_), Some(_)) => Err(refuse_policy(self.name)),
-            (FindingParser::ResultsAndPolicy(_), None) => Err(EvidenceError::adapter(
-                self.name,
-                "usage: --policy <file> is required (a person-authored licence-policy-v1 file)",
-            )),
+    /// Refuses a policy or artifact given to an adapter that takes none, and a
+    /// missing one for an adapter that needs it, each naming the adapter; and
+    /// whatever the parser refuses.
+    pub fn run_with_artifact(
+        &self,
+        results: &str,
+        policy: Option<&str>,
+        artifact: Option<&str>,
+    ) -> Result<FindingResult, EvidenceError> {
+        if policy.is_some() && !matches!(self.parse, FindingParser::ResultsAndPolicy(_)) {
+            return Err(refuse_policy(self.name));
+        }
+        if artifact.is_some() && !matches!(self.parse, FindingParser::ProducerResult(_)) {
+            return Err(refuse_artifact(self.name));
+        }
+        match self.parse {
+            FindingParser::Results(parse) => parse(results),
+            FindingParser::ResultsAndPolicy(parse) => {
+                let policy = policy.ok_or_else(|| {
+                    EvidenceError::adapter(
+                        self.name,
+                        "usage: --policy <file> is required (a person-authored licence-policy-v1 file)",
+                    )
+                })?;
+                parse(results, policy)
+            }
+            FindingParser::ProducerResult(parse) => parse(results, artifact),
         }
     }
+}
+
+/// `--capability-root` given to an adapter that reads no producer artifact.
+#[must_use]
+pub fn refuse_artifact(adapter: &str) -> EvidenceError {
+    EvidenceError::adapter(
+        adapter,
+        "--capability-root applies only to the osv-scanner adapter; nothing was recorded",
+    )
 }
 
 /// `--policy` given to an adapter that takes none (FR-150-AC-13).
@@ -181,9 +218,9 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
     },
     FindingAdapter {
         name: "osv-scanner",
-        summary: "OSV-Scanner JSON report — one finding per vulnerability and package.",
+        summary: "A completed engineering-assurance producer result of OSV-Scanner and its report (--capability-root) — one finding per vulnerability and package.",
         tools: &["osv-scanner"],
-        parse: FindingParser::Results(osv_scanner::parse_osv_scanner),
+        parse: FindingParser::ProducerResult(osv_scanner::parse_osv_scanner),
     },
     FindingAdapter {
         name: "licence-policy",
