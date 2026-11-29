@@ -352,6 +352,7 @@ pub fn does_not_compile() {}
 
 /// The real harness over one example of each kind, under the environment
 /// `quoin observe doctest` sets.
+#[trace("FR-116-AC-5")]
 #[test]
 fn a_real_rustdoc_run_separates_the_expected_refusal_from_every_other_state() {
     let directory = tempfile::tempdir().expect("directory");
@@ -393,6 +394,7 @@ fn panic_missing(example: &str, cases: &[quoin_evidence::observation::DoctestCas
     panic!("no case {example} in {cases:?}")
 }
 
+#[trace("FR-116-AC-5")]
 #[test]
 fn a_failed_invocation_or_an_unchecked_error_code_does_not_qualify() {
     let case = |mode: &str| json!({"example": EXAMPLE, "mode": mode, "outcome": "ok"});
@@ -474,6 +476,7 @@ fn libtest_output_distinguishes_every_example_state() {
 
 /// A reused lane id under other arguments, features, program, lint levels or
 /// compiler flags is not the defined lane.
+#[trace("FR-116-AC-10")]
 #[test]
 fn a_reused_lane_name_with_a_different_command_or_environment_is_rejected() {
     let rejected = |change: &dyn Fn(&mut Value)| {
@@ -666,6 +669,7 @@ fn a_signed_current_inspection_qualifies_with_its_attester_and_reason() {
 
 /// Findings are per target, and neither a transcribed pass nor an attestation
 /// missing its questions, reason or signer qualifies.
+#[trace("FR-116-AC-2")]
 #[test]
 fn an_inspection_is_judged_per_target_and_never_from_a_transcription() {
     let mut two = admitted("pass", owner(), Some(true));

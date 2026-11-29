@@ -72,6 +72,7 @@ fn a_tool_without_a_version_flag_is_identified_by_the_report_it_wrote() {
 /// A program that is not a known tool is never run a second time to be asked its
 /// version, and neither it nor one that cannot start is left out of the journal.
 #[cfg(unix)]
+#[trace("FR-116-AC-20")]
 #[test]
 fn an_unidentified_or_unspawnable_invocation_is_journalled_as_an_error() {
     let directory = tempfile::tempdir().expect("directory");

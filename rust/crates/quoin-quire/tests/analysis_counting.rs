@@ -1251,6 +1251,7 @@ fn a_differing_or_absent_context_value_gives_no_positive_decision() {
     );
 }
 
+#[trace("FR-184-AC-22")]
 #[test]
 fn a_missing_or_invalid_report_gives_no_positive_decision() {
     let store = satisfied_store(&[AC1]);

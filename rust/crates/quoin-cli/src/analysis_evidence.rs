@@ -679,6 +679,7 @@ fn measured_head(repo: &str) -> Option<String> {
 
 /// The trust decisions of the store that an admitted owner's signed commit
 /// introduced. Any other file relies on nothing.
+#[implements("FR-093-AC-10")]
 fn admitted_trust_decisions(
     repo: &str,
     verifier: Option<&SignatureVerifier>,
@@ -1692,6 +1693,7 @@ mod tests {
     }
 
     /// FR-184-AC-22: one observation naming two analysis reports admits neither.
+    #[trace("FR-184-AC-22")]
     #[test]
     fn one_bundle_naming_two_reports_is_a_record_conflict() {
         let snapshot = |path: &str| RunSnapshot {
@@ -1808,6 +1810,7 @@ mod tests {
     /// The decision with the latest `decidedAt` governs; a tie is no reliance.
     /// Only a decision a signed owner commit introduced is considered.
     #[cfg(unix)]
+    #[trace("FR-093-AC-9", "FR-093-AC-10")]
     #[test]
     fn the_latest_trust_decision_for_the_use_governs() {
         let repo = tempfile::tempdir().expect("repository");
