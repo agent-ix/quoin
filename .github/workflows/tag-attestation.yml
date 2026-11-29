@@ -69,10 +69,10 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.9.0
+    uses: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.12.0
     with:
       tag: ${{ github.ref_name }}
-      ea_tooling_tag: v0.9.0
+      ea_tooling_tag: v0.12.0
       quoin_tooling_tag: '0.30.1'
       record_path: ${{ needs.validate.outputs.record_path }}
       allowed_signers_path: ${{ needs.validate.outputs.allowed_signers_path }}
