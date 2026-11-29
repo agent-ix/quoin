@@ -10,7 +10,7 @@ From a project root, save product facts as JSON source records, then render the 
 
 ## Before you start
 
-Use Quoin 0.38.2. Store source records under `dossier/sources/`. Each file's directory names its record kind, and its filename matches the record id.
+Store source records under `dossier/sources/`. Each file's directory names its record kind, and its filename matches the record id.
 
 Follow these steps:
 

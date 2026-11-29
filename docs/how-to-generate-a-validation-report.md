@@ -9,7 +9,7 @@ From a project root, combine retained test results into Markdown and JSON files 
 
 ## Before you start
 
-Install Quoin 0.37.0. Collect the JSON run records produced by the normal test suites for the tools in scope. Keep each record's tool version, environment, test results, validation inputs, and anomaly set.
+Install Quoin. Collect the JSON run records produced by the normal test suites for the tools in scope. Keep each record's tool version, environment, test results, validation inputs, and anomaly set.
 
 The examples use two sample records in `docs/examples/validation-report/`. Replace those paths with your retained run records.
 
