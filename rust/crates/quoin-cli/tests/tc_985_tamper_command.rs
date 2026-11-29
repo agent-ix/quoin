@@ -323,8 +323,9 @@ fn a_checkout_git_refuses_to_read_is_an_error_unless_listed_safe() {
     assert!(stderr.contains("git cannot read the checkout"), "{stderr}");
 
     let listed = verify(config.path());
+    // No collection is recorded: the verdict is inconclusive, not a git failure.
     assert!(
-        listed.stderr.is_empty(),
+        !listed.stdout.is_empty(),
         "{}",
         String::from_utf8_lossy(&listed.stderr)
     );

@@ -6,6 +6,7 @@
 //! exact bytes, verified by Engineering Assurance `signature-verify` under the
 //! host's allowed-signers file, whose principals are the organization owners.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use ix_trace_rs::implements;
@@ -124,19 +125,9 @@ fn refuse_unadmitted_removals(
     Ok(())
 }
 
-/// Every `*.json` file of one store directory, with its bytes. The caller does
-/// not choose which are judged: a file the checked-out commit holds that is
-/// missing or edited, or a signed record removed without an admitted signature,
-/// is refused, so none can be dropped from a read.
-pub(crate) fn discover(
-    repo: &str,
-    directory: &str,
-    verifier: Option<&SignatureVerifier>,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
-    if let Some(verifier) = verifier.filter(|_| complete_history(repo)) {
-        refuse_unadmitted_removals(repo, directory, verifier)?;
-    }
-    let mut found = std::collections::BTreeMap::new();
+/// The `*.json` files the checkout holds in one store directory.
+fn on_disk(repo: &str, directory: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut found = BTreeMap::new();
     match std::fs::read_dir(Path::new(repo).join(directory)) {
         Ok(entries) => {
             for entry in entries {
@@ -156,6 +147,22 @@ pub(crate) fn discover(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(format!("cannot list {directory}: {error}")),
     }
+    Ok(found)
+}
+
+/// Every `*.json` file of one store directory, with its bytes. The caller does
+/// not choose which are judged: a file the checked-out commit holds that is
+/// missing or edited, or a signed record removed without an admitted signature,
+/// is refused, so none can be dropped from a read.
+pub(crate) fn discover(
+    repo: &str,
+    directory: &str,
+    verifier: Option<&SignatureVerifier>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    if let Some(verifier) = verifier.filter(|_| complete_history(repo)) {
+        refuse_unadmitted_removals(repo, directory, verifier)?;
+    }
+    let found = on_disk(repo, directory)?;
     // Outside a git repository nothing is committed and nothing is admitted.
     let listed = run_git(
         repo,
@@ -320,14 +327,7 @@ pub(crate) fn inspections(
     discover(repo, INSPECTIONS_DIR, verifier)?
         .into_iter()
         .map(|(file, bytes)| {
-            let (protocol, value) = stated(&file, &bytes)?;
-            let record = if protocol == INSPECTION_PROTOCOL {
-                serde_json::from_value(value).map_err(|error| {
-                    format!("cannot parse inspection attestation {file}: {error}")
-                })?
-            } else {
-                unread_attestation(protocol, &value)
-            };
+            let record = attestation_record(&file, &bytes)?;
             let signed = sign(repo, &file, &bytes, verifier, record);
             let material_current = signed
                 .record
@@ -359,36 +359,84 @@ pub(crate) fn waivers(
 ) -> Result<Vec<AdmittedWaiver>, String> {
     let mut waivers = Vec::new();
     for (file, bytes) in discover(repo, WAIVERS_DIR, verifier)? {
-        let (protocol, value) = stated(&file, &bytes)?;
-        let record = if protocol == WAIVER_PROTOCOL {
-            let record: Waiver = serde_json::from_value(value)
-                .map_err(|error| format!("cannot parse waiver {file}: {error}"))?;
-            if record.target.id != record.obligation
-                || record.approval_ref.is_empty()
-                || record.reason.is_empty()
-            {
-                return Err(format!(
-                    "waiver {file} needs a matching target, an approval_ref and a reason"
-                ));
-            }
-            record
-        } else {
-            let Some(target) = value.get("target").and_then(|target| {
-                serde_json::from_value::<quoin_quire_types::TargetLocus>(target.clone()).ok()
-            }) else {
-                continue;
-            };
-            Waiver {
-                protocol,
-                obligation: target.id.clone(),
-                target,
-                approval_ref: String::new(),
-                reason: String::new(),
-            }
-        };
-        waivers.push(sign(repo, &file, &bytes, verifier, record));
+        if let Some(record) = waiver_record(&file, &bytes)? {
+            waivers.push(sign(repo, &file, &bytes, verifier, record));
+        }
     }
     Ok(waivers)
+}
+
+/// The Inspection attestation a file states.
+fn attestation_record(file: &str, bytes: &[u8]) -> Result<InspectionAttestation, String> {
+    let (protocol, value) = stated(file, bytes)?;
+    if protocol == INSPECTION_PROTOCOL {
+        serde_json::from_value(value)
+            .map_err(|error| format!("cannot parse inspection attestation {file}: {error}"))
+    } else {
+        Ok(unread_attestation(protocol, &value))
+    }
+}
+
+/// The waiver a file states, or `None` when it concerns no obligation.
+fn waiver_record(file: &str, bytes: &[u8]) -> Result<Option<Waiver>, String> {
+    let (protocol, value) = stated(file, bytes)?;
+    if protocol == WAIVER_PROTOCOL {
+        let record: Waiver = serde_json::from_value(value)
+            .map_err(|error| format!("cannot parse waiver {file}: {error}"))?;
+        if record.target.id != record.obligation
+            || record.approval_ref.is_empty()
+            || record.reason.is_empty()
+        {
+            return Err(format!(
+                "waiver {file} needs a matching target, an approval_ref and a reason"
+            ));
+        }
+        return Ok(Some(record));
+    }
+    let Some(target) = value.get("target").and_then(|target| {
+        serde_json::from_value::<quoin_quire_types::TargetLocus>(target.clone()).ok()
+    }) else {
+        return Ok(None);
+    };
+    Ok(Some(Waiver {
+        protocol,
+        obligation: target.id.clone(),
+        target,
+        approval_ref: String::new(),
+        reason: String::new(),
+    }))
+}
+
+/// A record read from disk alone: no commit is looked for, so nobody signed it.
+fn unattributed<T>(file: String, record: T) -> Signed<T> {
+    Signed {
+        file,
+        commit: None,
+        signer: Signer::Unavailable("git history is not read".to_owned()),
+        record,
+    }
+}
+
+/// The Inspection attestations and waivers the checkout holds, read without
+/// git: none is admitted and no material currency is established.
+pub(crate) fn records_on_disk(
+    repo: &str,
+) -> Result<(Vec<AdmittedInspection>, Vec<AdmittedWaiver>), String> {
+    let mut inspections = Vec::new();
+    for (file, bytes) in on_disk(repo, INSPECTIONS_DIR)? {
+        let record = attestation_record(&file, &bytes)?;
+        inspections.push(AdmittedInspection {
+            material_current: vec![None; record.targets.len()],
+            signed: unattributed(file, record),
+        });
+    }
+    let mut waivers = Vec::new();
+    for (file, bytes) in on_disk(repo, WAIVERS_DIR)? {
+        if let Some(record) = waiver_record(&file, &bytes)? {
+            waivers.push(unattributed(file, record));
+        }
+    }
+    Ok((inspections, waivers))
 }
 
 #[cfg(all(test, unix))]
@@ -399,7 +447,10 @@ pub(crate) fn waivers(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{Signer, complete_history, discover, inspections, material_unchanged, waivers};
+    use super::{
+        Signer, complete_history, discover, inspections, material_unchanged, records_on_disk,
+        waivers,
+    };
     use crate::analysis_evidence::{SignatureVerifier, git, introducing_commit};
     use ix_trace_rs::trace;
     use serde_json::json;
@@ -791,12 +842,27 @@ mod tests {
     #[trace("FR-116-AC-22")]
     #[test]
     fn a_converted_line_ending_is_not_what_was_inspected() {
+        // Inspection currency keeps the strict byte rule.
         let (repo, head) = material_repository();
         let root = repo.path();
         run_git(root, &["config", "core.autocrlf", "true"]);
         assert_eq!(current(root, &head, &head), Some(true));
         fs::write(root.join("docs/a.md"), "a\r\n").expect("convert");
         assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[trace("FR-166-AC-2")]
+    #[test]
+    fn a_read_without_git_attributes_no_record_to_a_commit() {
+        let (repo, _) = repository(&attestation(), FILE);
+        let (inspections, waivers) =
+            records_on_disk(repo.path().to_str().expect("path")).expect("records");
+        assert_eq!(waivers.len(), 0);
+        assert_eq!(inspections.len(), 1);
+        let only = &inspections[0];
+        assert_eq!(only.signed.commit, None);
+        assert!(matches!(only.signed.signer, Signer::Unavailable(_)));
+        assert_eq!(only.material_current, [None]);
     }
 
     #[trace("FR-116-AC-22", "FR-093-AC-10")]
