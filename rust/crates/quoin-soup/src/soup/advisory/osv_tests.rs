@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Synthetic join cases and an opt-in replay of an external authentic report.
+//! Synthetic join cases, joins over committed captured reports, and an opt-in
+//! replay of an external authentic report.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,6 +13,7 @@
 )]
 
 use ix_trace_rs::trace;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::tests::{discharge, discharge_with, disposition, record, scan};
@@ -80,6 +82,95 @@ fn minimal_debian_contract_fixture_keeps_reported_purl_and_id_through_the_join()
     assert_eq!(joined.records[0].advisories[0].package, purl);
     assert_eq!(joined.records[0].advisories[0].rule_id, "DSA-5497-2");
     assert_eq!(joined.records[0].advisories[0].tool, Tool::OsvScanner);
+}
+
+/// Unedited captures: the four engineering-assurance FR-044 fixtures, and one
+/// with a scoped npm package and an npm and a `PyPI` package both named `redis`.
+const CAPTURED: [&str; 5] = [
+    include_str!("../../../../../../tests/fixtures/evidence/osv-scanner/npm.json"),
+    include_str!("../../../../../../tests/fixtures/evidence/osv-scanner/pypi.json"),
+    include_str!("../../../../../../tests/fixtures/evidence/osv-scanner/go.json"),
+    include_str!("../../../../../../tests/fixtures/evidence/osv-scanner/container.json"),
+    include_str!("../../../../../../tests/fixtures/evidence/osv-scanner/names.json"),
+];
+
+#[trace("FR-142-AC-19")]
+#[test]
+fn captured_reports_attach_each_component_exactly_its_own_advisories() {
+    // What each report states per purl, read from its JSON without the adapter.
+    let reports: Vec<BTreeMap<String, Vec<String>>> =
+        CAPTURED.iter().map(|raw| stated(raw)).collect();
+    let records: Vec<_> = reports
+        .iter()
+        .flat_map(BTreeMap::keys)
+        .map(|purl| record(purl, None))
+        .collect();
+    let known = [
+        ("pkg:npm/lodash@4.17.20", "GHSA-35jh-r3h4-6jhm"),
+        ("pkg:pypi/django@2.2.24", "PYSEC-2021-439"),
+        ("pkg:golang/github.com/gin-gonic/gin@v1.7.0", "GO-2021-0052"),
+        (
+            "pkg:deb/debian/libwebp@0.6.1-2.1%2Bdeb11u1?arch=amd64&distro=debian-11",
+            "DSA-5497-2",
+        ),
+        ("pkg:npm/%40hapi/hoek@8.3.2", "GHSA-22h7-7wwg-qmgg"),
+        ("pkg:npm/redis@3.0.0", "GHSA-35q2-47q7-3pc3"),
+        ("pkg:pypi/redis@4.4.1", "GHSA-24wv-mv5m-xv4h"),
+    ];
+    for (purl, id) in known {
+        assert!(
+            reports
+                .iter()
+                .filter_map(|report| report.get(purl))
+                .any(|ids| ids.iter().any(|found| found == id)),
+            "{purl} {id}"
+        );
+    }
+
+    // The join reads only the newest scan of a tool (FR-142-AC-15), so each
+    // capture is joined on its own, over the records of every capture.
+    for (raw, report) in CAPTURED.iter().zip(&reports) {
+        let scans = [scan(
+            "osv-scanner 2.7.1",
+            "osv-captured",
+            "2026-11-29T00:00:00.000Z",
+            raw,
+        )];
+        let joined = join(&records, &scans, &discharge());
+
+        assert!(joined.unmatched.is_empty(), "{:?}", joined.unmatched);
+        assert_eq!(joined.records.len(), records.len());
+        for record in &joined.records {
+            let mut attached: Vec<String> = record
+                .advisories
+                .iter()
+                .map(|advisory| {
+                    assert_eq!(advisory.package, record.purl);
+                    advisory.rule_id.clone()
+                })
+                .collect();
+            attached.sort();
+            let own = report.get(&record.purl).cloned().unwrap_or_default();
+            assert_eq!(attached, own, "{}", record.purl);
+        }
+    }
+}
+
+/// The sorted advisory ids a report states under each package purl.
+fn stated(raw: &str) -> BTreeMap<String, Vec<String>> {
+    let mut stated: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let document: serde_json::Value = serde_json::from_str(raw).unwrap();
+    for source in document["results"].as_array().unwrap() {
+        for package in source["packages"].as_array().unwrap() {
+            let purl = package["package"]["purl"].as_str().unwrap();
+            let ids = stated.entry(purl.to_owned()).or_default();
+            for vulnerability in package["vulnerabilities"].as_array().into_iter().flatten() {
+                ids.push(vulnerability["id"].as_str().unwrap().to_owned());
+            }
+            ids.sort();
+        }
+    }
+    stated
 }
 
 /// Replay one caller-supplied authentic report without copying or normalizing

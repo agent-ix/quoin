@@ -62,10 +62,33 @@ reports a containment failure as `cleanup-failed`, so it cannot produce this out
 `filament-analyze`'s own validator accepts it. The refusal fixtures are derived in
 `rust/crates/quoin-evidence/tests/tc_differential_report_v2.rs`, one change each.
 
+## OSV-Scanner captured reports
+
+`osv-scanner/` holds five unedited reports written by OSV-Scanner 2.7.1 over CycloneDX
+SBOMs made by Syft 1.57.1. Each was run through `engineering-assurance producer-execute`
+with the request of engineering-assurance FR-044 (offline, empty configuration, a local
+mirror of the OSV databases taken on 2026-11-28). The `source.path` in each is the
+temporary capability root of that run.
+
+- `npm.json`, `pypi.json`, `go.json`: the retained SBOMs under
+  `tests/fixtures/osv-scanner/<ecosystem>/` in `agent-ix/engineering-assurance`, which
+  quoin keeps no copy of.
+- `container.json`: a Syft scan of a root filesystem holding a Debian 11 `etc/os-release`
+  and a `var/lib/dpkg/status` with one package, `libwebp` `0.6.1-2.1+deb11u1` (amd64).
+- `names.json`: a Syft scan of an npm lockfile with `@hapi/hoek` 8.3.2 and `redis` 3.0.0
+  beside a `requirements.txt` with `redis==4.4.1`. The engineering-assurance fixtures hold
+  no scoped package and no name shared between ecosystems.
+
+They are parser and join inputs, not compliance evidence. The advisory records they
+contain keep the terms of their sources: GitHub Security Advisories (`GHSA-`), the PyPA
+advisory database (`PYSEC-`) and the Go vulnerability database (`GO-`) are CC-BY-4.0, with
+attribution to those projects; `DSA-5497-2` is from the Debian Security Tracker. All were
+read through [OSV](https://osv.dev).
+
 ## OSV-Scanner external report replay
 
-OSV-Scanner report bytes and offline database archives are not checked into this
-repository. The ignored `tc_osv_scanner_authentic_ecosystem_report_is_parsed_and_joined`
+The offline database archives are not checked into this repository. The ignored
+`tc_osv_scanner_authentic_ecosystem_report_is_parsed_and_joined`
 test reads `QUOIN_TEST_OSV_REPORT` in place and requires an authentic, unedited report
 from OSV-Scanner 2.7.1 over one CycloneDX SBOM containing npm, PyPI, Go and Debian OS
 packages, a scoped npm package, and same-name npm/PyPI packages. It checks exact
@@ -90,7 +113,9 @@ OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/absolute/path/to/local-osv-db \
   --output-file /absolute/path/to/report.json
 ```
 
-From the repository root, replay that file through the Rust adapter and SOUP join:
+`make real-tool-test` runs this replay when `QUOIN_TEST_OSV_REPORT` and
+`QUOIN_OSV_MIRROR_DATE` are set. To replay one file by hand through the Rust adapter and
+SOUP join:
 
 ```sh
 cd rust

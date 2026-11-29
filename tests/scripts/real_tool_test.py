@@ -101,6 +101,36 @@ def run() -> int:
         entries.append(evidence.entry(name, outcome, config, trace_ids))
         failed |= outcome != "pass"
 
+    # Ignored in a default `cargo test` for what they need from the machine:
+    # user namespaces, and network access to the default module repositories.
+    host_checks = [
+        ("selftest-offline", "unshare", "a stub self-test runner written by the test",
+         "tc_nfr044_selftest_offline", "a_self_test_run_succeeds_with_the_network_disabled_and_an_empty_home"),
+        ("default-modules-network", "git", "the module repositories named in default-modules.yaml",
+         "tc_authoring_catalog", "the_first_catalog_access_installs_the_default_modules_and_loads_their_types"),
+    ]
+    for name, tool, inputs, target, test_name in host_checks:
+        source = f"rust/crates/quoin-cli/tests/{target}.rs"
+        trace_ids = ignored_test_trace_ids(evidence.ROOT / source, {test_name})
+        tool_version, tool_output = evidence.version([tool, "--version"])
+        config = {"tool": tool, "tool_version": tool_version, "input": inputs, "trace_source": source}
+        if not trace_ids or tool_output is None:
+            entries.append(not_executed_entry(name, config, trace_ids,
+                f"{tool} and the ignored test {test_name} are both required"))
+            failed = True
+            continue
+        log, status, error = evidence.execute(
+            name,
+            ["cargo", "test", "--locked", "--package", "quoin-cli", "--test", target,
+             test_name, "--", "--ignored", "--exact"])
+        config["log"] = log
+        outcome, execution_state = evidence.classify_execution(status, error)
+        config["execution_state"] = execution_state
+        if error:
+            config["reason"] = error
+        entries.append(evidence.entry(name, outcome, config, trace_ids))
+        failed |= outcome != "pass"
+
     report_value = os.environ.get("QUOIN_TEST_OSV_REPORT")
     mirror_date = os.environ.get("QUOIN_OSV_MIRROR_DATE")
     scanner_version, scanner_output = evidence.version(["osv-scanner", "--version"])
@@ -144,7 +174,10 @@ def run() -> int:
 
     results = evidence.ARTIFACTS / "real-tool-results.json"
     evidence.write_entries(results, entries)
-    record_status = evidence.record("SUITE-004", "quoin-real-tool-test 1", results, "real-tool")
+    # `quoin evidence record` takes a name followed by one exact version: the
+    # version of the quoin under test, which prints just that.
+    quoin_version, _ = evidence.version([str(evidence.QUOIN), "--version"])
+    record_status = evidence.record("SUITE-004", f"quoin-real-tool-test {quoin_version}", results, "real-tool")
     if record_status:
         print(f"SUITE-004 evidence recording failed; see {evidence.ARTIFACTS / 'real-tool-record.log'}", file=sys.stderr)
         failed = True
