@@ -148,7 +148,8 @@ own fact.
 - If a record's purl type is assessed by no tool, then the join SHALL state the record `unsupported`.
 - If a record's purl type is assessed by no tool, the join SHALL NOT report the record free of advisories.
 - If a record's purl type is assessed by at least one tool, the join SHALL NOT state its advisories not assessed for an unsupported purl type.
-- Where osv-scanner does not assess a purl type that another tool assesses, and attached no advisory to the record, the join SHALL show no osv-scanner line on the record.
+- Where a tool does not assess a record's purl type and attached no advisory to the record, the join SHALL show no scan-state line of that tool on the record.
+- If a record's purl type is assessed by no tool and no advisory is attached to it, then the join SHALL show the unsupported purl type statement on the record once.
 - If a osv-scanner finding's path is not a purl, then the join SHALL list it as unmatched with the reason `no purl`.
 - If the newest retained scan of a tool evaluated no rules, then the join SHALL report it as vacuous as FR-034-AC-10 does.
 - If the newest retained scan of a tool is vacuous, the join SHALL NOT count it as evidence of no advisory.
@@ -227,7 +228,7 @@ own fact.
 | FR-142-AC-36 | A record with a disposition attested after an advisory scan but before a later `licence-policy` scan that reports a ban finding on it shows the advisory resolved and the ban finding unresolved with `scan newer than attestation`; attesting again after the later scan resolves both. | Test |
 | FR-142-AC-37 | Two records carrying the same `disposition_clause`, each with an advisory and a current approved disposition under that clause attested after the scan, each show the advisory unresolved with `disposition clause shared by 2 records`; giving each record its own clause with its own fact resolves each advisory, and one fact never resolves the advisory of the record that does not name its clause. | Test |
 | FR-142-AC-38 | An osv-scanner finding whose path is `pkg:cargo/time@0.1.43` attaches to the record with that purl and is listed in no unmatched list, although `cargo` is not a type osv-scanner is assessed for. | Test |
-| FR-142-AC-39 | With a retained clean osv-scanner scan, the report row of a `pkg:cargo/` record carries no `unsupported purl type` line and no osv-scanner line, and still states the cargo tools' scan state; the row of a `pkg:lake/` record states `advisories not assessed: unsupported purl type`. | Test |
+| FR-142-AC-39 | With a retained clean osv-scanner scan and no cargo scan, a report row carries no line of a tool that does not assess its purl type and attached nothing: a `pkg:cargo/` row has the cargo tools' scan state and no osv-scanner or `unsupported purl type` line; a `pkg:npm/` row has the osv-scanner line and no cargo-audit or cargo-deny line; a `pkg:lake/` row states `advisories not assessed: unsupported purl type` once and names none of the three tools in its advisory lines. | Test |
 
 ## Constraints
 

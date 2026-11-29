@@ -2130,14 +2130,15 @@ fn the_report_reads_modules_from_ix_config_root_ahead_of_ix_home() {
     assert!(!run(Some(broken.path()), good).status.success());
 }
 
-/// A cargo record is assessed by the cargo tools, so a clean OSV-Scanner scan
-/// that does not assess its type adds no line, and never calls it unsupported.
+/// A row has no line of a tool that does not assess its purl type, and only a
+/// type no tool assesses is called unsupported, once.
 #[trace("FR-142-AC-39")]
 #[test]
-fn a_cargo_record_is_never_called_an_unsupported_purl_type() {
+fn a_row_has_no_line_of_a_tool_that_does_not_assess_its_purl_type() {
     let repo = Repo::new();
     repo.record("cargo", "pkg:cargo/example@1.0.0", &[]);
     repo.record("lake", "pkg:lake/example@1.0.0", &[]);
+    repo.record("npm", "pkg:npm/example@1.0.0", &[]);
     let clean = r#"{"results":[{"packages":[{"package":{"name":"other","version":"1.0.0","ecosystem":"npm","purl":"pkg:npm/other@1.0.0"},"vulnerabilities":[],"groups":[]}]}]}"#;
     repo.store(&scan_record("osv-scanner", "osv", clean, false));
     let binding = repo.binding(&[]);
@@ -2152,9 +2153,22 @@ fn a_cargo_record_is_never_called_an_unsupported_purl_type() {
         cargo.contains("cargo-audit: not assessed (see Scans)"),
         "{cargo}"
     );
-    let lake = block(&markdown, "pkg:lake/example@1.0.0");
+    let npm = block(&markdown, "pkg:npm/example@1.0.0");
     assert!(
-        lake.contains("advisories not assessed: unsupported purl type"),
+        npm.contains("osv-scanner: no advisory reported (scan read"),
+        "{npm}"
+    );
+    assert!(!npm.contains("cargo-audit"), "{npm}");
+    assert!(!npm.contains("cargo-deny"), "{npm}");
+    assert!(!npm.contains("unsupported purl type"), "{npm}");
+    let lake = block(&markdown, "pkg:lake/example@1.0.0");
+    assert_eq!(
+        lake.matches("advisories not assessed: unsupported purl type")
+            .count(),
+        1,
         "{lake}"
     );
+    for tool in ["cargo-audit", "cargo-deny", "osv-scanner"] {
+        assert!(!lake.contains(tool), "{lake}");
+    }
 }
