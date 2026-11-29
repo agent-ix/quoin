@@ -84,6 +84,12 @@ pub trait Generator: Send + Sync {
         true
     }
 
+    /// Whether generation reads record types from [`Inputs::modules`], so the
+    /// caller resolves a module set only for a selection that needs one.
+    fn reads_modules(&self) -> bool {
+        false
+    }
+
     /// Whether an unfiltered export includes the document only when
     /// `--release` is given, because the document carries no version of its
     /// own and `quire export` takes its identity from `--release` alone.
@@ -139,6 +145,14 @@ impl Registry {
     /// Every registered spec, in registry order.
     pub(crate) fn specs(&self) -> impl Iterator<Item = DocumentSpec> + '_ {
         self.generators.iter().map(|generator| generator.spec())
+    }
+
+    /// Whether any document `kinds` selects reads modules. A selection that
+    /// does not resolve reads none: `generate`, `check` and `export` report it.
+    #[must_use]
+    pub fn reads_modules(&self, kinds: &[String]) -> bool {
+        self.select(kinds)
+            .is_ok_and(|selected| selected.iter().any(|generator| generator.reads_modules()))
     }
 
     /// Resolve `--doc` values to generators, in registry order. An empty

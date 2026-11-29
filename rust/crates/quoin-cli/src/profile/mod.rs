@@ -62,7 +62,7 @@ fn rendered(text: &str) -> Response {
 }
 
 /// The module roots the catalog locates (FR-006).
-fn module_roots() -> Result<Vec<ModuleRef>, String> {
+pub(crate) fn module_roots() -> Result<Vec<ModuleRef>, String> {
     let response = invoke("catalog.load", &serde_json::json!({}))?;
     if !response.outcome.carries_payload() {
         return Err("the module catalog could not be loaded".to_owned());

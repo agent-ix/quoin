@@ -19,6 +19,10 @@ use crate::{
 pub(crate) struct TraceMatrixGenerator(pub(crate) Arc<dyn MatrixSource>);
 
 impl Generator for TraceMatrixGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "trace-matrix",
@@ -39,11 +43,7 @@ impl Generator for TraceMatrixGenerator {
                 source: "requirements".to_owned(),
                 detail: error.to_string(),
             })?;
-        let selection = if modules.is_empty() {
-            quoin_quire::ModuleSelection::ScopeOrAmbient
-        } else {
-            quoin_quire::ModuleSelection::Closed(modules)
-        };
+        let selection = quoin_quire::ModuleSelection::Closed(modules);
         let corpus = quoin_quire::records::read(&inputs.scope, &selection, &["FR", "NFR", "StR"])
             .map_err(|error| SourceFailure {
             source: "requirements".to_owned(),

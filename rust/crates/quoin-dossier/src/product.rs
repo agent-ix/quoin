@@ -291,6 +291,10 @@ impl Generator for DocumentationDecision {
 }
 pub(crate) struct SoftwareDesign;
 impl Generator for SoftwareDesign {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "software-design-specification",
