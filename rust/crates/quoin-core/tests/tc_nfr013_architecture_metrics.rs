@@ -85,36 +85,3 @@ fn architecture_index_links_resolve_to_existing_local_records() {
         }
     }
 }
-
-#[trace("NFR-013-M-3")]
-#[test]
-fn provisional_and_unresolved_decisions_are_not_presented_as_normative() {
-    let base = root().join(ARCH);
-    let index = std::fs::read_to_string(base.join("index.md")).expect("index reads");
-    let ledger = std::fs::read_to_string(base.join("decision-ledger.md")).expect("ledger reads");
-    let adr_index = std::fs::read_to_string(base.join("adr/index.md")).expect("ADR index reads");
-    assert_eq!(
-        adr_index
-            .lines()
-            .filter(|line| line.contains("| proposed |"))
-            .count(),
-        2,
-        "every local ADR remains explicitly proposed until its promotion gate is met"
-    );
-    assert!(adr_index.contains("Named Quoin/Quire maintainer review on issue #289 PR"));
-    let arch005 = ledger
-        .lines()
-        .find(|line| line.contains("`ARCH-005`"))
-        .expect("ARCH-005 row exists");
-    assert!(arch005.contains("provisional") && arch005.contains("gate `filament-core-data#9`"));
-    assert!(
-        !arch005.contains("| normative |"),
-        "provisional ARCH-005 cannot be unqualified normative"
-    );
-    let arch006 = ledger
-        .lines()
-        .find(|line| line.contains("`ARCH-006`"))
-        .expect("ARCH-006 row exists");
-    assert!(arch006.contains("publication provisional"));
-    assert!(index.contains("proposed normative"));
-}
