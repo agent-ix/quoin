@@ -543,8 +543,12 @@ fn required_workflow_job(workflow: &str, name: &str, command: &str) -> bool {
 // a known executable, is an error naming the file and line, never a skip.
 // ---------------------------------------------------------------------------
 
-/// Developer tools that ship no engine behaviour.
-const DEVELOPER_TOOLS: &[&str] = &["quoin-suite-trace", "quoin-workflow-check"];
+/// Developer and test-support crates that are not part of Quoin's runtime.
+const DEVELOPER_TOOLS: &[&str] = &[
+    "quoin-suite-trace",
+    "quoin-test-support",
+    "quoin-workflow-check",
+];
 
 /// Executables quoin starts. Configured tool paths are explicit inputs to
 /// capability adapters; the other names are fixed process dependencies.
