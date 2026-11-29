@@ -12,7 +12,7 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
-    AdapterSelection, refuse_policy, select_adapter, select_finding_adapter,
+    AdapterSelection, refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
@@ -168,7 +168,11 @@ fn record_scan(
     op: &'static str,
 ) -> Result<serde_json::Value, CoreError> {
     let result = adapter
-        .run(&request.results, request.policy.as_deref())
+        .run_with_artifact(
+            &request.results,
+            request.policy.as_deref(),
+            request.artifact.as_deref(),
+        )
         .map_err(|e| map_error(&e, op))?;
     // The scanner's own claim about its identity, checked against the suite's
     // declared tool. A scan recorded under the wrong tool is a transcript that
@@ -267,6 +271,22 @@ fn stated_obligations(discharges: &[String]) -> Vec<String> {
     ids
 }
 
+/// A run-shaped adapter reads the results alone: no policy and no producer
+/// artifact.
+fn refuse_finding_inputs(
+    request: &RecordRequest,
+    adapter: &str,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    if request.policy.is_some() {
+        return Err(map_error(&refuse_policy(adapter), op));
+    }
+    if request.artifact.is_some() {
+        return Err(map_error(&refuse_artifact(adapter), op));
+    }
+    Ok(())
+}
+
 /// Run adapters that accept `--discharges` (FR-041, FR-152).
 const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
 
@@ -279,9 +299,7 @@ fn record_entries(
     host: &dyn EvidenceHost,
     op: &'static str,
 ) -> Result<serde_json::Value, CoreError> {
-    if request.policy.is_some() {
-        return Err(map_error(&refuse_policy(adapter.name), op));
-    }
+    refuse_finding_inputs(request, adapter.name, op)?;
     let result = if adapter.name == "differential-report" {
         let run_kind = request.run_kind.as_deref().ok_or_else(|| {
             CoreError::new(

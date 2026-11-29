@@ -95,6 +95,15 @@ fn binding(repo: &Path) -> PathBuf {
     path
 }
 
+/// A completed `producer-execute` result naming `report`, which the
+/// `osv-scanner` adapter requires beside it (FR-149).
+fn completed_osv_result(report: &str) -> String {
+    format!(
+        r#"{{"protocol":"engineering-assurance.producer-execution-result/v1","producer":{{"name":"osv-scanner"}},"state":{{"kind":"completed","observation":{{"exitCode":0}}}},"artifacts":[{{"role":"advisory-report","path":"out/osv-scanner.json","byteLength":{}}}]}}"#,
+        report.len()
+    )
+}
+
 fn scan(repo: &Path, tool: &str, raw: &str) {
     let adapter = quoin_evidence::adapters::select_finding_adapter(
         quoin_evidence::adapters::AdapterSelection {
@@ -103,7 +112,15 @@ fn scan(repo: &Path, tool: &str, raw: &str) {
         },
     )
     .unwrap();
-    let parsed = adapter.run(raw, None).unwrap();
+    let parsed = if matches!(
+        adapter.parse,
+        quoin_evidence::adapters::FindingParser::ProducerResult(_)
+    ) {
+        adapter.run_with_artifact(&completed_osv_result(raw), None, Some(raw))
+    } else {
+        adapter.run(raw, None)
+    }
+    .unwrap();
     write_scan(
         &mut DiskEvidence::new(repo),
         &FindingRecord {

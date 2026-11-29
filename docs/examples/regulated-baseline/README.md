@@ -103,12 +103,11 @@ The anomaly report leaves `AN-001` unassessed. The output does not make a safety
 
 ## 4. Generate release history
 
-Copy the sample change-assurance record into the retained record tree and commit it. The history command lists records added since the previous release; this first sample has no previous release tag.
+Retain the sample change-assurance record with `write-record`, which writes it under `spec/evidence/change-assurance/records/`, and commit it. The history command lists records added since the previous release; this first sample has no previous release tag.
 
 ```sh
-mkdir -p spec/change-assurance/records/CA-001
-cp change-assurance-record.json spec/change-assurance/records/CA-001/1.json
-git add spec/change-assurance/records
+quoin change-assurance write-record --repo . --input change-assurance-record.json
+git add spec/evidence/change-assurance/records
 git commit -S -m "Add synthetic change-assurance record"
 git rev-parse HEAD
 ```
@@ -120,7 +119,7 @@ engineering-assurance release-history --schema request
 engineering-assurance release-history --request - < release-history-request.json
 ```
 
-The result names the synthetic record at `spec/change-assurance/records/CA-001/1.json`.
+The result names the synthetic record at `spec/evidence/change-assurance/records/CA-001/1.json`.
 
 ## 5. Prepare a release review
 

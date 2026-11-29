@@ -35,7 +35,7 @@ Save this request as `build/release-history-request.json`. Set `repository` to t
   "repository": "/path/to/project",
   "baseline_commit": "0123456789abcdef0123456789abcdef01234567",
   "previous_release_tag": null,
-  "records_dir": "spec/change-assurance/records"
+  "records_dir": "spec/evidence/change-assurance/records"
 }
 ```
 
