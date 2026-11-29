@@ -110,7 +110,7 @@ The execution-provenance file is a Sigstore bundle in JSON. Your release workflo
 - `predicateType`: `application/vnd.agent-ix.execution-provenance.v2+json`.
 - `predicate`: the object below.
 
-In the release job, Quoin writes the predicate from the matrix and the run record. Omit `--record` when the job produced no run:
+In the release job, Quoin writes the predicate from the matrix and the run record. `quoin evidence release-provenance` is in no release yet: use Quoin built from main, or the next release. Omit `--record` when the job produced no run:
 
 ```sh
 quoin matrix --repo . --json > build/matrix.json
@@ -124,6 +124,8 @@ quoin evidence release-provenance \
   --predicate-out build/predicate.json
 ```
 
+Besides the predicate, the command writes `spec/evidence/test-matrix.json` and `spec/evidence/release-provenance.json`.
+
 The predicate has this shape:
 
 ```json
@@ -133,7 +135,6 @@ The predicate has this shape:
   "suiteDeclarationsSha256": "<SHA-256 of spec/evidence/suites.md>",
   "testMatrix": [
     {
-      "document": "spec/functional/FR-001-sensor-status.md",
       "id": "FR-001",
       "criteria": [{"id": "FR-001-AC-1", "static_status": "untagged", "method": "Test"}]
     }
@@ -148,7 +149,7 @@ The predicate has this shape:
 }
 ```
 
-Fill `testMatrix` with the `.requirements` array of `quoin matrix --repo . --json`. Each criterion needs an `id`, a `static_status` and a `method`. At least one criterion must have the method `Test` and not be `retired`. `recordPath` is relative to `spec/evidence/`. A `sha256` of `null` states that the suite produced no run.
+Each criterion in `testMatrix` needs an `id`, a `static_status` and a `method`. At least one criterion must have the method `Test` and not be `retired`. `recordPath` is relative to `spec/evidence/`. A `sha256` of `null` states that the suite produced no run.
 
 Quoin checks the bundle's structure and digests. It does not verify the signature, so verify the bundle's signer before the export.
 

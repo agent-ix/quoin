@@ -8,13 +8,15 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
+**CI observations cannot qualify yet.** Quoin needs `engineering-assurance execution-observation-verify`, which is in no Engineering Assurance release and not on its main branch. You can observe and seal a run today, but `quoin matrix` will not count it. These commands are also in no Quoin release: use Quoin built from main, or the next release.
+
 ## Before you start
 
 You need:
 
 - A Rust repository in a GitHub organization, with requirements under `spec/` and a suite registry in `spec/evidence/suites.md`.
 - Quoin on the CI runner and on your machine.
-- Engineering Assurance with the `execution-observation-verify` command. Check `engineering-assurance --help`.
+- To use the observation in the matrix, an Engineering Assurance release with `execution-observation-verify`. None exists yet.
 - `gh`, signed in to an account that can read the run and organization membership.
 - An allowed-signers file of the organization owners.
 - A [trust decision](how-to-record-inspections-and-waivers.md#decide-what-to-rely-on) for the use `qualify-doctest-act`, committed with an owner's signature before the CI run. Its `name` is `cargo` and its `version` is the line `cargo --version` prints on the runner.
@@ -28,24 +30,9 @@ Follow these steps:
 
 ## Name the trusted workflow
 
-Commit this to `main` as `.engineering-assurance/workflow-identities.json`, with your repository:
+Do not do this step yet. The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`, and no Engineering Assurance release has that role. A current release refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
 
-```json
-{
-  "protocol": "engineering-assurance.workflow-identities/v1",
-  "identities": [
-    {
-      "role": "execution_observer",
-      "issuer": "https://token.actions.githubusercontent.com",
-      "repository": "example/sensor",
-      "workflow_path": ".github/workflows/evidence-observation.yml",
-      "ref": "refs/heads/main"
-    }
-  ]
-}
-```
-
-The workflow must have that path, run on `main`, and start by `push` or `workflow_dispatch`. The person who started the run must be an active organization owner.
+When the role is released, the entry will name your repository and the workflow `.github/workflows/evidence-observation.yml` on `main`. The workflow must start by `push` or `workflow_dispatch`, and the person who started the run must be an active organization owner.
 
 ## Observe the run
 
@@ -56,7 +43,22 @@ mkdir -p build
 quoin observe doctest --journal build/journal.json -- cargo test --doc
 ```
 
-Use only package, feature, target and build-mode options with `cargo test --doc`, and no arguments after a second `--`. To record another step of the job, use `observe exec`:
+An observed doctest counts only when the command is `cargo test --doc` (a `+toolchain` selector is allowed) with no flags other than these:
+
+- `--all-features`, `--no-default-features`, `--features`, `-F`
+- `--workspace`, `--package`, `-p`, `--exclude`
+- `--manifest-path`, `--target-dir`, `--profile`, `--release`
+- `--jobs`, `-j`, `--no-fail-fast`
+- `--locked`, `--offline`, `--frozen`
+
+`--target`, `--lib`, any other flag and anything after `--` refuse the act. So does any of these in the environment:
+
+- A compiler or rustdoc replacement: `RUSTC`, `RUSTC_WRAPPER` (including `sccache`), `RUSTC_WORKSPACE_WRAPPER`, `CARGO_BUILD_RUSTC`, `CARGO_BUILD_RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER`, `RUSTDOC` or `CARGO_BUILD_RUSTDOC`.
+- `RUSTDOCFLAGS` (or another variable ending in it) set to anything but `-D warnings`.
+- A target runner, `CARGO_TARGET_<triple>_RUNNER`.
+- `RUST_TEST_NOCAPTURE` set to anything but `0`.
+
+To record another step of the job, use `observe exec`:
 
 ```sh
 quoin observe exec --journal build/journal.json \
@@ -65,10 +67,10 @@ quoin observe exec --journal build/journal.json \
 
 Both exit nonzero when the command fails. A program that Quoin cannot identify is recorded as an error.
 
-Record the run in the evidence store. `build/results.json` lists each example with the criteria it covers:
+Record the run in the evidence store. `build/results.json` lists each example with the criteria it covers. `symbol` must be exactly the name libtest prints, without a trailing ` - compile fail`, ` - compile` or ` - should panic`:
 
 ```json
-{"entries": [{"symbol": "sensor::alarm", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}]}
+{"entries": [{"symbol": "src/lib.rs - alarm (line 5)", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}]}
 ```
 
 ```sh
@@ -134,6 +136,6 @@ quoin matrix --repo . \
 
 ## Result
 
-A criterion whose example ran and passed reads `qualified-record`. A criterion that is not counted has a `cause` and a `detail`. An empty list means the observation was not admitted: check the verifier command, the `gh` sign-in and the workflow identity.
+Once the verifier is released, a criterion whose example ran and passed reads `qualified-record`. A criterion that is not counted has a `cause` and a `detail`. An empty list means the observation was not admitted: check the verifier command, the `gh` sign-in and the workflow identity.
 
 The observation itself proves nothing until it is signed and verified.

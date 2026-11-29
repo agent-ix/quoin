@@ -10,6 +10,8 @@ Record what a person found when inspecting a requirement, or decide not to requi
 
 ## Before you start
 
+Manual inspections and waivers are in no Quoin release yet. Use Quoin built from main, or the next release.
+
 You need Quoin, Quire CLI, Engineering Assurance, `jq`, Git with an SSH signing key, the default modules (`quoin module ensure-defaults`) and a committed requirement whose criterion has the verification method `Inspection`. Run the commands from the repository root.
 
 The allowed-signers file lists the organization owners, one `<person> <public key>` line each. Only their signatures count. Keep it outside the repository, here `$HOME/allowed_signers`.
@@ -114,7 +116,7 @@ Save this as `spec/evidence/inspections/label.json`:
 - `finding` is `pass` or `fail`.
 - `ci_not_applicable_reason` is `requires-human-judgement`, `external-material` or `physical-environment`.
 
-Only the commit that first added a file counts. To record a new inspection, add a new file; an edited record is not admitted. The person who inspected commits the file with their signature:
+Only the commit that first added a file counts. To record a new inspection, add a new file; an edited record is not admitted. The person who inspected must be an owner listed in the allowed-signers file, and commits the file with their signature:
 
 ```sh
 git add spec/evidence/inspections
@@ -164,13 +166,14 @@ quoin matrix --repo . \
 
 ## Result
 
-An inspected criterion reads `qualified-record` and a waived one `waived`. The `evidence_status` column covers recorded test runs only, so it still reads `no run evidence` for both.
+An inspected criterion reads `qualified-record` and a waived one `waived`. The `evidence_status` column covers recorded test runs only. For both criteria it reads `no run evidence` when the evidence store holds no run, and `undischarged` once it holds one.
 
 Any other status comes with a `cause` and a `detail`:
 
 | `cause` | Typical reason |
 | --- | --- |
 | `unevaluated` | No verifier was given, the commit is not signed, or no trust decision applies. |
+| `qualification-rejected` | The signer is not in the allowed-signers file, or the criterion does not have the method `Inspection`. |
 | `wrong-revision` | A `material` file changed after the inspection was committed. |
 | `failed` | A question has the finding `fail`. |
 
