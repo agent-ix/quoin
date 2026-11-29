@@ -309,8 +309,8 @@ pub fn recover(
 /// Nothing is discovered: a stored attestation that no selection names has no
 /// effect on the receipt, so a stray upload cannot discharge a proof.
 ///
-/// No retention provider or FR-080 verifier is configured here, so a selected
-/// proof is never better than `incomplete`.
+/// No retention provider or FR-080 verifier is configured here, so proof
+/// integrity is not checked and each proof reports it as `not_configured`.
 ///
 /// # Errors
 ///

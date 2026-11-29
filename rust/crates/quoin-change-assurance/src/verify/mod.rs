@@ -50,7 +50,8 @@ pub use crate::verify::input::{
 /// Verify retained evidence and produce a receipt.
 ///
 /// `integrity` reaches the retention store and the FR-080 verifier. With
-/// `None`, no selected proof is better than `incomplete`.
+/// `None`, proof integrity is not part of the verdict and every proof reports
+/// it as `not_configured`.
 ///
 /// # Errors
 ///

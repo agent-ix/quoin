@@ -45,12 +45,15 @@ The verifier SHALL run no producer or proof command. Its three outcomes mean:
 
 When no invalid check exists, any incomplete check SHALL dominate `valid`.
 
-When Quoin evaluates a selected proof for validity, it SHALL verify the
-purpose-bound signed statement and exact retained content under
+When a proof integrity source (a retention store and FR-080 verifier) is
+configured, Quoin SHALL verify each selected proof's purpose-bound signed
+statement and exact retained content under
 [FR-210](./FR-210-retained-proof-integrity-statement.md). A local attestation
 commitment alone does not detect joint replacement of attestation metadata and
-output bytes. Missing or unavailable retention/checkpoint evidence is
-incomplete; contradictory statement or checkpoint evidence is invalid.
+output bytes. Missing or unavailable retention/checkpoint evidence is then
+incomplete; contradictory statement or checkpoint evidence is invalid. With no
+source configured, proof integrity is not part of the verdict, and each proof
+receipt reports it as `not_configured`.
 
 ## Properties
 
@@ -382,6 +385,7 @@ The table declares the record's top-level fields and their cardinality. Which ke
             {
               "type": "string",
               "enum": [
+                "not_configured",
                 "verified",
                 "wrong_checkpoint",
                 "untrusted_signer",
@@ -431,8 +435,8 @@ For each selected attestation Quoin SHALL:
 3. require producer result `passed`; and
 4. join the proof's declared obligation ids to the retained FR-032 audit report.
 
-Quoin SHALL also read exactly one matching
-`proof-integrity-statement/v1` and its signed tag object from the selected
+When a proof integrity source is configured, Quoin SHALL also read exactly one
+matching `proof-integrity-statement/v1` and its signed tag object from the selected
 retention service. It SHALL compare the statement's record id/revision,
 candidate revision, proof id, attestation id, attestation digest, output digest,
 output size, and output media type with the exact selected record and retained
@@ -440,7 +444,10 @@ bytes. It SHALL ask Engineering Assurance FR-080 to verify the statement
 digest and purpose against the same exact signed tag object. The proof receipt
 SHALL retain the statement digest, tag object id, and exact FR-080 status.
 
-An absent or unavailable provider, statement, tag object, or verifier SHALL
+With no source configured, the proof receipt SHALL carry
+`integrity_checkpoint_status` `not_configured` and no integrity digest or tag
+object id, and no `proof_integrity_*` reason applies. With a source configured,
+an absent or unavailable provider, statement, tag object, or verifier SHALL
 make the proof incomplete with `proof_integrity_statement_missing` or
 `proof_integrity_unavailable`. A statement/content mismatch, wrong checkpoint,
 untrusted signer, or bad signature SHALL make the proof invalid with its
@@ -607,7 +614,7 @@ kept.
 | FR-065-AC-21 | The receipt schema and reader require a non-null `claimed_approval` to carry exactly one of `signed_at` with `signed_at_source`, or `signed_at_missing`; a claim with both, neither, one half of the first form, an instant not of the form `YYYY-MM-DDTHH:MM:SSZ` or not a real calendar second, a `transparency_log` or other unknown source or reason, or an undeclared time member is refused, and the receipt reports a claim's time, source or missing reason unchanged. | Test |
 | FR-065-AC-22 | The plain receipt output shows, for a non-null `claimed_approval`, the approver, the time labelled as claimed by the signer with its source, and the meaning together; a missing time shows `time missing` with its reason and no other instant, the receipt's own verification not being a time source. | Test |
 | FR-065-AC-23 | A v2 proof attestation whose output bytes or any committed metadata are substituted, even at equal output length, is invalid with `output_integrity_mismatch`; the proof receipt carries `content_digest` only when the commitment matched. | Integration |
-| FR-065-AC-24 | A selected proof is valid only when its exact `proof-integrity-statement/v1`, attestation, output, and signed tag object are retained and match byte-for-byte; FR-080 parses and verifies the same fetched immutable tag object, returns its full object id, and the proof receipt reports that id, statement digest, and status. A second tag signed by the same trusted signer over the same purpose/digest/scope may verify as a distinct checkpoint with a distinct object id; without a separate trusted anchor, no prior-object-id pinning is claimed. Missing/unavailable objects or verifier evidence is incomplete; changed content, wrong scope/purpose, untrusted signer, or bad signature is invalid. | Integration |
+| FR-065-AC-24 | With no proof integrity source configured, the verdict does not depend on proof integrity, and each proof receipt reports the status `not_configured` with no statement digest or tag object id. With a source configured, a selected proof is valid only when its exact `proof-integrity-statement/v1`, attestation, output, and signed tag object are retained and match byte-for-byte; FR-080 parses and verifies the same fetched immutable tag object, returns its full object id, and the proof receipt reports that id, statement digest, and status. A second tag signed by the same trusted signer over the same purpose/digest/scope may verify as a distinct checkpoint with a distinct object id; without a separate trusted anchor, no prior-object-id pinning is claimed. Missing/unavailable objects or verifier evidence is incomplete; changed content, wrong scope/purpose, untrusted signer, or bad signature is invalid. | Integration |
 | FR-065-AC-25 | Given a verified same-record predecessor chain, each adjacent `required: true` to `false` transition, or each widening of `signature_kinds` or of a non-empty `approvers` set to empty or a wider set while both policies require approval, makes review invalid with `policy_weakened` and null `claimed_approval`, including when the latest approved event carries no claim; an empty `approvers` set followed by an empty set is unchanged. Moving from optional to required is permitted strengthening, but with no `verified_approval` the result remains incomplete with `approval_missing`. A three-revision chain of required, optional, required remains invalid with `policy_weakened` and null `claimed_approval` even though the latest policy restores the original, proving every adjacent pair is checked. The test fails when the predecessor-policy comparison is deliberately removed. | Test |
 
 ## Dependencies

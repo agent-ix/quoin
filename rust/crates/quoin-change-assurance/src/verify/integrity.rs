@@ -24,7 +24,7 @@ pub(crate) struct IntegrityVerdict {
 /// built from the selected record and the exact retained bytes.
 #[implements("FR-065-AC-24")]
 pub(crate) fn judge_integrity(
-    source: Option<&mut dyn ProofIntegritySource>,
+    source: &mut dyn ProofIntegritySource,
     scope: &ProofScope,
     expected: &ProofIntegrityStatement,
     attestation: &[u8],
@@ -36,16 +36,13 @@ pub(crate) fn judge_integrity(
 }
 
 fn refusal(
-    source: Option<&mut dyn ProofIntegritySource>,
+    source: &mut dyn ProofIntegritySource,
     scope: &ProofScope,
     expected: &ProofIntegrityStatement,
     attestation: &[u8],
     output: &[u8],
     reported: &mut ProofIntegrity,
 ) -> Option<Reason> {
-    let Some(source) = source else {
-        return Some(Reason::ProofIntegrityUnavailable);
-    };
     let objects = match source.checkpoint_objects(scope) {
         Ok(Some(objects)) => objects,
         Ok(None) => return Some(Reason::ProofIntegrityStatementMissing),

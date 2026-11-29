@@ -301,6 +301,7 @@
             {
               "type": "string",
               "enum": [
+                "not_configured",
                 "verified",
                 "wrong_checkpoint",
                 "untrusted_signer",

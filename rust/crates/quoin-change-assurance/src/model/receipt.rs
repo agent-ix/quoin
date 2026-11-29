@@ -62,9 +62,11 @@ pub struct AuditFinding {
     pub kind: NonEmptyText,
 }
 
-/// The FR-080 status a proof receipt reports.
+/// The checkpoint status a proof receipt reports.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CheckpointStatus {
+    /// No integrity source was configured: proof integrity was not checked.
+    NotConfigured,
     /// FR-080 reports a trusted signer for the expected binding.
     Verified,
     /// The tag states another purpose, digest, scope or object.
@@ -84,6 +86,7 @@ impl CheckpointStatus {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::NotConfigured => "not_configured",
             Self::Verified => "verified",
             Self::WrongCheckpoint => "wrong_checkpoint",
             Self::UntrustedSigner => "untrusted_signer",
@@ -97,6 +100,7 @@ impl CheckpointStatus {
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value {
+            "not_configured" => Some(Self::NotConfigured),
             "verified" => Some(Self::Verified),
             "wrong_checkpoint" => Some(Self::WrongCheckpoint),
             "untrusted_signer" => Some(Self::UntrustedSigner),
@@ -116,7 +120,8 @@ pub struct ProofIntegrity {
     pub statement_digest: Option<String>,
     /// The full id of the tag object FR-080 read.
     pub tag_object_id: Option<String>,
-    /// The status FR-080 reported.
+    /// The status FR-080 reported, or that no integrity source was
+    /// configured.
     pub checkpoint_status: Option<CheckpointStatus>,
 }
 

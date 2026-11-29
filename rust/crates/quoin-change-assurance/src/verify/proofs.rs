@@ -15,7 +15,7 @@ use crate::ids::{AttestationId, ObligationId, ProofId, RecordId, Revision};
 use crate::model::attestation::{ProducerResult, ProofAttestation};
 use crate::model::json::{compare_utf16, sort_utf16};
 use crate::model::outcome::{Reason, normalize_reasons, outcome_for_reasons};
-use crate::model::receipt::{AuditFinding, ProofIntegrity, ProofResult};
+use crate::model::receipt::{AuditFinding, CheckpointStatus, ProofIntegrity, ProofResult};
 use crate::model::record::ProofObligation;
 use crate::proof_integrity::{ProofIntegritySource, ProofIntegrityStatement, ProofScope};
 use crate::verify::audit::{AuditState, adapt_audit, map_audit_finding};
@@ -41,7 +41,9 @@ pub struct ProofContext<'a> {
 }
 
 /// Judge one proof obligation. `integrity` is `None` when no retention
-/// provider and verifier are configured, and no proof is then valid.
+/// provider and verifier are configured: integrity is then not part of the
+/// verdict, and the result reports it as `not_configured`.
+#[implements("FR-065-AC-24")]
 #[must_use]
 pub fn judge(
     context: &ProofContext<'_>,
@@ -79,14 +81,20 @@ pub fn judge(
     if let (Some(pair), Some(attestation)) = (pair, verified.as_ref()) {
         content_digest = judge_attestation(context, pair, attestation, &mut reasons);
     }
-    let mut reported = ProofIntegrity::default();
     // Only exact bytes that matched their commitment can be checked against a
     // stored statement; every other case is already refused above.
-    if content_digest.is_some()
-        && let (Some(pair), Some(attestation)) = (pair, verified.as_ref())
-    {
-        reported = judge_statement(context, pair, attestation, integrity, &mut reasons);
-    }
+    let reported = match integrity {
+        None => ProofIntegrity {
+            checkpoint_status: Some(CheckpointStatus::NotConfigured),
+            ..ProofIntegrity::default()
+        },
+        Some(source) => match (pair, verified.as_ref()) {
+            (Some(pair), Some(attestation)) if content_digest.is_some() => {
+                judge_statement(context, pair, attestation, source, &mut reasons)
+            }
+            _ => ProofIntegrity::default(),
+        },
+    };
 
     let audit_findings = judge_audits(context, &mut reasons);
 
@@ -133,7 +141,7 @@ fn judge_statement(
     context: &ProofContext<'_>,
     pair: &RetainedAttestation,
     attestation: &ProofAttestation,
-    integrity: Option<&mut dyn ProofIntegritySource>,
+    source: &mut dyn ProofIntegritySource,
     reasons: &mut Vec<Reason>,
 ) -> ProofIntegrity {
     let exact = attestation_bytes(attestation)
@@ -166,7 +174,7 @@ fn judge_statement(
         proof_id: expected.proof_id().to_owned(),
         attestation_id: expected.attestation_id().to_owned(),
     };
-    let verdict = judge_integrity(integrity, &scope, &expected, &bytes, output);
+    let verdict = judge_integrity(source, &scope, &expected, &bytes, output);
     reasons.extend(verdict.reason);
     verdict.reported
 }

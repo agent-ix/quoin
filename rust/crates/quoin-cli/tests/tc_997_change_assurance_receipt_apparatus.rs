@@ -207,10 +207,7 @@ fn tc_997_620_receipt_reports_apparatus_touched_through_the_real_binary() {
     let payload: serde_json::Value =
         serde_json::from_str(text(&output.stdout).trim()).expect("--json emits one document");
     assert_eq!(payload["outcome"], serde_json::json!("invalid"));
-    assert_eq!(
-        payload["reasons"],
-        serde_json::json!(["apparatus_touched", "proof_integrity_unavailable"])
-    );
+    assert_eq!(payload["reasons"], serde_json::json!(["apparatus_touched"]));
 }
 
 /// A plan that protects apparatus, checked with no `--diff-path` at all, is
@@ -261,10 +258,7 @@ fn tc_997_621_receipt_reports_diff_missing_through_the_real_binary() {
     let payload: serde_json::Value =
         serde_json::from_str(text(&output.stdout).trim()).expect("--json emits one document");
     assert_eq!(payload["outcome"], serde_json::json!("incomplete"));
-    assert_eq!(
-        payload["reasons"],
-        serde_json::json!(["diff_missing", "proof_integrity_unavailable"])
-    );
+    assert_eq!(payload["reasons"], serde_json::json!(["diff_missing"]));
 }
 
 /// `quoin change-assurance receipt --json` prints `governing_plan_id` and

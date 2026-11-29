@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ix_trace_rs::trace;
-use quoin_change_assurance::model::receipt::{CheckpointStatus, ProofResult};
+use quoin_change_assurance::model::receipt::{CheckpointStatus, ProofIntegrity, ProofResult};
 use quoin_change_assurance::proof_integrity::{
     CheckpointFailure, CheckpointSignature, Fr080CheckpointResult, ProofRetention, ProofScope,
     Qualification, RetainedObject, RetentionFailure, STATEMENT_PURPOSE, VerifiedCheckpoint,
@@ -100,6 +100,30 @@ fn a_second_tag_over_the_same_statement_is_a_distinct_checkpoint() {
     );
 }
 
+/// With no source configured, integrity is not part of the verdict and the
+/// proof receipt says it was not checked; the receipt re-derives.
+#[trace("FR-065-AC-24")]
+#[test]
+fn without_a_source_integrity_is_reported_not_configured() {
+    let input = base_input();
+    let receipt = verify_change_assurance(&input, None).unwrap();
+    let proof = &receipt.proofs[0];
+    assert_eq!(
+        (proof.outcome, receipt.outcome),
+        (Outcome::Valid, Outcome::Valid)
+    );
+    assert_eq!(
+        proof.integrity,
+        ProofIntegrity {
+            statement_digest: None,
+            tag_object_id: None,
+            checkpoint_status: Some(CheckpointStatus::NotConfigured),
+        }
+    );
+    let stored = receipt.to_json().unwrap();
+    assert_eq!(verify_receipt(&stored, &input, None).unwrap(), receipt);
+}
+
 /// One way to break the source, and the reason it must produce.
 type Break = (fn(&mut MockIntegrity), Reason);
 
@@ -108,13 +132,6 @@ type Break = (fn(&mut MockIntegrity), Reason);
 #[trace("FR-065-AC-24")]
 #[test]
 fn missing_or_unavailable_integrity_evidence_is_incomplete() {
-    let unconfigured = verify_change_assurance(&base_input(), None).unwrap();
-    assert_eq!(unconfigured.outcome, Outcome::Incomplete);
-    assert_eq!(
-        unconfigured.proofs[0].reasons,
-        [Reason::ProofIntegrityUnavailable]
-    );
-
     let cases: [Break; 8] = [
         (
             |source| source.statements.clear(),
