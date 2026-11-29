@@ -7,6 +7,7 @@
 
 #![allow(
     clippy::expect_used,
+    clippy::indexing_slicing,
     reason = "test assertions deliberately panic to report a failed command contract"
 )]
 
@@ -17,7 +18,27 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+/// The registry of an `IX_HOME` that already holds the default modules.
+const DEFAULTS_REGISTRY: &str =
+    include_str!("fixtures/retained-catalog/ix-home/filament/registry.json");
+
+/// Make `home` hold the default modules, so that catalog access, which
+/// installs any that are missing, makes no network request.
+fn install_default_modules(home: &Path) {
+    let filament = home.join("filament");
+    let registry: serde_json::Value =
+        serde_json::from_str(DEFAULTS_REGISTRY).expect("registry JSON");
+    for plugin in registry["plugins"].as_array().expect("registered modules") {
+        let name = plugin["name"].as_str().expect("module name");
+        let module = filament.join("modules").join(name);
+        fs::create_dir_all(&module).expect("module directory");
+        fs::write(module.join("manifest.yaml"), format!("name: {name}\n")).expect("manifest");
+    }
+    fs::write(filament.join("registry.json"), DEFAULTS_REGISTRY).expect("registry");
+}
+
 fn invoke_with_modules(home: &Path, modules: &Path, arguments: &[&str]) -> Output {
+    install_default_modules(home);
     Command::new(installed_binary::quoin_binary())
         .args(arguments)
         .env("IX_HOME", home)
