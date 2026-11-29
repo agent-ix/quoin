@@ -138,6 +138,8 @@ Engineering Assurance defines the request bodies. Before submitting a request,
 print its schema with `engineering-assurance <command> --schema request` and
 build the request from it. For a worked release-history request and the release
 snapshot, see [Capture release evidence](how-to-capture-release-evidence.md).
+For the release decision, signed release tag and verification, see the
+[Engineering Assurance regulated assurance path](https://github.com/agent-ix/engineering-assurance/blob/main/docs/regulated-assurance-path.md).
 
 ## Step 8: Generate and check the dossier
 
