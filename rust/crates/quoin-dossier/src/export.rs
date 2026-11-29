@@ -13,6 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use quoin_store::trusted_git::{self, work_tree_root};
+
 use crate::engine::{Operation, Rendered, render_for, report_with_comparison};
 use crate::error::{DossierError, QuireFailure};
 use crate::registry::{Inputs, Registry};
@@ -100,9 +102,7 @@ struct Head {
 }
 
 fn git_output(cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
+    let output = trusted_git::command(cwd, args)
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("cannot start git {}: {error}", args.join(" ")))?;
@@ -135,12 +135,8 @@ fn resolve_head(scope: &Path) -> Result<Head, String> {
             "git returned an invalid full HEAD id for {object_format}: {revision:?}"
         ));
     }
-    let root = git_output(scope, &["rev-parse", "--show-toplevel"])?;
-    let root = String::from_utf8(root)
-        .map_err(|error| format!("git returned a non-UTF-8 repository root: {error}"))?;
-    let repository_root = PathBuf::from(root.trim())
-        .canonicalize()
-        .map_err(|error| format!("cannot resolve git repository root: {error}"))?;
+    let repository_root = work_tree_root(scope)
+        .ok_or_else(|| "cannot establish the root of the scope's git work tree".to_owned())?;
     Ok(Head {
         revision: revision.to_owned(),
         repository_root,
@@ -160,13 +156,7 @@ fn committed_blob(repository_root: &Path, revision: &str, path: &Path) -> Option
     let relative = path.strip_prefix(repository_root).ok()?;
     let relative = relative.to_str()?;
     let spec = format!("{revision}:{relative}");
-    let output = Command::new("git")
-        .args(["cat-file", "blob", &spec])
-        .current_dir(repository_root)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    output.status.success().then_some(output.stdout)
+    trusted_git::read(repository_root, &["cat-file", "blob", &spec])
 }
 
 /// The arguments of the one `quire export` call, in order.
@@ -458,6 +448,48 @@ mod tests {
         assert!(report.quire.is_none(), "quire was started");
         let elsewhere = export(&two(), &[], &work.path().join("other"), &input, &options).unwrap();
         assert_eq!(elsewhere.differing(), ["DOS-A", "DOS-B"]);
+    }
+
+    #[trace("FR-191-AC-11")]
+    #[test]
+    fn a_replacement_ref_or_a_moved_work_tree_does_not_make_a_file_committed() {
+        let work = tempfile::tempdir().unwrap();
+        let out = work.path().join("dossier");
+        crate::engine::generate(&two(), &[], &out, &inputs()).unwrap();
+        let current = fs::read(out.join("DOS-A.md")).unwrap();
+        fs::write(out.join("DOS-A.md"), "stale").unwrap();
+        commit_docs(work.path());
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .args(args)
+                .current_dir(work.path())
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        let committed = git(&["rev-parse", "HEAD"]);
+        fs::write(out.join("DOS-A.md"), current).unwrap();
+        git(&["add", "dossier"]);
+        let tree = git(&["write-tree"]);
+        let substitute = git(&["commit-tree", &tree, "-m", "substitute"]);
+        git(&["replace", &committed, &substitute]);
+
+        let mut options = options("/nonexistent/quire");
+        options.output = work.path().join("out.pdf");
+        let mut input = inputs();
+        input.scope = work.path().to_owned();
+        let report = export(&two(), &[], &out, &input, &options).unwrap();
+        assert_eq!(report.differing(), ["DOS-A"]);
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        git(&[
+            "config",
+            "core.worktree",
+            elsewhere.path().to_str().unwrap(),
+        ]);
+        let report = export(&two(), &[], &out, &input, &options).unwrap();
+        assert!(report.export_currency_failure.is_some());
     }
 
     #[cfg(unix)]

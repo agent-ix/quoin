@@ -39,11 +39,16 @@ pub(super) struct MatrixSections {
 
 /// Build the coverage, freshness and open findings through the code path
 /// `quoin matrix` uses (FR-115).
+#[implements("FR-166-CON-1", "FR-166-AC-2")]
 pub(super) fn matrix_sections(options: &AuditOptions, repo: &Path) -> Result<MatrixSections, Stop> {
     let repo_text = repo
         .to_str()
         .ok_or_else(|| Stop::Failed("--repo is not valid UTF-8".to_owned()))?;
-    let host = crate::analysis_evidence::HostInputs::default();
+    // The command runs no git (FR-166).
+    let host = crate::analysis_evidence::HostInputs {
+        without_git: true,
+        ..Default::default()
+    };
     let response = match build(options, repo_text, &host)? {
         Built::Matrix(built) if built.response.outcome.carries_payload() => built.response,
         Built::Matrix(built) => return Err(declined("--repo", &built.response)),

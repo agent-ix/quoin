@@ -6,6 +6,7 @@
 //! exact bytes, verified by Engineering Assurance `signature-verify` under the
 //! host's allowed-signers file, whose principals are the organization owners.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use ix_trace_rs::implements;
@@ -14,6 +15,7 @@ use quoin_evidence::qualify::manual::{
     AdmittedInspection, AdmittedWaiver, CiNotApplicable, INSPECTION_PROTOCOL, InspectedTarget,
     InspectionAttestation, Signed, Signer, WAIVER_PROTOCOL, Waiver,
 };
+use quoin_store::trusted_git::{Content, Untracked, holds, is_work_tree_root, matches_head};
 
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
 
@@ -48,11 +50,13 @@ fn held(repo: &str, revision: &str, file: &str) -> Result<Option<Vec<u8>>, Strin
     Ok(output.status.success().then_some(output.stdout))
 }
 
-/// Whether the checkout has its whole history. A shallow one cannot show who
-/// introduced or removed a record, so it admits nobody.
+/// Whether the checkout is a work tree root with its whole history. A shallow
+/// one cannot show who introduced or removed a record, and a subdirectory or a
+/// moved work tree is not the repository asked about, so neither admits anybody.
 pub(crate) fn complete_history(repo: &str) -> bool {
-    git(repo, &["rev-parse", "--is-shallow-repository"])
-        .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"false"))
+    is_work_tree_root(Path::new(repo))
+        && git(repo, &["rev-parse", "--is-shallow-repository"])
+            .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"false"))
 }
 
 /// A signed record that a later commit removed or rewrote refuses the read
@@ -121,19 +125,9 @@ fn refuse_unadmitted_removals(
     Ok(())
 }
 
-/// Every `*.json` file of one store directory, with its bytes. The caller does
-/// not choose which are judged: a file the checked-out commit holds that is
-/// missing or edited, or a signed record removed without an admitted signature,
-/// is refused, so none can be dropped from a read.
-pub(crate) fn discover(
-    repo: &str,
-    directory: &str,
-    verifier: Option<&SignatureVerifier>,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
-    if let Some(verifier) = verifier.filter(|_| complete_history(repo)) {
-        refuse_unadmitted_removals(repo, directory, verifier)?;
-    }
-    let mut found = std::collections::BTreeMap::new();
+/// The `*.json` files the checkout holds in one store directory.
+fn on_disk(repo: &str, directory: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut found = BTreeMap::new();
     match std::fs::read_dir(Path::new(repo).join(directory)) {
         Ok(entries) => {
             for entry in entries {
@@ -153,6 +147,25 @@ pub(crate) fn discover(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(format!("cannot list {directory}: {error}")),
     }
+    Ok(found)
+}
+
+/// Every `*.json` file of one store directory, with its bytes. The caller does
+/// not choose which are judged: a file the checked-out commit holds that is
+/// missing or edited, or a signed record removed without an admitted signature,
+/// is refused, so none can be dropped from a read. A committed file is read as
+/// its committed bytes, so a checkout that converted its line endings still
+/// attributes it.
+#[implements("FR-116-AC-22")]
+pub(crate) fn discover(
+    repo: &str,
+    directory: &str,
+    verifier: Option<&SignatureVerifier>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    if let Some(verifier) = verifier.filter(|_| complete_history(repo)) {
+        refuse_unadmitted_removals(repo, directory, verifier)?;
+    }
+    let mut found = on_disk(repo, directory)?;
     // Outside a git repository nothing is committed and nothing is admitted.
     let listed = run_git(
         repo,
@@ -172,11 +185,12 @@ pub(crate) fn discover(
         {
             let committed = held(repo, "HEAD", file)?
                 .ok_or_else(|| format!("cannot read the committed {file}"))?;
-            if found.get(file) != Some(&committed) {
+            if !found.contains_key(file) || !holds(Path::new(repo), file, &committed) {
                 return Err(format!(
                     "{file} is committed at HEAD but missing or edited in the checkout"
                 ));
             }
+            found.insert(file.to_owned(), committed);
         }
     }
     Ok(found.into_iter().collect())
@@ -222,7 +236,8 @@ fn sign<T>(
 }
 
 /// Whether every material path existed at `performed` and is unchanged at
-/// `head`; `None` when that cannot be established.
+/// `head` and in the work tree; `None` when that cannot be established.
+#[implements("FR-116-AC-22")]
 fn material_unchanged(
     repo: &str,
     performed: &str,
@@ -233,6 +248,7 @@ fn material_unchanged(
         return None;
     }
     let mut unchanged = true;
+    let mut literals = Vec::new();
     for path in material {
         if !relative(path) {
             return None;
@@ -251,6 +267,7 @@ fn material_unchanged(
                 "--quiet",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--ignore-submodules=none",
                 "--end-of-options",
                 performed,
                 head,
@@ -264,26 +281,18 @@ fn material_unchanged(
             Some(1) => unchanged = false,
             _ => return None,
         }
-        // What the checkout holds beyond its HEAD was not inspected either.
-        let uncommitted = git(
-            repo,
-            &[
-                "status",
-                "--porcelain",
-                "--untracked-files=all",
-                "--",
-                &literal,
-            ],
-        )
-        .ok()?;
-        if !uncommitted.status.success() {
-            return None;
-        }
-        if !uncommitted.stdout.is_empty() {
-            unchanged = false;
-        }
+        literals.push(literal);
     }
-    Some(unchanged)
+    // What the checkout holds beyond its HEAD was not inspected either. An
+    // inspection covers exact bytes, so a converted line ending is a change.
+    let literals = literals.iter().map(String::as_str).collect::<Vec<_>>();
+    let checked_out = matches_head(
+        Path::new(repo),
+        &literals,
+        Untracked::MustBeIgnored,
+        Content::Exact,
+    )?;
+    Some(unchanged && checked_out)
 }
 
 /// An attestation of a protocol this build does not read keeps only the
@@ -322,14 +331,7 @@ pub(crate) fn inspections(
     discover(repo, INSPECTIONS_DIR, verifier)?
         .into_iter()
         .map(|(file, bytes)| {
-            let (protocol, value) = stated(&file, &bytes)?;
-            let record = if protocol == INSPECTION_PROTOCOL {
-                serde_json::from_value(value).map_err(|error| {
-                    format!("cannot parse inspection attestation {file}: {error}")
-                })?
-            } else {
-                unread_attestation(protocol, &value)
-            };
+            let record = attestation_record(&file, &bytes)?;
             let signed = sign(repo, &file, &bytes, verifier, record);
             let material_current = signed
                 .record
@@ -361,36 +363,85 @@ pub(crate) fn waivers(
 ) -> Result<Vec<AdmittedWaiver>, String> {
     let mut waivers = Vec::new();
     for (file, bytes) in discover(repo, WAIVERS_DIR, verifier)? {
-        let (protocol, value) = stated(&file, &bytes)?;
-        let record = if protocol == WAIVER_PROTOCOL {
-            let record: Waiver = serde_json::from_value(value)
-                .map_err(|error| format!("cannot parse waiver {file}: {error}"))?;
-            if record.target.id != record.obligation
-                || record.approval_ref.is_empty()
-                || record.reason.is_empty()
-            {
-                return Err(format!(
-                    "waiver {file} needs a matching target, an approval_ref and a reason"
-                ));
-            }
-            record
-        } else {
-            let Some(target) = value.get("target").and_then(|target| {
-                serde_json::from_value::<quoin_quire_types::TargetLocus>(target.clone()).ok()
-            }) else {
-                continue;
-            };
-            Waiver {
-                protocol,
-                obligation: target.id.clone(),
-                target,
-                approval_ref: String::new(),
-                reason: String::new(),
-            }
-        };
-        waivers.push(sign(repo, &file, &bytes, verifier, record));
+        if let Some(record) = waiver_record(&file, &bytes)? {
+            waivers.push(sign(repo, &file, &bytes, verifier, record));
+        }
     }
     Ok(waivers)
+}
+
+/// The Inspection attestation a file states.
+fn attestation_record(file: &str, bytes: &[u8]) -> Result<InspectionAttestation, String> {
+    let (protocol, value) = stated(file, bytes)?;
+    if protocol == INSPECTION_PROTOCOL {
+        serde_json::from_value(value)
+            .map_err(|error| format!("cannot parse inspection attestation {file}: {error}"))
+    } else {
+        Ok(unread_attestation(protocol, &value))
+    }
+}
+
+/// The waiver a file states, or `None` when it concerns no obligation.
+fn waiver_record(file: &str, bytes: &[u8]) -> Result<Option<Waiver>, String> {
+    let (protocol, value) = stated(file, bytes)?;
+    if protocol == WAIVER_PROTOCOL {
+        let record: Waiver = serde_json::from_value(value)
+            .map_err(|error| format!("cannot parse waiver {file}: {error}"))?;
+        if record.target.id != record.obligation
+            || record.approval_ref.is_empty()
+            || record.reason.is_empty()
+        {
+            return Err(format!(
+                "waiver {file} needs a matching target, an approval_ref and a reason"
+            ));
+        }
+        return Ok(Some(record));
+    }
+    let Some(target) = value.get("target").and_then(|target| {
+        serde_json::from_value::<quoin_quire_types::TargetLocus>(target.clone()).ok()
+    }) else {
+        return Ok(None);
+    };
+    Ok(Some(Waiver {
+        protocol,
+        obligation: target.id.clone(),
+        target,
+        approval_ref: String::new(),
+        reason: String::new(),
+    }))
+}
+
+/// A record read from disk alone: no commit is looked for, so nobody signed it.
+fn unattributed<T>(file: String, record: T) -> Signed<T> {
+    Signed {
+        file,
+        commit: None,
+        signer: Signer::Unavailable("git history is not read".to_owned()),
+        record,
+    }
+}
+
+/// The Inspection attestations and waivers the checkout holds, read without
+/// git: none is admitted and no material currency is established.
+#[implements("FR-166-AC-2")]
+pub(crate) fn records_on_disk(
+    repo: &str,
+) -> Result<(Vec<AdmittedInspection>, Vec<AdmittedWaiver>), String> {
+    let mut inspections = Vec::new();
+    for (file, bytes) in on_disk(repo, INSPECTIONS_DIR)? {
+        let record = attestation_record(&file, &bytes)?;
+        inspections.push(AdmittedInspection {
+            material_current: vec![None; record.targets.len()],
+            signed: unattributed(file, record),
+        });
+    }
+    let mut waivers = Vec::new();
+    for (file, bytes) in on_disk(repo, WAIVERS_DIR)? {
+        if let Some(record) = waiver_record(&file, &bytes)? {
+            waivers.push(unattributed(file, record));
+        }
+    }
+    Ok((inspections, waivers))
 }
 
 #[cfg(all(test, unix))]
@@ -401,8 +452,11 @@ pub(crate) fn waivers(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{Signer, complete_history, discover, inspections, waivers};
-    use crate::analysis_evidence::{SignatureVerifier, git};
+    use super::{
+        Signer, complete_history, discover, inspections, material_unchanged, records_on_disk,
+        waivers,
+    };
+    use crate::analysis_evidence::{SignatureVerifier, git, introducing_commit};
     use ix_trace_rs::trace;
     use serde_json::json;
     use std::fs;
@@ -638,6 +692,415 @@ mod tests {
             "quoin.inspection-attestation/v9"
         );
         assert_eq!(all[1].signed.record.targets.len(), 1);
+    }
+
+    /// Git without the hardening, to show that a hiding method does hide.
+    fn plain(repo: &Path, arguments: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(arguments)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("UTF-8")
+    }
+
+    fn plain_status(repo: &Path) -> String {
+        plain(
+            repo,
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                MATERIAL,
+                "docs",
+            ],
+        )
+    }
+
+    /// A repository whose material is a file and a directory, with a committed
+    /// ignore rule for `*.log`.
+    fn material_repository() -> (tempfile::TempDir, String) {
+        let (repo, _) = repository(&attestation(), FILE);
+        fs::create_dir(repo.path().join("docs")).expect("docs");
+        fs::write(repo.path().join("docs/a.md"), "a\n").expect("document");
+        fs::write(repo.path().join(".gitignore"), "*.log\n").expect("ignore");
+        run_git(repo.path(), &["add", "--", "docs", ".gitignore"]);
+        run_git(repo.path(), &["commit", "-q", "-m", "add docs"]);
+        let head = run_git(repo.path(), &["rev-parse", "HEAD"]);
+        (repo, head)
+    }
+
+    fn current(repo: &Path, performed: &str, head: &str) -> Option<bool> {
+        let material = [MATERIAL.to_owned(), "docs".to_owned()];
+        material_unchanged(repo.to_str().expect("path"), performed, head, &material)
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn only_a_committed_ignore_rule_hides_an_untracked_file() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let read = || current(root, &head, &head);
+        fs::write(root.join("docs/build.log"), "log\n").expect("log");
+        assert_eq!(read(), Some(true));
+
+        let hidden = root.join("docs/hidden.md");
+        fs::write(&hidden, "unseen\n").expect("hidden");
+        assert_eq!(read(), Some(false));
+
+        let exclude = root.join(".git/info/exclude");
+        fs::create_dir_all(exclude.parent().expect("info")).expect("info");
+        fs::write(&exclude, "hidden.md\n").expect("exclude");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "info/exclude");
+        fs::remove_file(&exclude).expect("remove exclude");
+
+        let elsewhere = tempfile::tempdir().expect("excludes");
+        let excludes = elsewhere.path().join("ignore");
+        fs::write(&excludes, "hidden.md\n").expect("excludes");
+        run_git(
+            root,
+            &[
+                "config",
+                "core.excludesFile",
+                excludes.to_str().expect("path"),
+            ],
+        );
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "core.excludesFile");
+        run_git(root, &["config", "--unset", "core.excludesFile"]);
+
+        fs::write(root.join("docs/.gitignore"), "hidden.md\n.gitignore\n").expect("rule");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "uncommitted .gitignore");
+        fs::remove_file(root.join("docs/.gitignore")).expect("remove rule");
+
+        fs::write(root.join(".gitignore"), "*.log\nhidden.md\n").expect("edit");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "edited .gitignore");
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn an_index_that_hides_a_file_leaves_currency_unevaluated() {
+        for (set, clear) in [
+            ("--assume-unchanged", "--no-assume-unchanged"),
+            ("--skip-worktree", "--no-skip-worktree"),
+        ] {
+            let (repo, head) = material_repository();
+            let root = repo.path();
+            run_git(root, &["update-index", set, MATERIAL]);
+            fs::write(root.join(MATERIAL), "after\n").expect("material");
+            assert_eq!(plain_status(root), "", "{set}");
+            assert_eq!(current(root, &head, &head), None, "{set}");
+            run_git(root, &["update-index", clear, MATERIAL]);
+            assert_eq!(current(root, &head, &head), Some(false), "{set}");
+        }
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_filesystem_monitor_does_not_answer_for_the_work_tree() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let tools = tempfile::tempdir().expect("tools");
+        let monitor = tools.path().join("monitor");
+        quoin_test_support::write_script(&monitor, b"#!/bin/sh\nprintf 'token\\0'\n")
+            .expect("monitor");
+        run_git(
+            root,
+            &["config", "core.fsmonitor", monitor.to_str().expect("path")],
+        );
+        plain(root, &["update-index", "--fsmonitor"]);
+        plain_status(root);
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    /// A replacement of `replaced` that is a root commit holding the tree of
+    /// HEAD.
+    fn replace_with_head_tree(repo: &Path, replaced: &str) {
+        let substitute = run_git(repo, &["commit-tree", "HEAD^{tree}", "-m", "substitute"]);
+        plain(repo, &["replace", replaced, &substitute]);
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_replacement_ref_hides_no_material_change() {
+        let (repo, performed) = material_repository();
+        let root = repo.path();
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        let head = commit(root, "change material");
+        replace_with_head_tree(root, &performed);
+        plain(root, &["diff", "--quiet", &performed, &head]);
+        assert_eq!(current(root, &performed, &head), Some(false));
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_converted_line_ending_is_not_what_was_inspected() {
+        // Inspection currency keeps the strict byte rule.
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        run_git(root, &["config", "core.autocrlf", "true"]);
+        assert_eq!(current(root, &head, &head), Some(true));
+        fs::write(root.join("docs/a.md"), "a\r\n").expect("convert");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
+    #[test]
+    fn a_record_in_a_checkout_with_converted_line_endings_stays_attributed() {
+        let (repo, _) = repository(&attestation(), FILE);
+        let root = repo.path();
+        let record = serde_json::to_string_pretty(&attestation()).expect("record");
+        fs::write(root.join(FILE), record).expect("record");
+        run_git(root, &["add", "--", FILE]);
+        run_git(root, &["commit", "-q", "--amend", "--no-edit"]);
+        let head = run_git(root, &["rev-parse", "HEAD"]);
+        run_git(root, &["config", "core.autocrlf", "true"]);
+        fs::remove_file(root.join(FILE)).expect("remove");
+        run_git(root, &["checkout", "--", FILE]);
+        let converted = fs::read_to_string(root.join(FILE)).expect("converted");
+        assert!(converted.contains("\r\n"), "the checkout converted nothing");
+
+        let tools = tempfile::tempdir().expect("tools");
+        let signed = verifier(tools.path(), &head, "signed_valid");
+        let path = root.to_str().expect("path");
+        let read = inspections(path, Some(&signed), Some(&head)).expect("converted checkout");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].signed.commit.as_deref(), Some(head.as_str()));
+        assert!(matches!(read[0].signed.signer, Signer::Admitted { .. }));
+
+        let edited = converted.replace("\"protocol\"", "\"edited\": 1,\r\n  \"protocol\"");
+        assert_ne!(edited, converted);
+        fs::write(root.join(FILE), edited).expect("edit");
+        let refused = inspections(path, Some(&signed), Some(&head)).expect_err("edited");
+        assert!(refused.contains("missing or edited"), "{refused}");
+    }
+
+    #[trace("FR-166-AC-2")]
+    #[test]
+    fn a_read_without_git_attributes_no_record_to_a_commit() {
+        let (repo, _) = repository(&attestation(), FILE);
+        let (inspections, waivers) =
+            records_on_disk(repo.path().to_str().expect("path")).expect("records");
+        assert_eq!(waivers.len(), 0);
+        assert_eq!(inspections.len(), 1);
+        let only = &inspections[0];
+        assert_eq!(only.signed.commit, None);
+        assert!(matches!(only.signed.signer, Signer::Unavailable(_)));
+        assert_eq!(only.material_current, [None]);
+    }
+
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
+    #[test]
+    fn a_replacement_ref_does_not_move_a_record_onto_a_signed_commit() {
+        let (repo, introduced) = repository(&attestation(), FILE);
+        let root = repo.path();
+        let tools = tempfile::tempdir().expect("tools");
+        let signed = verifier(tools.path(), &introduced, "signed_valid");
+        let mut rewritten = attestation();
+        rewritten["procedure"] = json!("rewritten");
+        fs::write(root.join(FILE), rewritten.to_string()).expect("rewrite");
+        let head = commit(root, "rewrite the record");
+        replace_with_head_tree(root, &introduced);
+        assert_eq!(
+            plain(root, &["show", &format!("{introduced}:{FILE}")]),
+            rewritten.to_string()
+        );
+        let path = root.to_str().expect("path");
+        // The rewrite removed a signed record's bytes, so the read is refused
+        // rather than admitting the new bytes under the old signature.
+        let refused = inspections(path, Some(&signed), Some(&head)).expect_err("rewritten");
+        assert!(refused.contains("removed or rewrote"), "{refused}");
+        assert_eq!(
+            introducing_commit(path, &[(FILE.to_owned(), rewritten.to_string().as_bytes())]),
+            None
+        );
+    }
+
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
+    #[test]
+    fn a_graft_does_not_move_the_introducing_commit() {
+        let (repo, introduced) = repository(&attestation(), FILE);
+        let root = repo.path();
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        let head = commit(root, "change material");
+        let grafts = root.join(".git/info/grafts");
+        fs::create_dir_all(grafts.parent().expect("info")).expect("info");
+        fs::write(&grafts, format!("{head}\n")).expect("grafts");
+        let bytes = attestation().to_string();
+        assert_eq!(
+            introducing_commit(
+                root.to_str().expect("path"),
+                &[(FILE.to_owned(), bytes.as_bytes())]
+            )
+            .as_deref(),
+            Some(introduced.as_str())
+        );
+        assert_eq!(
+            plain(root, &["log", "--diff-filter=A", "--format=%H", "--", FILE]).trim(),
+            head
+        );
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_clean_filter_does_not_hide_an_edit() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let attributes = root.join(".git/info/attributes");
+        fs::create_dir_all(attributes.parent().expect("info")).expect("info");
+        fs::write(&attributes, format!("{MATERIAL} filter=hide\n")).expect("attributes");
+        plain(root, &["config", "filter.hide.clean", "echo before"]);
+        fs::write(root.join(MATERIAL), "hidden\n").expect("material");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_trusted_stat_cache_does_not_hide_an_edit() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let write = |content: &str| {
+            fs::write(root.join(MATERIAL), content).expect("material");
+            fs::File::options()
+                .write(true)
+                .open(root.join(MATERIAL))
+                .expect("open")
+                .set_modified(past)
+                .expect("mtime");
+        };
+        plain(root, &["config", "core.checkStat", "minimal"]);
+        plain(root, &["config", "core.trustctime", "false"]);
+        write("before\n");
+        plain(root, &["update-index", "--really-refresh"]);
+        write("edited\n");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn an_ignored_mode_change_and_a_staged_edit_are_not_current() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let mode = |mode| {
+            fs::set_permissions(root.join(MATERIAL), fs::Permissions::from_mode(mode))
+                .expect("mode");
+        };
+        plain(root, &["config", "core.fileMode", "false"]);
+        mode(0o755);
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false), "core.fileMode");
+        mode(0o644);
+        assert_eq!(current(root, &head, &head), Some(true));
+
+        fs::write(root.join(MATERIAL), "staged\n").expect("material");
+        plain(root, &["add", "--", MATERIAL]);
+        fs::write(root.join(MATERIAL), "before\n").expect("material");
+        assert_eq!(current(root, &head, &head), Some(false), "staged");
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_moved_work_tree_or_a_subdirectory_is_unevaluated() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let path = root.to_str().expect("path");
+        let subdirectory = root.join("docs");
+        let material = ["a.md".to_owned()];
+        assert_eq!(
+            material_unchanged(
+                subdirectory.to_str().expect("path"),
+                &head,
+                &head,
+                &material
+            ),
+            None
+        );
+        assert!(!complete_history(subdirectory.to_str().expect("path")));
+
+        let elsewhere = tempfile::tempdir().expect("elsewhere");
+        fs::create_dir(elsewhere.path().join("docs")).expect("docs");
+        for (file, content) in [
+            (MATERIAL, "before\n"),
+            ("docs/a.md", "a\n"),
+            (".gitignore", "*.log\n"),
+        ] {
+            fs::write(elsewhere.path().join(file), content).expect("copy");
+        }
+        plain(
+            root,
+            &[
+                "config",
+                "core.worktree",
+                elsewhere.path().to_str().expect("path"),
+            ],
+        );
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        assert_eq!(plain_status(root).matches(MATERIAL).count(), 0);
+        assert_eq!(current(root, &head, &head), None);
+        assert!(!complete_history(path));
+        let bytes = attestation().to_string();
+        assert_eq!(
+            introducing_commit(path, &[(FILE.to_owned(), bytes.as_bytes())]),
+            None
+        );
+    }
+
+    /// A signature program the repository names, with log signatures shown,
+    /// would write into the output the introducing commit is read from.
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
+    #[test]
+    fn a_configured_signature_program_never_runs() {
+        let (repo, _) = repository(&json!({"kept": true}), "spec/kept.json");
+        let root = repo.path();
+        let tools = tempfile::tempdir().expect("tools");
+        let program = tools.path().join("gpg");
+        let ran = tools.path().join("ran");
+        quoin_test_support::write_script(
+            &program,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n*--verify*) : > '{}'; echo 'commit 0000000000000000000000000000000000000000' >&2;;\n*) cat >/dev/null; printf '\\n[GNUPG:] SIG_CREATED \\n' >&2; printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nfake\\n-----END PGP SIGNATURE-----\\n';;\nesac\n",
+                ran.display()
+            )
+            .as_bytes(),
+        )
+        .expect("program");
+        plain(
+            root,
+            &["config", "gpg.program", program.to_str().expect("path")],
+        );
+        plain(root, &["config", "log.showSignature", "true"]);
+        fs::create_dir_all(root.join(FILE).parent().expect("parent")).expect("directory");
+        let bytes = attestation().to_string();
+        fs::write(root.join(FILE), &bytes).expect("record");
+        plain(root, &["add", "--", FILE]);
+        plain(root, &["commit", "-q", "-S", "-m", "signed record"]);
+        let introduced = run_git(root, &["rev-parse", "HEAD"]);
+
+        let found = introducing_commit(
+            root.to_str().expect("path"),
+            &[(FILE.to_owned(), bytes.as_bytes())],
+        );
+        assert_eq!(found.as_deref(), Some(introduced.as_str()));
+        assert!(!ran.exists(), "the repository's gpg.program ran");
+        plain(root, &["log", "-1"]);
+        assert!(ran.exists(), "plain git runs it");
     }
 
     #[trace("FR-116-AC-17")]

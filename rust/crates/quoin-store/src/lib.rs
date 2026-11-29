@@ -12,6 +12,8 @@
 //! * [`store`] - store paths, [`store::STORE_SCHEMA_VERSION`], and durable
 //!   atomic writes.
 //! * [`error`] - one error enum, one stable code per refusal.
+//! * [`trusted_git`] - git reads and work-tree comparison behind an evidence
+//!   trust decision.
 //!
 //! # Records are addressed by identity, not content
 //!
@@ -50,6 +52,7 @@ pub mod error;
 pub mod instant;
 pub mod json;
 pub mod store;
+pub mod trusted_git;
 
 pub use bounded_read::read_regular_file_bounded;
 pub use error::{StoreError, StoreErrorCode};

@@ -3377,6 +3377,7 @@ dependencies = [
  "quoin-quire-types",
  "quoin-risk-advice",
  "quoin-soup",
+ "quoin-store",
  "quoin-test-support",
  "serde",
  "serde_json",

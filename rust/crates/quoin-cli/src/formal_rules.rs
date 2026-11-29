@@ -412,7 +412,8 @@ fn model_incomplete(error: &quoin_quire::Error) -> StatusStop {
     }
 }
 
-fn status(args: &ArgMatches, module_paths: &[String]) -> Result<Value, StatusStop> {
+/// The canonical `--repo`, which must be the root of its git work tree.
+fn repository(args: &ArgMatches) -> Result<PathBuf, StatusStop> {
     let repo = PathBuf::from(
         args.get_one::<String>("repo")
             .ok_or_else(|| "--repo default is unavailable".to_owned())?,
@@ -420,6 +421,17 @@ fn status(args: &ArgMatches, module_paths: &[String]) -> Result<Value, StatusSto
     let repo = repo
         .canonicalize()
         .map_err(|error| format!("repository is unavailable: {error}"))?;
+    if !quoin_store::trusted_git::is_work_tree_root(&repo) {
+        return Err(StatusError::Unavailable(
+            "--repo is not the root of its git work tree".to_owned(),
+        )
+        .into());
+    }
+    Ok(repo)
+}
+
+fn status(args: &ArgMatches, module_paths: &[String]) -> Result<Value, StatusStop> {
+    let repo = repository(args)?;
     let ea = absolute_file(args, "engineering-assurance")?;
     let allowed_source = absolute_file(args, "allowed-signers")?;
     let (_trust_dir, allowed, trust_digest) = capture_trust_bytes(&allowed_source)?;
@@ -859,10 +871,7 @@ fn valid_gitsign_value(value: &str) -> bool {
 }
 
 fn git_output(repo: &Path, args: &[&OsStr]) -> Result<Vec<u8>, String> {
-    let output = ProcessCommand::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
+    let output = quoin_store::trusted_git::command(repo, args)
         .output()
         .map_err(|error| format!("git is unavailable: {error}"))?;
     if !output.status.success() {
