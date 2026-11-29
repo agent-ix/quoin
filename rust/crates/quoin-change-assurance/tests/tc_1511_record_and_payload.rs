@@ -24,14 +24,15 @@ use quoin_change_assurance::intake::EvidenceStore;
 use quoin_change_assurance::intake::memory::MemoryEvidenceStore;
 use quoin_change_assurance::model::outcome::Outcome;
 use quoin_change_assurance::records::record_bytes;
-use quoin_change_assurance::verify::verify_change_assurance;
 use quoin_change_assurance::{
     prepare_change_record, read_change_record_json, read_change_record_with_digest, record_digest,
     write_change_record,
 };
 use quoin_store::JsonValue;
 
-use crate::common::{base_input, digest_of, history, json, record_text, replacing};
+use crate::common::{
+    base_input, digest_of, history, json, record_text, replacing, verify_change_assurance,
+};
 
 const OFF: &str = r#"{"required": false, "signature_kinds": [], "approvers": []}"#;
 

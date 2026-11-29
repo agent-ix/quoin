@@ -29,14 +29,14 @@ use quoin_change_assurance::intake::memory::MemoryEvidenceStore;
 use quoin_change_assurance::proof_integrity::ProofIntegrityError;
 use quoin_change_assurance::proof_integrity::ProofIntegrityStatement;
 use quoin_change_assurance::verify::input::{Selection, VerificationInput};
-use quoin_change_assurance::verify::verify_change_assurance;
 use quoin_change_assurance::{
     Outcome, ProofAttestation, Reason, VerificationReceipt, intake_attestation, read_attestation,
 };
 use quoin_store::{JsonValue, canonical_bytes};
 
 use crate::common::{
-    OUTPUT, attestation_text, base_input, json, member, names, replacing, sealed, without,
+    OUTPUT, attestation_text, base_input, json, member, names, replacing, sealed,
+    verify_change_assurance, without,
 };
 
 fn verify(input: &VerificationInput) -> VerificationReceipt {

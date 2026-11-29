@@ -578,7 +578,7 @@ kept.
 | FR-065-CON-3 | A receipt SHALL make no identity, authorization, authenticity, signature, or non-repudiation claim of its own; `claimed_approval` reports the event writer's claim, labelled as a claim. | Responsibility | Inspection |
 | FR-065-CON-4 | Existing evidence-audit and assurance reports SHALL remain readable and unchanged when change assurance is not selected. | Compatibility | Test |
 | FR-065-CON-5 | When a selected proof requires integrity verification, Quoin SHALL invoke only Engineering Assurance FR-080 as the delegated signed-tag verifier. | Architecture | Inspection |
-| FR-065-CON-6 | Quoin SHALL perform no direct Git/network operation, ix-flow command, or evidence write during receipt verification. | Architecture | Inspection |
+| FR-065-CON-6 | Quoin SHALL perform no direct Git/network operation, ix-flow command, or evidence write during receipt verification; the one write is FR-210 retention of a selected proof's four objects through the retention provider. | Architecture | Inspection |
 
 ## Acceptance Criteria
 

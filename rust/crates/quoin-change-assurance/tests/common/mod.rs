@@ -15,14 +15,211 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-use quoin_change_assurance::ProofAttestation;
+use std::collections::BTreeMap;
+
+use quoin_change_assurance::attestations::{attestation_bytes, read_attestation_json};
 use quoin_change_assurance::error::Subject;
 use quoin_change_assurance::ids::{RecordId, Revision};
+use quoin_change_assurance::proof_integrity::{
+    CheckpointFailure, CheckpointObjects, CheckpointSignature, Fr080CheckpointResult,
+    ProofIntegritySource, ProofIntegrityStatement, ProofRetention, ProofScope, RetainedObject,
+    RetentionFailure, STATEMENT_PURPOSE,
+};
 use quoin_change_assurance::record_digest;
 use quoin_change_assurance::verify::input::{
     AuditReport, RetainedAttestation, RetainedAudit, Selection, VerificationInput,
 };
+use quoin_change_assurance::{ChangeAssuranceError, ProofAttestation, VerificationReceipt};
 use quoin_store::{JsonValue, canonical_bytes, parse_strict_json_str};
+
+/// SHA-256 of `bytes` in the stored spelling.
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    format!("sha256:{}", quoin_store::attachment::sha256_hex(bytes))
+}
+
+/// The statement a signing workflow would have produced for one retained
+/// attestation, bound to what the attestation itself names.
+pub(crate) fn statement_for(retained: &RetainedAttestation) -> Option<ProofIntegrityStatement> {
+    let attestation = read_attestation_json(&retained.attestation).ok()?;
+    let bytes = attestation_bytes(&attestation).ok()?;
+    ProofIntegrityStatement::create(
+        &attestation.record_id,
+        attestation.record_revision,
+        attestation.candidate_revision.as_str(),
+        &attestation.proof_id,
+        &attestation,
+        &bytes,
+        retained.output.as_deref()?,
+    )
+    .ok()
+}
+
+/// The exact bytes of one stored object, borrowed from the port's wrapper.
+pub(crate) fn object_bytes<'a>(object: &RetainedObject<'a>) -> &'a [u8] {
+    match object {
+        RetainedObject::Statement(bytes)
+        | RetainedObject::TagObject(bytes)
+        | RetainedObject::Attestation(bytes)
+        | RetainedObject::Output(bytes) => bytes,
+    }
+}
+
+/// An in-memory retention store, signed tag objects and FR-080 verifier.
+///
+/// Each tag object is text naming the statement digest it signs. The verifier
+/// answers for the proof scope it is asked about, unless a test changes the
+/// answer through `alter`.
+#[derive(Default)]
+pub(crate) struct MockIntegrity {
+    /// Stored statements, by attestation id.
+    pub(crate) statements: BTreeMap<String, Vec<u8>>,
+    /// Retained objects, by content digest.
+    pub(crate) objects: BTreeMap<String, Vec<u8>>,
+    /// Distinguishes two tags signed over the same statement.
+    pub(crate) tag_serial: u8,
+    /// No tag object is held.
+    pub(crate) tag_missing: bool,
+    /// The statement lookup is refused.
+    pub(crate) lookup_failure: Option<RetentionFailure>,
+    /// Retention writes are refused.
+    pub(crate) retain_failure: Option<RetentionFailure>,
+    /// Read-back returns nothing.
+    pub(crate) lose_objects: bool,
+    /// Read-back returns other bytes.
+    pub(crate) corrupt_objects: bool,
+    /// FR-080 gives no result.
+    pub(crate) verifier_failure: Option<CheckpointFailure>,
+    /// Change FR-080's result.
+    pub(crate) alter: Option<fn(&mut Fr080CheckpointResult)>,
+}
+
+impl MockIntegrity {
+    /// A store holding a statement for every attestation `input` retains.
+    pub(crate) fn agreeing(input: &VerificationInput) -> Self {
+        let statements = input
+            .attestations
+            .iter()
+            .filter_map(|retained| {
+                let statement = statement_for(retained)?;
+                Some((
+                    statement.attestation_id().to_owned(),
+                    statement.as_bytes().to_vec(),
+                ))
+            })
+            .collect();
+        Self {
+            statements,
+            ..Self::default()
+        }
+    }
+
+    /// The tag object signed over `statement_digest`.
+    pub(crate) fn tag_for(&self, statement_digest: &str) -> Vec<u8> {
+        format!("tag {} over {statement_digest}", self.tag_serial).into_bytes()
+    }
+
+    /// The full object id of a tag object.
+    pub(crate) fn tag_id(tag_object: &[u8]) -> String {
+        quoin_store::attachment::sha256_hex(tag_object)
+    }
+}
+
+impl ProofRetention for MockIntegrity {
+    fn retain(
+        &mut self,
+        _scope: &ProofScope,
+        object: &RetainedObject<'_>,
+    ) -> Result<String, RetentionFailure> {
+        if let Some(failure) = self.retain_failure {
+            return Err(failure);
+        }
+        let bytes = object_bytes(object);
+        let id = sha256(bytes);
+        self.objects.insert(id.clone(), bytes.to_vec());
+        Ok(id)
+    }
+
+    fn retrieve(&self, object_id: &str) -> Result<Option<Vec<u8>>, RetentionFailure> {
+        if self.lose_objects {
+            return Ok(None);
+        }
+        if self.corrupt_objects {
+            return Ok(Some(b"other bytes".to_vec()));
+        }
+        Ok(self.objects.get(object_id).cloned())
+    }
+
+    fn attempt_replace(&mut self, _object_id: &str, _bytes: &[u8]) -> Result<(), RetentionFailure> {
+        Err(RetentionFailure::Immutable)
+    }
+
+    fn attempt_delete(&mut self, _object_id: &str) -> Result<(), RetentionFailure> {
+        Err(RetentionFailure::Immutable)
+    }
+}
+
+impl ProofIntegritySource for MockIntegrity {
+    fn checkpoint_objects(
+        &self,
+        scope: &ProofScope,
+    ) -> Result<Option<CheckpointObjects>, RetentionFailure> {
+        if let Some(failure) = self.lookup_failure {
+            return Err(failure);
+        }
+        Ok(self.statements.get(&scope.attestation_id).map(|statement| {
+            // A tampered statement does not parse; its tag then names nothing.
+            let digest = match ProofIntegrityStatement::from_canonical_bytes(statement) {
+                Ok(read) => read.statement_digest().to_owned(),
+                Err(_) => String::new(),
+            };
+            CheckpointObjects {
+                statement: statement.clone(),
+                tag_object: (!self.tag_missing).then(|| self.tag_for(&digest)),
+            }
+        }))
+    }
+
+    fn fr080_checkpoint(
+        &self,
+        tag_object: &[u8],
+        statement_digest: &str,
+        scope: &ProofScope,
+    ) -> Result<Fr080CheckpointResult, CheckpointFailure> {
+        if let Some(failure) = self.verifier_failure {
+            return Err(failure);
+        }
+        let mut result = Fr080CheckpointResult {
+            purpose: STATEMENT_PURPOSE.to_owned(),
+            statement_digest: statement_digest.to_owned(),
+            scope: scope.clone(),
+            tag_object_id: Self::tag_id(tag_object),
+            verified_tag_bytes_sha256: sha256(tag_object),
+            signature: CheckpointSignature::Verified,
+        };
+        if let Some(alter) = self.alter {
+            alter(&mut result);
+        }
+        Ok(result)
+    }
+}
+
+/// Verify with a store and verifier that agree with whatever `input` retains.
+pub(crate) fn verify_change_assurance(
+    input: &VerificationInput,
+) -> Result<VerificationReceipt, ChangeAssuranceError> {
+    quoin_change_assurance::verify_change_assurance(
+        input,
+        Some(&mut MockIntegrity::agreeing(input)),
+    )
+}
+
+/// [`verify_change_assurance`]'s counterpart for a stored receipt.
+pub(crate) fn verify_receipt(
+    stored: &JsonValue,
+    input: &VerificationInput,
+) -> Result<VerificationReceipt, ChangeAssuranceError> {
+    quoin_change_assurance::verify_receipt(stored, input, Some(&mut MockIntegrity::agreeing(input)))
+}
 
 /// The bytes the attestation's retained output holds.
 pub(crate) const OUTPUT: &[u8] = b"all tests passed\n";

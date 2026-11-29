@@ -427,8 +427,8 @@ fn prepare_attestation_derives_the_retained_output_size_from_the_bytes() {
 
 // --- Receipts --------------------------------------------------------------
 
-/// Everything agreeing verifies `valid`, and the receipt re-derives byte for
-/// byte; an edited receipt is refused.
+/// Everything agreeing leaves only the unconfigured integrity provider, and
+/// the receipt re-derives byte for byte; an edited receipt is refused.
 #[test]
 fn the_receipt_re_derives_and_an_edited_one_is_refused() {
     let host = TestHost::new();
@@ -437,7 +437,11 @@ fn the_receipt_re_derives_and_an_edited_one_is_refused() {
 
     let verdict = payload(receipt(&receipt_request(), &capabilities).unwrap());
     let stored = verdict["receipt"].clone();
-    assert_eq!(stored["outcome"], json!("valid"), "{stored}");
+    assert_eq!(
+        stored["reasons"],
+        json!(["proof_integrity_unavailable"]),
+        "{stored}"
+    );
 
     let verified = payload(
         verify_receipt(

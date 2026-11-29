@@ -26,12 +26,12 @@ use quoin_change_assurance::model::outcome::Outcome;
 use quoin_change_assurance::model::receipt::VerificationReceipt;
 use quoin_change_assurance::schemas::VERIFICATION_RECEIPT_V2;
 use quoin_change_assurance::verify::input::VerificationInput;
-use quoin_change_assurance::verify::verify_change_assurance;
 use quoin_jsonschema::SchemaValidator;
 use quoin_store::{JsonValue, canonical_bytes};
 
 use crate::common::{
     OUTPUT, base_input, digest_of, history, json, member, record_text, replacing, sealed,
+    verify_change_assurance,
 };
 
 const KIND: &str = "change_assurance.review_decided";

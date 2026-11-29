@@ -95,6 +95,10 @@ fn hex_json(value: &Value) -> String {
     hex(&serde_json::to_vec(value).unwrap())
 }
 
+/// The one reason left when everything the caller supplied agrees: no
+/// retention provider or FR-080 verifier is configured (FR-065-AC-24).
+const UNCONFIGURED: &str = "proof_integrity_unavailable";
+
 /// The bytes the attestation's retained output holds.
 const OUTPUT: &[u8] = b"all tests passed\n";
 
@@ -408,7 +412,11 @@ fn tc_457_603_receipt_uses_only_what_the_caller_named() {
         "change_assurance.receipt",
         &receipt_request(root.path()),
     ));
-    assert_eq!(named["receipt"]["outcome"], json!("valid"), "{named}");
+    assert_eq!(
+        named["receipt"]["reasons"],
+        json!([UNCONFIGURED]),
+        "{named}"
+    );
 
     let mut none = receipt_request(root.path());
     none["selections"] = json!([]);
@@ -496,10 +504,10 @@ fn tc_457_606_recover_removes_only_interrupted_staging() {
 }
 
 /// The same inputs, run in two independent repositories, yield byte-identical
-/// canonical JSON for a record, an attestation and a valid receipt, and the
+/// canonical JSON for a record, an attestation and a receipt, and the
 /// retained layout and the library contracts are those a retained record of
 /// either vintage is read from: records at `records/<id>/<revision>.json`,
-/// attestations at `attestations/<id>/`. The valid receipt it emits verifies
+/// attestations at `attestations/<id>/`. The receipt it emits verifies
 /// against its own inputs.
 ///
 /// Provenance: agent-ix/quoin#457
@@ -519,8 +527,11 @@ fn tc_457_607_record_attestation_and_receipt_reproduce_byte_identical_json() {
             "change_assurance.receipt",
             &receipt_request(root.path()),
         ));
-        assert_eq!(receipt["receipt"]["outcome"], json!("valid"), "{receipt}");
-        assert_eq!(receipt["receipt"]["reasons"], json!([]));
+        assert_eq!(
+            receipt["receipt"]["reasons"],
+            json!([UNCONFIGURED]),
+            "{receipt}"
+        );
         let verified = ok(&run(
             "change_assurance.verify_receipt",
             &json!({
@@ -625,7 +636,12 @@ fn tc_1511_615_record_digest_hashes_the_stored_bytes_and_binds_a_claim() {
     let mut request = receipt_request(root.path());
     request["decisions_hex"] = json!(hex_json(&claiming_decisions(&approved_claim(&digest))));
     let bound = ok(&run("change_assurance.receipt", &request));
-    assert_eq!(bound["receipt"]["outcome"], json!("valid"), "{bound}");
+    assert_eq!(
+        bound["receipt"]["checks"]["review"]["outcome"],
+        json!("valid"),
+        "{bound}"
+    );
+    assert_eq!(bound["receipt"]["reasons"], json!([UNCONFIGURED]));
     assert_eq!(
         bound["receipt"]["decision_event"]["claimed_approval"]["record_digest"],
         json!(digest)
@@ -656,7 +672,7 @@ fn tc_1511_615_record_digest_hashes_the_stored_bytes_and_binds_a_claim() {
     assert_eq!(stale["receipt"]["outcome"], json!("invalid"), "{stale}");
     assert_eq!(
         stale["receipt"]["reasons"],
-        json!(["approval_record_mismatch"])
+        json!(["approval_record_mismatch", UNCONFIGURED])
     );
     assert_eq!(
         stale["receipt"]["decision_event"]["claimed_approval"],
@@ -746,15 +762,17 @@ fn tc_997_611_receipt_reports_apparatus_touched_through_the_operation() {
     request["plan"] = json!("MP-997-A");
     let payload = ok(&run("change_assurance.receipt", &request));
     assert_eq!(payload["receipt"]["outcome"], json!("invalid"));
-    assert_eq!(payload["receipt"]["reasons"], json!(["apparatus_touched"]));
+    assert_eq!(
+        payload["receipt"]["reasons"],
+        json!(["apparatus_touched", UNCONFIGURED])
+    );
 
     // An unlinked receipt over the SAME store and diff is unaffected: the
     // judgment only fires when `plan` names it.
     let mut unlinked = receipt_request(root.path());
     unlinked["diff_paths"] = json!(["src/lib.rs", "checker/config.toml"]);
     let baseline = ok(&run("change_assurance.receipt", &unlinked));
-    assert_eq!(baseline["receipt"]["outcome"], json!("valid"));
-    assert_eq!(baseline["receipt"]["reasons"], json!([]));
+    assert_eq!(baseline["receipt"]["reasons"], json!([UNCONFIGURED]));
 
     // No `MeasurementPlan` names `plan`'s id: refused, not silently ignored.
     let mut unknown_plan = receipt_request(root.path());
@@ -780,7 +798,10 @@ fn tc_997_612_receipt_reports_diff_missing_through_the_operation() {
     request["plan"] = json!("MP-997-B");
     let payload = ok(&run("change_assurance.receipt", &request));
     assert_eq!(payload["receipt"]["outcome"], json!("incomplete"));
-    assert_eq!(payload["receipt"]["reasons"], json!(["diff_missing"]));
+    assert_eq!(
+        payload["receipt"]["reasons"],
+        json!(["diff_missing", UNCONFIGURED])
+    );
 }
 
 /// `diff_paths` and `plan` are bounded at their ceilings, in the shape every
@@ -810,7 +831,7 @@ fn tc_997_613_diff_paths_and_plan_are_bounded_at_their_ceilings() {
     let mut at_count = receipt_request(root.path());
     at_count["diff_paths"] = paths(MAX_DIFF_PATHS);
     let payload = ok(&run("change_assurance.receipt", &at_count));
-    assert_eq!(payload["receipt"]["outcome"], json!("valid"));
+    assert_eq!(payload["receipt"]["reasons"], json!([UNCONFIGURED]));
 
     // One entry past it: refused by count, before any read.
     let mut past_count = receipt_request(root.path());
@@ -825,7 +846,7 @@ fn tc_997_613_diff_paths_and_plan_are_bounded_at_their_ceilings() {
     let mut at_bytes = receipt_request(root.path());
     at_bytes["diff_paths"] = json!(["a".repeat(MAX_SCALAR_BYTES)]);
     let payload = ok(&run("change_assurance.receipt", &at_bytes));
-    assert_eq!(payload["receipt"]["outcome"], json!("valid"));
+    assert_eq!(payload["receipt"]["reasons"], json!([UNCONFIGURED]));
 
     // One byte past it: refused by size.
     let mut past_bytes = receipt_request(root.path());

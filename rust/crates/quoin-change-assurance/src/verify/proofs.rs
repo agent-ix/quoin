@@ -8,15 +8,19 @@
 //! record *and* whose output is absent records both, because a receipt is a
 //! report on the evidence rather than the first thing wrong with it.
 
-use crate::attestations::read_attestation_json;
+use ix_trace_rs::implements;
+
+use crate::attestations::{attestation_bytes, read_attestation_json};
 use crate::ids::{AttestationId, ObligationId, ProofId, RecordId, Revision};
 use crate::model::attestation::{ProducerResult, ProofAttestation};
 use crate::model::json::{compare_utf16, sort_utf16};
 use crate::model::outcome::{Reason, normalize_reasons, outcome_for_reasons};
-use crate::model::receipt::{AuditFinding, ProofResult};
+use crate::model::receipt::{AuditFinding, ProofIntegrity, ProofResult};
 use crate::model::record::ProofObligation;
+use crate::proof_integrity::{ProofIntegritySource, ProofIntegrityStatement, ProofScope};
 use crate::verify::audit::{AuditState, adapt_audit, map_audit_finding};
 use crate::verify::input::{RetainedAttestation, RetainedAudit, Selection};
+use crate::verify::integrity::judge_integrity;
 
 /// Everything one proof's verdict is drawn from.
 pub struct ProofContext<'a> {
@@ -36,9 +40,13 @@ pub struct ProofContext<'a> {
     pub audits: Vec<&'a RetainedAudit>,
 }
 
-/// Judge one proof obligation.
+/// Judge one proof obligation. `integrity` is `None` when no retention
+/// provider and verifier are configured, and no proof is then valid.
 #[must_use]
-pub fn judge(context: &ProofContext<'_>) -> ProofResult {
+pub fn judge(
+    context: &ProofContext<'_>,
+    integrity: Option<&mut dyn ProofIntegritySource>,
+) -> ProofResult {
     let mut reasons: Vec<Reason> = Vec::new();
 
     if context.selected.is_empty() {
@@ -70,6 +78,14 @@ pub fn judge(context: &ProofContext<'_>) -> ProofResult {
     let mut content_digest = None;
     if let (Some(pair), Some(attestation)) = (pair, verified.as_ref()) {
         content_digest = judge_attestation(context, pair, attestation, &mut reasons);
+    }
+    let mut reported = ProofIntegrity::default();
+    // Only exact bytes that matched their commitment can be checked against a
+    // stored statement; every other case is already refused above.
+    if content_digest.is_some()
+        && let (Some(pair), Some(attestation)) = (pair, verified.as_ref())
+    {
+        reported = judge_statement(context, pair, attestation, integrity, &mut reasons);
     }
 
     let audit_findings = judge_audits(context, &mut reasons);
@@ -103,10 +119,56 @@ pub fn judge(context: &ProofContext<'_>) -> ProofResult {
             .ok()
         }),
         content_digest,
+        integrity: reported,
         audit_findings,
         outcome: outcome_for_reasons(&ordered),
         reasons: ordered,
     }
+}
+
+/// Build the statement the retained bytes must match and judge the stored one
+/// and its checkpoint against it.
+#[implements("FR-065-AC-24")]
+fn judge_statement(
+    context: &ProofContext<'_>,
+    pair: &RetainedAttestation,
+    attestation: &ProofAttestation,
+    integrity: Option<&mut dyn ProofIntegritySource>,
+    reasons: &mut Vec<Reason>,
+) -> ProofIntegrity {
+    let exact = attestation_bytes(attestation)
+        .ok()
+        .zip(pair.output.as_ref());
+    let expected = exact.as_ref().and_then(|(bytes, output)| {
+        ProofIntegrityStatement::create(
+            context.record_id,
+            context.record_revision,
+            context.candidate_revision,
+            &context.obligation.proof_id,
+            attestation,
+            bytes,
+            output,
+        )
+        .ok()
+    });
+    let (Some((bytes, output)), Some(expected)) = (exact, expected) else {
+        // No statement can bind an attestation to a record, candidate or proof
+        // it does not name. The binding comparisons say which; never pass.
+        if reasons.is_empty() {
+            reasons.push(Reason::ProofIntegrityMismatch);
+        }
+        return ProofIntegrity::default();
+    };
+    let scope = ProofScope {
+        record_id: expected.record_id().to_owned(),
+        record_revision: expected.record_revision(),
+        candidate_revision: expected.candidate_revision().to_owned(),
+        proof_id: expected.proof_id().to_owned(),
+        attestation_id: expected.attestation_id().to_owned(),
+    };
+    let verdict = judge_integrity(integrity, &scope, &expected, &bytes, output);
+    reasons.extend(verdict.reason);
+    verdict.reported
 }
 
 /// The comparisons a retained attestation must survive, returning the content

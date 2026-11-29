@@ -25,10 +25,12 @@ use quoin_change_assurance::intake::{
 };
 use quoin_change_assurance::model::outcome::{Outcome, Reason};
 use quoin_change_assurance::records::{prepare_change_record, record_bytes};
-use quoin_change_assurance::verify::{verify_change_assurance, verify_receipt};
 use quoin_store::JsonValue;
 
-use crate::common::{OUTPUT, attestation_text, base_input, event_text, history, json, record_text};
+use crate::common::{
+    OUTPUT, attestation_text, base_input, event_text, history, json, record_text,
+    verify_change_assurance, verify_receipt,
+};
 
 /// An undeclared member - a `digest` among them - is refused, on a record and
 /// on an attestation.

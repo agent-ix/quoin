@@ -140,11 +140,11 @@ fn tc_503_only_the_asset_module_embeds_a_file() {
 }
 
 /// There is one canonicalizer in this workspace, and it lives in
-/// `quoin-store`. This crate declares exactly three dependencies: the store,
-/// `thiserror`, and `engineering-assurance` (PLAT-964) for the
+/// `quoin-store`. This crate declares exactly four dependencies: the store,
+/// `thiserror`, `engineering-assurance` (PLAT-964) for the
 /// `ProtectedApparatus`/`NegativeControls` types and entry grammar FR-024
 /// owns and (PLAT-972) the FR-022 claim-strength vocabulary - domain types,
-/// not a JSON implementation. Nothing here serializes JSON on its own, and the
+/// not a JSON implementation - and `ix-trace-rs` for the requirement marker. Nothing here serializes JSON on its own, and the
 /// manifest is asserted so that adding a second implementation cannot be done
 /// quietly.
 #[trace("FR-100-CON-4")]
@@ -169,7 +169,8 @@ fn tc_455_no_second_canonicalization_implementation_exists_here() {
         vec![
             "quoin-store".to_owned(),
             "thiserror".to_owned(),
-            "engineering-assurance".to_owned()
+            "engineering-assurance".to_owned(),
+            "ix-trace-rs".to_owned()
         ],
         "the dependency set is part of the constraint: a second JSON crate here would be a \
          second implementation"
