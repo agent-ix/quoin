@@ -135,7 +135,6 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let selected = select_cases(arguments)?;
     let working_directory =
         std::env::current_dir().map_err(|error| format!("resolve current directory: {error}"))?;
-    let run_environment = crate::validation::capture_run_environment(&working_directory);
     let evidence_store = find_evidence_store(&working_directory);
     let requested_output = arguments.get_one::<String>("out").map(PathBuf::from);
     require_retained_destination(evidence_store.as_deref(), requested_output.as_deref())?;
@@ -170,13 +169,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let retained_location = retained_location
         .to_str()
         .ok_or_else(|| "self-test run record destination is not valid UTF-8".to_owned())?;
-    let record = run_record(
-        &tool_version,
-        &timestamp,
-        &results,
-        retained_location,
-        &run_environment,
-    );
+    let record = run_record(&tool_version, &timestamp, &results, retained_location);
     let mut bytes = serde_json::to_string_pretty(&record)
         .map_err(|error| format!("serialize self-test run record: {error}"))?
         .into_bytes();
@@ -212,7 +205,6 @@ fn run_record(
     timestamp: &str,
     results: &[CaseResult],
     retained_location: &str,
-    run_environment: &crate::validation::RunEnvironment,
 ) -> serde_json::Value {
     run_record_with_anomaly_documents(
         tool_version,
@@ -220,19 +212,15 @@ fn run_record(
         results,
         retained_location,
         crate::validation::EMBEDDED_ANOMALIES,
-        run_environment,
     )
 }
 
-#[implements("FR-217-AC-13")]
-#[implements("FR-217-AC-14")]
 fn run_record_with_anomaly_documents(
     tool_version: &str,
     timestamp: &str,
     results: &[CaseResult],
     retained_location: &str,
     anomaly_documents: Option<&[crate::validation::EmbeddedFile]>,
-    run_environment: &crate::validation::RunEnvironment,
 ) -> serde_json::Value {
     serde_json::json!({
         "schemaVersion": 1,
@@ -244,7 +232,6 @@ fn run_record_with_anomaly_documents(
         "timestamp": timestamp,
         "results": results,
         "retainedLocation": retained_location,
-        "runEnvironment": run_environment,
         "validationInputs": crate::validation::embedded_inputs_value(),
         "anomalySet": crate::validation::anomaly_set_value(tool_version, anomaly_documents),
     })
@@ -955,30 +942,6 @@ mod tests {
     use super::*;
     use ix_trace_rs::trace;
 
-    fn unavailable_run_environment() -> crate::validation::RunEnvironment {
-        crate::validation::RunEnvironment {
-            checkouts: [
-                "agent-ix/spec-objects-safety",
-                "agent-ix/spec-objects-security",
-            ]
-            .into_iter()
-            .map(
-                |expected_repository| crate::validation::RepositoryCheckout {
-                    expected_repository: expected_repository.to_owned(),
-                    repository: None,
-                    revision: None,
-                    path: None,
-                    available: false,
-                },
-            )
-            .collect(),
-            temporary_directory: crate::validation::TemporaryDirectory {
-                path: None,
-                writable: false,
-            },
-        }
-    }
-
     #[trace("FR-235-AC-6")]
     #[test]
     fn tc_229_case_selection_is_unique_and_follows_release_configuration_order() {
@@ -1100,7 +1063,6 @@ mod tests {
                 &[],
                 "/record.json",
                 documents,
-                &unavailable_run_environment(),
             )
         };
         for (documents, provided, expected) in [
@@ -1193,7 +1155,6 @@ mod tests {
             "2026-11-25T12:00:00Z",
             &results,
             "/repo/spec/evidence/runs/SELFTEST/run.json",
-            &unavailable_run_environment(),
         );
         assert_eq!(record["tool"], "quoin");
         assert_eq!(record["toolVersion"], "0.38.2\n");
@@ -1208,7 +1169,7 @@ mod tests {
             record["results"][1]["detail"],
             "matching runner is unavailable"
         );
-        assert!(record["runEnvironment"].is_object());
+        assert!(record.get("runEnvironment").is_none(), "{record}");
         assert!(record["validationInputs"].is_object());
         assert_eq!(
             record["anomalySet"]["producerVersion"],

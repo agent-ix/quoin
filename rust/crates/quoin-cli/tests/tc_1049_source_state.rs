@@ -66,7 +66,11 @@ fn init_git(repo: &Path) -> String {
 }
 
 fn record(repo: &Path, revision: &str, state: &str) -> Output {
-    let mut collection: Value = serde_json::from_str(COLLECTION).unwrap();
+    record_collection(repo, COLLECTION, revision, state)
+}
+
+fn record_collection(repo: &Path, source: &str, revision: &str, state: &str) -> Output {
+    let mut collection: Value = serde_json::from_str(source).unwrap();
     let stack = collection["verificationStack"].as_object_mut().unwrap();
     stack.remove("protectedApparatus");
     stack.insert(
@@ -86,15 +90,15 @@ fn record(repo: &Path, revision: &str, state: &str) -> Output {
         .unwrap()
 }
 
+fn stored_collections(repo: &Path) -> Vec<String> {
+    std::fs::read_dir(repo.join("spec/evidence/measurements"))
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect()
+}
+
 fn stored_state(repo: &Path) -> String {
-    let store = repo.join("spec/evidence/measurements");
-    let file = std::fs::read_dir(store)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let stored: Value = serde_json::from_str(&stored_collections(repo)[0]).unwrap();
     stored["verificationStack"]["sources"]["subject"]["sourceState"]
         .as_str()
         .unwrap()
@@ -103,6 +107,56 @@ fn stored_state(repo: &Path) -> String {
 
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// A plan-governed collection lands with what the producer recorded, writing
+/// it again changes nothing, and an observation naming no active plan is
+/// refused naming the metric and leaves no collection.
+#[trace("FR-044-AC-1", "FR-044-AC-2")]
+#[test]
+fn tc_1049_a_plan_governed_collection_lands_once_and_an_unplanned_one_is_refused() {
+    let repo = tempfile::tempdir().unwrap();
+    with_plan(repo.path());
+    let first = record(repo.path(), ZEROS, "dirty");
+    assert!(first.status.success(), "{}", stderr(&first));
+    let stored = stored_collections(repo.path());
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    let written: Value = serde_json::from_str(&stored[0]).unwrap();
+    let authored: Value = serde_json::from_str(COLLECTION).unwrap();
+    for field in [
+        "schemaVersion",
+        "collectionId",
+        "subject",
+        "scope",
+        "toolIdentity",
+        "toolVersion",
+        "timestamp",
+        "environment",
+        "observations",
+        "rawEvidence",
+    ] {
+        assert_eq!(written[field], authored[field], "{field}");
+    }
+
+    let again = record(repo.path(), ZEROS, "dirty");
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert_eq!(stored_collections(repo.path()), stored);
+
+    let unplanned = tempfile::tempdir().unwrap();
+    with_plan(unplanned.path());
+    let refused = record_collection(
+        unplanned.path(),
+        &COLLECTION.replace("gate.pass_rate", "gate.unplanned"),
+        ZEROS,
+        "dirty",
+    );
+    assert!(!refused.status.success());
+    assert!(
+        stderr(&refused).contains("gate.unplanned"),
+        "{}",
+        stderr(&refused)
+    );
+    assert!(!unplanned.path().join("spec/evidence/measurements").exists());
 }
 
 /// Outside git nothing can be checked: the claim is kept out of the store as

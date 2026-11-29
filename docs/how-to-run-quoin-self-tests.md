@@ -25,9 +25,9 @@ module, Git repository or other tool is needed.
 | Discharge | `quoin discharge --rmm` over a recorded discharge fact |
 | Anomaly | `quoin anomaly refs` |
 | SBOM and SOUP | `quoin soup promote`, licence-policy and OSV-Scanner recording |
-| Dossier | The release-record dossier |
+| Dossier | The SRS, trace matrix, requirements mapping and release-record documents |
 | Assurance case | `quoin assurance --argument`, with its GSN and SACM exports |
-| Measurement | `quoin measurement record` outside a Git work tree |
+| Measurement | `quoin measurement record` for a planned and an unplanned metric |
 | Risk | `quoin risk discrepancies` and `quoin risk-summary` |
 
 A pass says these commands behaved as the tests state. It does not cover every

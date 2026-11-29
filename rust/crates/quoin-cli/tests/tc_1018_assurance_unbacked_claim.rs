@@ -214,7 +214,7 @@ fn tc_1018_the_same_claim_with_its_reference_resolved_is_supported_through_the_r
 }
 
 /// Provenance: agent-ix/quoin#PLAT-1447, agent-ix/quoin#PLAT-1645.
-#[trace("FR-234-AC-1", "FR-234-AC-9")]
+#[trace("FR-234-AC-9")]
 #[test]
 fn explicit_gsn_export_is_supported_and_conflicts_with_json() {
     let root = repo_with_argument("argument-no-refs.md");

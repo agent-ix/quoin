@@ -286,9 +286,19 @@ fn a_test_written_module_summarises_the_hazard_chain() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let markdown = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        markdown.contains("| HAZ-1 | HAZ-1 | null | SIT-1 |"),
-        "{markdown}"
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Regions come from the project's policy. Decisions come from the named person who made them.
+
+| hazard | hazard_title | hazard_text | situation | situation_title | situation_text | harms | harm_texts | pre_control | controls | post_control | residual_risks | findings |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| HAZ-1 | HAZ-1 | null | SIT-1 | SIT-1 | null | [] | [] | [] | [] | estimate=EST-1; severity=Serious; probability=Likely; policy_region=null | [] | finding=situation-without-harm; names=SIT-1<br>finding=post-control-without-control; names=EST-1<br>finding=post-control-estimate-without-decision; names=EST-1 |
+
+| benefit_risk | benefit | decision | decided_by | rationale | residual_risks |
+| --- | --- | --- | --- | --- | --- |
+
+| evaluation | product | decision | decided_by | rationale | references |
+| --- | --- | --- | --- | --- | --- |
+"
     );
 }

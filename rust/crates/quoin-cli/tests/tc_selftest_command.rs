@@ -229,6 +229,9 @@ fn a_run_with_no_sibling_checkouts_invokes_the_installed_command_and_probes_no_r
         .env("PATH", &tools)
         .env("HOME", installation.path("home"))
         .env("QUOIN_SELFTEST_CACHE_DIR", installation.path("cache"))
+        // A named sibling checkout is not looked into either.
+        .env("SPEC_OBJECTS_SAFETY_DIR", installation.path("home"))
+        .env("SPEC_OBJECTS_SECURITY_DIR", installation.path("home"))
         .output()
         .expect("quoin starts");
 
@@ -243,13 +246,7 @@ fn a_run_with_no_sibling_checkouts_invokes_the_installed_command_and_probes_no_r
         serde_json::from_slice(&std::fs::read(&out).expect("record")).expect("record JSON");
     assert_eq!(record["results"][0]["status"], "pass", "{record}");
     assert_eq!(record["results"][0]["stderr"], record["toolVersion"]);
-    for checkout in record["runEnvironment"]["checkouts"]
-        .as_array()
-        .expect("checkouts")
-    {
-        assert_eq!(checkout["available"], false);
-        assert_eq!(checkout["path"], Value::Null);
-    }
+    assert!(record.get("runEnvironment").is_none(), "{record}");
 }
 
 #[trace("FR-236-AC-7")]

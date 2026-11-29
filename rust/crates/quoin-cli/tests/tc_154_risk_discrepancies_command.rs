@@ -276,7 +276,21 @@ fn a_test_written_module_reports_an_accepted_risk_outside_the_acceptable_region(
     );
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
-        report["findings"][0]["finding"],
-        "accepted-outside-acceptable-region"
+        report,
+        serde_json::json!({
+            "attribution": "Regions come from the project's policy. Decisions come from the named person who made them.",
+            "findings": [{
+                "finding": "accepted-outside-acceptable-region",
+                "refs": {
+                    "residual_risk": "RR-1",
+                    "estimate": "EST-1",
+                    "decision": "accepted",
+                    "region": "High",
+                    "policy": "POL-1",
+                    "benefit_risk": [],
+                    "region_missing": null
+                }
+            }]
+        })
     );
 }

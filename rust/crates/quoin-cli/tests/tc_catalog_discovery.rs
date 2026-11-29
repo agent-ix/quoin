@@ -53,7 +53,7 @@ fn text(bytes: &[u8]) -> String {
 
 /// The shipped command, rather than the retired protocol executable, discovers
 /// one nested module root and preserves its declared artifact projection.
-#[trace("FR-099-AC-3", "FR-102")]
+#[trace("FR-099-AC-3")]
 #[test]
 fn tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary() {
     let scratch = tempfile::tempdir().expect("scratch directory is created");
@@ -114,34 +114,51 @@ fn tc_521_catalog_list_preserves_a_symlink_candidate_path() {
     );
 }
 
-/// The shipped `catalog methods` command retains first-wins merge semantics.
-#[trace("FR-099", "FR-102")]
+/// `catalog methods` merges the declared methods first-wins, keeps their
+/// applicability rules, reports the colliding id and treats a module without a
+/// catalog as declaring nothing.
+#[trace("FR-031-AC-1")]
 #[test]
 fn tc_521_catalog_methods_preserves_first_wins_data() {
     let scratch = tempfile::tempdir().expect("scratch directory is created");
     let home = scratch.path().join("ix-home");
-    let candidates = scratch.path().join("candidates");
-    let first = candidates.join("first");
-    let second = candidates.join("second");
-    fs::create_dir_all(&first).expect("first module directory");
-    fs::create_dir_all(&second).expect("second module directory");
-    fs::write(first.join("manifest.yaml"), "name: first\nverification_catalog:\n  analysis:\n    name: First analysis\n    class: Analysis\n    definition: inspect\n").expect("first manifest writes");
-    fs::write(second.join("manifest.yaml"), "name: second\nverification_catalog:\n  analysis:\n    name: Second analysis\n    class: Test\n    definition: execute\n").expect("second manifest writes");
+    let manifests = [
+        (
+            "first",
+            "name: first\nverification_catalog:\n  analysis:\n    name: First analysis\n    class: Analysis\n    definition: inspect\n    applicability:\n      object_type: [risk]\n",
+        ),
+        (
+            "second",
+            "name: second\nverification_catalog:\n  analysis:\n    name: Second analysis\n    class: Test\n    definition: execute\n",
+        ),
+        ("silent", "name: silent\n"),
+    ];
+    let modules = manifests.map(|(name, manifest)| {
+        let module = scratch.path().join(name);
+        fs::create_dir_all(&module).expect("module directory");
+        fs::write(module.join("manifest.yaml"), manifest).expect("manifest writes");
+        module
+    });
+    let paths = std::env::join_paths(modules).expect("module paths");
 
-    let output = invoke_with_modules(&home, &candidates, &["catalog", "methods", "--json"]);
+    let output = invoke_with_modules(&home, Path::new(&paths), &["catalog", "methods", "--json"]);
     assert!(output.status.success(), "stderr: {}", text(&output.stderr));
-    let methods: serde_json::Value =
+    let catalog: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("method JSON is emitted");
-    let methods = methods
-        .get("methods")
-        .and_then(serde_json::Value::as_array)
-        .expect("method catalog contains methods");
-    let analysis = methods
-        .iter()
-        .find(|method| method.get("id") == Some(&serde_json::json!("analysis")))
-        .expect("the explicit analysis method is present");
     assert_eq!(
-        analysis.get("name"),
-        Some(&serde_json::json!("First analysis"))
+        catalog,
+        serde_json::json!({
+            "methods": [{
+                "id": "analysis",
+                "moduleName": "first",
+                "name": "First analysis",
+                "class": "Analysis",
+                "definition": "inspect",
+                "applicability": {"object_type": ["risk"]},
+                "tooling": [],
+            }],
+            "duplicates": [{"id": "analysis", "modules": ["first", "second"]}],
+            "unreadable": [],
+        })
     );
 }
