@@ -23,6 +23,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 mod dropped_relation_support;
+mod signed_observation_support;
 
 /// The module every fixture repository carries: an FR archetype whose
 /// Acceptance Criteria table is an `obligations:` source.
@@ -93,7 +94,7 @@ traceability:
         template: "#[trace({ids})]"
 "##;
 
-const PARENT_GROUP_MODULE: &str = r##"name: quoin-cli-parent-group-matrix-fixture
+const PARENT_GROUP_MODULE: &str = r"name: quoin-cli-parent-group-matrix-fixture
 version: 0.1.0
 description: Fixture module for parent-group matrix projection
 artifact_types:
@@ -134,7 +135,7 @@ traceability:
       direction: outgoing
       check: implementation
   design_relations: [fr-has-component]
-"##;
+";
 
 const PARENT_GROUP_FR_SPEC: &str = r"---
 id: FR-001
@@ -638,6 +639,13 @@ fn sacm_derived_command_exports_the_retained_run_selected_by_gsn() {
     args.pop();
     args.push("--sacm");
     let xmi = fixture.ok(&args);
+    let healthy_id = healthy["id"].as_str().expect("healthy solution id");
+    assert_sacm_cites_retained_run(&xmi, &digest, run_path);
+    assert_sacm_marks_support(&xmi, healthy_id, open_id);
+}
+
+/// The SACM artifact is the retained run record, cited by its content digest.
+fn assert_sacm_cites_retained_run(xmi: &str, digest: &str, run_path: &str) {
     assert!(xmi.contains(&format!("gid=\"sha256:{digest}\"")), "{xmi}");
     assert!(
         xmi.contains(&format!("referencedArtifactElement=\"artifact-{digest}\"")),
@@ -653,7 +661,10 @@ fn sacm_derived_command_exports_the_retained_run_selected_by_gsn() {
     assert!(xmi.contains("content=\"verdict: bound\""), "{xmi}");
     assert!(xmi.contains("content=\"FR-001-AC-2\""), "{xmi}");
     assert!(!xmi.contains("spec/evidence/runs/legacy/"), "{xmi}");
-    let healthy_id = healthy["id"].as_str().expect("healthy solution id");
+}
+
+/// The recorded solution is asserted; the open goal still needs support.
+fn assert_sacm_marks_support(xmi: &str, healthy_id: &str, open_id: &str) {
     assert!(
         xmi.lines()
             .any(|element| element.contains("sacm:AssertedEvidence")
@@ -814,6 +825,97 @@ fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
     );
 }
 
+/// The release workflow signs the `requirements` array `quoin matrix --json`
+/// writes; the export takes its population from exactly that array.
+#[trace("FR-185-AC-13")]
+#[test]
+fn tc_1080_215_the_matrix_json_requirements_export_as_a_test_result() {
+    let fixture = populated();
+    // The export reads each criterion's method, so every one states it.
+    fixture.write(
+        "spec/FR-001-example.md",
+        &SPEC.replace("|  |\n", "| Test |\n"),
+    );
+    let matrix: Value =
+        serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
+
+    let suites = b"# suites\n";
+    fixture.write(
+        "spec/evidence/suites.md",
+        std::str::from_utf8(suites).unwrap(),
+    );
+    let evidence = fixture.repo().join("spec/evidence");
+    let record = std::fs::read_dir(evidence.join("runs/unit"))
+        .unwrap()
+        .next()
+        .expect("the unit run record")
+        .unwrap()
+        .path();
+    let revision = "0123456789abcdef0123456789abcdef01234567";
+    let digest = "a".repeat(64);
+    let statement = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": "artifact", "digest": {"sha256": digest}}],
+        "predicateType": "application/vnd.agent-ix.execution-provenance.v2+json",
+        "predicate": {
+            "version": 2,
+            "sourceRevision": revision,
+            "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites),
+            "testMatrix": matrix["requirements"],
+            "runs": [{
+                "suite": "unit",
+                "recordPath": record.strip_prefix(&evidence).unwrap().to_str().unwrap(),
+                "sha256": quoin_store::attachment::sha256_hex(&std::fs::read(&record).unwrap()),
+            }],
+        },
+    });
+    let bundle = fixture.write(
+        "provenance.json",
+        &serde_json::json!({
+            "dsseEnvelope": {
+                "payloadType": "application/vnd.in-toto+json",
+                "payload": base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    statement.to_string(),
+                ),
+                "signatures": [{"sig": "AAAA"}],
+            },
+        })
+        .to_string(),
+    );
+    let subject = fixture.write(
+        "subject.json",
+        &serde_json::json!([{
+            "name": "artifact",
+            "digest": {"sha256": digest},
+            "annotations": {"revision": revision},
+        }])
+        .to_string(),
+    );
+    let output = fixture.repo().join("statement.json");
+    fixture.ok(&[
+        "evidence",
+        "export-test-result",
+        "--subject",
+        subject.to_str().unwrap(),
+        "--execution-provenance",
+        bundle.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--evidence-dir",
+        evidence.to_str().unwrap(),
+    ]);
+    let exported: Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(
+        exported["predicate"]["passedTests"],
+        serde_json::json!(["FR-001-AC-1"])
+    );
+    assert_eq!(
+        exported["predicate"]["failedTests"],
+        serde_json::json!(["FR-001-AC-2", "FR-001-AC-3"])
+    );
+}
+
 /// The public matrix preserves engine parent groups, including empty groups.
 #[trace("FR-165-AC-22")]
 #[test]
@@ -878,7 +980,7 @@ fn tc_1080_214_matrix_json_exposes_parent_groups_and_empty_children() {
 /// The retained runs reach `matrix.build` through the host: the run identity of
 /// a bound criterion is read from the real store, bounded to what a binding
 /// names, and a criterion whose run is gone has none. The source revision is the
-/// checkout SHA an observation file gives for that record (FR-116).
+/// commit of the signed execution observation named for that record (FR-116).
 #[trace("FR-196-AC-9", "FR-196-AC-10", "FR-196-AC-11")]
 #[test]
 fn tc_1080_211_the_matrix_carries_the_run_identity_the_store_retains() {
@@ -916,29 +1018,34 @@ fn tc_1080_211_the_matrix_carries_the_run_identity_the_store_retains() {
         "{missing}"
     );
 
+    let revision = "9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1";
     let observation = fixture.home.path().join("observation.json");
     std::fs::write(
         &observation,
         serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
+            "protocol": "quoin.analysis-run-observation/v2",
             "record": file,
-            "checkout_sha": "9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1",
+            "ci_observation": "bundle.json",
         })
         .to_string(),
     )
     .unwrap();
-    let observed: Value = serde_json::from_str(&fixture.ok(&[
-        "matrix",
-        "--module",
-        ".",
-        "--json",
-        "--run-observation",
-        observation.to_str().unwrap(),
-    ]))
-    .unwrap();
+    let mut command = fixture.command(env!("CARGO_BIN_EXE_quoin"));
+    command
+        .args(["matrix", "--module", ".", "--json", "--run-observation"])
+        .arg(&observation);
+    signed_observation_support::hosts(fixture.home.path(), revision).apply(&mut command);
+    let output = command.output().expect("the native quoin binary runs");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let observed: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         bindings_of(&observed, "FR-001-AC-1")[0]["run"]["source_revision"],
-        "9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1"
+        revision
     );
 }
 

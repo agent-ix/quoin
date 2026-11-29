@@ -32,7 +32,7 @@ exist, are not directories, or resolve to no manifest.
 - When the resolved candidate directly contains `manifest.yaml`, that directory
   SHALL be the module root.
 - Otherwise, when an immediate child directory contains `manifest.yaml`, that
-  child SHALL be the module root (the first such child, scanning in order).
+  child SHALL be the module root (the first such child in name order).
 - A candidate that does not exist, is a file rather than a directory, or contains
   no manifest at either level SHALL be skipped.
 
@@ -40,10 +40,11 @@ exist, are not directories, or resolve to no manifest.
 
 | ID          | Criteria                                                             | Verification           |
 | ----------- | -------------------------------------------------------------------- | ---------------------- |
-| FR-006-AC-1 | A directory containing `manifest.yaml` resolves as a module root     | None (no native test is tagged to this criterion; PLAT-1045) |
-| FR-006-AC-2 | A manifest one level deep under a candidate is discovered            | None (no native test is tagged to this criterion; PLAT-1045) |
-| FR-006-AC-3 | A non-manifest child is skipped while a manifest sibling is found    | None (no native test is tagged to this criterion; PLAT-1045) |
-| FR-006-AC-4 | A missing path, an empty directory, and a file candidate are skipped | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-006-AC-1 | A directory containing `manifest.yaml` resolves as a module root     | Test |
+| FR-006-AC-2 | A manifest one level deep under a candidate is discovered            | Test |
+| FR-006-AC-3 | A non-manifest child is skipped while a manifest sibling is found    | Test |
+| FR-006-AC-4 | A missing path, an empty directory, and a file candidate are skipped | Test |
+| FR-006-AC-5 | Of several children holding a `manifest.yaml`, the first in name order is the module root | Test |
 
 ## Dependencies
 

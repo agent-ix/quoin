@@ -125,7 +125,7 @@ fn member_names(body: &str) -> Vec<String> {
 }
 
 /// Provenance: quoin#472, quoin#471
-#[trace("FR-100-AC-4", "NFR-025-AC-3")]
+#[trace("FR-100-AC-4")]
 #[test]
 fn tc_472_a_retained_evidence_file_has_exactly_two_representations() {
     let sources = sources();

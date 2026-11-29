@@ -8,6 +8,7 @@
 
 use std::fmt::Write as _;
 
+use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use super::{Anomaly, Listed, Report, Row, VexStatement};
@@ -30,6 +31,35 @@ pub(super) fn anomaly_text(anomaly: &Anomaly) -> String {
     match &anomaly.source_ref {
         Some(source) => format!("{} ({source})", one_line(&anomaly.statement)),
         None => one_line(&anomaly.statement),
+    }
+}
+
+/// The record's supplier, or `not stated`.
+#[implements("FR-144-AC-24")]
+pub(super) fn supplier_text(row: &Row) -> String {
+    row.supplier
+        .as_deref()
+        .map_or_else(|| NOT_STATED.to_owned(), one_line)
+}
+
+/// The record's licence: its text, the licence fact it names (which the report
+/// does not resolve), or `not stated`.
+#[implements("FR-144-AC-24")]
+pub(super) fn licence_value_text(row: &Row) -> String {
+    match (&row.license, &row.license_fact_ref) {
+        (Some(license), _) => one_line(license),
+        (None, Some(fact)) => format!("licence fact: {}", one_line(fact)),
+        (None, None) => NOT_STATED.to_owned(),
+    }
+}
+
+/// The JSON `license`: `null` where the record names a licence fact instead.
+#[implements("FR-144-AC-24")]
+fn record_licence_json(row: &Row) -> Value {
+    match (&row.license, &row.license_fact_ref) {
+        (Some(license), _) => json!(license),
+        (None, Some(_)) => Value::Null,
+        (None, None) => json!(NOT_STATED),
     }
 }
 
@@ -232,6 +262,9 @@ fn flags(row: &Row) -> String {
 }
 
 /// The row's standing for one tool: its advisories, or why it has none to show.
+/// A tool that does not assess the purl type has nothing to show, except that a
+/// type no tool assesses is stated unsupported once, in the osv-scanner place.
+#[implements("FR-142-AC-39")]
 pub(super) fn tool_lines(row: &Row, tool: Tool, osv_database: Option<&str>) -> Vec<String> {
     let found: Vec<String> = row
         .join
@@ -252,8 +285,15 @@ pub(super) fn tool_lines(row: &Row, tool: Tool, osv_database: Option<&str>) -> V
             "{}: no advisory reported (scan read{database_note})",
             tool.name()
         )]
-    } else if tool == Tool::OsvScanner && !tool.assesses(&row.join.purl) {
-        vec!["advisories not assessed: unsupported purl type".to_owned()]
+    } else if !tool.assesses(&row.join.purl) {
+        let unsupported = tool == Tool::OsvScanner
+            && !Tool::ALL
+                .into_iter()
+                .any(|other| other.assesses(&row.join.purl));
+        unsupported
+            .then(|| "advisories not assessed: unsupported purl type".to_owned())
+            .into_iter()
+            .collect()
     } else {
         vec![format!("{}: not assessed (see Scans)", tool.name())]
     }
@@ -279,6 +319,8 @@ pub(super) fn markdown(report: &Report) -> String {
             "- Version: {}",
             row.version.as_deref().unwrap_or(NOT_STATED)
         );
+        let _ = writeln!(text, "- Supplier: {}", supplier_text(row));
+        let _ = writeln!(text, "- Licence: {}", licence_value_text(row));
         let _ = writeln!(text, "- Serves: {}", listed_text(&row.serves, Clone::clone));
         let _ = writeln!(
             text,
@@ -577,6 +619,9 @@ pub(super) fn row_json(row: &Row) -> Value {
         "id": row.join.id,
         "path": row.join.path.display().to_string(),
         "version": row.version.as_deref().unwrap_or(NOT_STATED),
+        "supplier": row.supplier.as_deref().unwrap_or(NOT_STATED),
+        "license": record_licence_json(row),
+        "license_fact_ref": row.license_fact_ref,
         "serves": listed_json(&row.serves, |id| json!(id)),
         "known_anomalies": listed_json(&row.anomalies, |a| json!({
             "statement": a.statement,

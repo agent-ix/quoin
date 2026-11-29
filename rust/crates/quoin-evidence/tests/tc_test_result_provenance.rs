@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Read execution provenance for the Test Result export (FR-185-AC-11/12).
+//! Read execution provenance for the Test Result export (FR-185-AC-10/11/12).
 
 #![allow(
     clippy::expect_used,
@@ -13,8 +13,8 @@
 use base64::Engine as _;
 use ix_trace_rs::trace;
 use quoin_evidence::export::provenance::{
-    DSSE_TYPE, PAYLOAD_TYPE, ProvenanceError, STATEMENT_TYPE, check_signed_subjects,
-    read_provenance,
+    DSSE_TYPE, PAYLOAD_TYPE, ProvenanceError, STATEMENT_TYPE, build_release_predicate,
+    check_signed_subjects, read_provenance,
 };
 use serde_json::{Value, json};
 
@@ -44,10 +44,11 @@ fn payload() -> Value {
         "sourceRevision": "0123456789abcdef0123456789abcdef01234567",
         "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(SUITES),
         "testMatrix": [
-            { "document": "spec/functional/FR-1.md", "id": "FR-1", "criteria": [
-                { "id": "FR-1-AC-1", "status": "tagged" },
-                { "id": "FR-1-AC-2", "status": "untagged" },
-                { "id": "FR-1-AC-3", "status": "retired" }
+            { "id": "FR-1", "criteria": [
+                { "id": "FR-1-AC-1", "static_status": "tagged", "method": "Test" },
+                { "id": "FR-1-AC-2", "static_status": "untagged", "method": "Test" },
+                { "id": "FR-1-AC-3", "static_status": "untagged", "method": "Inspection" },
+                { "id": "FR-1-AC-4", "static_status": "retired", "method": "Test" }
             ] }
         ],
         "runs": [
@@ -57,7 +58,7 @@ fn payload() -> Value {
     })
 }
 
-#[trace("FR-185-AC-12")]
+#[trace("FR-185-AC-10", "FR-185-AC-12", "FR-186-AC-6")]
 #[test]
 fn tc_1792_010_valid_provenance_yields_population_and_runs() {
     let provenance = read_provenance(&envelope(&payload()), SUITES).expect("valid");
@@ -69,6 +70,10 @@ fn tc_1792_010_valid_provenance_yields_population_and_runs() {
             .collect::<Vec<_>>(),
         ["FR-1-AC-1", "FR-1-AC-2"]
     );
+    assert!(
+        !provenance.required.contains("FR-1-AC-3"),
+        "an active Inspection criterion remains outside the Test Result population"
+    );
     assert_eq!(provenance.runs.len(), 2);
     assert!(provenance.runs[1].sha256.is_none());
     check_signed_subjects(
@@ -78,7 +83,7 @@ fn tc_1792_010_valid_provenance_yields_population_and_runs() {
     .expect("caller subject is bound by the signed bundle");
 }
 
-#[trace("FR-185-AC-11", "FR-185-AC-12")]
+#[trace("FR-185-AC-10", "FR-185-AC-11", "FR-185-AC-12", "FR-186-AC-6")]
 #[test]
 fn tc_1792_011_each_defect_refuses() {
     let mutate = |edit: &dyn Fn(&mut Value)| {
@@ -99,9 +104,26 @@ fn tc_1792_011_each_defect_refuses() {
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "id": "x" }])).is_err());
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x" }] }])).is_err());
     assert!(matches!(
-        mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "status": "retired" }] }])),
+        mutate(
+            &|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "static_status": "retired", "method": "Test" }] }])
+        ),
         Err(ProvenanceError::EmptyMatrix)
     ));
+    assert!(matches!(
+        mutate(
+            &|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "static_status": "tagged", "method": "Inspection" }] }])
+        ),
+        Err(ProvenanceError::EmptyMatrix)
+    ));
+    assert!(
+        mutate(&|p| {
+            p["testMatrix"][0]["criteria"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("method");
+        })
+        .is_err()
+    );
     assert!(mutate(&|p| p["sourceRevision"] = json!("main")).is_err());
     assert!(
         mutate(&|p| p["sourceRevision"] = json!("0123456789ABCDEF0123456789ABCDEF01234567"))
@@ -127,6 +149,47 @@ fn tc_1792_011_each_defect_refuses() {
         .unwrap()
         .remove("signatures");
     assert!(read_provenance(no_signatures.to_string().as_bytes(), SUITES).is_err());
+}
+
+fn matrix_output(method: &str) -> Value {
+    json!({ "requirements": [{ "id": "FR-1", "criteria": [
+        { "id": "FR-1-AC-1", "static_status": "tagged", "method": method }
+    ] }] })
+}
+
+#[trace("FR-186-AC-7", "FR-186-AC-8")]
+#[test]
+fn a_release_predicate_states_a_present_record_by_digest_and_an_absent_one_as_null() {
+    let revision = "0123456789abcdef0123456789abcdef01234567";
+    let matrix = matrix_output("Test");
+    let present = build_release_predicate(
+        &matrix,
+        SUITES,
+        revision,
+        Some(("runs/SUITE-001/a.json", b"record")),
+    )
+    .expect("predicate");
+    let read = read_provenance(&envelope(&present), SUITES).expect("readable by the export");
+    assert_eq!(present["testMatrix"], matrix["requirements"]);
+    assert_eq!(read.source_revision, revision);
+    assert_eq!(
+        read.runs[0].sha256.as_deref(),
+        Some(quoin_store::attachment::sha256_hex(b"record").as_str())
+    );
+
+    let absent = build_release_predicate(&matrix, SUITES, revision, None).expect("predicate");
+    assert_eq!(
+        absent["runs"],
+        json!([{ "suite": "SUITE-001", "recordPath": "runs/SUITE-001/absent.json", "sha256": null }])
+    );
+
+    assert_eq!(
+        build_release_predicate(&matrix_output("Inspection"), SUITES, revision, None),
+        Err(ProvenanceError::EmptyMatrix)
+    );
+    assert!(build_release_predicate(&json!([]), SUITES, revision, None).is_err());
+    assert!(build_release_predicate(&matrix, SUITES, "main", None).is_err());
+    assert!(build_release_predicate(&matrix, SUITES, revision, Some(("../a.json", b"r"))).is_err());
 }
 
 #[trace("FR-185-AC-11", "FR-186-AC-7")]

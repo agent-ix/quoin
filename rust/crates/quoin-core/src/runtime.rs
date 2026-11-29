@@ -125,17 +125,17 @@ impl HostCatalog {
         }
     }
 
+    #[implements("FR-007-AC-4")]
     fn default_candidates(&self) -> std::io::Result<Vec<PathBuf>> {
         let mut candidates = self.env_roots.clone();
         let installed = self.default_home.as_path().join("filament").join("modules");
         if installed.exists() {
-            for entry in std::fs::read_dir(installed)? {
-                candidates.push(entry?.path());
-            }
+            candidates.extend(sorted_entries(&installed)?);
         }
         Ok(candidates)
     }
 
+    #[implements("FR-006-AC-5")]
     fn locate(candidate: &Path) -> std::io::Result<Option<PathBuf>> {
         let candidate = lexical_absolute(candidate)?;
         if !candidate.exists() {
@@ -147,14 +147,20 @@ impl HostCatalog {
         if !candidate.is_dir() {
             return Ok(None);
         }
-        for child in std::fs::read_dir(candidate)? {
-            let child = child?.path();
-            if child.join("manifest.yaml").exists() {
-                return Ok(Some(child));
-            }
-        }
-        Ok(None)
+        Ok(sorted_entries(&candidate)?
+            .into_iter()
+            .find(|child| child.join("manifest.yaml").exists()))
     }
+}
+
+/// The entries of `directory` in path order: `read_dir` order is filesystem
+/// order, which differs between machines.
+fn sorted_entries(directory: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut entries = std::fs::read_dir(directory)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_unstable();
+    Ok(entries)
 }
 
 /// Make a candidate absolute while retaining its lexical identity for the
@@ -845,5 +851,62 @@ impl QuireHost for HostQuire {
             // untyped asset an `Unresolved` rather than a hard failure.
             archetype: None,
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic IS the failure report"
+)]
+mod tests {
+    use ix_trace_rs::trace;
+    use quoin_modules::IxHome;
+
+    use super::HostCatalog;
+    use crate::capabilities::CatalogHost;
+
+    /// The home has no `filament/modules` directory, as before any install.
+    #[trace("FR-007-AC-3")]
+    #[test]
+    fn with_no_installed_modules_only_env_roots_are_contributed() {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        let module = scratch.path().join("env-module");
+        std::fs::create_dir_all(&module).expect("module root");
+        std::fs::write(module.join("manifest.yaml"), "name: env-module\n").expect("manifest");
+        let catalog = HostCatalog {
+            default_home: IxHome::new(scratch.path().join("no-such-home")),
+            env_roots: vec![module.clone()],
+            module_paths: None,
+        };
+
+        let documents = catalog.read_modules(None).expect("discovery succeeds");
+
+        let roots = documents
+            .iter()
+            .map(|document| document.root.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(roots, [module.to_str().expect("UTF-8 path")]);
+    }
+
+    /// Children are created in ascending name order, so a newest-first listing
+    /// (tmpfs) yields the last name first; eight candidates make a hashed
+    /// listing (ext4) very unlikely to yield the first name every time.
+    #[trace("FR-006-AC-5")]
+    #[test]
+    fn the_first_child_by_name_with_a_manifest_is_the_module_root() {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        for candidate in 0..8 {
+            let candidate = scratch.path().join(format!("candidate-{candidate}"));
+            for index in 0..20 {
+                let child = candidate.join(format!("module-{index:02}"));
+                std::fs::create_dir_all(&child).expect("module root");
+                std::fs::write(child.join("manifest.yaml"), "name: child\n").expect("manifest");
+            }
+
+            let root = HostCatalog::locate(&candidate).expect("the candidate is readable");
+
+            assert_eq!(root, Some(candidate.join("module-00")));
+        }
     }
 }

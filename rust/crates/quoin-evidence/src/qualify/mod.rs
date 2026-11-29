@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The owner qualifier for the analysis act (FR-116 with the producer
-//! definition of FR-184), and the counting rules of FR-153.
+//! The owner qualifier (FR-116) for the analysis act (producer definition
+//! FR-184), the executed gate and doctest acts, the manual Inspection and
+//! waiver records, and the counting rules of FR-153.
 //!
 //! [`qualify`] answers one question for one obligation: does the retained
 //! evidence supply a positive decision for this exact target and its declared
@@ -12,9 +13,11 @@
 //! nothing (FR-153-CON-2, FR-184-CON-2).
 //!
 //! A positive decision is rare by design. The credit is consistency evidence
-//! only, and while no FR-093 assessment exists or the CI checkout SHA is
-//! missing, every analysis-backed obligation is `unevaluated`.
+//! only, and while no FR-093 assessment exists or no signed observation states
+//! the performed revision, every analysis-backed obligation is `unevaluated`.
 
+pub mod acts;
+pub mod manual;
 mod premises;
 mod runs;
 
@@ -23,16 +26,30 @@ pub use runs::latest_per_suite;
 use ix_trace_rs::implements;
 use serde_json::Value;
 
+use crate::observation::ExecutionObservation;
 use crate::types::{RunRecord, TrustDecision};
 
 /// The declared method an analysis act can discharge.
 pub const ANALYSIS_METHOD: &str = "Analysis";
 
 /// The identity of the producer definition the owner approved (FR-184).
-pub const PRODUCER_DEFINITION: &str = "analysis-act/1";
+pub const PRODUCER_DEFINITION: &str = "analysis-act/2";
 
 /// The decision an FR-093 assessment must permit for the positive use.
 pub const POSITIVE_USE_DECISION: &str = "qualify-analysis-act";
+/// The same, for a manual Inspection.
+pub const INSPECTION_USE_DECISION: &str = "qualify-inspection-act";
+/// The same, for an executed gate.
+pub const GATE_USE_DECISION: &str = "qualify-gate-act";
+/// The same, for an executed doctest.
+pub const DOCTEST_USE_DECISION: &str = "qualify-doctest-act";
+/// Every positive-use decision a qualification can consult.
+pub const USE_DECISIONS: [&str; 4] = [
+    POSITIVE_USE_DECISION,
+    INSPECTION_USE_DECISION,
+    GATE_USE_DECISION,
+    DOCTEST_USE_DECISION,
+];
 
 /// The stable non-qualified categories of the FR-116 output table that this
 /// qualifier can reach.
@@ -58,6 +75,8 @@ pub enum Cause {
     RecordConflict,
     /// An evaluated premise refuses the act.
     QualificationRejected,
+    /// An admitted owner waived the act. It is never a pass.
+    Waived,
 }
 
 /// The FR-116 premise a refusal names.
@@ -71,7 +90,7 @@ pub enum Premise {
     BoundedReliance,
     /// The signer admitted as the asserting actor.
     ActorAuthority,
-    /// The CI checkout SHA against the selected HEAD.
+    /// The performed revision against the selected HEAD.
     PerformedRevision,
     /// The CI run, attempt, job and invocation.
     ExecutionAssociation,
@@ -138,10 +157,14 @@ pub struct RetainedRun {
 pub struct RunObservation {
     /// The host's expected report purpose for this run.
     pub run_kind: Option<String>,
-    /// The CI checkout SHA of the `run-package` step that produced the record.
+    /// The commit the signing certificate of the run that produced the record
+    /// states.
     pub performed_revision: Option<String>,
-    /// The execution association of that step.
+    /// The execution association of that run.
     pub execution: Option<ExecutionAssociation>,
+    /// Why a supplied CI observation was not admitted, as the cause the
+    /// execution-association premise reports.
+    pub execution_refusal: Option<(Cause, String)>,
     /// The signer admitted as the asserting actor for the record.
     pub actor: Option<ActorAdmission>,
     /// A verified signature result that failed actor admission.
@@ -181,11 +204,33 @@ pub struct CiAssociation {
     pub invocation: String,
 }
 
+/// What the host's evidence collector admitted of one CI execution: the signed
+/// predicate, the certificate's claims and the live reads of the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CiExecution {
+    /// The run, attempt, job and invocation.
+    pub association: CiAssociation,
+    /// The signing workflow file.
+    pub workflow_path: String,
+    /// The signing workflow's ref.
+    pub reference: String,
+    /// The trigger event the certificate states.
+    pub event: String,
+    /// The principal that triggered the run.
+    pub dispatcher: String,
+    /// Whether that principal is an owner of the repository's organization.
+    pub dispatcher_is_owner: bool,
+    /// The producing job's runner labels.
+    pub runner_labels: Vec<String>,
+    /// The signed predicate.
+    pub observation: ExecutionObservation,
+}
+
 /// How the act was executed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecutionAssociation {
-    /// A CI invocation, the only association the analysis act admits.
-    Ci(CiAssociation),
+    /// A CI invocation the collector admitted.
+    Ci(Box<CiExecution>),
     /// A manual run, which the analysis act does not admit.
     Manual {
         /// The accountable attester.
@@ -202,10 +247,29 @@ pub struct HostObservations {
     /// use, when one exists. The qualifier assesses it and compares its
     /// accepted context with the report's producer.
     pub reliance: Option<TrustDecision>,
-    /// The source HEAD selected for this qualification.
+    /// The source HEAD the host measured in the checkout.
     pub selected_head: Option<String>,
-    /// Supplied selected-head observations disagreed for this read.
-    pub selected_head_conflict: bool,
+    /// The FR-093 decisions for the inspection, gate and doctest uses.
+    pub act_reliance: Vec<TrustDecision>,
+    /// The repository being qualified, as `owner/name`.
+    pub repository: Option<String>,
+    /// The admitted Inspection attestations.
+    pub inspections: Vec<manual::AdmittedInspection>,
+    /// The admitted waivers.
+    pub waivers: Vec<manual::AdmittedWaiver>,
+}
+
+impl HostObservations {
+    /// The decision for one positive use.
+    #[must_use]
+    pub fn reliance_for(&self, use_decision: &str) -> Option<&TrustDecision> {
+        if use_decision == POSITIVE_USE_DECISION {
+            return self.reliance.as_ref();
+        }
+        self.act_reliance
+            .iter()
+            .find(|decision| decision.r#use.id == use_decision)
+    }
 }
 
 /// One reason the FR-032 audit does not establish the obligation as healthy:
@@ -317,27 +381,38 @@ pub fn qualify(request: &Request<'_>) -> Qualification {
     }
     let mut decisions = Vec::new();
     for candidate in &candidates {
-        let mut provenance = vec![
-            format!("producer-definition:{PRODUCER_DEFINITION}"),
-            "credit:consistency-evidence-only".to_owned(),
-            "basis:conditional-on-host-admitted-observations".to_owned(),
-        ];
-        if request.declared_method != Some(ANALYSIS_METHOD) {
+        let act = acts::act_kind(
+            request.obligation,
+            request.declared_method,
+            request.host.repository.as_deref(),
+            &candidate.run.observation,
+        );
+        let method = match act {
+            acts::ActKind::Doctest => acts::DOCTEST_METHOD,
+            acts::ActKind::Analysis | acts::ActKind::Gate(_) => ANALYSIS_METHOD,
+        };
+        let mut provenance = vec![format!("producer-definition:{}", act.definition())];
+        if act == acts::ActKind::Analysis {
+            provenance.push("credit:consistency-evidence-only".to_owned());
+        }
+        provenance.push("basis:conditional-on-host-admitted-observations".to_owned());
+        if request.declared_method != Some(method) {
             refusals.push(Refusal {
                 cause: Cause::QualificationRejected,
                 premise: Some(Premise::MethodActPairing),
                 locator: Some(candidate.locator.clone()),
                 detail: Premise::MethodActPairing.detail(&format!(
-                    "the analysis act discharges {ANALYSIS_METHOD}; the obligation declares {}",
+                    "the analysis act discharges {method}; the obligation declares {}",
                     request.declared_method.unwrap_or("no method")
                 )),
             });
         }
-        if candidate
-            .entry
-            .trace_ids
-            .as_deref()
-            .is_some_and(|ids| ids.len() > 1)
+        if act == acts::ActKind::Analysis
+            && candidate
+                .entry
+                .trace_ids
+                .as_deref()
+                .is_some_and(|ids| ids.len() > 1)
         {
             refusals.push(Refusal {
                 cause: Cause::Unevaluated,
@@ -347,38 +422,38 @@ pub fn qualify(request: &Request<'_>) -> Qualification {
                     .detail("one report states more than one obligation, so it qualifies none"),
             });
         }
-        premises::evaluate(
+        let actor = premises::evaluate(
             &premises::Probe {
                 obligation: request.obligation,
                 host: request.host,
                 run: candidate.run,
                 locator: &candidate.locator,
             },
+            act,
             &mut provenance,
             &mut refusals,
         );
         decisions.push(Decision {
             locator: candidate.locator.clone(),
-            method: ANALYSIS_METHOD.to_owned(),
-            actor: candidate
-                .run
-                .observation
-                .actor
-                .as_ref()
-                .map_or_default(|admission| admission.actor.clone()),
+            method: method.to_owned(),
+            actor: actor.unwrap_or_default(),
             provenance,
         });
     }
     if refusals.is_empty() && !decisions.is_empty() {
         Qualification::Qualified(decisions)
     } else {
-        // FR-116: target (one per call), then the record/entry locus, then the
-        // cause category, with the premise and detail as stable tie-breakers.
-        refusals.sort_by(|a, b| {
-            (&a.locator, a.cause, a.premise, &a.detail)
-                .cmp(&(&b.locator, b.cause, b.premise, &b.detail))
-        });
-        refusals.dedup();
+        sort_refusals(&mut refusals);
         Qualification::NotQualified(refusals)
     }
+}
+
+/// FR-116 order: target (one per call), then the record/entry locus, then the
+/// cause category, with the premise and detail as stable tie-breakers.
+fn sort_refusals(refusals: &mut Vec<Refusal>) {
+    refusals.sort_by(|a, b| {
+        (&a.locator, a.cause, a.premise, &a.detail)
+            .cmp(&(&b.locator, b.cause, b.premise, &b.detail))
+    });
+    refusals.dedup();
 }

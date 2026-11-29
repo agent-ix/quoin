@@ -350,6 +350,9 @@ pub trait QuireHost {
     ///
     /// A missing scope or `spec/` root yields an empty selected set so a command
     /// with an explicit independent bundle root preserves its existing behavior.
+    ///
+    /// # Errors
+    /// Whatever the engine returns when the scope cannot be opened or walked.
     fn document_snapshot(
         &self,
         scope: &Path,
@@ -372,6 +375,10 @@ pub trait QuireHost {
     ) -> Result<quoin_quire::coverage::Outcome, quoin_quire::Error>;
 
     /// Coverage and property-classification inputs derived from one document load.
+    ///
+    /// # Errors
+    /// The same scope and module failures as [`QuireHost::coverage`], or a
+    /// property classification failure.
     fn advise_inputs(
         &self,
         scope: &Path,

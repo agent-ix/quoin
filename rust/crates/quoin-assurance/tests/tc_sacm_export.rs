@@ -125,7 +125,7 @@ fn shape_export() -> Export {
 /// Provenance: PLAT-1649
 #[trace("FR-226-AC-12")]
 #[test]
-#[ignore = "external SACM importer fixture; run via make test-sacm-interop"]
+#[cfg(feature = "e2e-sacm-interop")]
 fn export_external_interop_fixture() {
     let output = std::env::var_os("QUOIN_SACM_INTEROP_FIXTURE")
         .expect("QUOIN_SACM_INTEROP_FIXTURE must name the generated XMI path");
@@ -167,7 +167,7 @@ fn open_challenge_export(signed_acceptance: bool) -> Export {
             .iter_mut()
             .find(|node| node.id == id)
             .expect("challenge and top-claim nodes are in the fixture");
-        node.status = "open".to_owned();
+        "open".clone_into(&mut node.status);
         node.open_reason = Some("Open authored challenge".to_owned());
     }
     if signed_acceptance {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
-//! Exercise the native config command replacements for the retirement gate.
+//! Exercise the native config commands.
 
 #![allow(
     clippy::expect_used,
@@ -30,7 +30,7 @@ fn invoke(
     command.output().expect("quoin starts")
 }
 
-#[trace("FR-099-AC-8")]
+#[trace("FR-027-AC-8")]
 #[test]
 fn tc_099_native_config_commands_read_write_validate_and_edit() {
     let root = tempfile::tempdir().expect("config root exists");

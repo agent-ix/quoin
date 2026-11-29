@@ -225,7 +225,7 @@ fn audit_figures(markdown: &str, rows: &[CurrentRow]) -> FigureAudit {
         if binding["field"] != expected_field {
             violations.push(format!("{} names the wrong source field", row.metric));
         }
-        if line.contains(&format!("{}", observation.value.unwrap_or_default())) == false {
+        if !line.contains(&format!("{}", observation.value.unwrap_or_default())) {
             violations.push(format!(
                 "{} rendered value differs from its observation",
                 row.metric
@@ -570,7 +570,7 @@ fn figure_audit_reports_missing_bindings_and_incomplete_rates_and_marks_empty_as
         empty.inconclusive,
         "an empty run is explicitly inconclusive"
     );
-    assert!(empty.violations.is_empty());
+    assert_eq!(empty.violations, [] as [String; 0]);
 }
 
 #[trace("NFR-023-AC-4")]

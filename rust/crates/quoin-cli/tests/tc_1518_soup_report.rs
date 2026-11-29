@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
-use quoin_evidence::adapters::{AdapterSelection, select_finding_adapter};
+use quoin_evidence::adapters::{AdapterSelection, FindingParser, select_finding_adapter};
 use quoin_evidence::store::write_scan;
 use quoin_evidence::types::FindingRecord;
 use quoin_evidence::{DiskEvidence, STORE_SCHEMA_VERSION, SuiteId};
@@ -68,6 +68,15 @@ fn audit_document(vulns: &[(&str, &str, &str)]) -> String {
     document.to_string()
 }
 
+/// A completed `producer-execute` result naming `report`, which the
+/// `osv-scanner` adapter requires beside it (FR-149).
+fn completed_osv_result(report: &str) -> String {
+    format!(
+        r#"{{"protocol":"engineering-assurance.producer-execution-result/v1","producer":{{"name":"osv-scanner"}},"state":{{"kind":"completed","observation":{{"exitCode":0}}}},"artifacts":[{{"role":"advisory-report","path":"out/osv-scanner.json","byteLength":{}}}]}}"#,
+        report.len()
+    )
+}
+
 fn scan_record(tool: &str, suite: &str, raw: &str, vacuous: bool) -> FindingRecord {
     scan_record_at(tool, suite, raw, SCANNED, vacuous)
 }
@@ -84,7 +93,12 @@ fn scan_record_at(
         tool: Some(tool),
     })
     .unwrap();
-    let parsed = adapter.run(raw, None).unwrap();
+    let parsed = if matches!(adapter.parse, FindingParser::ProducerResult(_)) {
+        adapter.run_with_artifact(&completed_osv_result(raw), None, Some(raw))
+    } else {
+        adapter.run(raw, None)
+    }
+    .unwrap();
     FindingRecord {
         schema_version: STORE_SCHEMA_VERSION,
         suite: SuiteId::new(suite),
@@ -327,6 +341,50 @@ fn keys(value: &Value, found: &mut Vec<String>) {
     }
 }
 
+fn numeric_leaves(value: &Value, path: &str, found: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                let child = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                numeric_leaves(inner, &child, found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, inner) in items.iter().enumerate() {
+                numeric_leaves(inner, &format!("{path}[{index}]"), found);
+            }
+        }
+        Value::Number(number) => found.push((path.to_owned(), number.to_string())),
+        _ => {}
+    }
+}
+
+fn assert_no_scoring_terms(text: &str, context: &str) {
+    let tokens = text
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>();
+    for term in [
+        "score",
+        "scores",
+        "rank",
+        "ranks",
+        "class",
+        "classes",
+        "percentage",
+        "percent",
+    ] {
+        assert!(
+            !tokens.iter().any(|token| token == term),
+            "{context} contains scoring term {term:?}: {text}"
+        );
+    }
+}
+
 #[trace("FR-144-AC-1", "FR-144-AC-3", "FR-144-AC-11")]
 #[test]
 fn rows_carry_every_column_and_sort_unresolved_then_past_support_then_the_rest() {
@@ -353,6 +411,9 @@ fn rows_carry_every_column_and_sort_unresolved_then_past_support_then_the_rest()
             "version",
             "serves",
             "known_anomalies",
+            "supplier",
+            "license",
+            "license_fact_ref",
             "support_status",
             "end_of_support",
             "advisories",
@@ -434,7 +495,7 @@ fn absent_empty_and_stated_lists_render_not_stated_none_and_the_ids() {
     assert!(markdown.contains("- Support status: unknown"), "{markdown}");
 }
 
-#[trace("FR-144-AC-5", "NFR-030-AC-2")]
+#[trace("FR-144-AC-5", "NFR-030-AC-2", "NFR-030-M-3")]
 #[test]
 fn unmatched_advisories_and_unusable_scans_follow_the_rows_and_no_record_is_called_free() {
     let (repo, binding) = standard();
@@ -496,7 +557,9 @@ fn failed_empty_and_idless_osv_reports_never_make_a_record_look_free_of_advisori
         })
         .unwrap();
         assert!(
-            adapter.run(raw, None).is_err(),
+            adapter
+                .run_with_artifact(&completed_osv_result(raw), None, Some(raw))
+                .is_err(),
             "{suite} report must be refused"
         );
 
@@ -562,82 +625,14 @@ fn the_same_inputs_give_the_same_bytes_without_the_sbom_and_write_nothing() {
     assert_eq!(again.stdout, with_sbom.stdout);
 }
 
-#[trace("FR-144-AC-10", "NFR-030-AC-3")]
+#[trace("FR-144-AC-10", "NFR-030-AC-3", "NFR-030-M-2")]
 #[test]
 fn the_json_has_no_score_rank_class_or_percentage_key() {
     let (repo, binding) = standard();
     let mut found = Vec::new();
-    keys(&report_json(&repo, &binding, &[]), &mut found);
+    let report = report_json(&repo, &binding, &[]);
+    keys(&report, &mut found);
     assert_ne!(found, [] as [std::string::String; 0]);
-    // The report has a closed set of keys. A new field cannot emit a score,
-    // rank, or class under a less obvious name and slip past fragment checks.
-    const REPORT_KEYS: &[&str] = &[
-        "action_statement",
-        "advisory",
-        "advisories",
-        "approval_ref",
-        "as_of",
-        "assessed_at",
-        "assessed_by",
-        "attested_by",
-        "cargo_deny_policy_findings_read",
-        "components_evaluated",
-        "database",
-        "decision",
-        "diagnostics_not_read",
-        "disagrees_with",
-        "disposition_clause",
-        "disposition_scope",
-        "end_of_support",
-        "evidence_refs",
-        "findings",
-        "id",
-        "impact_statement",
-        "items",
-        "justification",
-        "known_anomalies",
-        "licence_policy_scan",
-        "message",
-        "no_advisory_reported_by",
-        "older_suites_not_read",
-        "origin",
-        "package",
-        "path",
-        "past_end_of_support",
-        "policy_findings",
-        "policy_status",
-        "purl",
-        "rationale",
-        "reason",
-        "resolution",
-        "rule_id",
-        "ruleset",
-        "rows",
-        "scan_timestamp",
-        "scans",
-        "serves",
-        "severity",
-        "source",
-        "source_ref",
-        "state",
-        "status",
-        "statement",
-        "support_disagreement",
-        "support_status",
-        "suite",
-        "suites",
-        "timestamp",
-        "tool",
-        "unmatched",
-        "unmatched_policy_findings",
-        "unreadable_scans",
-        "unresolved_advisory",
-        "unresolved_policy_finding",
-        "value",
-        "version",
-        "vex_statement",
-        "vex_statements",
-    ];
     for key in found {
         assert!(
             REPORT_KEYS.contains(&key.as_str()),
@@ -647,7 +642,93 @@ fn the_json_has_no_score_rank_class_or_percentage_key() {
             assert!(!key.to_lowercase().contains(banned), "{key}");
         }
     }
+    let mut numbers = Vec::new();
+    numeric_leaves(&report, "", &mut numbers);
+    assert_eq!(
+        numbers,
+        vec![
+            ("scans[0].advisories".to_owned(), "3".to_owned()),
+            ("scans[0].diagnostics_not_read".to_owned(), "0".to_owned()),
+        ],
+        "the report emits only the fixture's declared count fields; a numeric score/rank/class under an allowed key must fail"
+    );
+    assert_no_scoring_terms(&report.to_string(), "report JSON keys and values");
+    let markdown = text(&repo.report(&binding, &[]).stdout);
+    assert_no_scoring_terms(&markdown, "report Markdown prose");
 }
+
+/// The report has a closed set of keys. A new field cannot emit a score,
+/// rank, or class under a less obvious name and slip past fragment checks.
+const REPORT_KEYS: &[&str] = &[
+    "action_statement",
+    "advisory",
+    "advisories",
+    "approval_ref",
+    "as_of",
+    "assessed_at",
+    "assessed_by",
+    "attested_by",
+    "cargo_deny_policy_findings_read",
+    "components_evaluated",
+    "database",
+    "decision",
+    "diagnostics_not_read",
+    "disagrees_with",
+    "disposition_clause",
+    "disposition_scope",
+    "end_of_support",
+    "evidence_refs",
+    "findings",
+    "id",
+    "impact_statement",
+    "items",
+    "justification",
+    "known_anomalies",
+    "license",
+    "license_fact_ref",
+    "licence_policy_scan",
+    "message",
+    "no_advisory_reported_by",
+    "older_suites_not_read",
+    "origin",
+    "package",
+    "path",
+    "past_end_of_support",
+    "policy_findings",
+    "policy_status",
+    "purl",
+    "rationale",
+    "reason",
+    "resolution",
+    "rule_id",
+    "ruleset",
+    "rows",
+    "scan_timestamp",
+    "scans",
+    "serves",
+    "severity",
+    "source",
+    "source_ref",
+    "state",
+    "status",
+    "statement",
+    "support_disagreement",
+    "support_status",
+    "suite",
+    "suites",
+    "supplier",
+    "timestamp",
+    "tool",
+    "unmatched",
+    "unmatched_policy_findings",
+    "unreadable_scans",
+    "unresolved_advisory",
+    "unresolved_policy_finding",
+    "value",
+    "version",
+    "vex_statement",
+    "vex_statements",
+];
 
 #[trace("FR-144-AC-12")]
 #[test]
@@ -975,7 +1056,7 @@ fn the_wall_clock_is_not_an_input_only_as_of_is() {
     assert_eq!(later.stdout, repo.report(&binding, &["--json"]).stdout);
 }
 
-#[trace("FR-144-AC-5", "NFR-030-AC-2")]
+#[trace("FR-144-AC-5", "NFR-030-AC-2", "NFR-030-M-3")]
 #[test]
 fn a_cargo_deny_log_refused_at_recording_leaves_the_scan_not_run_and_no_record_free() {
     let refused = std::fs::read_to_string(
@@ -1021,7 +1102,7 @@ fn walk(value: &Value, found: &mut Vec<Value>) {
     }
 }
 
-#[trace("NFR-030-AC-1")]
+#[trace("NFR-030-AC-1", "NFR-030-M-1")]
 #[test]
 fn with_every_optional_input_absent_every_value_is_unknown_not_stated_or_an_input() {
     let repo = Repo::new();
@@ -1922,4 +2003,173 @@ fn dossier_soup_cli_binding_and_time_failures_keep_exit_and_no_write_contracts()
         !out.exists(),
         "no selected document is written after a source failure"
     );
+}
+
+/// The rendered Markdown block of one record's row.
+fn block<'a>(markdown: &'a str, purl: &str) -> &'a str {
+    let start = markdown.find(&format!("## {purl}\n")).unwrap();
+    let rest = &markdown[start..];
+    rest.find("\n## ").map_or(rest, |end| &rest[..end])
+}
+
+#[trace("FR-144-AC-24")]
+#[test]
+fn each_row_states_the_supplier_and_licence_its_record_carries() {
+    let repo = Repo::new();
+    repo.record(
+        "stated",
+        "pkg:cargo/stated@1.0.0",
+        &["supplier: \"Example Supplier\"", "license: \"MIT\""],
+    );
+    repo.record("bare", "pkg:cargo/bare@1.0.0", &[]);
+    repo.record(
+        "fact",
+        "pkg:cargo/fact@1.0.0",
+        &["license_fact_ref: \"ix://example/licence/1\""],
+    );
+    let binding = repo.binding(&["C-OTHER"]);
+
+    let output = repo.report(&binding, &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let markdown = text(&output.stdout);
+    let stated = block(&markdown, "pkg:cargo/stated@1.0.0");
+    assert!(
+        stated.contains("- Supplier: Example Supplier\n"),
+        "{stated}"
+    );
+    assert!(stated.contains("- Licence: MIT\n"), "{stated}");
+    let bare = block(&markdown, "pkg:cargo/bare@1.0.0");
+    assert!(bare.contains("- Supplier: not stated\n"), "{bare}");
+    assert!(bare.contains("- Licence: not stated\n"), "{bare}");
+    let fact = block(&markdown, "pkg:cargo/fact@1.0.0");
+    assert!(
+        fact.contains("- Licence: licence fact: ix://example/licence/1\n"),
+        "{fact}"
+    );
+
+    let report = report_json(&repo, &binding, &[]);
+    let stated = row(&report, "pkg:cargo/stated@1.0.0");
+    assert_eq!(stated["supplier"], "Example Supplier");
+    assert_eq!(stated["license"], "MIT");
+    assert_eq!(stated["license_fact_ref"], Value::Null);
+    let bare = row(&report, "pkg:cargo/bare@1.0.0");
+    assert_eq!(bare["supplier"], "not stated");
+    assert_eq!(bare["license"], "not stated");
+    let fact = row(&report, "pkg:cargo/fact@1.0.0");
+    assert_eq!(fact["license"], Value::Null);
+    assert_eq!(fact["license_fact_ref"], "ix://example/licence/1");
+}
+
+#[trace("FR-144-AC-27")]
+#[test]
+fn a_record_with_both_a_licence_and_a_licence_fact_refuses_the_report() {
+    let repo = Repo::new();
+    repo.record(
+        "both",
+        "pkg:cargo/both@1.0.0",
+        &[
+            "license: \"MIT\"",
+            "license_fact_ref: \"ix://example/licence/1\"",
+        ],
+    );
+    let binding = repo.binding(&["C-OTHER"]);
+    let output = repo.report(&binding, &[]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("both `license` and `license_fact_ref`"),
+        "{stderr}"
+    );
+}
+
+#[trace("FR-144-AC-25")]
+#[test]
+fn a_supplier_or_licence_that_is_not_text_refuses_the_report_naming_the_field() {
+    for field in ["supplier", "license", "license_fact_ref"] {
+        let repo = Repo::new();
+        let line = format!("{field}: 42");
+        repo.record("odd", "pkg:cargo/odd@1.0.0", &[&line]);
+        let binding = repo.binding(&["C-OTHER"]);
+        let output = repo.report(&binding, &[]);
+        assert!(!output.status.success(), "{field}");
+        assert!(output.stdout.is_empty(), "{field}");
+        let stderr = text(&output.stderr);
+        assert!(stderr.contains(&format!("`{field}`")), "{stderr}");
+    }
+}
+
+#[trace("FR-144-AC-26")]
+#[test]
+fn the_report_reads_modules_from_ix_config_root_ahead_of_ix_home() {
+    let repo = Repo::new();
+    repo.record("a", "pkg:cargo/a@1.0.0", &[]);
+    let binding = repo.binding(&["C-OTHER"]);
+    // A registry the module host cannot parse shows which home was read.
+    let broken = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(broken.path().join("filament")).unwrap();
+    std::fs::write(broken.path().join("filament/registry.json"), "not json").unwrap();
+    let good = repo.home.path();
+    let run = |config_root: Option<&Path>, ix_home: &Path| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+        command
+            .args(["soup", "report", "--as-of", AS_OF])
+            .arg("--repo")
+            .arg(repo.path())
+            .arg("--binding")
+            .arg(&binding)
+            .env_remove("IX_CONFIG_ROOT")
+            .env("IX_HOME", ix_home);
+        if let Some(root) = config_root {
+            command.env("IX_CONFIG_ROOT", root);
+        }
+        command.output().unwrap()
+    };
+    assert!(run(None, good).status.success());
+    assert!(!run(None, broken.path()).status.success());
+    assert!(run(Some(good), broken.path()).status.success());
+    assert!(!run(Some(broken.path()), good).status.success());
+}
+
+/// A row has no line of a tool that does not assess its purl type, and only a
+/// type no tool assesses is called unsupported, once.
+#[trace("FR-142-AC-39")]
+#[test]
+fn a_row_has_no_line_of_a_tool_that_does_not_assess_its_purl_type() {
+    let repo = Repo::new();
+    repo.record("cargo", "pkg:cargo/example@1.0.0", &[]);
+    repo.record("lake", "pkg:lake/example@1.0.0", &[]);
+    repo.record("npm", "pkg:npm/example@1.0.0", &[]);
+    let clean = r#"{"results":[{"packages":[{"package":{"name":"other","version":"1.0.0","ecosystem":"npm","purl":"pkg:npm/other@1.0.0"},"vulnerabilities":[],"groups":[]}]}]}"#;
+    repo.store(&scan_record("osv-scanner", "osv", clean, false));
+    let binding = repo.binding(&[]);
+    let output = repo.report(&binding, &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let markdown = text(&output.stdout);
+
+    let cargo = block(&markdown, "pkg:cargo/example@1.0.0");
+    assert!(!cargo.contains("unsupported purl type"), "{cargo}");
+    assert!(!cargo.contains("osv-scanner"), "{cargo}");
+    assert!(
+        cargo.contains("cargo-audit: not assessed (see Scans)"),
+        "{cargo}"
+    );
+    let npm = block(&markdown, "pkg:npm/example@1.0.0");
+    assert!(
+        npm.contains("osv-scanner: no advisory reported (scan read"),
+        "{npm}"
+    );
+    assert!(!npm.contains("cargo-audit"), "{npm}");
+    assert!(!npm.contains("cargo-deny"), "{npm}");
+    assert!(!npm.contains("unsupported purl type"), "{npm}");
+    let lake = block(&markdown, "pkg:lake/example@1.0.0");
+    assert_eq!(
+        lake.matches("advisories not assessed: unsupported purl type")
+            .count(),
+        1,
+        "{lake}"
+    );
+    for tool in ["cargo-audit", "cargo-deny", "osv-scanner"] {
+        assert!(!lake.contains(tool), "{lake}");
+    }
 }

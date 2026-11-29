@@ -12,7 +12,7 @@ use std::path::Path;
 
 use quoin_evidence::MUTATION_SCORE_METRIC;
 use quoin_evidence::adapters::{
-    AdapterSelection, refuse_policy, select_adapter, select_finding_adapter,
+    AdapterSelection, refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
 };
 use quoin_evidence::independence::{
     require_known_policy_obligations, validate_evidence_lineage, validate_independence_policy,
@@ -103,6 +103,7 @@ pub fn parse_results(request: &serde_json::Value) -> Result<Response, CoreError>
         request.adapter.as_deref(),
         request.tool.as_deref(),
         request.policy.as_deref(),
+        request.artifact.as_deref(),
         op,
     )?)
 }
@@ -165,11 +166,14 @@ pub(super) fn parsed_results(
     adapter: Option<&str>,
     tool: Option<&str>,
     policy: Option<&str>,
+    artifact: Option<&str>,
     op: &'static str,
 ) -> Result<ParseResultsPayload, CoreError> {
     let selection = AdapterSelection { adapter, tool };
     if let Some(finding) = select_finding_adapter(selection) {
-        let result = finding.run(text, policy).map_err(|e| map_error(&e, op))?;
+        let result = finding
+            .run_with_artifact(text, policy, artifact)
+            .map_err(|e| map_error(&e, op))?;
         return Ok(ParseResultsPayload::Finding {
             findings: result.findings,
             tool: result.tool,
@@ -179,6 +183,9 @@ pub(super) fn parsed_results(
         });
     }
     let run = select_adapter(selection).map_err(|e| map_error(&e, op))?;
+    if artifact.is_some() {
+        return Err(map_error(&refuse_artifact(run.name), op));
+    }
     if policy.is_some() {
         return Err(map_error(&refuse_policy(run.name), op));
     }

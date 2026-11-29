@@ -13,171 +13,15 @@ statistical_design:
   sampling: complete census of the pairs, each class enumerated from the binary's own help text
   repetitions: 1
   estimator: proportion
-  population_set:
-    ids:
-      - "advise --module:missing-path"
-      - "advise --repo:missing-path"
-      - "advise:unknown-flag"
-      - "anomaly:unknown-flag"
-      - "anomaly check --module:missing-path"
-      - "anomaly check scope:missing-path"
-      - "anomaly check:unknown-flag"
-      - "anomaly refs:missing-argument"
-      - "anomaly refs:unknown-flag"
-      - "anomaly report scope:missing-path"
-      - "anomaly report:unknown-flag"
-      - "anomaly:unknown-subcommand"
-      - "assurance:unknown-flag"
-      - "catalog list:unknown-flag"
-      - "catalog methods:unknown-flag"
-      - "catalog show type:unknown-type"
-      - "catalog show:unknown-flag"
-      - "catalog validate:duplicate-type"
-      - "catalog validate:unknown-flag"
-      - "catalog:unknown-flag"
-      - "class:unknown-flag"
-      - "class:unknown-subcommand"
-      - "class obligations:unknown-flag"
-      - "catalog:unknown-subcommand"
-      - "change-assurance intake:missing-argument"
-      - "change-assurance intake:unknown-flag"
-      - "change-assurance prepare-attestation:missing-argument"
-      - "change-assurance prepare-attestation:unknown-flag"
-      - "change-assurance receipt:missing-argument"
-      - "change-assurance receipt:unknown-flag"
-      - "change-assurance record-digest:missing-argument"
-      - "change-assurance record-digest:unknown-flag"
-      - "change-assurance recover --repo:missing-path"
-      - "change-assurance recover:unknown-flag"
-      - "change-assurance schema:unknown-flag"
-      - "change-assurance verify-receipt:missing-argument"
-      - "change-assurance verify-receipt:unknown-flag"
-      - "change-assurance write-record --input:malformed-file"
-      - "change-assurance write-record --input:malformed-stdin"
-      - "change-assurance write-record:missing-argument"
-      - "change-assurance write-record:unknown-flag"
-      - "change-assurance:unknown-flag"
-      - "change-assurance:unknown-subcommand"
-      - "completeness --bundle:missing-path"
-      - "completeness --module:missing-path"
-      - "completeness --repo:missing-path"
-      - "completeness:unknown-flag"
-      - "config doctor:unknown-flag"
-      - "config edit:unknown-flag"
-      - "config get:missing-argument"
-      - "config get:unknown-flag"
-      - "config set:missing-argument"
-      - "config set:unknown-flag"
-      - "config:unknown-flag"
-      - "config:unknown-subcommand"
-      - "design-gate:unknown-flag"
-      - "discharge:missing-argument"
-      - "discharge:unknown-flag"
-      - "dossier:unknown-flag"
-      - "dossier:unknown-subcommand"
-      - "dossier check:unknown-flag"
-      - "dossier export:unknown-flag"
-      - "dossier generate:unknown-flag"
-      - "evidence audit:unknown-flag"
-      - "evidence gc --repo:missing-path"
-      - "evidence gc:unknown-flag"
-      - "evidence export-test-result:unknown-flag"
-      - "evidence inspect-mocks:missing-argument"
-      - "evidence inspect-mocks:unknown-flag"
-      - "evidence record-discharge:missing-argument"
-      - "evidence record-discharge:unknown-flag"
-      - "evidence record-experiment --input:malformed-file"
-      - "evidence record-experiment --input:malformed-stdin"
-      - "evidence record-experiment --input:missing-path"
-      - "evidence record-experiment:missing-argument"
-      - "evidence record-experiment:unknown-flag"
-      - "evidence record-operational --input:malformed-file"
-      - "evidence record-operational --input:malformed-stdin"
-      - "evidence record-operational --input:missing-path"
-      - "evidence record-operational:missing-argument"
-      - "evidence record-operational:unknown-flag"
-      - "evidence record:unknown-flag"
-      - "evidence trust --decision:malformed-file"
-      - "evidence trust --decision:malformed-stdin"
-      - "evidence trust:missing-argument"
-      - "evidence trust:unknown-flag"
-      - "evidence:unknown-flag"
-      - "evidence:unknown-subcommand"
-      - "formal-rules coverage:unknown-flag"
-      - "formal-rules status:unknown-flag"
-      - "formal-rules:unknown-flag"
-      - "formal-rules:unknown-subcommand"
-      - "formalize:unknown-flag"
-      - "graph change-impact:missing-argument"
-      - "graph change-impact:unknown-flag"
-      - "graph fan-out:missing-argument"
-      - "graph fan-out:unknown-flag"
-      - "graph:unknown-flag"
-      - "graph:unknown-subcommand"
-      - "matrix:unknown-flag"
-      - "measurement intervention --definition:missing-path"
-      - "measurement intervention:missing-argument"
-      - "measurement intervention:unknown-flag"
-      - "measurement operational-release --definition:missing-path"
-      - "measurement operational-release:missing-argument"
-      - "measurement operational-release:unknown-flag"
-      - "measurement record --input:malformed-file"
-      - "measurement record --input:malformed-stdin"
-      - "measurement record --input:missing-path"
-      - "measurement record:missing-argument"
-      - "measurement record:unknown-flag"
-      - "measurement verify:unknown-flag"
-      - "measurement:unknown-flag"
-      - "measurement:unknown-subcommand"
-      - "module ensure-defaults:unknown-flag"
-      - "module install:unknown-flag"
-      - "module list:unknown-flag"
-      - "module remove:unknown-flag"
-      - "module:unknown-flag"
-      - "module:unknown-subcommand"
-      - "profile:unknown-flag"
-      - "profile:unknown-subcommand"
-      - "profile evaluate:unknown-flag"
-      - "quoin:unknown-flag"
-      - "quoin:unknown-subcommand"
-      - "release:unknown-flag"
-      - "release:unknown-subcommand"
-      - "release snapshot:unknown-flag"
-      - "report --portfolio:missing-path"
-      - "report --repo:missing-path"
-      - "report:unknown-flag"
-      - "review:unknown-flag"
-      - "risk:unknown-flag"
-      - "risk:unknown-subcommand"
-      - "risk advise:unknown-flag"
-      - "risk discrepancies:unknown-flag"
-      - "risk-summary:unknown-flag"
-      - "selftest:unknown-flag"
-      - "soup promote:missing-argument"
-      - "soup promote:unknown-flag"
-      - "soup report:missing-argument"
-      - "soup report:unknown-flag"
-      - "soup:unknown-flag"
-      - "soup:unknown-subcommand"
-      - "to-plan:unknown-flag"
-      - "update:unknown-flag"
-      - "validate --repo:missing-path"
-      - "validate:unknown-flag"
-      - "validation ratings:unknown-flag"
-      - "validation report:unknown-flag"
-      - "validation:unknown-flag"
-      - "validation:unknown-subcommand"
-      - "write --types:unknown-type"
-      - "write repo_dir:missing-path"
-      - "write:unknown-flag"
-  error_model: none; each id is probed once against the real binary and the outcome is read directly from its exit status and streams
-  uncertainty: none; a complete census of the declared set, not a sample
+  population_exempt: the denominator is the command and error-class pairs the built binary's help describes, enumerated at run time rather than listed in this plan
+  error_model: none; each pair is probed once against the real binary and the outcome is read directly from its exit status and streams
+  uncertainty: none; a complete census of the enumerated pairs, not a sample
   decision_rule:
     comparator: ge
     threshold: 1.0
 negative_controls:
   - kind: suppressed-observation
-    description: an id left out of examined_ids is refused as population_partial, so a producer cannot pass by probing a convenient subset
+    description: the pairs are enumerated from the binary's help at run time, so whoever runs the probes cannot choose a convenient subset
 relationships:
   - target: ix://agent-ix/quoin/NFR-003
     type: measures
@@ -201,10 +45,7 @@ caller can act on.
 Each id is `command:class`, or `command target:class` where the class acts on
 one flag or positional of the command. The root and every command reachable
 through the `COMMANDS` blocks of the binary's `--help` are read by the producer,
-and each class module enumerates its members from that help text. The set is
-compared with `statistical_design.population_set` by the `tc_3003` test, so a
-command, flag or argument added or removed without updating this plan fails that
-test.
+and each class module enumerates its members from that help text.
 
 | Class | Members, found from the help text | Probe |
 | --- | --- | --- |
@@ -247,12 +88,10 @@ the flag.
 
 ## Collection Procedure
 
-`rust/crates/quoin-cli/tests/tc_3003_nfr_populations.rs` runs every class's
-probes against the built `quoin` binary and records `population.examined_ids`
-and `population.matched_ids`. Each class lives in its own module under
+Each class lives in its own module under
 `rust/crates/quoin-cli/tests/nfr_populations/` and has its own test
-(TC-3700 to TC-3706) naming the ids that read below the target today. Set
-`NFR_COLLECTION_OUT` to a directory to keep the collection it admits.
+(TC-3700 to TC-3706) that probes its pairs against the built `quoin` binary and
+names the ids that read below the target today.
 
 ## Interpretation
 

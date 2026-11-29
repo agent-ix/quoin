@@ -306,6 +306,37 @@ fn policy_source(
     })
 }
 
+/// The engine's flow findings for one scope and module set.
+///
+/// A module part that did not load fails the source named `source`, because the
+/// findings would be computed without it. Advisory notices do not.
+#[implements("FR-191-AC-39")]
+#[implements("FR-191-AC-40")]
+fn flow_findings(
+    source: &str,
+    scope: &std::path::Path,
+    modules: quoin_quire::ModuleSelection,
+) -> Result<Option<quoin_quire::model::FlowReport>, SourceFailure> {
+    let failure = |detail: String| SourceFailure {
+        source: source.to_owned(),
+        detail,
+    };
+    let scope = quoin_quire::ids::ScopeRoot::open(scope)
+        .map_err(|error| failure(format!("failed to open scope: {error}")))?;
+    let (flow, notices) =
+        quoin_quire::flow_report::compute(&quoin_quire::coverage::Request { scope, modules })
+            .map_err(|error| failure(format!("failed to compute flow report: {error}")))?;
+    let unloaded = notices
+        .iter()
+        .filter(|notice| notice.kind == quoin_quire::NoticeKind::ModuleFailure)
+        .map(|notice| notice.message.as_str())
+        .collect::<Vec<_>>();
+    if !unloaded.is_empty() {
+        return Err(failure(unloaded.join("; ")));
+    }
+    Ok(flow)
+}
+
 fn threat_model_source(
     inputs: &quoin_dossier::Inputs,
 ) -> Result<quoin_dossier::ThreatModelSource, quoin_dossier::SourceFailure> {
@@ -337,34 +368,7 @@ fn threat_model_source(
         source: "threat-model-records".to_owned(),
         detail: format!("failed to read threat-model records: {error}"),
     })?;
-    let scope = quoin_quire::ids::ScopeRoot::open(&inputs.scope).map_err(|error| {
-        quoin_dossier::SourceFailure {
-            source: "flow-findings".to_owned(),
-            detail: format!("failed to open scope: {error}"),
-        }
-    })?;
-    let (flow, notices) = quoin_quire::flow_report::compute(&quoin_quire::coverage::Request {
-        scope,
-        modules: selection,
-    })
-    .map_err(|error| quoin_dossier::SourceFailure {
-        source: "flow-findings".to_owned(),
-        detail: format!("failed to compute flow report: {error}"),
-    })?;
-    let module_notices = notices
-        .iter()
-        .filter(|notice| notice.kind == quoin_quire::NoticeKind::ModuleLoad)
-        .collect::<Vec<_>>();
-    if !module_notices.is_empty() {
-        return Err(quoin_dossier::SourceFailure {
-            source: "flow-findings".to_owned(),
-            detail: module_notices
-                .iter()
-                .map(|notice| notice.message.as_str())
-                .collect::<Vec<_>>()
-                .join("; "),
-        });
-    }
+    let flow = flow_findings("flow-findings", &inputs.scope, selection)?;
     Ok(quoin_dossier::ThreatModelSource { records, flow })
 }
 
@@ -397,34 +401,11 @@ fn records_of_processing_source(
         source: "records-of-processing records".to_owned(),
         detail: format!("failed to read processing records: {error}"),
     })?;
-    let scope = quoin_quire::ids::ScopeRoot::open(&inputs.scope).map_err(|error| {
-        quoin_dossier::SourceFailure {
-            source: "records-of-processing model facts".to_owned(),
-            detail: format!("failed to open scope: {error}"),
-        }
-    })?;
-    let (flow, notices) = quoin_quire::flow_report::compute(&quoin_quire::coverage::Request {
-        scope,
-        modules: selection,
-    })
-    .map_err(|error| quoin_dossier::SourceFailure {
-        source: "records-of-processing model facts".to_owned(),
-        detail: format!("failed to compute flow report: {error}"),
-    })?;
-    let module_notices = notices
-        .iter()
-        .filter(|notice| notice.kind == quoin_quire::NoticeKind::ModuleLoad)
-        .collect::<Vec<_>>();
-    if !module_notices.is_empty() {
-        return Err(quoin_dossier::SourceFailure {
-            source: "records-of-processing model facts".to_owned(),
-            detail: module_notices
-                .iter()
-                .map(|notice| notice.message.as_str())
-                .collect::<Vec<_>>()
-                .join("; "),
-        });
-    }
+    let flow = flow_findings(
+        "records-of-processing model facts",
+        &inputs.scope,
+        selection,
+    )?;
     Ok(quoin_dossier::RecordsOfProcessingSource { records, flow })
 }
 
@@ -650,7 +631,8 @@ impl MatrixSource for CliMatrix {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let options = AuditOptions::for_modules(modules);
-        let response = match crate::matrix::build(&options, repo, &[], None).map_err(failure)? {
+        let host = crate::analysis_evidence::HostInputs::default();
+        let response = match crate::matrix::build(&options, repo, &host).map_err(failure)? {
             Built::Matrix(built) => built.response,
             Built::Declined(response) => response,
         };

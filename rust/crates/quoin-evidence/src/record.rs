@@ -118,7 +118,6 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     record_run_inner(source, request, obligations, &[], Some(projection))
 }
 
-#[implements("FR-030-AC-18")]
 fn record_run_inner<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
@@ -143,6 +142,66 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         None => write_run(source, &run)?,
     };
 
+    let Discharge {
+        discharged,
+        unmatched,
+        ambiguous,
+    } = discharge_entries(&request.entries, obligations, coverage_matrix);
+
+    let mut bindings = read_bindings(source)?.bindings;
+    let mut bound = Vec::new();
+
+    // `BTreeMap` iteration is already the plain byte order the retained source
+    // sorts into, and deliberately not a locale collation: the store is written
+    // from this order and two machines with different ICU data would otherwise
+    // produce a diff nobody made (agent-ix/quoin#106).
+    for (id, mut symbols) in discharged {
+        symbols.sort();
+        symbols.dedup();
+        let outcome = bind(
+            &bindings,
+            &Binding {
+                obligation: ObligationId::new(id),
+                suite: request.suite.clone(),
+                symbols,
+                lineage: request.lineage.clone(),
+            },
+        );
+        bindings = outcome.bindings;
+        if outcome.created {
+            bound.push(ObligationId::new(id));
+        }
+    }
+
+    write_bindings(source, &bindings)?;
+
+    bound.sort();
+    Ok(RecordOutcome {
+        run_path,
+        bound,
+        unmatched: unmatched.into_iter().collect(),
+        ambiguous: ambiguous.into_iter().collect(),
+    })
+}
+
+/// What a run's entries say about today's obligations.
+struct Discharge<'a> {
+    /// Obligation id to the passing symbols that discharge it. Every key is the
+    /// id of one of the obligations given.
+    discharged: BTreeMap<&'a str, Vec<SymbolId>>,
+    /// Trace ids no obligation answers to.
+    unmatched: BTreeSet<String>,
+    /// Unpathed symbols the coverage matrix places in more than one file.
+    ambiguous: BTreeSet<String>,
+}
+
+/// Join a run's entries to obligations by coverage-matrix symbol and trace id.
+#[implements("FR-030-AC-18")]
+fn discharge_entries<'a>(
+    entries: &[RunEntry],
+    obligations: &'a [Obligation],
+    coverage_matrix: &'a [CoverageMatrixRequirement],
+) -> Discharge<'a> {
     let by_id: BTreeMap<&str, &Obligation> = obligations
         .iter()
         .map(|obligation| (obligation.id.as_str(), obligation))
@@ -189,7 +248,7 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         }
     }
 
-    for entry in &request.entries {
+    for entry in entries {
         if entry.outcome == Outcome::Pass
             && let Some(candidates) = symbols.get(entry.symbol.as_str())
         {
@@ -240,42 +299,9 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         }
     }
 
-    let mut bindings = read_bindings(source)?.bindings;
-    let mut bound = Vec::new();
-
-    // `BTreeMap` iteration is already the plain byte order the retained source
-    // sorts into, and deliberately not a locale collation: the store is written
-    // from this order and two machines with different ICU data would otherwise
-    // produce a diff nobody made (agent-ix/quoin#106).
-    for (id, symbols) in discharged {
-        if !by_id.contains_key(id) {
-            continue;
-        }
-        let mut sorted = symbols;
-        sorted.sort();
-        sorted.dedup();
-        let outcome = bind(
-            &bindings,
-            &Binding {
-                obligation: ObligationId::new(id),
-                suite: request.suite.clone(),
-                symbols: sorted,
-                lineage: request.lineage.clone(),
-            },
-        );
-        bindings = outcome.bindings;
-        if outcome.created {
-            bound.push(ObligationId::new(id));
-        }
+    Discharge {
+        discharged,
+        unmatched,
+        ambiguous,
     }
-
-    write_bindings(source, &bindings)?;
-
-    bound.sort();
-    Ok(RecordOutcome {
-        run_path,
-        bound,
-        unmatched: unmatched.into_iter().collect(),
-        ambiguous: ambiguous.into_iter().collect(),
-    })
 }

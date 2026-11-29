@@ -45,7 +45,7 @@ pub struct ExpectedRun {
 pub struct Provenance {
     /// The full resolved commit the matrix and runs belong to.
     pub source_revision: String,
-    /// Every active obligation in the signed Test Matrix.
+    /// Every active Test obligation in the signed Test Matrix.
     pub required: BTreeSet<String>,
     /// Expected runs, in payload order.
     pub runs: Vec<ExpectedRun>,
@@ -74,8 +74,8 @@ pub enum ProvenanceError {
     /// `suites.md` does not hash to the signed `suiteDeclarationsSha256`.
     #[error("suite declarations do not match suiteDeclarationsSha256")]
     SuiteDeclarationsMismatch,
-    /// The signed matrix names no active obligation.
-    #[error("the signed test matrix names no obligation")]
+    /// The signed matrix names no active Test criterion.
+    #[error("the signed test matrix names no active Test criterion")]
     EmptyMatrix,
     /// The signed in-toto statement has no usable subjects.
     #[error("execution provenance statement subjects are malformed")]
@@ -133,7 +133,13 @@ struct RawRun {
 /// # Errors
 /// [`ProvenanceError`] when the envelope or payload is malformed, the suite
 /// declarations differ from the signed digest, or the matrix is empty.
-#[implements("FR-185-AC-11", "FR-185-AC-12", "FR-186-AC-7")]
+#[implements(
+    "FR-185-AC-10",
+    "FR-185-AC-11",
+    "FR-185-AC-12",
+    "FR-186-AC-6",
+    "FR-186-AC-7"
+)]
 pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, ProvenanceError> {
     let value: Value = serde_json::from_slice(envelope)
         .map_err(|error| ProvenanceError::Envelope(error.to_string()))?;
@@ -282,8 +288,11 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
     Ok(subjects)
 }
 
-/// The active criteria of a Quire coverage matrix: every `criteria[].id` whose
-/// `status` is not `retired`. A row or criterion of another shape refuses.
+/// The active Test criteria of the signed Test Matrix, the `requirements` array
+/// `quoin matrix --json` writes. Active criteria with other verification methods
+/// remain in signed provenance but are not Test Result obligations. A row or
+/// criterion without an id, `static_status` or method refuses.
+#[implements("FR-185-AC-10", "FR-185-AC-13", "FR-186-AC-6")]
 fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
     let mut required = BTreeSet::new();
@@ -299,15 +308,71 @@ fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> 
                 .filter(|id| !id.is_empty())
                 .ok_or_else(|| malformed("a criterion has no id"))?;
             let status = criterion
-                .get("status")
+                .get("static_status")
                 .and_then(Value::as_str)
-                .ok_or_else(|| malformed("a criterion has no status"))?;
-            if status != "retired" {
+                .ok_or_else(|| malformed("a criterion has no static_status"))?;
+            let method = criterion
+                .get("method")
+                .and_then(Value::as_str)
+                .ok_or_else(|| malformed("a criterion has no method"))?;
+            if status != "retired" && method == "Test" {
                 required.insert(id.to_owned());
             }
         }
     }
     Ok(required)
+}
+
+/// The suite a release run records.
+pub const RELEASE_SUITE: &str = "SUITE-001";
+
+/// Build the version-2 predicate a release job signs, from the output of
+/// `quoin matrix --json`, the suite declarations and the run record the job
+/// produced, if it produced one. A job that produced none states a `null`
+/// digest.
+///
+/// # Errors
+/// [`ProvenanceError`] when the matrix is malformed or names no active Test
+/// criterion, the revision is not a full commit, or the record path leaves the
+/// evidence directory.
+#[implements("FR-186-AC-7", "FR-186-AC-8")]
+pub fn build_release_predicate(
+    matrix_output: &Value,
+    suites_md: &[u8],
+    source_revision: &str,
+    record: Option<(&str, &[u8])>,
+) -> Result<Value, ProvenanceError> {
+    let rows = matrix_output
+        .get("requirements")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ProvenanceError::Payload("testMatrix: no requirements array".to_owned()))?;
+    if active_criteria(rows)?.is_empty() {
+        return Err(ProvenanceError::EmptyMatrix);
+    }
+    if !is_commit(source_revision) {
+        return Err(ProvenanceError::Payload(
+            "sourceRevision is not a full lowercase hex commit".to_owned(),
+        ));
+    }
+    let (record_path, digest) = match record {
+        Some((path, bytes)) if is_relative_path(path) => (
+            path.to_owned(),
+            Some(quoin_store::attachment::sha256_hex(bytes)),
+        ),
+        Some((path, _)) => {
+            return Err(ProvenanceError::Payload(format!(
+                "recordPath {path} is not a plain relative path"
+            )));
+        }
+        None => (format!("runs/{RELEASE_SUITE}/absent.json"), None),
+    };
+    Ok(serde_json::json!({
+        "version": 2,
+        "sourceRevision": source_revision,
+        "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
+        "testMatrix": rows,
+        "runs": [{ "suite": RELEASE_SUITE, "recordPath": record_path, "sha256": digest }],
+    }))
 }
 
 /// A full lowercase hex commit id (SHA-1 or SHA-256 object format).

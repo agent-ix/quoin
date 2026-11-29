@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=5796c39854aca9a26b8ed0130141dc734988c090#5796c39854aca9a26b8ed0130141dc734988c090"
+source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
 
 [[package]]
 name = "bumpalo"
@@ -3094,15 +3094,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=12bacfb04838cd335f756f41a218862a0844c567#12bacfb04838cd335f756f41a218862a0844c567"
-dependencies = [
- "quire-code-parse",
-]
-
-[[package]]
-name = "quire-code-extraction"
-version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=a31c3629276dba1966f88e698323d22038cdc551#a31c3629276dba1966f88e698323d22038cdc551"
+source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3123,7 +3115,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=5796c39854aca9a26b8ed0130141dc734988c090#5796c39854aca9a26b8ed0130141dc734988c090"
+source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3132,7 +3124,7 @@ dependencies = [
 [[package]]
 name = "quire-rs"
 version = "0.63.5"
-source = "git+https://github.com/agent-ix/quire-rs?rev=12bacfb04838cd335f756f41a218862a0844c567#12bacfb04838cd335f756f41a218862a0844c567"
+source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
 dependencies = [
  "agent-ix-semantic-schema",
  "globset",
@@ -3142,30 +3134,7 @@ dependencies = [
  "jsonschema 0.56.0",
  "loom",
  "num-bigint",
- "quire-code-extraction 0.1.0 (git+https://github.com/agent-ix/quire-rs?rev=12bacfb04838cd335f756f41a218862a0844c567)",
- "rayon",
- "regex",
- "serde",
- "serde_json",
- "thiserror",
- "uuid",
- "yaml_serde",
-]
-
-[[package]]
-name = "quire-rs"
-version = "0.63.5"
-source = "git+https://github.com/agent-ix/quire-rs?rev=a31c3629276dba1966f88e698323d22038cdc551#a31c3629276dba1966f88e698323d22038cdc551"
-dependencies = [
- "agent-ix-semantic-schema",
- "globset",
- "ignore",
- "indexmap",
- "ix-trace-rs",
- "jsonschema 0.56.0",
- "loom",
- "num-bigint",
- "quire-code-extraction 0.1.0 (git+https://github.com/agent-ix/quire-rs?rev=a31c3629276dba1966f88e698323d22038cdc551)",
+ "quire-code-extraction",
  "rayon",
  "regex",
  "serde",
@@ -3398,7 +3367,7 @@ version = "0.31.2"
 dependencies = [
  "ix-cli-kit",
  "ix-trace-rs",
- "quire-rs 0.63.5 (git+https://github.com/agent-ix/quire-rs?rev=a31c3629276dba1966f88e698323d22038cdc551)",
+ "quire-rs",
  "quoin-anomaly",
  "quoin-assurance",
  "quoin-core",
@@ -3564,7 +3533,7 @@ version = "0.31.2"
 dependencies = [
  "ix-trace-rs",
  "quire-fixtures",
- "quire-rs 0.63.5 (git+https://github.com/agent-ix/quire-rs?rev=12bacfb04838cd335f756f41a218862a0844c567)",
+ "quire-rs",
  "quoin-auditor",
  "quoin-evidence",
  "quoin-finding-types",
@@ -4499,7 +4468,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=5796c39854aca9a26b8ed0130141dc734988c090#5796c39854aca9a26b8ed0130141dc734988c090"
+source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
 dependencies = [
  "build-npm-fetch",
 ]

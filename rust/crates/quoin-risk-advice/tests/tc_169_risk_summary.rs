@@ -742,6 +742,76 @@ fn decisions_against_the_policy_carry_the_discrepancy_tokens_naming_covering_rec
     );
 }
 
+#[trace("FR-170-AC-6", "FR-170-AC-8")]
+#[test]
+fn findings_that_are_not_about_coverage_name_the_residual_risk_alone() {
+    let c = corpus();
+    complete(&c);
+    residual(&c, "RR-1", "EST-B", "POL-1", "not_accepted");
+    residual(&c, "RR-2", "EST-B", "POL-1", "undecided");
+    benefit_risk(
+        &c,
+        "BR-1",
+        &[("RR-1", "references"), ("RR-2", "references")],
+        "b",
+        ("accepted", "Pat", "because"),
+    );
+    let row = c.row(Some("HAZ-1"), Some("SIT-1"));
+    assert_eq!(
+        names(&row, "not-accepted-inside-acceptable-region"),
+        ["RR-1"]
+    );
+    assert_eq!(names(&row, "residual-risk-undecided"), ["RR-2"]);
+}
+
+#[trace("FR-169-AC-3", "FR-170-AC-3")]
+#[test]
+fn a_situation_arising_from_something_that_is_not_a_hazard_has_a_null_hazard_row() {
+    let c = corpus();
+    complete(&c);
+    situation(&c, "SIT-2", &["CTRL-1"]);
+    situation(&c, "SIT-3", &["HAZ-404"]);
+    for id in ["SIT-2", "SIT-3"] {
+        let row = c.row(None, Some(id));
+        assert!(
+            tokens(&row).contains(&"situation-without-hazard".to_owned()),
+            "{id}: {row}"
+        );
+    }
+}
+
+#[trace("FR-167-AC-17")]
+#[test]
+fn a_finding_placed_on_two_rows_is_one_distinct_finding() {
+    let c = corpus();
+    complete(&c);
+    hazard(&c, "HAZ-2");
+    situation(&c, "SIT-1", &["HAZ-1", "HAZ-2"]);
+    c.put("CTRL-2", "control", "", "");
+    estimate(
+        &c,
+        "EST-C",
+        "post_control",
+        ("Minor", "Rare"),
+        &[("SIT-1", "estimates"), ("CTRL-2", "assumes")],
+    );
+    let summary = summarize(c.dir.path(), &modules()).unwrap();
+    let placed = summary
+        .rows
+        .iter()
+        .flat_map(|row| &row.findings)
+        .filter(|found| found.finding.as_str() == "control-without-verification")
+        .count();
+    assert_eq!(placed, 2);
+    let distinct: Vec<&[String]> = summary
+        .distinct_findings()
+        .into_iter()
+        .filter(|found| found.finding.as_str() == "control-without-verification")
+        .map(|found| found.names.as_slice())
+        .collect();
+    assert_eq!(distinct, [["CTRL-2".to_owned()]]);
+}
+
 #[trace("FR-170-AC-12")]
 #[test]
 fn findings_are_in_table_order_then_by_first_name() {

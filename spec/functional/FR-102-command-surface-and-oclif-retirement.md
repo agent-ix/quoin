@@ -33,6 +33,11 @@ remove the Node/oclif shell without an escape hatch.
 - The owner disposition SHALL withdraw the oclif plugin and `command_not_found`
   hook with the shell.
 - An unrecognised command SHALL exit non-zero and name that command.
+- The `--help` output of each visible command SHALL name every visible option
+  and subcommand of that command, and SHALL NOT list a command or option the
+  grammar does not have.
+- The `--help` output of `quoin evidence record` SHALL name every adapter the
+  adapter registry takes.
 - The cutover SHALL delete the Node entrypoint, oclif configuration, command
   shell, IPC shim, generated TypeScript boundary surface, and their tests.
 - Quoin SHALL publish the executable as a GitHub Release asset under the
@@ -42,8 +47,9 @@ remove the Node/oclif shell without an escape hatch.
 
 ## Error Conditions
 
-A fixture difference, an unrecognised command that is accepted, a missing
-plugin disposition, or a remaining Node/oclif shell path blocks the cutover.
+A captured help route or option the grammar lacks, an unrecognised command that
+is accepted, a missing plugin disposition, or a remaining Node/oclif shell path
+blocks the cutover.
 
 ## Constraints
 
@@ -58,10 +64,11 @@ plugin disposition, or a remaining Node/oclif shell path blocks the cutover.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-102-AC-1 | Native fixture tests replay the retained command surface before shell replacement. | Test |
-| FR-102-AC-2 | `quoin-cli` accepts the retained command grammar and preserves exit status. | Property |
+| FR-102-AC-2 | Withdrawn: the exit statuses to preserve were those of the retired implementation, which no longer exists to compare against; the current grammar is covered by FR-102-AC-8 and FR-102-AC-5; this identifier is not reused. | Withdrawn |
 | FR-102-AC-5 | An unrecognised command exits non-zero and names the command. | Test |
 | FR-102-AC-6 | The repository contains no Node/oclif shell or generated TypeScript boundary surface, and the binary is named `quoin`. | Test |
 | FR-102-AC-7 | No first-party crate declares a crates.io publication target. The executable is delivered as GitHub Release assets, and, per FR-112, as npm packages repackaged from those same assets; neither channel rebuilds it. | Test |
+| FR-102-AC-8 | For every visible command, `--help` names every visible option and subcommand of the command grammar; `assurance` lists the case-approval flags, `discharge` and `evidence record-discharge` list the verifier flags, and `soup` lists `vex`; every captured route exists, every flag its usage and flag lists offer belongs to that command, and any other `--flag` it names exists in the grammar; and `evidence record` lists every registered adapter name. | Test |
 
 ## Dependencies
 

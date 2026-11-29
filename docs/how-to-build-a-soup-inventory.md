@@ -25,6 +25,8 @@ quoin soup promote build/sbom.json
 
 Quoin creates one record for each supported package URL. It leaves existing records unchanged and prints the created-record count.
 
+A record's supplier comes from a CycloneDX component's `supplier.name` or an SPDX package's `supplier`. Quoin does not use `author`, `authors`, `publisher` or `manufacturer` as the supplier, because they name who made or published a component. Syft's CycloneDX output can give an `author` and no `supplier`; that record has no supplier. Where you know the supplier, add a `supplier` line to the record. Later promotions keep your line and list it as a difference while the SBOM states none.
+
 ## Review the report
 
 ```sh
@@ -34,7 +36,7 @@ quoin soup report \
   --as-of 2026-11-25T00:00:00Z
 ```
 
-The report has one row per inventory record. Unknown support and advisory data remain marked unknown, so missing inputs stay visible.
+The report has one row per inventory record, with the supplier and licence the record states. A value no input states stays marked `not stated` or `unknown`, so missing inputs stay visible.
 
 To keep the result for automated review, add `--json` to the report command.
 

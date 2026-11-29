@@ -70,6 +70,10 @@ struct VexStatement {
 struct Row {
     join: RecordJoin,
     version: Option<String>,
+    supplier: Option<String>,
+    license: Option<String>,
+    /// The fact that states the licence where the record names one instead.
+    license_fact_ref: Option<String>,
     serves: Listed<String>,
     anomalies: Listed<Anomaly>,
     vex_statements: Vec<VexStatement>,
@@ -366,23 +370,11 @@ fn row(
             source_ref,
         })
     })?;
-    let version = match front.get("version") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(version)) => Some(version.clone()),
-        Some(_) => {
-            return Err(refuse(
-                "soup.record_field_invalid",
-                format!(
-                    "{} states `version` in a shape the soup_record type does not allow",
-                    join.path.display()
-                ),
-                &[
-                    ("path", join.path.display().to_string()),
-                    ("field", "version".to_owned()),
-                ],
-            ));
-        }
-    };
+    let version = text_field(front, "version", &join)?;
+    let supplier = text_field(front, "supplier", &join)?;
+    let license = text_field(front, "license", &join)?;
+    let license_fact_ref = text_field(front, "license_fact_ref", &join)?;
+    one_licence_source(license.as_ref(), license_fact_ref.as_ref(), &join)?;
     let mut vex_statements = vex_statements(front, &join)?;
     let scan_state = VexScanState::from_join(&join);
     for statement in &mut vex_statements {
@@ -390,6 +382,9 @@ fn row(
     }
     Ok(Row {
         version,
+        supplier,
+        license,
+        license_fact_ref,
         serves,
         anomalies,
         vex_statements,
@@ -397,6 +392,54 @@ fn row(
         policy,
         join,
     })
+}
+
+/// A record states its licence or names the fact that does, never both.
+#[implements("FR-144-AC-27")]
+fn one_licence_source(
+    license: Option<&String>,
+    license_fact_ref: Option<&String>,
+    join: &RecordJoin,
+) -> Result<(), Stop> {
+    if license.is_none() || license_fact_ref.is_none() {
+        return Ok(());
+    }
+    Err(refuse(
+        "soup.record_field_invalid",
+        format!(
+            "{} states both `license` and `license_fact_ref`",
+            join.path.display()
+        ),
+        &[
+            ("path", join.path.display().to_string()),
+            ("field", "license_fact_ref".to_owned()),
+        ],
+    ))
+}
+
+/// A text field a record may leave out. Any other shape refuses the report
+/// naming the record and the field, never read as absent.
+#[implements("FR-144-AC-25")]
+fn text_field(
+    front: &Map<String, Value>,
+    key: &str,
+    join: &RecordJoin,
+) -> Result<Option<String>, Stop> {
+    match front.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(refuse(
+            "soup.record_field_invalid",
+            format!(
+                "{} states `{key}` in a shape the soup_record type does not allow",
+                join.path.display()
+            ),
+            &[
+                ("path", join.path.display().to_string()),
+                ("field", key.to_owned()),
+            ],
+        )),
+    }
 }
 
 /// Read the authored statement list, refusing a malformed value rather than

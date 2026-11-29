@@ -4,12 +4,17 @@
 //! Read-time host observations for retained analysis runs (FR-153).
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::Value;
 
+/// The observation file protocol this build reads.
+pub(crate) const PROTOCOL: &str = "quoin.analysis-run-observation/v2";
+
 /// One caller-supplied observation file. Signature contents remain opaque
-/// until the host verifies them against the history-derived introducing commit.
+/// until the host verifies them against the history-derived introducing commit,
+/// and the CI execution is admitted only from a signed bundle.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RunObservationFile {
@@ -24,35 +29,16 @@ pub(crate) struct RunObservationFile {
     pub(crate) selected_target: Option<quoin_quire_types::TargetLocus>,
     /// Source HEAD selected for this read operation.
     pub(crate) selected_head: Option<String>,
-    /// Checkout SHA observed for the run-package execution.
-    pub(crate) checkout_sha: Option<String>,
-    /// CI execution identity.
-    pub(crate) ci_association: Option<CiAssociation>,
+    /// The signed execution-observation bundle of the run that produced the
+    /// record; a relative path is relative to this file.
+    pub(crate) ci_observation: Option<String>,
     /// Complete signature verification result, not yet admitted.
     pub(crate) signature_result: Option<Value>,
-    /// Claimed actor authority, not yet admitted.
+    /// Claimed actor identity, not yet admitted.
     pub(crate) actor_authority: Option<ActorAuthority>,
 }
 
-/// Exact CI association members required by FR-153.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CiAssociation {
-    /// CI system.
-    pub(crate) system: String,
-    /// Project or repository.
-    pub(crate) project: String,
-    /// Run identifier.
-    pub(crate) run: String,
-    /// Attempt identifier.
-    pub(crate) attempt: String,
-    /// Job identifier.
-    pub(crate) job: String,
-    /// Invocation identifier.
-    pub(crate) invocation: String,
-}
-
-/// Claimed actor scope; identity is admitted only after verified signature evidence.
+/// Claimed actor; identity is admitted only after verified signature evidence.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ActorAuthority {
@@ -60,8 +46,6 @@ pub(crate) struct ActorAuthority {
     pub(crate) actor: String,
     /// Admission reference.
     pub(crate) admission_ref: String,
-    /// Obligations this actor may assert.
-    pub(crate) authorized: Vec<String>,
 }
 
 /// Load and validate repeated `--run-observation` inputs.
@@ -71,9 +55,20 @@ pub(crate) fn read_run_observations(paths: &[String]) -> Result<Vec<RunObservati
     for path in paths {
         let text = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read run observation {path}: {error}"))?;
-        let observation: RunObservationFile = serde_json::from_str(&text)
+        let mut observation = parse(&text)
             .map_err(|error| format!("cannot parse run observation {path}: {error}"))?;
         validate(&observation, path)?;
+        if let Some(bundle) = &observation.ci_observation {
+            let base = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
+            let resolved = std::path::absolute(base.join(bundle))
+                .map_err(|error| format!("run observation {path} ci_observation: {error}"))?;
+            observation.ci_observation = Some(
+                resolved
+                    .to_str()
+                    .ok_or_else(|| format!("run observation {path} ci_observation is not UTF-8"))?
+                    .to_owned(),
+            );
+        }
         if !records.insert(observation.record.clone()) {
             return Err(format!(
                 "run observation {path} repeats record {}; each record needs one distinct observation",
@@ -85,12 +80,29 @@ pub(crate) fn read_run_observations(paths: &[String]) -> Result<Vec<RunObservati
     Ok(observations)
 }
 
+/// One observation file. A file naming another protocol keeps only its protocol
+/// and record: nothing else in it is read, so its record stays unevaluated.
+fn parse(text: &str) -> Result<RunObservationFile, serde_json::Error> {
+    let value: Value = serde_json::from_str(text)?;
+    let text_of = |name: &str| value.get(name).and_then(Value::as_str);
+    match text_of("protocol") {
+        Some(protocol) if !protocol.is_empty() && protocol != PROTOCOL => Ok(RunObservationFile {
+            protocol: protocol.to_owned(),
+            record: text_of("record").unwrap_or_default().to_owned(),
+            run_kind: None,
+            selected_target: None,
+            selected_head: None,
+            ci_observation: None,
+            signature_result: None,
+            actor_authority: None,
+        }),
+        _ => serde_json::from_str(text),
+    }
+}
+
 fn validate(observation: &RunObservationFile, path: &str) -> Result<(), String> {
-    if observation.protocol != "quoin.analysis-run-observation/v1" {
-        return Err(format!(
-            "run observation {path} has protocol {:?}, expected quoin.analysis-run-observation/v1",
-            observation.protocol
-        ));
+    if observation.protocol.is_empty() {
+        return Err(format!("run observation {path} names no protocol"));
     }
     if observation.record.is_empty() || !canonical_run_path(&observation.record) {
         return Err(format!(
@@ -107,6 +119,13 @@ fn validate(observation: &RunObservationFile, path: &str) -> Result<(), String> 
         ));
     }
     if observation
+        .ci_observation
+        .as_deref()
+        .is_some_and(str::is_empty)
+    {
+        return Err(format!("run observation {path} ci_observation is empty"));
+    }
+    if observation
         .signature_result
         .as_ref()
         .is_some_and(|result| !result.is_object())
@@ -114,18 +133,6 @@ fn validate(observation: &RunObservationFile, path: &str) -> Result<(), String> 
         return Err(format!(
             "run observation {path} signature_result must be an object"
         ));
-    }
-    if let Some(actor) = &observation.actor_authority {
-        let mut authorized = BTreeSet::new();
-        if actor
-            .authorized
-            .iter()
-            .any(|id| id.is_empty() || !authorized.insert(id))
-        {
-            return Err(format!(
-                "run observation {path} actor_authority.authorized contains an empty or duplicate id"
-            ));
-        }
     }
     Ok(())
 }
@@ -150,10 +157,11 @@ fn canonical_run_path(path: &str) -> bool {
     clippy::expect_used,
     clippy::unwrap_used,
     clippy::panic,
+    clippy::indexing_slicing,
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::read_run_observations;
+    use super::{PROTOCOL, read_run_observations};
     use ix_trace_rs::trace;
     use std::fs;
 
@@ -170,7 +178,7 @@ mod tests {
 
     fn observation(record: &str) -> serde_json::Value {
         serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
+            "protocol": PROTOCOL,
             "record": record,
         })
     }
@@ -208,32 +216,52 @@ mod tests {
     }
 
     /// FR-153-AC-17: observation files reject malformed selectors, unknown
-    /// members, duplicate record selectors and malformed authority arrays.
+    /// members, duplicate record selectors and the deleted self-asserted
+    /// members; a version 1 file is not read and carries nothing but its record.
     #[trace("FR-153-AC-17")]
     #[test]
     fn malformed_and_duplicate_observation_inputs_are_refused() {
-        let (directory, path) = file(&serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
-            "record": "runs/unit/2026-11-13.json",
-            "unknown": true,
-        }));
-        assert!(read_run_observations(std::slice::from_ref(&path)).is_err());
-        drop(directory);
+        let mut unknown = observation("runs/unit/2026-11-13.json");
+        unknown["unknown"] = serde_json::json!(true);
+        let mut checkout = observation("runs/unit/2026-11-13.json");
+        checkout["checkout_sha"] = serde_json::json!("a".repeat(40));
+        let mut association = observation("runs/unit/2026-11-13.json");
+        association["ci_association"] = serde_json::json!({"system": "github"});
+        let mut authorized = observation("runs/unit/2026-11-13.json");
+        authorized["actor_authority"] = serde_json::json!({
+            "actor": "alice",
+            "admission_ref": "policy-1",
+            "authorized": ["FR-001-AC-1"],
+        });
+        let traversal = observation("runs/unit/../2026-11-13.json");
+        let mut unnamed = observation("runs/unit/2026-11-13.json");
+        unnamed["protocol"] = serde_json::json!("");
+        for refused in [
+            unknown,
+            checkout,
+            association,
+            authorized,
+            traversal,
+            unnamed,
+        ] {
+            let (directory, path) = file(&refused);
+            assert!(
+                read_run_observations(std::slice::from_ref(&path)).is_err(),
+                "{refused}"
+            );
+            drop(directory);
+        }
 
-        let (directory, path) = file(&serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
-            "record": "runs/unit/2026-11-13.json",
-            "actor_authority": {
-                "actor": "alice",
-                "admission_ref": "policy-1",
-                "authorized": ["FR-001-AC-1", "FR-001-AC-1"],
-            }
-        }));
-        assert!(read_run_observations(std::slice::from_ref(&path)).is_err());
-        drop(directory);
-
-        let (directory, path) = file(&observation("runs/unit/../2026-11-13.json"));
-        assert!(read_run_observations(std::slice::from_ref(&path)).is_err());
+        let mut version_one = observation("runs/unit/2026-11-13.json");
+        version_one["protocol"] = serde_json::json!("quoin.analysis-run-observation/v1");
+        version_one["checkout_sha"] = serde_json::json!("a".repeat(40));
+        version_one["selected_head"] = serde_json::json!("a".repeat(40));
+        version_one["run_kind"] = serde_json::json!("analysis");
+        let (directory, path) = file(&version_one);
+        let unread = read_run_observations(&[path]).expect("not an error");
+        let unread = unread.first().expect("one observation");
+        assert_eq!(unread.record, "runs/unit/2026-11-13.json");
+        assert!(unread.run_kind.is_none() && unread.selected_head.is_none());
         drop(directory);
 
         let (directory, first) = file(&observation("runs/unit/2026-11-13.json"));
@@ -242,21 +270,44 @@ mod tests {
         drop((directory, directory_two));
     }
 
+    /// FR-116-AC-17: a waiver is no host observation, at any level of the file.
+    #[trace("FR-116-AC-17")]
+    #[test]
+    fn a_waiver_shaped_observation_is_refused() {
+        let record = "runs/unit/2026-11-13.json";
+        let (directory, path) = file(&observation(record));
+        assert!(read_run_observations(std::slice::from_ref(&path)).is_ok());
+        drop(directory);
+
+        let waiver = serde_json::json!({"by": "owner", "reason": "accepted"});
+        let mut top = observation(record);
+        top.as_object_mut()
+            .expect("an object")
+            .insert("waiver".to_owned(), waiver.clone());
+        let mut authority = observation(record);
+        authority.as_object_mut().expect("an object").insert(
+            "actor_authority".to_owned(),
+            serde_json::json!({
+                "actor": "alice", "admission_ref": "policy-1", "waiver": waiver,
+            }),
+        );
+        for value in [top, authority] {
+            let (directory, path) = file(&value);
+            let error = read_run_observations(std::slice::from_ref(&path)).expect_err("refused");
+            assert!(error.contains("unknown field `waiver`"), "{error}");
+            drop(directory);
+        }
+    }
+
     /// FR-153-AC-14: individually valid but conflicting selected HEADs are
     /// accepted as observations so the qualifier can report record-conflict.
     #[trace("FR-153-AC-14")]
     #[test]
     fn conflicting_valid_heads_are_retained_for_qualification() {
-        let first = serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
-            "record": "runs/unit/2026-11-13.json",
-            "selected_head": "a".repeat(40),
-        });
-        let second = serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
-            "record": "runs/scan/2026-11-13.json",
-            "selected_head": "b".repeat(40),
-        });
+        let mut first = observation("runs/unit/2026-11-13.json");
+        first["selected_head"] = serde_json::json!("a".repeat(40));
+        let mut second = observation("runs/scan/2026-11-13.json");
+        second["selected_head"] = serde_json::json!("b".repeat(40));
         let (directory_one, first) = file(&first);
         let (directory_two, second) = file(&second);
         let inputs = read_run_observations(&[first, second]).expect("typed host facts");
@@ -264,35 +315,19 @@ mod tests {
         drop((directory_one, directory_two));
     }
 
-    /// FR-153-AC-15: empty but well-typed CI members remain available to the
-    /// qualifier, which classifies the execution premise as unevaluated.
+    /// FR-153-AC-15: the bundle path is read relative to the observation file.
     #[trace("FR-153-AC-15")]
     #[test]
-    fn empty_ci_association_member_is_a_valid_wire_observation() {
-        let value = serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
-            "record": "runs/unit/2026-11-13.json",
-            "ci_association": {
-                "system": "",
-                "project": "agent-ix/quoin",
-                "run": "run-17",
-                "attempt": "1",
-                "job": "analysis",
-                "invocation": "step-9",
-            }
-        });
+    fn a_relative_bundle_path_resolves_beside_the_observation_file() {
+        let mut value = observation("runs/unit/2026-11-13.json");
+        value["ci_observation"] = serde_json::json!("bundle.json");
         let (directory, path) = file(&value);
-        let observations = read_run_observations(&[path]).expect("typed empty member is accepted");
+        let observations = read_run_observations(&[path]).expect("observation");
         assert_eq!(
             observations
                 .first()
-                .expect("one observation")
-                .ci_association
-                .as_ref()
-                .expect("CI observation")
-                .system,
-            ""
+                .and_then(|observation| observation.ci_observation.as_deref()),
+            directory.path().join("bundle.json").to_str()
         );
-        drop(directory);
     }
 }

@@ -42,9 +42,9 @@ enabled unless `--no-project-config` is given.
 
 | ID          | Criteria                                                                   | Verification                        |
 | ----------- | -------------------------------------------------------------------------- | ----------------------------------- |
-| FR-004-AC-1 | `--config-root` selects the config root for the run                        | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-004-AC-1 | `--config-root` selects the config root for the run                        | Test |
 | FR-004-AC-2 | With no `--config-root`, the root falls back to `IX_CONFIG_ROOT`, then `IX_HOME`, then to `~/.ix` | Test |
-| FR-004-AC-3 | `--no-project-config` disables the project config root                     | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-004-AC-3 | `--no-project-config` disables the project config root                     | Test |
 | FR-004-AC-4 | `IX_CONFIG_ROOT` selects the module home for `quoin module list` and `quoin module ensure-defaults`, ahead of `IX_HOME` | Test |
 
 ## Dependencies

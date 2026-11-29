@@ -103,42 +103,6 @@ fn malformed_trace_ids_refuse_the_whole_stream_at_their_line() {
 }
 
 #[test]
-#[trace("FR-069-AC-7")]
-fn inventory_names_each_native_format_and_its_real_producer_verdict() {
-    let inventory = include_str!("../../../../docs/campaign-native-result-inventory.md");
-    for row in [
-        "| JUnit-compatible test reports",
-        "| SARIF",
-        "| cargo-mutants",
-        "| Audit-script / normalized entries",
-        "| Advisory scans",
-        "| Measurements",
-        "| Contract conformance JSONL",
-        "| Differential reports",
-        "| tl-mltl live differential outputs",
-        "| Corpus reports",
-        "| Kani outputs",
-        "| Solver analysis reports",
-        "| Counterexamples",
-        "| Domain-specific proof reports",
-    ] {
-        let line = inventory
-            .lines()
-            .find(|line| line.starts_with(row))
-            .unwrap_or_else(|| panic!("inventory lacks scope item {row}"));
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        assert!(cells.len() >= 5, "incomplete inventory row: {line}");
-        assert!(!cells[2].is_empty(), "row has no named producer: {line}");
-        assert!(!cells[3].is_empty(), "row has no recorded verdict: {line}");
-    }
-    assert!(inventory.contains(
-        "filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas"
-    ));
-    assert!(inventory.contains("tests/fixtures/evidence/contract-conformance-real.jsonl"));
-    assert!(inventory.contains("quire-analyze run-package"));
-}
-
-#[test]
 #[trace("FR-069-CON-2")]
 fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
     let entry = parse_contract_conformance(TRACES)
@@ -159,23 +123,32 @@ fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
     );
 }
 
+/// Every refused input shape names the line it was read from.
 #[test]
-#[trace("FR-069-CON-4")]
-fn added_adapter_inventory_identifies_its_producer_and_real_sample() {
-    let inventory = include_str!("../../../../docs/campaign-native-result-inventory.md");
-    let real_differential_sample = include_str!(
-        "../../../../tests/fixtures/evidence/differential-report-v2/agreement-satisfied.json"
-    );
-    assert!(!real_differential_sample.is_empty());
-    assert!(inventory.contains("### `contract-conformance`"));
-    assert!(inventory.contains(
-        "`filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas`"
-    ));
-    assert!(inventory.contains("`tests/fixtures/evidence/contract-conformance-real.jsonl`"));
-    assert!(inventory.contains("### `differential-report`"));
-    assert!(inventory.contains("`quire-analyze run-package`"));
-    assert!(
-        inventory
-            .contains("`tests/fixtures/evidence/differential-report-v2/agreement-satisfied.json`")
-    );
+#[trace("FR-069-AC-4")]
+fn every_malformed_conformance_input_is_refused_naming_its_line() {
+    let valid = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"good","status":"match"}"#;
+    let with = |from: &str, to: &str| valid.replace(from, to);
+    let cases = [
+        with(
+            "filament.contract.conformance-jsonl",
+            "other.protocol-jsonl",
+        ),
+        with("jsonl/v1", "jsonl/v2"),
+        with(r#""status":"match""#, r#""status":"skipped""#),
+        with(r#""corpus_id":"c","#, ""),
+        with(r#""operation":"o","#, ""),
+        with(r#""fixture_id":"good","#, ""),
+        with(r#","status":"match""#, ""),
+        "{not json".to_owned(),
+    ];
+    for bad in &cases {
+        assert_ne!(bad, valid, "each case changes the valid row");
+        let error = parse_contract_conformance(&format!("{valid}\n{bad}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("line 2"), "{bad}: {error}");
+    }
+    let empty = parse_contract_conformance("\n\n").unwrap_err().to_string();
+    assert!(empty.contains("no conformance rows"), "{empty}");
 }

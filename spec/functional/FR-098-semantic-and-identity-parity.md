@@ -12,9 +12,8 @@ relationships:
 ## Description
 
 Quoin SHALL preserve the observable semantics of every ported capability,
-including each refusal and non-success path, and SHALL produce byte-identical
-canonical serializations from the Rust implementation and the implementation
-it replaces, compared byte for byte. No difference is exempt. No digest is computed or compared anywhere in the port, except the FR-063 record digest that binds a signed approval to the exact record bytes.
+including each refusal and non-success path, and SHALL produce canonical
+serializations whose bytes are determined by the parsed value alone. No digest is computed or compared anywhere in the port, except the FR-063 record digest that binds a signed approval to the exact record bytes.
 
 ## Inputs
 
@@ -44,27 +43,26 @@ it replaces, compared byte for byte. No difference is exempt. No digest is compu
   and normalized diagnostic shape with the committed expected fixture captured
   from the retained implementation before cutover.
 - Quoin SHALL treat a validation verdict as contractual and SHALL treat
-  diagnostic message text as non-contractual, comparing diagnostics as the
-  normalized tuple of instance location, schema keyword and schema path.
+  diagnostic message text as non-contractual.
 - Quoin SHALL preserve every refusal and non-success path a ported capability
   had, including refusals for malformed input, stale records, tampered records
   and unavailable hosts.
 - Quoin SHALL obtain RFC 8785 encoding from `quire-canonical` and implement
   store identity and atomic-write operations only in `quoin-store`.
-- That path SHALL produce the same bytes as the retained implementation for
-  the same input. Record identifiers
+- That path SHALL produce the same JCS bytes for the same parsed value,
+  whatever the member order of the source document. Record identifiers
   are opaque random UUIDs (v4) assigned once when a record is written, stored,
   and compared as exact strings, and a record is stored as `<recordId>.json`;
   an identifier is never derived from content.
-- Quoin SHALL port the retained strict JSON parser's refusal boundary — its
-  refusal of a UTF-8 byte-order mark, of non-fatal UTF-8 and of trailing content
-  — and SHALL compare those refusals as part of parity, because they guard
-  canonicalization rather than following it.
+- Quoin SHALL keep the strict JSON parser's refusal boundary — its refusal of a
+  UTF-8 byte-order mark, of non-fatal UTF-8 and of trailing content — ahead of
+  canonicalization, because those refusals guard it rather than follow it.
 - Before a store-backed capability cuts over, Quoin SHALL read every record in
   every reachable store through Rust, write it back, and SHALL refuse the
   cutover if the written bytes differ from the stored bytes.
-- Quoin SHALL test JCS canonicalization over adversarial Unicode, number-format
-  and key-order inputs.
+- Quoin SHALL canonicalize `-0` and `0` to one JCS form, keep a `__proto__`
+  member as data, and order integer-like member names as strings in JCS and
+  numerically in the pretty canonical form.
 - The former retained TypeScript `fast-check` population under `tests/props`
   was absent at native cutover. Its one-to-one port obligation is withdrawn
   with FR-098-AC-6; future native regression properties are scoped by their
@@ -87,7 +85,7 @@ it replaces, compared byte for byte. No difference is exempt. No digest is compu
 ## Error Conditions
 
 A differing canonical result, a differing exit status, a differing normalized
-diagnostic tuple, any byte difference during replay, an unreadable store and a
+diagnostic shape, any byte difference during replay, an unreadable store and a
 differential run whose compared population is empty each block cutover.
 
 ## Constraints
@@ -103,10 +101,10 @@ differential run whose compared population is empty each block cutover.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-098-AC-1 | Native Rust tests replay retained expected fixtures over the golden corpora and report the compared population count with each run. | Test |
-| FR-098-AC-2 | For every schema in the corpus, Rust returns the retained expected verdict, and diagnostics agree as normalized instance-location, keyword and schema-path tuples. | Property |
+| FR-098-AC-2 | Withdrawn: verdict replay over the golden corpus (`rust/goldens/quoin-quire/assurance-bases.json`) is covered by FR-098-AC-1, and the retained validator's diagnostics were never captured, so there is nothing to compare them with (id not reused). | Withdrawn |
 | FR-098-AC-3 | Withdrawn: the replay of captured records through the retained implementation is gone; records are checked by behavior under FR-063 and FR-064 (id not reused). | Withdrawn |
-| FR-098-AC-4 | JCS canonicalization produces identical bytes for adversarial Unicode, number-format and key-order inputs in both implementations. | Property |
-| FR-098-AC-5 | Each ported refusal path returns the same non-success classification from the Rust implementation as from the retained one. | Property |
+| FR-098-AC-4 | JCS output over adversarial input is determined by the parsed value: source member order does not change the bytes, `-0` and `0` share one form, a `__proto__` member is kept as data, and integer-like member names order as strings in JCS and numerically in the pretty canonical form. | Test |
+| FR-098-AC-5 | Withdrawn: there is no retained implementation to compare refusal classifications with (id not reused). | Withdrawn |
 | FR-098-AC-6 | Withdrawn: the retained TypeScript tests/props population was absent at native cutover, leaving no enumerable property set to port or compare; this identifier is not reused. | Withdrawn |
 | FR-098-AC-7 | Withdrawn: there is no differential run whose population could be zero, and no cutover gate it could satisfy (id not reused). | Withdrawn |
 | FR-098-AC-8 | Validation asserts no `format` keyword in either implementation, and the compared diagnostic set excludes schema-authoring strict-mode diagnostics. | Test |

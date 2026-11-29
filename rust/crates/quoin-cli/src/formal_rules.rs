@@ -50,7 +50,8 @@ pub(crate) fn command() -> Command {
                         .action(ArgAction::Append)
                         .num_args(1)
                         .value_name("FILE"),
-                ),
+                )
+                .args(crate::analysis_evidence::host_arguments()),
         )
 }
 
@@ -62,19 +63,24 @@ pub(crate) fn trust_arguments() -> [Arg; 5] {
     [
         Arg::new("engineering-assurance")
             .long("engineering-assurance")
-            .value_name("ABSOLUTE-PATH"),
+            .value_name("ABSOLUTE-PATH")
+            .help("Engineering Assurance executable that verifies approval tags."),
         Arg::new("allowed-signers")
             .long("allowed-signers")
-            .value_name("ABSOLUTE-PATH"),
+            .value_name("ABSOLUTE-PATH")
+            .help("SSH allowed-signers file; supplied with --engineering-assurance."),
         Arg::new("gitsign-certificate-identity")
             .long("gitsign-certificate-identity")
-            .value_name("IDENTITY"),
+            .value_name("IDENTITY")
+            .help("Expected certificate identity of a gitsign-signed approval tag."),
         Arg::new("gitsign-certificate-oidc-issuer")
             .long("gitsign-certificate-oidc-issuer")
-            .value_name("ISSUER"),
+            .value_name("ISSUER")
+            .help("Expected OIDC issuer of a gitsign-signed approval tag."),
         Arg::new("gitsign-principal")
             .long("gitsign-principal")
-            .value_name("PRINCIPAL"),
+            .value_name("PRINCIPAL")
+            .help("Principal a verified gitsign identity stands for."),
     ]
 }
 
@@ -1041,8 +1047,7 @@ mod tests {
         quoin_test_support::replace_script(
             ea,
             executable_contents(&format!(
-                "cat >/dev/null\nprintf '%s\\n' '{}'; exit 0",
-                result
+                "cat >/dev/null\nprintf '%s\\n' '{result}'; exit 0"
             ))
             .as_bytes(),
         )
@@ -1664,6 +1669,53 @@ mod tests {
         );
     }
 
+    /// Two candidate commits naming three rules, one of them twice.
+    #[cfg(unix)]
+    #[trace("NFR-039-M-1")]
+    #[test]
+    fn status_verifies_each_candidate_commit_once_however_many_rules_it_names() {
+        let (repo, ea, allowed) = command_fixture();
+        committed_sources(
+            repo.path(),
+            &[(
+                "a.native",
+                "language qsl\nprofile core\n// formalizes: FR-001-AC-1\nrule P1 { check x }\nrule P2 { check x }\nrule P3 { check x }\n",
+            )],
+        );
+        let symbol = |label| formal_rule_symbol("a.native", label);
+        let first = approve_symbols(
+            repo.path(),
+            &ea,
+            &[symbol("P1"), symbol("P2"), symbol("P3")],
+        );
+        let second = approve_symbols(repo.path(), &ea, &[symbol("P1"), symbol("P2")]);
+        let capture = tempfile::tempdir().expect("verifier call capture");
+        let calls = capture.path().join("calls");
+        let result = signature(&second, &symbol("P1"));
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(&format!(
+                "cat >> '{}'; printf '\\n' >> '{}'; printf '%s\\n' '{result}'; exit 0",
+                calls.display(),
+                calls.display()
+            ))
+            .as_bytes(),
+        )
+        .expect("replace verifier script with a counting stand-in");
+
+        super::run(&status_matches(repo.path(), &ea, &allowed)).expect("status report");
+
+        let requests = fs::read_to_string(calls).expect("verifier requests");
+        assert_eq!(
+            requests.matches(super::REQUEST_PROTOCOL).count(),
+            2,
+            "{requests}"
+        );
+        for commit in [first, second] {
+            assert_eq!(requests.matches(&commit).count(), 1, "{requests}");
+        }
+    }
+
     #[cfg(unix)]
     #[trace("FR-190-AC-2")]
     #[test]
@@ -1903,38 +1955,11 @@ mod tests {
         assert!(!parent.exists());
     }
 
+    /// The pinned consumer fixture has the same semantic graph. Bind its selected claim and
+    /// reached expression to the exact source span Quoin just emitted, and write the
+    /// lowered package to `package_path`.
     #[cfg(unix)]
-    #[trace("FR-190-AC-11")]
-    #[test]
-    fn select_out_document_is_accepted_by_run_package_consumer() {
-        let (repo, ea, allowed) = command_fixture();
-        let source =
-            "language qsl\nprofile core\n// formalizes: FR-001-AC-1\nrule P1 { check x }\n";
-        committed_sources(repo.path(), &[("approved/rule.native", source)]);
-        let symbol = formal_rule_symbol("approved/rule.native", "P1");
-        approve_symbols(repo.path(), &ea, &[symbol]);
-        let selection_path = repo.path().join("selection.json");
-
-        let (report, selection) = run_with_selection(repo.path(), &ea, &allowed, &selection_path);
-        let approved = report["rules"]
-            .as_array()
-            .expect("status rules")
-            .iter()
-            .find(|rule| rule["state"] == "approved")
-            .expect("approved rule");
-        let start = approved["declaration_range"]["start"]
-            .as_u64()
-            .expect("declaration start");
-        let end = approved["declaration_range"]["end"]
-            .as_u64()
-            .expect("declaration end");
-        assert_eq!(selection["spans"].as_array().unwrap().len(), 1);
-        assert_eq!(selection["spans"][0]["identity"], "approved/rule.native");
-        assert_eq!(selection["spans"][0]["start"], start);
-        assert_eq!(selection["spans"][0]["end"], end);
-
-        // The pinned consumer fixture has the same semantic graph. Bind its selected claim and
-        // reached expression to the exact source span Quoin just emitted.
+    fn write_consumer_package(package_path: &std::path::Path, start: u64, end: u64) {
         let mut package: Value = serde_json::from_slice(include_bytes!(
             "../tests/fixtures/formal-rules/checked-package-v2-success.json"
         ))
@@ -2000,15 +2025,48 @@ mod tests {
                 work_limit: u64::MAX,
             },
         );
-        let package_path = repo.path().join("checked-package.json");
         fs::write(
-            &package_path,
+            package_path,
             lowered
                 .package
                 .canonical_bytes()
                 .expect("lowered package bytes"),
         )
         .expect("write checked package");
+    }
+
+    #[cfg(unix)]
+    #[trace("FR-190-AC-11")]
+    #[test]
+    fn select_out_document_is_accepted_by_run_package_consumer() {
+        let (repo, ea, allowed) = command_fixture();
+        let source =
+            "language qsl\nprofile core\n// formalizes: FR-001-AC-1\nrule P1 { check x }\n";
+        committed_sources(repo.path(), &[("approved/rule.native", source)]);
+        let symbol = formal_rule_symbol("approved/rule.native", "P1");
+        approve_symbols(repo.path(), &ea, &[symbol]);
+        let selection_path = repo.path().join("selection.json");
+
+        let (report, selection) = run_with_selection(repo.path(), &ea, &allowed, &selection_path);
+        let approved = report["rules"]
+            .as_array()
+            .expect("status rules")
+            .iter()
+            .find(|rule| rule["state"] == "approved")
+            .expect("approved rule");
+        let start = approved["declaration_range"]["start"]
+            .as_u64()
+            .expect("declaration start");
+        let end = approved["declaration_range"]["end"]
+            .as_u64()
+            .expect("declaration end");
+        assert_eq!(selection["spans"].as_array().expect("spans").len(), 1);
+        assert_eq!(selection["spans"][0]["identity"], "approved/rule.native");
+        assert_eq!(selection["spans"][0]["start"], start);
+        assert_eq!(selection["spans"][0]["end"], end);
+
+        let package_path = repo.path().join("checked-package.json");
+        write_consumer_package(&package_path, start, end);
         let output_path = repo.path().join("consumer-report.json");
         let arguments = [
             "--package",

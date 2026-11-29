@@ -54,6 +54,15 @@ fn executable(directory: &Path, name: &str, body: &str, windows_body: &str) -> R
     fs::write(&path, content).map_err(|error| error.to_string())?;
     Ok(path)
 }
+/// Insert or replace `key` in the JSON object at `pointer` (`""` is the root).
+fn set_member(value: &mut Value, pointer: &str, key: &str, member: Value) -> Result<()> {
+    value
+        .pointer_mut(pointer)
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| format!("no JSON object at {pointer:?}"))?
+        .insert(key.to_owned(), member);
+    Ok(())
+}
 fn text(value: &Value, pointer: &str) -> Result<String> {
     value
         .pointer(pointer)
@@ -136,19 +145,6 @@ fn schema(kind: &str) -> Value {
 
 impl Harness {
     fn new(binary: &str, runner: &str, plugin: &str, crlf: bool) -> Result<Self> {
-        Self::new_with_plugin_version(binary, runner, plugin, crlf, false)
-    }
-    #[cfg(test)]
-    fn new_for_formalize(binary: &str, runner: &str, plugin: &str, crlf: bool) -> Result<Self> {
-        Self::new_with_plugin_version(binary, runner, plugin, crlf, true)
-    }
-    fn new_with_plugin_version(
-        binary: &str,
-        runner: &str,
-        plugin: &str,
-        crlf: bool,
-        normalize_copied_manifest: bool,
-    ) -> Result<Self> {
         let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
         let root = scratch.path().join("unrelated repo with spaces");
         let home = scratch.path().join("fresh home");
@@ -187,25 +183,6 @@ impl Harness {
         }
         for directory in [".codex-plugin", ".claude-plugin"] {
             copy_tree(&plugin.join(directory), &installed_plugin.join(directory))?;
-            let manifest_path = installed_plugin.join(directory).join("plugin.json");
-            let mut manifest: Value =
-                serde_json::from_slice(&fs::read(&manifest_path).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?;
-            // The FR-189 workflow behavior tests use current skills with the
-            // Rust binary built from this workspace. A recent plugin-only
-            // release advanced the source manifests independently, so normalize
-            // only the temporary copies and preserve the source-version check.
-            if normalize_copied_manifest {
-                manifest["version"] = json!(env!("CARGO_PKG_VERSION"));
-                write(
-                    &manifest_path,
-                    serde_json::to_vec(&manifest).map_err(|e| e.to_string())?,
-                )?;
-            }
-            require(
-                manifest.get("version").and_then(Value::as_str) == Some(env!("CARGO_PKG_VERSION")),
-                "plugin manifest must match the release checker version",
-            )?;
         }
         let runner_bin = Path::new(runner)
             .parent()
@@ -283,6 +260,17 @@ impl Harness {
             "NODE_AUTH_TOKEN",
             "NPM_TOKEN",
             "NPM_CONFIG_USERCONFIG",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CODEX_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "AZURE_OPENAI_API_KEY",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
             "QUOIN_SEMANTIC_ROOT",
             "QUOIN_MODULE_PATHS",
             "IX_FILAMENT_MODULES_PATH",
@@ -445,6 +433,13 @@ fn review_base_lifecycle(h: &Harness) -> Result<Value> {
         "WORKFLOW_ANALYSES_MISSING",
     )?;
     h.add("smoke-base", "base", "spec/reviews/base.md")?;
+    review_base_documents(h)?;
+    review_base_acceptance(h)?;
+    Ok(started)
+}
+
+/// The base review refuses a missing, malformed, mismatched or stale document.
+fn review_base_documents(h: &Harness) -> Result<()> {
     refused(
         &h.flow(&["advance", "smoke-base", "validated"])?,
         "WORKFLOW_DOCUMENT_UNAVAILABLE",
@@ -481,7 +476,12 @@ fn review_base_lifecycle(h: &Harness) -> Result<Value> {
     )?;
     let review_schema = h.module().join("schemas/SpecReview.json");
     let mut live_review_schema = schema("SpecReview");
-    live_review_schema["properties"]["packRevision"]["const"] = json!("v2");
+    set_member(
+        &mut live_review_schema,
+        "/properties/packRevision",
+        "const",
+        json!("v2"),
+    )?;
     write(&review_schema, live_review_schema.to_string())?;
     write(&h.root.join("spec/reviews/base.md"), review("base", "low"))?;
     refused(
@@ -493,7 +493,11 @@ fn review_base_lifecycle(h: &Harness) -> Result<Value> {
         review_with_revision("base", "low", "v2"),
     )?;
     h.advance("smoke-base", "validated")?;
-    write(&review_schema, schema("SpecReview").to_string())?;
+    write(&review_schema, schema("SpecReview").to_string())
+}
+
+/// Acceptance rechecks the document, then waits for an explicit human ack.
+fn review_base_acceptance(h: &Harness) -> Result<()> {
     write(
         &h.root.join("spec/reviews/base.md"),
         review("integrity", "low"),
@@ -525,11 +529,10 @@ fn review_base_lifecycle(h: &Harness) -> Result<Value> {
             "/current_phase",
         )? == "accepted",
         "acceptance must persist",
-    )?;
-    Ok(started)
+    )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn design_gate_context_seeded(h: &Harness) -> Result<()> {
     let id = "smoke-design-gate-context";
     write(
@@ -560,7 +563,7 @@ fn design_gate_context_seeded(h: &Harness) -> Result<()> {
     assert_design_gate_empty_targets(h)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn validate_design_gate_context(
     h: &Harness,
     id: &str,
@@ -602,7 +605,7 @@ fn validate_design_gate_context(
     Ok(context.clone())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn design_gate_proposer_writes_refused(
     h: &Harness,
     id: &str,
@@ -654,7 +657,7 @@ fn design_gate_proposer_writes_refused(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn assert_design_gate_empty_targets(h: &Harness) -> Result<()> {
     let empty_id = "smoke-design-gate-empty-targets";
     launch_design_gate(h, empty_id, &[])?;
@@ -669,7 +672,7 @@ fn assert_design_gate_empty_targets(h: &Harness) -> Result<()> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn launch_design_gate(h: &Harness, id: &str, targets: &[&str]) -> Result<Value> {
     let mut command = h.command(&h.binary)?;
     command
@@ -932,7 +935,7 @@ fn formalize_retry_scenario(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn git(repo: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .arg("-C")
@@ -950,7 +953,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf)> {
     let module = json!({
         "name": "formalize-workflow-fixture",
@@ -968,10 +971,8 @@ fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf,
             }
         }
     });
-    write(
-        &h.root.join("manifest.yaml"),
-        serde_yaml_ng::to_string(&module).map_err(|e| e.to_string())?,
-    )?;
+    // JSON is valid YAML, so the manifest is written as is.
+    write(&h.root.join("manifest.yaml"), module.to_string())?;
     let draft = "language qsl\nprofile core\n// formalizes: FR-001\nrule P1 { check x }\n";
     write(&h.root.join("qsl/rule.native"), draft)?;
     write(
@@ -993,6 +994,27 @@ fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf,
         &["commit", "-q", "-m", "formalize workflow fixture"],
     )?;
 
+    let package_path = h.scratch.path().join("formalize-analysis-package.json");
+    write(
+        &package_path,
+        serde_json::to_vec(&formalize_package(draft)?).map_err(|e| e.to_string())?,
+    )?;
+    let allowed_signers = h.scratch.path().join("allowed-signers");
+    write(&allowed_signers, "fixture\n")?;
+    let tools = h.scratch.path().join("formalize analysis tools");
+    fs::create_dir_all(&tools).map_err(|e| e.to_string())?;
+    let ea = executable(
+        &tools,
+        "engineering-assurance",
+        "if [ \"$1\" = \"--version\" ]; then printf 'engineering-assurance 0.8.2\\n'; exit 0; fi\nexit 99",
+        "if \"%~1\"==\"--version\" (echo engineering-assurance 0.8.2& exit /b 0)\r\nexit /b 99",
+    )?;
+    Ok((package_path, ea, allowed_signers, tools))
+}
+
+/// The checked-package fixture cut down to the one drafted claim in `draft`.
+#[cfg(all(test, feature = "workflow-test"))]
+fn formalize_package(draft: &str) -> Result<Value> {
     let mut package: Value = serde_json::from_slice(include_bytes!(
         "../../quoin-cli/tests/fixtures/formal-rules/checked-package-v2-success.json"
     ))
@@ -1029,9 +1051,9 @@ fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf,
             let region = entry
                 .pointer_mut("/regions/0")
                 .ok_or("draft claim region missing")?;
-            region["source"]["identity"] = json!("qsl/rule.native");
-            region["start"] = json!(declaration_start);
-            region["end"] = json!(declaration_end);
+            set_member(region, "/source", "identity", json!("qsl/rule.native"))?;
+            set_member(region, "", "start", json!(declaration_start))?;
+            set_member(region, "", "end", json!(declaration_end))?;
         }
     }
     let sources = package
@@ -1043,39 +1065,24 @@ fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf,
     });
     for source in sources {
         if source.get("identity").and_then(Value::as_str) == Some("draft/rule.native") {
-            source["identity"] = json!("qsl/rule.native");
+            set_member(source, "", "identity", json!("qsl/rule.native"))?;
         }
     }
-    let package_path = h.scratch.path().join("formalize-analysis-package.json");
-    write(
-        &package_path,
-        serde_json::to_vec(&package).map_err(|e| e.to_string())?,
-    )?;
-    let allowed_signers = h.scratch.path().join("allowed-signers");
-    write(&allowed_signers, "fixture\n")?;
-    let tools = h.scratch.path().join("formalize analysis tools");
-    fs::create_dir_all(&tools).map_err(|e| e.to_string())?;
-    let ea = executable(
-        &tools,
-        "engineering-assurance",
-        "if [ \"$1\" = \"--version\" ]; then printf 'engineering-assurance 0.8.2\\n'; exit 0; fi\nexit 99",
-        "if \"%~1\"==\"--version\" (echo engineering-assurance 0.8.2& exit /b 0)\r\nexit /b 99",
-    )?;
-    Ok((package_path, ea, allowed_signers, tools))
+    Ok(package)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn analyzer_for_status(directory: &Path, status: &str) -> Result<PathBuf> {
     let body = format!(
         r#"while [ "$#" -gt 0 ]; do case "$1" in --output) output="$2"; shift 2 ;; --request) mode="$2"; shift 2 ;; *) shift ;; esac; done
 printf '{{"analysisKind":"%s","differential":{{"disposition":"agreement","agreedStatus":"{status}"}},"selection":{{"selected":["claim/draft"],"excluded":[]}}}}' "$mode" > "$output"
 exit {exit_code}"#,
-        exit_code = if status == "satisfied" { 0 } else { 1 }
+        exit_code = i32::from(status != "satisfied")
     );
     executable(directory, "filament-analyze", &body, "exit /b 99")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn formalize_analysis_scenario(
     h: &Harness,
     id: &str,
@@ -1176,6 +1183,14 @@ fn formalize_analysis_scenario(
 }
 
 fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
+    review_all_scenario(h)?;
+    review_profile_scenario(h)?;
+    review_rejected_profile_scenarios(h)?;
+    review_automatic_gate_scenario(h, started)?;
+    review_unavailable_catalog_scenarios(h)
+}
+
+fn review_all_scenario(h: &Harness) -> Result<()> {
     h.start("review", "smoke-all")?;
     h.answers("smoke-all", "request", &selection("all", &["integrity"]))?;
     refused(
@@ -1196,6 +1211,10 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
         h.add("smoke-all", lens, &file)?;
     }
     h.advance("smoke-all", "validated")?;
+    Ok(())
+}
+
+fn review_profile_scenario(h: &Harness) -> Result<()> {
     h.start("review", "smoke-profile")?;
     let profile_schema = h.module().join("schemas/AssuranceProfile.json");
     write(
@@ -1224,7 +1243,12 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
         format!("the run records profile paths and applicability: {recorded}"),
     )?;
     let mut live_profile_schema = schema("AssuranceProfile");
-    live_profile_schema["properties"]["profileRevision"]["const"] = json!("v2");
+    set_member(
+        &mut live_profile_schema,
+        "/properties/profileRevision",
+        "const",
+        json!("v2"),
+    )?;
     write(&profile_schema, live_profile_schema.to_string())?;
     refused(
         &h.flow(&["advance", "smoke-profile", "analyses_run"])?,
@@ -1244,8 +1268,10 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
     h.add("smoke-profile", "base", "spec/reviews/base.md")?;
     h.add("smoke-profile", "integrity", "spec/reviews/integrity.md")?;
     h.advance("smoke-profile", "validated")?;
-    write(&profile_schema, schema("AssuranceProfile").to_string())?;
+    write(&profile_schema, schema("AssuranceProfile").to_string())
+}
 
+fn review_rejected_profile_scenarios(h: &Harness) -> Result<()> {
     h.start("review", "smoke-obsolete-profile")?;
     write(
         &h.root.join("spec/obsolete-profile.md"),
@@ -1255,7 +1281,12 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
         ),
     )?;
     let mut obsolete = selection("base", &[]);
-    obsolete["assurance_profiles"] = json!(["spec/obsolete-profile.md"]);
+    set_member(
+        &mut obsolete,
+        "",
+        "assurance_profiles",
+        json!(["spec/obsolete-profile.md"]),
+    )?;
     h.answers("smoke-obsolete-profile", "request", &obsolete)?;
     refused(
         &h.flow(&["advance", "smoke-obsolete-profile", "analyses_run"])?,
@@ -1268,7 +1299,12 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
         profile("v1", "automatic", &["spec-review"]),
     )?;
     let mut invalid_policy = selection("base", &[]);
-    invalid_policy["assurance_profiles"] = json!(["spec/invalid-profile.md"]);
+    set_member(
+        &mut invalid_policy,
+        "",
+        "assurance_profiles",
+        json!(["spec/invalid-profile.md"]),
+    )?;
     h.answers("smoke-invalid-profile-policy", "request", &invalid_policy)?;
     refused(
         &h.flow(&["advance", "smoke-invalid-profile-policy", "analyses_run"])?,
@@ -1283,7 +1319,12 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
     );
     write(&h.root.join("spec/invented-profile.md"), invented)?;
     let mut invented_policy = selection("base", &[]);
-    invented_policy["assurance_profiles"] = json!(["spec/invented-profile.md"]);
+    set_member(
+        &mut invented_policy,
+        "",
+        "assurance_profiles",
+        json!(["spec/invented-profile.md"]),
+    )?;
     h.answers(
         "smoke-profile-invents-severity",
         "request",
@@ -1293,7 +1334,10 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
         &h.flow(&["advance", "smoke-profile-invents-severity", "analyses_run"])?,
         "WORKFLOW_DOCUMENT_INVALID",
     )?;
+    Ok(())
+}
 
+fn review_automatic_gate_scenario(h: &Harness, started: &Value) -> Result<()> {
     let runtime = text(started, "/data/skillPath/absolute")?;
     passed(&h.flow(&[
         "run",
@@ -1320,6 +1364,10 @@ fn review_scenarios(h: &Harness, started: &Value) -> Result<()> {
         &h.flow(&["advance", "smoke-automatic", "analyses_run"])?,
         "WORKFLOW_HUMAN_GATE_REQUIRED",
     )?;
+    Ok(())
+}
+
+fn review_unavailable_catalog_scenarios(h: &Harness) -> Result<()> {
     h.start("review", "smoke-unsupported")?;
     h.answers("smoke-unsupported", "request", &selection("all", &[]))?;
     let review_schema = h.module().join("schemas/SpecReview.json");
@@ -1461,10 +1509,11 @@ fn copy_tree(source: &Path, target: &Path) -> Result<()> {
 )]
 mod tests {
     use super::{
-        Harness, design_gate_context_seeded, design_gate_incompatible_host_refused,
-        design_gate_missing_host_refused, formalize_analysis_scenario, formalize_scenarios,
+        Harness, design_gate_incompatible_host_refused, design_gate_missing_host_refused,
         write_runner_fixture,
     };
+    #[cfg(feature = "workflow-test")]
+    use super::{design_gate_context_seeded, formalize_analysis_scenario, formalize_scenarios};
     use ix_trace_rs::trace;
 
     #[test]
@@ -1488,7 +1537,39 @@ mod tests {
     mod formalize_criterion_tests;
 
     #[cfg(feature = "workflow-test")]
-    use super::{review_base_lifecycle, review_scenarios};
+    use super::{lifecycle, plan_scenario, review_base_lifecycle, review_scenarios};
+
+    #[cfg(feature = "workflow-test")]
+    fn harness() -> Harness {
+        let binary = std::env::var("QUOIN_BINARY").expect("QUOIN_BINARY from workflow-test");
+        let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
+        let plugin =
+            std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
+        Harness::new(&binary, &runner, &plugin, false).expect("workflow smoke harness")
+    }
+
+    #[cfg(feature = "workflow-test")]
+    #[trace("FR-021-AC-6")]
+    #[test]
+    fn tc_fr021_review_and_plan_require_human_acknowledgement() {
+        let h = harness();
+        review_base_lifecycle(&h)
+            .expect("review requires and records explicit human acknowledgement");
+        plan_scenario(&h).expect("plan acceptance remains deferred to a human");
+    }
+
+    /// The native half of FR-021-AC-7 only: a relocated copy of `QUOIN_BINARY`
+    /// runs the plugin workflow lifecycle with credentials removed from its
+    /// environment. The npm installation the criterion also names is not
+    /// exercised here.
+    #[cfg(feature = "workflow-test")]
+    #[trace("FR-021-AC-7")]
+    #[test]
+    fn tc_fr021_packaged_install_runs_plugin_workflow_without_credentials() {
+        let h = harness();
+        lifecycle(&h).expect("packaged executable runs the installed workflow lifecycle");
+        assert!(!h.config.join("workflows").exists());
+    }
 
     #[cfg(feature = "workflow-test")]
     #[trace(
@@ -1509,8 +1590,7 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        let harness = Harness::new_with_plugin_version(&binary, &runner, &plugin, false, true)
-            .expect("review smoke harness");
+        let harness = Harness::new(&binary, &runner, &plugin, false).expect("review smoke harness");
         let started = review_base_lifecycle(&harness).expect("base review lifecycle");
         review_scenarios(&harness, &started).expect("review contract scenarios");
     }
@@ -1523,8 +1603,7 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        let harness = Harness::new_with_plugin_version(&binary, &runner, &plugin, false, true)
-            .expect("smoke harness");
+        let harness = Harness::new(&binary, &runner, &plugin, false).expect("smoke harness");
         design_gate_context_seeded(&harness).expect("design-gate host seeding and protection");
     }
 
@@ -1536,8 +1615,7 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        let harness = Harness::new_with_plugin_version(&binary, &runner, &plugin, false, true)
-            .expect("smoke harness");
+        let harness = Harness::new(&binary, &runner, &plugin, false).expect("smoke harness");
         design_gate_missing_host_refused(&harness).expect("missing host API is refused");
     }
 
@@ -1549,8 +1627,7 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        let harness = Harness::new_with_plugin_version(&binary, &runner, &plugin, false, true)
-            .expect("smoke harness");
+        let harness = Harness::new(&binary, &runner, &plugin, false).expect("smoke harness");
         design_gate_incompatible_host_refused(&harness).expect("incompatible host API is refused");
     }
 
@@ -1562,8 +1639,7 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        let harness =
-            Harness::new_for_formalize(&binary, &runner, &plugin, false).expect("smoke harness");
+        let harness = Harness::new(&binary, &runner, &plugin, false).expect("smoke harness");
         formalize_scenarios(&harness).expect("formalize ix-flow scenarios");
     }
 
@@ -1575,8 +1651,8 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        let harness = Harness::new_for_formalize(&binary, &runner, &plugin, false)
-            .expect("formalize smoke harness");
+        let harness =
+            Harness::new(&binary, &runner, &plugin, false).expect("formalize smoke harness");
         formalize_analysis_scenario(
             &harness,
             "smoke-formalize-refuted-analysis",

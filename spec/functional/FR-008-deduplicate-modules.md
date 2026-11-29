@@ -13,14 +13,13 @@ relationships:
 
 ## Description
 
-The catalog loader SHALL include each resolved module root and each module name
-only once, keeping the first occurrence, so that a module supplied earlier in the
-assembly order — for example via `QUOIN_MODULE_PATHS` — overrides an installed
-module that declares the same name.
+The catalog loader SHALL include each module name only once, keeping the first
+occurrence, so that a module supplied earlier in the assembly order — for example
+via `QUOIN_MODULE_PATHS` — overrides an installed module that declares the same
+name.
 
 ## Behavior
 
-- The loader SHALL skip a resolved module root it has already loaded.
 - The loader SHALL skip a module whose declared name it has already loaded.
 - Because `QUOIN_MODULE_PATHS` roots are assembled first
   ([FR-007](./FR-007-assemble-module-roots.md)), an environment-supplied module
@@ -30,8 +29,8 @@ module that declares the same name.
 
 | ID          | Criteria                                                                       | Verification           |
 | ----------- | ------------------------------------------------------------------------------ | ---------------------- |
-| FR-008-AC-1 | A repeated module root is loaded only once                                     | None (no native test is tagged to this criterion; PLAT-1045) |
-| FR-008-AC-2 | A second module declaring an already-seen name is skipped, including its types | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-008-AC-1 | Withdrawn: a repeated root declares an already-seen name, so skipping it has no effect beyond FR-008-AC-2 (id not reused). | Withdrawn |
+| FR-008-AC-2 | A second module declaring an already-seen name is skipped, including its types | Test |
 
 ## Dependencies
 

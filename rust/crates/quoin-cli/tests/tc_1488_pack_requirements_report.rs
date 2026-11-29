@@ -1641,14 +1641,14 @@ fn tc_1488_011_the_json_validates_against_the_schema_of_the_pack_report_type() {
 
 #[trace("FR-140-AC-12")]
 #[test]
-fn tc_1488_012_the_retained_discharge_help_lists_pack_and_context() {
+fn tc_1488_012_the_discharge_help_lists_pack_and_context() {
     let env = env();
     let help = env.run(&["discharge", "--help"]);
     assert!(help.status.success(), "{}", text(&help));
     let printed = stdout(&help);
     assert!(printed.contains("--pack"), "{printed}");
     assert!(printed.contains("--context"), "{printed}");
-    assert!(printed.contains("[--binding <value>]"), "{printed}");
+    assert!(printed.contains("--binding <binding>"), "{printed}");
 }
 
 #[trace("FR-140-AC-9")]

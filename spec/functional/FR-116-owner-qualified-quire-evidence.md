@@ -25,16 +25,13 @@ verification act supplies positive evidence for one exact selected obligation
 and its declared method. Inspection, Analysis, an executed gate and an executed
 doctest can qualify without being source-symbol declarations.
 
-This is the **normative owner contract; the Analysis-act qualifier is implemented**. It supplies the
-missing positive qualification premises identified by PLAT-1196. The shipped
-`quoin_evidence::qualify` computation qualifies analysis acts and is exercised
-by swap-and-refuse tests (PLAT-1790). Not yet implemented: Inspection, gate and
-doctest qualification, and the `selection-mismatch`, `invalid-target` and
-`ambiguous-target` causes, which the qualifier cannot yet produce. No live
-positive qualification has been performed (an admitted actor needs a real
-signature verifier; STD-717), so this contract claims no performed
-verification act or discharged downstream criterion. PLAT-1162's apparatus
-intake is a separate concern and does not establish these premises.
+This is the **normative owner contract**. `quoin_evidence::qualify` qualifies
+Analysis, executed-gate, executed-doctest and manual Inspection acts and
+reports a signed waiver as `waived`. A manual Analysis act has no producer
+definition yet. No live positive qualification has been performed, so this
+contract claims no performed verification act or discharged downstream
+criterion. PLAT-1162's apparatus intake is a separate concern and does not
+establish these premises.
 
 The contract uses [FR-030](./FR-030-evidence-store.md)'s canonical store,
 [FR-032](./FR-032-evidence-auditor.md)'s existing audit and
@@ -58,9 +55,80 @@ record and auditor behavior. Source revision and freshness for this additional
 path SHALL instead be checked using correlated observations supplied at
 qualification time. A store record alone cannot answer those questions.
 
-Waiver authority and the final strict disposition of an owner-recognized waiver
-remain separate policy decisions under quire-rs FR-078. This contract decides positive
-verification only; it does not decide that pending policy.
+The strict waiver policy is decided by quire-rs FR-078-AC-8: a waiver is the
+`waived` cause, adds no claim, and is rejected by strict mode under
+`WaiverPolicy::Reject`, the default. This contract decides positive
+verification only.
+
+### Admitted observation artifacts
+
+The host admits three artifacts. A field copied from any of them into another
+input establishes nothing.
+
+| Artifact | Form | Admission |
+|---|---|---|
+| CI execution observation | An in-toto statement of predicate type `application/vnd.agent-ix.execution-observation.v1+json`, version 1, signed by the producing GitHub workflow over the files the job produced. The predicate states the job, the selected targets, each sub-invocation (argument vector, tool and version, features, non-secret environment, configuration sources, exit code and result) and each documentation example result. | Engineering-assurance `execution-observation-verify` authenticates the bundle and its subjects. The host then reads the live run attempt, job and triggering actor through `gh api` and refuses a contradiction. |
+| Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the host's allowed-signers file. |
+| Waiver | `quoin.waiver/v1` JSON in the repository: obligation, exact target, approval reference and reason. | As for an Inspection attestation. |
+
+**Authority rule.** The principals of the allowed-signers file are the
+organization owners. The actor of a manual record is the mapped signer of its
+introducing commit. The actor of a CI gate or doctest act is the triggering
+actor of the run when GitHub reports that actor as an active organization
+owner. The actor of an Analysis act is the signer of the record (FR-184). An
+admitted owner is authorized for every obligation in the selected inventory; no
+input claims a scope.
+
+**Reliance.** Each act kind needs its own FR-093 decision for its positive use:
+`qualify-analysis-act`, `qualify-inspection-act`, `qualify-gate-act` and
+`qualify-doctest-act`. The host counts a decision only when an admitted owner's
+signed commit introduced it (FR-093-AC-10).
+
+**Store discovery.** The host reads every `*.json` file under
+`spec/evidence/inspections` and `spec/evidence/waivers`; the caller names none.
+A file the checked-out commit holds that is missing or edited in the checkout
+refuses the read, so a failing record cannot be left out. With a signature
+verifier, the host also walks the first-parent history of each store directory,
+including `spec/evidence/trust`: a commit that removed or rewrote the bytes of an
+admitted record, and that does not itself admit a signer, refuses the read unless
+the checked-out commit holds those bytes again. A shallow checkout cannot show
+that history, so no record in it admits a signer. A record of a protocol this
+build does not read is `unevaluated`.
+
+**Selected HEAD.** The selected source HEAD is the commit `git rev-parse HEAD`
+reports for the checkout. A caller value that differs refuses the read.
+
+**Gate and doctest acts.** A gate lane is `cargo clippy` with exactly the
+arguments and features the definition states, `--locked` optionally, and exactly
+`-- -D warnings`; a `RUSTFLAGS`-style variable may only deny warnings, and a
+replaced compiler, a compiler wrapper or `CLIPPY_CONF_DIR` is refused. A gate or
+doctest run comes from the declared workflow, started by `workflow_dispatch` or
+`push`. A doctest invocation is `cargo test --doc` with package, feature, target
+directory and build-mode options only: no `--` arguments, no `--no-run` and no
+configuration override. No environment variable may change what its harness
+prints or runs. This holds for every doctest invocation, and every one passes.
+The examples run without `RUSTC_BOOTSTRAP`. A `compile_fail` example qualifies
+only when the toolchain compared its declared error code: every run used a
+nightly toolchain, or a separate `doctest-error-codes` invocation of the same
+command under `RUSTC_BOOTSTRAP=1` ran.
+
+**Current manual act.** An Inspection's performed revision is its introducing
+commit. It stays current while every material path of the target existed at
+that commit, is unchanged at the selected HEAD and has no uncommitted change or
+untracked file.
+
+`quoin observe exec` and `quoin observe doctest` run one sub-invocation and
+journal what was observed. `quoin observe seal` writes the predicate and the
+SHA-256 checksum file the workflow attests. They authenticate nothing. A tool is
+identified after its invocation. Only a known tool is asked for `--version`,
+`filament-analyze` among them; a report never identifies the program that wrote
+it. A `filament-analyze` that answers no version keeps its result with an empty
+version. Any other invocation that cannot be identified, and one that cannot
+start, is journalled with result `error`. `observe doctest` runs the examples
+with `RUSTC_BOOTSTRAP` removed; when a `compile_fail` example exists it runs the
+command a second time under `RUSTC_BOOTSTRAP=1`, journals it as
+`doctest-error-codes`, takes the outcome of each passing `compile_fail` example
+from that run and fails when it is not `ok`.
 
 ## Inputs
 
@@ -174,7 +242,7 @@ themselves establish these positive per-target observations.
 | Inspection | An actual completed inspection report identifies the exact target, material at the performed revision, performer/attester, applicable inspection questions and their per-target passing findings. Manual association requires owner-authorized scope and an explicit reason CI is not applicable. A schema-valid inspections table or a transcribed `pass` alone is insufficient. |
 | Analysis | An actual completed analysis identifies the target, method/procedure, inputs, result and every act required by its producer definition. A gate-shaped Analysis such as IR FR-038-AC-195 requires observations of **both** warnings-denied Clippy lanes, their actual arguments/features and results, and their association with the required CI `make lint` execution. A one-lane run or a command merely present in a Makefile cannot qualify the whole act. A permitted manual analysis uses the same per-target authority/attestation rule as manual Inspection. |
 | Executed gate | Actual invocation observations identify the gate procedure at the performed revision, each required sub-invocation, effective configuration, exit/result semantics and correlated CI run/attempt/job. A zero exit that masks a failed required sub-invocation does not establish a passing gate. |
-| Executed doctest | Actual harness output identifies the selected documentation example/target, execution mode, required cases and passing results under the observed tool/configuration. Discovery, compilation-only/`no-run`, ignored or skipped examples do not establish execution. A failed or errored example keeps its original outcome. |
+| Executed doctest | Actual harness output identifies the selected documentation example/target, execution mode, required cases and passing results under the observed tool/configuration. Discovery, compilation-only/`no-run`, ignored or skipped examples do not establish execution. A failed or errored example keeps its original outcome. A declared `compile_fail` example is the exception: its expected compiler refusal is the passing act, while a successful compilation or a refusal with a different declared error code is failed. |
 
 For a definition requiring CI, the qualifier SHALL require the actual run,
 attempt, job and invocation association; an arbitrary URL or unrelated green
@@ -216,12 +284,12 @@ the original selected target and locators without manufacturing a
 strict-coverage pass: the consumer still evaluates inventory completeness,
 other requested acts and its inherited strict premises.
 
-The qualifier SHALL NOT interpret a waiver as a passing verification act.
-Unknown waiver-shaped input remains unevaluated with the pending-policy detail
-specified by quire-rs FR-078. An eventual owner-recognized waiver remains a separate
-owner-policy outcome; this contract SHALL NOT map it silently to Pass, Skip,
-Fail or absence, or determine its eventual strict exit. Positive qualification
-can be reviewed independently of that unresolved waiver policy.
+The qualifier SHALL NOT interpret a waiver as a passing verification act, and
+SHALL NOT map it silently to Pass, Skip, Fail or absence. The strict waiver
+policy is decided by quire-rs FR-078-AC-8: an owner-recognized waiver is the
+`waived` cause, adds no claim, and is rejected by strict mode under
+`WaiverPolicy::Reject`, the default. A waiver whose introducing commit admits
+no signer is `unevaluated`. A file with an unknown protocol is refused as input.
 
 ## Constraints
 
@@ -233,12 +301,8 @@ can be reviewed independently of that unresolved waiver policy.
 
 ## Acceptance Criteria
 
-The criteria below are obligations. Existing tests tagged to them exercise the
-Analysis-act qualifier only; the `selection-mismatch`, `invalid-target` and
-`ambiguous-target` clauses of FR-116-AC-8 and AC-13 and the reused
-configuration-name clause of FR-116-AC-10 have no implementation yet. This
-contract claims no live positive qualification and no current downstream
-discharge.
+The criteria below are obligations. This contract claims no live positive
+qualification and no current downstream discharge.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
@@ -246,7 +310,7 @@ discharge.
 | FR-116-AC-2 | A completed manual Inspection with authorized per-target findings and an allowed explicit CI-not-applicable reason can qualify; a valid inspections table, recorded actor name, transcribed pass or missing attestation cannot. | Test |
 | FR-116-AC-3 | The Analysis producer definition for IR FR-038-AC-195 requires actual observations of both warning-denied Clippy lanes and their required CI gate association; one lane, a missing feature/argument, an unexecuted command or a failed lane does not qualify it, and its method remains Analysis. | Test |
 | FR-116-AC-4 | A gate qualifies only when every required sub-invocation and result is observed under its effective configuration; a masked failing sub-invocation is not accepted from the aggregate zero exit. | Test |
-| FR-116-AC-5 | A doctest qualifies from actual passing execution of the required selected examples; discovery-only, no-run, ignored, skipped, failed and errored controls retain their distinct non-qualified outcomes. | Test |
+| FR-116-AC-5 | A doctest qualifies from actual passing execution of the required selected examples; discovery-only, no-run, ignored, skipped, failed and errored controls retain their distinct non-qualified outcomes. For a declared `compile_fail` doctest, the expected compiler refusal is the passing act. A successful compilation is failed, and so is a refusal with a different declared error code. A refusal is never success for any other act. | Test |
 | FR-116-AC-6 | Missing authority is unevaluated; evaluated authority excluding the target/method/use is qualification-rejected. An accepted advisory use or limitation excluding the required act grants no positive verification decision. | Test |
 | FR-116-AC-7 | A mismatched performed revision is wrong-revision, an unavailable performed revision is unevaluated, and a current HEAD paired with an unrelated historical record cannot make it current. No persisted run commit is introduced. | Test |
 | FR-116-AC-8 | A record, source/tool observation or execution witness belonging to a different selection, record/entry, obligation or method cannot qualify the requested act; missing correlation is unevaluated, a different selection is selection-mismatch, and contradictory correlations are record-conflict. | Test |
@@ -258,12 +322,14 @@ discharge.
 | FR-116-AC-14 | Two owner targets with a shared rendered ID are not collapsed; unknown or ambiguous targets cannot qualify, and a shared suite/test-case reference does not grant a sibling target a decision without its own observed act. | Test |
 | FR-116-AC-15 | A genuine healthy audit with no positive owner premises, or a matching FR-093 reliance assessment alone, does not qualify an act; the bridge consumes the owner result rather than a precomputed healthy flag or a second checker. | Test |
 | FR-116-AC-16 | Accepted retained claims create no source symbols/binders or copied store records; legacy no-evidence audit/matrix behavior and the original canonical store formats remain unchanged. | Test |
-| FR-116-AC-17 | Waiver-shaped input produces no positive qualification and remains distinct under quire-rs FR-078's pending owner policy; no fixture or report claims the final recognized-waiver strict policy settled by this contract. | Test |
+| FR-116-AC-17 | A waiver produces no positive qualification and no claim, and remains distinct from Pass, Skip, Fail and absence. A waiver admitted through its signed introducing commit is the `waived` cause (quire-rs FR-078-AC-8, rejected under `WaiverPolicy::Reject`, the default); one that admits no signer is `unevaluated`. | Test |
 | FR-116-AC-18 | The result exposes the host-admission and bounded authority basis for every positive decision; an unadmitted self-asserted context cannot obtain a positive decision merely by copying the expected field values. | Test |
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
+| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
+| FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) for original canonical records and locators; [FR-032](./FR-032-evidence-auditor.md) for the existing shared audit; [FR-093](./FR-093-evidence-producer-trust.md) for bounded owner reliance and invalidation; the original method catalog and the caller's admitted CI/manual/source observations.
 - **Downstream**: quire-rs [FR-078](ix://agent-ix/quire-rs/FR-078) / PLAT-1160's planned bridge and neutral backing projection; IR-1006 method-consumer qualification; the affected IR/RT Inspection and Analysis rows. [FR-115](./FR-115-evidence-backed-test-matrix.md)'s existing join is not itself this opt-in owner qualification.
-- **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract; the owner-recognized waiver representation and final strict policy remain with the policy owner identified by quire-rs FR-078.
+- **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract. The strict waiver policy is decided by quire-rs FR-078-AC-8 (`waived` cause, no claim, rejected under `WaiverPolicy::Reject`, the default).

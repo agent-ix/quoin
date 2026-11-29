@@ -9,7 +9,7 @@ top_claim:
   id: CLAIM-1018-A
   statement: The bounded synthetic widget change is acceptable.
   subject: widget revision 0123456789abcdef
-  evidence_refs: []
+  status: open
 reasoning:
   - id: ARG-1018-A
     statement: Argue from the explicitly reviewed clause disposition.
@@ -20,21 +20,14 @@ assumptions:
   - id: ASM-1018-A
     statement: The test environment represents the bounded target.
     owner: release-owner
-    status: accepted
+    status: confirmed
     review_by: "2026-09-01T00:00:00.000Z"
 participants:
   - id: reviewer-1018
     role: decision reviewer
     authority: may accept or reject this synthetic release
     independence: did not produce the implementation evidence
-challenges:
-  - id: CH-1018-A
-    target: CLAIM-1018-A
-    statement: A bounded recovery case needed review.
-    status: resolved
-    owner: release-owner
-    resolution_refs:
-      - "evidence://experiment/recovery-1018"
+challenges: []
 relationships:
   - target: "ix://example.invalid/widget/AP-1018"
     type: references
@@ -42,5 +35,5 @@ relationships:
 
 # PLAT-1018 CLI fixture (no evidence_refs)
 
-A `top_claim` with an empty `evidence_refs` array, driven through the real
-`quoin assurance --argument` binary (PLAT-1018).
+A `top_claim` with no `evidence_refs`, driven through the real `quoin
+assurance --argument` binary (PLAT-1018).

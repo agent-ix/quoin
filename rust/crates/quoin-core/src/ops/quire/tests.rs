@@ -311,7 +311,7 @@ fn document_snapshot_returns_the_host_selected_paths_and_read_results() {
     let calls = engine.seen.borrow();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].scope, PathBuf::from("/repo"));
-    assert!(calls[0].modules.is_empty());
+    assert_eq!(calls[0].modules, [] as [PathBuf; 0]);
 }
 
 /// Partial design results preserve dropped-relation errors beside valid entries.

@@ -4,20 +4,25 @@
 //! Rust adapters for retained evidence-store commands (quoin#373, Stage 8).
 
 use std::io::Read as _;
+use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
+use quoin_evidence::adapters::{
+    AdapterSelection, FindingParser, osv_advisory_artifact, refuse_artifact, select_finding_adapter,
+};
 use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
 
 pub(crate) mod audit;
 mod mapping_facts;
+mod release_provenance;
 mod test_result;
 
 const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n  discharge/<authority>/<set>/<version>/<clause>.json  attested discharge facts\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence record-discharge  store attested clause-discharge facts\n  quoin evidence approval-subject  print the record id and digest an approval tag signs\n  quoin evidence facts-from-mappings  propose discharge facts from effective controls
-  quoin evidence audit      read the store and report\n  quoin evidence read-back  enumerate and verify the complete inventoried store\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
+  quoin evidence audit      read the store and report\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
 
 #[implements("FR-030-AC-17")]
 fn validate_tool_identity(tool: &str) -> Result<(), String> {
@@ -42,6 +47,7 @@ fn validate_tool_identity(tool: &str) -> Result<(), String> {
 pub(crate) fn command() -> Command {
     Command::new("evidence")
         .about("Record and maintain verification evidence")
+        .long_about(DESCRIPTION)
         .subcommand(
             Command::new("gc")
                 .about("Drop superseded run and scan records, naming any unreadable record it keeps")
@@ -96,41 +102,43 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .arg(Arg::new("suite").long("suite").required(true))
-                .arg(Arg::new("tool").long("tool").required(true))
-                .arg(Arg::new("kind").long("kind"))
-                .arg(Arg::new("lineage").long("lineage"))
-                .arg(Arg::new("discharges").long("discharges"))
-                .arg(Arg::new("adapter").long("adapter"))
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
+                .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
+                .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
+                .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
+                .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
+                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom and differential-report recordings."))
+                .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
                 .arg(
                     Arg::new("run-kind")
                         .long("run-kind")
-                        .value_parser(["analysis", "formal_rule"]),
+                        .value_parser(["analysis", "formal_rule"])
+                        .help("The kind of run recorded."),
                 )
-                .arg(Arg::new("formal-rule-selection").long("formal-rule-selection"))
-                .arg(Arg::new("policy").long("policy"))
-                .arg(Arg::new("results").long("results").required(true))
-                .arg(repo_arg())
-                .arg(Arg::new("module").long("module"))
-                .arg(Arg::new("timestamp").long("timestamp"))
-                .arg(json_arg()),
+                .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
+                .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
+                .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
+                .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
+                .arg(repo_arg().help("Repository root."))
+                .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
+                .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
+                .arg(json_arg().help("Emit the outcome as JSON.")),
         )
         .subcommand(crate::discharge::record_command())
         .subcommand(crate::discharge::approval_subject_command())
         .subcommand(mapping_facts::command())
-        .subcommand(
-            Command::new("read-back")
-                .about("Capture or verify every byte in the inventoried evidence store")
-                .arg(repo_arg())
-                .arg(
-                    Arg::new("baseline")
-                        .long("baseline")
-                        .value_name("FILE")
-                        .help("compare against a previously captured read-back snapshot"),
-                ),
-        )
         .subcommand(test_result::command())
+        .subcommand(release_provenance::command())
         .subcommand(audit::command())
+}
+
+/// The `--adapter` help, listing every name the adapter registry takes.
+#[implements("FR-102-AC-8")]
+fn adapter_help() -> String {
+    format!(
+        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape.",
+        quoin_evidence::adapters::adapter_names().join(", ")
+    )
 }
 
 fn record_command(name: &'static str, help: &'static str) -> Command {
@@ -157,42 +165,11 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "record-discharge" => crate::discharge::record(arguments),
         "approval-subject" => crate::discharge::approval_subject(arguments),
         "facts-from-mappings" => mapping_facts::run(arguments),
-        "read-back" => read_back(arguments),
         "export-test-result" => test_result::run(arguments),
+        "release-provenance" => release_provenance::run(arguments),
         "audit" => audit::run(arguments),
         _ => Err("an unknown evidence command reached dispatch".to_owned()),
     }
-}
-
-#[implements("NFR-025-AC-1")]
-#[implements("NFR-025-AC-2")]
-#[implements("NFR-025-AC-5")]
-fn read_back(arguments: &ArgMatches) -> Result<Response, String> {
-    let repo_path = required(arguments, "repo")?;
-    let repo = std::path::Path::new(&repo_path);
-    let baseline = arguments
-        .get_one::<String>("baseline")
-        .map(|path| quoin_store::readback::read_snapshot(std::path::Path::new(path)))
-        .transpose()
-        .map_err(|error| error.to_string())?;
-    let report = quoin_store::readback::read_back(repo, baseline.as_ref())
-        .map_err(|error| error.to_string())?;
-    let fails = matches!(
-        &report.status,
-        quoin_store::readback::ReadbackStatus::Changed
-            | quoin_store::readback::ReadbackStatus::Inconclusive
-    );
-    let rendered = serde_json::to_string_pretty(&report)
-        .map_err(|error| format!("read-back report serialization failed: {error}"))?;
-    Ok(Response {
-        payload: serde_json::json!({ "rendered": rendered }),
-        diagnostics: Vec::new(),
-        outcome: if fails {
-            ix_cli_kit::exit::Outcome::Partial
-        } else {
-            ix_cli_kit::exit::Outcome::Ok
-        },
-    })
 }
 
 #[implements("FR-030-AC-28")]
@@ -217,6 +194,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     .map_err(|error| format!("results are not UTF-8: {error}"))?;
     let formal_rule_selection = read_formal_rule_selection(arguments)?;
     let policy = read_policy(arguments)?;
+    let artifact = read_producer_artifact(arguments, &results)?;
     let lineage = arguments
         .get_one::<String>("lineage")
         .map(|source| json_input(source))
@@ -239,7 +217,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
-            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy,
+            "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact,
             "results": results, "discharges": discharges, "obligations": coverage.payload.get("obligations").cloned().unwrap_or_else(|| serde_json::json!([])),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": coverage.payload.get("coverage_matrix").cloned().unwrap_or_else(|| serde_json::json!([])),
@@ -310,6 +288,32 @@ fn read_policy(arguments: &ArgMatches) -> Result<Option<String>, String> {
                 .map_err(|error| format!("policy is not UTF-8: {error}"))
         })
         .transpose()
+}
+
+/// The report a producer result names, read under `--capability-root`.
+#[implements("FR-149-AC-15")]
+fn read_producer_artifact(arguments: &ArgMatches, results: &str) -> Result<Option<String>, String> {
+    let Some(root) = arguments.get_one::<String>("capability-root") else {
+        return Ok(None);
+    };
+    let tool = required(arguments, "tool")?;
+    let adapter = select_finding_adapter(AdapterSelection {
+        adapter: arguments.get_one::<String>("adapter").map(String::as_str),
+        tool: Some(&tool),
+    });
+    if !adapter.is_some_and(|adapter| matches!(adapter.parse, FindingParser::ProducerResult(_))) {
+        return Err(
+            refuse_artifact(adapter.map_or("evidence record", |adapter| adapter.name)).to_string(),
+        );
+    }
+    let artifact = osv_advisory_artifact(results).map_err(|error| error.to_string())?;
+    let path = Path::new(root).join(&artifact.path);
+    let path = path
+        .to_str()
+        .ok_or_else(|| "the report artifact path is not UTF-8".to_owned())?;
+    String::from_utf8(bounded_input(path, MAX_RECORD_RESULTS_BYTES)?)
+        .map(Some)
+        .map_err(|error| format!("{path} is not UTF-8: {error}"))
 }
 
 #[implements("FR-030-AC-28")]
@@ -453,6 +457,7 @@ fn trust(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
+#[implements("FR-048-AC-7")]
 fn record(arguments: &ArgMatches, operation: &str) -> Result<Response, String> {
     let document = json_input(&required(arguments, "input")?)?;
     let response = invoke(
@@ -468,7 +473,7 @@ fn record(arguments: &ArgMatches, operation: &str) -> Result<Response, String> {
             .and_then(serde_json::Value::as_object)
             .ok_or_else(|| format!("{operation} did not return record"))?;
         let id = record
-            .get("id")
+            .get("recordId")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("");
         let path = payload

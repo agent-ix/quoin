@@ -8,10 +8,10 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 use std::{fmt::Write as _, io};
 
 mod build_git;
+mod build_version;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `.git` is a text file in a linked worktree, so watching it never fires;
@@ -19,17 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for path in build_git::watched_paths(Path::new(".")) {
         println!("cargo:rerun-if-changed={}", path.display());
     }
-    let version = Command::new("git")
-        // Only release tags: `plugin-v*` tags on the same history are not quoin
-        // versions.
-        .args(["describe", "--tags", "--dirty", "--match", "v[0-9]*"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|version| version.trim().trim_start_matches('v').to_owned())
-        .filter(|version| !version.is_empty())
-        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
+    let version = build_version::resolve_version(Path::new("."), env!("CARGO_PKG_VERSION"));
     println!("cargo:rustc-env=QUOIN_VERSION={version}");
     embed_validation_inputs()?;
     embed_selftest_cases()?;

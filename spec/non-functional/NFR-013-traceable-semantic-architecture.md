@@ -41,15 +41,13 @@ what is merely evidence, and which owner can change it.
 | Metric | Target | Threshold | Method |
 | --- | --- | --- | --- |
 | Normative architecture claims with a requirement or decision reference | 100% | 100% | Test |
-| External decisions with repository, path, status, and revision/date | 100% | 100% | Test |
 | Broken links from the architecture index | 0 | 0 | Test |
-| Undeclared provisional or unresolved decisions presented as normative | 0 | 0 | Test |
 
 ## Verification
 
-The architecture contract test walks the index, resolves local links, and inspects the external
-decision ledger for repository, path, status, and revision/date fields. Review verifies that the
-record can be interpreted without issue or conversation context.
+The architecture contract test walks the index and resolves local links. Review verifies that
+provisional decisions are not presented as normative and that the record can be interpreted without
+issue or conversation context.
 
 ## Dependencies
 

@@ -10,8 +10,10 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
+
 use crate::argument::{
-    ArgumentError, ArgumentStatus, AssumptionStatus, AssuranceArgument, TopClaim,
+    ArgumentError, ArgumentStatus, AssumptionStatus, AssuranceArgument, ClaimStatus, TopClaim,
     parse_assurance_argument, reject,
 };
 use crate::discharge::DischargeReport;
@@ -50,12 +52,13 @@ pub fn build_authored_argument_view(
     let mut used: Vec<DecisionKey> = Vec::new();
     let reasoning = build_reasoning(&argument, &decisions, as_of, &mut used)?;
     let assumptions = build_assumptions(&argument, as_of)?;
-    let mut challenges = Vec::with_capacity(argument.challenges.len());
-    for challenge in &argument.challenges {
-        challenges.push(evaluate_challenge(challenge, as_of)?);
-    }
-
     let evidence_index = index_evidence(&request.evidence)?;
+    let challenges: Vec<ChallengeView> = argument
+        .challenges
+        .iter()
+        .map(|challenge| evaluate_challenge(challenge, &evidence_index))
+        .collect();
+
     let reasons = open_reasons(
         &argument,
         &reasoning,
@@ -280,7 +283,7 @@ fn build_assumptions(
 ) -> Result<Vec<AssumptionView>, ArgumentError> {
     let mut assumptions = Vec::with_capacity(argument.assumptions.len());
     for assumption in &argument.assumptions {
-        let reason = if assumption.status == AssumptionStatus::Accepted {
+        let reason = if assumption.status == AssumptionStatus::Confirmed {
             // `<=`, not `<`: an assumption whose review falls exactly on the
             // evaluation instant is DUE, not current.
             if instant_or_reject("review_by", &assumption.review_by)? <= as_of {
@@ -371,6 +374,7 @@ fn claim_backing_reasons(
 /// with, so argument status comes before the claim's own evidence backing,
 /// evidence before criteria, criteria before assumptions, and the two
 /// discharge reasons last.
+#[implements("FR-047-AC-12")]
 fn open_reasons(
     argument: &AssuranceArgument,
     reasoning: &[ReasoningView],
@@ -386,6 +390,15 @@ fn open_reasons(
             argument_status_text(argument.status)
         ));
     }
+    match argument.top_claim.status {
+        ClaimStatus::Challenged => {
+            reasons.push("the authored top claim status is challenged".to_owned());
+        }
+        ClaimStatus::Rejected => {
+            reasons.push("the authored top claim status is rejected".to_owned());
+        }
+        ClaimStatus::Open | ClaimStatus::Supported => {}
+    }
     reasons.extend(claim_backing_reasons(&argument.top_claim, evidence));
     if reasoning.iter().any(|item| item.status == ViewStatus::Open) {
         reasons.push("one or more sufficiency criteria are open".to_owned());
@@ -394,7 +407,7 @@ fn open_reasons(
         .iter()
         .any(|item| item.status == ViewStatus::Open)
     {
-        reasons.push("one or more assumptions are open, invalidated, or due for review".to_owned());
+        reasons.push("one or more assumptions are open, invalid, or due for review".to_owned());
     }
     if challenges
         .iter()
@@ -418,8 +431,8 @@ fn open_reasons(
 fn assumption_status_text(status: AssumptionStatus) -> &'static str {
     match status {
         AssumptionStatus::Open => "open",
-        AssumptionStatus::Accepted => "accepted",
-        AssumptionStatus::Invalidated => "invalidated",
+        AssumptionStatus::Confirmed => "confirmed",
+        AssumptionStatus::Invalid => "invalid",
     }
 }
 

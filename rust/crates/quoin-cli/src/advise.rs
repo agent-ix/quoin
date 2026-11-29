@@ -278,7 +278,7 @@ mod tests {
                 "catalog.methods" => serde_json::json!({"methods": [{"name": "Test"}]}),
                 "evidence.audit_inputs" => serde_json::json!({"bindings": [], "runs": []}),
                 "auditor.advise" => serde_json::json!({"advice": []}),
-                other => panic!("unexpected operation {other}"),
+                other => return Err(format!("unexpected operation {other}")),
             };
             Ok(Response {
                 payload,

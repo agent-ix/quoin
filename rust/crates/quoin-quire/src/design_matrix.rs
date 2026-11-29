@@ -30,7 +30,7 @@ pub struct Outcome {
 #[implements("FR-193-AC-11")]
 #[implements("NFR-011-M-2")]
 pub fn compute(request: &Request) -> Result<Outcome> {
-    compute_with_spec_loader(request, |root| quire_rs::Spec::from_path(root))
+    compute_with_spec_loader(request, quire_rs::Spec::from_path)
 }
 
 fn compute_with_spec_loader(
@@ -56,6 +56,30 @@ fn compute_with_spec_loader(
         report,
         design_matrix,
         notices: walked.notices,
+    })
+}
+
+#[implements("FR-193-AC-10")]
+#[implements("FR-193-AC-11")]
+pub(crate) fn for_coverage(
+    root: &std::path::Path,
+    spec: &quire_rs::Spec,
+    registry: &quire_rs::Registry,
+    report: &quire_rs::CoverageReport,
+) -> Result<DesignMatrix> {
+    quire_rs::design_matrix(
+        spec,
+        registry,
+        &[quire_rs::RelationReportMember {
+            root,
+            matrix: &report.coverage_matrix,
+        }],
+    )
+    .map_err(|error| match error {
+        quire_rs::RelationReportError::UnknownDesignRelation { name } => {
+            Error::DesignMatrixUnknownRelation { name }
+        }
+        other => crate::design_join::relation_error(other),
     })
 }
 
@@ -108,28 +132,4 @@ mod tests {
             "matrix loads the caller-provided document root"
         );
     }
-}
-
-#[implements("FR-193-AC-10")]
-#[implements("FR-193-AC-11")]
-pub(crate) fn for_coverage(
-    root: &std::path::Path,
-    spec: &quire_rs::Spec,
-    registry: &quire_rs::Registry,
-    report: &quire_rs::CoverageReport,
-) -> Result<DesignMatrix> {
-    quire_rs::design_matrix(
-        spec,
-        registry,
-        &[quire_rs::RelationReportMember {
-            root,
-            matrix: &report.coverage_matrix,
-        }],
-    )
-    .map_err(|error| match error {
-        quire_rs::RelationReportError::UnknownDesignRelation { name } => {
-            Error::DesignMatrixUnknownRelation { name }
-        }
-        other => crate::design_join::relation_error(other),
-    })
 }

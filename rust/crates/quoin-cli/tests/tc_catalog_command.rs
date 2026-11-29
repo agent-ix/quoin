@@ -146,9 +146,9 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
     );
     let report: serde_json::Value =
         serde_json::from_slice(&validated.stdout).expect("catalog validation emits JSON");
-    assert_eq!(report["modules"], 9);
-    assert_eq!(report["ok"], true);
-    assert_eq!(report["duplicates"], serde_json::json!([]));
+    assert_eq!(report.get("modules"), Some(&serde_json::json!(9)));
+    assert_eq!(report.get("ok"), Some(&serde_json::json!(true)));
+    assert_eq!(report.get("duplicates"), Some(&serde_json::json!([])));
 }
 
 /// Bare `quoin catalog` (and `quoin catalog --json`) defaults to `list` and

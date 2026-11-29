@@ -42,6 +42,7 @@ pub mod export;
 pub mod ids;
 pub mod independence;
 pub mod mock_inspection;
+pub mod observation;
 pub mod paths;
 pub mod purl;
 pub mod qualify;

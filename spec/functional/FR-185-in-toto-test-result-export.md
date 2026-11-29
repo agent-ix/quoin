@@ -67,13 +67,15 @@ which this requirement adopts unchanged. The predicate fields conform to the
 - For each suite used in the export, `configuration` SHALL contain one entry
   with `name` equal to the suite id and annotations `tool` and `timestamp` from
   the selected run for that suite. Entries SHALL be sorted by suite id.
-- Quoin SHALL derive the required population from every active obligation in
-  the computed Test Matrix for the immutable source revision identified by the
-  execution provenance and the maintained suite declarations for that
-  revision. Quoin SHALL verify the exact suite-declaration bytes against
-  `suiteDeclarationsSha256` in the signed payload before deriving this
-  population. Quoin SHALL NOT accept a caller-selected subset or infer the
-  population from `bindings.json`.
+- Quoin SHALL derive the required Test Result population from every active
+  criterion whose `method` is `Test` in the computed Test Matrix for the
+  immutable source revision identified by the execution provenance and the
+  maintained suite declarations for that revision. Active criteria verified
+  by other methods, including `Inspection`, are not Test Result obligations.
+  Their evidence remains under their declared verification method. Quoin SHALL
+  verify the exact suite-declaration bytes against `suiteDeclarationsSha256`
+  in the signed payload before deriving this population. Quoin SHALL NOT accept
+  a caller-selected subset or infer the population from `bindings.json`.
 - The signed source release workflow SHALL produce the version-2 signed
   execution-provenance Sigstore bundle defined by FR-186. The in-toto
   statement's predicate SHALL contain
@@ -93,11 +95,16 @@ which this requirement adopts unchanged. The predicate fields conform to the
   extent the caller ran that verifier. Quoin checks the bundle's DSSE envelope,
   in-toto statement type, predicate type, subject, and closed predicate fields
   and refuses a malformed one.
-- The `testMatrix` SHALL be the Quire coverage matrix rows
-  `{document, id, criteria: [{id, status, ...}]}`. The required population SHALL
-  be the `id` of every criterion whose `status` is not `retired`. A row or
-  criterion of another shape, or a matrix with no active criterion, SHALL
-  refuse the export; an empty population SHALL NOT yield `PASSED`.
+- The `testMatrix` SHALL be the complete `requirements` array that
+  `quoin matrix --json` writes (FR-115): rows
+  `{id, criteria: [{id, static_status, method, ...}], ...}`, where
+  `static_status` is Quire's coverage status carried verbatim. The required
+  population SHALL be the `id` of every criterion whose `static_status` is not
+  `retired` and whose `method` is exactly `Test`. A row or criterion of another
+  shape, or a criterion without a string `method`, SHALL refuse the export. A
+  matrix with no active Test criterion SHALL refuse the export; an empty
+  population SHALL NOT yield `PASSED`. Criteria with other methods remain in
+  the signed complete matrix but do not receive Test Result verdicts.
 - Quoin SHALL require `sourceRevision` and every subject revision to be a full
   lowercase hexadecimal commit id (40 or 64 digits).
 - `bindings.json` is not covered by the provenance. Quoin SHALL place an
@@ -218,9 +225,10 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-7 | A static boundary check establishes that the export path calls no Git, network or process-spawning API. | Inspection |
 | FR-185-AC-8 | The consumer-side negative check from Engineering Assurance FR-069-AC-2 is reproducible from Quoin: an export cannot produce `result: PASSED` with a non-empty `failedTests`, including when a correctly traced passing duplicate entry precedes a failing entry for the same bound symbol. | Test |
 | FR-185-AC-9 | When a bound symbol has a passing run entry but that entry omits `traceIds` or lists only another obligation, the exporter places the bound obligation in `failedTests`, never `passedTests` or `warnedTests`, and sets `result: FAILED`; the same result applies to a legacy run record with no `traceIds`. A matching `traceIds` entry permits the existing outcome rules to classify the obligation. | Test |
-| FR-185-AC-10 | For the complete computed Test Matrix population in verified provenance, an obligation omitted from `bindings.json` is listed in `failedTests`; adding or removing unrelated bindings does not shrink or expand the matrix population. | Test |
+| FR-185-AC-10 | For the complete computed Test Matrix, only active criteria whose method is `Test` enter the Test Result population; active criteria with another verification method are excluded. Among Test criteria in verified provenance, an obligation omitted from `bindings.json` is listed in `failedTests`; adding or removing unrelated bindings does not shrink or expand the population. | Test |
 | FR-185-AC-11 | Quoin verifies the maintained suite-declaration file against the signed `suiteDeclarationsSha256`; a missing or changed file refuses export. | Test |
 | FR-185-AC-12 | A valid source-workflow provenance signature, authenticated by the Engineering Assurance verifier, with matching suite-declaration digest, complete matrix, matching present run-record digests, and matching subject revision permits verdict evaluation. A signed null run digest lists affected obligations in `failedTests`; a non-null digest whose run record is missing or changed refuses export without output. Missing, malformed, or subject-mismatched provenance, a run record for the wrong suite, and a non-hex or empty matrix also refuse export. Signature and trust failures are the Engineering Assurance verifier's refusals (FR-069). Version-1 RunRecord values remain readable without acquiring revision fields. | Test |
+| FR-185-AC-13 | A provenance whose `testMatrix` is the `requirements` array `quoin matrix --json` wrote for a repository exports, and its result lists cover exactly the criterion ids of that array. | Test |
 
 ## Dependencies
 

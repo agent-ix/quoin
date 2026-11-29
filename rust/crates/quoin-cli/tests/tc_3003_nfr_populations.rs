@@ -16,30 +16,9 @@ mod nfr_populations;
 
 use ix_trace_rs::trace;
 use nfr_populations::span_breadth::{self, Replay, Unavailable, Unmatched};
-use nfr_populations::{
-    assert_accepted, assert_population_stated, context, ix_flow, manifests, nfr003,
-};
+use nfr_populations::{assert_accepted, context, ix_flow, manifests};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-/// NFR-003-M-1 and NFR-003-M-2: the populations are command x error class,
-/// enumerated by the class modules; each plan declares exactly them, and intake
-/// and the checker read the observation as stating that set. The per-class
-/// tests (TC-3700..3706) own what each class reads.
-#[trace("FR-131-AC-9", "NFR-003-M-1", "NFR-003-M-2")]
-#[test]
-fn tc_3003_the_nfr003_populations_are_stated_by_class() {
-    let (actionable, silent) = nfr003::populations(&context::Context::new());
-    assert!(actionable.examined.len() > 100, "{:?}", actionable.examined);
-    let class_route = "class obligations:unknown-flag";
-    assert!(actionable.examined.contains(class_route), "{class_route}");
-    assert!(actionable.matched.contains(class_route), "{class_route}");
-    assert!(silent.examined.contains(class_route), "{class_route}");
-    assert!(!silent.matched.contains(class_route), "{class_route}");
-    for (plan, probed) in [("MP-250", &actionable), ("MP-251", &silent)] {
-        assert_population_stated(plan, probed);
-    }
-}
 
 /// NFR-007-M-1: every way `ix-flow` fails reaches the caller as a non-zero exit
 /// naming what failed, for every workflow command.

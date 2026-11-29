@@ -17,9 +17,7 @@ The CLI SHALL reject an unknown command, and an unknown `catalog` or `plugin`
 subcommand, by raising an error that includes the relevant usage text, and SHALL
 exit with a non-zero status.
 
-Rejection is performed by the oclif runner; see
-[FR-026](./FR-026-dispatch-through-oclif-runner.md). The requirement below
-states the observable outcome, not the mechanism.
+The requirement below states the observable outcome, not the mechanism.
 
 ## Inputs
 
@@ -42,7 +40,7 @@ states the observable outcome, not the mechanism.
 | ----------- | ------------------------------------------------------ | ------------------ |
 | FR-005-AC-1 | An unknown command raises an error that includes usage | Test (quoin-cli/tests/tc_shell_contract.rs) |
 | FR-005-AC-2 | An unknown `catalog` subcommand raises an error        | Test (quoin-cli/tests/tc_shell_contract.rs) |
-| FR-005-AC-3 | An unknown `plugin` subcommand raises an error         | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-005-AC-3 | An unknown `plugin` subcommand raises an error         | Test |
 
 ## Dependencies
 

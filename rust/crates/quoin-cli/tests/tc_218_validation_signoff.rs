@@ -30,14 +30,6 @@ fn git(repository: &Path, arguments: &[&str]) -> Output {
     output
 }
 
-fn find_program(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .map(|directory| directory.join(name))
-        .find(|path| path.is_file())
-}
-
 fn verify(repository: &Path, allowed_signers: &Path, verifier: &Path) -> Value {
     let output = invoke(repository, allowed_signers, verifier);
     assert!(
@@ -62,7 +54,7 @@ fn invoke(repository: &Path, allowed_signers: &Path, verifier: &Path) -> Output 
 
 #[trace("FR-218-AC-4", "FR-218-AC-5")]
 #[test]
-#[ignore = "real SSH signing lane requires Engineering Assurance, Git and ssh-keygen"]
+#[ignore = "needs a real engineering-assurance (set QUOIN_TEST_ENGINEERING_ASSURANCE), git and ssh-keygen"]
 fn signoff_reports_signed_matching_principal_and_refuses_missing_meaning_or_unsigned_commit() {
     let fixture = SignedReportFixture::new();
 
@@ -131,8 +123,11 @@ struct SignedReportFixture {
 
 impl SignedReportFixture {
     fn new() -> Self {
-        let verifier =
-            find_program("engineering-assurance").expect("Engineering Assurance executable");
+        let verifier = std::env::var_os("QUOIN_TEST_ENGINEERING_ASSURANCE")
+            .map(PathBuf::from)
+            .expect(
+                "QUOIN_TEST_ENGINEERING_ASSURANCE must name an engineering-assurance executable",
+            );
         let temp = tempfile::tempdir().expect("temporary root");
         let repository = temp.path().join("repo");
         std::fs::create_dir_all(&repository).expect("repository directory");

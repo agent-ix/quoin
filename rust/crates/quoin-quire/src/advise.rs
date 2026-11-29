@@ -20,9 +20,12 @@ pub struct Inputs {
 }
 
 /// Load caller-selected documents once, then reuse them for advise's property axis.
+///
+/// # Errors
+/// The same failures as [`coverage::compute`] and [`properties::classify`].
 #[implements("NFR-011-M-2")]
 pub fn compute(request: &Request) -> Result<Inputs> {
-    compute_with_spec_loader(request, |root| quire_rs::Spec::from_path(root))
+    compute_with_spec_loader(request, quire_rs::Spec::from_path)
 }
 
 #[implements("NFR-011-M-2")]

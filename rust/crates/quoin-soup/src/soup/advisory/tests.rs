@@ -16,7 +16,9 @@ use quoin_assurance::{
     BuildDischargeRequest, DischargeChecks, DischargeReport, DispositionDecision,
     build_checked_discharge_report,
 };
-use quoin_evidence::adapters::{AdapterSelection, parse_cargo_deny, select_finding_adapter};
+use quoin_evidence::adapters::{
+    AdapterSelection, FindingParser, parse_cargo_deny, select_finding_adapter,
+};
 use quoin_evidence::source::{EvidenceSource, MemoryEvidence};
 use quoin_evidence::types::FindingRecord;
 use quoin_evidence::{STORE_SCHEMA_VERSION, SuiteId};
@@ -99,6 +101,15 @@ pub(in crate::soup) fn deny_text(diagnostics: &[Value]) -> String {
     lines.join("\n")
 }
 
+/// A completed `producer-execute` result naming `report`, which the
+/// `osv-scanner` adapter requires beside it (FR-149).
+fn completed_osv_result(report: &str) -> String {
+    format!(
+        r#"{{"protocol":"engineering-assurance.producer-execution-result/v1","producer":{{"name":"osv-scanner"}},"state":{{"kind":"completed","observation":{{"exitCode":0}}}},"artifacts":[{{"role":"advisory-report","path":"out/osv-scanner.json","byteLength":{}}}]}}"#,
+        report.len()
+    )
+}
+
 /// A retained scan, made the way recording makes one: through the adapter
 /// the registry selects for `tool`.
 pub(in crate::soup) fn scan(tool: &str, suite: &str, timestamp: &str, raw: &str) -> FindingRecord {
@@ -107,7 +118,12 @@ pub(in crate::soup) fn scan(tool: &str, suite: &str, timestamp: &str, raw: &str)
         tool: Some(tool),
     })
     .unwrap();
-    let parsed = adapter.run(raw, None).unwrap();
+    let parsed = if matches!(adapter.parse, FindingParser::ProducerResult(_)) {
+        adapter.run_with_artifact(&completed_osv_result(raw), None, Some(raw))
+    } else {
+        adapter.run(raw, None)
+    }
+    .unwrap();
     FindingRecord {
         schema_version: STORE_SCHEMA_VERSION,
         suite: SuiteId::new(suite),

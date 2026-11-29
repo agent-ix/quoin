@@ -23,11 +23,11 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use ix_trace_rs::trace;
 use quire_rs::coverage::CoverageMatrixStatus;
-use quire_rs::evidence::{CauseCode, strict_decision};
+use quire_rs::evidence::{CauseCode, WaiverPolicy, strict_decision};
 use quoin_evidence::adapters::parse_differential_report;
 use quoin_evidence::qualify::{
-    ActorAdmission, CiAssociation, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION,
-    RetainedRun, RunObservation,
+    ActorAdmission, CiAssociation, CiExecution, ExecutionAssociation, HostObservations,
+    POSITIVE_USE_DECISION, RetainedRun, RunObservation,
 };
 use quoin_evidence::record::{RecordRequest, record_run_with_analysis_projection};
 use quoin_evidence::store::read_bindings;
@@ -189,50 +189,63 @@ fn admitted() -> HostObservations {
     HostObservations {
         reliance: Some(decision(("filament-analyze", "0.1.0"), &[])),
         selected_head: Some(HEAD.to_owned()),
-        selected_head_conflict: false,
+        ..HostObservations::default()
     }
 }
 
-#[trace("FR-153-AC-14", "FR-116-AC-13")]
-#[test]
-fn conflicting_selected_heads_are_a_record_conflict() {
-    let store = satisfied_store(&[AC1]);
-    let host = HostObservations {
-        selected_head: None,
-        selected_head_conflict: true,
-        ..admitted()
-    };
-    let outcome = store.count(&[AC1], host);
-    assert_uncounted_naming(
-        &outcome,
-        CauseCode::RecordConflict,
-        "performed revision premise",
-    );
-    let refusal = evidence_result(&outcome, CauseCode::RecordConflict);
-    assert_eq!(refusal.requested_target, AC1);
-    let mut expected = expected_locator(&store.runs()[0]);
-    expected.run = format!(
-        "{}@{}",
-        store.runs()[0].record.suite,
-        store.runs()[0].record.timestamp
-    );
-    assert_eq!(refusal.locator.as_ref(), Some(&expected));
-}
-
-/// What the host observed of the one act that produced `file`: its own CI
-/// invocation, its own checkout SHA and its own admitted signer.
-fn admitted_run(file: &str, run_kind: Option<&str>) -> RunObservation {
-    RunObservation {
-        run_kind: run_kind.map(ToOwned::to_owned),
-        performed_revision: Some(HEAD.to_owned()),
-        execution: Some(ExecutionAssociation::Ci(CiAssociation {
+/// The admitted CI execution of the analysis act: the observed workflow,
+/// dispatcher, runner and the one run-package invocation.
+fn analysis_execution(invocation: &str) -> CiExecution {
+    let targets = [AC1, AC2, AC3].map(|id| {
+        serde_json::json!({"source": "fixture", "document": "spec", "id": id, "origin": "criterion"})
+    });
+    let observation = serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "job": "analysis",
+        "selection": {"targets": targets},
+        "invocations": [{
+            "id": invocation,
+            "procedure": "run-package",
+            "argv": ["filament-analyze", "run-package", "--z3", "/z3", "--cvc5", "/cvc5",
+                "--producer-execute", "/producer", "--output", "report.json"],
+            "tool": {"name": "filament-analyze", "version": "0.1.0"},
+            "features": [],
+            "env": {},
+            "config_sources": [],
+            "exit_code": 0,
+            "result": "pass"
+        }]
+    }))
+    .unwrap();
+    CiExecution {
+        association: CiAssociation {
             system: "github".to_owned(),
             project: "agent-ix/quoin".to_owned(),
             run: "100".to_owned(),
             attempt: "1".to_owned(),
             job: "analysis".to_owned(),
-            invocation: format!("run-package:{file}"),
-        })),
+            invocation: invocation.to_owned(),
+        },
+        workflow_path: ".github/workflows/evidence-observation.yml".to_owned(),
+        reference: "refs/heads/main".to_owned(),
+        event: "workflow_dispatch".to_owned(),
+        dispatcher: "owner-1".to_owned(),
+        dispatcher_is_owner: true,
+        runner_labels: vec!["ubuntu-24.04".to_owned()],
+        observation,
+    }
+}
+
+/// What the host observed of the one act that produced `file`: its own CI
+/// invocation, its own performed revision and its own admitted signer.
+fn admitted_run(file: &str, run_kind: Option<&str>) -> RunObservation {
+    RunObservation {
+        run_kind: run_kind.map(ToOwned::to_owned),
+        performed_revision: Some(HEAD.to_owned()),
+        execution: Some(ExecutionAssociation::Ci(Box::new(analysis_execution(
+            &format!("run-package:{file}"),
+        )))),
+        execution_refusal: None,
         actor: Some(ActorAdmission {
             actor: "signer-1".to_owned(),
             admission_ref: "admission-7".to_owned(),
@@ -576,7 +589,7 @@ fn an_admitted_passing_report_is_a_qualified_record_for_its_own_target_only() {
         "no relevance claim is made"
     );
     // The siblings stay unbacked, so the strict decision still rejects on them.
-    assert!(strict_decision(&outcome.report, &[]).is_err());
+    assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
 }
 
 #[trace("FR-184-AC-18")]
@@ -737,6 +750,9 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
 
     let store = satisfied_store(&[AC1]);
     let mut runs = store.runs();
+    select(&mut runs[0], &first);
+    assert_signed_selection_is_refused(&selected_scope, &store, &runs, &first, &second);
+
     runs[0].observation.selected_target = Some(second.clone());
     let mut selected_run = runs.clone();
     selected_run[0].observation.selected_target = Some(second.clone());
@@ -784,6 +800,41 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
     );
 }
 
+/// The signed observation selects `other` while `requested` is asked for: no
+/// caller selector is needed to refuse it.
+fn assert_signed_selection_is_refused(
+    scope: &ScopeRequest,
+    store: &Recorded,
+    runs: &[RetainedRun],
+    requested: &quoin_quire_types::TargetLocus,
+    other: &quoin_quire_types::TargetLocus,
+) {
+    let mut runs = runs.to_vec();
+    select(&mut runs[0], other);
+    let outcome = compute(&Request {
+        scope: scope.clone(),
+        requested: vec![AC1.to_owned()],
+        requested_targets: vec![Some(requested.clone())],
+        runs,
+        bindings: store.bindings(),
+        injections: Some(Vec::new()),
+        mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
+        host: admitted(),
+    })
+    .unwrap();
+    assert_eq!(
+        evidence_result(&outcome, CauseCode::SelectionMismatch).requested_target,
+        AC1
+    );
+}
+
+/// Make the run's signed observation select exactly `target`.
+fn select(run: &mut RetainedRun, target: &quoin_quire_types::TargetLocus) {
+    if let Some(ExecutionAssociation::Ci(ci)) = &mut run.observation.execution {
+        ci.observation.selection.targets = vec![target.clone()];
+    }
+}
+
 /// Assert the obligation is uncounted and one cause names `premise`.
 fn assert_uncounted_naming(outcome: &Counted, cause: CauseCode, premise: &str) {
     assert_eq!(counted(outcome), 0);
@@ -796,7 +847,7 @@ fn assert_uncounted_naming(outcome: &Counted, cause: CauseCode, premise: &str) {
         "{premise}: {:?}",
         causes(outcome)
     );
-    assert!(strict_decision(&outcome.report, &[]).is_err());
+    assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
     assert!(
         outcome
             .report
@@ -1144,6 +1195,93 @@ fn a_reliance_decision_with_any_limitation_grants_no_positive_decision() {
     }
 }
 
+/// Count AC1 with one fact of the admitted execution changed.
+fn count_with_execution(store: &Recorded, tweak: impl Fn(&mut CiExecution)) -> Counted {
+    store.count_with(&[AC1], admitted(), |observation| {
+        if let Some(ExecutionAssociation::Ci(execution)) = &mut observation.execution {
+            tweak(execution);
+        }
+    })
+}
+
+#[trace("FR-184-AC-20", "FR-184-AC-24")]
+#[test]
+fn a_differing_or_absent_context_value_gives_no_positive_decision() {
+    let store = satisfied_store(&[AC1]);
+    assert_eq!(counted(&count_with_execution(&store, |_| {})), 1);
+    let association: [fn(&mut CiExecution); 4] = [
+        |ci| ci.workflow_path = ".github/workflows/other.yml".to_owned(),
+        |ci| ci.reference = "refs/heads/branch".to_owned(),
+        |ci| ci.event = "push".to_owned(),
+        |ci| ci.dispatcher_is_owner = false,
+    ];
+    for tweak in association {
+        assert_uncounted_naming(
+            &count_with_execution(&store, tweak),
+            CauseCode::QualificationRejected,
+            "execution association premise",
+        );
+    }
+    // The signed invocation states another version than the report the run
+    // retained: an identity only the workflow's own JSON carries.
+    let configuration: [fn(&mut CiExecution); 3] = [
+        |ci| {
+            for invocation in &mut ci.observation.invocations {
+                invocation.tool.version = "9.9.9".to_owned();
+            }
+        },
+        |ci| ci.runner_labels = vec!["ubuntu-22.04".to_owned()],
+        |ci| {
+            for invocation in &mut ci.observation.invocations {
+                invocation.tool.name = "other-analyzer".to_owned();
+            }
+        },
+    ];
+    for tweak in configuration {
+        assert_uncounted_naming(
+            &count_with_execution(&store, tweak),
+            CauseCode::QualificationRejected,
+            "tool and configuration premise",
+        );
+    }
+    assert_uncounted_naming(
+        &count_with_execution(&store, |ci| ci.runner_labels.clear()),
+        CauseCode::Unevaluated,
+        "tool and configuration premise",
+    );
+    // A binary that reports no version proves nothing about which one ran.
+    assert_uncounted_naming(
+        &count_with_execution(&store, |ci| {
+            for invocation in &mut ci.observation.invocations {
+                invocation.tool.version.clear();
+            }
+        }),
+        CauseCode::Unevaluated,
+        "tool and configuration premise",
+    );
+}
+
+#[trace("FR-184-AC-22")]
+#[test]
+fn a_missing_or_invalid_report_gives_no_positive_decision() {
+    let store = satisfied_store(&[AC1]);
+    let changed = |report: Option<Value>| {
+        let mut runs = store.runs();
+        for run in &mut runs {
+            run.report.clone_from(&report);
+        }
+        count(runs, store.bindings(), &[AC1], admitted())
+    };
+    for report in [
+        None,
+        Some(serde_json::json!({"protocol": "quoin.analysis-report-projection/v1"})),
+    ] {
+        let outcome = changed(report);
+        assert_eq!(counted(&outcome), 0, "{:?}", causes(&outcome));
+        assert_ne!(status(&outcome, AC1), CoverageMatrixStatus::QualifiedRecord);
+    }
+}
+
 #[trace("FR-184-AC-10", "FR-184-AC-11", "FR-184-AC-12", "FR-153-AC-15")]
 #[test]
 fn association_and_engine_observations_are_premises_of_the_decision() {
@@ -1168,14 +1306,9 @@ fn association_and_engine_observations_are_premises_of_the_decision() {
         "execution association premise",
     );
     let outcome = store.count_with(&[AC1], admitted(), |observation| {
-        observation.execution = Some(ExecutionAssociation::Ci(CiAssociation {
-            system: String::new(),
-            project: "agent-ix/quoin".to_owned(),
-            run: "run-17".to_owned(),
-            attempt: "1".to_owned(),
-            job: "analysis".to_owned(),
-            invocation: "step-9".to_owned(),
-        }));
+        let mut execution = analysis_execution("step-9");
+        execution.association.system = String::new();
+        observation.execution = Some(ExecutionAssociation::Ci(Box::new(execution)));
     });
     assert_uncounted_naming(
         &outcome,
@@ -1256,7 +1389,7 @@ fn refuted_inconclusive_and_unavailable_reports_are_failed_or_errored_with_locat
             Some(&expected_locator(&store.runs()[0])),
             "{cause:?}: {results:?}"
         );
-        assert!(strict_decision(&outcome.report, &[]).is_err());
+        assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
     }
 
     let mut skipped = Recorded::new();
@@ -1669,7 +1802,7 @@ fn assert_refused_exactly(outcome: &Counted, id: &str, expected: &[(CauseCode, &
     assert_eq!(counted(outcome), 0, "{:?}", causes(outcome));
     assert_ne!(status(outcome, id), CoverageMatrixStatus::QualifiedRecord);
     assert!(unbacked(outcome).contains(&id.to_owned()));
-    assert!(strict_decision(&outcome.report, &[]).is_err());
+    assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
     let mut want: Vec<(CauseCode, String)> = expected
         .iter()
         .map(|(cause, premise)| (*cause, (*premise).to_owned()))
@@ -1817,14 +1950,18 @@ fn swapping_the_report_bytes_refuses_as_a_record_conflict() {
             "consistency in suite SUITE-A reported failure".to_owned()
         )]
     );
-    // The report names another producer version than the relied-upon one.
+    // The report names another producer version than the relied-upon one and
+    // than the signed invocation.
     let outcome = count_runs(&store, admitted(), |run| {
         run.report.as_mut().unwrap()["producer"]["version"] = Value::from("9.9.9");
     });
     assert_refused_exactly(
         &outcome,
         AC1,
-        &[(CauseCode::QualificationRejected, "bounded reliance")],
+        &[
+            (CauseCode::QualificationRejected, "bounded reliance"),
+            (CauseCode::QualificationRejected, "tool and configuration"),
+        ],
     );
     // No report observation at all is unevaluated, not a pass by omission.
     let outcome = count_runs(&store, admitted(), |run| run.report = None);

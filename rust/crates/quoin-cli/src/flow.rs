@@ -9,7 +9,7 @@ pub(crate) mod provider;
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command as ProcessCommand, Stdio};
+use std::process::{Command as ProcessCommand, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -396,10 +396,9 @@ fn runner(home: &std::path::Path, operation: &str) -> ProcessCommand {
     command
 }
 
-#[implements("FR-099-AC-10")]
-fn execute(command: &mut ProcessCommand) -> Result<String, LaunchFailure> {
-    // Resolve PATH once, then spawn the canonical executable so a later PATH
-    // change or symlink swap cannot redirect this child launch.
+/// Resolve PATH once and return the same command aimed at the canonical
+/// executable, so a later PATH change or symlink swap cannot redirect it.
+fn pin_program(command: &ProcessCommand) -> Result<ProcessCommand, LaunchFailure> {
     let resolved = resolve_program(command.get_program(), command)?;
     let mut resolved_command = ProcessCommand::new(resolved);
     resolved_command.args(command.get_args());
@@ -413,7 +412,51 @@ fn execute(command: &mut ProcessCommand) -> Result<String, LaunchFailure> {
     if let Some(directory) = command.get_current_dir() {
         resolved_command.current_dir(directory);
     }
-    *command = resolved_command;
+    Ok(resolved_command)
+}
+
+/// The failure of a child that did not exit successfully: its exit code or
+/// signal, with whatever it wrote to stderr, or else stdout.
+fn child_failure(status: ExitStatus, stdout: &[u8], stderr: &[u8]) -> LaunchFailure {
+    let message = String::from_utf8_lossy(stderr);
+    let message = if message.trim().is_empty() {
+        String::from_utf8_lossy(stdout).trim().to_owned()
+    } else {
+        message.trim().to_owned()
+    };
+    let termination = match status.code() {
+        Some(code) => format!("ix-flow exited with status {code}"),
+        None => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                status.signal().map_or_else(
+                    || "ix-flow terminated without an exit status".to_owned(),
+                    |signal| format!("ix-flow terminated by signal {signal}"),
+                )
+            }
+            #[cfg(not(unix))]
+            {
+                "ix-flow terminated without an exit status".to_owned()
+            }
+        }
+    };
+    LaunchFailure::Child(
+        status
+            .code()
+            .and_then(|c| u8::try_from(c).ok())
+            .unwrap_or(1),
+        if message.is_empty() {
+            termination
+        } else {
+            format!("{termination}: {message}")
+        },
+    )
+}
+
+#[implements("FR-099-AC-10")]
+fn execute(command: &mut ProcessCommand) -> Result<String, LaunchFailure> {
+    *command = pin_program(command)?;
     let mut child = command
         .arg("--json")
         .stdin(Stdio::null())
@@ -473,40 +516,7 @@ fn execute(command: &mut ProcessCommand) -> Result<String, LaunchFailure> {
         return Err("ix-flow exceeded its 1 MiB output bound".to_owned().into());
     }
     if !status.success() {
-        let message = String::from_utf8_lossy(&stderr);
-        let message = if message.trim().is_empty() {
-            String::from_utf8_lossy(&stdout).trim().to_owned()
-        } else {
-            message.trim().to_owned()
-        };
-        let termination = match status.code() {
-            Some(code) => format!("ix-flow exited with status {code}"),
-            None => {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::ExitStatusExt;
-                    status.signal().map_or_else(
-                        || "ix-flow terminated without an exit status".to_owned(),
-                        |signal| format!("ix-flow terminated by signal {signal}"),
-                    )
-                }
-                #[cfg(not(unix))]
-                {
-                    "ix-flow terminated without an exit status".to_owned()
-                }
-            }
-        };
-        return Err(LaunchFailure::Child(
-            status
-                .code()
-                .and_then(|c| u8::try_from(c).ok())
-                .unwrap_or(1),
-            if message.is_empty() {
-                termination
-            } else {
-                format!("{termination}: {message}")
-            },
-        ));
+        return Err(child_failure(status, &stdout, &stderr));
     }
     String::from_utf8(stdout)
         .map_err(|e| LaunchFailure::Local(format!("ix-flow returned non-UTF-8 output: {e}")))
@@ -647,17 +657,19 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[trace("FR-099-AC-10")]
+    #[trace("FR-099-AC-10", "FR-021-AC-3", "FR-021-AC-4")]
     #[test]
     fn ix_flow_exit_signal_and_spawn_failures_have_distinct_diagnostics() {
-        let exited = execute(&mut ProcessCommand::new("sh").arg("-c").arg("exit 7"));
+        use std::os::unix::fs::PermissionsExt;
+
+        let exited = execute(ProcessCommand::new("sh").arg("-c").arg("exit 7"));
         assert!(
             matches!(exited, Err(LaunchFailure::Child(7, message)) if message.contains("exited with status 7"))
         );
 
-        let signaled = execute(&mut ProcessCommand::new("sh").arg("-c").arg("kill -TERM $$"));
+        let signaled = execute(ProcessCommand::new("sh").arg("-c").arg("kill -TERM $$"));
         assert!(
-            matches!(signaled, Err(LaunchFailure::Child(_, message)) if message.contains("terminated by signal 15"))
+            matches!(signaled, Err(LaunchFailure::Child(1, message)) if message.contains("terminated by signal 15"))
         );
 
         let mut missing = ProcessCommand::new("definitely-not-an-ix-flow-executable");
@@ -672,7 +684,6 @@ mod tests {
         let mut permissions = std::fs::metadata(&non_executable)
             .expect("fixture metadata")
             .permissions();
-        use std::os::unix::fs::PermissionsExt;
         permissions.set_mode(0o600);
         std::fs::set_permissions(&non_executable, permissions).expect("fixture is not executable");
         let spawn_failure = execute(&mut ProcessCommand::new(&non_executable));
@@ -685,6 +696,8 @@ mod tests {
     #[trace("FR-099-AC-10")]
     #[test]
     fn ix_flow_path_lookup_skips_non_executable_candidates() {
+        use std::os::unix::fs::PermissionsExt;
+
         let directory = tempfile::tempdir().expect("runner search roots are created");
         let first = directory.path().join("first");
         let second = directory.path().join("second");
@@ -696,7 +709,6 @@ mod tests {
         let mut permissions = std::fs::metadata(&shadow)
             .expect("shadow metadata")
             .permissions();
-        use std::os::unix::fs::PermissionsExt;
         permissions.set_mode(0o600);
         std::fs::set_permissions(&shadow, permissions).expect("shadow is not executable");
 

@@ -113,7 +113,7 @@ test-sacm-interop:
 	@set -e; export_file="$(CARGO_TARGET)/sacm-interop/full-case.xmi"; \
 	  import_file="$(CARGO_TARGET)/sacm-interop/full-case.sacm.xml"; \
 	  rm -f "$$export_file" "$$import_file"; \
-	  cd "$(RUST_DIR)" && QUOIN_SACM_INTEROP_FIXTURE="$$export_file" cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-assurance --test tc_sacm_export export_external_interop_fixture -- --ignored --exact; \
+	  cd "$(RUST_DIR)" && QUOIN_SACM_INTEROP_FIXTURE="$$export_file" cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-assurance --features e2e-sacm-interop --test tc_sacm_export export_external_interop_fixture -- --exact; \
 	  cp "$$export_file" "$$import_file"; \
 	  cd "$(CURDIR)" && QUOIN_SACM_TOOL="$(QUOIN_SACM_TOOL)" QUOIN_SACM_INTEROP_FIXTURE="$$import_file" python3 tests/scripts/test_sacm_interop.py
 
@@ -137,6 +137,8 @@ workflow-test-runtime:
 
 workflow-test: rust-build workflow-test-runtime
 	cd $(RUST_DIR) && cargo run --locked $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- smoke $(CARGO_TARGET)/debug/quoin $(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js $(CURDIR)
+	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check --features workflow-test smoke::tests::tc_fr021_review_and_plan_require_human_acknowledgement -- --exact --test-threads=4
+	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check --features workflow-test smoke::tests::tc_fr021_packaged_install_runs_plugin_workflow_without_credentials -- --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check --features workflow-test smoke::tests::fr095_review_workflow_enforces_live_contracts -- --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check --features workflow-test smoke::tests::formalize_failures_return_to_drafting_with_diagnostics -- --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check --features workflow-test smoke::tests::formalize_refuted_analysis_returns_to_drafting_with_retry_record -- --exact --test-threads=4
@@ -150,7 +152,7 @@ workflow-test: rust-build workflow-test-runtime
 # and keys (PLAT-1789). Fails, never skips, when no verifier is named.
 .PHONY: e2e-signing
 e2e-signing:
-	@test -n "$$QUOIN_E2E_EA" || { echo "e2e-signing: set QUOIN_E2E_EA to an engineering-assurance executable" >&2; exit 1; }
+	@test -n "$$QUOIN_TEST_ENGINEERING_ASSURANCE" || { echo "e2e-signing: set QUOIN_TEST_ENGINEERING_ASSURANCE to an engineering-assurance executable" >&2; exit 1; }
 	cd $(RUST_DIR) && cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-cli --test tc_plat_1789_signed_approval_chain -- --ignored
 
 .PHONY: skill-test

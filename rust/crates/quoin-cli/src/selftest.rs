@@ -785,10 +785,10 @@ fn cleanup_timed_out_case(
             None
         }
     };
-    if let Some(descendants) = descendants {
-        if let Err(error) = terminate_case_descendants(&descendants) {
-            cleanup_errors.push(format!("terminate timed-out case descendants: {error}"));
-        }
+    if let Some(descendants) = descendants
+        && let Err(error) = terminate_case_descendants(&descendants)
+    {
+        cleanup_errors.push(format!("terminate timed-out case descendants: {error}"));
     }
     if !cleanup_errors.is_empty() {
         return Err(format!(
@@ -1269,11 +1269,10 @@ mod tests {
             .parse::<u32>()
             .expect("the recorded pid is numeric");
         let survived = Path::new(&format!("/proc/{pid}")).exists();
-        if survived {
-            if let Some(pid) = rustix::process::Pid::from_raw(i32::try_from(pid).expect("pid fits"))
-            {
-                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-            }
+        if survived
+            && let Some(pid) = rustix::process::Pid::from_raw(i32::try_from(pid).expect("pid fits"))
+        {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
         }
         assert!(
             !survived,

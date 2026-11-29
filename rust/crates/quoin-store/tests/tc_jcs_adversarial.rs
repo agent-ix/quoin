@@ -50,6 +50,7 @@ fn tc_380_strict_parse_accepts_and_refuses_the_authored_documents() {
 /// The Rust port keeps the member. Reproducing a prototype-pollution artefact
 /// in a language with no prototypes would be encoding a defect as a contract.
 ///
+#[trace("FR-098-AC-4")]
 #[test]
 fn tc_380_proto_member_is_kept_as_data() {
     let value = parse_strict_json_str(r#"{"__proto__":1,"a":2}"#).expect("parses");
@@ -64,7 +65,7 @@ fn tc_380_proto_member_is_kept_as_data() {
 }
 
 /// Canonicalization makes the bytes independent of source member order.
-#[trace("FR-098-CON-1")]
+#[trace("FR-098-AC-4", "FR-098-CON-1")]
 #[test]
 fn tc_380_member_order_in_the_source_does_not_change_the_canonical_bytes() {
     let forward = parse_strict_json_str(r#"{"a":1,"b":2,"c":3}"#).expect("parses");
@@ -79,7 +80,7 @@ fn tc_380_member_order_in_the_source_does_not_change_the_canonical_bytes() {
 ///
 /// Recorded as a known property, not as a defect: it follows from the frozen
 /// ECMAScript number model and is already true of retained evidence.
-#[trace("FR-098-CON-1")]
+#[trace("FR-098-AC-4", "FR-098-CON-1")]
 #[test]
 fn tc_380_negative_zero_and_zero_share_one_canonical_form() {
     let negative = parse_strict_json_str(r#"{"n":-0}"#).expect("parses");
@@ -107,6 +108,7 @@ fn member_bits(value: &JsonValue) -> u64 {
 /// The two serializations order the same members differently, and that
 /// difference is deliberate.
 ///
+#[trace("FR-098-AC-4")]
 #[test]
 fn tc_380_jcs_and_pretty_orders_are_not_the_same_order() {
     let value = parse_strict_json_str(r#"{"10":1,"2":2,"a":3,"1":4}"#).expect("parses");

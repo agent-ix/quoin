@@ -49,7 +49,7 @@ pub(crate) fn string_at(
 /// `optionalStringAt(object, key)`.
 ///
 /// The distinction that matters is `key in object`, not `value != null`: an
-/// explicit `null` reaches [`string_at`] and is refused. See [`Challenge`].
+/// explicit `null` reaches [`string_at`] and is refused.
 pub(crate) fn optional_string_at(
     object: &serde_json::Map<String, serde_json::Value>,
     key: &str,

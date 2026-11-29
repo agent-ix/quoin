@@ -54,7 +54,7 @@ fn tc_fr036_architecture_conformance_matches_both_catalog_characteristics() {
 
     let advice = advise(&architecture_catalog(), &facts);
     assert_eq!(advice.recommended.len(), 1, "{advice:?}");
-    let recommendation = &advice.recommended[0];
+    let recommendation = advice.recommended.first().expect("one recommendation");
     assert_eq!(recommendation.method, "architecture-conformance");
     assert_eq!(
         recommendation
@@ -67,7 +67,7 @@ fn tc_fr036_architecture_conformance_matches_both_catalog_characteristics() {
     );
 }
 
-#[trace("FR-036-CON-3")]
+#[trace("FR-036-CON-3", "FR-031-AC-21")]
 #[test]
 fn tc_fr036_layering_and_module_boundary_triggers_do_not_overlap() {
     let layering_phrases = [
@@ -93,6 +93,11 @@ fn tc_fr036_layering_and_module_boundary_triggers_do_not_overlap() {
         "public API",
         "public interface",
         "public surface",
+        "encapsulate",
+        "encapsulates",
+        "encapsulated",
+        "encapsulating",
+        "encapsulation",
         "internals of",
         "internal to",
         "exported from",

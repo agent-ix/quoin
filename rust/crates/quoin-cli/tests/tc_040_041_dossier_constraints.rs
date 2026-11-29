@@ -93,7 +93,7 @@ fn safety_module() -> String {
 
 fn policy_record(region: &str) -> String {
     format!(
-        r#"---
+        r"---
 id: POL-1
 title: Policy
 type: acceptability_policy
@@ -130,7 +130,7 @@ object: acceptability_policy
 | Field | Type | Multiplicity | Constraints |
 | --- | --- | --- | --- |
 | record_id | UUID | 1..1 | identity |
-"#
+"
     )
 }
 
@@ -362,7 +362,7 @@ fn replace_table_cell(
     lines.join("\n")
 }
 
-#[trace("NFR-040-AC-3")]
+#[trace("NFR-040-AC-3", "NFR-040-M-3")]
 #[test]
 fn outputs_do_not_supply_unrecorded_criticality_or_safety_values() {
     let work = tempfile::tempdir().unwrap();
@@ -454,7 +454,7 @@ fn untimed_document_selection_writes_no_evaluation_time() {
     }
 }
 
-#[trace("NFR-041-AC-3")]
+#[trace("NFR-041-AC-3", "NFR-041-M-3")]
 #[test]
 fn authored_requirement_bytes_are_preserved_and_change_only_the_srs_content() {
     let before = tempfile::tempdir().unwrap();
@@ -507,7 +507,69 @@ fn clause_binding(path: &Path, id: &str, clause: &str) {
     .unwrap();
 }
 
-#[trace("NFR-041-AC-1")]
+/// The fields of one M2 dossier that may only hold an explicit gap value.
+fn gap_fields(id: &str) -> &'static [(&'static str, &'static [&'static str])] {
+    match id {
+        "DOS-VR" | "DOS-TRACE" => &[("Method: ", &["not stated", "unknown"])],
+        "DOS-SOUP" => &[
+            ("Support status: ", &["not stated", "unknown"]),
+            ("Safety impact: ", &["not stated", "unknown"]),
+        ],
+        "DOS-RISK" => &[
+            ("Policy region: ", &["not stated", "unknown"]),
+            ("Decision: ", &["not stated", "unknown", "undecided"]),
+        ],
+        "DOS-RMP" => &[("Policy region: ", &["not stated", "unknown"])],
+        "DOS-REL" => &[
+            ("Release verdict: ", &["not stated", "unknown"]),
+            ("Status: ", &["not_released", "not stated", "unknown"]),
+        ],
+        "DOS-ANOM" => &[],
+        _ => unreachable!("unexpected M2 dossier {id}"),
+    }
+}
+
+/// Each M2 dossier names the absence of its source facts.
+fn assert_absence_is_named(id: &str, markdown: &str) {
+    match id {
+        "DOS-VR" => assert!(
+            markdown.contains(
+                "| FR-001-AC-1 | not stated | none | undischarged | not recorded | no run evidence |"
+            ),
+            "DOS-VR must bind the absent test method and evidence cells: {markdown}"
+        ),
+        "DOS-SOUP" => assert!(
+            markdown.contains("no --soup-binding was supplied"),
+            "DOS-SOUP must name the absent binding instead of supplying status values: {markdown}"
+        ),
+        "DOS-ANOM" => assert!(
+            markdown.contains("## Anomalies") && markdown.contains("## Gaps"),
+            "DOS-ANOM must retain its empty anomaly and gap sections: {markdown}"
+        ),
+        "DOS-RISK" => assert!(
+            markdown.contains("## Overall residual risk evaluation\n\nnone")
+                && markdown.contains("no overall residual risk evaluation record"),
+            "DOS-RISK must show the absent decision source and named gap: {markdown}"
+        ),
+        "DOS-RMP" => assert!(
+            markdown.contains("## Acceptability policy\n\n## Gaps")
+                && markdown.contains("no authored risk management plan record exists"),
+            "DOS-RMP must show the absent policy/plan and named gaps: {markdown}"
+        ),
+        "DOS-REL" => assert!(
+            markdown.contains("Status: not stated")
+                && markdown.contains("no --release-verify result was supplied"),
+            "DOS-REL must retain the missing release status and named gap: {markdown}"
+        ),
+        "DOS-TRACE" => assert!(
+            markdown.contains("| FR-001-AC-1 | Authored statement for FR-001. | n/a | — | untagged | no run evidence | unassigned |"),
+            "DOS-TRACE must show no test method and no software safety class: {markdown}"
+        ),
+        _ => unreachable!("unexpected dossier id {id}"),
+    }
+}
+
+#[trace("NFR-041-AC-1", "NFR-041-M-1")]
 #[test]
 fn missing_values_remain_explicit_gaps_in_the_selected_m2_documents() {
     let work = tempfile::tempdir().unwrap();
@@ -555,68 +617,14 @@ fn missing_values_remain_explicit_gaps_in_the_selected_m2_documents() {
     for id in expected {
         let markdown = fs::read_to_string(work.path().join("dossier").join(format!("{id}.md")))
             .unwrap_or_else(|error| panic!("{id} was not written: {error}"));
-        let relevant_fields: &[(&str, &[&str])] = match id {
-            "DOS-VR" => &[("Method: ", &["not stated", "unknown"])],
-            "DOS-SOUP" => &[
-                ("Support status: ", &["not stated", "unknown"]),
-                ("Safety impact: ", &["not stated", "unknown"]),
-            ],
-            "DOS-RISK" => &[
-                ("Policy region: ", &["not stated", "unknown"]),
-                ("Decision: ", &["not stated", "unknown", "undecided"]),
-            ],
-            "DOS-RMP" => &[("Policy region: ", &["not stated", "unknown"])],
-            "DOS-REL" => &[
-                ("Release verdict: ", &["not stated", "unknown"]),
-                ("Status: ", &["not_released", "not stated", "unknown"]),
-            ],
-            "DOS-ANOM" => &[],
-            "DOS-TRACE" => &[("Method: ", &["not stated", "unknown"])],
-            _ => unreachable!("unexpected M2 dossier {id}"),
-        };
-        for (field, allowed) in relevant_fields {
+        for (field, allowed) in gap_fields(id) {
             let values = values_after_field(&markdown, field).collect::<Vec<_>>();
             assert!(
                 values.iter().all(|value| allowed.contains(value)),
                 "{id} rendered an unsupported {field} value: {values:?}\n{markdown}"
             );
         }
-        match id {
-            "DOS-VR" => assert!(
-                markdown.contains(
-                    "| FR-001-AC-1 | not stated | none | undischarged | not recorded | no run evidence |"
-                ),
-                "DOS-VR must bind the absent test method and evidence cells: {markdown}"
-            ),
-            "DOS-SOUP" => assert!(
-                markdown.contains("no --soup-binding was supplied"),
-                "DOS-SOUP must name the absent binding instead of supplying status values: {markdown}"
-            ),
-            "DOS-ANOM" => assert!(
-                markdown.contains("## Anomalies") && markdown.contains("## Gaps"),
-                "DOS-ANOM must retain its empty anomaly and gap sections: {markdown}"
-            ),
-            "DOS-RISK" => assert!(
-                markdown.contains("## Overall residual risk evaluation\n\nnone")
-                    && markdown.contains("no overall residual risk evaluation record"),
-                "DOS-RISK must show the absent decision source and named gap: {markdown}"
-            ),
-            "DOS-RMP" => assert!(
-                markdown.contains("## Acceptability policy\n\n## Gaps")
-                    && markdown.contains("no authored risk management plan record exists"),
-                "DOS-RMP must show the absent policy/plan and named gaps: {markdown}"
-            ),
-            "DOS-REL" => assert!(
-                markdown.contains("Status: not stated")
-                    && markdown.contains("no --release-verify result was supplied"),
-                "DOS-REL must retain the missing release status and named gap: {markdown}"
-            ),
-            "DOS-TRACE" => assert!(
-                markdown.contains("| FR-001-AC-1 | Authored statement for FR-001. | n/a | — | untagged | no run evidence | unassigned |"),
-                "DOS-TRACE must show no test method and no software safety class: {markdown}"
-            ),
-            _ => unreachable!("unexpected dossier id {id}"),
-        }
+        assert_absence_is_named(id, &markdown);
         let cells: Vec<_> = table_cells(&markdown).collect();
         assert!(
             !cells

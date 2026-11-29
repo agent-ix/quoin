@@ -44,6 +44,7 @@ assessment does not turn any claim into a supported claim.
 | FR-093-AC-7 | Quoin renders trust assessments as assurance context without altering any claim status. | Test |
 | FR-093-AC-8 | A trust decision is append-only under its id: an identical replay is a no-op, and a different decision under an occupied id is refused with `RecordIntegrity` and the stored decision unchanged. A changed judgement is a new decision with a new id. | Test |
 | FR-093-AC-9 | For one use, the decision with the latest `decidedAt` governs; a revalidation or revocation is a new decision under a new id. Two distinct decisions for the use that share the latest `decidedAt` leave the use with no governing decision, so no reliance is reported. | Test |
+| FR-093-AC-10 | For qualification, a stored decision relies on nothing unless the commit that introduced its exact bytes verifies to an allowed-signers principal (an organization owner). A decision the checked-out commit holds that is missing or edited in the checkout refuses the read, as does a commit admitting no signer that removed or rewrote an admitted decision's bytes the checkout does not hold again. A shallow checkout admits no decision. | Test |
 
 ## Constraints
 

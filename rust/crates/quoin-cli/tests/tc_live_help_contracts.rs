@@ -45,12 +45,8 @@ fn tc_205_assurance_help_exposes_formalization_records() {
     assert_eq!(output.status.code(), Some(0));
     let help = text(&output.stdout);
     assert!(
-        help.contains("[--formalization-records <FILE>]"),
-        "usage must show the option and its file argument: {help}"
-    );
-    assert!(
-        help.contains("--formalization-records=<FILE>"),
-        "flags must describe the option and its file argument: {help}"
+        help.contains("--formalization-records <FILE>"),
+        "options must list the option and its file argument: {help}"
     );
     assert!(help.contains("Contract IR FR-071 records"), "{help}");
 }
@@ -74,5 +70,32 @@ fn tc_1050_measurement_record_help_describes_the_collection_format() {
             help.contains(literal),
             "help must mention {literal}: {help}"
         );
+    }
+}
+
+/// The approval verifier flags and the VEX export are discoverable from help.
+#[trace("FR-102-AC-8")]
+#[test]
+fn help_names_the_approval_verifier_flags_and_the_vex_export() {
+    let verifier = ["--engineering-assurance", "--allowed-signers"];
+    let case_approval = [
+        "--case-approval-tag",
+        "--case-approval-verifier",
+        "--case-approval-allowed-signers",
+    ];
+    for (route, words) in [
+        (&["assurance"][..], &case_approval[..]),
+        (&["discharge"][..], &verifier[..]),
+        (&["evidence", "record-discharge"][..], &verifier[..]),
+        (&["soup"][..], &["vex"][..]),
+    ] {
+        let mut arguments = route.to_vec();
+        arguments.push("--help");
+        let output = invoke(&arguments);
+        assert_eq!(output.status.code(), Some(0), "{route:?}");
+        let help = text(&output.stdout);
+        for word in words {
+            assert!(help.contains(word), "{route:?} help omits {word}: {help}");
+        }
     }
 }

@@ -102,7 +102,7 @@ notice, and worse once noticed, than an absent one that stops the author and ask
 | FR-025-AC-3 | The organization is parsed from an HTTPS remote URL                                             | Test (tc_446_org_url_properties.rs) |
 | FR-025-AC-4 | A missing configuration, an absent `origin` remote, and a remote yielding no organization each resolve to unresolved without failing | Test (quoin-config/tests/tc_381_org_layouts.rs) |
 | FR-025-AC-5 | An unresolved organization is reported with the `--org` remedy and no substituted value         | Test (quoin-config/src/ids.rs) |
-| FR-025-AC-6 | The authoring pack carries the organization and its source in text and under `--json`           | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-025-AC-6 | The authoring pack carries the organization and its source in text and under `--json`           | Test |
 | FR-025-AC-7 | Resolution invokes no `git` executable, and executes no subprocess other than the single `quoin-core` boundary call, which is handed the configuration content rather than a path | Test (quoin-config/tests/tc_446_org_no_child_program.rs) |
 | FR-025-AC-8 | A worktree or submodule, whose `.git` is a file naming a Git directory, resolves the organization its main checkout does | Test (quoin-config/tests/tc_381_org_layouts.rs) |
 | FR-025-AC-9 | A local-path remote and a host-based remote with no owner segment each yield no organization, rather than a path segment or the host name | Test (tc_446_org_url_properties.rs) |

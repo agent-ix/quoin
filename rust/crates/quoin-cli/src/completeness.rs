@@ -230,14 +230,19 @@ fn module_snapshot(roots: &[String]) -> Result<Vec<serde_json::Value>, String> {
     Ok(modules)
 }
 
+#[implements("FR-006-AC-5")]
 fn locate(candidate: &Path) -> Option<PathBuf> {
     if candidate.join("manifest.yaml").is_file() {
         return Some(candidate.to_path_buf());
     }
-    let entries = std::fs::read_dir(candidate).ok()?;
-    entries
+    let mut entries = std::fs::read_dir(candidate)
+        .ok()?
         .flatten()
         .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    entries.sort_unstable();
+    entries
+        .into_iter()
         .find(|path| path.join("manifest.yaml").is_file())
 }
 fn default_roots() -> Vec<String> {
@@ -253,16 +258,27 @@ fn default_roots() -> Vec<String> {
     let home = std::env::var_os("IX_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".ix")));
-    if let Some(home) = home
-        && let Ok(entries) = std::fs::read_dir(home.join("filament/modules"))
-    {
-        roots.extend(
-            entries
-                .flatten()
-                .map(|entry| entry.path().display().to_string()),
-        );
+    if let Some(home) = home {
+        roots.extend(installed_roots(&home));
     }
     roots
+}
+
+/// The module directories installed under `home`, in name order.
+#[implements("FR-007-AC-4")]
+fn installed_roots(home: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(home.join("filament/modules")) else {
+        return Vec::new();
+    };
+    let mut paths = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    paths.sort_unstable();
+    paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect()
 }
 fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
     arguments
@@ -366,10 +382,47 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
 
-    use super::{bundle_sources, command, index_snapshot, render};
+    use super::{bundle_sources, command, index_snapshot, installed_roots, locate, render};
     use ix_trace_rs::trace;
     use quoin_core::ops::quire::DocumentSnapshotEntry;
     use tempfile::tempdir;
+
+    /// Twenty modules under `directory`, created in ascending name order so
+    /// that a newest-first listing yields the last name first.
+    fn modules_under(directory: &std::path::Path) -> Vec<PathBuf> {
+        (0..20)
+            .map(|index| {
+                let module = directory.join(format!("module-{index:02}"));
+                std::fs::create_dir_all(&module).expect("module root");
+                std::fs::write(module.join("manifest.yaml"), "name: m\n").expect("manifest");
+                module
+            })
+            .collect()
+    }
+
+    #[trace("FR-006-AC-5")]
+    #[test]
+    fn completeness_locates_the_first_child_by_name() {
+        let scratch = tempdir().expect("scratch directory");
+        for candidate in 0..8 {
+            let candidate = scratch.path().join(format!("candidate-{candidate}"));
+            let modules = modules_under(&candidate);
+
+            assert_eq!(locate(&candidate).as_ref(), modules.first());
+        }
+    }
+
+    #[trace("FR-007-AC-4")]
+    #[test]
+    fn completeness_lists_installed_modules_in_name_order() {
+        let home = tempdir().expect("scratch home");
+        let expected = modules_under(&home.path().join("filament/modules"))
+            .iter()
+            .map(|module| module.display().to_string())
+            .collect::<Vec<_>>();
+
+        assert_eq!(installed_roots(home.path()), expected);
+    }
 
     #[trace("FR-037", "FR-062")]
     #[test]
@@ -509,8 +562,9 @@ mod tests {
             unreadable,
             vec![serde_json::json!({"path":"unreadable.md","reason":"permission denied"})]
         );
+        let first = snapshot.first().expect("a snapshot entry");
         assert!(
-            index_snapshot(&[snapshot[0].clone(), snapshot[0].clone()]).is_err(),
+            index_snapshot(&[first.clone(), first.clone()]).is_err(),
             "duplicate selected paths must be rejected"
         );
     }

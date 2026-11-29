@@ -26,8 +26,8 @@ use quire_rs::obligation::inventory::{
     CriterionEntry, InventoryOptions, SelectedInventory, inventory,
 };
 use quoin_evidence::qualify::{
-    self, AuditFinding, AuditOutcome, Cause, Decision, HostObservations, Qualification, Refusal,
-    RetainedRun, RunLocator,
+    self, AuditFinding, AuditOutcome, Cause, Decision, ExecutionAssociation, HostObservations,
+    Qualification, Refusal, RetainedRun, RunLocator, RunObservation,
 };
 use quoin_evidence::types::{Binding, MockInjection};
 
@@ -113,6 +113,7 @@ fn cause_code(cause: Cause) -> CauseCode {
         Cause::Stale => CauseCode::Stale,
         Cause::RecordConflict => CauseCode::RecordConflict,
         Cause::QualificationRejected => CauseCode::QualificationRejected,
+        Cause::Waived => CauseCode::Waived,
     }
 }
 
@@ -336,7 +337,8 @@ fn compute_with<T>(
     let entries: Vec<CriterionEntry<'_>> = selected.entries().collect();
     let audit = audit_report(request, &entries)?;
 
-    let (accepted, pending) = resolve_requests(request, &entries, &audit);
+    let (mut accepted, mut pending) = resolve_requests(request, &entries, &audit);
+    resolve_manual_acts(request, &entries, &mut accepted, &mut pending);
 
     let report = with_backing(&selected, &entries, &accepted, &pending, |backing| {
         quire_rs::coverage::compute_with_evidence(
@@ -432,6 +434,76 @@ fn resolve_request(
     }
 }
 
+/// The selected identity of a target, without its display line.
+type TargetKey<'a> = (&'a str, &'a str, &'a str, &'a str, Option<usize>);
+
+fn target_key(target: &quoin_quire_types::TargetLocus) -> TargetKey<'_> {
+    (
+        &target.source,
+        &target.document,
+        &target.id,
+        &target.origin,
+        target.row,
+    )
+}
+
+/// Judge the admitted manual records: each Inspection target from the
+/// attestations naming it, and each waiver as its own `waived` result. A target
+/// the selection does not hold keeps its resolver cause (FR-116-AC-13).
+fn resolve_manual_acts(
+    request: &Request,
+    entries: &[CriterionEntry<'_>],
+    accepted: &mut Vec<(usize, Decision)>,
+    pending: &mut Vec<Pending>,
+) {
+    let mut inspected = std::collections::BTreeMap::new();
+    for admitted in &request.host.inspections {
+        for (index, target) in admitted.signed.record.targets.iter().enumerate() {
+            inspected
+                .entry(target_key(&target.target))
+                .or_insert_with(|| (&target.target, Vec::new()))
+                .1
+                .push((admitted, index));
+        }
+    }
+    for (target, attestations) in inspected.into_values() {
+        let id = target.id.as_str();
+        let (ordinal, method) = match select_requested_entry(entries, id, Some(target)) {
+            Ok(selected) => selected,
+            Err(refusal) => {
+                pending.push(*refusal);
+                continue;
+            }
+        };
+        match qualify::manual::qualify_inspection(
+            id,
+            method.as_deref(),
+            &attestations,
+            &request.host,
+        ) {
+            Qualification::Qualified(decisions) => {
+                accepted.extend(decisions.into_iter().map(|decision| (ordinal, decision)));
+            }
+            Qualification::NotQualified(refusals) => pending.extend(
+                refusals
+                    .into_iter()
+                    .map(|refusal| Pending::refused(ordinal, id, refusal)),
+            ),
+        }
+    }
+    for waiver in &request.host.waivers {
+        let id = waiver.record.obligation.as_str();
+        match select_requested_entry(entries, id, Some(&waiver.record.target)) {
+            Ok((ordinal, _)) => pending.push(Pending::refused(
+                ordinal,
+                id,
+                qualify::manual::waiver_result(waiver),
+            )),
+            Err(refusal) => pending.push(*refusal),
+        }
+    }
+}
+
 #[implements("FR-116-AC-19")]
 fn select_requested_entry(
     entries: &[CriterionEntry<'_>],
@@ -497,20 +569,19 @@ fn conflicting_selection(
     id: &str,
     identity: &quoin_quire_types::TargetLocus,
 ) -> Option<Pending> {
-    let run = request.runs.iter().find(|run| {
-        run.record.entries.iter().any(|entry| {
+    let (run, admitted) = request.runs.iter().find_map(|run| {
+        let states = run.record.entries.iter().any(|entry| {
             entry
                 .trace_ids
                 .iter()
                 .flatten()
                 .any(|trace_id| trace_id == id)
-        }) && run
-            .observation
-            .selected_target
-            .as_ref()
-            .is_some_and(|target| target.id == id && !same_target_identity(target, identity))
+        });
+        if !states {
+            return None;
+        }
+        conflicting_target(&run.observation, id, identity).map(|target| (run, target))
     })?;
-    let admitted = run.observation.selected_target.as_ref();
     Some(Pending {
         entry: Some(ordinal),
         requested: id.to_owned(),
@@ -530,12 +601,40 @@ fn conflicting_selection(
             identity.document,
             identity.id,
             identity.origin,
-            admitted.map_or("", |target| target.source.as_str()),
-            admitted.map_or("", |target| target.document.as_str()),
-            admitted.map_or("", |target| target.id.as_str()),
-            admitted.map_or("", |target| target.origin.as_str())
+            admitted.source,
+            admitted.document,
+            admitted.id,
+            admitted.origin
         ),
     })
+}
+
+/// The target of this id the host admitted, or the signed observation selected,
+/// when it is another one than the requested identity.
+fn conflicting_target<'a>(
+    observation: &'a RunObservation,
+    id: &str,
+    identity: &quoin_quire_types::TargetLocus,
+) -> Option<&'a quoin_quire_types::TargetLocus> {
+    if let Some(target) = observation
+        .selected_target
+        .as_ref()
+        .filter(|target| target.id == id && !same_target_identity(target, identity))
+    {
+        return Some(target);
+    }
+    let Some(ExecutionAssociation::Ci(ci)) = &observation.execution else {
+        return None;
+    };
+    let mut same_id = ci
+        .observation
+        .selection
+        .targets
+        .iter()
+        .filter(|target| target.id == id)
+        .peekable();
+    let first = *same_id.peek()?;
+    (!same_id.any(|target| same_target_identity(target, identity))).then_some(first)
 }
 
 /// Build the engine's input over borrowed views and run `use_backing` on it.

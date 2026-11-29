@@ -1,0 +1,12 @@
+{
+  "protocol": "engineering-assurance.workflow-identities/v1",
+  "identities": [
+    {
+      "role": "execution_observer",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "repository": "agent-ix/quoin",
+      "workflow_path": ".github/workflows/evidence-observation.yml",
+      "ref": "refs/heads/main"
+    }
+  ]
+}

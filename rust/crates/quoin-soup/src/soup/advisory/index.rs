@@ -104,9 +104,12 @@ impl RecordIndex {
         }
     }
 
-    /// The record an OSV finding's purl selects. Its name/version fallback is
-    /// intentionally unmatched because it does not identify an ecosystem.
-    #[implements("FR-142")]
+    /// The record an OSV finding's purl selects, of any purl type: the types OSV
+    /// assesses bound what a clean scan says, not where a finding attaches. Its
+    /// name/version fallback is intentionally unmatched because it does not
+    /// identify an ecosystem, and could belong only to a record of an assessed
+    /// type.
+    #[implements("FR-142-AC-38")]
     pub(in crate::soup) fn find_osv(&self, path: Option<&str>) -> Hit {
         let applicable: Vec<usize> = self
             .identities
@@ -120,9 +123,6 @@ impl RecordIndex {
         let Some(identity) = PurlIdentity::parse(path) else {
             return Hit::Not(UnmatchedReason::NoPurl, applicable);
         };
-        if !assessed_by_osv(&identity.kind) {
-            return Hit::Not(UnmatchedReason::NoRecord, Vec::new());
-        }
         match identity.version {
             Some(_) => self.lookup(&identity),
             None => Hit::Not(UnmatchedReason::NoVersion, self.same_package(&identity)),

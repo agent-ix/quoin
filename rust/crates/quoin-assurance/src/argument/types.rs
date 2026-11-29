@@ -72,22 +72,23 @@ pub enum AssumptionStatus {
     /// Stated and not yet decided.
     Open,
     /// Decided and standing.
-    Accepted,
+    Confirmed,
     /// Decided and no longer true.
-    Invalidated,
+    Invalid,
 }
 
 /// A challenge's declared state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "lowercase")]
 pub enum ChallengeStatus {
     /// Raised and unanswered.
     Open,
-    /// Answered, which requires a resolution reference.
+    /// Answered. The view keeps it open without a resolution reference.
     Resolved,
-    /// Knowingly carried, which additionally requires a current expiry.
-    AcceptedRisk,
+    /// Knowingly carried. The view keeps it open without a resolution
+    /// reference.
+    Accepted,
 }
 
 /// How a relationship reads.
@@ -97,8 +98,6 @@ pub enum ChallengeStatus {
 pub enum RelationshipType {
     /// The target supports this argument.
     Supports,
-    /// The target challenges it.
-    Challenges,
     /// The target is context.
     References,
 }
@@ -113,15 +112,28 @@ pub struct TopClaim {
     pub statement: String,
     /// What the claim is about.
     pub subject: String,
-    /// Evidence the claim cites (PLAT-965, PLAT-966). Absent authored is
-    /// admitted as empty rather than refused — an argument authored before
-    /// this field existed still parses — and the VIEW, not the parser, is
-    /// what turns an empty or unresolved list into an open reason.
-    ///
-    /// Omitted when empty: an argument authored with no `evidence_refs` must
-    /// still serialise to the bytes it did before this field existed.
+    /// Evidence the claim cites (PLAT-965, PLAT-966): unique references.
+    /// Empty only when none were authored; the VIEW, not the parser, turns an
+    /// absent or unresolved list into an open reason. Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence_refs: Vec<String>,
+    /// What the author records about the claim. The module schema requires it.
+    pub status: ClaimStatus,
+}
+
+/// The author's recorded state of the top claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ClaimStatus {
+    /// Not yet decided.
+    Open,
+    /// Recorded as supported by the cited evidence, which is then required.
+    Supported,
+    /// Disputed.
+    Challenged,
+    /// Refused.
+    Rejected,
 }
 
 /// One step of reasoning, with the criteria that would make it sufficient.
@@ -174,25 +186,6 @@ pub struct Participant {
 }
 
 /// An objection raised against a node of the argument.
-///
-/// # The two optional fields are not optional in the same way
-///
-/// This is the asymmetry `Option<T>` erases. The retained source reads them
-/// through different mechanisms:
-///
-/// ```ignore
-/// const expiresAt = optionalStringAt(row, "expires_at");
-/// //  -> `if (!(key in object)) return undefined;` then a string check
-/// const resolutionRefs = row.resolution_refs ? nonEmptyStrings(...) : undefined;
-/// //  -> truthiness
-/// ```
-///
-/// So `{"expires_at": null}` **throws** (`expires_at must be a string`, because
-/// the key IS present), while `{"resolution_refs": null}` is silently treated
-/// as absent. A derived `Option<String>` maps JSON `null` to `None` in both
-/// places — correct for the second and **more permissive** than the retained
-/// implementation for the first. Nothing about the two declarations says which
-/// is which; only the reading mechanism does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Challenge {
@@ -206,12 +199,10 @@ pub struct Challenge {
     pub status: ChallengeStatus,
     /// Who owns it.
     pub owner: String,
-    /// Evidence that it was answered. Emitted only when authored.
+    /// The `ix://` record of its resolution or acceptance. Emitted only when
+    /// authored.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub resolution_refs: Option<Vec<String>>,
-    /// When an accepted risk stops being current. Emitted only when authored.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub expires_at: Option<String>,
+    pub resolution_ref: Option<String>,
 }
 
 /// An edge to a document outside this argument.

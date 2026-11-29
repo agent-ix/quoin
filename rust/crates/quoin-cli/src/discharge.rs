@@ -17,6 +17,7 @@ const MAX_JSON_INPUT_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) fn command() -> Command {
     Command::new("discharge")
         .about("Partition binding clauses into direct evidence, dispositions, and open work")
+        .long_about("Partition binding clauses into direct evidence, dispositions, and open work.\n\nConsumes a validated Quire clause-binding report and explicit discharge facts. Unresolved applicability is shown outside the binding partition, and no aggregate score is emitted. With --repo the facts come from the evidence store (see `quoin evidence record-discharge`).")
         .arg(
             Arg::new("binding")
                 .long("binding")

@@ -11,7 +11,7 @@
 //!
 //! The tests are `#[ignore]`d from the ordinary run because the ordinary run has
 //! no engineering-assurance; `make e2e-signing` runs them with
-//! `QUOIN_E2E_EA` set and FAILS, not skips, when it is not.
+//! `QUOIN_TEST_ENGINEERING_ASSURANCE` set and FAILS, not skips, when it is not.
 
 #![allow(
     clippy::unwrap_used,
@@ -35,12 +35,12 @@ const MANIFEST: &str = "name: formal-rule-status-fixture\nversion: 0.1.0\ndescri
 
 /// The engineering-assurance under test. A missing one is a failure.
 fn ea() -> PathBuf {
-    let path = std::env::var_os("QUOIN_E2E_EA")
+    let path = std::env::var_os("QUOIN_TEST_ENGINEERING_ASSURANCE")
         .map(PathBuf::from)
-        .expect("QUOIN_E2E_EA must name an engineering-assurance executable; a missing dependency is not a pass");
+        .expect("QUOIN_TEST_ENGINEERING_ASSURANCE must name an engineering-assurance executable; a missing dependency is not a pass");
     assert!(
         path.is_file(),
-        "QUOIN_E2E_EA is not a file: {}",
+        "QUOIN_TEST_ENGINEERING_ASSURANCE is not a file: {}",
         path.display()
     );
     path

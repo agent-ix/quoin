@@ -78,7 +78,7 @@ fn caller_verdict_comes_from_structured_outcomes_and_diagnostics() {
     assert_eq!(success.outcome.code(), 0);
     assert!(success.outcome.carries_payload());
     assert_eq!(success.payload["echo"], "stderr: refused");
-    assert!(success.diagnostics.is_empty());
+    assert_eq!(success.diagnostics, []);
 
     let refusal = dispatch(
         "core.ping",
