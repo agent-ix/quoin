@@ -51,6 +51,8 @@ pub(crate) struct FakeHost {
     pub(crate) packs: Vec<(&'static str, Result<bool, &'static str>)>,
     /// When set, `evaluate_clause_sets` fails with this load error.
     pub(crate) evaluation_error: Option<&'static str>,
+    /// What `evaluate_clause_sets` answers for every module.
+    pub(crate) bindings: Vec<quoin_quire_types::ClauseBindingReport>,
     /// The clause policies every installed module declares.
     pub(crate) policies: Vec<(quoin_quire::ClauseSetRef, quoin_quire_types::SetPolicy)>,
     pub(crate) calls: RefCell<Vec<String>>,
@@ -101,7 +103,7 @@ impl ModuleHost for FakeHost {
         _context: &quoin_quire::clauses::Context,
     ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String> {
         self.evaluation_error
-            .map_or_else(|| Ok(Vec::new()), |error| Err(error.to_owned()))
+            .map_or_else(|| Ok(self.bindings.clone()), |error| Err(error.to_owned()))
     }
 
     fn clause_policies(
