@@ -547,10 +547,16 @@ mod tests {
                 transport.requests(),
                 [Url::parse("https://registry.npmjs.org/demo/1.0.0").expect("URL")]
             );
-
-            let direct = HttpNpmTransport.get(&Url::parse(foreign).expect("URL"), 1);
-            assert!(matches!(direct, Err(ModulesError::NpmRegistryUnsupported)));
         }
+
+        assert!(!is_public_registry_url(
+            &Url::parse("http://registry.npmjs.org/demo-1.0.0.tgz").expect("URL")
+        ));
+        let direct = HttpNpmTransport.get(
+            &Url::parse("https://example.org/demo-1.0.0.tgz").expect("URL"),
+            1,
+        );
+        assert!(matches!(direct, Err(ModulesError::NpmRegistryUnsupported)));
     }
 
     /// Resolve `demo@1.0.0` from the two given response bodies.
