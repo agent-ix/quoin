@@ -68,6 +68,11 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
             }
         }
     }
+    append_claimed_approval(&mut lines, receipt);
+    Ok(lines.join("\n"))
+}
+
+fn append_claimed_approval(lines: &mut Vec<String>, receipt: &serde_json::Value) {
     if let Some(claim) = receipt
         .get("decision_event")
         .and_then(|event| event.get("claimed_approval"))
@@ -110,7 +115,6 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
                 .to_owned(),
         );
     }
-    Ok(lines.join("\n"))
 }
 
 /// The line that shows a claimed approval's time: the instant with its source
