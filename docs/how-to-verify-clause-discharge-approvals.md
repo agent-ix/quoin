@@ -12,7 +12,42 @@ Use this procedure when a clause names the roles that must approve it before a r
 
 Install Quoin, Engineering Assurance, Git with SSH signing, and Python 3 with `rfc8785`.
 
-You need a binding report (`binding.json`) whose clause set declares `approvalRoles` on at least one clause. The clause sets in the default modules declare none, so you need a module with your own approval roles.
+You need a binding report (`binding.json`) whose clause set declares `approvalRoles` on at least one clause. The clause sets in the default modules declare none, so you need a module with your own approval roles. A small module is two files in one directory. `manifest.yaml`:
+
+```yaml
+name: controls
+version: 0.1.0
+clause_sets:
+  - rules.yaml
+```
+
+`rules.yaml`:
+
+```yaml
+schemaVersion: clause-set-v1
+authority: example
+id: controls
+title: Example controls
+version: "1.0.0"
+rights:
+  structure: original
+  text: none
+clauses:
+  - id: CTRL-1
+    force: mandatory
+    approvalRoles: [security-reviewer]
+```
+
+Install the module, so Quoin can read its approval roles, and write the binding report with Quire. Give both commands the module's absolute path:
+
+```sh
+quoin module install path:/path/to/controls
+quire clauses evaluate --module /path/to/controls \
+  --authority example --set controls --version 1.0.0 \
+  --format json > binding.json
+```
+
+Without the install, `record-discharge` refuses each fact with `no-clause-policy`.
 
 A `direct` fact discharges only a clause that lists no expected outputs. For a clause with outputs, each evidence reference must be of a kind that an output names as its producer. Quoin reads no producer kinds from clause sets, so such a fact is refused with `no-producer`. When every output of a clause is a customer procedure, the refusal is `customer-owned`.
 

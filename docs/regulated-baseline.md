@@ -126,6 +126,9 @@ signed approval tag with the configured signing key. Verify the tag against the
 organization's trusted signer configuration before treating it as approval.
 The signature proves what the configured key signed; the organization remains
 responsible for signer identity, authority, and interpretation.
+For the commands, see [Write a change record for approval](how-to-write-a-change-record.md)
+and [Sign and check a change approval](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-sign-a-change-approval.md)
+in Engineering Assurance.
 
 ## Step 7: Prepare release history and the release record
 

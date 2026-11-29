@@ -10,7 +10,7 @@ From a project root, evaluate a clause binding against recorded facts and inspec
 
 ## Before you start
 
-Use Quoin 0.38.2. Prepare a binding report and record facts for the clauses in that report. The [synthetic baseline example](examples/regulated-baseline/README.md) includes a binding report you can use to try the commands.
+Prepare a binding report and record facts for the clauses in that report. The [synthetic baseline example](examples/regulated-baseline/README.md) includes a binding report you can use to try the commands.
 
 Follow these steps:
 

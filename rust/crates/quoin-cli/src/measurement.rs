@@ -155,6 +155,7 @@ fn verify(arguments: &ArgMatches) -> Result<Response, String> {
     let plan = required(arguments, "plan")?;
     let order = intake_order(&repo)?;
     let (deleted, edited) = tamper::deleted_and_edited(&repo)?;
+    let definition_changed = tamper::definition_changed(&repo, &plan)?;
     let request = serde_json::json!({
         "repo": repo,
         "plan": plan,
@@ -163,7 +164,7 @@ fn verify(arguments: &ArgMatches) -> Result<Response, String> {
         "order_source": order.source,
         "deleted": tamper::to_wire(deleted),
         "edited_collections": tamper::to_wire(edited),
-        "definition_changed_without_version_bump": tamper::definition_changed(&repo, &plan),
+        "definition_changed_without_version_bump": definition_changed,
     });
     let mut response = invoke("measurement.verify", &request)?;
     if response.outcome.carries_payload() {

@@ -842,6 +842,23 @@ fn the_bytes_are_the_same_without_git_and_with_anomaly_files_that_have_history()
     assert!(!snapshot.contains("fixingChange") && !snapshot.contains("rationaleChange"));
 }
 
+#[cfg(unix)]
+#[trace("FR-166-AC-2")]
+#[test]
+fn the_command_starts_no_git_process() {
+    let repo = full();
+    let bin = tempfile::tempdir().unwrap();
+    let ran = bin.path().join("ran");
+    quoin_test_support::write_script(
+        &bin.path().join("git"),
+        format!("#!/bin/sh\n: > '{}'\nexit 1\n", ran.display()).as_bytes(),
+    )
+    .unwrap();
+    let output = repo.execute_with(&repo.run(), &[("PATH", bin.path().to_str().unwrap())]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(!ran.exists(), "release snapshot ran git");
+}
+
 #[trace("FR-166-AC-3")]
 #[test]
 fn a_branch_name_a_short_hash_and_an_upper_case_hash_are_not_baseline_commits() {

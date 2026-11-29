@@ -5,7 +5,7 @@
 
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use clap::ArgMatches;
 use ix_trace_rs::implements;
@@ -94,6 +94,8 @@ pub(crate) struct HostInputs {
     pub(crate) base_branch: String,
     /// The `gh` program; `gh` on `PATH` when empty.
     pub(crate) gh: std::ffi::OsString,
+    /// Read no git: no HEAD, no history and so no admitted signer or decision.
+    pub(crate) without_git: bool,
 }
 
 impl HostInputs {
@@ -113,6 +115,7 @@ impl HostInputs {
             github_repository: one("github-repository"),
             base_branch: one("base-branch").unwrap_or_else(|| "main".to_owned()),
             gh: std::ffi::OsString::new(),
+            without_git: false,
         })
     }
 
@@ -206,6 +209,29 @@ pub(crate) fn compute_for_matrix(
     Ok((outcome, entries, errors, request.runs))
 }
 
+/// What the repository states beside its retained runs. Without git no HEAD is
+/// read and nobody is admitted: the records are what the files on disk say.
+#[implements("FR-166-CON-1", "FR-166-AC-2")]
+fn repository_observations(repo: &str, inputs: &HostInputs) -> Result<HostObservations, String> {
+    let verifier = inputs.signature_verifier.as_ref();
+    let mut host = if inputs.without_git {
+        let (inspections, waivers) = crate::manual_acts::records_on_disk(repo)?;
+        HostObservations {
+            inspections,
+            waivers,
+            ..HostObservations::default()
+        }
+    } else {
+        let mut host = host_observations(repo, &inputs.observations, verifier)?;
+        host.inspections =
+            crate::manual_acts::inspections(repo, verifier, host.selected_head.as_deref())?;
+        host.waivers = crate::manual_acts::waivers(repo, verifier)?;
+        host
+    };
+    host.repository.clone_from(&inputs.github_repository);
+    Ok(host)
+}
+
 fn request(
     repo: &str,
     module_paths: &[String],
@@ -223,14 +249,7 @@ fn request(
     let canonical_repo = canonical_repo
         .to_str()
         .ok_or_else(|| "repository path is not UTF-8".to_owned())?;
-    let mut host = host_observations(canonical_repo, observations, signature_verifier)?;
-    host.repository.clone_from(&inputs.github_repository);
-    host.inspections = crate::manual_acts::inspections(
-        canonical_repo,
-        signature_verifier,
-        host.selected_head.as_deref(),
-    )?;
-    host.waivers = crate::manual_acts::waivers(canonical_repo, signature_verifier)?;
+    let host = repository_observations(canonical_repo, inputs)?;
     let current_formal_rule_status = observations
         .iter()
         .any(|observation| observation.run_kind.as_deref() == Some("formal_rule"))
@@ -701,6 +720,9 @@ fn fresh_formal_rule_status(
 
 /// The checked-out commit, as `git` measures it.
 fn measured_head(repo: &str) -> Option<String> {
+    if !quoin_store::trusted_git::is_work_tree_root(Path::new(repo)) {
+        return None;
+    }
     let output = git(repo, &["rev-parse", "--verify", "HEAD"]).ok()?;
     let head = String::from_utf8(output.stdout).ok()?.trim().to_owned();
     (output.status.success() && valid_object_id(&head)).then_some(head)
@@ -987,7 +1009,7 @@ fn first_pair_introduction(repo: &str, pair: EvidencePair<'_>) -> Option<String>
 /// The first first-parent commit that added all of `files` together, when it
 /// added them with exactly these bytes.
 pub(crate) fn introducing_commit(repo: &str, files: &[(String, &[u8])]) -> Option<String> {
-    if files.is_empty() {
+    if files.is_empty() || !quoin_store::trusted_git::is_work_tree_root(Path::new(repo)) {
         return None;
     }
     let mut arguments = vec![
@@ -1041,10 +1063,7 @@ fn git_show(repo: &str, commit: &str, path: &str) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn git(repo: &str, arguments: &[&str]) -> Result<Output, std::io::Error> {
-    Command::new("git")
-        .args(["-C", repo])
-        .args(arguments)
-        .output()
+    quoin_store::trusted_git::command(repo, arguments).output()
 }
 
 pub(crate) fn valid_object_id(value: &str) -> bool {

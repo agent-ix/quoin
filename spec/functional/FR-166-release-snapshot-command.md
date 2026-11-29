@@ -91,6 +91,7 @@ and any digest, hash, manifest or pin of the snapshot or of what it covers.
 - The command SHALL NOT run git.
 - The command SHALL NOT call a command that runs git.
 - The command SHALL NOT read the git object store, the index or any ref.
+- The command SHALL read evidence records from disk without measuring a HEAD or admitting a signer or trust decision, so evidence that needs either is unevaluated in the snapshot even where `quoin matrix` admits it.
 - The command SHALL NOT read the system clock.
 - The command SHALL take every instant in the snapshot from `--as-of`.
 - If `--out` already exists, then the command SHALL refuse with `release_snapshot_exists` and leave it unchanged.

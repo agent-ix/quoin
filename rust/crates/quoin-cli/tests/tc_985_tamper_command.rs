@@ -223,6 +223,116 @@ fn tc_985_104_a_collection_edited_after_intake_is_rejected() {
     );
 }
 
+/// An uncommitted edit the index is told to ignore is still read: the bytes on
+/// disk are compared with HEAD's. A `--repo` below the work tree root is
+/// refused.
+#[trace("FR-108-AC-9")]
+#[test]
+fn an_edit_the_index_hides_is_still_collection_edited() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+    let relative = format!("{MEASUREMENTS}/verify-rerun-pass.json");
+    git(repo.path(), &["add", &relative]);
+    git(repo.path(), &["commit", "--quiet", "-m", "record the pass"]);
+    git(
+        repo.path(),
+        &["update-index", "--assume-unchanged", &relative],
+    );
+    let stored = repo.path().join(&relative);
+    let mut collection: Value =
+        serde_json::from_str(&std::fs::read_to_string(&stored).unwrap()).unwrap();
+    collection["environment"]["runner"] = json!("edited-after-the-fact");
+    std::fs::write(&stored, collection.to_string()).unwrap();
+
+    let (_, payload, _) = verdict(repo.path(), "MP-961");
+    assert!(
+        reasons(&payload).contains(&"collection_edited".to_owned()),
+        "{payload}"
+    );
+
+    let output = quoin(
+        &repo.path().join("spec"),
+        &["measurement", "verify", "--plan", "MP-961"],
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("not the root"), "{stderr}");
+}
+
+/// A checkout that converts line endings holds other bytes than its commit and
+/// is not tampered with; a changed value in such a checkout still is.
+#[trace("FR-108-AC-9", "FR-116-AC-22")]
+#[test]
+fn a_converted_line_ending_is_not_collection_edited() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+    let relative = format!("{MEASUREMENTS}/verify-rerun-pass.json");
+    let stored = repo.path().join(&relative);
+    let collection: Value =
+        serde_json::from_str(&std::fs::read_to_string(&stored).unwrap()).unwrap();
+    std::fs::write(&stored, serde_json::to_string_pretty(&collection).unwrap()).unwrap();
+    git(repo.path(), &["add", &relative]);
+    git(repo.path(), &["commit", "--quiet", "-m", "record the pass"]);
+    git(repo.path(), &["config", "core.autocrlf", "true"]);
+    std::fs::remove_file(&stored).unwrap();
+    git(repo.path(), &["checkout", "--", &relative]);
+    let converted = std::fs::read_to_string(&stored).unwrap();
+    assert!(converted.contains("\r\n"), "the checkout converted nothing");
+
+    let (_, payload, _) = verdict(repo.path(), "MP-961");
+    assert!(
+        !reasons(&payload).contains(&"collection_edited".to_owned()),
+        "{payload}"
+    );
+
+    let edited = converted.replace("\"test\"", "\"edited\"");
+    assert_ne!(edited, converted);
+    std::fs::write(&stored, edited).unwrap();
+    let (_, payload, _) = verdict(repo.path(), "MP-961");
+    assert!(
+        reasons(&payload).contains(&"collection_edited".to_owned()),
+        "{payload}"
+    );
+}
+
+/// A checkout git refuses to read (another user's) makes `verify` fail rather
+/// than report no tampering; the caller's `safe.directory` entry admits it.
+#[trace("FR-108-AC-9", "FR-116-AC-22")]
+#[test]
+fn a_checkout_git_refuses_to_read_is_an_error_unless_listed_safe() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    let config = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(config.path(), "[safe]\n\tdirectory = *\n").unwrap();
+    let verify = |global: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_quoin"))
+            .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+            .env("GIT_CONFIG_GLOBAL", global)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["measurement", "verify", "--plan", "MP-961", "--repo"])
+            .arg(repo.path())
+            .output()
+            .unwrap()
+    };
+
+    let refused = verify(Path::new("/dev/null"));
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(stderr.contains("git cannot read the checkout"), "{stderr}");
+
+    let listed = verify(config.path());
+    // No collection is recorded: the verdict is inconclusive, not a git failure.
+    assert!(
+        !listed.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let payload: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(payload["verdict"].is_string(), "{payload}");
+}
+
 /// The plan document's own objective, estimator, decision rule or protected
 /// apparatus changing between two committed revisions that share a
 /// `definition_version` is `definition_changed_without_version_bump`

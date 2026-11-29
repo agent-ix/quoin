@@ -15,6 +15,10 @@ release tag and approval block.
 - Keep the `modules` array from that page in your shell.
 - Put `quire`, `engineering-assurance` and [Pandoc](https://pandoc.org) on
   `PATH`. PDF output also needs [Typst](https://github.com/typst/typst).
+- With the default modules, export refuses `software-description`,
+  `documentation-level-decision`, `software-design-specification` and
+  `device-description` with `DOSSIER_QUIRE_FAILED`: the default process module
+  does not accept these kinds yet.
 
 Follow these steps:
 
