@@ -37,19 +37,24 @@ done
 
 ## Choose the documents
 
-Select each document with `--doc`.
+Select each document with `--doc`. These documents read the repository's records:
 
-| `--doc` | Document | Extra input |
+| `--doc` | Document |
+| --- | --- |
+| `srs` | Software requirements specification |
+| `architecture` | Architecture |
+| `trace-matrix` | Trace matrix |
+| `verification-report` | Verification report |
+| `risk-management` | Risk management document |
+| `risk-management-plan` | Risk management plan |
+| `anomalies` | Unresolved anomalies |
+| `vulnerability-management-plan` | Vulnerability management plan |
+
+These documents also read a further input:
+
+| `--doc` | Document | Also reads |
 | --- | --- | --- |
-| `srs` | Software requirements specification | none |
-| `architecture` | Architecture | none |
-| `trace-matrix` | Trace matrix | none |
-| `verification-report` | Verification report | none |
 | `rmm` | Requirements mapping matrix | `--clause-binding` or `--pack` |
-| `risk-management` | Risk management document | none |
-| `risk-management-plan` | Risk management plan | none |
-| `anomalies` | Unresolved anomalies | none |
-| `vulnerability-management-plan` | Vulnerability management plan | none |
 | `soup` | SOUP list | `--soup-binding` |
 | `release-record` | Release record | `--snapshot` and `--release-verify` |
 | `software-description` | Software description | [source records](how-to-author-dossier-source-records.md) |
@@ -75,7 +80,7 @@ wrote DOS-ANOM dossier/DOS-ANOM.md (incomplete, 1 gap(s))
 
 The command exits 1 when any document has gaps, and 0 when all are complete.
 
-## Supply the extra inputs
+## Supply the other inputs
 
 A requirements mapping matrix and a SOUP list read a clause-binding report, here
 `binding.json`:

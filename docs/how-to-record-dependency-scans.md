@@ -1,13 +1,13 @@
 ---
 type: how-to
-title: Record advisory and licence scans
-description: Retain cargo-audit and cargo-deny output and check SBOM licences against your own policy.
+title: Record advisory and license scans
+description: Retain cargo-audit and cargo-deny output and check SBOM licenses against your own policy.
 ---
 
-# Record advisory and licence scans
+# Record advisory and license scans
 
 Retain the output of your dependency scans, so the inventory report shows each
-component's advisories and licence findings.
+component's advisories and license findings.
 
 ## Before you start
 
@@ -20,7 +20,7 @@ Follow these steps:
 
 1. Declare the scan suites.
 2. Record the advisory scans.
-3. Check licences against your policy.
+3. Check licenses against your policy.
 4. Read the findings.
 
 ## Declare the scan suites
@@ -41,8 +41,8 @@ title: "Dependency scans"
 | ID | Name | Command | Tool | Evidence Kind |
 |----|------|---------|------|---------------|
 | SUITE-001 | Rust advisories | `cargo audit --json` | cargo-audit | Static |
-| SUITE-002 | Advisories and bans | `cargo deny --format json check` | cargo-deny | Static |
-| SUITE-004 | Licence policy | `quoin evidence record` | licence-policy | Static |
+| SUITE-002 | Deny advisories | `cargo deny --format json check advisories` | cargo-deny | Static |
+| SUITE-003 | License policy | `quoin evidence record` | licence-policy | Static |
 ```
 
 ## Record the advisory scans
@@ -62,9 +62,9 @@ quoin evidence record --suite SUITE-002 --tool "cargo-deny 0.22.2" \
 
 Give `--tool` the version your scanner prints.
 
-## Check licences against your policy
+## Check licenses against your policy
 
-Write the licences your project accepts in `licence-policy.yaml`. `deny` and
+Write the licenses your project accepts in `licence-policy.yaml`. `deny` and
 `ban` are optional:
 
 ```yaml
@@ -76,15 +76,15 @@ ban:
     reason: "abandoned"
 ```
 
-Quoin compares the licences the SBOM states with this file. It ships no policy.
+Quoin compares the licenses the SBOM states with this file. It ships no policy.
 
 ```sh
-quoin evidence record --suite SUITE-004 --tool "licence-policy 1.0.0" \
+quoin evidence record --suite SUITE-003 --tool "licence-policy 1.0.0" \
   --adapter licence-policy --policy licence-policy.yaml \
   --results build/sbom.json
 ```
 
-A component whose licence is not in `allow`, or that states none, gets a finding.
+A component whose license is not in `allow`, or that states none, gets a finding.
 An expression such as `MIT OR Apache-2.0` matches only when `allow` holds that
 exact text.
 
