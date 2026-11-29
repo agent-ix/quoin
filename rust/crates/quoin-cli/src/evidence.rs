@@ -42,6 +42,7 @@ fn validate_tool_identity(tool: &str) -> Result<(), String> {
 pub(crate) fn command() -> Command {
     Command::new("evidence")
         .about("Record and maintain verification evidence")
+        .long_about(DESCRIPTION)
         .subcommand(
             Command::new("gc")
                 .about("Drop superseded run and scan records, naming any unreadable record it keeps")
@@ -96,24 +97,26 @@ pub(crate) fn command() -> Command {
         .subcommand(
             Command::new("record")
                 .about("Transcribe one suite run into the evidence store")
-                .arg(Arg::new("suite").long("suite").required(true))
-                .arg(Arg::new("tool").long("tool").required(true))
-                .arg(Arg::new("kind").long("kind"))
-                .arg(Arg::new("lineage").long("lineage"))
-                .arg(Arg::new("discharges").long("discharges"))
-                .arg(Arg::new("adapter").long("adapter"))
+                .long_about("Transcribe one suite run into the evidence store.\n\nRecords one run of one suite, then binds every obligation that run discharged. This command runs no test and judges no result. --results takes normalized entries:\n\n{\"entries\": [{\"symbol\": \"tests::tc001\", \"outcome\": \"pass\", \"traceIds\": [\"FR-001-AC-1\"]}]}")
+                .arg(Arg::new("suite").long("suite").required(true).help("Suite id from spec/evidence/suites.md."))
+                .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
+                .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
+                .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
+                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom and differential-report recordings."))
+                .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
                 .arg(
                     Arg::new("run-kind")
                         .long("run-kind")
-                        .value_parser(["analysis", "formal_rule"]),
+                        .value_parser(["analysis", "formal_rule"])
+                        .help("The kind of run recorded."),
                 )
-                .arg(Arg::new("formal-rule-selection").long("formal-rule-selection"))
-                .arg(Arg::new("policy").long("policy"))
-                .arg(Arg::new("results").long("results").required(true))
-                .arg(repo_arg())
-                .arg(Arg::new("module").long("module"))
-                .arg(Arg::new("timestamp").long("timestamp"))
-                .arg(json_arg()),
+                .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
+                .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
+                .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin."))
+                .arg(repo_arg().help("Repository root."))
+                .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
+                .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
+                .arg(json_arg().help("Emit the outcome as JSON.")),
         )
         .subcommand(crate::discharge::record_command())
         .subcommand(crate::discharge::approval_subject_command())
@@ -131,6 +134,15 @@ pub(crate) fn command() -> Command {
         )
         .subcommand(test_result::command())
         .subcommand(audit::command())
+}
+
+/// The `--adapter` help, listing every name the adapter registry takes.
+#[implements("FR-102-AC-8")]
+fn adapter_help() -> String {
+    format!(
+        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape.",
+        quoin_evidence::adapters::adapter_names().join(", ")
+    )
 }
 
 fn record_command(name: &'static str, help: &'static str) -> Command {

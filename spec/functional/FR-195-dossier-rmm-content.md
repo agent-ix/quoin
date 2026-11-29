@@ -38,6 +38,7 @@ form `requirements-mapping-pack-v1`, with every row member, `As of`, and
 - The RMM SHALL carry every member of each source row (`clauseId`, `force`, `applicability`, `compliance`, `reason`, `evidenceRefs`, `tailoringDescription`, `tailoringRationale`).
 - The RMM SHALL show `As of` and `unusedFacts`.
 - The RMM SHALL take `As of` from the `--as-of` value.
+- If neither `--clause-binding` nor `--pack` is given and `--as-of` is, the RMM SHALL carry that instant as its `as_of` frontmatter member and its `As of` line.
 - Quoin SHALL NOT read the clock for the RMM.
 - If `rmm` is selected, a binding or pack is given, and `--as-of` is absent, the command SHALL exit 2.
 - If `rmm` is selected, a binding or pack is given, and `--as-of` is absent, the command SHALL write nothing.
@@ -68,6 +69,7 @@ form `requirements-mapping-pack-v1`, with every row member, `As of`, and
 | FR-195-AC-7 | `--doc rmm --clause-binding <file>` without `--as-of` exits 2 and writes nothing | Test |
 | FR-195-AC-8 | Rows with `compliance` `compliant`, `tailored` and `not_applicable`, including `tailored` and `not_applicable` rows with empty `evidenceRefs`, produce no `clause_open` gap | Test |
 | FR-195-AC-9 | Swapping two `--clause-binding` options swaps the two tables and changes nothing else in the file | Test |
+| FR-195-AC-10 | With `--doc rmm`, no `--clause-binding`, no `--pack` and `--as-of <instant>`, the document carries `as_of: <instant>` and `As of: <instant>` with its `no_clause_binding` gap; without `--as-of` it carries neither. | Test |
 
 ## Dependencies
 

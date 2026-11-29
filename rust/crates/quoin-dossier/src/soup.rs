@@ -5,6 +5,7 @@
 
 use crate::markdown::{cell, line};
 use crate::{DocumentSpec, Gap, GapKind, Generated, Generator, Inputs, SourceFailure};
+use ix_trace_rs::implements;
 use quoin_soup::DossierSource;
 use std::fmt::Write as _;
 
@@ -24,10 +25,20 @@ impl Generator for SoupGenerator {
         inputs.soup_binding.is_some()
     }
 
+    #[implements("FR-197-AC-10")]
+    fn records_as_of(&self, _inputs: &Inputs) -> bool {
+        true
+    }
+
+    #[implements("FR-197-AC-10")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
+        let mut body = String::from("# SOUP list\n\n");
+        if let Some(instant) = &inputs.as_of {
+            let _ = write!(body, "As of: {}\n\n", line(instant));
+        }
         if inputs.soup_binding.is_none() {
             return Ok(Generated {
-                body: "# SOUP list\n\n".to_owned(),
+                body,
                 document_version: None,
                 gaps: vec![Gap::new(
                     GapKind::NoClauseBinding,
@@ -37,11 +48,7 @@ impl Generator for SoupGenerator {
             });
         }
         let source = (self.0)(inputs)?;
-        let mut body = String::from("# SOUP list\n\n");
-        if let Some(instant) = &inputs.as_of {
-            let _ = write!(body, "As of: {}\n\n", line(instant));
-        }
-        body.push_str("| Component (purl) | Version | Serves | Known anomalies | Advisories and disposition | Policy findings and disposition | Support status | End of support |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n");
+        body.push_str("| Component (purl) | Version | Supplier | Licence | Serves | Known anomalies | Advisories and disposition | Policy findings and disposition | Support status | End of support |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
         let mut gaps = Vec::new();
         for row in source.rows {
             let _ = writeln!(

@@ -141,7 +141,7 @@ pub(crate) fn render_for(
             inputs
                 .as_of
                 .as_deref()
-                .filter(|_| generator.requires_as_of(inputs)),
+                .filter(|_| generator.records_as_of(inputs)),
             &generated.body,
             &generated.gaps,
         );

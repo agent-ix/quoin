@@ -34,7 +34,7 @@ quoin soup report \
   --as-of 2026-11-25T00:00:00Z
 ```
 
-The report has one row per inventory record. Unknown support and advisory data remain marked unknown, so missing inputs stay visible.
+The report has one row per inventory record, with the supplier and licence the record states. A value no input states stays marked `not stated` or `unknown`, so missing inputs stay visible.
 
 To keep the result for automated review, add `--json` to the report command.
 

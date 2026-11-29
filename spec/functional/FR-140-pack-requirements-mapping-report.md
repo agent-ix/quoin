@@ -98,7 +98,7 @@ quoin discharge --rmm --pack <name> --repo <repo> --as-of <instant>
 | FR-140-AC-9 | `--pack` with `--binding`, `--facts`, `--inward`, no `--repo`, or no `--rmm`, and `--context` without `--pack`, each exit with status 1 and a message naming the conflict; `--binding` omitted without `--pack` is refused as before. A stored disposition with a whitespace-only rationale refuses the whole report with the FR-135-AC-6 refusal. | Test |
 | FR-140-AC-10 | Two runs from the same inputs with facts recorded in a different order produce byte-identical Markdown and JSON; and a clause id, pack name or context value containing a line break, a pipe, a backtick, a link or raw HTML renders as the literal text in the title, the index and the matrices. | Test |
 | FR-140-AC-11 | The `--json` output of AC-1 validates against the JSON Schema generated from the pack report type, and carries `schemaVersion` `requirements-mapping-pack-v1` with each embedded matrix carrying `requirements-mapping-v1`. | Test |
-| FR-140-AC-12 | The retained `quoin discharge` command help lists `--pack` and `--context`, and the help fixture matches the command. | Test |
+| FR-140-AC-12 | The `quoin discharge` command help lists `--pack` and `--context` and shows `--binding` as optional in the grammar form. | Test |
 | FR-140-AC-13 | An installed module whose only clause set has `text: original`, installed from a temp directory, exits 0 and renders an index with one entry and exactly one FR-135 matrix. The output has the same structure and matrix content as an equivalent licensed pack report, and contains none of the clause-title or clause-text sentinels. | Test |
 | FR-140-AC-14 | For the module in AC-13, `quoin module list` continues to report `"pack": false`. | Test |
 

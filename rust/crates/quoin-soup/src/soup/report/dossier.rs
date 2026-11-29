@@ -6,6 +6,7 @@
 use super::{Listed, Report, load_report, render};
 use crate::SoupError;
 use crate::soup::advisory::{Resolution, Tool};
+use ix_trace_rs::implements;
 use quoin_core::runtime::RuntimeSettings;
 use std::path::Path;
 
@@ -21,8 +22,9 @@ pub struct DossierSource {
 /// One source row's presentation and source-owned gap facts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DossierRow {
-    /// Component, version, serves, anomalies, advisories, policy, support and end date.
-    pub cells: [String; 8],
+    /// Component, version, supplier, licence, serves, anomalies, advisories,
+    /// policy, support and end date.
+    pub cells: [String; 10],
     /// Required fields whose source value is absent or unknown.
     pub not_stated: Vec<&'static str>,
     /// Each unresolved finding's source-owned description.
@@ -56,6 +58,7 @@ pub fn dossier_source(
     Ok(presentation(&report))
 }
 
+#[implements("FR-197-AC-11")]
 fn presentation(report: &Report) -> DossierSource {
     let osv_database = report
         .scans
@@ -83,12 +86,19 @@ fn presentation(report: &Report) -> DossierSource {
                 policy.push(status);
             }
             let mut not_stated = Vec::new();
-            if row
-                .version
-                .as_deref()
-                .is_none_or(|value| matches!(value, "unknown" | "not stated"))
-            {
+            let unstated = |value: &Option<String>| {
+                value
+                    .as_deref()
+                    .is_none_or(|value| matches!(value, "unknown" | "not stated"))
+            };
+            if unstated(&row.version) {
                 not_stated.push("version");
+            }
+            if unstated(&row.supplier) {
+                not_stated.push("supplier");
+            }
+            if unstated(&row.license) && row.license_fact_ref.is_none() {
+                not_stated.push("license");
             }
             if matches!(row.serves, Listed::Absent) {
                 not_stated.push("serves");
@@ -126,6 +136,8 @@ fn presentation(report: &Report) -> DossierSource {
                     row.version
                         .clone()
                         .unwrap_or_else(|| render::NOT_STATED.to_owned()),
+                    render::supplier_text(row),
+                    render::licence_value_text(row),
                     render::listed_text(&row.serves, Clone::clone),
                     render::listed_text(&row.anomalies, render::anomaly_text),
                     advisories.join("; "),
