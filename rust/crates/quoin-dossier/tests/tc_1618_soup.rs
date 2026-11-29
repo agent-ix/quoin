@@ -177,9 +177,18 @@ fn shared_source_order_words_gaps_and_bytes_are_preserved_without_sbom() {
         .filter(|line| line.starts_with("| pkg:"))
         .collect();
     assert_eq!(rows.len(), 3);
-    assert!(rows[0].starts_with("| pkg:cargo/unresolved@1.0.0 | 1.0.0 | not stated | none |"));
-    assert!(rows[1].starts_with("| pkg:cargo/old@1.0.0 | 1.0.0 | none | none |"));
-    assert!(rows[2].starts_with("| pkg:cargo/clean@1.0.0 | 1.0.0 | FR-1 | none |"));
+    assert!(rows[0].starts_with(
+        "| pkg:cargo/unresolved@1.0.0 | 1.0.0 | not stated | not stated | not stated | none |"
+    ));
+    assert!(
+        rows[1]
+            .starts_with("| pkg:cargo/old@1.0.0 | 1.0.0 | not stated | not stated | none | none |")
+    );
+    assert!(
+        rows[2].starts_with(
+            "| pkg:cargo/clean@1.0.0 | 1.0.0 | not stated | not stated | FR-1 | none |"
+        )
+    );
     assert!(rows[0].ends_with("| unknown | unknown |"));
     assert!(rows[1].ends_with("| unknown | 2026-05-01 |"));
     assert!(text.contains("As of: 2026-08-15T00:00:00Z"));
@@ -232,7 +241,9 @@ fn shared_source_order_words_gaps_and_bytes_are_preserved_without_sbom() {
         .lines()
         .find(|line| line.starts_with("| pkg:cargo/added@1.0.0 |"))
         .unwrap();
-    assert!(row.starts_with("| pkg:cargo/added@1.0.0 | 1.0.0 | none | not stated |"));
+    assert!(row.starts_with(
+        "| pkg:cargo/added@1.0.0 | 1.0.0 | not stated | not stated | none | not stated |"
+    ));
     assert!(row.ends_with("| unknown | unknown |"));
     assert!(
         report.documents[0]
@@ -347,6 +358,36 @@ fn absent_binding_skips_source_but_selected_source_failures_write_nothing() {
         source_error.source_diagnostics()[0].context["field"],
         "version"
     );
+}
+
+#[trace("FR-197-AC-11")]
+#[test]
+fn each_component_row_carries_the_recorded_supplier_and_licence() {
+    let repo = tempfile::tempdir().unwrap();
+    record(
+        repo.path(),
+        "stated",
+        "serves: []\nsupplier: Example Supplier\nlicense: MIT",
+    );
+    record(repo.path(), "bare", "serves: []");
+    let mut input = inputs(repo.path());
+    input.soup_binding = Some(binding(repo.path()));
+    input.as_of = Some(AS_OF.to_owned());
+    let (text, report) = generate(&input);
+    assert!(text.contains("| Component (purl) | Version | Supplier | Licence | Serves |"));
+    assert!(text.contains("| pkg:cargo/stated@1.0.0 | 1.0.0 | Example Supplier | MIT | none |"));
+    assert!(text.contains("| pkg:cargo/bare@1.0.0 | 1.0.0 | not stated | not stated | none |"));
+    let missing = |component: &str, field: &str| {
+        report.documents[0].gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::SoupFieldNotStated
+                && gap.subject == component
+                && gap.detail.starts_with(&format!("{field}:"))
+        })
+    };
+    for field in ["supplier", "license"] {
+        assert!(missing("pkg:cargo/bare@1.0.0", field), "{field}");
+        assert!(!missing("pkg:cargo/stated@1.0.0", field), "{field}");
+    }
 }
 
 fn tool(name: &str, arguments: &[&str], work: &Path) -> String {

@@ -13,21 +13,48 @@ use quoin_core::protocol::Response;
 use crate::completeness::read_frontmatter;
 use crate::core_runtime::{Failure, invoke};
 
+const LONG_ABOUT: &str = "Render the assurance case: claim → argument → evidence, from the store.\n\nStrictly a view. It runs nothing, collects nothing and writes nothing to the store. Gaps render as open nodes, not as omissions.";
+
 pub(crate) fn command() -> Command {
     Command::new("assurance")
         .about("Render the assurance case: claim → argument → evidence, from the store")
-        .arg(Arg::new("repo").long("repo").default_value("."))
-        .arg(Arg::new("module").long("module"))
+        .long_about(LONG_ABOUT)
+        .arg(
+            Arg::new("repo")
+                .long("repo")
+                .default_value(".")
+                .help("Repository root."),
+        )
+        .arg(
+            Arg::new("module")
+                .long("module")
+                .help("Module directory supplying the traceability model."),
+        )
         .arg(
             Arg::new("claim-type")
                 .long("claim-type")
-                .action(ArgAction::Append),
+                .action(ArgAction::Append)
+                .help("Artifact type that is a top-level claim; repeatable. Replaces the StR default."),
         )
-        .arg(Arg::new("independence-policy").long("independence-policy"))
-        .arg(Arg::new("argument").long("argument"))
-        .arg(Arg::new("decisions").long("decisions"))
-        .arg(Arg::new("discharge").long("discharge"))
-        .arg(Arg::new("evidence").long("evidence"))
+        .arg(Arg::new("independence-policy").long("independence-policy").help(
+            "JSON projection of the obligation/dimension requirements an AssuranceProfile selects.",
+        ))
+        .arg(Arg::new("argument").long("argument").help(
+            "Render the authored AssuranceArgument with this frontmatter id. Requires --decisions and --as-of.",
+        ))
+        .arg(
+            Arg::new("decisions")
+                .long("decisions")
+                .help("JSON array of explicit sufficiency decisions."),
+        )
+        .arg(
+            Arg::new("discharge")
+                .long("discharge")
+                .help("clause-discharge-v1 report JSON path."),
+        )
+        .arg(Arg::new("evidence").long("evidence").help(
+            "JSON array of evidence index entries ({reference, state}) for the top claim's evidence_refs.",
+        ))
         .arg(
             Arg::new("formalization-records")
                 .long("formalization-records")
@@ -39,12 +66,22 @@ pub(crate) fn command() -> Command {
                 .long("run-observation")
                 .action(ArgAction::Append)
                 .num_args(1)
-                .value_name("FILE"),
+                .value_name("FILE")
+                .help("Runtime-evidence observation JSON; repeat to add."),
         )
-        .arg(Arg::new("as-of").long("as-of"))
+        .arg(
+            Arg::new("as-of")
+                .long("as-of")
+                .help("Explicit ISO-8601 instant for authored argument evaluation."),
+        )
         .args(crate::formal_rules::trust_arguments())
         .args(case_approval::options())
-        .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Emit the case as JSON."),
+        )
         .arg(
             Arg::new("gsn")
                 .long("gsn")

@@ -41,7 +41,7 @@ impl Generator for SoupGenerator {
         if let Some(instant) = &inputs.as_of {
             let _ = write!(body, "As of: {}\n\n", line(instant));
         }
-        body.push_str("| Component (purl) | Version | Serves | Known anomalies | Advisories and disposition | Policy findings and disposition | Support status | End of support |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n");
+        body.push_str("| Component (purl) | Version | Supplier | Licence | Serves | Known anomalies | Advisories and disposition | Policy findings and disposition | Support status | End of support |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
         let mut gaps = Vec::new();
         for row in source.rows {
             let _ = writeln!(

@@ -124,7 +124,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 
 ### Document set
 
-- The generated files SHALL comply with the `DossierDocument` frontmatter contract defined by spec-artifacts-process [FR-018](ix://agent-ix/spec-artifacts-process/FR-018). Versioned kinds also carry their document `version`, while `records-of-processing` does not. Source-backed RMM and SOUP documents also carry `as_of`.
+- The generated files SHALL comply with the `DossierDocument` frontmatter contract defined by spec-artifacts-process [FR-018](ix://agent-ix/spec-artifacts-process/FR-018). Versioned kinds also carry their document `version`, while `records-of-processing` does not. Source-backed RMM and SOUP documents also carry `as_of`, and an RMM gap document carries a supplied `--as-of` (FR-195).
 - Every generated file SHALL write the exact version string printed by the running Quoin executable to the producer version field defined by spec-artifacts-process FR-018. That producer version is independent of the dossier document's optional `version`.
 - Each of the four M3 document kinds specified by [FR-229](./FR-229-dossier-software-description.md) through [FR-232](./FR-232-dossier-device-description.md) SHALL identify the source artifacts it reads by their stable artifact ids and types.
 - These four M3 document kinds SHALL NOT claim a source revision, commit, digest, or provenance that their sources do not supply.

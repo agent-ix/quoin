@@ -34,6 +34,7 @@ type NestedOrder = fn(&str) -> Option<&'static [&'static str]>;
 pub(crate) fn command() -> Command {
     Command::new("module")
         .about("Install and manage specification modules")
+        .long_about("Install and manage specification modules.\n\nModules add or override artifact and object types under ~/.ix/filament/modules. `quoin catalog list` shows the full active catalog.")
         .subcommand(Command::new("list").about("List installed specification modules"))
         .subcommand(
             Command::new("install")

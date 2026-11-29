@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use ix_trace_rs::implements;
 use quoin_assurance::{RequirementsMapping, RmmCompliance};
 use serde::Serialize;
 use serde_json::Value;
@@ -28,10 +29,20 @@ impl Generator for RmmGenerator {
         !inputs.clause_bindings.is_empty() || inputs.pack.is_some()
     }
 
+    #[implements("FR-195-AC-10")]
+    fn records_as_of(&self, _inputs: &Inputs) -> bool {
+        true
+    }
+
+    #[implements("FR-195-AC-10")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         if inputs.clause_bindings.is_empty() && inputs.pack.is_none() {
+            let mut body = String::from("# Requirements mapping matrix\n\n");
+            if let Some(instant) = &inputs.as_of {
+                let _ = write!(body, "As of: {}\n\n", line(instant));
+            }
             return Ok(Generated {
-                body: "# Requirements mapping matrix\n\n".to_owned(),
+                body,
                 document_version: None,
                 gaps: vec![Gap::new(
                     GapKind::NoClauseBinding,
@@ -341,5 +352,29 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["C-0", "C-1", "C-2", "C-3"]
         );
+    }
+
+    #[trace("FR-195-AC-10")]
+    #[test]
+    fn a_matrix_with_no_binding_records_a_supplied_instant() {
+        let registry = crate::registry_of(vec![Box::new(RmmGenerator(|_| {
+            panic!("unexpected discharge source")
+        }))])
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let out = work.path().join("dossier");
+        let mut input = crate::testing::inputs();
+        let read = |input: &Inputs| {
+            crate::generate(&registry, &[], &out, input).unwrap();
+            std::fs::read_to_string(out.join("DOS-RMM.md")).unwrap()
+        };
+        let without = read(&input);
+        assert!(!without.contains("as_of:"));
+        assert!(!without.contains("As of:"));
+        input.as_of = Some("2026-11-25T00:00:00Z".to_owned());
+        let with = read(&input);
+        assert!(with.contains("as_of: \"2026-11-25T00:00:00Z\"\n---"));
+        assert!(with.contains("As of: 2026-11-25T00:00:00Z"));
+        assert!(with.contains("`no_clause_binding`"));
     }
 }

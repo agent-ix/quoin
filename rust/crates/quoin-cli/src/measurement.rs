@@ -22,8 +22,10 @@ const DESCRIPTION: &str = "Measurement collections connect raw producer output t
 pub(crate) fn command() -> Command {
     Command::new("measurement")
         .about("Record and inspect versioned QA measurements")
+        .long_about(DESCRIPTION)
         .subcommand(
             Command::new("record")
+                .about("Atomically record one plan-validated producer invocation")
                 .arg(repo())
                 .arg(Arg::new("input").long("input").required(true)),
         )
@@ -65,8 +67,14 @@ pub(crate) fn command() -> Command {
                         ),
                 ),
         )
-        .subcommand(producer("intervention"))
-        .subcommand(producer("operational-release"))
+        .subcommand(
+            producer("intervention")
+                .about("Record an intervention from two retained agent-eval reports"),
+        )
+        .subcommand(
+            producer("operational-release")
+                .about("Record operational evidence from retained GitHub release exports"),
+        )
         .subcommand(campaign::command())
 }
 

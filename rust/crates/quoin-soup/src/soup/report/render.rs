@@ -8,6 +8,7 @@
 
 use std::fmt::Write as _;
 
+use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use super::{Anomaly, Listed, Report, Row, VexStatement};
@@ -30,6 +31,24 @@ pub(super) fn anomaly_text(anomaly: &Anomaly) -> String {
     match &anomaly.source_ref {
         Some(source) => format!("{} ({source})", one_line(&anomaly.statement)),
         None => one_line(&anomaly.statement),
+    }
+}
+
+/// The record's supplier, or `not stated`.
+#[implements("FR-144-AC-24")]
+pub(super) fn supplier_text(row: &Row) -> String {
+    row.supplier
+        .as_deref()
+        .map_or_else(|| NOT_STATED.to_owned(), one_line)
+}
+
+/// The record's licence: its text, the fact that states it, or `not stated`.
+#[implements("FR-144-AC-24")]
+pub(super) fn licence_value_text(row: &Row) -> String {
+    match (&row.license, &row.license_fact_ref) {
+        (Some(license), _) => one_line(license),
+        (None, Some(fact)) => format!("stated by fact {}", one_line(fact)),
+        (None, None) => NOT_STATED.to_owned(),
     }
 }
 
@@ -279,6 +298,8 @@ pub(super) fn markdown(report: &Report) -> String {
             "- Version: {}",
             row.version.as_deref().unwrap_or(NOT_STATED)
         );
+        let _ = writeln!(text, "- Supplier: {}", supplier_text(row));
+        let _ = writeln!(text, "- Licence: {}", licence_value_text(row));
         let _ = writeln!(text, "- Serves: {}", listed_text(&row.serves, Clone::clone));
         let _ = writeln!(
             text,
@@ -577,6 +598,9 @@ pub(super) fn row_json(row: &Row) -> Value {
         "id": row.join.id,
         "path": row.join.path.display().to_string(),
         "version": row.version.as_deref().unwrap_or(NOT_STATED),
+        "supplier": row.supplier.as_deref().unwrap_or(NOT_STATED),
+        "license": row.license.as_deref().unwrap_or(NOT_STATED),
+        "license_fact_ref": row.license_fact_ref,
         "serves": listed_json(&row.serves, |id| json!(id)),
         "known_anomalies": listed_json(&row.anomalies, |a| json!({
             "statement": a.statement,

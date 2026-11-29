@@ -41,12 +41,15 @@ source gives them.
   `As of:` in the body when a source binding is supplied, a table of source
   rows in source order, the source's unmatched findings and scan states,
   and the final `## Gaps` section.
-- Each row states component identity, version, served requirements, known
-  anomalies, advisory and policy findings with person-authored dispositions,
+- Each row states component identity, version, supplier, licence, served
+  requirements, known anomalies, advisory and policy findings with person-authored dispositions,
   support status and end-of-support date as FR-144 reports them.
 
 ## Behavior
 
+- Each SOUP list row SHALL carry the supplier and licence the source row states.
+- A source row with no `supplier`, or with neither `license` nor
+  `license_fact_ref`, SHALL produce `soup_field_not_stated` naming that field.
 - The SOUP list SHALL preserve the source row order: unresolved advisory or
   policy rows first, past-end-of-support rows next, then the remaining rows.
 - The SOUP list SHALL copy the source's advisory, policy, support and VEX
@@ -84,6 +87,7 @@ source gives them.
 | FR-197-AC-8 | With `--soup-binding <file>` and no `--as-of`, the command exits 2 and writes nothing. | Test |
 | FR-197-AC-9 | A supplied unreadable `--soup-binding` or an FR-144 builder failure exits 3, names the source, and writes no selected file. | Test |
 | FR-197-AC-10 | A source-backed SOUP document carries the supplied `--as-of` in frontmatter and body; the no-binding gap document has no `as_of`, and both validate as `DossierDocument`. | Test |
+| FR-197-AC-11 | A component with a recorded supplier and licence shows both in its row and produces no gap for them; a component with neither shows `not stated` for both and produces one `soup_field_not_stated` gap per field. | Test |
 
 ## Dependencies
 

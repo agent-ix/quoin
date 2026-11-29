@@ -33,6 +33,8 @@ remove the Node/oclif shell without an escape hatch.
 - The owner disposition SHALL withdraw the oclif plugin and `command_not_found`
   hook with the shell.
 - An unrecognised command SHALL exit non-zero and name that command.
+- The `--help` output of each visible command SHALL name every visible option
+  and subcommand of that command.
 - The cutover SHALL delete the Node entrypoint, oclif configuration, command
   shell, IPC shim, generated TypeScript boundary surface, and their tests.
 - Quoin SHALL publish the executable as a GitHub Release asset under the
@@ -62,6 +64,7 @@ plugin disposition, or a remaining Node/oclif shell path blocks the cutover.
 | FR-102-AC-5 | An unrecognised command exits non-zero and names the command. | Test |
 | FR-102-AC-6 | The repository contains no Node/oclif shell or generated TypeScript boundary surface, and the binary is named `quoin`. | Test |
 | FR-102-AC-7 | No first-party crate declares a crates.io publication target. The executable is delivered as GitHub Release assets, and, per FR-112, as npm packages repackaged from those same assets; neither channel rebuilds it. | Test |
+| FR-102-AC-8 | For every visible command, `--help` names every visible option and subcommand of the command grammar; `assurance` lists the case-approval flags, `discharge` and `evidence record-discharge` list the verifier flags, and `soup` lists `vex`. | Test |
 
 ## Dependencies
 

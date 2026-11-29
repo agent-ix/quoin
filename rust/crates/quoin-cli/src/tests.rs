@@ -338,3 +338,64 @@ fn only_a_marked_response_prints_its_report_at_a_failure_status() {
         &serde_json::json!({ (dossier::FAILURE_REPORT): false })
     ));
 }
+
+/// Whether `page` names `word` as a whole token.
+fn names(page: &str, word: &str) -> bool {
+    page.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .any(|token| token == word)
+}
+
+/// What the help page of `command` leaves out, for it and every visible
+/// command below it.
+fn omissions(command: &Command, route: &mut Vec<String>, found: &mut Vec<String>) {
+    let argv = std::iter::once("quoin")
+        .chain(route.iter().map(String::as_str))
+        .chain(["--help"])
+        .map(OsString::from)
+        .collect::<Vec<_>>();
+    // A route with no captured page is rendered by Clap, which lists its own
+    // grammar.
+    if let Some(page) = help::retained_help(&argv, "0.0.0")
+        && !route.is_empty()
+    {
+        for argument in command.get_arguments() {
+            if let Some(long) = argument.get_long()
+                && !argument.is_hide_set()
+                && !argument.is_global_set()
+                && !matches!(long, "help" | "version")
+                && !names(&page, &format!("--{long}"))
+            {
+                found.push(format!("quoin {} --{long}", route.join(" ")));
+            }
+        }
+        for child in command.get_subcommands() {
+            if !child.is_hide_set() && !names(&page, child.get_name()) {
+                found.push(format!("quoin {} {}", route.join(" "), child.get_name()));
+            }
+        }
+    }
+    for child in command.get_subcommands() {
+        if !child.is_hide_set() {
+            route.push(child.get_name().to_owned());
+            omissions(child, route, found);
+            route.pop();
+        }
+    }
+}
+
+#[trace("FR-102-AC-8")]
+#[test]
+fn every_help_page_names_every_visible_option_and_subcommand() {
+    let mut found = Vec::new();
+    omissions(&command(), &mut Vec::new(), &mut found);
+    assert!(found.is_empty(), "help omits:\n{}", found.join("\n"));
+}
+
+#[trace("FR-102-AC-8")]
+#[test]
+fn soup_help_lists_the_vex_export() {
+    let soup = command();
+    let soup = soup.find_subcommand("soup").expect("soup is registered");
+    let vex = soup.find_subcommand("vex").expect("vex is registered");
+    assert!(!vex.is_hide_set());
+}
