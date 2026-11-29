@@ -21,7 +21,7 @@ Follow these steps:
 
 Run these commands from the Quoin repository root. They copy the sample, create an isolated module store, and configure a disposable signing key.
 
-Install Quoin, Quire, and Engineering Assurance before running the example. Engineering Assurance must be available as `engineering-assurance` on `PATH` for the release-history step.
+Install Quoin 0.38.4, Quire CLI 0.53.5 and Engineering Assurance 0.11.1 before running the example. Engineering Assurance must be on `PATH` as `engineering-assurance` for the release-history step.
 
 ```sh
 EXAMPLE_HOME=$(mktemp -d)
@@ -61,6 +61,10 @@ quire validate --scope "$PWD" \
   'spec/baselines/**/*.md'
 ```
 
+The command exits 0. It also prints `UnknownEdgeType` warnings from these module versions.
+
+The command leaves out `spec/assurance`. With these versions, no `AA-001` passes both tools: Quire requires `top_claim.status`, and `quoin assurance` refuses it as an unknown field. The record omits the field so the next command runs. Validating `AA-001` with Quire reports `"status" is a required property`.
+
 Inspect the synthetic argument with its authored decision and evidence index:
 
 ```sh
@@ -76,15 +80,17 @@ The command reports the sample claim as supported by the indexed result. That ou
 
 ## 3. Record the sample evidence and inventory
 
-The evidence command transcribes the included JUnit XML. It does not run a test.
+The evidence command transcribes the included JUnit XML. It does not run a test. `inspect-mocks` records that Quoin looked for test doubles in the suite's source. The example has no test source, so it finds none. Without this record the matrix reports the criterion as `undischarged` with `mocked-confirmation`.
 
 ```sh
 quoin evidence record \
   --repo . \
   --suite example-checks \
-  --tool sample-runner \
+  --tool "sample-runner 1.0.0" \
   --adapter junit \
   --results sample-test-results.xml \
+  --timestamp 2026-11-25T00:00:00Z
+quoin evidence inspect-mocks --repo . --suite example-checks \
   --timestamp 2026-11-25T00:00:00Z
 
 quoin soup promote sample-sbom.json
@@ -131,4 +137,4 @@ Use those schemas with the reviewed sample record, baseline commit, generated hi
 
 ## Expected output
 
-Quoin records one synthetic passing result and one software inventory item. The anomaly report marks `AN-001` unassessed. The release-history output names `CA-001`, revision 1, at its committed path.
+Quoin records one synthetic passing result and one software inventory item. The matrix shows `FR-001-AC-1` as `bound`. The anomaly report marks `AN-001` unassessed. The release-history output names `CA-001`, revision 1, at its committed path.

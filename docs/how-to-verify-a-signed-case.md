@@ -1,16 +1,20 @@
 ---
 title: Verify a signed assurance case
 type: how-to
+description: Sign an exported assurance case and have Engineering Assurance verify the signature.
 ---
+
+# Verify a signed assurance case
 
 To export a signed GSN case, run these commands from its project repository root.
 
 ## Before you start
 
-Run these commands from the project repository root. Use a Quoin build whose
-`quoin assurance --help` lists `--case-approval-tag`,
-`--case-approval-verifier`, and `--case-approval-allowed-signers`. Install
-Engineering Assurance 0.11.0, Git with SSH signing support, Python 3, and
+Run these commands from the project repository root. Use Quoin 0.38.4. It accepts
+`--case-approval-tag`, `--case-approval-verifier` and
+`--case-approval-allowed-signers`, although `quoin assurance --help` does not list
+them. Install
+Engineering Assurance 0.11.1, Git with SSH signing support, Python 3, and
 `rfc8785` 0.1.4. The project must already produce a valid GSN case with
 `quoin assurance --gsn`. Use one terminal so the digest variable remains set.
 
@@ -54,14 +58,16 @@ PY
 ```
 
 4. Create an annotated SSH-signed tag with the case identity and acceptance
-   meaning.
+   meaning. The three trailer lines must be in one `-m` argument. Separate `-m`
+   arguments become separate paragraphs, and Engineering Assurance reports
+   `wrong_record`.
 
 ```sh
 git -c gpg.format=ssh -c user.signingkey="$KEY" tag -s case-approved \
   -m 'Review assurance case' \
-  -m 'Approved-Record-Id: quoin.gsn-case/v1' \
-  -m "Approved-Record-Digest: $digest" \
-  -m 'Signed-off-meaning: assurance-case-accepted'
+  -m "Approved-Record-Id: quoin.gsn-case/v1
+Approved-Record-Digest: $digest
+Signed-off-meaning: assurance-case-accepted"
 ```
 
 5. Ask Quoin to verify the selected tag with Engineering Assurance.
@@ -81,12 +87,15 @@ The exported GSN contains a `signed_acceptance` object with fields like these:
 ```json
 {
   "signed_acceptance": {
+    "label": "Human acceptance of case content",
     "record_id": "quoin.gsn-case/v1",
     "record_digest": "sha256:<case-digest>",
     "tag": "case-approved",
     "approver": "reviewer@example.test",
     "meaning": ["assurance-case-accepted"],
     "signer_source": "allowed_signers",
+    "signed_at": "2026-11-29T07:53:58Z",
+    "signed_at_source": "tagger_date",
     "trusted_at_missing": "ssh_signature"
   }
 }
