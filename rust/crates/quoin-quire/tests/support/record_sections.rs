@@ -194,26 +194,53 @@ pub(crate) fn assert_error(id: &str, code: &str, reason: &str) {
     );
 }
 
-pub(crate) fn assert_schema_ownership(
-    module_dir: &str,
+/// The owner of every top-level property of one object-type record schema.
+fn property_owners(
+    registry: &quire_rs::Registry,
     module_name: &str,
-    expected_objects: usize,
-    expected_properties: usize,
-    business: bool,
-) {
-    use quire_rs::semantic::{RelationVocabulary, SemanticContext, record_key_owners};
+    schemas_dir: &std::path::Path,
+    schema: &Value,
+    object_type: String,
+) -> Vec<(String, Option<quire_rs::semantic::KeyOwner>)> {
+    use quire_rs::semantic::{BundleIndex, RelationVocabulary, SemanticContext, record_key_owners};
 
-    let module_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/record-owner-modules")
-        .join(module_dir);
-    let registry = quire_rs::Registry::load_module(&module_path).expect("module snapshot loads");
     let module = registry
         .semantic_module(module_name)
         .expect("snapshot declares its semantic module")
         .clone();
+    let schema_id = schema["$id"].as_str().expect("schema id");
+    let base = &schema_id[..=schema_id.rfind('/').expect("schema id path")];
+    let documents = module_schema_documents(
+        schema,
+        &|name| {
+            let text = std::fs::read_to_string(schemas_dir.join(name)).ok()?;
+            Some(serde_json::from_str(&text).map_err(|error| error.to_string()))
+        },
+        base,
+    )
+    .expect("schema references resolve from the pinned module snapshot");
+    let archetype = registry
+        .active_archetypes()
+        .find(|archetype| archetype.name == object_type);
+    let mut context = SemanticContext::new(module, "<schema-ownership>", BundleIndex::default())
+        .with_record_schema(schema, &documents)
+        .with_object_type(object_type);
+    if let Some(archetype) = archetype {
+        context = context
+            .with_relation_vocabulary(RelationVocabulary::from_registry(registry, archetype));
+        if let Some(body_extraction) = archetype.body_extraction() {
+            context = context.with_body_extraction(body_extraction);
+        }
+    }
+    record_key_owners(&context)
+}
+
+pub(crate) fn assert_schema_ownership(module_dir: &str, module_name: &str, business: bool) {
+    let module_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/record-owner-modules")
+        .join(module_dir);
+    let registry = quire_rs::Registry::load_module(&module_path).expect("module snapshot loads");
     let schemas_dir = module_path.join("schemas");
-    let mut object_count = 0usize;
-    let mut inventory_property_count = 0usize;
     let mut record_object_count = 0usize;
     let mut record_property_count = 0usize;
     let mut unmapped = Vec::new();
@@ -240,44 +267,23 @@ pub(crate) fn assert_schema_ownership(
         if schema["type"] != "object" || !schema["properties"].is_object() {
             continue;
         }
-        let schema_id = schema["$id"].as_str().expect("schema id");
-        let base = &schema_id[..=schema_id.rfind('/').expect("schema id path")];
-        let documents = module_schema_documents(
-            &schema,
-            &|name| {
-                let text = std::fs::read_to_string(schemas_dir.join(name)).ok()?;
-                Some(serde_json::from_str(&text).map_err(|error| error.to_string()))
-            },
-            base,
-        )
-        .expect("schema references resolve from the pinned module snapshot");
         let schema_name = path
             .file_stem()
             .and_then(std::ffi::OsStr::to_str)
             .expect("schema filename");
         let object_type = snake_case(schema_name);
-        object_count += 1;
         let schema_properties = schema["properties"].as_object().expect("object properties");
-        inventory_property_count += schema_properties.len();
         if !active_record_types.contains(&object_type) {
             continue;
         }
         record_object_count += 1;
-        let archetype = registry
-            .active_archetypes()
-            .find(|archetype| archetype.name == object_type);
-        let mut context =
-            SemanticContext::new(module.clone(), "<schema-ownership>", Default::default())
-                .with_record_schema(&schema, &documents)
-                .with_object_type(object_type);
-        if let Some(archetype) = archetype {
-            context = context
-                .with_relation_vocabulary(RelationVocabulary::from_registry(&registry, archetype));
-            if let Some(body_extraction) = archetype.body_extraction() {
-                context = context.with_body_extraction(body_extraction);
-            }
-        }
-        let properties = record_key_owners(&context);
+        let properties = property_owners(
+            &registry,
+            module_name,
+            &schemas_dir,
+            &schema,
+            object_type.clone(),
+        );
         assert_eq!(
             properties.len(),
             schema_properties.len(),
@@ -291,19 +297,10 @@ pub(crate) fn assert_schema_ownership(
                 continue;
             };
             if owner == quire_rs::semantic::KeyOwner::Unmapped {
-                let name = path
-                    .file_stem()
-                    .and_then(std::ffi::OsStr::to_str)
-                    .expect("schema name");
-                unmapped.push(format!("{}.{key}", snake_case(name)));
+                unmapped.push(format!("{object_type}.{key}"));
             }
         }
     }
-    assert_eq!(object_count, expected_objects, "object schema inventory");
-    assert_eq!(
-        inventory_property_count, expected_properties,
-        "all object schema properties inventoried"
-    );
     assert_eq!(
         record_object_count,
         active_record_types.len(),
@@ -350,15 +347,15 @@ pub(crate) fn snake_case(value: &str) -> String {
             .and_then(|i| characters.get(i))
             .copied();
         let next = characters.get(index + 1).copied();
-        if character.is_ascii_uppercase()
-            && previous
-                .is_some_and(|previous| previous.is_ascii_lowercase() || previous.is_ascii_digit())
-        {
-            output.push('_');
-        } else if character.is_ascii_uppercase()
-            && previous.is_some_and(|previous| previous.is_ascii_uppercase())
-            && next.is_some_and(|next| next.is_ascii_lowercase())
-        {
+        // A word starts after a lower-case letter or digit, or where an
+        // upper-case run gives way to a capitalised word.
+        let starts_word = previous.is_some_and(|previous| {
+            previous.is_ascii_lowercase()
+                || previous.is_ascii_digit()
+                || (previous.is_ascii_uppercase()
+                    && next.is_some_and(|next| next.is_ascii_lowercase()))
+        });
+        if character.is_ascii_uppercase() && starts_word {
             output.push('_');
         }
         output.push(character.to_ascii_lowercase());

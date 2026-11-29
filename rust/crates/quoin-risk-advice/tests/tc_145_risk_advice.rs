@@ -58,7 +58,7 @@ fn assert_no_decision_keys(value: &Value, path: &str) {
             for (key, nested) in entries {
                 let normalized: String = key
                     .chars()
-                    .filter(|character| character.is_ascii_alphanumeric())
+                    .filter(char::is_ascii_alphanumeric)
                     .flat_map(char::to_lowercase)
                     .collect();
                 assert!(

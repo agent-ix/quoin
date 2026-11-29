@@ -143,9 +143,10 @@ fn script_runner_path() -> &'static Path {
 }
 
 fn publish(path: &Path, contents: &[u8]) -> io::Result<()> {
+    // The lock guards no data, so a poisoned lock is still usable.
     let _guard = PUBLISH_LOCK
         .lock()
-        .expect("fixture publication lock is not poisoned");
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     publish_locked(path, contents)
 }
 
@@ -169,7 +170,8 @@ fn publish_locked(path: &Path, contents: &[u8]) -> io::Result<()> {
             .open(&staging_path)
         {
             Ok(file) => break (StagingPath(staging_path), file),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            // The name is taken: loop and try the next sequence number.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     };

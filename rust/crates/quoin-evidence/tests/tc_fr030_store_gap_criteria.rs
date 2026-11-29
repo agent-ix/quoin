@@ -83,15 +83,22 @@ fn tc_fr030_bindings_append_across_suites_and_merge_within_a_suite() {
     .expect("another suite appends an independent binding");
 
     let graph = read_bindings(&source).expect("binding graph reads");
-    assert_eq!(graph.bindings.len(), 2);
-    assert_eq!(graph.bindings[0].suite.as_str(), "SUITE-INTEGRATION");
-    assert_eq!(graph.bindings[0].symbols, [SymbolId::new("tests::api")]);
-    assert_eq!(graph.bindings[1].suite.as_str(), "SUITE-UNIT");
+    let bindings: Vec<_> = graph
+        .bindings
+        .iter()
+        .map(|binding| (binding.suite.as_str(), binding.symbols.clone()))
+        .collect();
     assert_eq!(
-        graph.bindings[1].symbols,
+        bindings,
         [
-            SymbolId::new("tests::unit"),
-            SymbolId::new("tests::unit_followup")
+            ("SUITE-INTEGRATION", vec![SymbolId::new("tests::api")]),
+            (
+                "SUITE-UNIT",
+                vec![
+                    SymbolId::new("tests::unit"),
+                    SymbolId::new("tests::unit_followup")
+                ]
+            ),
         ]
     );
 }

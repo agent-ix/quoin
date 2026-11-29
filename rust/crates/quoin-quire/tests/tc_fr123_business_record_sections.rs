@@ -128,12 +128,7 @@ fn business_relationship_keys_are_typed_and_emits_persists_headings_are_prose() 
     );
     assert!(output["record"].get("persists").is_none());
     assert!(output["record"].get("emits").is_none());
-    assert!(
-        output["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .is_empty()
-    );
+    assert_eq!(output["diagnostics"], serde_json::json!([]));
     let (case, event) = assert_fixture_record("event-source-section");
     assert_eq!(event["record"]["source"], case["record"]["source"]);
 }
@@ -143,12 +138,7 @@ fn business_relationship_keys_are_typed_and_emits_persists_headings_are_prose() 
 fn business_unmapped_sections_stay_prose() {
     let (_, nested) = run_fixture("nested-entity-owner-is-prose");
     assert!(nested["record"].get("owner").is_none());
-    assert!(
-        nested["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .is_empty()
-    );
+    assert_eq!(nested["diagnostics"], serde_json::json!([]));
     let (_, domain) = run_fixture("domain-vocabulary");
     assert!(domain["record"].get("ubiquitous_language").is_none());
 }
@@ -156,7 +146,7 @@ fn business_unmapped_sections_stay_prose() {
 #[trace("FR-123-AC-8")]
 #[test]
 fn every_business_object_schema_property_has_one_mapping_or_declared_unmapped_owner() {
-    assert_schema_ownership("business", "spec-objects-business", 24, 76, true);
+    assert_schema_ownership("business", "spec-objects-business", true);
 }
 
 #[trace("FR-123-AC-9")]

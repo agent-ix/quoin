@@ -425,8 +425,8 @@ fn tc_212_008_ensure_defaults_updates_an_installed_module_to_a_newer_pin() {
     );
     assert_eq!(resolver.calls(), 2, "the new pin is resolved once");
 
-    let installed = ModuleRegistry::read(&h.paths.registry_path).expect("registry is readable");
-    let module = installed
+    let registry = ModuleRegistry::read(&h.paths.registry_path).expect("registry is readable");
+    let module = registry
         .find(&ModuleName::new("mod").expect("legal module name"))
         .expect("module remains installed");
     assert_eq!(module.r#ref.as_deref(), Some("v2.0.0"));

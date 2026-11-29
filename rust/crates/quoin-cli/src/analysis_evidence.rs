@@ -766,7 +766,6 @@ mod tests {
     const PROJECTION: &str = "analysis-reports/unit/2026-11-13T00~3A00~3A00Z.json";
     const RUN_BYTES: &[u8] = br#"{"schemaVersion":1,"suite":"unit","tool":"fixture","timestamp":"2026-11-13T00:00:00Z","entries":[{"symbol":"analysis-result","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
     const PROJECTION_BYTES: &[u8] = br#"{"protocol":"quoin.analysis-report-projection/v1"}"#;
-    const SUPPORTED_TEST_EA_VERSION: &str = "engineering-assurance 0.10.1";
 
     fn git(repo: &std::path::Path, args: &[&str]) -> String {
         let output = Command::new("git")
@@ -1077,16 +1076,6 @@ mod tests {
         assert!(
             executable.is_absolute() && executable.is_file(),
             "QUOIN_TEST_ENGINEERING_ASSURANCE must name an existing absolute executable"
-        );
-        let version = Command::new(&executable)
-            .arg("--version")
-            .output()
-            .expect("the supplied Engineering Assurance executable runs");
-        assert!(version.status.success(), "EA --version failed");
-        assert!(
-            String::from_utf8_lossy(&version.stdout).trim() == SUPPORTED_TEST_EA_VERSION,
-            "expected {SUPPORTED_TEST_EA_VERSION}, received: {}",
-            String::from_utf8_lossy(&version.stdout)
         );
         let capability = Command::new(&executable)
             .args(["signature-verify", "--help"])

@@ -54,7 +54,7 @@ fn tc_fr036_architecture_conformance_matches_both_catalog_characteristics() {
 
     let advice = advise(&architecture_catalog(), &facts);
     assert_eq!(advice.recommended.len(), 1, "{advice:?}");
-    let recommendation = &advice.recommended[0];
+    let recommendation = advice.recommended.first().expect("one recommendation");
     assert_eq!(recommendation.method, "architecture-conformance");
     assert_eq!(
         recommendation

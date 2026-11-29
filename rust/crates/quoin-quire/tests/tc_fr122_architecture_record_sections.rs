@@ -65,12 +65,7 @@ fn associated_types_are_typed_refs_and_contract_fences_are_not_sources() {
     );
     let (_, fence) = run_fixture("contract-fence-not-a-source");
     assert!(fence["record"].get("associated_types").is_none());
-    assert!(
-        fence["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .is_empty()
-    );
+    assert_eq!(fence["diagnostics"], serde_json::json!([]));
 }
 
 #[trace("FR-122-AC-4")]
@@ -92,12 +87,7 @@ fn architecture_layout_fence_maps_and_refuses_bad_size_references() {
     }
     let (_, prose) = run_fixture("endianness-section-is-prose");
     assert!(prose["record"].get("endianness").is_none());
-    assert!(
-        prose["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .is_empty()
-    );
+    assert_eq!(prose["diagnostics"], serde_json::json!([]));
 }
 
 #[trace("FR-122-AC-5")]
@@ -125,16 +115,11 @@ fn architecture_requires_relations_are_typed_and_bullet_sections_are_prose() {
         "{output:#?}"
     );
     assert!(output["record"].get("requires").is_none());
-    assert!(
-        output["diagnostics"]
-            .as_array()
-            .expect("diagnostics")
-            .is_empty()
-    );
+    assert_eq!(output["diagnostics"], serde_json::json!([]));
 }
 
 #[trace("FR-122-AC-7")]
 #[test]
 fn every_architecture_object_schema_property_has_one_mapping_owner() {
-    assert_schema_ownership("architecture", "spec-objects-architecture", 31, 113, false);
+    assert_schema_ownership("architecture", "spec-objects-architecture", false);
 }

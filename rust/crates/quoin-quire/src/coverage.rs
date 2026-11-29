@@ -71,7 +71,7 @@ pub struct DocumentRead {
 /// got "quire exited 1". Here it is a variant of the return type.
 #[implements("NFR-011-M-2")]
 pub fn compute(request: &Request) -> Result<Outcome> {
-    compute_with_spec_loader(request, false, |root| quire_rs::Spec::from_path(root))
+    compute_with_spec_loader(request, false, quire_rs::Spec::from_path)
 }
 
 #[implements("NFR-011-M-2")]
@@ -172,7 +172,7 @@ fn walk_with_dropped_relation_policy(
     walk_with_dropped_relation_policy_and_spec_loader(
         request,
         allow_dropped_required_relations,
-        |root| quire_rs::Spec::from_path(root),
+        quire_rs::Spec::from_path,
     )
 }
 
@@ -385,9 +385,9 @@ mod tests {
             .map(|read| read.path.clone())
             .collect::<Vec<_>>();
         let mut expected = vec![selected_a, selected_b, unreadable];
-        expected.iter_mut().for_each(|path| {
+        for path in &mut expected {
             *path = path.canonicalize().expect("canonical selected path");
-        });
+        }
         expected.sort();
 
         assert_eq!(paths, expected, "the snapshot must match Quire's exact set");

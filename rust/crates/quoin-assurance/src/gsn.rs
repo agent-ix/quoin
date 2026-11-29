@@ -1685,6 +1685,34 @@ mod tests {
         };
         let converted = super::from_case_with_validation_report(&case, &runs, source(&report))
             .expect("source facts map");
+        assert_sourced_confidence(&converted);
+
+        let incomplete = super::from_case_with_validation_report(&case, &runs, None)
+            .expect("missing report stays explicit");
+        let gap = incomplete
+            .nodes
+            .iter()
+            .find(|node| node.source == "tool-confidence-gap:FR-1-AC-1")
+            .expect("open gap");
+        assert_eq!(gap.status, "open");
+        assert!(
+            gap.open_reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("validation-report tool entry not provided")
+        );
+
+        let changed_report = validation_report(
+            "error",
+            &serde_json::json!([{"tool":"pkg","anomaly":"AN-1","status":"open","safetyImpact":"high","fixingChange":{"commit":"deadbeef"},"rationaleChange":{"commit":"cafebabe"}}]),
+        );
+        let changed =
+            super::from_case_with_validation_report(&case, &runs, source(&changed_report))
+                .expect("changed source facts are retained");
+        assert_changed_facts_are_retained(&converted, &changed);
+    }
+
+    fn assert_sourced_confidence(converted: &super::GsnCase) {
         assert!(
             converted
                 .nodes
@@ -1717,29 +1745,9 @@ mod tests {
                     && !node.source.contains("score")
                     && !node.statement.contains("confidence score"))
         );
+    }
 
-        let incomplete = super::from_case_with_validation_report(&case, &runs, None)
-            .expect("missing report stays explicit");
-        let gap = incomplete
-            .nodes
-            .iter()
-            .find(|node| node.source == "tool-confidence-gap:FR-1-AC-1")
-            .expect("open gap");
-        assert_eq!(gap.status, "open");
-        assert!(
-            gap.open_reason
-                .as_deref()
-                .unwrap_or_default()
-                .contains("validation-report tool entry not provided")
-        );
-
-        let changed_report = validation_report(
-            "error",
-            &serde_json::json!([{"tool":"pkg","anomaly":"AN-1","status":"open","safetyImpact":"high","fixingChange":{"commit":"deadbeef"},"rationaleChange":{"commit":"cafebabe"}}]),
-        );
-        let changed =
-            super::from_case_with_validation_report(&case, &runs, source(&changed_report))
-                .expect("changed source facts are retained");
+    fn assert_changed_facts_are_retained(converted: &super::GsnCase, changed: &super::GsnCase) {
         let original_root = converted
             .nodes
             .iter()
@@ -1816,8 +1824,9 @@ mod tests {
         }
 
         let mut two_versions = report.clone();
-        two_versions["tools"]
-            .as_array_mut()
+        two_versions
+            .pointer_mut("/tools")
+            .and_then(serde_json::Value::as_array_mut)
             .expect("tools")
             .push(serde_json::json!({"name":"pkg","version":"2.0.0"}));
         let reason = confidence_gap("pkg 1.2.3", &two_versions).expect("open gap");
@@ -1831,7 +1840,9 @@ mod tests {
         );
 
         let mut unprovided = report.clone();
-        unprovided["knownAnomalies"]["producers"][0]["status"] = "version mismatch".into();
+        *unprovided
+            .pointer_mut("/knownAnomalies/producers/0/status")
+            .expect("producer status") = "version mismatch".into();
         assert_eq!(
             confidence_gap("pkg 1.2.3", &unprovided).as_deref(),
             Some("Anomaly inventory not provided")
@@ -1846,14 +1857,30 @@ mod tests {
             confidence_gap("pkg 1.2.3", &report).as_deref(),
             Some("self-test case case-1 was not executed")
         );
-        report["results"][0]["result"] = "pass".into();
-        report["status"] = "incomplete".into();
-        report["incompleteReasons"] = serde_json::json!([
-            "result missing for tool pkg-cli",
-            "intended use not provided"
-        ]);
+        *report
+            .pointer_mut("/results/0/result")
+            .expect("first result") = "pass".into();
+        let set = |report: &mut serde_json::Value, key: &str, value: serde_json::Value| {
+            report
+                .as_object_mut()
+                .expect("report object")
+                .insert(key.to_owned(), value);
+        };
+        set(&mut report, "status", "incomplete".into());
+        set(
+            &mut report,
+            "incompleteReasons",
+            serde_json::json!([
+                "result missing for tool pkg-cli",
+                "intended use not provided"
+            ]),
+        );
         assert_eq!(confidence_gap("pkg 1.2.3", &report), None);
-        report["incompleteReasons"] = serde_json::json!(["missing tool version for pkg"]);
+        set(
+            &mut report,
+            "incompleteReasons",
+            serde_json::json!(["missing tool version for pkg"]),
+        );
         assert_eq!(
             confidence_gap("pkg 1.2.3", &report).as_deref(),
             Some("validation report is incomplete: missing tool version for pkg")

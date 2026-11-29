@@ -57,8 +57,14 @@ invents.
 - `quoin` SHALL expose its configuration schema as the `ixSchema` named export
   of its package main, so a host that loads quoin registers the same schema
   quoin uses ([ix-cli-core FR-014](ix://agent-ix/ix-cli-core/FR-014)).
-- The storing, reading, editing, and diagnostic commands SHALL delegate to the
-  shared handlers in `@agent-ix/ix-cli-core` rather than reimplementing them.
+- `quoin config get` SHALL print the stored value of a key, or SHALL state that
+  the key is unset and name the configuration file.
+- `quoin config set` SHALL write the value to the configuration file.
+- `quoin config edit` SHALL create the configuration file when it is absent,
+  open it in `$VISUAL`, else `$EDITOR`, else `vi`, and SHALL fail when the editor
+  exits non-zero or leaves invalid configuration.
+- `quoin config doctor` SHALL report the configuration as valid, invalid with
+  its issues, or unregistered, and SHALL exit non-zero unless it is valid.
 
 ## Rationale
 
@@ -79,7 +85,7 @@ organization, and a configuration file is the opposite of an invention.
 | FR-027-AC-5 | A malformed stored configuration leaves resolution to continue rather than failing the command      | Test (tc_446_org_parity.rs, config_service.rs) |
 | FR-027-AC-6 | The declared schema is strict, so storing an unrecognized key is rejected                           | Test (quoin-config/src/plugin_registry.rs, quoin-config/src/schema.rs, quoin-config/tests/config_service.rs) |
 | FR-027-AC-7 | `ixSchema` is exported from the package main, carrying the plugin id, schema, and env binding       | Test (quoin-config/src/ids.rs, quoin-config/src/plugin_registry.rs, quoin-config/src/schema.rs) |
-| FR-027-AC-8 | `config get`, `set`, `edit`, and `doctor` delegate to the shared ix-cli-core handlers               | Test (quoin-config/src/lock.rs, quoin-config/src/plugin_registry.rs, quoin-config/tests/config_service.rs) |
+| FR-027-AC-8 | `config get` prints a stored value or says it is unset, `set` stores it, `edit` opens the file in the editor and `doctor` reports whether it is valid | Test (quoin-config/src/lock.rs, quoin-config/src/plugin_registry.rs, quoin-config/tests/config_service.rs, quoin-cli/tests/tc_099_config_commands.rs) |
 | FR-027-AC-9 | A project-local configuration overrides the user-level one, and is ignored where the invocation disables it | Test (quoin-config/src/paths.rs, quoin-config/tests/config_service.rs, quoin-config/tests/tc_446_org_parity.rs) |
 | FR-027-AC-10 | `matrix_max_request_bytes`, when set in the user or project Quoin configuration, is a positive integer byte limit no greater than the `matrix.build` hard ceiling and is consumed by `quoin matrix` and matrix-backed `quoin dossier` documents; project configuration for the selected repository overrides user configuration, and `quoin config get/set` reads and writes the number while rejecting a value above the hard ceiling. | Test (quoin-config/src/schema.rs, quoin-config/tests/config_service.rs, quoin-cli/tests/tc_099_config_commands.rs, quoin-cli/tests/tc_1080_matrix_command.rs, quoin-cli/tests/tc_1438_dossier_matrices.rs) |
 

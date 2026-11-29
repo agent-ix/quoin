@@ -58,7 +58,7 @@ fn evidence_and_measurement_domain_types_have_one_declared_owner() {
         ("pub enum MeasurementState", "quoin-measurement"),
     ];
     for (declaration, expected_owner) in declarations {
-        let matches: Vec<_> = all
+        let owners: Vec<_> = all
             .iter()
             .filter(|(_, _, _, source)| {
                 source.lines().any(|line| {
@@ -71,15 +71,12 @@ fn evidence_and_measurement_domain_types_have_one_declared_owner() {
                         })
                 })
             })
+            .map(|(crate_name, _, _, _)| *crate_name)
             .collect();
         assert_eq!(
-            matches.len(),
-            1,
-            "{declaration} has one canonical declaration"
-        );
-        assert_eq!(
-            matches[0].0, expected_owner,
-            "{declaration} stays in its owner crate"
+            owners,
+            [expected_owner],
+            "{declaration} has one canonical declaration, in its owner crate"
         );
     }
 }
