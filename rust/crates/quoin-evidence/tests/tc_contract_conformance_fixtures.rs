@@ -122,3 +122,33 @@ fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
         ["outcome", "symbol", "traceIds"]
     );
 }
+
+/// Every refused input shape names the line it was read from.
+#[test]
+#[trace("FR-069-AC-4")]
+fn every_malformed_conformance_input_is_refused_naming_its_line() {
+    let valid = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"good","status":"match"}"#;
+    let with = |from: &str, to: &str| valid.replace(from, to);
+    let cases = [
+        with(
+            "filament.contract.conformance-jsonl",
+            "other.protocol-jsonl",
+        ),
+        with("jsonl/v1", "jsonl/v2"),
+        with(r#""status":"match""#, r#""status":"skipped""#),
+        with(r#""corpus_id":"c","#, ""),
+        with(r#""operation":"o","#, ""),
+        with(r#""fixture_id":"good","#, ""),
+        with(r#","status":"match""#, ""),
+        "{not json".to_owned(),
+    ];
+    for bad in &cases {
+        assert_ne!(bad, valid, "each case changes the valid row");
+        let error = parse_contract_conformance(&format!("{valid}\n{bad}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("line 2"), "{bad}: {error}");
+    }
+    let empty = parse_contract_conformance("\n\n").unwrap_err().to_string();
+    assert!(empty.contains("no conformance rows"), "{empty}");
+}

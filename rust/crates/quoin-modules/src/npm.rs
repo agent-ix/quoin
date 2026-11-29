@@ -491,22 +491,65 @@ mod tests {
     #[trace("FR-187-AC-5")]
     #[test]
     fn redirected_response_outside_public_origin_is_refused() {
-        let transport = FixtureTransport::new(vec![response(
-            "http://example.org/demo",
-            version_metadata("1.0.0"),
-        )]);
-        let temp = tempfile::tempdir().expect("temp cache");
-        let error = resolve_package(
-            temp.path(),
-            &Source::Npm {
-                package: "demo".to_owned(),
-                version: Some("1.0.0".to_owned()),
-                registry: None,
-            },
-            &transport,
-        )
-        .expect_err("redirect must be refused");
-        assert!(matches!(error, ModulesError::NpmRegistryUnsupported));
+        for final_url in ["http://registry.npmjs.org/demo", "https://example.org/demo"] {
+            let transport =
+                FixtureTransport::new(vec![response(final_url, version_metadata("1.0.0"))]);
+            let temp = tempfile::tempdir().expect("temp cache");
+            let error = resolve_package(
+                temp.path(),
+                &Source::Npm {
+                    package: "demo".to_owned(),
+                    version: Some("1.0.0".to_owned()),
+                    registry: None,
+                },
+                &transport,
+            )
+            .expect_err("redirect must be refused");
+            assert!(
+                matches!(error, ModulesError::NpmRegistryUnsupported),
+                "{final_url}"
+            );
+        }
+    }
+
+    /// Neither a tarball URL named by metadata nor a direct request leaves the
+    /// public HTTPS registry. No request is made for either.
+    #[trace("FR-187-CON-1")]
+    #[test]
+    fn requests_never_leave_the_public_https_registry() {
+        for foreign in [
+            "https://example.org/demo-1.0.0.tgz",
+            "http://registry.npmjs.org/demo-1.0.0.tgz",
+        ] {
+            let metadata = serde_json::to_vec(&serde_json::json!({
+                "version": "1.0.0",
+                "dist": { "tarball": foreign }
+            }))
+            .expect("metadata JSON");
+            let transport = FixtureTransport::new(vec![response(
+                "https://registry.npmjs.org/demo/1.0.0",
+                metadata,
+            )]);
+            let temp = tempfile::tempdir().expect("temp cache");
+            let error = resolve_package(
+                temp.path(),
+                &Source::Npm {
+                    package: "demo".to_owned(),
+                    version: Some("1.0.0".to_owned()),
+                    registry: None,
+                },
+                &transport,
+            )
+            .expect_err("foreign tarball must be refused");
+            assert!(matches!(error, ModulesError::NpmRegistryUnsupported));
+            assert_eq!(
+                transport.requests(),
+                [Url::parse("https://registry.npmjs.org/demo/1.0.0").expect("URL")]
+            );
+
+            let direct = HttpNpmTransport.get(&Url::parse(foreign).expect("URL"), 1);
+            assert!(matches!(direct, Err(ModulesError::NpmRegistryUnsupported)));
+        }
     }
 
     #[trace("FR-187-AC-6")]
@@ -514,7 +557,7 @@ mod tests {
     fn metadata_body_over_limit_is_rejected() {
         let transport = FixtureTransport::new(vec![response(
             "https://registry.npmjs.org/demo/1.0.0",
-            vec![b'x'; usize::try_from(MAX_METADATA_BYTES + 1).expect("test bound")],
+            vec![b'x'; 16 * 1024 * 1024 + 1],
         )]);
         let temp = tempfile::tempdir().expect("temp cache");
         let error = resolve_package(
@@ -539,10 +582,7 @@ mod tests {
                 "https://registry.npmjs.org/demo/1.0.0",
                 version_metadata("1.0.0"),
             ),
-            response(
-                tarball,
-                vec![b'x'; usize::try_from(MAX_TARBALL_BYTES + 1).expect("test bound")],
-            ),
+            response(tarball, vec![b'x'; 64 * 1024 * 1024 + 1]),
         ]);
         let temp = tempfile::tempdir().expect("temp cache");
         let error = resolve_package(
@@ -563,7 +603,7 @@ mod tests {
     fn declared_extracted_bytes_over_limit_are_rejected_before_copy() {
         let temp = tempfile::tempdir().expect("temp extraction");
         let path = Path::new("oversized.bin");
-        let bytes = raw_tarball("package/oversized.bin", MAX_EXTRACTED_BYTES + 1, &[]);
+        let bytes = raw_tarball("package/oversized.bin", 512 * 1024 * 1024 + 1, &[]);
         let error = extract_package(&bytes, temp.path()).expect_err("size bound");
         assert!(
             matches!(error, ModulesError::ResourceBoundExceeded { .. }),
@@ -577,7 +617,7 @@ mod tests {
     fn archive_entry_count_over_limit_is_rejected() {
         let encoder = GzEncoder::new(Vec::new(), Compression::fast());
         let mut tarball = tar::Builder::new(encoder);
-        for index in 0..=MAX_ARCHIVE_ENTRIES {
+        for index in 0..=10_000 {
             let mut header = tar::Header::new_gnu();
             header.set_size(0);
             header.set_mode(0o644);

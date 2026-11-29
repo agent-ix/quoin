@@ -1668,6 +1668,53 @@ mod tests {
         );
     }
 
+    /// Two candidate commits naming three rules, one of them twice.
+    #[cfg(unix)]
+    #[trace("NFR-039-M-1")]
+    #[test]
+    fn status_verifies_each_candidate_commit_once_however_many_rules_it_names() {
+        let (repo, ea, allowed) = command_fixture();
+        committed_sources(
+            repo.path(),
+            &[(
+                "a.native",
+                "language qsl\nprofile core\n// formalizes: FR-001-AC-1\nrule P1 { check x }\nrule P2 { check x }\nrule P3 { check x }\n",
+            )],
+        );
+        let symbol = |label| formal_rule_symbol("a.native", label);
+        let first = approve_symbols(
+            repo.path(),
+            &ea,
+            &[symbol("P1"), symbol("P2"), symbol("P3")],
+        );
+        let second = approve_symbols(repo.path(), &ea, &[symbol("P1"), symbol("P2")]);
+        let capture = tempfile::tempdir().expect("verifier call capture");
+        let calls = capture.path().join("calls");
+        let result = signature(&second, &symbol("P1"));
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(&format!(
+                "cat >> '{}'; printf '\\n' >> '{}'; printf '%s\\n' '{result}'; exit 0",
+                calls.display(),
+                calls.display()
+            ))
+            .as_bytes(),
+        )
+        .expect("replace verifier script with a counting stand-in");
+
+        super::run(&status_matches(repo.path(), &ea, &allowed)).expect("status report");
+
+        let requests = fs::read_to_string(calls).expect("verifier requests");
+        assert_eq!(
+            requests.matches(super::REQUEST_PROTOCOL).count(),
+            2,
+            "{requests}"
+        );
+        for commit in [first, second] {
+            assert_eq!(requests.matches(&commit).count(), 1, "{requests}");
+        }
+    }
+
     #[cfg(unix)]
     #[trace("FR-190-AC-2")]
     #[test]

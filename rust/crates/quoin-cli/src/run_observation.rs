@@ -242,6 +242,37 @@ mod tests {
         drop((directory, directory_two));
     }
 
+    /// FR-116-AC-17: a waiver is no host observation, at any level of the file.
+    #[trace("FR-116-AC-17")]
+    #[test]
+    fn a_waiver_shaped_observation_is_refused() {
+        let record = "runs/unit/2026-11-13.json";
+        let (directory, path) = file(&observation(record));
+        assert!(read_run_observations(std::slice::from_ref(&path)).is_ok());
+        drop(directory);
+
+        let waiver = serde_json::json!({"by": "owner", "reason": "accepted"});
+        let mut top = observation(record);
+        top.as_object_mut()
+            .expect("an object")
+            .insert("waiver".to_owned(), waiver.clone());
+        let mut association = observation(record);
+        association.as_object_mut().expect("an object").insert(
+            "ci_association".to_owned(),
+            serde_json::json!({
+                "system": "github", "project": "agent-ix/quoin", "run": "1",
+                "attempt": "1", "job": "analysis", "invocation": "step",
+                "waiver": waiver,
+            }),
+        );
+        for value in [top, association] {
+            let (directory, path) = file(&value);
+            let error = read_run_observations(std::slice::from_ref(&path)).expect_err("refused");
+            assert!(error.contains("unknown field `waiver`"), "{error}");
+            drop(directory);
+        }
+    }
+
     /// FR-153-AC-14: individually valid but conflicting selected HEADs are
     /// accepted as observations so the qualifier can report record-conflict.
     #[trace("FR-153-AC-14")]

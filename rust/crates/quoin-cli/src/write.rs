@@ -256,13 +256,14 @@ fn source_label(source: &str) -> &str {
     }
 }
 fn available(name: &str, entries: &[serde_json::Value]) -> String {
+    let mut names = entries
+        .iter()
+        .filter_map(|entry| entry.get("name").and_then(serde_json::Value::as_str))
+        .collect::<Vec<_>>();
+    names.sort_unstable_by_key(|name| (name.to_lowercase(), *name));
     format!(
         "catalog type not found: {name}\nAvailable types: {}",
-        entries
-            .iter()
-            .filter_map(|entry| entry.get("name").and_then(serde_json::Value::as_str))
-            .collect::<Vec<_>>()
-            .join(", ")
+        names.join(", ")
     )
 }
 fn types(arguments: &ArgMatches) -> Vec<String> {

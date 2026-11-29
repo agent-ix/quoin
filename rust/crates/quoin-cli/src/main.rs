@@ -199,8 +199,17 @@ fn emit_error_to<'a>(
     std::process::ExitCode::from(error.exit)
 }
 
+/// No command, `--help`, or help for a command that does not exist.
 fn is_root_help_request(arguments: &[OsString]) -> bool {
-    matches!(arguments, [_, flag] if flag == "--help" || flag == "-h")
+    let is_help = |flag: &OsString| flag == "--help" || flag == "-h";
+    match arguments {
+        [_] => true,
+        [_, flag] => is_help(flag),
+        [_, name, flag] if is_help(flag) => name.to_str().is_some_and(|name| {
+            !name.starts_with('-') && command().find_subcommand(name).is_none()
+        }),
+        _ => false,
+    }
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError> {

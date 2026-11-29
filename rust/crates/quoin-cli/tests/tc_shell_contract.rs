@@ -40,6 +40,68 @@ fn tc_1650_root_help_is_a_successful_stdout_catalogue() {
     assert!(!stdout.contains("help            "));
 }
 
+/// No command, and help for a command that does not exist, both print the root
+/// usage on stdout.
+#[trace("FR-003-AC-1", "FR-003-AC-3")]
+#[test]
+fn no_command_and_help_for_an_unknown_command_print_the_root_usage() {
+    let root = invoke(&["--help"]);
+    assert!(root.status.success(), "stderr: {}", text(&root.stderr));
+    for arguments in [
+        &[][..],
+        &["not-a-command", "--help"],
+        &["not-a-command", "-h"],
+    ] {
+        let output = invoke(arguments);
+        assert!(output.status.success(), "{arguments:?}");
+        assert_eq!(output.stderr.len(), 0, "{arguments:?}");
+        assert_eq!(text(&output.stdout), text(&root.stdout), "{arguments:?}");
+    }
+}
+
+/// A recognised command answers `--help` and `-h` with its own help text.
+#[trace("FR-003-AC-2")]
+#[test]
+fn a_recognised_command_prints_its_own_help() {
+    let root = text(&invoke(&["--help"]).stdout);
+    for command in [
+        "write",
+        "catalog",
+        "plugin",
+        "formalize",
+        "review",
+        "to-plan",
+        "design-gate",
+    ] {
+        let usage = format!("quoin {command}");
+        for flag in ["--help", "-h"] {
+            let output = invoke(&[command, flag]);
+            assert!(output.status.success(), "{command} {flag}");
+            let stdout = text(&output.stdout);
+            assert!(stdout.contains(&usage), "{command} {flag}: {stdout}");
+            assert_ne!(stdout, root, "{command} {flag}");
+        }
+    }
+}
+
+/// An unknown `plugin` subcommand is refused like any other unknown command.
+#[trace("FR-005-AC-3")]
+#[test]
+fn an_unknown_plugin_subcommand_is_refused_with_usage() {
+    let output = invoke(&["plugin", "not-a-command"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stdout.len(), 0);
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("command plugin:not-a-command not found"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Usage: quoin <command> [options]"),
+        "{stderr}"
+    );
+}
+
 /// Unknown command refusals are not parser-success output: they retain exit 2
 /// and send the unresolved name and a usable command catalog to stderr.
 #[trace("FR-005", "FR-102", "FR-005-AC-1", "FR-102-AC-5")]
@@ -92,4 +154,52 @@ fn tc_1650_nested_unknown_command_keeps_the_oclif_path_identity() {
         stderr.contains("Run `quoin <command> --help` for details."),
         "{stderr}"
     );
+}
+
+/// Every captured invocation is still parsed, and ends with its captured exit
+/// status.
+#[trace("FR-102-AC-2")]
+#[test]
+fn every_captured_invocation_keeps_its_exit_status() {
+    let capture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/retained-command-help.json"))
+            .expect("the capture is JSON");
+    let scratch = tempfile::tempdir().expect("scratch directory");
+    let mut mismatches = Vec::new();
+    let cases = capture
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .expect("captured cases");
+    assert_ne!(cases.len(), 0, "the capture holds no case");
+    for case in cases {
+        let argv = case
+            .get("argv")
+            .and_then(serde_json::Value::as_array)
+            .expect("argv")
+            .iter()
+            .map(|word| word.as_str().expect("argv word"))
+            .collect::<Vec<_>>();
+        // A help capture records no status: help succeeds.
+        let expected = case
+            .get("exit")
+            .or_else(|| case.get("status"))
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+            .args(&argv)
+            .current_dir(scratch.path())
+            .env("HOME", scratch.path())
+            .env("IX_HOME", scratch.path().join("ix-home"))
+            .env_remove("IX_CONFIG_ROOT")
+            .output()
+            .expect("the native quoin binary runs");
+        if output.status.code().map(i64::from) != Some(expected) {
+            mismatches.push(format!(
+                "{argv:?}: expected {expected}, got {:?}: {}",
+                output.status.code(),
+                text(&output.stderr)
+            ));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }

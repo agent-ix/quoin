@@ -669,7 +669,7 @@ mod tests {
 
         let signaled = execute(ProcessCommand::new("sh").arg("-c").arg("kill -TERM $$"));
         assert!(
-            matches!(signaled, Err(LaunchFailure::Child(_, message)) if message.contains("terminated by signal 15"))
+            matches!(signaled, Err(LaunchFailure::Child(1, message)) if message.contains("terminated by signal 15"))
         );
 
         let mut missing = ProcessCommand::new("definitely-not-an-ix-flow-executable");

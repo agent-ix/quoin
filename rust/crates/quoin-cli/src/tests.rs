@@ -209,6 +209,7 @@ fn tc_1650_root_help_uses_the_native_command_inventory() {
         OsString::from("catalog"),
         OsString::from("--help"),
     ]));
+    assert!(is_root_help_request(&[OsString::from("quoin")]));
     help::assert_catalogue_matches(&command());
     assert!(root_usage().contains("class             Report activities required by a requirement's stated software safety class."));
     assert!(root_usage().contains("USAGE\n  $ quoin [COMMAND]"));

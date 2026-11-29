@@ -847,3 +847,39 @@ impl QuireHost for HostQuire {
         })
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic IS the failure report"
+)]
+mod tests {
+    use ix_trace_rs::trace;
+    use quoin_modules::IxHome;
+
+    use super::HostCatalog;
+    use crate::capabilities::CatalogHost;
+
+    /// The home has no `filament/modules` directory, as before any install.
+    #[trace("FR-007-AC-3")]
+    #[test]
+    fn with_no_installed_modules_only_env_roots_are_contributed() {
+        let scratch = tempfile::tempdir().expect("scratch directory");
+        let module = scratch.path().join("env-module");
+        std::fs::create_dir_all(&module).expect("module root");
+        std::fs::write(module.join("manifest.yaml"), "name: env-module\n").expect("manifest");
+        let catalog = HostCatalog {
+            default_home: IxHome::new(scratch.path().join("no-such-home")),
+            env_roots: vec![module.clone()],
+            module_paths: None,
+        };
+
+        let documents = catalog.read_modules(None).expect("discovery succeeds");
+
+        let roots = documents
+            .iter()
+            .map(|document| document.root.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(roots, [module.to_str().expect("UTF-8 path")]);
+    }
+}
