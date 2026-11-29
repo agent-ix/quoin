@@ -101,7 +101,9 @@ impl Pending {
     }
 }
 
-fn cause_code(cause: Cause) -> CauseCode {
+/// The engine's cause category of a qualifier cause.
+#[must_use]
+pub fn cause_code(cause: Cause) -> CauseCode {
     match cause {
         Cause::Failed => CauseCode::Failed,
         Cause::Errored => CauseCode::Errored,

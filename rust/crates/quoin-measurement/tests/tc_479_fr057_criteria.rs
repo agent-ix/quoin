@@ -141,6 +141,26 @@ fn refusal(repo: &Path, candidate: &Value, what: &str) -> InterventionIntakeErro
     }
 }
 
+/// The historical record read through the store and re-serialized from its
+/// typed reading is the committed file, byte for byte.
+#[trace("NFR-025-AC-3")]
+#[test]
+fn a_stored_intervention_record_reads_and_reserializes_byte_identically() {
+    let temporary = governed_repo();
+    let repo = temporary.path();
+    let path = publish(repo, &retained_record()).expect("the retained record is admissible");
+    assert_eq!(std::fs::read(&path).expect("published"), retained_bytes());
+
+    let records = stored(repo);
+    assert_eq!(records.len(), 1);
+    let typed = serde_json::to_value(&records[0]).expect("the typed record serializes");
+    let document = from_serde(&typed).expect("it crosses the bridge");
+    assert_eq!(
+        quoin_store::canonical_json_bytes(&document).expect("it re-serializes"),
+        retained_bytes()
+    );
+}
+
 /// Where the retained record is published in `repo`.
 fn published_path(repo: &Path) -> PathBuf {
     repo.join("spec")

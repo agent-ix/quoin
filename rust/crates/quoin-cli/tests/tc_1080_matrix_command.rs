@@ -1049,6 +1049,65 @@ fn tc_1080_211_the_matrix_carries_the_run_identity_the_store_retains() {
     );
 }
 
+/// A refused observation states its cause even when no criterion counts the
+/// record, so no analysis item can carry it.
+#[trace("FR-153-AC-15")]
+#[test]
+fn a_refused_observation_states_its_cause_when_no_criterion_counts_the_record() {
+    let fixture = populated();
+    let matrix: Value =
+        serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
+    let file =
+        matrix["requirements"][0]["criteria"][0]["evidence_detail"]["bindings"][0]["run"]["file"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let observation = fixture.home.path().join("observation.json");
+    std::fs::write(
+        &observation,
+        serde_json::json!({
+            "protocol": "quoin.analysis-run-observation/v2",
+            "record": file,
+            "ci_observation": "bundle.json",
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // No verifier and no repository are configured, so nothing admits it.
+    let output = fixture.quoin(&[
+        "matrix",
+        "--module",
+        ".",
+        "--json",
+        "--run-observation",
+        observation.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let observed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        observed["requirements"][0]["criteria"][0]["analysis_evidence"],
+        serde_json::json!([])
+    );
+    let diagnostics: Vec<Value> = stderr
+        .lines()
+        .find_map(|line| serde_json::from_str(line).ok())
+        .expect("stderr carries the diagnostics");
+    let refused = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "observation-not-admitted")
+        .expect("the refused observation is reported");
+    assert_eq!(refused["context"]["record"], file.as_str());
+    assert_eq!(refused["context"]["cause"], "unevaluated");
+    assert_eq!(
+        refused["message"],
+        format!(
+            "{file}: unevaluated: execution association premise: no evidence collector is configured; supply --engineering-assurance and --github-repository"
+        )
+    );
+}
+
 /// Markdown by default, canonical JSON under `--json`, both byte-identical
 /// across two runs.
 #[trace("FR-115-AC-11", "FR-235-AC-5")]

@@ -687,6 +687,28 @@ fn tc_479_004_historical_evidence_reads_before_the_profile_field() {
 /// rename after validation. A partial or invalid invocation leaves no
 /// collection, and writing identical bytes for the same id is idempotent."
 ///
+/// A collection has no typed serializer: the store writes the document it is
+/// given, so the document read back is what is re-serialized.
+#[trace("NFR-025-AC-3")]
+#[test]
+fn a_stored_collection_reads_and_reserializes_byte_identically() {
+    let temporary = planned_repository();
+    let root = temporary.path();
+    let candidate = from_serde(&new_collection_json()).expect("the candidate crosses the bridge");
+    let path = write_measurement_collection(root, &candidate).expect("the collection is published");
+    let stored = std::fs::read(&path).expect("the published collection is readable");
+
+    let collections =
+        quoin_measurement::store::read_measurement_collections(&DiskMeasurement::new(root))
+            .expect("the store reads");
+    assert_eq!(collections.len(), 1);
+    let document = quoin_store::parse_strict_json(&stored).expect("the stored document parses");
+    assert_eq!(
+        quoin_store::canonical_json_bytes(&document).expect("it re-serializes"),
+        stored
+    );
+}
+
 /// Provenance: quoin#479
 #[trace("FR-044-AC-2")]
 #[test]
