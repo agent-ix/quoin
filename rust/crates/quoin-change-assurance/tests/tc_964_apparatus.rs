@@ -27,9 +27,8 @@ use ix_trace_rs::trace;
 use quoin_change_assurance::model::outcome::{Outcome, Reason};
 use quoin_change_assurance::model::receipt::VerificationReceipt;
 use quoin_change_assurance::verify::input::GoverningPlan;
-use quoin_change_assurance::verify::verify_change_assurance;
 
-use crate::common::base_input;
+use crate::common::{base_input, verify_change_assurance};
 
 fn apparatus(entries: &[&str]) -> ProtectedApparatus {
     ProtectedApparatus::new(

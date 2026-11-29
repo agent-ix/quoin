@@ -20,6 +20,7 @@ pub mod apparatus;
 pub mod approval;
 pub mod audit;
 pub mod input;
+pub(crate) mod integrity;
 pub mod lineage;
 pub mod proofs;
 
@@ -30,6 +31,7 @@ use crate::model::json::compare_utf16;
 use crate::model::outcome::{Check, Outcome, Reason, normalize_reasons, outcome_for_reasons};
 use crate::model::receipt::{ReceiptChecks, ReceiptUnknown, VerificationReceipt};
 use crate::model::record::{ChangeAssuranceRecord, Completeness, Disposition};
+use crate::proof_integrity::ProofIntegritySource;
 use crate::records::{
     predecessor_policies, read_change_record_json, validate_decision_with_policy_check,
 };
@@ -47,12 +49,17 @@ pub use crate::verify::input::{
 
 /// Verify retained evidence and produce a receipt.
 ///
+/// `integrity` reaches the retention store and the FR-080 verifier. With
+/// `None`, proof integrity is not part of the verdict and every proof reports
+/// it as `not_configured`.
+///
 /// # Errors
 ///
 /// Only when the receipt fails its own schema, which means this crate
 /// disagrees with itself rather than that the evidence is bad.
 pub fn verify_change_assurance(
     input: &VerificationInput,
+    integrity: Option<&mut dyn ProofIntegritySource>,
 ) -> Result<VerificationReceipt, ChangeAssuranceError> {
     let mut record_reasons: Vec<Reason> = Vec::new();
     let Ok(record) = read_change_record_json(&input.record) else {
@@ -98,7 +105,7 @@ pub fn verify_change_assurance(
         global_reasons.push(Reason::ProofIdMismatch);
     }
 
-    let proofs = judge_proofs(input, &record);
+    let proofs = judge_proofs(input, &record, integrity);
 
     let plan = input.governing_plan.as_ref();
     global_reasons.extend(apparatus::judge(&ApparatusContext {
@@ -203,38 +210,42 @@ fn impact_check(record: &ChangeAssuranceRecord) -> Check {
 fn judge_proofs(
     input: &VerificationInput,
     record: &ChangeAssuranceRecord,
+    mut integrity: Option<&mut dyn ProofIntegritySource>,
 ) -> Vec<crate::model::receipt::ProofResult> {
-    ordered_obligations(&record.definition.proof_obligations)
-        .into_iter()
-        .map(|obligation| {
-            let selected: Vec<_> = input
-                .selections
-                .iter()
-                .filter(|selection| selection.proof_id == obligation.proof_id.as_str())
-                .collect();
-            // The retained attestations are only looked up when exactly one
-            // selection names this obligation: with two selections there is no
-            // single id to look up, and the ambiguity is already refused.
-            let retained: Vec<_> = match selected.as_slice() {
-                [only] => retained_under(&input.attestations, &only.attestation_id),
-                _ => Vec::new(),
-            };
-            let audits: Vec<_> = input
-                .audits
-                .iter()
-                .filter(|audit| audit.proof_id == obligation.proof_id.as_str())
-                .collect();
-            judge(&ProofContext {
-                obligation,
-                record_id: &input.record_id,
-                record_revision: input.record_revision,
-                candidate_revision: &input.candidate_revision,
-                selected,
-                retained,
-                audits,
-            })
-        })
-        .collect()
+    let mut results = Vec::new();
+    for obligation in ordered_obligations(&record.definition.proof_obligations) {
+        let selected: Vec<_> = input
+            .selections
+            .iter()
+            .filter(|selection| selection.proof_id == obligation.proof_id.as_str())
+            .collect();
+        // The retained attestations are only looked up when exactly one
+        // selection names this obligation: with two selections there is no
+        // single id to look up, and the ambiguity is already refused.
+        let retained: Vec<_> = match selected.as_slice() {
+            [only] => retained_under(&input.attestations, &only.attestation_id),
+            _ => Vec::new(),
+        };
+        let audits: Vec<_> = input
+            .audits
+            .iter()
+            .filter(|audit| audit.proof_id == obligation.proof_id.as_str())
+            .collect();
+        let context = ProofContext {
+            obligation,
+            record_id: &input.record_id,
+            record_revision: input.record_revision,
+            candidate_revision: &input.candidate_revision,
+            selected,
+            retained,
+            audits,
+        };
+        results.push(match &mut integrity {
+            Some(source) => judge(&context, Some(&mut **source)),
+            None => judge(&context, None),
+        });
+    }
+    results
 }
 
 /// The receipt a record that cannot be read produces.
@@ -297,9 +308,10 @@ fn checked(receipt: &VerificationReceipt) -> Result<VerificationReceipt, ChangeA
 pub fn verify_receipt(
     stored: &JsonValue,
     input: &VerificationInput,
+    integrity: Option<&mut dyn ProofIntegritySource>,
 ) -> Result<VerificationReceipt, ChangeAssuranceError> {
     let receipt = VerificationReceipt::from_json(stored)?;
-    let rederived = verify_change_assurance(input)?;
+    let rederived = verify_change_assurance(input, integrity)?;
     if canonical_bytes(stored)? == canonical_bytes(&rederived.to_json()?)? {
         Ok(receipt)
     } else {

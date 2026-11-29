@@ -30,6 +30,8 @@ thiserror = { workspace = true }
 # local mirror enum. Neither feature is `full`, which enables
 # `serde_json/arbitrary_precision` for every crate in this workspace.
 engineering-assurance = { workspace = true, features = ["measurement", "claim-strength"] }
+# The `implements` requirement marker.
+ix-trace-rs = { workspace = true }
 
 [dev-dependencies]
 # `tests/tc_503_schema_assets.rs` validates documents this crate wrote against
@@ -39,4 +41,3 @@ engineering-assurance = { workspace = true, features = ["measurement", "claim-st
 quoin-jsonschema = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "=3.27.0"
-ix-trace-rs = { workspace = true }

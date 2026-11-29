@@ -59,6 +59,13 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
             } else {
                 format!("  {id}: {result} ({})", reasons.join(", "))
             });
+            if proof
+                .get("integrity_checkpoint_status")
+                .and_then(serde_json::Value::as_str)
+                == Some("not_configured")
+            {
+                lines.push("    proof integrity: not checked (not_configured)".to_owned());
+            }
         }
     }
     if let Some(claim) = receipt
