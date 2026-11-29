@@ -395,13 +395,12 @@ mod tests {
     #[cfg(unix)]
     fn script(work: &Path, body: &str) -> PathBuf {
         let path = work.join("quire");
-        quoin_test_support::write_executable(
+        quoin_test_support::write_script(
             &path,
             format!(
                 "#!/bin/sh\nall=\"$*\"\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\n{body}\n"
             )
             .as_bytes(),
-            0o755,
         )
         .unwrap();
         path

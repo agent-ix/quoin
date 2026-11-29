@@ -29,8 +29,8 @@ fn write_flow_stub(directory: &Path) -> std::path::PathBuf {
         "@echo off\r\nif \"%~1\"==\"--version\" (echo 0.3.1 & exit /b 0)\r\nif \"%~1\"==\"run\" (shift & call :capture_args > \"%IX_FLOW_CAPTURE%\" & echo {\"instance_id\":\"test-run\"} & exit /b 0)\r\nif \"%~1\"==\"add-item\" (echo {} & exit /b 0)\r\nexit /b 2\r\n:capture_args\r\nif \"%~1\"==\"\" exit /b\r\necho %~1\r\nshift\r\ngoto capture_args\r\n",
     );
     #[cfg(unix)]
-    quoin_test_support::write_executable(&stub, contents.as_bytes(), 0o755)
-        .expect("publish the ix-flow stub atomically");
+    quoin_test_support::write_script(&stub, contents.as_bytes())
+        .expect("publish the ix-flow script fixture");
     #[cfg(windows)]
     quoin_test_support::write_file(&stub, contents.as_bytes()).expect("publish ix-flow stub");
     stub

@@ -90,7 +90,7 @@ fn fake_quire(work: &Path, status: i32, refusal: &str) -> PathBuf {
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{args}\"\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\nif [ {status} -ne 0 ]; then\n  echo partial > \"$out\"\n  printf '%s' '{refusal}' >&2\n  exit {status}\nfi\necho bundle > \"$out\"\n",
         args = work.join("quire-args").display(),
     );
-    quoin_test_support::write_executable(&script, body.as_bytes(), 0o755).unwrap();
+    quoin_test_support::write_script(&script, body.as_bytes()).unwrap();
     script
 }
 
@@ -806,10 +806,9 @@ fn failed_quire_does_not_recursively_delete_a_nonempty_output_directory() {
     let work = tempfile::tempdir().unwrap();
     generate_stubs(work.path(), &["stub-a"]);
     let quire = work.path().join("quire-directory-output");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &quire,
         b"#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then out=$2; fi\n  shift\ndone\nmkdir -p \"$out/inner\"\nprintf 'keep this file' > \"$out/inner/keep\"\nprintf 'refused' >&2\nexit 7\n",
-        0o755,
     )
     .unwrap();
 

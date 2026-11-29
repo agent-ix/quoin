@@ -1070,10 +1070,9 @@ mod tests {
     fn tc_229_runner_test_list_is_read_from_compiled_target() {
         let root = tempfile::tempdir().expect("temporary runner root");
         let runner = root.path().join("runner");
-        quoin_test_support::write_executable(
+        quoin_test_support::write_script(
             &runner,
             b"#!/bin/sh\nprintf 'tc_selftest_runner_cli_reports_exact_installed_version: test\\ntc_selftest_runner_cli_lists_configured_test_ids: test\\n'\n",
-            0o755,
         )
         .expect("publish the fake test target atomically");
         assert!(

@@ -21,8 +21,8 @@ use serde_json::json;
 
 fn executable(directory: &Path, name: &str, body: &str) -> PathBuf {
     let path = directory.join(name);
-    quoin_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n").as_bytes(), 0o755)
-        .expect("publish verifier stub atomically");
+    quoin_test_support::write_script(&path, format!("#!/bin/sh\n{body}\n").as_bytes())
+        .expect("publish verifier script fixture");
     path
 }
 

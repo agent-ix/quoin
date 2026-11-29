@@ -65,12 +65,8 @@ fn tc_099_native_config_commands_read_write_validate_and_edit() {
     assert!(String::from_utf8_lossy(&doctor.stdout).contains("quoin valid"));
 
     let editor = root.path().join("editor.sh");
-    quoin_test_support::write_executable(
-        &editor,
-        b"#!/bin/sh\nprintf 'org: edited\\n' > \"$1\"\n",
-        0o755,
-    )
-    .expect("publish editor fixture atomically");
+    quoin_test_support::write_script(&editor, b"#!/bin/sh\nprintf 'org: edited\\n' > \"$1\"\n")
+        .expect("publish editor script fixture");
     let edited = invoke(root.path(), &["config", "edit"], Some(&editor));
     assert!(
         edited.status.success(),

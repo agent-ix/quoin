@@ -56,14 +56,13 @@ impl Fixture {
     }
 
     fn install_runner(&self, version: &str) {
-        quoin_test_support::write_executable(
+        quoin_test_support::write_script(
             &self.bin.join("ix-flow"),
             format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$IX_FLOW_LOG\"\ncase \"$1\" in\n  --version) printf '%s\\n' '{version}' ;;\n  run) printf '%s\\n' \"$@\" >> \"$IX_FLOW_LOG\"; printf '%s\\n' '{{\"ok\":true,\"instance_id\":\"fixture-run\"}}' ;;\n  add-item) printf '%s\\n' \"$@\" >> \"$IX_FLOW_LOG\"; printf '%s\\n' '{{\"ok\":true}}' ;;\nesac"
             ).as_bytes(),
-            0o755,
         )
-        .expect("publish ix-flow fixture atomically");
+        .expect("publish ix-flow script fixture");
     }
 
     fn call(&self, args: &[&str]) -> Output {

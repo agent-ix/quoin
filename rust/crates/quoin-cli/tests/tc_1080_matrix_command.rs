@@ -1189,10 +1189,9 @@ fn tc_1080_205_never_spawns_ix_flow() {
     let bin = tempfile::tempdir().unwrap();
     let marker = bin.path().join("ran");
     let script = bin.path().join("ix-flow");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &script,
         format!("#!/bin/sh\ntouch '{}'\n", marker.display()).as_bytes(),
-        0o755,
     )
     .unwrap();
     let path = std::env::join_paths(

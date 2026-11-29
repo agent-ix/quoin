@@ -127,10 +127,9 @@ impl SignatureVerifier {
             "fixture@example.invalid ssh-ed25519 AAAA\n",
         )
         .unwrap();
-        quoin_test_support::write_executable(
+        quoin_test_support::write_script(
             &ea,
             b"#!/bin/sh\ncat > \"$SIGNATURE_VERIFY_REQUEST\"\ncat \"$SIGNATURE_VERIFY_RESULT\"\nexit \"$SIGNATURE_VERIFY_EXIT_CODE\"\n",
-            0o755,
         )
         .unwrap();
         Self {

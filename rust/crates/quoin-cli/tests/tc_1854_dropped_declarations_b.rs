@@ -163,7 +163,7 @@ fn git_commit_all(dir: &Path) {
 
 fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    quoin_test_support::write_executable(&path, body.as_bytes(), 0o755).unwrap();
+    quoin_test_support::write_script(&path, body.as_bytes()).unwrap();
     path
 }
 

@@ -51,9 +51,9 @@ fn sha256(path: &Path) -> String {
         .to_owned()
 }
 
-fn write_executable(path: &Path, contents: &str) {
-    quoin_test_support::write_executable(path, contents.as_bytes(), 0o755)
-        .expect("publish workflow fixture command atomically");
+fn write_script(path: &Path, contents: &str) {
+    quoin_test_support::write_script(path, contents.as_bytes())
+        .expect("publish workflow script fixture");
 }
 
 fn copy_tree(source: &Path, destination: &Path) {
@@ -170,11 +170,11 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
 
     let bin = temp.path().join("bin");
     fs::create_dir_all(&bin).expect("create fixture commands");
-    write_executable(
+    write_script(
         &bin.join("make"),
         "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nsleep 1\ncat > spec/evidence/bindings.json <<'JSON'\n{\"schemaVersion\":1,\"bindings\":[{\"obligation\":\"FR-186-AC-4\",\"suite\":\"SUITE-001\",\"symbols\":[\"tests::maintained\",\"tests::artifact\"]}]}\nJSON\nmkdir -p spec/evidence/runs/SUITE-001\ncat > spec/evidence/runs/SUITE-001/current.json <<'JSON'\n{\"schemaVersion\":1,\"suite\":\"SUITE-001\",\"evidenceKind\":\"Unit\",\"entries\":[{\"symbol\":\"tests::artifact\",\"outcome\":\"pass\",\"traceIds\":[\"FR-186-AC-4\"]}]}\nJSON\n",
     );
-    write_executable(
+    write_script(
         &bin.join("quoin"),
         "#!/bin/sh\nset -eu\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"document\":\"FR-186\",\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"status\":\"active\"}]}]}'\n",
     );
@@ -320,7 +320,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
 
     fs::remove_file(evidence.join("runs/SUITE-001/current.json"))
         .expect("simulate a source workflow with no run record");
-    write_executable(
+    write_script(
         &bin.join("make"),
         "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nexit 1\n",
     );

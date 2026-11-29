@@ -889,15 +889,15 @@ mod tests {
     fn executable(directory: &Path, name: &str, body: &str) -> std::path::PathBuf {
         let path = directory.join(name);
         // A stand-in verifier still answers `--version`: the report names it.
+        quoin_test_support::write_script(&path, executable_contents(body).as_bytes())
+            .expect("publish script fixture through the shared interpreter");
+        path
+    }
+
+    fn executable_contents(body: &str) -> String {
         let version =
             "if [ \"$1\" = --version ]; then echo 'engineering-assurance 0.0.0-test'; exit 0; fi";
-        quoin_test_support::write_executable(
-            &path,
-            format!("#!/bin/sh\n{version}\n{body}\n").as_bytes(),
-            0o755,
-        )
-        .expect("publish executable atomically");
-        path
+        format!("#!/bin/sh\n{version}\n{body}\n")
     }
 
     fn model() -> quoin_quire::formal_rules::TraceabilityModel {
@@ -1038,11 +1038,15 @@ mod tests {
             "signed_off_meaning": {"presence":"present", "values":["formal-rule-approved"]},
             "trailers": {"Formal-rule": symbols},
         });
-        executable(
-            ea.parent().expect("EA fixture parent"),
-            "engineering-assurance",
-            &format!("cat >/dev/null\nprintf '%s\\n' '{}'; exit 0", result),
-        );
+        quoin_test_support::replace_script(
+            ea,
+            executable_contents(&format!(
+                "cat >/dev/null\nprintf '%s\\n' '{}'; exit 0",
+                result
+            ))
+            .as_bytes(),
+        )
+        .expect("replace approval verifier script");
         commit
     }
 
@@ -1508,7 +1512,6 @@ mod tests {
                 .message
                 .contains("signature_verify_allowed_signers_invalid")
         );
-
         let refusal = executable(
             directory.path(),
             "ea-other-refusal",
@@ -1618,15 +1621,16 @@ mod tests {
         let capture = tempfile::tempdir().expect("verifier call capture");
         let calls = capture.path().join("calls");
         let result = signature(&candidate, &symbol);
-        executable(
-            repo.path(),
-            "engineering-assurance",
-            &format!(
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(&format!(
                 "printf '%s\\n' invoked >> '{}'; cat >/dev/null; printf '%s\\n' '{}'; exit 0",
                 calls.display(),
                 result
-            ),
-        );
+            ))
+            .as_bytes(),
+        )
+        .expect("replace verifier response script");
         git(
             repo.path(),
             &[
@@ -1825,17 +1829,20 @@ mod tests {
         let (repo, ea, allowed) = command_fixture();
         let symbol = formal_rule_symbol("a.native", "P1");
         approve_symbols(repo.path(), &ea, &[symbol]);
-        let refusal = executable(
-            repo.path(),
-            "engineering-assurance",
-            "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_allowed_signers_invalid\",\"message\":\"bad signers\"}'; exit 2",
-        );
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(
+                "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_allowed_signers_invalid\",\"message\":\"bad signers\"}'; exit 2",
+            )
+            .as_bytes(),
+        )
+        .expect("replace refusal verifier script");
         let output = repo.path().join("selection.json");
         fs::write(&output, b"stale selection").expect("stale selection file");
 
         let error = super::run(&status_matches_with_select_out(
             repo.path(),
-            &refusal,
+            &ea,
             &allowed,
             Some(&output),
         ))
@@ -1852,17 +1859,20 @@ mod tests {
         let (repo, ea, allowed) = command_fixture();
         let symbol = formal_rule_symbol("a.native", "P1");
         approve_symbols(repo.path(), &ea, &[symbol]);
-        let refusal = executable(
-            repo.path(),
-            "engineering-assurance",
-            "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_request_invalid\",\"message\":\"bad request\"}'; exit 2",
-        );
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(
+                "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_request_invalid\",\"message\":\"bad request\"}'; exit 2",
+            )
+            .as_bytes(),
+        )
+        .expect("replace refusal verifier script");
         let output = repo.path().join("selection.json");
         fs::write(&output, b"stale selection").expect("stale selection file");
 
         let error = super::run(&status_matches_with_select_out(
             repo.path(),
-            &refusal,
+            &ea,
             &allowed,
             Some(&output),
         ))
@@ -2055,7 +2065,7 @@ mod tests {
             return;
         }
 
-        let (repo, _ea, allowed) = command_fixture();
+        let (repo, ea, allowed) = command_fixture();
         git(
             repo.path(),
             &[
@@ -2069,12 +2079,15 @@ mod tests {
             ],
         );
 
-        let allowed_refusal = executable(
-            repo.path(),
-            "ea-allowed-signers-refusal",
-            "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_allowed_signers_invalid\",\"message\":\"bad allowed signers\"}'; printf '%s\\n' diagnostic >&2; exit 2",
-        );
-        let error = super::run(&status_matches(repo.path(), &allowed_refusal, &allowed))
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(
+                "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_allowed_signers_invalid\",\"message\":\"bad allowed signers\"}'; printf '%s\\n' diagnostic >&2; exit 2",
+            )
+            .as_bytes(),
+        )
+        .expect("replace allowed-signers refusal script");
+        let error = super::run(&status_matches(repo.path(), &ea, &allowed))
             .expect_err("allowed-signers refusal must not produce a report");
         assert_eq!(error.exit, 2);
         assert!(
@@ -2083,12 +2096,15 @@ mod tests {
                 .contains("signature_verify_allowed_signers_invalid")
         );
 
-        let other_refusal = executable(
-            repo.path(),
-            "ea-other-refusal",
-            "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_request_invalid\",\"message\":\"bad request\"}'; printf '%s\\n' diagnostic >&2; exit 2",
-        );
-        let error = super::run(&status_matches(repo.path(), &other_refusal, &allowed))
+        quoin_test_support::replace_script(
+            &ea,
+            executable_contents(
+                "printf '%s\\n' '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"signature_verify_request_invalid\",\"message\":\"bad request\"}'; printf '%s\\n' diagnostic >&2; exit 2",
+            )
+            .as_bytes(),
+        )
+        .expect("replace request refusal script");
+        let error = super::run(&status_matches(repo.path(), &ea, &allowed))
             .expect_err("other refusal must not produce a report");
         assert_eq!(error.exit, 3);
         assert!(error.message.contains("signature_verify_request_invalid"));
@@ -2110,12 +2126,8 @@ mod tests {
         .enumerate()
         {
             let ea = dir.path().join(format!("ea-{index}"));
-            quoin_test_support::write_executable(
-                &ea,
-                format!("#!/bin/sh\necho '{line}'\n").as_bytes(),
-                0o755,
-            )
-            .expect("publish version fixture atomically");
+            quoin_test_support::write_script(&ea, format!("#!/bin/sh\necho '{line}'\n").as_bytes())
+                .expect("publish version script fixture");
             assert!(
                 matches!(
                     super::tool_version(&ea),

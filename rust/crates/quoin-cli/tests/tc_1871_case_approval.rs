@@ -434,8 +434,7 @@ fn sacm_case_approval_refuses_wrong_bindings_expired_keys_and_non_acceptance_mea
 }
 
 fn executable(path: &Path, script: &str) {
-    quoin_test_support::write_executable(path, script.as_bytes(), 0o700)
-        .expect("publish fixture executable atomically");
+    quoin_test_support::write_script(path, script.as_bytes()).expect("publish fixture script");
 }
 
 #[trace("FR-225-AC-3", "FR-225-AC-5")]

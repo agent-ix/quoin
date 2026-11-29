@@ -205,8 +205,8 @@ fn launch(
     let log = scratch.path().join("ix-flow.log");
     if stub_mode.is_some() {
         let stub = bin.join("ix-flow");
-        quoin_test_support::write_executable(&stub, STUB.as_bytes(), 0o755)
-            .expect("publish the ix-flow stub atomically");
+        quoin_test_support::write_script(&stub, STUB.as_bytes())
+            .expect("publish the ix-flow script fixture");
         link_sleep(&bin);
         if command.id() == "design-gate" {
             link_node(&bin);
