@@ -150,7 +150,8 @@ modules, so `--module` is not needed. A project that holds its own
 `manifest.yaml` uses that module instead. Installed modules are found the way
 `quoin catalog` finds them, including under `IX_CONFIG_ROOT` or `IX_HOME`.
 Repeat `--module <PATH>` for each module root only when you need a fixed module
-set. Review every document's `Gaps`
+set. When no module is found, documents that read module records fail.
+Review every document's `Gaps`
 section, then run `quoin dossier check` after committing the generated files.
 
 Generation status describes whether the selected inputs supplied the document's

@@ -70,7 +70,7 @@ fn selectors(command: Command) -> Command {
         .arg(many(
             "module",
             "PATH",
-            "Module root to read record types from; repeat to add. Without it the installed modules are read",
+            "Module root to read record types from; repeat to add. Without it the scope's own manifest.yaml module is read, else the installed modules",
         ))
         .arg(many(
             "clause-binding",
@@ -167,32 +167,45 @@ pub(crate) fn command() -> Command {
 }
 
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
-    let modules = arguments
-        .subcommand()
-        .map_or_else(|| Ok(Vec::new()), |(_, selected)| source_modules(selected));
+    let registry = builtin_registry(quoin_dossier::Sources {
+        matrix: Arc::new(CliMatrix),
+        rmm: rmm_source,
+        soup: soup_source,
+        policy: policy_source,
+        threat_model: threat_model_source,
+        records_of_processing: records_of_processing_source,
+    });
+    let modules = match (&registry, arguments.subcommand()) {
+        (Ok(registry), Some((_, selected))) => selection_modules(registry, selected),
+        _ => Ok(Vec::new()),
+    };
     if let Ok(modules) = &modules
         && let Some(refusal) = dropped_declarations(arguments, modules)
     {
         return Ok(refusal);
     }
-    run_with(
-        builtin_registry(quoin_dossier::Sources {
-            matrix: Arc::new(CliMatrix),
-            rmm: rmm_source,
-            soup: soup_source,
-            policy: policy_source,
-            threat_model: threat_model_source,
-            records_of_processing: records_of_processing_source,
-        }),
-        arguments,
-        modules,
-    )
+    run_with(registry, arguments, modules)
+}
+
+/// The module list for the selected documents. Only a selection holding a
+/// document that reads modules resolves one, so an installed manifest that
+/// cannot be read does not stop a document that reads none.
+fn selection_modules(
+    registry: &Registry,
+    arguments: &ArgMatches,
+) -> Result<Vec<PathBuf>, SourceFailure> {
+    if registry.reads_modules(&strings(arguments, "doc")) {
+        source_modules(arguments)
+    } else {
+        Ok(paths(arguments, "module"))
+    }
 }
 
 /// The module roots the sources read. `--module` is used as given. Without it
 /// the scope's own module is used when the scope holds a `manifest.yaml`, as
 /// `quire validate` resolves it, and otherwise the installed modules the
-/// module catalog finds. Nothing installed leaves the list empty.
+/// module catalog finds. Finding none is a failure: no source falls back to
+/// another discovery.
 #[implements("FR-191-AC-33")]
 fn source_modules(arguments: &ArgMatches) -> Result<Vec<PathBuf>, SourceFailure> {
     let explicit = paths(arguments, "module");
@@ -203,11 +216,19 @@ fn source_modules(arguments: &ArgMatches) -> Result<Vec<PathBuf>, SourceFailure>
     if scope.join("manifest.yaml").is_file() {
         return Ok(vec![scope]);
     }
+    let failure = |detail: String| SourceFailure {
+        source: "modules".to_owned(),
+        detail,
+    };
     crate::profile::module_roots()
-        .map(|modules| modules.into_iter().map(|module| module.root).collect())
-        .map_err(|detail| SourceFailure {
-            source: "modules".to_owned(),
-            detail,
+        .map_err(failure)
+        .and_then(|modules| {
+            if modules.is_empty() {
+                return Err(failure(
+                    "no installed module was found; run `quoin module ensure-defaults` or pass --module".to_owned(),
+                ));
+            }
+            Ok(modules.into_iter().map(|module| module.root).collect())
         })
 }
 
@@ -269,11 +290,7 @@ fn policy_source(
             source: "acceptability policy and risk management plan".to_owned(),
             detail: format!("failed to open module: {error}"),
         })?;
-    let selection = if modules.is_empty() {
-        quoin_quire::ModuleSelection::ScopeOrAmbient
-    } else {
-        quoin_quire::ModuleSelection::Closed(modules)
-    };
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
     quoin_quire::records::read(
         &inputs.scope,
         &selection,
@@ -297,11 +314,7 @@ fn threat_model_source(
             source: "threat-model-records".to_owned(),
             detail: format!("failed to open module: {error}"),
         })?;
-    let selection = if modules.is_empty() {
-        quoin_quire::ModuleSelection::ScopeOrAmbient
-    } else {
-        quoin_quire::ModuleSelection::Closed(modules)
-    };
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
     let records = quoin_quire::records::read(
         &inputs.scope,
         &selection,
@@ -363,11 +376,7 @@ fn records_of_processing_source(
             source: "records-of-processing records".to_owned(),
             detail: format!("failed to open module: {error}"),
         })?;
-    let selection = if modules.is_empty() {
-        quoin_quire::ModuleSelection::ScopeOrAmbient
-    } else {
-        quoin_quire::ModuleSelection::Closed(modules)
-    };
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
     let records = quoin_quire::records::read(
         &inputs.scope,
         &selection,

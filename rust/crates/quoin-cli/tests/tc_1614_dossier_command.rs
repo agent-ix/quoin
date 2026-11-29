@@ -1899,6 +1899,16 @@ fn generated_frontmatter_validates_and_an_unknown_document_kind_does_not() {
     assert!(diagnostics.contains("as_of"), "{diagnostics}");
 }
 
+/// The software design specification reads modules; the scope holds its own, so
+/// the run does not depend on what this host has installed.
+fn write_scope_module(work: &Path) {
+    fs::write(
+        work.join("manifest.yaml"),
+        "name: m3-scope-fixture\nversion: 0.1.0\nartifact_types:\n  - name: ADR\n",
+    )
+    .unwrap();
+}
+
 /// Each new M3 selector generates only its registered document.
 #[trace("FR-191-AC-23")]
 #[test]
@@ -1913,6 +1923,7 @@ fn each_m3_selector_writes_only_its_matching_document() {
     ] {
         let work = root.path().join(kind);
         fs::create_dir_all(&work).unwrap();
+        write_scope_module(&work);
         let output = quoin(&work, &["generate", "--version", "1.0", "--doc", kind]);
         assert_eq!(code(&output), 1, "{}", stderr(&output));
         assert_eq!(names(&work.join("dossier")), [id]);
@@ -1978,6 +1989,7 @@ fn m3_sources_and_producer_are_stable_across_generations() {
         let second = tempfile::tempdir().unwrap();
         for work in [first.path(), second.path()] {
             fs::create_dir_all(work.join("dossier/sources")).unwrap();
+            write_scope_module(work);
             for (source_kind, id, value) in source_records {
                 let source_dir = work.join("dossier/sources").join(source_kind);
                 fs::create_dir_all(&source_dir).unwrap();

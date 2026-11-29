@@ -24,6 +24,10 @@ pub(crate) const REQUIREMENT_TYPES: [&str; 3] = ["FR", "NFR", "StR"];
 pub(crate) struct SrsGenerator;
 
 impl Generator for SrsGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "srs",

@@ -20,6 +20,10 @@ use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
 pub(crate) struct RiskManagementGenerator;
 
 impl Generator for RiskManagementGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "risk-management",
@@ -39,11 +43,7 @@ impl Generator for RiskManagementGenerator {
                 source: "modules".to_owned(),
                 detail: format!("failed to open module: {error}"),
             })?;
-        let selection = if modules.is_empty() {
-            quoin_quire::ModuleSelection::Ambient
-        } else {
-            quoin_quire::ModuleSelection::Closed(modules)
-        };
+        let selection = quoin_quire::ModuleSelection::Closed(modules);
         let summary = quoin_risk_advice::summarize(&inputs.scope, &selection).map_err(|error| {
             SourceFailure {
                 source: "quoin risk-summary".to_owned(),

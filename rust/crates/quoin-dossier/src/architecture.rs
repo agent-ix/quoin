@@ -26,6 +26,10 @@ use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
 pub(crate) struct ArchitectureGenerator;
 
 impl Generator for ArchitectureGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "architecture",

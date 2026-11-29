@@ -58,6 +58,10 @@ impl VerificationReportGenerator {
 }
 
 impl Generator for VerificationReportGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "verification-report",
@@ -79,11 +83,7 @@ impl Generator for VerificationReportGenerator {
                 source: "modules".to_owned(),
                 detail: format!("failed to open module: {error}"),
             })?;
-        let selection = if modules.is_empty() {
-            quoin_quire::ModuleSelection::ScopeOrAmbient
-        } else {
-            quoin_quire::ModuleSelection::Closed(modules)
-        };
+        let selection = quoin_quire::ModuleSelection::Closed(modules);
         let corpus = quoin_quire::records::read(&inputs.scope, &selection, &REQUIREMENT_TYPES)
             .map_err(|error| SourceFailure {
                 source: "requirements".to_owned(),
