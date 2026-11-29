@@ -220,7 +220,7 @@ index; the files are authoritative.
 - [FR-234](./functional/FR-234-gsn-model-export.md) — export assurance cases as a GSN model.
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.
 - [FR-236](./functional/FR-236-selftest-run-record.md) — retain versioned self-test run records.
-- [FR-237](./functional/FR-237-independent-validation-kit-verification.md) — independently verify each released tool validation kit.
+- [FR-237](./functional/FR-237-independent-validation-kit-verification.md) — independently verify each released tool validation kit (deferred: planned, not available).
 
 **Dossier documents**
 
