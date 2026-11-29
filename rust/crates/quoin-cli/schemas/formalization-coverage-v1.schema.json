@@ -41,7 +41,7 @@
             }
           },
           "analysis_disposition": {
-            "enum": ["qualified-record", "failed", "errored", "absent", "stale", "unevaluated", "qualification-rejected"]
+            "enum": ["qualified-record", "failed", "errored", "absent", "stale", "unevaluated", "waived", "qualification-rejected"]
           }
         },
         "allOf": [
@@ -83,7 +83,7 @@
                   "items": { "properties": { "state": { "const": "approved" } } }
                 },
                 "analysis_disposition": {
-                  "enum": ["failed", "errored", "absent", "stale", "unevaluated", "qualification-rejected"]
+                  "enum": ["failed", "errored", "absent", "stale", "unevaluated", "waived", "qualification-rejected"]
                 }
               }
             }
