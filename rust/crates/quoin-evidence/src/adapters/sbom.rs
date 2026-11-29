@@ -16,6 +16,7 @@
 //! healthy one without a new check. As entries, an inventory listing nothing
 //! produces no entries, and `vacuous-evidence` reports it with no new machinery.
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::AdapterResult;
@@ -220,6 +221,7 @@ fn spdx_components(root: &Value) -> Option<Vec<SbomComponent>> {
 /// email only when it holds an `@` or is empty, so a name such as `Acme (UK)`
 /// keeps its own. A value with neither prefix is kept as written. `NOASSERTION`,
 /// `NONE`, a blank value and a prefix with no name are no supplier.
+#[implements("FR-041-AC-11")]
 fn spdx_supplier(value: &str) -> Option<&str> {
     if value.trim().is_empty() || matches!(value, "NOASSERTION" | "NONE") {
         return None;
