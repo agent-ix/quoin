@@ -845,6 +845,72 @@ fn a_report_from_supplied_facts_resolves_their_refs_against_the_store() {
     assert_eq!(none["binding"]["open"][0]["reason"], "no discharge fact");
 }
 
+/// The pack matrix judges each set by the selected module's own approval
+/// policy: a recorded direct fact with no `approvalRef` is compliant while the
+/// clause needs no approval, and stops being so once the selected module
+/// declares an approval role for it.
+#[trace("FR-140-AC-3", "FR-208-AC-1")]
+#[test]
+fn the_pack_matrix_applies_the_selected_modules_approval_policy() {
+    let host = store_with_run();
+    let mut modules = module_declaring_the_rules();
+    modules.bindings = vec![serde_json::from_value(discharge_binding()).unwrap()];
+    record_discharge(
+        &json!({"repo": "/r", "binding": discharge_binding(),
+                "facts": [run_fact("evidence://runs/SUITE-1/one")]}),
+        &Capabilities {
+            evidence: Some(&host),
+            modules: Some(&modules),
+            ..Capabilities::none()
+        },
+    )
+    .unwrap();
+
+    let row = |modules: &crate::ops::modules::FakeHost| {
+        let capabilities = Capabilities {
+            evidence: Some(&host),
+            modules: Some(modules),
+            ..Capabilities::none()
+        };
+        pack_matrix(
+            &json!({"pack": "rules-pack", "repo": "/r", "asOf": "2026-08-15T00:00:00Z"}),
+            &capabilities,
+        )
+        .unwrap()
+        .payload["report"]["matrices"][0]["rows"][0]
+            .clone()
+    };
+    assert_eq!(row(&modules)["compliance"], "compliant");
+
+    modules.policies[0].1.get_mut("C-1").unwrap().approval_roles =
+        vec!["privacy-officer".to_owned()];
+    let unapproved = row(&modules);
+    assert_eq!(unapproved["compliance"], "undischarged", "{unapproved}");
+}
+
+/// The discharge request bound is 8 MiB, written here as a number so that a
+/// change to the constant is seen: a request of exactly that size passes the
+/// bound and is judged on its content, and one byte more is refused.
+#[test]
+fn the_discharge_request_bound_is_eight_mebibytes_inclusive() {
+    const LIMIT: usize = 8_388_608;
+    let envelope = serde_json::to_vec(&json!({"fact": ""})).unwrap().len();
+    let sized = |bytes: usize| approval_subject(&json!({"fact": filler(bytes - envelope)}));
+
+    let at_limit = sized(LIMIT).unwrap_err();
+    assert_eq!(
+        at_limit.code,
+        CoreErrorCode::BadRequest,
+        "{}",
+        at_limit.message
+    );
+
+    let over = sized(LIMIT + 1).unwrap_err();
+    assert_eq!(over.code, CoreErrorCode::Refused);
+    assert_eq!(over.context["limit_bytes"], "8388608");
+    assert_eq!(over.context["observed_bytes"], "8388609");
+}
+
 /// A list holding one fact whose ref does not resolve is refused whole and
 /// nothing is written.
 #[trace("FR-211-AC-15")]
