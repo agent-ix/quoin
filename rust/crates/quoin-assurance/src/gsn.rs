@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -376,6 +377,7 @@ fn run_identity<'a>(row: &'a Value, tool: &str) -> Option<(&'a str, &'a str)> {
 }
 
 /// Select the report rows of the producer a run record names.
+#[implements("FR-224-AC-5", "FR-224-AC-6")]
 fn reported_tool<'a>(source: ValidationReportSource<'a>, tool: &str) -> Option<ReportedTool<'a>> {
     let (name, version) = rows(source.report, "tools").find_map(|row| run_identity(row, tool))?;
     let runs = rows(source.report, "tools")
@@ -430,6 +432,7 @@ fn append_tool_facts(
     gaps
 }
 
+#[implements("FR-224-AC-1", "FR-224-AC-2")]
 fn append_intended_use(
     reported: &ReportedTool<'_>,
     add_fact: &mut impl FnMut(&str, String, Value),
@@ -453,6 +456,7 @@ fn append_intended_use(
 
 /// The report's `results` rows name a tool but no version, so they are shown
 /// only where the report holds one version of that tool.
+#[implements("FR-224-AC-1", "FR-224-AC-2", "FR-224-AC-3")]
 fn append_self_tests(
     reported: &ReportedTool<'_>,
     add_fact: &mut impl FnMut(&str, String, Value),
@@ -490,6 +494,7 @@ fn append_self_tests(
     );
 }
 
+#[implements("FR-224-AC-1", "FR-224-AC-2", "FR-224-AC-3")]
 fn append_anomalies(
     reported: &ReportedTool<'_>,
     add_fact: &mut impl FnMut(&str, String, Value),
