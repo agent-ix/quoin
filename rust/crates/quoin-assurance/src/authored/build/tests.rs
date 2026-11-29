@@ -281,15 +281,15 @@ fn tc_1925_a_claim_backed_by_resolved_evidence_passes_clean() {
 #[trace("FR-047-AC-8")]
 #[test]
 fn tc_1925_a_claim_with_no_evidence_references_is_unbacked() {
-    let claim_without_refs = with(
-        &with(
-            &argument()["top_claim"],
-            "status",
-            serde_json::json!("open"),
-        ),
-        "evidence_refs",
-        serde_json::json!([]),
+    let mut claim_without_refs = with(
+        &argument()["top_claim"],
+        "status",
+        serde_json::json!("open"),
     );
+    claim_without_refs
+        .as_object_mut()
+        .expect("the claim is an object")
+        .remove("evidence_refs");
     let view = build(
         with(&argument(), "top_claim", claim_without_refs),
         vec![decision()],
