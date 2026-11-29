@@ -19,6 +19,10 @@ pub(crate) struct ThreatModelGenerator(
 );
 
 impl Generator for ThreatModelGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "threat-model",

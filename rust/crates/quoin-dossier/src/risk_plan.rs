@@ -42,6 +42,10 @@ fn unusable_source(corpus: &Corpus) -> &'static str {
 pub(crate) struct RiskPlanGenerator(pub(crate) fn(&Inputs) -> Result<Corpus, SourceFailure>);
 
 impl Generator for RiskPlanGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "risk-management-plan",
