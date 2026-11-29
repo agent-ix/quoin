@@ -79,6 +79,12 @@ pub trait Generator: Send + Sync {
         self.spec().needs_as_of
     }
 
+    /// Whether a supplied evaluation instant is written into the document as
+    /// `as_of`. By default only a document that needs one records it.
+    fn records_as_of(&self, inputs: &Inputs) -> bool {
+        self.requires_as_of(inputs)
+    }
+
     /// Whether generation needs the caller-selected document version.
     fn requires_version(&self) -> bool {
         true

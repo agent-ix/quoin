@@ -353,6 +353,9 @@ fn rows_carry_every_column_and_sort_unresolved_then_past_support_then_the_rest()
             "version",
             "serves",
             "known_anomalies",
+            "supplier",
+            "license",
+            "license_fact_ref",
             "support_status",
             "end_of_support",
             "advisories",
@@ -596,6 +599,8 @@ fn the_json_has_no_score_rank_class_or_percentage_key() {
         "items",
         "justification",
         "known_anomalies",
+        "license",
+        "license_fact_ref",
         "licence_policy_scan",
         "message",
         "no_advisory_reported_by",
@@ -626,6 +631,7 @@ fn the_json_has_no_score_rank_class_or_percentage_key() {
         "support_status",
         "suite",
         "suites",
+        "supplier",
         "timestamp",
         "tool",
         "unmatched",
@@ -1922,4 +1928,130 @@ fn dossier_soup_cli_binding_and_time_failures_keep_exit_and_no_write_contracts()
         !out.exists(),
         "no selected document is written after a source failure"
     );
+}
+
+/// The rendered Markdown block of one record's row.
+fn block<'a>(markdown: &'a str, purl: &str) -> &'a str {
+    let start = markdown.find(&format!("## {purl}\n")).unwrap();
+    let rest = &markdown[start..];
+    rest.find("\n## ").map_or(rest, |end| &rest[..end])
+}
+
+#[trace("FR-144-AC-24")]
+#[test]
+fn each_row_states_the_supplier_and_licence_its_record_carries() {
+    let repo = Repo::new();
+    repo.record(
+        "stated",
+        "pkg:cargo/stated@1.0.0",
+        &["supplier: \"Example Supplier\"", "license: \"MIT\""],
+    );
+    repo.record("bare", "pkg:cargo/bare@1.0.0", &[]);
+    repo.record(
+        "fact",
+        "pkg:cargo/fact@1.0.0",
+        &["license_fact_ref: \"ix://example/licence/1\""],
+    );
+    let binding = repo.binding(&["C-OTHER"]);
+
+    let output = repo.report(&binding, &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let markdown = text(&output.stdout);
+    let stated = block(&markdown, "pkg:cargo/stated@1.0.0");
+    assert!(
+        stated.contains("- Supplier: Example Supplier\n"),
+        "{stated}"
+    );
+    assert!(stated.contains("- Licence: MIT\n"), "{stated}");
+    let bare = block(&markdown, "pkg:cargo/bare@1.0.0");
+    assert!(bare.contains("- Supplier: not stated\n"), "{bare}");
+    assert!(bare.contains("- Licence: not stated\n"), "{bare}");
+    let fact = block(&markdown, "pkg:cargo/fact@1.0.0");
+    assert!(
+        fact.contains("- Licence: licence fact: ix://example/licence/1\n"),
+        "{fact}"
+    );
+
+    let report = report_json(&repo, &binding, &[]);
+    let stated = row(&report, "pkg:cargo/stated@1.0.0");
+    assert_eq!(stated["supplier"], "Example Supplier");
+    assert_eq!(stated["license"], "MIT");
+    assert_eq!(stated["license_fact_ref"], Value::Null);
+    let bare = row(&report, "pkg:cargo/bare@1.0.0");
+    assert_eq!(bare["supplier"], "not stated");
+    assert_eq!(bare["license"], "not stated");
+    let fact = row(&report, "pkg:cargo/fact@1.0.0");
+    assert_eq!(fact["license"], Value::Null);
+    assert_eq!(fact["license_fact_ref"], "ix://example/licence/1");
+}
+
+#[trace("FR-144-AC-27")]
+#[test]
+fn a_record_with_both_a_licence_and_a_licence_fact_refuses_the_report() {
+    let repo = Repo::new();
+    repo.record(
+        "both",
+        "pkg:cargo/both@1.0.0",
+        &[
+            "license: \"MIT\"",
+            "license_fact_ref: \"ix://example/licence/1\"",
+        ],
+    );
+    let binding = repo.binding(&["C-OTHER"]);
+    let output = repo.report(&binding, &[]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("both `license` and `license_fact_ref`"),
+        "{stderr}"
+    );
+}
+
+#[trace("FR-144-AC-25")]
+#[test]
+fn a_supplier_or_licence_that_is_not_text_refuses_the_report_naming_the_field() {
+    for field in ["supplier", "license", "license_fact_ref"] {
+        let repo = Repo::new();
+        let line = format!("{field}: 42");
+        repo.record("odd", "pkg:cargo/odd@1.0.0", &[&line]);
+        let binding = repo.binding(&["C-OTHER"]);
+        let output = repo.report(&binding, &[]);
+        assert!(!output.status.success(), "{field}");
+        assert!(output.stdout.is_empty(), "{field}");
+        let stderr = text(&output.stderr);
+        assert!(stderr.contains(&format!("`{field}`")), "{stderr}");
+    }
+}
+
+#[trace("FR-144-AC-26")]
+#[test]
+fn the_report_reads_modules_from_ix_config_root_ahead_of_ix_home() {
+    let repo = Repo::new();
+    repo.record("a", "pkg:cargo/a@1.0.0", &[]);
+    let binding = repo.binding(&["C-OTHER"]);
+    // A registry the module host cannot parse shows which home was read.
+    let broken = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(broken.path().join("filament")).unwrap();
+    std::fs::write(broken.path().join("filament/registry.json"), "not json").unwrap();
+    let good = repo.home.path();
+    let run = |config_root: Option<&Path>, ix_home: &Path| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+        command
+            .args(["soup", "report", "--as-of", AS_OF])
+            .arg("--repo")
+            .arg(repo.path())
+            .arg("--binding")
+            .arg(&binding)
+            .env_remove("IX_CONFIG_ROOT")
+            .env("IX_HOME", ix_home);
+        if let Some(root) = config_root {
+            command.env("IX_CONFIG_ROOT", root);
+        }
+        command.output().unwrap()
+    };
+    assert!(run(None, good).status.success());
+    assert!(!run(None, broken.path()).status.success());
+    assert!(run(Some(good), broken.path()).status.success());
+    assert!(!run(Some(broken.path()), good).status.success());
 }

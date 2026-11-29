@@ -62,19 +62,24 @@ pub(crate) fn trust_arguments() -> [Arg; 5] {
     [
         Arg::new("engineering-assurance")
             .long("engineering-assurance")
-            .value_name("ABSOLUTE-PATH"),
+            .value_name("ABSOLUTE-PATH")
+            .help("Engineering Assurance executable that verifies approval tags."),
         Arg::new("allowed-signers")
             .long("allowed-signers")
-            .value_name("ABSOLUTE-PATH"),
+            .value_name("ABSOLUTE-PATH")
+            .help("SSH allowed-signers file; supplied with --engineering-assurance."),
         Arg::new("gitsign-certificate-identity")
             .long("gitsign-certificate-identity")
-            .value_name("IDENTITY"),
+            .value_name("IDENTITY")
+            .help("Expected certificate identity of a gitsign-signed approval tag."),
         Arg::new("gitsign-certificate-oidc-issuer")
             .long("gitsign-certificate-oidc-issuer")
-            .value_name("ISSUER"),
+            .value_name("ISSUER")
+            .help("Expected OIDC issuer of a gitsign-signed approval tag."),
         Arg::new("gitsign-principal")
             .long("gitsign-principal")
-            .value_name("PRINCIPAL"),
+            .value_name("PRINCIPAL")
+            .help("Principal a verified gitsign identity stands for."),
     ]
 }
 

@@ -149,7 +149,6 @@ fn report_command() -> Command {
 fn vex_command() -> Command {
     Command::new("vex")
         .about("Export authored SOUP VEX statements")
-        .hide(true)
         .subcommand_required(true)
         .subcommand(
             Command::new("export")

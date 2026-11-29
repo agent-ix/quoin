@@ -49,7 +49,7 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "module",
-        "Install and manage user/community spec modules (list,\n                    install, remove, doctor, ensure-defaults).",
+        "Install and manage user/community spec modules (list,\n                    install, remove, inspect, doctor, ensure-defaults).",
     ),
     (
         "semantic",
@@ -108,7 +108,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "measurement",
         "Record and inspect versioned QA measurements.",
     ),
-    ("module", "List installed spec modules."),
+    ("module", crate::module::ABOUT),
     ("profile", "Evaluate the selected source profile."),
     ("release", crate::release::ABOUT),
     (
