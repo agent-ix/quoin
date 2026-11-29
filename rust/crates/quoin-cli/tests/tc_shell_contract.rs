@@ -40,6 +40,71 @@ fn tc_1650_root_help_is_a_successful_stdout_catalogue() {
     assert!(!stdout.contains("help            "));
 }
 
+/// No command, and help for a command that does not exist, both print the root
+/// usage on stdout.
+#[trace("FR-003-AC-1", "FR-003-AC-3")]
+#[test]
+fn no_command_and_help_for_an_unknown_command_print_the_root_usage() {
+    let root = invoke(&["--help"]);
+    assert!(root.status.success(), "stderr: {}", text(&root.stderr));
+    for arguments in [
+        &[][..],
+        &["--no-project-config"],
+        &["--config-root", "ix-home"],
+        &["--config-root=ix-home", "--no-project-config"],
+        &["not-a-command", "--help"],
+        &["not-a-command", "-h"],
+    ] {
+        let output = invoke(arguments);
+        assert!(output.status.success(), "{arguments:?}");
+        assert_eq!(output.stderr.len(), 0, "{arguments:?}");
+        assert_eq!(text(&output.stdout), text(&root.stdout), "{arguments:?}");
+    }
+}
+
+/// A recognised command answers `--help` and `-h` with its own help text.
+#[trace("FR-003-AC-2")]
+#[test]
+fn a_recognised_command_prints_its_own_help() {
+    let root = text(&invoke(&["--help"]).stdout);
+    for command in [
+        "write",
+        "catalog",
+        "plugin",
+        "formalize",
+        "review",
+        "to-plan",
+        "design-gate",
+    ] {
+        let usage = format!("quoin {command}");
+        for flag in ["--help", "-h"] {
+            let output = invoke(&[command, flag]);
+            assert!(output.status.success(), "{command} {flag}");
+            let stdout = text(&output.stdout);
+            assert!(stdout.contains(&usage), "{command} {flag}: {stdout}");
+            assert_ne!(stdout, root, "{command} {flag}");
+        }
+    }
+}
+
+/// An unknown `plugin` subcommand is refused like any other unknown command.
+#[trace("FR-005-AC-3")]
+#[test]
+fn an_unknown_plugin_subcommand_is_refused_with_usage() {
+    let output = invoke(&["plugin", "not-a-command"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stdout.len(), 0);
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("command plugin:not-a-command not found"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Usage: quoin <command> [options]"),
+        "{stderr}"
+    );
+}
+
 /// Unknown command refusals are not parser-success output: they retain exit 2
 /// and send the unresolved name and a usable command catalog to stderr.
 #[trace("FR-005", "FR-102", "FR-005-AC-1", "FR-102-AC-5")]

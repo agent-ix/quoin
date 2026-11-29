@@ -137,3 +137,64 @@ fn tc_fr002_version_aliases_print_the_nonempty_package_version() {
         assert_eq!(printed, format!("{expected}\n"), "{alias}");
     }
 }
+
+/// A launch hands ix-flow the flow, skill, config root, state directory and
+/// the caller's `--id`, `--json` and `--target` values.
+#[trace("FR-021-AC-1")]
+#[test]
+fn tc_fr021_a_launch_passes_the_flow_skill_roots_and_options_to_ix_flow() {
+    let scratch = tempfile::tempdir().expect("scratch directory exists");
+    let root = scratch.path().canonicalize().expect("canonical scratch");
+    let repo = root.join("repo");
+    let home = root.join("ix-home");
+    let skill = root.join("skill");
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&repo).expect("repo exists");
+    std::fs::create_dir_all(skill.join("workflows/review")).expect("workflow directory");
+    std::fs::write(skill.join("SKILL.md"), "fixture skill\n").expect("skill fixture");
+    std::fs::write(skill.join("workflows/review/def.yaml"), "id: review\n")
+        .expect("workflow fixture");
+    std::fs::write(repo.join("target.md"), "target\n").expect("target exists");
+    let capture = root.join("flow-args.txt");
+    write_flow_stub(&bin);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["review", "--id", "run-7", "--json", "--target", "target.md"])
+        .arg("--path")
+        .arg(&skill)
+        .current_dir(&repo)
+        .env("PATH", path_with_stub(&bin))
+        .env("IX_HOME", &home)
+        .env("HOME", &home)
+        .env("IX_FLOW_CAPTURE", &capture)
+        .output()
+        .expect("quoin starts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let captured = std::fs::read_to_string(capture).expect("flow runner captured its arguments");
+    let arguments: Vec<&str> = captured.lines().collect();
+    assert!(arguments.contains(&"review"), "{arguments:?}");
+    let value_of = |flag: &str| {
+        arguments
+            .windows(2)
+            .find(|pair| pair[0] == flag)
+            .map(|pair| pair[1])
+    };
+    let text = |path: std::path::PathBuf| path.to_str().expect("UTF-8 path").to_owned();
+    assert_eq!(value_of("--path"), Some(text(skill).as_str()));
+    assert_eq!(value_of("--config-root"), Some(text(home.clone()).as_str()));
+    assert_eq!(
+        value_of("--state-dir"),
+        Some(text(home.join("flows")).as_str())
+    );
+    assert_eq!(value_of("--id"), Some("run-7"));
+    assert_eq!(
+        value_of("--target"),
+        Some(text(repo.join("target.md")).as_str())
+    );
+    assert!(arguments.contains(&"--json"), "{arguments:?}");
+}
