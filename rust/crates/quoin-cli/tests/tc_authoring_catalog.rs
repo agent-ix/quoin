@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
-use quoin_modules::{InstalledModule, MarketplaceManifest, ModuleRegistry};
+use quoin_modules::{InstalledModule, MarketplaceManifest, ModuleRegistry, Source};
 use serde_json::{Value, json};
 
 const DEFAULT_MODULES: &str = include_str!("../../../../default-modules.yaml");
@@ -681,4 +681,122 @@ fn the_first_catalog_access_installs_the_default_modules_and_loads_their_types()
         );
     }
     assert!(names(&catalog["entries"]).contains(&"FR"), "{catalog}");
+}
+
+/// Create the repository a default entry's `owner/repo` source resolves to
+/// under `remotes`, holding one artifact type, tagged at the entry's ref.
+fn stand_in_remote(remotes: &Path, source: &Source, name: &str, artifact_type: &str) {
+    let Source::GitSubdir {
+        url,
+        path,
+        r#ref: Some(tag),
+    } = source
+    else {
+        panic!("{name}: a default module is a tagged git subdirectory: {source:?}");
+    };
+    let repo = remotes.join(format!("{url}.git"));
+    fs::create_dir_all(repo.join(path)).expect("module subdirectory");
+    fs::write(
+        repo.join(path).join("manifest.yaml"),
+        format!("name: {name}\nartifact_types: [{{name: {artifact_type}}}]\n"),
+    )
+    .expect("stand-in manifest writes");
+    for args in [
+        &["init", "--quiet"][..],
+        &["add", "."],
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "stand-in",
+        ],
+        &["-c", "tag.gpgsign=false", "tag", tag],
+    ] {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("HOME", remotes)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            text(&output.stderr)
+        );
+    }
+}
+
+/// The default sources are redirected to local repositories by git's
+/// `url.insteadOf`, so the first access fetches, installs and loads them with
+/// no network. The artifact types asserted exist only in those repositories.
+#[trace("FR-017-AC-1")]
+#[test]
+fn the_first_catalog_access_installs_every_default_source_and_loads_its_types() {
+    let scratch = tempfile::tempdir().expect("clean home is created");
+    let remotes = scratch.path().join("remotes");
+    let ix_home = scratch.path().join(".ix");
+    let manifest = MarketplaceManifest::from_yaml(DEFAULT_MODULES).expect("default manifest");
+    let mut types = Vec::new();
+    for (index, entry) in manifest.enabled_entries().enumerate() {
+        let artifact_type = format!("StandIn{index}");
+        stand_in_remote(&remotes, &entry.source, entry.name.as_str(), &artifact_type);
+        types.push((entry.name.as_str().to_owned(), artifact_type));
+    }
+    fs::write(
+        scratch.path().join(".gitconfig"),
+        format!(
+            "[url \"file://{}/\"]\n\tinsteadOf = https://github.com/\n",
+            remotes.display()
+        ),
+    )
+    .expect("git configuration writes");
+    assert!(!ix_home.exists(), "nothing is installed before the access");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["catalog", "list", "--json", "--no-project-config"])
+        .current_dir(scratch.path())
+        .env("HOME", scratch.path())
+        .env("IX_HOME", &ix_home)
+        .env("XDG_CONFIG_HOME", scratch.path().join("xdg"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        // A source the redirect misses cannot reach the network either.
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env_remove("GIT_CONFIG_GLOBAL")
+        .env_remove("IX_CONFIG_ROOT")
+        .env_remove("QUOIN_MODULE_PATHS")
+        .env_remove("QUOIN_SEMANTIC_ROOT")
+        .output()
+        .expect("the quoin binary runs");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let catalog: Value = serde_json::from_slice(&output.stdout).expect("catalog JSON");
+
+    let mut listed = names(&catalog["modules"]);
+    listed.sort_unstable();
+    assert_eq!(listed, default_names());
+    let entries = names(&catalog["entries"]);
+    for (name, artifact_type) in &types {
+        assert!(
+            ix_home
+                .join("filament/modules")
+                .join(name)
+                .join("manifest.yaml")
+                .is_file(),
+            "{name} is installed in the shared store"
+        );
+        assert!(
+            entries.contains(&artifact_type.as_str()),
+            "{name}: {artifact_type} is loaded: {catalog}"
+        );
+    }
 }

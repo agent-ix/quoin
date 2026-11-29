@@ -259,7 +259,7 @@ fn rewrite(from: &DiskEvidence, to: &mut DiskEvidence) {
     }
 }
 
-#[trace("NFR-025-AC-3")]
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
 #[test]
 fn every_evidence_record_reads_and_reserializes_byte_identically() {
     let first = tempfile::tempdir().unwrap();

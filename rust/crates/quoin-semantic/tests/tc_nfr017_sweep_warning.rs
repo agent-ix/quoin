@@ -17,7 +17,7 @@ use std::fs;
 use ix_trace_rs::trace;
 use quoin_semantic::sweep::{CorpusRoot, SweepIdentity, sweep_corpus};
 
-#[trace("NFR-017-AC-2")]
+#[trace("NFR-017-AC-2", "NFR-017-M-2")]
 #[test]
 fn corpus_fixture_sweep_reports_only_warning_semantic_findings_by_default() {
     let scratch = common::Scratch::new();

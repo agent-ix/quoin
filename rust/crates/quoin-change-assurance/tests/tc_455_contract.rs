@@ -86,7 +86,7 @@ fn tc_455_002_records_are_addressed_by_identity_and_revision() {
 
 /// A retained record and a retained attestation read back and re-serialize to
 /// the bytes the store holds, under the identities they were retained by.
-#[trace("NFR-025-AC-3")]
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
 #[test]
 fn retained_records_and_attestations_reserialize_byte_identically() {
     let mut store = MemoryEvidenceStore::new();

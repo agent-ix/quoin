@@ -417,7 +417,7 @@ fn tc_479_402_governing_definition_refusals_name_the_versions_and_write_nothing(
 
 /// Every retained operational record, standalone or inside a pair envelope,
 /// re-serializes to the bytes the store holds.
-#[trace("NFR-025-AC-3")]
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
 #[test]
 fn stored_operational_records_read_and_reserialize_byte_identically() {
     let (capability, exercise) = pair_records();

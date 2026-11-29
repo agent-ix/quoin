@@ -143,7 +143,7 @@ fn refusal(repo: &Path, candidate: &Value, what: &str) -> InterventionIntakeErro
 
 /// The historical record read through the store and re-serialized from its
 /// typed reading is the committed file, byte for byte.
-#[trace("NFR-025-AC-3")]
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
 #[test]
 fn a_stored_intervention_record_reads_and_reserializes_byte_identically() {
     let temporary = governed_repo();
