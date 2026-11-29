@@ -41,6 +41,7 @@ acceptance criterion in the selected corpus: `none`, `draft`, `approved`, or
 - A requirement or criterion SHALL have state `analysed` only when every formalizing declaration is approved and the latest judging run that selected them has the FR-153 disposition `qualified-record`.
 - Quoin SHALL report any latest analysis disposition alongside `approved`.
 - Quoin SHALL treat no disposition other than `qualified-record` as `analysed`.
+- Quoin SHALL report the disposition `waived` only when a waiver is the only cause against the target.
 - When no selected judging run has a disposition, Quoin SHALL report `unevaluated` as the analysis disposition alongside `approved`.
 - Quoin SHALL derive a requirement's state independently of the states of its acceptance criteria.
 - Quoin SHALL derive every item's state from its formalizes relations, [FR-184](./FR-184-analysis-act-producer-definition.md) approval state, and [FR-153](./FR-153-analysis-result-counting-by-disposition.md) analysis disposition.
@@ -62,7 +63,7 @@ acceptance criterion in the selected corpus: `none`, `draft`, `approved`, or
 | FR-204-AC-1 | Given corpus items with no formalizing declarations, draft declarations, only approved declarations without a qualified analysis, and approved declarations with a latest `qualified-record` disposition, each item is listed exactly once with state `none`, `draft`, `approved`, and `analysed` respectively. | Test |
 | FR-204-AC-2 | Given one approved and one draft declaration formalizing the same item, the item is `draft`, including when the approved declaration has a qualified analysis. | Test |
 | FR-204-AC-3 | Given a draft declaration with a derived approval reason, the coverage output retains that reason with the declaration. | Test |
-| FR-204-AC-4 | Given approved declarations and a latest analysis disposition of `unevaluated`, `failed`, `errored`, `absent`, `stale`, or `qualification-rejected`, the item remains `approved` and the disposition is shown; none of these dispositions yields `analysed`. | Test |
+| FR-204-AC-4 | Given approved declarations and a latest analysis disposition of `unevaluated`, `failed`, `errored`, `absent`, `stale`, `waived`, or `qualification-rejected`, the item remains `approved` and the disposition is shown; none of these dispositions yields `analysed`. | Test |
 | FR-204-AC-5 | Given an approved declaration and no selected judging run, the item is `approved` and its analysis disposition is `unevaluated`. | Test |
 | FR-204-AC-6 | Given a requirement and its acceptance criteria with different formalization evidence, each criterion's state is derived independently and does not change the requirement's state. | Test |
 | FR-204-AC-7 | Given a corpus with a null or absent criticality, the item's count appears in `unassigned`; for every document and criticality group, each state total equals the number of listed items in that group and state. | Test |

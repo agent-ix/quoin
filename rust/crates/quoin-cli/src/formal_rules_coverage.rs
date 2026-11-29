@@ -359,18 +359,26 @@ fn disposition_for(id: &str, analysis: &AnalysisOutcome) -> String {
         .evidence_results
         .as_deref()
         .unwrap_or_default();
-    let cause = results
-        .iter()
-        .filter(|result| result.requested_target == id)
-        .map(|result| result.cause.as_str())
-        .min_by_key(|cause| disposition_rank(cause));
-    match cause {
-        Some("failed") => "failed".to_owned(),
-        Some("errored") => "errored".to_owned(),
-        Some("absent" | "skipped") => "absent".to_owned(),
-        Some("stale" | "wrong-revision") => "stale".to_owned(),
-        Some("unevaluated" | "inventory-incomplete") | None => "unevaluated".to_owned(),
-        Some(_) => "qualification-rejected".to_owned(),
+    disposition_of_causes(
+        results
+            .iter()
+            .filter(|result| result.requested_target == id)
+            .map(|result| result.cause.as_str()),
+    )
+    .to_owned()
+}
+
+/// The disposition of a target with no qualified record. A waiver is reported
+/// as `waived` only when no other cause stands against the target.
+fn disposition_of_causes<'a>(causes: impl Iterator<Item = &'a str>) -> &'static str {
+    match causes.min_by_key(|cause| disposition_rank(cause)) {
+        Some("failed") => "failed",
+        Some("errored") => "errored",
+        Some("absent" | "skipped") => "absent",
+        Some("stale" | "wrong-revision") => "stale",
+        Some("unevaluated" | "inventory-incomplete") | None => "unevaluated",
+        Some("waived") => "waived",
+        Some(_) => "qualification-rejected",
     }
 }
 
@@ -381,6 +389,7 @@ fn disposition_rank(cause: &str) -> u8 {
         "stale" | "wrong-revision" => 2,
         "absent" | "skipped" => 3,
         "unevaluated" | "inventory-incomplete" => 4,
+        "waived" => 6,
         _ => 5,
     }
 }
@@ -504,9 +513,34 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Declaration, SourceItem, build_report, criterion_source_items, derive_state, render_report,
+        Declaration, SourceItem, build_report, criterion_source_items, derive_state,
+        disposition_of_causes, render_report,
     };
     use ix_trace_rs::trace;
+
+    #[trace("FR-204-AC-4")]
+    #[test]
+    fn a_waived_cause_is_reported_as_waived_and_never_analysed() {
+        let approved = [Declaration {
+            symbol: "qsl:a::P1".into(),
+            state: "approved".into(),
+            reason: None,
+        }];
+        let waived = disposition_of_causes(["waived"].into_iter());
+        assert_eq!(waived, "waived");
+        assert_eq!(derive_state(&approved, Some(waived)), "approved");
+        // Another cause on the same target is not hidden behind the waiver.
+        for (cause, shown) in [
+            ("failed", "failed"),
+            ("record-conflict", "qualification-rejected"),
+        ] {
+            assert_eq!(
+                disposition_of_causes(["waived", cause].into_iter()),
+                shown,
+                "{cause}"
+            );
+        }
+    }
 
     #[trace("FR-204-AC-2", "FR-204-AC-3")]
     #[test]
