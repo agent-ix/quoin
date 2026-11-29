@@ -95,45 +95,22 @@ fn quoin(repo: &Path, args: &[&str]) -> Output {
     run(Path::new(env!("CARGO_BIN_EXE_quoin")), repo, &full_args)
 }
 
-#[trace("FR-191-AC-27", "FR-191-AC-28", "FR-191-AC-31")]
-#[test]
-fn real_ea_release_and_quire_dossier_export_scenario() {
-    let ea = binary("QUOIN_E2E_EA");
-    let quire = binary("QUIRE_E2E_QUIRE");
-    let pdftotext = std::env::var_os("PDFTOTEXT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("pdftotext"));
-    let ea_version = run(&ea, Path::new("."), &["--version"]);
-    assert!(ea_version.status.success());
-    let ea_version = String::from_utf8_lossy(&ea_version.stdout)
-        .trim()
-        .to_owned();
-    assert!(
-        ea_version.starts_with("engineering-assurance "),
-        "{ea_version}"
-    );
-    let quire_version = run(&quire, Path::new("."), &["--version"]);
-    assert!(quire_version.status.success());
-    let quire_version = String::from_utf8_lossy(&quire_version.stdout)
-        .trim()
-        .to_owned();
-    assert!(quire_version.starts_with("quire "), "{quire_version}");
-    let quoin_version = run(
-        Path::new(env!("CARGO_BIN_EXE_quoin")),
-        Path::new("."),
-        &["--version"],
-    );
-    assert!(quoin_version.status.success());
-    let quoin_version = String::from_utf8_lossy(&quoin_version.stdout)
-        .trim()
-        .to_owned();
-    assert!(
-        Path::new("/usr/bin/ssh-keygen").is_file(),
-        "ssh-keygen is required"
-    );
+/// The trimmed `--version` line of a tool that must run.
+fn version_of(program: &Path) -> String {
+    let output = run(program, Path::new("."), &["--version"]);
+    assert!(output.status.success());
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
 
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+/// A repository set up to sign tags with a fresh SSH key, and the allowed
+/// signers file that names it.
+struct SigningRepo {
+    repo: PathBuf,
+    private_key: PathBuf,
+    allowed_signers: PathBuf,
+}
+
+fn signing_repo(root: &Path) -> SigningRepo {
     let repo = root.join("repo");
     fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -169,20 +146,29 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
         format!("ada@example.invalid {}", public_key.trim()),
     )
     .unwrap();
+    SigningRepo {
+        repo,
+        private_key,
+        allowed_signers,
+    }
+}
 
+/// Commit a baseline and then the release record with its snapshot. Returns
+/// the baseline and release commits.
+fn commit_release(repo: &Path, quoin_version: &str) -> (String, String) {
     fs::write(repo.join("README.md"), "baseline README\n").unwrap();
     fs::write(
         repo.join("baseline.md"),
         "---\nid: BL-1\ntitle: Baseline one\ntype: Baseline\nname: Baseline one\nitems:\n  - path: README.md\n    kind: spec_artifact\n---\n\nBaseline.\n",
     )
     .unwrap();
-    let baseline = commit(&repo, &["README.md", "baseline.md"], "baseline");
+    let baseline = commit(repo, &["README.md", "baseline.md"], "baseline");
 
     fs::create_dir_all(repo.join("release")).unwrap();
     let snapshot = repo.join(SNAPSHOT_PATH);
     let snapshot_json = json!({
         "protocol": "quoin.release-snapshot/v1",
-        "tool_identity": {"name": "quoin", "version": quoin_version.clone()},
+        "tool_identity": {"name": "quoin", "version": quoin_version},
         "clean_tree_precondition": "not_verified",
         "as_of": "2026-11-26T00:00:00Z",
         "baseline_commit": baseline,
@@ -204,13 +190,13 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
         "---\nid: REL-1\ntitle: Release one\ntype: Release\nname: Release one\nbaseline:\n  path: baseline.md\n  commit: \"{baseline}\"\nsnapshot_path: {SNAPSHOT_PATH}\ndecision_owner: ada@example.invalid\n---\n\nRelease record.\n"
     );
     fs::write(repo.join(RECORD_PATH), record).unwrap();
-    let release = commit(&repo, &[RECORD_PATH, SNAPSHOT_PATH], "release");
+    let release = commit(repo, &[RECORD_PATH, SNAPSHOT_PATH], "release");
     assert_eq!(
-        git(&repo, &["show", "-s", "--format=%P", &release]),
+        git(repo, &["show", "-s", "--format=%P", &release]),
         baseline
     );
     let mut release_paths = git(
-        &repo,
+        repo,
         &["diff-tree", "-r", "--name-only", &baseline, &release],
     )
     .lines()
@@ -218,13 +204,18 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
     .collect::<Vec<_>>();
     release_paths.sort();
     assert_eq!(release_paths, [RECORD_PATH, SNAPSHOT_PATH]);
-    let digest = git(&repo, &["rev-parse", &format!("{release}:{RECORD_PATH}")]);
+    (baseline, release)
+}
+
+/// Sign the release tag over the record's blob digest.
+fn sign_release_tag(repo: &Path, release: &str, private_key: &Path) {
+    let digest = git(repo, &["rev-parse", &format!("{release}:{RECORD_PATH}")]);
     let message = format!(
         "Release one\n\nApproved-Record-Id: REL-1\nApproved-Record-Digest: git-blob:{digest}\nSigned-off-meaning: approved for release"
     );
     let signing_key = format!("user.signingkey={}", private_key.display());
     git(
-        &repo,
+        repo,
         &[
             "-c",
             "user.name=Ada Example",
@@ -239,10 +230,13 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
             "-m",
             &message,
             RELEASE_TAG,
-            &release,
+            release,
         ],
     );
+}
 
+/// Run the real release verifier and keep its answer in a file.
+fn verify_release(ea: &Path, root: &Path, repo: &Path, allowed_signers: &Path) -> PathBuf {
     let request = json!({
         "protocol": "engineering-assurance.release-verify-request/v1",
         "repository": repo.display().to_string(),
@@ -251,7 +245,7 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
         "allowed_signers": allowed_signers.display().to_string()
     });
     let verified = run_with_input(
-        &ea,
+        ea,
         root,
         &["release-verify", "--request", "-"],
         &serde_json::to_vec(&request).unwrap(),
@@ -265,9 +259,57 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
     assert_eq!(verify_json["status"], "released", "{verify_json}");
     let verify_path = root.join("release-verify.json");
     fs::write(&verify_path, verified.stdout).unwrap();
+    verify_path
+}
 
+/// A later change anywhere but the exported dossier makes Quire refuse the
+/// export and leaves the earlier PDF as it was.
+fn assert_later_changes_are_refused(
+    repo: &Path,
+    dossier_commit: &str,
+    args: &[&str],
+    output: &Path,
+    successful_pdf: &[u8],
+) {
+    for (path, message) in [
+        ("README.md", "change README"),
+        ("dossier/NOTES.md", "remove NOTES"),
+    ] {
+        git(repo, &["reset", "--hard", dossier_commit]);
+        if path == "README.md" {
+            fs::write(repo.join(path), "changed outside dossier\n").unwrap();
+        } else {
+            fs::remove_file(repo.join(path)).unwrap();
+        }
+        commit(repo, &[path], message);
+        fs::write(output, successful_pdf).unwrap();
+        let mut failure_args = args.to_vec();
+        failure_args.push("--json");
+        let refused = quoin(repo, &failure_args);
+        assert_eq!(
+            refused.status.code(),
+            Some(4),
+            "{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+        let report: Value = serde_json::from_slice(&refused.stdout).unwrap();
+        assert_eq!(report["quire"]["exit_code"], 3, "{report}");
+        assert!(
+            report["quire"]["stderr"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty()),
+            "{report}"
+        );
+        assert_eq!(fs::read(output).unwrap(), successful_pdf);
+    }
+}
+
+/// Generate the release record, check it names the running Quoin, and commit
+/// it beside an unselected file. Returns that commit.
+fn generate_and_commit_dossier(repo: &Path, verify_path: &Path, quoin_version: &str) -> String {
+    let snapshot = repo.join(SNAPSHOT_PATH);
     let generated = quoin(
-        &repo,
+        repo,
         &[
             "generate",
             "--doc",
@@ -293,11 +335,41 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
     );
     fs::create_dir_all(repo.join("dossier")).unwrap();
     fs::write(repo.join("dossier/NOTES.md"), "not selected\n").unwrap();
-    let dossier_commit = commit(
-        &repo,
-        &["dossier/DOS-REL.md", "dossier/NOTES.md"],
-        "dossier",
+    commit(repo, &["dossier/DOS-REL.md", "dossier/NOTES.md"], "dossier")
+}
+
+#[trace("FR-191-AC-27", "FR-191-AC-28", "FR-191-AC-31")]
+#[test]
+fn real_ea_release_and_quire_dossier_export_scenario() {
+    let ea = binary("QUOIN_E2E_EA");
+    let quire = binary("QUIRE_E2E_QUIRE");
+    let pdftotext =
+        std::env::var_os("PDFTOTEXT").map_or_else(|| PathBuf::from("pdftotext"), PathBuf::from);
+    let ea_version = version_of(&ea);
+    assert!(
+        ea_version.starts_with("engineering-assurance "),
+        "{ea_version}"
     );
+    let quire_version = version_of(&quire);
+    assert!(quire_version.starts_with("quire "), "{quire_version}");
+    let quoin_version = version_of(Path::new(env!("CARGO_BIN_EXE_quoin")));
+    assert!(
+        Path::new("/usr/bin/ssh-keygen").is_file(),
+        "ssh-keygen is required"
+    );
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let SigningRepo {
+        repo,
+        private_key,
+        allowed_signers,
+    } = signing_repo(root);
+    let (_, release) = commit_release(&repo, &quoin_version);
+    let snapshot = repo.join(SNAPSHOT_PATH);
+    sign_release_tag(&repo, &release, &private_key);
+    let verify_path = verify_release(&ea, root, &repo, &allowed_signers);
+    let dossier_commit = generate_and_commit_dossier(&repo, &verify_path, &quoin_version);
     let dossier_date = git(&repo, &["show", "-s", "--format=%cs", &dossier_commit]);
 
     let output = root.join("release.pdf");
@@ -353,36 +425,5 @@ fn real_ea_release_and_quire_dossier_export_scenario() {
     );
     assert!(text.contains(&dossier_date), "{text}");
     let successful_pdf = fs::read(&output).unwrap();
-
-    for (path, message) in [
-        ("README.md", "change README"),
-        ("dossier/NOTES.md", "remove NOTES"),
-    ] {
-        git(&repo, &["reset", "--hard", &dossier_commit]);
-        if path == "README.md" {
-            fs::write(repo.join(path), "changed outside dossier\n").unwrap();
-        } else {
-            fs::remove_file(repo.join(path)).unwrap();
-        }
-        commit(&repo, &[path], message);
-        fs::write(&output, &successful_pdf).unwrap();
-        let mut failure_args = args.clone();
-        failure_args.push("--json");
-        let refused = quoin(&repo, &failure_args);
-        assert_eq!(
-            refused.status.code(),
-            Some(4),
-            "{}",
-            String::from_utf8_lossy(&refused.stderr)
-        );
-        let report: Value = serde_json::from_slice(&refused.stdout).unwrap();
-        assert_eq!(report["quire"]["exit_code"], 3, "{report}");
-        assert!(
-            report["quire"]["stderr"]
-                .as_str()
-                .is_some_and(|value| !value.is_empty()),
-            "{report}"
-        );
-        assert_eq!(fs::read(&output).unwrap(), successful_pdf);
-    }
+    assert_later_changes_are_refused(&repo, &dossier_commit, &args, &output, &successful_pdf);
 }

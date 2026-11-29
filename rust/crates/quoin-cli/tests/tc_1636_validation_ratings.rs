@@ -340,22 +340,27 @@ fn tc_235_wrong_kind_supplier_target_emits_diagnostic_and_is_not_a_feature_ratin
     assert_eq!(output.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&output.stdout).expect("ratings JSON parses");
     assert_eq!(
-        report["features"],
-        serde_json::json!([{
+        report.get("features"),
+        Some(&serde_json::json!([{
             "feature_id": "FR-001",
             "status": "unrated",
             "rating_ids": []
-        }])
+        }]))
     );
     let diagnostics: Value =
         serde_json::from_slice(&output.stderr).expect("diagnostics JSON parses");
-    assert_eq!(diagnostics[0]["code"], "target-kind-mismatch");
-    assert_eq!(diagnostics[0]["context"]["path"], "spec/ratings/RR-1.md");
-    assert_eq!(
-        diagnostics[0]["context"]["target"],
-        "ix://agent-ix/quoin/IU-001"
-    );
-    assert_eq!(diagnostics[0]["context"]["actual_kind"], "IntendedUse");
+    for (pointer, expected) in [
+        ("/0/code", "target-kind-mismatch"),
+        ("/0/context/path", "spec/ratings/RR-1.md"),
+        ("/0/context/target", "ix://agent-ix/quoin/IU-001"),
+        ("/0/context/actual_kind", "IntendedUse"),
+    ] {
+        assert_eq!(
+            diagnostics.pointer(pointer).and_then(Value::as_str),
+            Some(expected),
+            "{pointer}: {diagnostics}"
+        );
+    }
 }
 
 /// Provenance: SWM-393
@@ -373,8 +378,8 @@ fn tc_235_unreadable_rating_path_includes_repository_spec_prefix() {
     assert_eq!(json_output.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&json_output.stdout).expect("ratings JSON parses");
     assert_eq!(
-        report["unreadable"][0]["path"],
-        "spec/functional/FR-001-broken.md"
+        report.pointer("/unreadable/0/path").and_then(Value::as_str),
+        Some("spec/functional/FR-001-broken.md")
     );
 
     let human_output = invoke(scratch.path(), false);

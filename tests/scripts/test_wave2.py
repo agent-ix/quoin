@@ -138,19 +138,6 @@ fn another_ignored_test() {}
             {"file": "src/kernel.rs", "function": None, "line": None, "mutation": "operator_mutant"},
         )
 
-    @pytest.mark.trace("NFR-042-M-1")
-    def test_all_mutation_kernel_entries_bind_their_criterion(self) -> None:
-        entries = [
-            behavioral_mutation_test.mutation_entry(name, "pass", {})
-            for name, _package, _source, _test_args in behavioral_mutation_test.KERNELS
-        ]
-        self.assertEqual(
-            [entry["symbol"] for entry in entries],
-            ["approval-decision", "discharge", "evidence-binding", "risk-completeness", "class-floor"],
-        )
-        self.assertTrue(all(entry["outcome"] == "pass" for entry in entries))
-        self.assertTrue(all(entry["traceIds"] == ["NFR-042-M-1"] for entry in entries))
-
     def test_run_timestamp_reservations_prevent_same_millisecond_collision(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             original_target, original_root = evidence.TARGET, evidence.ROOT

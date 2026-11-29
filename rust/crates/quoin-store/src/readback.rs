@@ -91,6 +91,10 @@ pub struct ReadbackReport {
 /// With no baseline, the report carries a snapshot for the caller to retain.
 /// With a baseline, the report names every changed, missing, or added path. An
 /// absent inventory and an empty population are reported as inconclusive.
+///
+/// # Errors
+/// An invalid inventory (unparsable, unsupported, or naming an unsafe or absent
+/// root), or a store entry that cannot be read as a bounded regular file.
 #[implements("NFR-025-AC-1")]
 #[implements("NFR-025-AC-2")]
 #[implements("NFR-025-AC-5")]
@@ -151,6 +155,10 @@ pub fn read_back(
 }
 
 /// Read and strictly validate a stored snapshot file.
+///
+/// # Errors
+/// The file cannot be read within bounds, does not parse, has an unsupported
+/// schema version, or lists an unsafe or duplicate file entry.
 pub fn read_snapshot(path: &Path) -> Result<ReadbackSnapshot, StoreError> {
     let bytes = read_regular_file_bounded(path, SNAPSHOT_MAX_BYTES)?;
     let snapshot: ReadbackSnapshot = serde_json::from_slice(&bytes)
@@ -260,7 +268,7 @@ fn visit_directory(
             path: directory.to_path_buf(),
             source,
         })?;
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path).map_err(|source| StoreError::Io {
@@ -321,12 +329,11 @@ fn changed_paths(baseline: &ReadbackSnapshot, current: &ReadbackSnapshot) -> Vec
         .filter(|path| old.get(path) != new.get(path))
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    if baseline.schema_version != SNAPSHOT_SCHEMA_VERSION
-        || baseline.inventory_sha256 != current.inventory_sha256
+    if (baseline.schema_version != SNAPSHOT_SCHEMA_VERSION
+        || baseline.inventory_sha256 != current.inventory_sha256)
+        && changed.is_empty()
     {
-        if changed.is_empty() {
-            changed.extend(current.files.iter().map(|file| file.path.clone()));
-        }
+        changed.extend(current.files.iter().map(|file| file.path.clone()));
     }
     changed
 }
@@ -359,87 +366,91 @@ mod tests {
     use super::{ReadbackStatus, read_back};
     use ix_trace_rs::trace;
 
-    fn fixture() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("temporary repository");
-        std::fs::create_dir_all(dir.path().join("spec/evidence/runs")).unwrap();
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn fixture() -> std::io::Result<tempfile::TempDir> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("spec/evidence/runs"))?;
         std::fs::write(
             dir.path().join(super::INVENTORY_PATH),
             br#"{"schema_version":1,"roots":["spec/evidence"]}"#,
-        )
-        .unwrap();
+        )?;
         std::fs::write(
             dir.path().join("spec/evidence/runs/one.json"),
             br#"{"schemaVersion":1,"result":"pass"}"#,
-        )
-        .unwrap();
-        dir
+        )?;
+        Ok(dir)
     }
 
     #[trace("NFR-025-AC-1")]
     #[trace("NFR-025-AC-2")]
     #[trace("NFR-025-AC-5")]
     #[test]
-    fn readback_enumerates_every_store_file_and_detects_a_single_byte_change() {
-        let dir = fixture();
-        let baseline_report = read_back(dir.path(), None).unwrap();
+    fn readback_enumerates_every_store_file_and_detects_a_single_byte_change() -> TestResult {
+        let dir = fixture()?;
+        let baseline_report = read_back(dir.path(), None)?;
         assert_eq!(baseline_report.status, ReadbackStatus::Captured);
-        let snapshot = baseline_report.snapshot.expect("non-empty baseline");
-        assert_eq!(baseline_report.files.len(), 1);
-        assert_eq!(baseline_report.files[0].path, "spec/evidence/runs/one.json");
+        let snapshot = baseline_report.snapshot.ok_or("no non-empty baseline")?;
+        let paths: Vec<_> = baseline_report
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(paths, ["spec/evidence/runs/one.json"]);
 
         let record = dir.path().join("spec/evidence/runs/one.json");
-        std::fs::write(&record, br#"{"schemaVersion":1,"result":"fail"}"#).unwrap();
-        let changed = read_back(dir.path(), Some(&snapshot)).unwrap();
+        std::fs::write(&record, br#"{"schemaVersion":1,"result":"fail"}"#)?;
+        let changed = read_back(dir.path(), Some(&snapshot))?;
         assert_eq!(changed.status, ReadbackStatus::Changed);
         assert_eq!(changed.changed_paths, ["spec/evidence/runs/one.json"]);
+        Ok(())
     }
 
     #[trace("NFR-025-AC-1")]
     #[trace("NFR-025-AC-5")]
     #[test]
-    fn empty_population_and_missing_inventory_are_inconclusive() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("spec/evidence")).unwrap();
+    fn empty_population_and_missing_inventory_are_inconclusive() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("spec/evidence"))?;
         std::fs::write(
             dir.path().join(super::INVENTORY_PATH),
             br#"{"schema_version":1,"roots":["spec/evidence"]}"#,
-        )
-        .unwrap();
+        )?;
         assert_eq!(
-            read_back(dir.path(), None).unwrap().status,
+            read_back(dir.path(), None)?.status,
             ReadbackStatus::Inconclusive
         );
 
-        std::fs::remove_file(dir.path().join(super::INVENTORY_PATH)).unwrap();
-        let missing = read_back(dir.path(), None).unwrap();
+        std::fs::remove_file(dir.path().join(super::INVENTORY_PATH))?;
+        let missing = read_back(dir.path(), None)?;
         assert_eq!(missing.status, ReadbackStatus::Inconclusive);
         assert_eq!(
             missing.inconclusive_reason.as_deref(),
             Some("store inventory is absent")
         );
+        Ok(())
     }
 
     #[test]
-    fn inventory_roots_are_repository_relative() {
-        let dir = fixture();
+    fn inventory_roots_are_repository_relative() -> TestResult {
+        let dir = fixture()?;
         std::fs::write(
             dir.path().join(super::INVENTORY_PATH),
             br#"{"schema_version":1,"roots":["../outside"]}"#,
-        )
-        .unwrap();
+        )?;
         let result = read_back(dir.path(), None);
         assert!(result.is_err());
+        Ok(())
     }
 
     #[trace("NFR-025-AC-1")]
     #[test]
-    fn a_missing_inventoried_root_refuses_a_partial_population() {
-        let dir = fixture();
+    fn a_missing_inventoried_root_refuses_a_partial_population() -> TestResult {
+        let dir = fixture()?;
         std::fs::write(
             dir.path().join(super::INVENTORY_PATH),
             br#"{"schema_version":1,"roots":["spec/evidence","spec/other-store"]}"#,
-        )
-        .unwrap();
+        )?;
 
         let result = read_back(dir.path(), None);
         assert!(matches!(
@@ -447,5 +458,6 @@ mod tests {
             Err(crate::error::StoreError::ReadbackInventoryInvalid { reason, .. })
                 if reason == "inventory root is absent"
         ));
+        Ok(())
     }
 }

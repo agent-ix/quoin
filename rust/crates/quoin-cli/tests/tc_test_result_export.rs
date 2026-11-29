@@ -73,13 +73,13 @@ fn write_provenance(
         }],
         "runs": runs,
     });
-    let envelope = github_bundle(payload);
+    let envelope = github_bundle(&payload);
     let path = evidence.parent().expect("parent").join("provenance.json");
     fs::write(&path, envelope.to_string()).expect("provenance written");
     path
 }
 
-fn github_bundle(predicate: Value) -> Value {
+fn github_bundle(predicate: &Value) -> Value {
     let statement = json!({
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [{"name":"artifact","digest":{"sha256":"a".repeat(64)}}],
@@ -796,7 +796,7 @@ fn tc_1792_104_a_run_record_must_be_for_the_suite_that_names_it() {
             "runs": runs,
         });
         let path = root.path().join("lying.json");
-        fs::write(&path, github_bundle(payload).to_string()).expect("envelope");
+        fs::write(&path, github_bundle(&payload).to_string()).expect("envelope");
         path
     };
     // Control: the record listed under its own suite exports.

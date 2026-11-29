@@ -167,7 +167,7 @@ fn open_challenge_export(signed_acceptance: bool) -> Export {
             .iter_mut()
             .find(|node| node.id == id)
             .expect("challenge and top-claim nodes are in the fixture");
-        node.status = "open".to_owned();
+        "open".clone_into(&mut node.status);
         node.open_reason = Some("Open authored challenge".to_owned());
     }
     if signed_acceptance {

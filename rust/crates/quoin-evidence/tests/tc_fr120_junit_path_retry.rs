@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! JUnit path and retry-attempt behavior for FR-120.
+//! `JUnit` path and retry-attempt behavior for FR-120.
 
 #![allow(
     clippy::expect_used,

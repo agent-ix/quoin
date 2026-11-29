@@ -48,7 +48,7 @@ fn catalog(methods: Vec<VerificationMethod>) -> MethodCatalog {
 #[trace("FR-031-AC-1")]
 #[test]
 fn tc_031_120_method_catalog_merge_preserves_rules_and_first_wins() {
-    let first = r#"
+    let first = r"
 name: alpha
 verification_catalog:
   security-review:
@@ -64,8 +64,8 @@ verification_catalog:
     class: Test
     applicability:
       characteristics: [temporal]
-"#;
-    let second = r#"
+";
+    let second = r"
 name: beta
 verification_catalog:
   unit-testing:
@@ -76,7 +76,7 @@ verification_catalog:
   model-checking:
     name: Model checking
     class: Analysis
-"#;
+";
     let source = MemoryModuleCatalogSource::new()
         .with_module("/first", first)
         .with_module("/second", second);
@@ -108,8 +108,8 @@ verification_catalog:
     assert_eq!(merged.duplicates[0].modules, ["alpha", "beta"]);
 
     let undeclared = load_method_catalog(&MemoryModuleCatalogSource::new());
-    assert!(undeclared.methods.is_empty());
-    assert!(undeclared.duplicates.is_empty());
+    assert_eq!(undeclared.methods, []);
+    assert_eq!(undeclared.duplicates, []);
 }
 
 #[trace("FR-031-AC-2")]
@@ -184,7 +184,7 @@ fn tc_031_123_mintable_characteristics_reach_their_methods() {
         "benchmark",
         &[("characteristics", &["quantified-threshold"])],
     )]);
-    assert!(unjustified_unreachable_methods(&threshold_only).is_empty());
+    assert_eq!(unjustified_unreachable_methods(&threshold_only), []);
 
     let parameterised = ObligationFacts {
         id: "FR-9-AC-4".to_owned(),
@@ -225,7 +225,7 @@ fn tc_031_124_unmintable_characteristics_report_declaring_methods() {
 fn tc_031_125_characteristics_only_methods_need_a_nonempty_unreachable_reason() {
     let source = MemoryModuleCatalogSource::new().with_module(
         "/methods",
-        r#"
+        r"
 name: methods
 verification_catalog:
   unjustified:
@@ -250,7 +250,7 @@ verification_catalog:
     applicability:
       characteristics: [never-produced]
       object_types: [attack_surface]
-"#,
+",
     );
     let catalog = load_method_catalog(&source);
     assert_eq!(
@@ -277,7 +277,7 @@ verification_catalog:
         duplicates: Vec::new(),
         unreadable: Vec::new(),
     };
-    assert!(unreachable_characteristics(&justified_only).is_empty());
+    assert_eq!(unreachable_characteristics(&justified_only), []);
 }
 
 fn method_with_reason(id: &str, characteristic: &str, reason: &str) -> VerificationMethod {

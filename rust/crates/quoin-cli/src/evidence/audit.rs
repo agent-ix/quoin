@@ -592,7 +592,7 @@ mod tests {
                     }),
                     "catalog.methods" => serde_json::json!({"methods": []}),
                     "auditor.audit" => serde_json::json!({"report": {}}),
-                    other => panic!("unexpected operation {other}"),
+                    other => return Err(format!("unexpected operation {other}")),
                 };
                 Ok(Response {
                     payload,

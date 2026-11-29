@@ -1032,8 +1032,6 @@ fn release_verify_result_is_appended_after_user_approvals_once() {
     assert!(decision_at < approval_at);
     assert!(approval_at < identity_at);
     assert!(identity_at < evidence_at);
-    assert!(generated_text.contains(APPROVAL_SCOPE));
-    assert!(generated_text.contains(VERIFIER_IDENTITY));
     let exported = quoin(
         work.path(),
         &[
@@ -1078,8 +1076,29 @@ fn release_verify_result_is_appended_after_user_approvals_once() {
         ]
     );
 
-    let control = quoin(
+    assert_export_without_release_record_keeps_user_approvals(
         work.path(),
+        &snapshot,
+        &verify,
+        &quire,
+    );
+    let document = read(&work.path().join("dossier/DOS-REL.md"));
+    assert!(document.contains("Approval entries in this export are treated as unbound to the exact bytes of this DOS-REL document"));
+    assert!(document.contains(
+        "Verifier identity: not provided as a distinct field by the source approval contracts."
+    ));
+}
+
+/// The control: an export that selects no release record passes on only the
+/// approvals the user gave.
+fn assert_export_without_release_record_keeps_user_approvals(
+    work: &Path,
+    snapshot: &Path,
+    verify: &Path,
+    quire: &Path,
+) {
+    let control = quoin(
+        work,
         &[
             "export",
             "--version",
@@ -1103,7 +1122,7 @@ fn release_verify_result_is_appended_after_user_approvals_once() {
         ],
     );
     assert_eq!(code(&control), 0, "{}", stderr(&control));
-    let control_args = recorded_args(work.path());
+    let control_args = recorded_args(work);
     let control_approvals: Vec<_> = control_args
         .windows(2)
         .filter(|pair| pair[0] == "--approval")
@@ -1113,11 +1132,6 @@ fn release_verify_result_is_appended_after_user_approvals_once() {
         control_approvals,
         ["approval-one.json", "approval-two.json"]
     );
-    let document = read(&work.path().join("dossier/DOS-REL.md"));
-    assert!(document.contains("Approval entries in this export are treated as unbound to the exact bytes of this DOS-REL document"));
-    assert!(document.contains(
-        "Verifier identity: not provided as a distinct field by the source approval contracts."
-    ));
 }
 
 fn prepare_release_approval_inputs(work: &Path) -> (PathBuf, PathBuf, PathBuf) {

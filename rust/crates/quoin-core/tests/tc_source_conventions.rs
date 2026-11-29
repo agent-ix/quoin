@@ -61,8 +61,14 @@ fn test_fixtures_do_not_write_executables_before_launch() {
         }
         scanned += 1;
         let source = std::fs::read_to_string(file).unwrap();
-        let masked = mask(&source)
-            .unwrap_or_else(|error| panic!("could not inspect {}: {error}", file.display()));
+        let masked = mask(&source);
+        assert!(
+            masked.is_ok(),
+            "could not inspect {}: {:?}",
+            file.display(),
+            masked.as_ref().err()
+        );
+        let masked = masked.unwrap();
         let command_names = command_names(&masked);
         let mut violation = false;
         for (start, end) in function_bodies(&masked) {
@@ -175,8 +181,7 @@ fn cargo_binary_variables(source: &str) -> BTreeSet<String> {
         }
         let Some(name) = left
             .split(|character: char| !(character.is_alphanumeric() || character == '_'))
-            .filter(|name| !name.is_empty())
-            .next_back()
+            .rfind(|name| !name.is_empty())
         else {
             continue;
         };

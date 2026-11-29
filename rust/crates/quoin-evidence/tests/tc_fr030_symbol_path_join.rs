@@ -104,7 +104,7 @@ fn tc_fr030_entry_path_joins_only_the_symbol_at_that_path() {
     )
     .expect("the path resolves the duplicate symbol");
 
-    assert!(result.ambiguous.is_empty());
+    assert_eq!(result.ambiguous, [] as [String; 0]);
     assert_eq!(
         result.bound,
         [quoin_evidence::ObligationId::new("FR-001-AC-2")]

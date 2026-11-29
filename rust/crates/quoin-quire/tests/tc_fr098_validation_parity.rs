@@ -71,7 +71,7 @@ fn validation_emits_instance_diagnostics_without_format_or_schema_authoring_find
         validator.is_valid(&retained_valid),
         "format is annotation-only when no format validator is registered"
     );
-    assert!(validator.errors(&retained_valid).is_empty());
+    assert_eq!(validator.errors(&retained_valid), []);
 
     let invalid_instance = json!({"id": 42});
     let errors = validator.errors(&invalid_instance);

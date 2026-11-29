@@ -108,7 +108,20 @@ fn invoke(repo: &TempDir, command: &str, document: &Value, from_stdin: bool) -> 
     child.wait_with_output().expect("quoin returns output")
 }
 
-fn published(output: Output) -> Value {
+fn at<'a>(value: &'a Value, pointer: &str) -> &'a Value {
+    value.pointer(pointer).expect(pointer)
+}
+
+fn with_record_id(document: &Value, record_id: &Value) -> Value {
+    let mut repeated = document.clone();
+    repeated
+        .as_object_mut()
+        .expect("record document is an object")
+        .insert("recordId".to_owned(), record_id.clone());
+    repeated
+}
+
+fn published(output: &Output) -> Value {
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -119,11 +132,11 @@ fn published(output: Output) -> Value {
 }
 
 fn assert_publication(repo: &TempDir, result: &Value, document: &Value, created: bool) {
-    assert_eq!(result["created"], created, "{result}");
-    let record_id = result["record"]["recordId"]
+    assert_eq!(*at(result, "/created"), created, "{result}");
+    let record_id = at(result, "/record/recordId")
         .as_str()
         .expect("an immutable record id is returned");
-    let path = result["path"]
+    let path = at(result, "/path")
         .as_str()
         .expect("the stored path is returned");
     assert!(std::path::Path::new(path).is_absolute(), "{path}");
@@ -136,8 +149,11 @@ fn assert_publication(repo: &TempDir, result: &Value, document: &Value, created:
     );
     let stored: Value = serde_json::from_slice(&std::fs::read(path).expect("record is stored"))
         .expect("stored record is JSON");
-    assert_eq!(stored["recordId"], record_id);
-    assert_eq!(stored["schemaVersion"], document["schemaVersion"]);
+    assert_eq!(*at(&stored, "/recordId"), record_id);
+    assert_eq!(
+        at(&stored, "/schemaVersion"),
+        at(document, "/schemaVersion")
+    );
     assert!(path.starts_with(repo.path().to_str().expect("repo path is UTF-8")));
 }
 
@@ -146,49 +162,49 @@ fn assert_publication(repo: &TempDir, result: &Value, document: &Value, created:
 fn tc_fr048_record_experiment_and_operational_accept_files_and_stdin() {
     let experiment_repo = tempfile::tempdir().expect("experiment repo exists");
     let (experiment, _) = record_pair();
-    let first_experiment = published(invoke(
+    let first_experiment = published(&invoke(
         &experiment_repo,
         "record-experiment",
         &experiment,
         false,
     ));
     assert_publication(&experiment_repo, &first_experiment, &experiment, true);
-    let mut repeated_experiment = experiment.clone();
-    repeated_experiment["recordId"] = first_experiment["record"]["recordId"].clone();
-    let repeated = published(invoke(
+    let repeated_experiment =
+        with_record_id(&experiment, at(&first_experiment, "/record/recordId"));
+    let repeated = published(&invoke(
         &experiment_repo,
         "record-experiment",
         &repeated_experiment,
         true,
     ));
     assert_publication(&experiment_repo, &repeated, &repeated_experiment, false);
-    assert_eq!(repeated["path"], first_experiment["path"]);
+    assert_eq!(at(&repeated, "/path"), at(&first_experiment, "/path"));
     assert_eq!(
-        repeated["record"]["recordId"],
-        first_experiment["record"]["recordId"]
+        at(&repeated, "/record/recordId"),
+        at(&first_experiment, "/record/recordId")
     );
 
     let operational_repo = tempfile::tempdir().expect("operational repo exists");
     let (_, operational) = record_pair();
-    let first_operational = published(invoke(
+    let first_operational = published(&invoke(
         &operational_repo,
         "record-operational",
         &operational,
         true,
     ));
     assert_publication(&operational_repo, &first_operational, &operational, true);
-    let mut repeated_operational = operational.clone();
-    repeated_operational["recordId"] = first_operational["record"]["recordId"].clone();
-    let repeated = published(invoke(
+    let repeated_operational =
+        with_record_id(&operational, at(&first_operational, "/record/recordId"));
+    let repeated = published(&invoke(
         &operational_repo,
         "record-operational",
         &repeated_operational,
         false,
     ));
     assert_publication(&operational_repo, &repeated, &repeated_operational, false);
-    assert_eq!(repeated["path"], first_operational["path"]);
+    assert_eq!(at(&repeated, "/path"), at(&first_operational, "/path"));
     assert_eq!(
-        repeated["record"]["recordId"],
-        first_operational["record"]["recordId"]
+        at(&repeated, "/record/recordId"),
+        at(&first_operational, "/record/recordId")
     );
 }

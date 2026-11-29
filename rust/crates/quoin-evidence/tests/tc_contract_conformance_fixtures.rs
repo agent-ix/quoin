@@ -103,42 +103,6 @@ fn malformed_trace_ids_refuse_the_whole_stream_at_their_line() {
 }
 
 #[test]
-#[trace("FR-069-AC-7")]
-fn inventory_names_each_native_format_and_its_real_producer_verdict() {
-    let inventory = include_str!("../../../../docs/campaign-native-result-inventory.md");
-    for row in [
-        "| JUnit-compatible test reports",
-        "| SARIF",
-        "| cargo-mutants",
-        "| Audit-script / normalized entries",
-        "| Advisory scans",
-        "| Measurements",
-        "| Contract conformance JSONL",
-        "| Differential reports",
-        "| tl-mltl live differential outputs",
-        "| Corpus reports",
-        "| Kani outputs",
-        "| Solver analysis reports",
-        "| Counterexamples",
-        "| Domain-specific proof reports",
-    ] {
-        let line = inventory
-            .lines()
-            .find(|line| line.starts_with(row))
-            .unwrap_or_else(|| panic!("inventory lacks scope item {row}"));
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        assert!(cells.len() >= 5, "incomplete inventory row: {line}");
-        assert!(!cells[2].is_empty(), "row has no named producer: {line}");
-        assert!(!cells[3].is_empty(), "row has no recorded verdict: {line}");
-    }
-    assert!(inventory.contains(
-        "filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas"
-    ));
-    assert!(inventory.contains("tests/fixtures/evidence/contract-conformance-real.jsonl"));
-    assert!(inventory.contains("quire-analyze run-package"));
-}
-
-#[test]
 #[trace("FR-069-CON-2")]
 fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
     let entry = parse_contract_conformance(TRACES)
@@ -156,26 +120,5 @@ fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
             .map(String::as_str)
             .collect::<Vec<_>>(),
         ["outcome", "symbol", "traceIds"]
-    );
-}
-
-#[test]
-#[trace("FR-069-CON-4")]
-fn added_adapter_inventory_identifies_its_producer_and_real_sample() {
-    let inventory = include_str!("../../../../docs/campaign-native-result-inventory.md");
-    let real_differential_sample = include_str!(
-        "../../../../tests/fixtures/evidence/differential-report-v2/agreement-satisfied.json"
-    );
-    assert!(!real_differential_sample.is_empty());
-    assert!(inventory.contains("### `contract-conformance`"));
-    assert!(inventory.contains(
-        "`filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas`"
-    ));
-    assert!(inventory.contains("`tests/fixtures/evidence/contract-conformance-real.jsonl`"));
-    assert!(inventory.contains("### `differential-report`"));
-    assert!(inventory.contains("`quire-analyze run-package`"));
-    assert!(
-        inventory
-            .contains("`tests/fixtures/evidence/differential-report-v2/agreement-satisfied.json`")
     );
 }

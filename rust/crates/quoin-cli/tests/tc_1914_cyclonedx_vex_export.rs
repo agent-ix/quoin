@@ -101,12 +101,12 @@ fn security_module() -> PathBuf {
         },
         PathBuf::from,
     );
-    std::fs::canonicalize(&root).unwrap_or_else(|error| {
-        panic!(
-            "spec-objects-security module is not available at {}: {error}; set SPEC_OBJECTS_SECURITY_DIR",
-            root.display()
-        )
-    })
+    assert!(
+        root.exists(),
+        "spec-objects-security module is not available at {}; set SPEC_OBJECTS_SECURITY_DIR",
+        root.display()
+    );
+    std::fs::canonicalize(&root).unwrap()
 }
 
 fn schema_path() -> PathBuf {
@@ -371,6 +371,12 @@ fn authored_fields_and_all_justifications_are_preserved_without_advisory_dedupli
                 })
         );
     }
+    assert_justifications_are_mapped(entries);
+}
+
+/// Each authored justification is kept as a property and mapped where
+/// `CycloneDX` has an equivalent.
+fn assert_justifications_are_mapped(entries: &[Value]) {
     for (id, source, mapped) in [
         (
             "CVE-SHARED",

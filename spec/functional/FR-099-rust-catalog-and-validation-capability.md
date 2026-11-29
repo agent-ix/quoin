@@ -78,13 +78,6 @@ store.
   `workflows/<name>/def.yaml`. Rust skill-contract tests SHALL read the shipped
   Markdown files so edits to their checked contract vocabulary fail the tests;
   the binary does not resolve a repository skills root or embed the skills.
-- Quoin SHALL treat any files present under `skills/**/workflow-assets/**` as
-  executable workflow assets and record a disposition for each. The disposition
-  vocabulary SHALL distinguish a first-party invariant shim from a vendored
-  bundle; an absent asset has no required disposition. The repository currently
-  contains no files at that path, so historical references to `src/flows.ts`,
-  copied `workflow-assets/dist/index.js` bundles and their former line counts do
-  not describe the shipped tree.
 - Quoin SHALL apply the boundary hardening of
   [FR-096](./FR-096-versioned-rust-engine-boundary.md) — real-path resolution, a
   resolution diagnostic when the executable cannot be resolved, a declared output ceiling, a timeout and the three-way
@@ -116,8 +109,6 @@ refusal and are never reported as an empty but successful catalog.
 | FR-099-AC-5 | A manifest carrying an unknown key is refused by the Rust reader with the same classification as the retained reader. | Test |
 | FR-099-AC-6 | `quoin-core semantic.read_blocks` preserves contract validation results and diagnostics for the semantic fixtures, and `quoin-core completeness.assess_bundle` preserves the assessment verdict for the committed golden corpus across its disk and content inputs. | Test |
 | FR-099-AC-7 | Workflow launch requires an explicit `--path` to an installed skill directory and rejects a missing skill document or selected workflow definition; Rust skill-contract tests read shipped Markdown and fail when checked vocabulary drifts. | Test |
-| FR-099-AC-8 | `package.json` declares no dependency on `@agent-ix/ix-cli-core`; each inventory entry whose Quoin-owned responsibility is ported names its Rust implementation and test, while shell-only or distribution entries retain an explicit deferred/excluded disposition; the gate reads the inventory rather than a hard-coded count. | Test |
-| FR-099-AC-9 | The gate enumerates files present under `skills/**/workflow-assets/**`, requires a recorded disposition for each, and fails when an asset is unclassified; it does not require dispositions for absent files. | Test |
 | FR-099-AC-10 | The ix-flow child process is spawned through one hardened path: real-path resolution, a resolution diagnostic when the executable cannot be resolved, a declared output ceiling, a timeout, and exit, signal and spawn-failure reported as three distinct outcomes. | Test |
 | FR-099-AC-11 | A partially materialized module root is refused rather than served, so an interrupted checkout cannot satisfy the already-materialized path. | Test |
 | FR-099-AC-12 | Duplicate type detection folds case within each catalog namespace: artifact types are compared with artifact types and object types with object types. A same-name artifact and object declaration are not duplicates. | Test |

@@ -314,17 +314,19 @@ mod tests {
     use ix_trace_rs::trace;
     use serde_json::json;
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     #[trace("FR-115-AC-27")]
     #[test]
-    fn request_limit_accepts_hand_written_under_value_and_refuses_over_value_actionably() {
+    fn request_limit_accepts_hand_written_under_value_and_refuses_over_value_actionably()
+    -> TestResult {
         let request = json!({"request": "fixture"});
-        let observed = serde_json::to_vec(&request)
-            .expect("request serializes")
-            .len();
+        let observed = serde_json::to_vec(&request)?.len();
         assert!(ensure_request_size(&request, observed + 1, true).is_ok());
 
-        let error = ensure_request_size(&request, observed - 1, true)
-            .expect_err("request exceeds the hand-written limit");
+        let Err(error) = ensure_request_size(&request, observed - 1, true) else {
+            return Err("request over the hand-written limit was accepted".into());
+        };
         assert!(error.contains(&format!("request is {observed} bytes")));
         assert!(error.contains(&format!("selected {}-byte limit", observed - 1)));
         assert!(error.contains("--max-request-bytes"));
@@ -334,27 +336,21 @@ mod tests {
         let dossier_error = request_size_error(observed, observed - 1, false);
         assert!(!dossier_error.contains("--max-request-bytes"));
         assert!(dossier_error.contains("quoin config set matrix_max_request_bytes"));
+        Ok(())
     }
 
     #[trace("FR-115-AC-27")]
     #[test]
-    fn request_limit_override_precedence_and_hard_ceiling_are_enforced() {
-        assert_eq!(
-            select_request_limit(None, None).expect("default limit"),
-            DEFAULT_MAX_REQUEST_BYTES
-        );
-        assert_eq!(
-            select_request_limit(None, Some(32)).expect("configured limit"),
-            32
-        );
-        assert_eq!(
-            select_request_limit(Some(48), Some(32)).expect("CLI overrides config"),
-            48
-        );
+    fn request_limit_override_precedence_and_hard_ceiling_are_enforced() -> TestResult {
+        assert_eq!(select_request_limit(None, None)?, DEFAULT_MAX_REQUEST_BYTES);
+        assert_eq!(select_request_limit(None, Some(32))?, 32);
+        assert_eq!(select_request_limit(Some(48), Some(32))?, 48);
         assert!(select_request_limit(Some(0), None).is_err());
-        let error = select_request_limit(Some(HARD_MAX_REQUEST_BYTES + 1), None)
-            .expect_err("hard ceiling cannot be overridden");
+        let Err(error) = select_request_limit(Some(HARD_MAX_REQUEST_BYTES + 1), None) else {
+            return Err("the hard ceiling was overridden".into());
+        };
         assert!(error.contains("hard maximum"));
+        Ok(())
     }
 
     #[trace("FR-115-AC-27")]
@@ -364,7 +360,7 @@ mod tests {
         let error = request_size_error(observed, HARD_MAX_REQUEST_BYTES, true);
 
         assert!(error.contains(&format!("request is {observed} bytes")));
-        assert!(error.contains(&format!("{}-byte hard maximum", HARD_MAX_REQUEST_BYTES)));
+        assert!(error.contains(&format!("{HARD_MAX_REQUEST_BYTES}-byte hard maximum")));
         assert!(error.contains("--max-request-bytes"));
         assert!(error.contains("quoin.matrix_max_request_bytes"));
         assert!(error.contains("repeatable --module PATH"));

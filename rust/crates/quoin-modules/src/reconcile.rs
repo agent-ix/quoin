@@ -64,14 +64,14 @@ pub fn reconcile(
     manifest.validate()?;
     let mut report = ReconcileReport::default();
     let registry = ModuleRegistry::read(&installer.paths().registry_path)?;
-    let lagging = (mode == ReconcileMode::Pinned)
-        .then(|| {
-            lagging_modules(manifest, &registry)
-                .into_iter()
-                .map(|lag| lag.name)
-                .collect::<std::collections::HashSet<_>>()
-        })
-        .unwrap_or_default();
+    let lagging: std::collections::HashSet<_> = if mode == ReconcileMode::Pinned {
+        lagging_modules(manifest, &registry)
+            .into_iter()
+            .map(|lag| lag.name)
+            .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
 
     for entry in &manifest.entries {
         if !entry.is_enabled() {
