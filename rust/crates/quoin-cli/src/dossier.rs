@@ -190,6 +190,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 /// The module list for the selected documents. Only a selection holding a
 /// document that reads modules resolves one, so an installed manifest that
 /// cannot be read does not stop a document that reads none.
+#[implements("FR-191-AC-37")]
 fn selection_modules(
     registry: &Registry,
     arguments: &ArgMatches,
@@ -207,6 +208,9 @@ fn selection_modules(
 /// module catalog finds. Finding none is a failure: no source falls back to
 /// another discovery.
 #[implements("FR-191-AC-33")]
+#[implements("FR-191-AC-34")]
+#[implements("FR-191-AC-35")]
+#[implements("FR-191-AC-38")]
 fn source_modules(arguments: &ArgMatches) -> Result<Vec<PathBuf>, SourceFailure> {
     let explicit = paths(arguments, "module");
     if !explicit.is_empty() {
@@ -462,6 +466,7 @@ fn text(arguments: &ArgMatches, name: &str) -> Option<String> {
     arguments.get_one::<String>(name).cloned()
 }
 
+#[implements("FR-191-AC-36")]
 fn execute(
     registry: &Registry,
     mode: Mode,
