@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.0#d8bf2fce1ceb642986929e58eed50d10e7eb7b97"
 
 [[package]]
 name = "bumpalo"
@@ -3094,7 +3094,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.0#d8bf2fce1ceb642986929e58eed50d10e7eb7b97"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3115,7 +3115,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.0#d8bf2fce1ceb642986929e58eed50d10e7eb7b97"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3123,8 +3123,8 @@ dependencies = [
 
 [[package]]
 name = "quire-rs"
-version = "0.63.5"
-source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
+version = "0.64.0"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.0#d8bf2fce1ceb642986929e58eed50d10e7eb7b97"
 dependencies = [
  "agent-ix-semantic-schema",
  "globset",
@@ -4469,7 +4469,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?rev=acce52e151a33aeed422d5dcd848e320526184ba#acce52e151a33aeed422d5dcd848e320526184ba"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.0#d8bf2fce1ceb642986929e58eed50d10e7eb7b97"
 dependencies = [
  "build-npm-fetch",
 ]
