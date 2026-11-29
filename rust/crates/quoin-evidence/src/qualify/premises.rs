@@ -548,26 +548,31 @@ fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut V
             "the job has more than one run-package invocation, or another one is associated",
         );
     }
-    if invocation.tool.name != ANALYZER || invocation.tool.version.is_empty() {
-        refuse(
-            tool,
-            rejected,
-            "the invocation did not run an identified filament-analyze",
-        );
-    }
     // The report's producer is what the assessed context is compared with, so
-    // the signed invocation must name that same version.
+    // the version the binary itself reported must be that same one.
     let reported = probe
         .run
         .report
         .as_ref()
         .and_then(|report| report.get("producer"))
         .and_then(|producer| text(producer, "version"));
-    if reported.is_some_and(|reported| reported != invocation.tool.version) {
+    if invocation.tool.name != ANALYZER {
         refuse(
             tool,
             rejected,
-            "the observed invocation and the report state different producer versions",
+            "the invocation did not run filament-analyze",
+        );
+    } else if invocation.tool.version.is_empty() {
+        refuse(
+            tool,
+            Cause::Unevaluated,
+            "the filament-analyze that ran reports no version of its own",
+        );
+    } else if reported.is_some_and(|reported| reported != invocation.tool.version) {
+        refuse(
+            tool,
+            rejected,
+            "the observed binary and the report state different producer versions",
         );
     }
     if !ANALYSIS_ARGUMENTS

@@ -16,32 +16,47 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::observation::{
-    DoctestCase, ExecutionObservation, Invocation, InvocationResult, PREDICATE_VERSION, Selection,
-    Tool, cargo_features, parse_libtest_doctests,
+    DoctestCase, DoctestMode, DoctestOutcome, ExecutionObservation, Invocation, InvocationResult,
+    PREDICATE_VERSION, Selection, Tool, cargo_features, parse_libtest_doctests,
 };
-use quoin_evidence::qualify::acts::DOCTEST_PROCEDURE;
+use quoin_evidence::qualify::acts::{DOCTEST_CODES_PROCEDURE, DOCTEST_PROCEDURE};
 use quoin_quire_types::TargetLocus;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const ABOUT: &str = "Record the execution observation a CI job signs.";
 
 /// The environment values an observation records, beside the per-target
-/// `CARGO_TARGET_*_RUSTFLAGS`. None of them is a secret.
+/// `CARGO_TARGET_*` flags and runners. None of them is a secret.
 const ENVIRONMENT: &[&str] = &[
+    "CARGO_BUILD_RUSTC",
+    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+    "CARGO_BUILD_RUSTDOC",
+    "CARGO_BUILD_RUSTDOCFLAGS",
     "CARGO_BUILD_RUSTFLAGS",
+    "CARGO_ENCODED_RUSTDOCFLAGS",
     "CARGO_ENCODED_RUSTFLAGS",
     "CARGO_INCREMENTAL",
     "CARGO_PROFILE_DEV_DEBUG",
     "CARGO_PROFILE_TEST_DEBUG",
     "CI",
+    "CLIPPY_CONF_DIR",
     "GITHUB_ACTIONS",
-    "RUSTC_BOOTSTRAP",
     "RUNNER_ARCH",
     "RUNNER_OS",
+    "RUSTC",
+    "RUSTC_BOOTSTRAP",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTC_WRAPPER",
+    "RUSTDOC",
     "RUSTDOCFLAGS",
     "RUSTFLAGS",
     "RUSTUP_TOOLCHAIN",
+    "RUST_TEST_NOCAPTURE",
 ];
+/// The analyzer reports `filament-analyze <version>` when it reports a version
+/// at all.
+const ANALYZER: &str = "filament-analyze";
 
 /// Programs whose `--version` only prints a version. No other program is run a
 /// second time to be identified.
@@ -49,6 +64,7 @@ const VERSIONED_PROGRAMS: &[&str] = &[
     "cargo",
     "cvc5",
     "engineering-assurance",
+    ANALYZER,
     "git",
     "rustc",
     "rustdoc",
@@ -222,35 +238,117 @@ fn queried_tool(argv: &[String]) -> Option<Tool> {
     };
     query.push("--version");
     let output = Process::new(argv.first()?).args(query).output().ok()?;
-    let version = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .next()
-        .map_or("", str::trim)
-        .to_owned();
-    (output.status.success() && !version.is_empty()).then_some(Tool { name, version })
-}
-
-/// The file an invocation names with `--output`.
-fn output_argument(argv: &[String]) -> Option<&String> {
-    argv.iter()
-        .skip_while(|argument| *argument != "--output")
-        .nth(1)
-}
-
-/// The identity a tool without `--version` states in the report it wrote to
-/// `--output`, accepted only when that report names the program that ran.
-/// `filament-analyze` is such a tool. The caller asks only when the invocation
-/// created that file.
-fn tool_from_report(argv: &[String]) -> Option<Tool> {
-    let base = program_name(argv)?;
-    let report: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(output_argument(argv)?).ok()?).ok()?;
-    let name = report.pointer("/producer/name")?.as_str()?;
-    let version = report.pointer("/producer/version")?.as_str()?;
-    (name == base && !version.is_empty()).then(|| Tool {
-        name: name.to_owned(),
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut version = stdout.lines().next().map_or("", str::trim);
+    if name == ANALYZER {
+        version = version.strip_prefix(ANALYZER).map_or("", str::trim);
+    }
+    (output.status.success() && !version.is_empty()).then(|| Tool {
+        name,
         version: version.to_owned(),
     })
+}
+
+/// One finished sub-invocation.
+struct Ran {
+    exit_code: Option<i32>,
+    spawned: bool,
+    stdout: Vec<u8>,
+}
+
+/// Run `argv`, keeping its standard output when `capture` asks for it.
+fn execute(argv: &[String], bootstrap: Option<bool>, capture: bool) -> Result<Ran, String> {
+    let (program, rest) = argv.split_first().ok_or("the argument vector is empty")?;
+    let mut process = Process::new(program);
+    process.args(rest);
+    match bootstrap {
+        Some(true) => {
+            process.env("RUSTC_BOOTSTRAP", "1");
+        }
+        Some(false) => {
+            process.env_remove("RUSTC_BOOTSTRAP");
+        }
+        None => {}
+    }
+    let output = if capture {
+        process
+            .stderr(Stdio::inherit())
+            .output()
+            .map(|output| (output.status, output.stdout))
+    } else {
+        process.status().map(|status| (status, Vec::new()))
+    };
+    Ok(match output {
+        Ok((status, stdout)) => Ran {
+            exit_code: status.code(),
+            spawned: true,
+            stdout,
+        },
+        Err(_) => Ran {
+            exit_code: None,
+            spawned: false,
+            stdout: Vec::new(),
+        },
+    })
+}
+
+/// The journal entry of one run, identified only after it so that asking cannot
+/// affect it. An invocation nobody can identify, or that did not start, is an
+/// error; a `filament-analyze` that reports no version keeps its result and an
+/// empty version, which leaves its act unevaluated.
+fn invocation(
+    id: String,
+    procedure: &str,
+    argv: Vec<String>,
+    ran: &Ran,
+    env: BTreeMap<String, String>,
+    config_sources: Vec<String>,
+) -> Invocation {
+    let identified = ran.spawned.then(|| queried_tool(&argv)).flatten();
+    let versionless = identified.is_none() && program_name(&argv) == Some(ANALYZER);
+    let result = match (identified.is_some() || versionless, ran.exit_code) {
+        (true, Some(0)) => InvocationResult::Pass,
+        (true, Some(_)) => InvocationResult::Fail,
+        _ => InvocationResult::Error,
+    };
+    let tool = identified.unwrap_or_else(|| Tool {
+        name: program_name(&argv).unwrap_or_default().to_owned(),
+        version: String::new(),
+    });
+    Invocation {
+        id,
+        procedure: procedure.to_owned(),
+        features: cargo_features(&argv).0,
+        argv,
+        tool,
+        env,
+        config_sources,
+        exit_code: ran.exit_code,
+        result,
+    }
+}
+
+/// Run the examples again under `RUSTC_BOOTSTRAP=1`, which makes rustdoc compare
+/// declared error codes, and give each passing `compile_fail` example the
+/// outcome of that pass. The first pass stays as it ran.
+fn check_error_codes(argv: &[String], cases: &mut [DoctestCase]) -> Result<(Ran, bool), String> {
+    let ran = execute(argv, Some(true), true)?;
+    std::io::stderr()
+        .write_all(&ran.stdout)
+        .map_err(|error| error.to_string())?;
+    let checked = parse_libtest_doctests(&String::from_utf8_lossy(&ran.stdout));
+    let mut confirmed = true;
+    for case in cases
+        .iter_mut()
+        .filter(|case| case.mode == DoctestMode::CompileFail && case.outcome == DoctestOutcome::Ok)
+    {
+        case.outcome = checked
+            .iter()
+            .find(|other| other.example == case.example && other.mode == case.mode)
+            .map_or(DoctestOutcome::NotRun, |other| other.outcome);
+        confirmed &= case.outcome == DoctestOutcome::Ok;
+    }
+    Ok((ran, confirmed))
 }
 
 #[implements("FR-116-AC-20")]
@@ -258,89 +356,71 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
     let path = required(arguments, "journal")?;
     let id = required(arguments, "id")?;
     let argv = values(arguments, "argv");
+    let codes_id = format!("{id}-error-codes");
     let mut journal = read_journal(&path)?;
     if journal
         .invocations
         .iter()
-        .any(|invocation| invocation.id == id)
+        .any(|invocation| invocation.id == id || (doctest && invocation.id == codes_id))
     {
         return Err(format!("journal {path} already records invocation {id}"));
     }
-    // A report that was there before the run says nothing about this program.
-    let reported_before = output_argument(&argv).is_some_and(|file| Path::new(file).exists());
-    let (program, rest) = argv.split_first().ok_or("the argument vector is empty")?;
-    let mut process = Process::new(program);
-    process.args(rest);
+    let config_sources = values(arguments, "config-source");
     let mut env = recorded_environment();
     if doctest {
-        // A stable rustdoc ignores the error code a `compile_fail` example
-        // declares; this makes it check the code.
-        process.env("RUSTC_BOOTSTRAP", "1");
-        env.insert("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned());
+        // The examples prove what an ordinary toolchain accepts.
+        env.remove("RUSTC_BOOTSTRAP");
     }
-    let (exit_code, spawned, cases) = if doctest {
-        match process.stderr(Stdio::inherit()).output() {
-            Ok(output) => {
-                std::io::stdout()
-                    .write_all(&output.stdout)
-                    .map_err(|error| error.to_string())?;
-                let cases = parse_libtest_doctests(&String::from_utf8_lossy(&output.stdout));
-                (output.status.code(), true, cases)
-            }
-            Err(_) => (None, false, Vec::new()),
-        }
-    } else {
-        match process.status() {
-            Ok(status) => (status.code(), true, Vec::new()),
-            Err(_) => (None, false, Vec::new()),
-        }
-    };
-    // Identified only after the invocation, so asking cannot affect it.
-    let identified = spawned
-        .then(|| {
-            queried_tool(&argv).or_else(|| {
-                (!reported_before)
-                    .then(|| tool_from_report(&argv))
-                    .flatten()
-            })
-        })
-        .flatten();
-    // An invocation nobody can identify, or that did not start, is an error.
-    let result = match (&identified, exit_code) {
-        (Some(_), Some(0)) => InvocationResult::Pass,
-        (Some(_), Some(_)) => InvocationResult::Fail,
-        _ => InvocationResult::Error,
-    };
-    let unidentified = identified.is_none();
-    let tool = identified.unwrap_or_else(|| Tool {
-        name: program_name(&argv).unwrap_or_default().to_owned(),
-        version: String::new(),
-    });
+    let ran = execute(&argv, doctest.then_some(false), doctest)?;
+    let mut cases = Vec::new();
+    if doctest {
+        std::io::stdout()
+            .write_all(&ran.stdout)
+            .map_err(|error| error.to_string())?;
+        cases = parse_libtest_doctests(&String::from_utf8_lossy(&ran.stdout));
+    }
+    let mut check = None;
+    let mut confirmed = true;
+    if cases
+        .iter()
+        .any(|case| case.mode == DoctestMode::CompileFail)
+    {
+        let (checked, all) = check_error_codes(&argv, &mut cases)?;
+        confirmed = all;
+        let mut env = env.clone();
+        env.insert("RUSTC_BOOTSTRAP".to_owned(), "1".to_owned());
+        check = Some(invocation(
+            codes_id,
+            DOCTEST_CODES_PROCEDURE,
+            argv.clone(),
+            &checked,
+            env,
+            config_sources.clone(),
+        ));
+    }
+    let recorded = invocation(id.clone(), procedure, argv, &ran, env, config_sources);
+    let (result, unidentified) = (recorded.result, recorded.tool.version.is_empty());
     journal.doctests.extend(cases);
-    journal.invocations.push(Invocation {
-        id: id.clone(),
-        procedure: procedure.to_owned(),
-        features: cargo_features(&argv).0,
-        argv,
-        tool,
-        env,
-        config_sources: values(arguments, "config-source"),
-        exit_code,
-        result,
-    });
+    journal.invocations.push(recorded);
+    journal.invocations.extend(check);
     write_json(&path, &journal)?;
-    if result == InvocationResult::Pass {
+    if result == InvocationResult::Pass && confirmed {
         Ok(Response::ok(serde_json::json!({ "rendered": "" })))
-    } else if !spawned {
+    } else if !ran.spawned {
         Err(format!("invocation {id} could not be run"))
-    } else if unidentified {
+    } else if result == InvocationResult::Error && unidentified {
         Err(format!(
             "invocation {id}: the tool could not be identified; recorded as an error"
+        ))
+    } else if !confirmed {
+        Err(format!(
+            "invocation {id}: a compile_fail example was not refused with its declared error code"
         ))
     } else {
         Err(format!(
             "invocation {id} did not pass (exit {})",
-            exit_code.map_or_else(|| "none".to_owned(), |code| code.to_string())
+            ran.exit_code
+                .map_or_else(|| "none".to_owned(), |code| code.to_string())
         ))
     }
 }
@@ -350,7 +430,10 @@ fn recorded_environment() -> BTreeMap<String, String> {
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .filter(|(name, _)| {
             ENVIRONMENT.contains(&name.as_str())
-                || (name.starts_with("CARGO_TARGET_") && name.ends_with("_RUSTFLAGS"))
+                || (name.starts_with("CARGO_TARGET_")
+                    && ["_RUSTFLAGS", "_RUSTDOCFLAGS", "_RUNNER"]
+                        .iter()
+                        .any(|suffix| name.ends_with(suffix)))
         })
         .collect()
 }

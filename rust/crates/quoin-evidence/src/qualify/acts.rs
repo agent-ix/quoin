@@ -31,15 +31,113 @@ const DENY_WARNINGS: [&str; 2] = ["-D", "warnings"];
 /// The `RUSTFLAGS`-style values that change no lint level but deny warnings.
 const ADMITTED_RUSTFLAGS: [&str; 4] = ["", "-D warnings", "-Dwarnings", "-D\u{1f}warnings"];
 
-/// Whether rustdoc compared the error code a `compile_fail` example declares.
-/// A stable rustdoc passes such an example on any compiler refusal; only a
-/// nightly one, or one under `RUSTC_BOOTSTRAP=1`, checks the code.
-fn checks_error_codes(invocation: &Invocation) -> bool {
-    invocation.tool.version.contains("-nightly")
-        || invocation
-            .env
-            .get("RUSTC_BOOTSTRAP")
-            .is_some_and(|value| value == "1")
+/// The second doctest pass, run only to compare the error codes `compile_fail`
+/// examples declare.
+pub const DOCTEST_CODES_PROCEDURE: &str = "doctest-error-codes";
+/// Variables that put another program in place of the compiler.
+const REPLACED_COMPILER: [&str; 6] = [
+    "CARGO_BUILD_RUSTC",
+    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+    "RUSTC",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTC_WRAPPER",
+];
+/// `cargo test --doc` flags that select what is built and print nothing more.
+const DOCTEST_SWITCHES: [&str; 9] = [
+    "--all-features",
+    "--doc",
+    "--frozen",
+    "--locked",
+    "--no-default-features",
+    "--no-fail-fast",
+    "--offline",
+    "--release",
+    "--workspace",
+];
+/// The same, for flags that take a value.
+const DOCTEST_OPTIONS: [&str; 10] = [
+    "--exclude",
+    "--features",
+    "--jobs",
+    "--manifest-path",
+    "--package",
+    "--profile",
+    "--target-dir",
+    "-F",
+    "-j",
+    "-p",
+];
+
+fn set(invocation: &Invocation, name: &str) -> bool {
+    invocation
+        .env
+        .get(name)
+        .is_some_and(|value| !value.is_empty())
+}
+
+/// Exactly `cargo test --doc` with selection flags. Anything else, `--` and
+/// what follows it included, can print a result line an example chose
+/// (`--nocapture`, `--show-output`) or run nothing (`--no-run`, `--list`).
+fn plain_doctest_command(argv: &[String]) -> bool {
+    let mut arguments = argv.iter().map(String::as_str);
+    let cargo = arguments
+        .next()
+        .and_then(|program| Path::new(program).file_name());
+    let mut arguments = arguments
+        .skip_while(|argument| argument.starts_with('+'))
+        .peekable();
+    if cargo != Some("cargo".as_ref()) || arguments.next() != Some("test") {
+        return false;
+    }
+    let mut documentation = false;
+    while let Some(argument) = arguments.next() {
+        documentation |= argument == "--doc";
+        if DOCTEST_SWITCHES.contains(&argument) {
+            continue;
+        }
+        if DOCTEST_OPTIONS.contains(&argument) {
+            if arguments.next().is_none() {
+                return false;
+            }
+        } else if !argument
+            .split_once('=')
+            .is_some_and(|(name, _)| DOCTEST_OPTIONS.contains(&name))
+        {
+            return false;
+        }
+    }
+    documentation
+}
+
+/// Whether the environment can change what the doctest harness prints or runs.
+fn rewrites_doctest_output(invocation: &Invocation) -> bool {
+    invocation.env.iter().any(|(name, value)| {
+        let flags = name.ends_with("RUSTDOCFLAGS") && !ADMITTED_RUSTFLAGS.contains(&value.as_str());
+        let uncaptured = name == "RUST_TEST_NOCAPTURE" && value != "0";
+        let runner = name.starts_with("CARGO_TARGET_") && name.ends_with("_RUNNER");
+        let replaced = REPLACED_COMPILER.contains(&name.as_str())
+            || name == "RUSTDOC"
+            || name == "CARGO_BUILD_RUSTDOC";
+        flags || uncaptured || ((runner || replaced) && !value.is_empty())
+    })
+}
+
+/// Whether the error codes of `compile_fail` examples were compared: by nightly
+/// runs, or by a second pass of the same command under `RUSTC_BOOTSTRAP=1`. A
+/// stable rustdoc passes such an example on any compiler refusal.
+fn error_codes_checked(runs: &[&Invocation], checks: &[&Invocation]) -> bool {
+    let nightly = runs.iter().all(|run| run.tool.version.contains("-nightly"));
+    nightly
+        || (!checks.is_empty()
+            && checks.iter().all(|check| {
+                check.result != InvocationResult::Error
+                    && check
+                        .env
+                        .get("RUSTC_BOOTSTRAP")
+                        .is_some_and(|value| value == "1")
+                    && runs.iter().any(|run| run.argv == check.argv)
+            }))
 }
 
 /// One required sub-invocation of a gate: `cargo clippy`, exactly the stated
@@ -206,13 +304,17 @@ fn matches_lane(invocation: &Invocation, lane: &Lane) -> bool {
             == lane.features.iter().copied().collect::<BTreeSet<_>>()
 }
 
-/// Whether the environment sets a compiler flag that can change a lint level.
+/// Whether the environment sets a compiler flag that can change a lint level,
+/// another compiler or wrapper, or another Clippy configuration.
 fn overrides_lints(invocation: &Invocation) -> bool {
-    invocation.env.iter().any(|(name, value)| {
+    let flags = invocation.env.iter().any(|(name, value)| {
         name.ends_with("RUSTFLAGS")
             && name != "RUSTDOCFLAGS"
             && !ADMITTED_RUSTFLAGS.contains(&value.as_str())
-    })
+    });
+    flags
+        || set(invocation, "CLIPPY_CONF_DIR")
+        || REPLACED_COMPILER.iter().any(|name| set(invocation, name))
 }
 
 const fn result_cause(result: InvocationResult) -> Option<Cause> {
@@ -279,7 +381,7 @@ pub(super) fn gate_premises<'a>(
             refuse(
                 Cause::QualificationRejected,
                 format!(
-                    "sub-invocation {} ran under compiler flags that change lint levels",
+                    "sub-invocation {} ran under flags, a wrapper or a configuration that change what is linted",
                     invocation.id
                 ),
             );
@@ -382,12 +484,15 @@ pub(super) fn doctest_premises<'a>(
         refuse(cause, format!("example {example} {what}"));
         return None;
     }
-    let runs = ci
-        .observation
-        .invocations
-        .iter()
-        .filter(|invocation| invocation.procedure == DOCTEST_PROCEDURE)
-        .collect::<Vec<_>>();
+    let observed = |procedure: &str| {
+        ci.observation
+            .invocations
+            .iter()
+            .filter(|invocation| invocation.procedure == procedure)
+            .collect::<Vec<_>>()
+    };
+    let runs = observed(DOCTEST_PROCEDURE);
+    let checks = observed(DOCTEST_CODES_PROCEDURE);
     let Some(invocation) = runs.first().copied() else {
         refuse(
             Cause::Unevaluated,
@@ -399,18 +504,26 @@ pub(super) fn doctest_premises<'a>(
         refuse(cause, "the doctest invocation did not pass".into());
         return None;
     }
-    if invocation
-        .argv
+    if runs
         .iter()
-        .any(|argument| argument == "--no-run" || argument == "--list")
+        .chain(&checks)
+        .any(|run| !plain_doctest_command(&run.argv) || rewrites_doctest_output(run))
     {
         refuse(
-            Cause::RecordConflict,
-            "an example reports ok under arguments that execute nothing".into(),
+            Cause::QualificationRejected,
+            "a doctest invocation is not a plain cargo test --doc whose output only the harness writes"
+                .into(),
         );
         return None;
     }
-    if case.mode == DoctestMode::CompileFail && !runs.iter().all(|run| checks_error_codes(run)) {
+    if runs.iter().any(|run| set(run, "RUSTC_BOOTSTRAP")) {
+        refuse(
+            Cause::QualificationRejected,
+            "the examples ran under RUSTC_BOOTSTRAP, which changes what they prove".into(),
+        );
+        return None;
+    }
+    if case.mode == DoctestMode::CompileFail && !error_codes_checked(&runs, &checks) {
         refuse(
             Cause::Unevaluated,
             format!("the toolchain did not check any error code example {example} declares"),

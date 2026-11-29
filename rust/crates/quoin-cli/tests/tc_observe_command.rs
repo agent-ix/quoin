@@ -25,48 +25,90 @@ fn observe(directory: &Path, arguments: &[&str]) -> Output {
         .expect("quoin runs")
 }
 
-/// `filament-analyze` answers no `--version`; its report states its identity.
+/// The analyzer's version is what the binary itself reports; the version its
+/// report states is never taken for it.
 #[cfg(unix)]
-#[trace("FR-116-AC-20")]
 #[test]
-fn a_tool_without_a_version_flag_is_identified_by_the_report_it_wrote() {
+fn the_analyzer_version_is_measured_from_the_binary_and_never_from_its_report() {
+    for (answer, version) in [("echo 'filament-analyze 0.2.0'", "0.2.0"), ("exit 2", "")] {
+        let directory = tempfile::tempdir().expect("directory");
+        let root = directory.path();
+        let analyzer = root.join("filament-analyze");
+        quoin_test_support::write_script(
+            &analyzer,
+            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then {answer}; exit 0; fi\nprintf '%s' '{{\"producer\":{{\"name\":\"filament-analyze\",\"version\":\"9.9\"}}}}' > \"$3\"\n").as_bytes(),
+        )
+        .expect("stand-in");
+        let run = observe(
+            root,
+            &[
+                "exec",
+                "--journal",
+                "journal.json",
+                "--id",
+                "run-package",
+                "--procedure",
+                "run-package",
+                "--",
+                analyzer.to_str().expect("path"),
+                "run-package",
+                "--output",
+                "report.json",
+            ],
+        );
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let journal: Value =
+            serde_json::from_slice(&std::fs::read(root.join("journal.json")).expect("journal"))
+                .expect("JSON");
+        assert_eq!(
+            journal["invocations"][0]["tool"],
+            json!({"name": "filament-analyze", "version": version})
+        );
+        assert_eq!(journal["invocations"][0]["result"], "pass");
+    }
+}
+
+/// The examples run as an ordinary toolchain would run them; a second pass under
+/// `RUSTC_BOOTSTRAP=1` only decides the `compile_fail` ones.
+#[cfg(unix)]
+#[test]
+fn compile_fail_error_codes_are_checked_in_a_separate_doctest_pass() {
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
-    let analyzer = root.join("filament-analyze");
+    let cargo = root.join("cargo");
     quoin_test_support::write_script(
-        &analyzer,
-        b"#!/bin/sh\n[ \"$1\" = run-package ] || exit 2\nprintf '%s' '{\"producer\":{\"name\":\"filament-analyze\",\"version\":\"0.1.0\"}}' > \"$3\"\n",
+        &cargo,
+        b"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'cargo 1.0'; exit 0; fi\nif [ \"$RUSTC_BOOTSTRAP\" = 1 ]; then\n  echo 'test src/lib.rs - run (line 1) ... FAILED'\n  echo 'test src/lib.rs - wrong (line 2) - compile fail ... FAILED'\n  exit 101\nfi\necho 'test src/lib.rs - run (line 1) ... ok'\necho 'test src/lib.rs - wrong (line 2) - compile fail ... ok'\n",
     )
     .expect("stand-in");
-    let run = observe(
-        root,
-        &[
-            "exec",
-            "--journal",
-            "journal.json",
-            "--id",
-            "run-package",
-            "--procedure",
-            "run-package",
-            "--",
-            analyzer.to_str().expect("path"),
-            "run-package",
-            "--output",
-            "report.json",
-        ],
-    );
+    let run = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["observe", "doctest", "--journal", "journal.json", "--"])
+        .arg(&cargo)
+        .args(["test", "--doc"])
+        .current_dir(root)
+        .env("RUSTC_BOOTSTRAP", "1")
+        .output()
+        .expect("quoin runs");
     assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
+        !run.status.success(),
+        "a wrong error code must fail the step"
     );
     let journal: Value =
         serde_json::from_slice(&std::fs::read(root.join("journal.json")).expect("journal"))
             .expect("JSON");
-    assert_eq!(
-        journal["invocations"][0]["tool"],
-        json!({"name": "filament-analyze", "version": "0.1.0"})
-    );
+    let invocations = journal["invocations"].as_array().expect("invocations");
+    assert_eq!(invocations.len(), 2);
+    assert_eq!(invocations[0]["procedure"], "doctest");
+    assert_eq!(invocations[0]["result"], "pass");
+    assert!(invocations[0]["env"].get("RUSTC_BOOTSTRAP").is_none());
+    assert_eq!(invocations[1]["procedure"], "doctest-error-codes");
+    assert_eq!(invocations[1]["env"]["RUSTC_BOOTSTRAP"], "1");
+    assert_eq!(journal["doctests"][0]["outcome"], "ok");
+    assert_eq!(journal["doctests"][1]["outcome"], "failed");
 }
 
 /// A program that is not a known tool is never run a second time to be asked its

@@ -686,7 +686,8 @@ fn admitted_trust_decisions(
 ) -> Result<Vec<TrustDecision>, String> {
     let directory = format!("spec/evidence/{TRUST_DIR}");
     let mut admitted = Vec::new();
-    for (file, bytes) in crate::manual_acts::discover(repo, &directory)? {
+    let verifier = verifier.filter(|_| crate::manual_acts::complete_history(repo));
+    for (file, bytes) in crate::manual_acts::discover(repo, &directory, verifier)? {
         // One malformed decision does not hide the others (FR-093).
         let Ok(decision) = serde_json::from_slice::<TrustDecision>(&bytes) else {
             continue;
@@ -1453,6 +1454,53 @@ mod tests {
             "verified_commit_id": commit_id,
             "signer": {"mapping": "mapped", "principal": "alice@example.invalid"},
         })
+    }
+
+    /// The admission rule over a stand-in verifier that finds every commit
+    /// signed by the actor: only the pair's introducing commit counts.
+    #[cfg(unix)]
+    #[test]
+    fn only_the_pair_introduction_commit_admits_the_mapped_actor() {
+        let (repo, commit) = pair_repo();
+        let tools = tempfile::tempdir().expect("tools");
+        let allowed_signers = tools.path().join("allowed_signers");
+        fs::write(&allowed_signers, "fixture\n").expect("allowed signers");
+        let verifier = SignatureVerifier {
+            executable: executable(
+                tools.path(),
+                "engineering-assurance",
+                r#"rev=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
+printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":"signed_valid","kind":"commit","verified_commit_id":"%s","signer":{"mapping":"mapped","principal":"alice@example.invalid"}}\n' "$rev""#,
+            ),
+            allowed_signers,
+            gitsign: None,
+        };
+        let observe = |signature: &serde_json::Value| {
+            observe_actor(repo.path(), &observation(signature), Some(&verifier))
+        };
+
+        let (actor, rejection) = observe(&signature(&commit));
+        assert_eq!(
+            actor.expect("introducing commit is admitted").actor,
+            "alice@example.invalid"
+        );
+        assert_eq!(rejection, None);
+
+        let mut claimed = signature(&commit);
+        claimed
+            .as_object_mut()
+            .expect("signature object")
+            .insert("status".to_owned(), "signed_untrusted".into());
+        let (actor, rejection) = observe(&claimed);
+        assert!(actor.is_none());
+        assert!(rejection.is_some());
+
+        git(
+            repo.path(),
+            &["commit", "--allow-empty", "-q", "-m", "later"],
+        );
+        let later = git(repo.path(), &["rev-parse", "HEAD"]);
+        assert!(observe(&signature(&later)).0.is_none());
     }
 
     /// FR-153-AC-16: actor evidence is admitted only for the commit adding the

@@ -286,19 +286,30 @@ fn the_observed_tool_must_match_the_assessed_one_and_missing_observations_stay_u
 
 /// A doctest invocation as `quoin observe doctest` journals it.
 fn doctest_invocation(result: &str) -> Value {
-    let mut observed = invocation(
+    invocation(
         "doctest",
         "doctest",
         &["cargo", "test", "--doc"],
         "1.0",
         result,
-    );
-    observed["env"] = json!({"RUSTC_BOOTSTRAP": "1"});
-    observed
+    )
 }
 
-fn observed_example(invocation: Value, example: &str, case: Value) -> Qualification {
-    let ci = execution("agent-ix/quoin", "FR-1-AC-1", &[invocation], &[case]);
+/// The second pass that compares declared error codes.
+fn error_code_check() -> Value {
+    let mut check = invocation(
+        "doctest-error-codes",
+        "doctest-error-codes",
+        &["cargo", "test", "--doc"],
+        "1.0",
+        "fail",
+    );
+    check["env"] = json!({"RUSTC_BOOTSTRAP": "1"});
+    check
+}
+
+fn observed_example(invocations: &[Value], example: &str, case: Value) -> Qualification {
+    let ci = execution("agent-ix/quoin", "FR-1-AC-1", invocations, &[case]);
     answer(
         "FR-1-AC-1",
         "Test",
@@ -317,7 +328,7 @@ fn observed_example(invocation: Value, example: &str, case: Value) -> Qualificat
 
 fn doctest(mode: &str, outcome: &str) -> Qualification {
     observed_example(
-        doctest_invocation("pass"),
+        &[doctest_invocation("pass"), error_code_check()],
         EXAMPLE,
         json!({"example": EXAMPLE, "mode": mode, "outcome": outcome}),
     )
@@ -350,20 +361,32 @@ pub fn compiled_only() {}
 pub fn does_not_compile() {}
 ";
 
-/// The real harness over one example of each kind, under the environment
-/// `quoin observe doctest` sets.
+/// The real harness over one example of each kind. Only the second pass, under
+/// `RUSTC_BOOTSTRAP=1`, sees that the wrong error code is wrong.
 #[trace("FR-116-AC-5")]
 #[test]
 fn a_real_rustdoc_run_separates_the_expected_refusal_from_every_other_state() {
     let directory = tempfile::tempdir().expect("directory");
     std::fs::write(directory.path().join("lib.rs"), EXAMPLES).expect("source");
-    let output = std::process::Command::new("rustdoc")
-        .args(["--test", "--edition", "2021", "lib.rs"])
-        .env("RUSTC_BOOTSTRAP", "1")
-        .current_dir(directory.path())
-        .output()
-        .expect("rustdoc runs");
-    let cases = parse_libtest_doctests(&String::from_utf8_lossy(&output.stdout));
+    let harness = |bootstrap: bool| {
+        let mut command = std::process::Command::new("rustdoc");
+        command
+            .args(["--test", "--edition", "2021", "lib.rs"])
+            .env_remove("RUSTC_BOOTSTRAP")
+            .current_dir(directory.path());
+        if bootstrap {
+            command.env("RUSTC_BOOTSTRAP", "1");
+        }
+        let output = command.output().expect("rustdoc runs");
+        parse_libtest_doctests(&String::from_utf8_lossy(&output.stdout))
+    };
+    let wrong = "lib.rs - wrong_code (line 5)";
+    assert!(
+        harness(false)
+            .iter()
+            .any(|case| case.example == wrong && case.outcome == DoctestOutcome::Ok)
+    );
+    let cases = harness(true);
     assert_eq!(cases.len(), 6, "{cases:?}");
     let judged = |function: &str, line: usize| {
         let example = format!("lib.rs - {function} (line {line})");
@@ -372,7 +395,7 @@ fn a_real_rustdoc_run_separates_the_expected_refusal_from_every_other_state() {
             .find(|case| case.example == example)
             .unwrap_or_else(|| panic_missing(&example, &cases));
         causes(&observed_example(
-            doctest_invocation("pass"),
+            &[doctest_invocation("pass"), error_code_check()],
             &example,
             serde_json::to_value(case).expect("case"),
         ))
@@ -398,17 +421,16 @@ fn panic_missing(example: &str, cases: &[quoin_evidence::observation::DoctestCas
 #[test]
 fn a_failed_invocation_or_an_unchecked_error_code_does_not_qualify() {
     let case = |mode: &str| json!({"example": EXAMPLE, "mode": mode, "outcome": "ok"});
-    let failed = observed_example(doctest_invocation("fail"), EXAMPLE, case("run"));
+    let failed = observed_example(&[doctest_invocation("fail")], EXAMPLE, case("run"));
     assert!(causes(&failed).contains(&Cause::Failed), "{failed:?}");
 
-    let mut stable = doctest_invocation("pass");
-    stable["env"] = json!({});
-    let unchecked = observed_example(stable.clone(), EXAMPLE, case("compile_fail"));
+    let stable = [doctest_invocation("pass")];
+    let unchecked = observed_example(&stable, EXAMPLE, case("compile_fail"));
     assert!(
         causes(&unchecked).contains(&Cause::Unevaluated),
         "{unchecked:?}"
     );
-    let run = observed_example(stable, EXAMPLE, case("run"));
+    let run = observed_example(&stable, EXAMPLE, case("run"));
     assert!(matches!(run, Qualification::Qualified(_)), "{run:?}");
 
     // Output an example printed under `failures:` is not a result line.
@@ -444,6 +466,60 @@ fn only_an_executed_example_qualifies_and_each_other_state_keeps_its_cause() {
             "{mode} {outcome}"
         );
     }
+}
+
+/// An invocation that can print its own result lines, run nothing or change what
+/// the examples prove establishes nothing, wherever it is among the runs.
+#[test]
+fn a_doctest_invocation_that_can_forge_or_skip_results_is_rejected() {
+    let case = || json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"});
+    let rejected = |change: &dyn Fn(&mut Value)| {
+        let mut second = doctest_invocation("pass");
+        second["id"] = json!("second");
+        change(&mut second);
+        let answer = observed_example(
+            &[doctest_invocation("pass"), second.clone()],
+            EXAMPLE,
+            case(),
+        );
+        assert!(
+            causes(&answer).contains(&Cause::QualificationRejected),
+            "{second}: {answer:?}"
+        );
+    };
+    for command in [
+        "cargo test --doc -- --nocapture",
+        "cargo test --doc -- --show-output",
+        "cargo test --doc -- --list",
+        "cargo test --doc --no-run",
+        "cargo test --doc --config build.rustdocflags=['--nocapture']",
+        "cargo test",
+        "rustdoc --test --test-args=--nocapture lib.rs",
+    ] {
+        rejected(&|run| run["argv"] = json!(command.split(' ').collect::<Vec<_>>()));
+    }
+    for (name, value) in [
+        ("RUST_TEST_NOCAPTURE", "1"),
+        ("RUSTDOCFLAGS", "--test-args=--show-output"),
+        ("RUSTDOC", "/tmp/rustdoc"),
+        ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER", "echo"),
+        ("RUSTC_BOOTSTRAP", "1"),
+    ] {
+        rejected(&|run| run["env"] = json!({name: value}));
+    }
+    let mut plain = doctest_invocation("pass");
+    plain["argv"] = json!([
+        "cargo",
+        "+stable",
+        "test",
+        "--doc",
+        "--locked",
+        "-p",
+        "x",
+        "--features=a"
+    ]);
+    let answer = observed_example(&[plain], EXAMPLE, case());
+    assert!(matches!(answer, Qualification::Qualified(_)), "{answer:?}");
 }
 
 #[trace("FR-116-AC-5")]
@@ -509,6 +585,9 @@ fn a_reused_lane_name_with_a_different_command_or_environment_is_rejected() {
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
             "-Awarnings",
         ),
+        ("RUSTC_WRAPPER", "sccache"),
+        ("RUSTC_WORKSPACE_WRAPPER", "/tmp/wrapper"),
+        ("CLIPPY_CONF_DIR", "/tmp/conf"),
     ] {
         rejected(&|lane| lane["env"] = json!({name: value}));
     }

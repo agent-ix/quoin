@@ -87,32 +87,48 @@ signed commit introduced it (FR-093-AC-10).
 **Store discovery.** The host reads every `*.json` file under
 `spec/evidence/inspections` and `spec/evidence/waivers`; the caller names none.
 A file the checked-out commit holds that is missing or edited in the checkout
-refuses the read, so a failing record cannot be left out. A record of a protocol
-this build does not read is `unevaluated`.
+refuses the read, so a failing record cannot be left out. With a signature
+verifier, the host also walks the first-parent history of each store directory,
+including `spec/evidence/trust`: a commit that removed or rewrote the bytes of an
+admitted record, and that does not itself admit a signer, refuses the read unless
+the checked-out commit holds those bytes again. A shallow checkout cannot show
+that history, so no record in it admits a signer. A record of a protocol this
+build does not read is `unevaluated`.
 
 **Selected HEAD.** The selected source HEAD is the commit `git rev-parse HEAD`
 reports for the checkout. A caller value that differs refuses the read.
 
 **Gate and doctest acts.** A gate lane is `cargo clippy` with exactly the
 arguments and features the definition states, `--locked` optionally, and exactly
-`-- -D warnings`; a `RUSTFLAGS`-style variable may only deny warnings. A gate or
+`-- -D warnings`; a `RUSTFLAGS`-style variable may only deny warnings, and a
+replaced compiler, a compiler wrapper or `CLIPPY_CONF_DIR` is refused. A gate or
 doctest run comes from the declared workflow, started by `workflow_dispatch` or
-`push`. Every doctest invocation passes. A `compile_fail` example qualifies only
-when the toolchain compared its declared error code, which a nightly rustdoc or
-`RUSTC_BOOTSTRAP=1` does.
+`push`. A doctest invocation is `cargo test --doc` with package, feature, target
+directory and build-mode options only: no `--` arguments, no `--no-run` and no
+configuration override. No environment variable may change what its harness
+prints or runs. This holds for every doctest invocation, and every one passes.
+The examples run without `RUSTC_BOOTSTRAP`. A `compile_fail` example qualifies
+only when the toolchain compared its declared error code: every run used a
+nightly toolchain, or a separate `doctest-error-codes` invocation of the same
+command under `RUSTC_BOOTSTRAP=1` ran.
 
 **Current manual act.** An Inspection's performed revision is its introducing
 commit. It stays current while every material path of the target existed at
-that commit and is unchanged at the selected HEAD.
+that commit, is unchanged at the selected HEAD and has no uncommitted change or
+untracked file.
 
 `quoin observe exec` and `quoin observe doctest` run one sub-invocation and
 journal what was observed. `quoin observe seal` writes the predicate and the
 SHA-256 checksum file the workflow attests. They authenticate nothing. A tool is
-identified after its invocation. Only a known tool is asked for `--version`;
-another program is identified by the producer name and version in the report the
-invocation created at `--output`, when that report names the program that ran.
-An invocation that cannot be identified or cannot start is journalled with
-result `error`. `observe doctest` runs with `RUSTC_BOOTSTRAP=1`.
+identified after its invocation. Only a known tool is asked for `--version`,
+`filament-analyze` among them; a report never identifies the program that wrote
+it. A `filament-analyze` that answers no version keeps its result with an empty
+version. Any other invocation that cannot be identified, and one that cannot
+start, is journalled with result `error`. `observe doctest` runs the examples
+with `RUSTC_BOOTSTRAP` removed; when a `compile_fail` example exists it runs the
+command a second time under `RUSTC_BOOTSTRAP=1`, journals it as
+`doctest-error-codes`, takes the outcome of each passing `compile_fail` example
+from that run and fails when it is not `ok`.
 
 ## Inputs
 
@@ -309,7 +325,8 @@ qualification and no current downstream discharge.
 | FR-116-AC-17 | A waiver produces no positive qualification and no claim, and remains distinct from Pass, Skip, Fail and absence. A waiver admitted through its signed introducing commit is the `waived` cause (quire-rs FR-078-AC-8, rejected under `WaiverPolicy::Reject`, the default); one that admits no signer is `unevaluated`. | Test |
 | FR-116-AC-18 | The result exposes the host-admission and bounded authority basis for every positive decision; an unadmitted self-asserted context cannot obtain a positive decision merely by copying the expected field values. | Test |
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
-| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error, never runs an unknown program to learn its version, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
+| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
+| FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
 
 ## Dependencies
 

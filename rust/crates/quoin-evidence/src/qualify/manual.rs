@@ -347,7 +347,9 @@ fn revision_premise(
             Cause::WrongRevision,
             premise,
             locator,
-            &format!("the inspected material changed between {performed} and {head}"),
+            &format!(
+                "the inspected material changed between {performed} and {head}, or has uncommitted changes"
+            ),
         )),
         _ => refusals.push(refusal(
             Cause::Unevaluated,

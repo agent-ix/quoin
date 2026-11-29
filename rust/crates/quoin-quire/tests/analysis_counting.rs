@@ -1249,6 +1249,16 @@ fn a_differing_or_absent_context_value_gives_no_positive_decision() {
         CauseCode::Unevaluated,
         "tool and configuration premise",
     );
+    // A binary that reports no version proves nothing about which one ran.
+    assert_uncounted_naming(
+        &count_with_execution(&store, |ci| {
+            for invocation in &mut ci.observation.invocations {
+                invocation.tool.version.clear();
+            }
+        }),
+        CauseCode::Unevaluated,
+        "tool and configuration premise",
+    );
 }
 
 #[trace("FR-184-AC-22")]
