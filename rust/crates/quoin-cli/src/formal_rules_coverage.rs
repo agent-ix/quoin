@@ -850,10 +850,17 @@ mod tests {
                 "state": "approved",
                 "declarations": [{"symbol": "qsl:rules.native::P1", "state": "approved"}],
                 "analysis_disposition": "unevaluated"
+            }, {
+                "id": "FR-204-AC-4",
+                "kind": "criterion",
+                "document": "functional/FR-204-formalization-coverage-state.md",
+                "state": "approved",
+                "declarations": [{"symbol": "qsl:rules.native::P2", "state": "approved"}],
+                "analysis_disposition": "waived"
             }],
             "totals": {
-                "by_document": {"functional/FR-204-formalization-coverage-state.md": {"none": 0, "draft": 0, "approved": 1, "analysed": 0}},
-                "by_criticality": {"unassigned": {"none": 0, "draft": 0, "approved": 1, "analysed": 0}}
+                "by_document": {"functional/FR-204-formalization-coverage-state.md": {"none": 0, "draft": 0, "approved": 2, "analysed": 0}},
+                "by_criticality": {"unassigned": {"none": 0, "draft": 0, "approved": 2, "analysed": 0}}
             }
         });
         assert!(

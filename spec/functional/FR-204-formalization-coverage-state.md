@@ -41,7 +41,7 @@ acceptance criterion in the selected corpus: `none`, `draft`, `approved`, or
 - A requirement or criterion SHALL have state `analysed` only when every formalizing declaration is approved and the latest judging run that selected them has the FR-153 disposition `qualified-record`.
 - Quoin SHALL report any latest analysis disposition alongside `approved`.
 - Quoin SHALL treat no disposition other than `qualified-record` as `analysed`.
-- Quoin SHALL report the disposition `waived` only when a waiver is the only cause against the target.
+- Quoin SHALL report the disposition `waived` when, and only when, a waiver is the only cause against the target.
 - When no selected judging run has a disposition, Quoin SHALL report `unevaluated` as the analysis disposition alongside `approved`.
 - Quoin SHALL derive a requirement's state independently of the states of its acceptance criteria.
 - Quoin SHALL derive every item's state from its formalizes relations, [FR-184](./FR-184-analysis-act-producer-definition.md) approval state, and [FR-153](./FR-153-analysis-result-counting-by-disposition.md) analysis disposition.
