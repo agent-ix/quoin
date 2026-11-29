@@ -44,13 +44,12 @@ set. Four sources have a stated home:
 - A locally installed pack SHALL count as a source's set only when its set key (`authority/id@version`) is the one the user's `source-profile.yaml` lists in `add` ([FR-182](./FR-182-local-pack-joins-a-profile.md)).
 - The skill SHALL NOT choose a source's set by the similarity of its name to the source's.
 - The NIST and ASVS clause sets SHALL declare a `rights.text` value of `none`, `original` or `explicitly_cleared`, chosen to match their source licence, and never `licensed`, so that quire-rs FR-083 treats them as publishable.
-- `quire publish-check` SHALL accept the module that ships the NIST and ASVS clause sets.
 
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-172-AC-1 | `quire publish-check --module <spec-objects-security>` exits 0 once the NIST and ASVS sets are present; the sets are authored under PLAT-1521 and PLAT-1522 and this criterion is run by those tickets' tests. | Test |
+| FR-172-AC-1 | Withdrawn: a spec-objects-security obligation, specified by its FR-017-AC-3 (id not reused). | Withdrawn |
 | FR-172-AC-2 | The `rights.text` value of each of the two sets is `none`, `original` or `explicitly_cleared`, and the set's rights metadata names its source licence. | Inspection |
 | FR-172-AC-3 | Against a synthetic licensed pack `example.invalid/std@1` installed in a temp `IX_HOME`, a skill run yields mappings only for clause ids present in the pack, and a source with no installed set yields no mapping and a not-mapped statement. | Demonstration |
 | FR-172-AC-4 | No artifact or reply of the FR-172-AC-3 skill run contains the pack's clause-text sentinel. | Demonstration |

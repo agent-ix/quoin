@@ -180,7 +180,7 @@ attestation identifiers.
 | ID | Constraint | Type | Validation |
 |---|---|---|---|
 | FR-210-CON-1 | Quoin SHALL NOT treat its local store or Git history as the independent retention service for the statement and source objects. | Architecture | Inspection |
-| FR-210-CON-2 | Engineering Assurance SHALL verify the statement digest and exact signed tag object using explicit trust configuration. | Responsibility | Integration |
+| FR-210-CON-2 | Withdrawn: an Engineering Assurance obligation, specified by its FR-080; FR-210-AC-8 states what Quoin relies on (id not reused). | Responsibility | Withdrawn |
 | FR-210-CON-3 | The `proof-integrity-statement/v1` SHALL bind only one proof and its exact attestation/output content. | Integrity | Test |
 | FR-210-CON-4 | Quoin SHALL NOT interpret statement verification as human approval, role authorization, or proof correctness. | Responsibility | Inspection |
 
