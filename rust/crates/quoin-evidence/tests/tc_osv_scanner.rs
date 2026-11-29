@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Synthetic OSV-Scanner JSON exercises for the FR-149 adapter boundary.
+//! OSV-Scanner exercises for the FR-149 adapter boundary.
 //!
-//! These inputs are hand-authored synthetic documents, not scanner captures or
-//! evidence that OSV-Scanner matched an advisory.
+//! The inline inputs are hand-authored synthetic documents, not scanner captures
+//! or evidence that OSV-Scanner matched an advisory. The files under
+//! `tests/fixtures/evidence/osv-scanner/` are unedited scanner captures (see the
+//! README beside them).
 
 #![allow(
     clippy::unwrap_used,
@@ -51,6 +53,72 @@ fn adapter(tool: &str) -> &'static str {
     })
     .unwrap()
     .name
+}
+
+/// Captured reports over the four engineering-assurance FR-044 fixtures, each
+/// with a package and advisory that fixture is expected to match.
+const CAPTURED: [(&str, &str, &str); 4] = [
+    (
+        include_str!("../../../../tests/fixtures/evidence/osv-scanner/npm.json"),
+        "pkg:npm/lodash@4.17.20",
+        "GHSA-35jh-r3h4-6jhm",
+    ),
+    (
+        include_str!("../../../../tests/fixtures/evidence/osv-scanner/pypi.json"),
+        "pkg:pypi/django@2.2.24",
+        "PYSEC-2021-439",
+    ),
+    (
+        include_str!("../../../../tests/fixtures/evidence/osv-scanner/go.json"),
+        "pkg:golang/github.com/gin-gonic/gin@v1.7.0",
+        "GO-2021-0052",
+    ),
+    (
+        include_str!("../../../../tests/fixtures/evidence/osv-scanner/container.json"),
+        "pkg:deb/debian/libwebp@0.6.1-2.1%2Bdeb11u1?arch=amd64&distro=debian-11",
+        "DSA-5497-2",
+    ),
+];
+
+/// The `(purl, advisory id)` pairs a report states, read from its JSON without
+/// the adapter.
+fn reported(report: &str) -> Vec<(String, String)> {
+    let document: serde_json::Value = serde_json::from_str(report).unwrap();
+    let mut pairs = Vec::new();
+    for source in document["results"].as_array().unwrap() {
+        for package in source["packages"].as_array().unwrap() {
+            let purl = package["package"]["purl"].as_str().unwrap();
+            for vulnerability in package["vulnerabilities"].as_array().into_iter().flatten() {
+                let id = vulnerability["id"].as_str().unwrap();
+                pairs.push((purl.to_owned(), id.to_owned()));
+            }
+        }
+    }
+    pairs.sort();
+    pairs
+}
+
+#[trace("FR-149-AC-10")]
+#[test]
+fn captured_reports_keep_each_advisory_under_its_package_purl() {
+    for (report, purl, id) in CAPTURED {
+        let result = parse(report).unwrap();
+        let mut read: Vec<(String, String)> = result
+            .findings
+            .iter()
+            .map(|finding| (finding.path.clone().unwrap(), finding.rule_id.clone()))
+            .collect();
+        read.sort();
+        assert_eq!(read, reported(report), "{purl}");
+        assert!(
+            read.contains(&(purl.to_owned(), id.to_owned())),
+            "{id} at {purl}"
+        );
+
+        // Derived from the capture: the same report cut before its last brace.
+        let truncated = &report[..report.rfind('}').unwrap()];
+        assert!(parse(truncated).is_err(), "accepted truncated {purl}");
+    }
 }
 
 #[trace("FR-149-AC-1", "FR-149-AC-6")]

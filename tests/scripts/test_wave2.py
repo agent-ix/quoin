@@ -72,7 +72,7 @@ fn another_ignored_test() {}
 
         self.assertEqual(len(captured), 1)
         entries = captured[0]
-        self.assertEqual(len(entries), 3)
+        self.assertEqual(len(entries), 5)
         for item in entries:
             self.assertEqual(item["outcome"], "error")
             self.assertEqual(item["config"]["execution_state"], "not-executed")

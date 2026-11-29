@@ -1,0 +1,79 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "/tmp/osvcap/run/container/in/sbom.cdx.json",
+        "type": "sbom"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "libwebp",
+            "version": "0.6.1-2.1+deb11u1",
+            "ecosystem": "Debian:11",
+            "purl": "pkg:deb/debian/libwebp@0.6.1-2.1%2Bdeb11u1?arch=amd64\u0026distro=debian-11"
+          },
+          "groups": [
+            {
+              "ids": [
+                "DSA-5497-2"
+              ],
+              "aliases": [
+                "DSA-5497-2"
+              ],
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "affected": [
+                {
+                  "database_specific": {
+                    "source": "https://storage.googleapis.com/debian-osv/dsa-osv/DSA-5497-2.json"
+                  },
+                  "package": {
+                    "ecosystem": "Debian:11",
+                    "name": "libwebp",
+                    "purl": "pkg:deb/debian/libwebp?arch=source\u0026distro=bullseye"
+                  },
+                  "ranges": [
+                    {
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "0.6.1-2.1+deb11u2"
+                        }
+                      ],
+                      "type": "ECOSYSTEM"
+                    }
+                  ],
+                  "versions": [
+                    "0.6.1-2.1",
+                    "0.6.1-2.1+deb11u1"
+                  ]
+                }
+              ],
+              "id": "DSA-5497-2",
+              "modified": "2026-11-20T01:19:16.451036727Z",
+              "published": "2023-09-13T00:00:00Z",
+              "schema_version": "1.9.2",
+              "summary": "libwebp - security update",
+              "upstream": [
+                "CVE-2023-4863",
+                "DEBIAN-CVE-2023-4863"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "experimental_config": {
+    "licenses": {
+      "summary": false,
+      "allowlist": null
+    }
+  }
+}
