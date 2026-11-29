@@ -35,6 +35,7 @@ pub(super) fn argument() -> serde_json::Value {
             "id": "CLAIM-900",
             "statement": "The bounded synthetic widget change is acceptable.",
             "subject": "widget revision 0123456789abcdef",
+            "status": "supported",
             "evidence_refs": [CLAIM_EVIDENCE_REF]
         },
         "reasoning": [{

@@ -282,8 +282,9 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
     Ok(subjects)
 }
 
-/// The active criteria of a Quire coverage matrix: every `criteria[].id` whose
-/// `status` is not `retired`. A row or criterion of another shape refuses.
+/// The active criteria of the signed Test Matrix, the `requirements` array
+/// `quoin matrix --json` writes: every `criteria[].id` whose `static_status` is
+/// not `retired`. A row or criterion of another shape refuses.
 fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
     let mut required = BTreeSet::new();
@@ -299,9 +300,9 @@ fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> 
                 .filter(|id| !id.is_empty())
                 .ok_or_else(|| malformed("a criterion has no id"))?;
             let status = criterion
-                .get("status")
+                .get("static_status")
                 .and_then(Value::as_str)
-                .ok_or_else(|| malformed("a criterion has no status"))?;
+                .ok_or_else(|| malformed("a criterion has no static_status"))?;
             if status != "retired" {
                 required.insert(id.to_owned());
             }

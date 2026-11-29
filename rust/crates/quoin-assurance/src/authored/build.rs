@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use crate::argument::{
-    ArgumentError, ArgumentStatus, AssumptionStatus, AssuranceArgument, TopClaim,
+    ArgumentError, ArgumentStatus, AssumptionStatus, AssuranceArgument, ClaimStatus, TopClaim,
     parse_assurance_argument, reject,
 };
 use crate::discharge::DischargeReport;
@@ -385,6 +385,15 @@ fn open_reasons(
             "argument status is {}",
             argument_status_text(argument.status)
         ));
+    }
+    match argument.top_claim.status {
+        ClaimStatus::Challenged => {
+            reasons.push("the authored top claim status is challenged".to_owned());
+        }
+        ClaimStatus::Rejected => {
+            reasons.push("the authored top claim status is rejected".to_owned());
+        }
+        ClaimStatus::Open | ClaimStatus::Supported => {}
     }
     reasons.extend(claim_backing_reasons(&argument.top_claim, evidence));
     if reasoning.iter().any(|item| item.status == ViewStatus::Open) {

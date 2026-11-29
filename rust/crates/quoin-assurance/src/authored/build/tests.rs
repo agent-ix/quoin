@@ -282,7 +282,11 @@ fn tc_1925_a_claim_backed_by_resolved_evidence_passes_clean() {
 #[test]
 fn tc_1925_a_claim_with_no_evidence_references_is_unbacked() {
     let claim_without_refs = with(
-        &argument()["top_claim"],
+        &with(
+            &argument()["top_claim"],
+            "status",
+            serde_json::json!("open"),
+        ),
         "evidence_refs",
         serde_json::json!([]),
     );
@@ -296,6 +300,38 @@ fn tc_1925_a_claim_with_no_evidence_references_is_unbacked() {
         view.top_claim.reasons,
         vec!["the top claim has no evidence references".to_owned()]
     );
+}
+
+/// An author who records the claim as challenged or rejected is never
+/// overridden by a complete set of decisions; `open` and `supported` leave the
+/// verdict to the evaluation.
+#[trace("FR-047-AC-12")]
+#[test]
+fn an_authored_challenged_or_rejected_claim_is_never_reported_supported() {
+    for (authored, expected) in [
+        ("supported", ViewStatus::Supported),
+        ("open", ViewStatus::Supported),
+        ("challenged", ViewStatus::Open),
+        ("rejected", ViewStatus::Open),
+    ] {
+        let claim = with(
+            &argument()["top_claim"],
+            "status",
+            serde_json::json!(authored),
+        );
+        let view = build(
+            with(&argument(), "top_claim", claim),
+            vec![decision()],
+            AS_OF,
+        );
+        assert_eq!(view.top_claim.status, expected, "{authored}");
+        let reasons = if expected == ViewStatus::Open {
+            vec![format!("the authored top claim status is {authored}")]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(view.top_claim.reasons, reasons, "{authored}");
+    }
 }
 
 /// A claim citing a reference the evidence store has never heard of is

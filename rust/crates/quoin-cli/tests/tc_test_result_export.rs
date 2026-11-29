@@ -64,11 +64,10 @@ fn write_provenance(
         "sourceRevision": revision,
         "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
         "testMatrix": [{
-            "document": "spec/functional/FR-1.md",
             "id": "FR-1",
             "criteria": required
                 .iter()
-                .map(|id| json!({"id": id, "status": "tagged"}))
+                .map(|id| json!({"id": id, "static_status": "tagged"}))
                 .collect::<Vec<_>>(),
         }],
         "runs": runs,
@@ -791,8 +790,8 @@ fn tc_1792_104_a_run_record_must_be_for_the_suite_that_names_it() {
             "version": 2,
             "sourceRevision": REVISION,
             "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
-            "testMatrix": [{"document": "d", "id": "FR-1",
-                "criteria": [{"id": "FR-1-AC-1", "status": "tagged"}]}],
+            "testMatrix": [{"id": "FR-1",
+                "criteria": [{"id": "FR-1-AC-1", "static_status": "tagged"}]}],
             "runs": runs,
         });
         let path = root.path().join("lying.json");

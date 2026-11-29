@@ -83,7 +83,8 @@ a signed `FAILED` Test Result for the affected obligations.
 - The Quoin tag-attestation workflow SHALL set `suiteDeclarationsSha256` to the
   lowercase SHA-256 digest of the exact `spec/evidence/suites.md` bytes.
 - The Quoin tag-attestation workflow SHALL set `testMatrix` to the complete
-  canonical Quire Test Matrix computed at `sourceRevision`.
+  `requirements` array that `quoin matrix --json` writes at `sourceRevision`,
+  the shape FR-185 reads.
 - The Quoin tag-attestation workflow SHALL list `runs` in suite-id order with
   exactly `suite`, `recordPath`, and `sha256` for each expected run.
 - The Quoin tag-attestation workflow SHALL set each present run's `sha256` to

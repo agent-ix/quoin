@@ -48,7 +48,8 @@ mod types;
 pub use parse::parse_assurance_argument;
 pub use types::{
     ArgumentError, ArgumentKind, ArgumentStatus, Assumption, AssumptionStatus, AssuranceArgument,
-    Challenge, ChallengeStatus, Participant, Reasoning, Relationship, RelationshipType, TopClaim,
+    Challenge, ChallengeStatus, ClaimStatus, Participant, Reasoning, Relationship,
+    RelationshipType, TopClaim,
 };
 
 pub(crate) use instant::{instant_epoch_millis, js_trim_end, js_trim_is_empty};

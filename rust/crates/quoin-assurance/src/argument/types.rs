@@ -122,6 +122,23 @@ pub struct TopClaim {
     /// still serialise to the bytes it did before this field existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence_refs: Vec<String>,
+    /// What the author records about the claim. The module schema requires it.
+    pub status: ClaimStatus,
+}
+
+/// The author's recorded state of the top claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ClaimStatus {
+    /// Not yet decided.
+    Open,
+    /// Recorded as supported by the cited evidence, which is then required.
+    Supported,
+    /// Disputed.
+    Challenged,
+    /// Refused.
+    Rejected,
 }
 
 /// One step of reasoning, with the criteria that would make it sufficient.

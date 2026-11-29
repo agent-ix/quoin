@@ -9,7 +9,8 @@
     "top_claim": {
       "id": "CLAIM-900",
       "statement": "The bounded synthetic widget change is acceptable.",
-      "subject": "widget revision 0123456789abcdef"
+      "subject": "widget revision 0123456789abcdef",
+      "status": "open"
     },
     "reasoning": [
       {
@@ -2088,6 +2089,7 @@
           "id": "CLAIM-900",
           "statement": "S",
           "subject": "widget",
+          "status": "open",
           "confidence": "high"
         }
       }
@@ -2096,7 +2098,9 @@
       "name": "parse-argument/top-claim-missing-subject",
       "covers": ["FR-047-AC-1", "FR-047-AC-5"],
       "op": "parse_argument",
-      "overrides": { "top_claim": { "id": "CLAIM-900", "statement": "S" } }
+      "overrides": {
+        "top_claim": { "id": "CLAIM-900", "statement": "S", "status": "open" }
+      }
     },
     {
       "name": "parse-argument/top-claim-not-an-object",

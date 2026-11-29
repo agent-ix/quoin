@@ -14,8 +14,8 @@ use super::read::{
 };
 use super::types::{
     ArgumentKind, ArgumentStatus, Assumption, AssumptionStatus, AssuranceArgument, Challenge,
-    ChallengeStatus, Checked, Participant, Reasoning, Relationship, RelationshipType, TopClaim,
-    reject,
+    ChallengeStatus, Checked, ClaimStatus, Participant, Reasoning, Relationship, RelationshipType,
+    TopClaim, reject,
 };
 
 /// The twelve keys the retained implementation admits at the top level.
@@ -82,17 +82,29 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
     exact_keys(
         top,
         "top_claim",
-        &["id", "statement", "subject", "evidence_refs"],
+        &["id", "statement", "subject", "status", "evidence_refs"],
         &["evidence_refs"],
     )?;
-    // Optional (PLAT-965, PLAT-966): absent reads as empty so an argument
-    // authored before the field existed still parses. The field is new, so
-    // there is no retained null-tolerance to stay in parity with: an explicit
-    // null is a wrong shape and `string_array` refuses it like any other.
+    let top_status = literal(
+        top.get("status"),
+        "top_claim.status",
+        &[
+            ("open", ClaimStatus::Open),
+            ("supported", ClaimStatus::Supported),
+            ("challenged", ClaimStatus::Challenged),
+            ("rejected", ClaimStatus::Rejected),
+        ],
+    )?;
+    // Optional (PLAT-965, PLAT-966) unless the claim is recorded `supported`:
+    // absent reads as empty, and an explicit null is a wrong shape that
+    // `string_array` refuses like any other.
     let top_evidence_refs = match top.get("evidence_refs") {
         None => Vec::new(),
         present => string_array("top_claim.evidence_refs", present, false)?,
     };
+    if top_status == ClaimStatus::Supported && top_evidence_refs.is_empty() {
+        return reject("top_claim.evidence_refs is required when top_claim.status is supported");
+    }
 
     let mut reasoning = Vec::new();
     for (index, item) in array_at(object, "reasoning")?.iter().enumerate() {
@@ -334,6 +346,7 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
             statement: string_at(top, "statement")?,
             subject: string_at(top, "subject")?,
             evidence_refs: top_evidence_refs,
+            status: top_status,
         },
         reasoning,
         assumptions,
@@ -352,6 +365,7 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
 )]
 mod tests {
     use super::parse_assurance_argument;
+    use ix_trace_rs::trace;
 
     fn base() -> serde_json::Value {
         serde_json::json!({
@@ -364,7 +378,8 @@ mod tests {
             "top_claim": {
                 "id": "CLAIM-900",
                 "statement": "The bounded synthetic widget change is acceptable.",
-                "subject": "widget revision 0123456789abcdef"
+                "subject": "widget revision 0123456789abcdef",
+                "status": "open"
             },
             "reasoning": [{
                 "id": "ARG-900",
@@ -494,6 +509,48 @@ mod tests {
             parse_assurance_argument(&argument).is_err(),
             "an explicit null evidence_refs must be refused, not read as empty"
         );
+    }
+
+    /// The module schema's claim: `status` is required and closed, and a
+    /// `supported` claim lists its evidence.
+    #[trace("FR-047-AC-11")]
+    #[test]
+    fn top_claim_status_is_required_closed_and_needs_evidence_when_supported() {
+        let with_claim = |status: Option<&str>, refs: Option<serde_json::Value>| {
+            let mut argument = base();
+            let claim = argument["top_claim"].as_object_mut().unwrap();
+            claim.remove("status");
+            if let Some(status) = status {
+                claim.insert("status".to_owned(), serde_json::json!(status));
+            }
+            if let Some(refs) = refs {
+                claim.insert("evidence_refs".to_owned(), refs);
+            }
+            parse_assurance_argument(&argument)
+        };
+        let evidence = serde_json::json!(["ix://widget/evidence-1"]);
+
+        for (authored, refs) in [
+            ("open", None),
+            ("challenged", None),
+            ("rejected", None),
+            ("supported", Some(evidence)),
+        ] {
+            let parsed = with_claim(Some(authored), refs).expect(authored);
+            assert_eq!(
+                serde_json::to_value(&parsed).unwrap()["top_claim"]["status"],
+                authored
+            );
+        }
+
+        for refs in [None, Some(serde_json::json!([]))] {
+            assert!(
+                with_claim(Some("supported"), refs).is_err(),
+                "a supported claim without evidence is refused"
+            );
+        }
+        assert!(with_claim(None, None).is_err(), "status is required");
+        assert!(with_claim(Some("accepted"), None).is_err());
     }
 
     #[test]

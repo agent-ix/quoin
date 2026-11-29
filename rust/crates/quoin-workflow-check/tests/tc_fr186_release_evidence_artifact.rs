@@ -176,7 +176,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     );
     write_script(
         &bin.join("quoin"),
-        "#!/bin/sh\nset -eu\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"document\":\"FR-186\",\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"status\":\"active\"}]}]}'\n",
+        "#!/bin/sh\nset -eu\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"static_status\":\"tagged\"}]}]}'\n",
     );
     let runner_temp = temp.path().join("runner-temp");
     fs::create_dir_all(&runner_temp).expect("create runner temp directory");
@@ -244,7 +244,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         fs::read(artifact_root.join("test-matrix.json")).expect("complete matrix retained");
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&matrix).expect("matrix JSON"),
-        serde_json::json!([{"document":"FR-186","id":"FR-186","criteria":[{"id":"FR-186-AC-4","status":"active"}]}])
+        serde_json::json!([{"id":"FR-186","criteria":[{"id":"FR-186-AC-4","static_status":"tagged"}]}])
     );
     let predicate: serde_json::Value = serde_json::from_slice(
         &fs::read(runner_temp.join("execution-provenance-predicate.json"))

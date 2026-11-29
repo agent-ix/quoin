@@ -9,6 +9,7 @@ top_claim:
   id: CLAIM-1018-B
   statement: The bounded synthetic widget change is acceptable.
   subject: widget revision 0123456789abcdef
+  status: open
   evidence_refs:
     - "evidence://discharge/widget-1018"
 reasoning:

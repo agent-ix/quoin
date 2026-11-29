@@ -34,6 +34,13 @@ states, `quoin_finding_types::FindingKind`) SHALL keep the top claim open,
 with one reason per failing reference, in authored order, naming the
 reference and which condition failed.
 
+The top claim SHALL carry the module contract's `status`, one of `open`,
+`supported`, `challenged` or `rejected`, and a `supported` claim SHALL list
+`evidence_refs`. The authored status never makes the view supported: `open` and
+`supported` leave the verdict to the evaluation above. An authored `challenged`
+or `rejected` claim SHALL keep the view's top claim open, with a reason naming
+the authored status.
+
 ## Inputs
 
 An operation that renders an already-built discharge report document
@@ -57,6 +64,8 @@ verified.
 | FR-047-AC-8 | The top claim is reported unbacked — kept open, with a stated reason — when it has no evidence references, when a cited reference does not resolve in the caller's evidence index, or when a cited reference is recorded stale or vacuous; every failing reference is reported, and an evidence index naming one reference twice is refused. | Test |
 | FR-047-AC-9 | When an authored challenge's current view status is open, `--gsn` exports it as a `counter_claim` node connected to its target by a `challenges` edge, never as a context node; the top claim remains open. | Test |
 | FR-047-AC-10 | When an authored challenge is open, SACM retains its counter-claim Claim and either its counter inference or its unmapped strategy-target diagnostic as specified by [FR-226](./FR-226-sacm-export.md). The top claim remains open with or without signed acceptance metadata. | Test |
+| FR-047-AC-11 | An argument whose `top_claim.status` is `open`, `challenged`, `rejected`, or `supported` with at least one evidence reference parses and keeps that status; a missing or other status, and a `supported` claim with no evidence reference, are refused. | Test |
+| FR-047-AC-12 | With every criterion decided and every reference resolved, an authored `challenged` or `rejected` top claim is reported open with a reason naming that status; `open` and `supported` are reported supported. | Test |
 
 ## Constraints
 

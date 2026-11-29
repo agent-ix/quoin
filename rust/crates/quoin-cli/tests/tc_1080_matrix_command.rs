@@ -814,6 +814,92 @@ fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
     );
 }
 
+/// The release workflow signs the `requirements` array `quoin matrix --json`
+/// writes; the export takes its population from exactly that array.
+#[trace("FR-185-AC-13")]
+#[test]
+fn tc_1080_215_the_matrix_json_requirements_export_as_a_test_result() {
+    let fixture = populated();
+    let matrix: Value =
+        serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
+
+    let suites = b"# suites\n";
+    fixture.write(
+        "spec/evidence/suites.md",
+        std::str::from_utf8(suites).unwrap(),
+    );
+    let evidence = fixture.repo().join("spec/evidence");
+    let record = std::fs::read_dir(evidence.join("runs/unit"))
+        .unwrap()
+        .next()
+        .expect("the unit run record")
+        .unwrap()
+        .path();
+    let revision = "0123456789abcdef0123456789abcdef01234567";
+    let digest = "a".repeat(64);
+    let statement = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": "artifact", "digest": {"sha256": digest}}],
+        "predicateType": "application/vnd.agent-ix.execution-provenance.v2+json",
+        "predicate": {
+            "version": 2,
+            "sourceRevision": revision,
+            "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites),
+            "testMatrix": matrix["requirements"],
+            "runs": [{
+                "suite": "unit",
+                "recordPath": record.strip_prefix(&evidence).unwrap().to_str().unwrap(),
+                "sha256": quoin_store::attachment::sha256_hex(&std::fs::read(&record).unwrap()),
+            }],
+        },
+    });
+    let bundle = fixture.write(
+        "provenance.json",
+        &serde_json::json!({
+            "dsseEnvelope": {
+                "payloadType": "application/vnd.in-toto+json",
+                "payload": base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    statement.to_string(),
+                ),
+                "signatures": [{"sig": "AAAA"}],
+            },
+        })
+        .to_string(),
+    );
+    let subject = fixture.write(
+        "subject.json",
+        &serde_json::json!([{
+            "name": "artifact",
+            "digest": {"sha256": digest},
+            "annotations": {"revision": revision},
+        }])
+        .to_string(),
+    );
+    let output = fixture.repo().join("statement.json");
+    fixture.ok(&[
+        "evidence",
+        "export-test-result",
+        "--subject",
+        subject.to_str().unwrap(),
+        "--execution-provenance",
+        bundle.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--evidence-dir",
+        evidence.to_str().unwrap(),
+    ]);
+    let exported: Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(
+        exported["predicate"]["passedTests"],
+        serde_json::json!(["FR-001-AC-1"])
+    );
+    assert_eq!(
+        exported["predicate"]["failedTests"],
+        serde_json::json!(["FR-001-AC-2", "FR-001-AC-3"])
+    );
+}
+
 /// The public matrix preserves engine parent groups, including empty groups.
 #[trace("FR-165-AC-22")]
 #[test]
