@@ -657,7 +657,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[trace("FR-099-AC-10")]
+    #[trace("FR-099-AC-10", "FR-021-AC-3", "FR-021-AC-4")]
     #[test]
     fn ix_flow_exit_signal_and_spawn_failures_have_distinct_diagnostics() {
         use std::os::unix::fs::PermissionsExt;

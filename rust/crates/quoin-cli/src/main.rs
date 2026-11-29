@@ -200,6 +200,7 @@ fn emit_error_to<'a>(
 }
 
 /// No command, `--help`, or help for a command that does not exist.
+#[implements("FR-003-AC-1", "FR-003-AC-3")]
 fn is_root_help_request(arguments: &[OsString]) -> bool {
     let is_help = |flag: &OsString| flag == "--help" || flag == "-h";
     match arguments {

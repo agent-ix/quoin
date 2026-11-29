@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
@@ -255,6 +256,7 @@ fn source_label(source: &str) -> &str {
         _ => "nothing",
     }
 }
+#[implements("FR-013-AC-4")]
 fn available(name: &str, entries: &[serde_json::Value]) -> String {
     let mut names = entries
         .iter()

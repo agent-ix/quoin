@@ -488,7 +488,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-187-AC-5")]
+    #[trace("FR-187-AC-5", "FR-187-CON-2")]
     #[test]
     fn redirected_response_outside_public_origin_is_refused() {
         for final_url in ["http://registry.npmjs.org/demo", "https://example.org/demo"] {
@@ -552,7 +552,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-187-AC-6")]
+    #[trace("FR-187-AC-6", "FR-187-CON-3")]
     #[test]
     fn metadata_body_over_limit_is_rejected() {
         let transport = FixtureTransport::new(vec![response(
@@ -573,7 +573,7 @@ mod tests {
         assert!(matches!(error, ModulesError::ResourceBoundExceeded { .. }));
     }
 
-    #[trace("FR-187-AC-7")]
+    #[trace("FR-187-AC-7", "FR-187-CON-4")]
     #[test]
     fn compressed_tarball_over_limit_is_rejected() {
         let tarball = "https://registry.npmjs.org/demo/-/demo-1.0.0.tgz";
@@ -598,7 +598,7 @@ mod tests {
         assert!(matches!(error, ModulesError::ResourceBoundExceeded { .. }));
     }
 
-    #[trace("FR-187-AC-8")]
+    #[trace("FR-187-AC-8", "FR-187-CON-5")]
     #[test]
     fn declared_extracted_bytes_over_limit_are_rejected_before_copy() {
         let temp = tempfile::tempdir().expect("temp extraction");
@@ -612,7 +612,7 @@ mod tests {
         assert!(!temp.path().join(path).exists());
     }
 
-    #[trace("FR-187-AC-9")]
+    #[trace("FR-187-AC-9", "FR-187-CON-6")]
     #[test]
     fn archive_entry_count_over_limit_is_rejected() {
         let encoder = GzEncoder::new(Vec::new(), Compression::fast());
