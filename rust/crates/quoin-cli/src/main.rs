@@ -18,6 +18,7 @@ mod anomaly;
 mod assurance;
 mod catalog;
 mod change_assurance;
+mod ci_collector;
 mod class_obligations;
 mod completeness;
 mod config;
@@ -32,9 +33,11 @@ mod formalization_records;
 mod help;
 mod intake_order;
 mod invocation;
+mod manual_acts;
 mod matrix;
 mod measurement;
 mod module;
+mod observe;
 mod plugin;
 mod profile;
 mod release;
@@ -375,6 +378,9 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
     if let Some(("module", module)) = matches.subcommand() {
         return module::run(module);
     }
+    if let Some(("observe", observe)) = matches.subcommand() {
+        return observe::run(observe);
+    }
     if let Some(("profile", profile)) = matches.subcommand() {
         return profile::run(profile);
     }
@@ -509,6 +515,7 @@ fn command() -> Command {
         .subcommand(discharge::command())
         .subcommand(dossier::command())
         .subcommand(module::command())
+        .subcommand(observe::command())
         .subcommand(profile::command())
         .subcommand(measurement::command())
         .subcommand(plugin::command())

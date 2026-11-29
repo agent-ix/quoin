@@ -17,8 +17,8 @@ use quire_rs::coverage::CoverageMatrixStatus;
 use quire_rs::evidence::CauseCode;
 use quoin_evidence::adapters::parse_differential_report;
 use quoin_evidence::qualify::{
-    ActorAdmission, CiAssociation, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION,
-    RetainedRun, RunObservation,
+    ActorAdmission, CiAssociation, CiExecution, ExecutionAssociation, HostObservations,
+    POSITIVE_USE_DECISION, RetainedRun, RunObservation,
 };
 use quoin_evidence::record::{RecordRequest, record_run_with_analysis_projection};
 use quoin_evidence::store::read_bindings;
@@ -132,22 +132,59 @@ fn admitted() -> HostObservations {
     HostObservations {
         reliance: Some(decision()),
         selected_head: Some(HEAD.to_owned()),
-        selected_head_conflict: false,
+        ..HostObservations::default()
     }
+}
+
+/// The admitted CI execution of the analysis act: the observed workflow,
+/// dispatcher, runner and the one run-package invocation.
+fn analysis_execution(file: &str) -> ExecutionAssociation {
+    let invocation = format!("run-package:{file}");
+    let targets = [AC1, AC2].map(|id| {
+        serde_json::json!({"source": "fixture", "document": "spec", "id": id, "origin": "criterion"})
+    });
+    let observation = serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "job": "analysis",
+        "selection": {"targets": targets},
+        "invocations": [{
+            "id": invocation,
+            "procedure": "run-package",
+            "argv": ["filament-analyze", "run-package", "--z3", "/z3", "--cvc5", "/cvc5",
+                "--producer-execute", "/producer", "--output", "report.json"],
+            "tool": {"name": "filament-analyze", "version": "0.1.0"},
+            "features": [],
+            "env": {},
+            "config_sources": [],
+            "exit_code": 0,
+            "result": "pass"
+        }]
+    }))
+    .unwrap();
+    ExecutionAssociation::Ci(Box::new(CiExecution {
+        association: CiAssociation {
+            system: "github".to_owned(),
+            project: "agent-ix/quoin".to_owned(),
+            run: "100".to_owned(),
+            attempt: "1".to_owned(),
+            job: "analysis".to_owned(),
+            invocation,
+        },
+        workflow_path: ".github/workflows/evidence-observation.yml".to_owned(),
+        reference: "refs/heads/main".to_owned(),
+        event: "workflow_dispatch".to_owned(),
+        dispatcher: "owner-1".to_owned(),
+        dispatcher_is_owner: true,
+        runner_labels: vec!["ubuntu-24.04".to_owned()],
+        observation,
+    }))
 }
 
 fn admitted_run(file: &str) -> RunObservation {
     RunObservation {
         run_kind: Some("analysis".to_owned()),
         performed_revision: Some(HEAD.to_owned()),
-        execution: Some(ExecutionAssociation::Ci(CiAssociation {
-            system: "github".to_owned(),
-            project: "agent-ix/quoin".to_owned(),
-            run: "100".to_owned(),
-            attempt: "1".to_owned(),
-            job: "analysis".to_owned(),
-            invocation: format!("run-package:{file}"),
-        })),
+        execution: Some(analysis_execution(file)),
         actor: Some(ActorAdmission {
             actor: "signer-1".to_owned(),
             admission_ref: "admission-7".to_owned(),

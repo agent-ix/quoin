@@ -109,6 +109,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Record and inspect versioned QA measurements.",
     ),
     ("module", crate::module::ABOUT),
+    ("observe", crate::observe::ABOUT),
     ("profile", "Evaluate the selected source profile."),
     ("release", crate::release::ABOUT),
     (

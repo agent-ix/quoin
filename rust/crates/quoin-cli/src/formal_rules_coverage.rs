@@ -146,16 +146,13 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
-    let run_observations =
-        crate::run_observation::read_run_observations(&values(arguments, "run-observation"))?;
-    let signature_verifier = crate::analysis_evidence::signature_verifier(arguments)?;
+    let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
     let analysis = match crate::analysis_evidence::compute(
         repo_text,
         &modules,
         &store.payload,
         &obligations,
-        &run_observations,
-        signature_verifier.as_ref(),
+        &host,
     ) {
         Ok(analysis) => analysis,
         Err(failure) => return failure.settle(),

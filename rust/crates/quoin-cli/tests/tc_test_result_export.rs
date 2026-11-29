@@ -34,6 +34,19 @@ fn write_provenance(
     suites: &[&str],
     revision: &str,
 ) -> PathBuf {
+    let criteria = required
+        .iter()
+        .map(|id| json!({"id": id, "static_status": "tagged", "method": "Test"}))
+        .collect::<Vec<_>>();
+    write_provenance_with_criteria(evidence, &criteria, suites, revision)
+}
+
+fn write_provenance_with_criteria(
+    evidence: &Path,
+    criteria: &[Value],
+    suites: &[&str],
+    revision: &str,
+) -> PathBuf {
     let suites_md = b"# suites
 ";
     fs::write(evidence.join("suites.md"), suites_md).expect("suites written");
@@ -65,10 +78,7 @@ fn write_provenance(
         "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
         "testMatrix": [{
             "id": "FR-1",
-            "criteria": required
-                .iter()
-                .map(|id| json!({"id": id, "static_status": "tagged"}))
-                .collect::<Vec<_>>(),
+            "criteria": criteria,
         }],
         "runs": runs,
     });
@@ -336,6 +346,33 @@ fn tc_1792_100_complete_pass_needs_the_declared_population() {
         Some(2)
     );
     assert!(!output.exists());
+}
+
+/// Inspection obligations stay outside the in-toto Test Result population.
+#[trace("FR-185-AC-10", "FR-186-AC-6")]
+#[test]
+fn tc_fr186_inspection_criterion_is_not_reported_as_a_test_result() {
+    let (root, subject, evidence) = all_passing();
+    let output = root.path().join("statement.json");
+    let criteria = [
+        json!({"id":"FR-1-AC-1","static_status":"tagged","method":"Test"}),
+        json!({"id":"FR-1-AC-3","static_status":"tagged","method":"Inspection"}),
+    ];
+    let provenance =
+        write_provenance_with_criteria(&evidence, &criteria, &["suite-pass"], REVISION);
+
+    let result = invoke_with(&subject, &output, &evidence, &provenance);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "inspection criteria must not be judged as missing Test bindings: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let (verdict, passed, warned, failed) = lists(&output);
+    assert_eq!(verdict, "PASSED");
+    assert_eq!(passed, json!(["FR-1-AC-1"]));
+    assert_eq!(warned, json!([]));
+    assert_eq!(failed, json!([]));
 }
 
 /// Revision binding: a provenance for another revision refuses (the
@@ -791,7 +828,7 @@ fn tc_1792_104_a_run_record_must_be_for_the_suite_that_names_it() {
             "sourceRevision": REVISION,
             "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
             "testMatrix": [{"id": "FR-1",
-                "criteria": [{"id": "FR-1-AC-1", "static_status": "tagged"}]}],
+                "criteria": [{"id": "FR-1-AC-1", "static_status": "tagged", "method": "Test"}]}],
             "runs": runs,
         });
         let path = root.path().join("lying.json");
