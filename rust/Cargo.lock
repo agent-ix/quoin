@@ -11,7 +11,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "agent-ix-engineering-assurance-campaign"
 version = "0.0.0"
-source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.12.0#3b96b12eeb72ab5e1fdabe21144a4ce46980af94"
+source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.12.1#f6b682c16adc93250637679759b8a866870cd682"
 dependencies = [
  "serde",
 ]
@@ -572,8 +572,8 @@ dependencies = [
 
 [[package]]
 name = "engineering-assurance"
-version = "0.12.0"
-source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.12.0#3b96b12eeb72ab5e1fdabe21144a4ce46980af94"
+version = "0.12.1"
+source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.12.1#f6b682c16adc93250637679759b8a866870cd682"
 dependencies = [
  "agent-ix-engineering-assurance-campaign",
  "nix",
