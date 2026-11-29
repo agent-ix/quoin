@@ -849,7 +849,7 @@ fn a_report_from_supplied_facts_resolves_their_refs_against_the_store() {
 /// policy: a recorded direct fact with no `approvalRef` is compliant while the
 /// clause needs no approval, and stops being so once the selected module
 /// declares an approval role for it.
-#[trace("FR-140-AC-3", "FR-208-AC-1")]
+#[trace("FR-208-AC-1")]
 #[test]
 fn the_pack_matrix_applies_the_selected_modules_approval_policy() {
     let host = store_with_run();
