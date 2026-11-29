@@ -9,7 +9,7 @@
 
 use ix_trace_rs::implements;
 use quoin_quire_types::TargetLocus;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::premises::{refusal, reliance};
 use super::{
@@ -26,7 +26,7 @@ pub const WAIVER_PROTOCOL: &str = "quoin.waiver/v1";
 pub const INSPECTION_METHOD: &str = "Inspection";
 
 /// A signed Inspection attestation.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InspectionAttestation {
     /// Always [`INSPECTION_PROTOCOL`].
@@ -42,7 +42,7 @@ pub struct InspectionAttestation {
 }
 
 /// One inspected target.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InspectedTarget {
     /// The exact FR-078 target.
@@ -54,7 +54,7 @@ pub struct InspectedTarget {
 }
 
 /// One inspection question.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InspectionQuestion {
     /// The question id.
@@ -68,7 +68,7 @@ pub struct InspectionQuestion {
 }
 
 /// An inspection finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Finding {
     /// The question is satisfied.
@@ -78,7 +78,7 @@ pub enum Finding {
 }
 
 /// The bounded reasons CI cannot perform an act.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CiNotApplicable {
     /// The question needs a person's judgement.
@@ -102,7 +102,7 @@ impl CiNotApplicable {
 }
 
 /// A signed waiver: a named person's decision not to require the act.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Waiver {
     /// Always [`WAIVER_PROTOCOL`].
