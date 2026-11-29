@@ -9,6 +9,8 @@
     reason = "integration-test assertions use panics as the failure report"
 )]
 
+mod installed_binary;
+
 use ix_trace_rs::trace;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -93,7 +95,7 @@ impl Fixture {
     }
 
     fn record_as(&self, tool: &str, results: &Path, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_quoin"))
+        Command::new(installed_binary::quoin_binary())
             .args([
                 "evidence",
                 "record",

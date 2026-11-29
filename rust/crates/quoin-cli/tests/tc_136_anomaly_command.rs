@@ -16,6 +16,8 @@
 //! That checkout must hold `tests/fixtures/anomaly` (spec-artifacts-process
 //! PLAT-1415, #140); nothing is copied into this repository.
 
+mod installed_binary;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -49,7 +51,7 @@ fn fixtures() -> PathBuf {
 }
 
 fn quoin(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quoin"))
+    Command::new(installed_binary::quoin_binary())
         .args(args)
         .output()
         .unwrap()
@@ -175,7 +177,7 @@ fn a_missing_scope_or_module_is_refused_by_name_with_a_status_unlike_findings() 
 fn git_that_cannot_run_is_an_error_not_a_silent_not_applicable() {
     let scope = scope();
     let module = module_with_hazard();
-    let out = Command::new(env!("CARGO_BIN_EXE_quoin"))
+    let out = Command::new(installed_binary::quoin_binary())
         .args([
             "anomaly",
             "check",
@@ -194,4 +196,55 @@ fn git_that_cannot_run_is_an_error_not_a_silent_not_applicable() {
             .unwrap()
             .contains("not applicable")
     );
+}
+
+/// An `Anomaly` document the test writes, with one assessment row per
+/// `(kind, target, impact)`. It needs no module checkout, so the self-test
+/// runner can create it (FR-235).
+fn written_anomaly(id: &str, rows: &[(&str, &str, &str)]) -> String {
+    use std::fmt::Write as _;
+    let mut text = format!(
+        "---\nid: {id}\ntitle: \"{id}\"\ntype: Anomaly\nstatus: assessed\nsafety_impact: assessed\n---\n\
+         # {id}\n\n## Safety Impact Assessment\n\n| Kind | Target | Impact | Rationale |\n\
+         | --- | --- | --- | --- |\n"
+    );
+    for (kind, target, impact) in rows {
+        writeln!(text, "| {kind} | {target} | {impact} | why |").unwrap();
+    }
+    text
+}
+
+#[trace("FR-136-AC-7")]
+#[test]
+fn refs_names_the_anomaly_that_assesses_a_target_over_test_written_records() {
+    let scope = tempfile::tempdir().unwrap();
+    for id in ["HAZ-001", "HAZ-002", "HAZ-003"] {
+        std::fs::write(
+            scope.path().join(format!("{id}.md")),
+            format!("---\nid: {id}\ntype: hazard\nobject: hazard\n---\n# {id}\n"),
+        )
+        .unwrap();
+    }
+    for (id, target) in [("AN-001", "HAZ-001"), ("AN-002", "HAZ-002")] {
+        std::fs::write(
+            scope.path().join(format!("{id}.md")),
+            written_anomaly(id, &[("Hazard", target, "Violates")]),
+        )
+        .unwrap();
+    }
+    let scope_arg = scope.path().to_str().unwrap();
+    let refs = |target: &str| {
+        let out = quoin(&["anomaly", "refs", target, "--scope", scope_arg, "--json"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(
+        refs("HAZ-001"),
+        serde_json::json!([{"anomaly": "AN-001", "kind": "Hazard", "impact": "Violates"}])
+    );
+    assert_eq!(refs("HAZ-003"), serde_json::json!([]));
 }

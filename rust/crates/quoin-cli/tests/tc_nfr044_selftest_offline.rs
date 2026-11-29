@@ -58,12 +58,13 @@ fn a_self_test_run_succeeds_with_the_network_disabled_and_an_empty_home() {
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = --list ]; then printf '%s: test\\n' {first} {second}; exit 0; fi\nwhile read -r name _; do case \"$name\" in lo:|Inter-*|face) ;; *) exit 1 ;; esac; done < /proc/net/dev\necho \"test $2 ... ok\"\n"
     );
-    quoin_test_support::write_script(&directory.join("quoin-selftest-runner"), script.as_bytes())
+    quoin_test_support::write_script(&directory.join("tc_selftest_runner"), script.as_bytes())
         .expect("publish the runner script");
 
     let record_path = root.path().join("record.json");
     let output = Command::new("unshare")
-        .args(["-rn", "--", quoin, "selftest", "--run", "--out"])
+        .args(["-rn", "--", quoin, "selftest", "--run"])
+        .args(["--case", first, "--case", second, "--out"])
         .arg(&record_path)
         .current_dir(&work)
         .env("HOME", &home)

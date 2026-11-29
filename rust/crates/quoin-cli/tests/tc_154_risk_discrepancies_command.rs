@@ -14,6 +14,8 @@
 //! The record types come from `spec-objects-safety`, read in place from
 //! `SPEC_OBJECTS_SAFETY_DIR` or the checkout next to this repository.
 
+mod installed_binary;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 #[cfg(feature = "nfr-100-performance-test")]
@@ -39,7 +41,7 @@ fn module_root() -> PathBuf {
 
 fn discrepancies(scope: &Path, extra: &[&str]) -> Output {
     let executable =
-        std::env::var_os("QUOIN_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_quoin").into());
+        std::env::var_os("QUOIN_BIN").unwrap_or_else(|| installed_binary::quoin_binary().into());
     Command::new(executable)
         .args(["risk", "discrepancies"])
         .arg(scope)
@@ -232,5 +234,63 @@ fn one_discrepancy_run_over_5000_residual_risks_finishes_within_10_seconds() {
     assert!(
         elapsed <= Duration::from_secs(10),
         "one run over 5,000 residual-risk records took {elapsed:?}, above 10 seconds"
+    );
+}
+
+/// A module the test writes that declares only the record types the report
+/// reads. It needs no module checkout, so the self-test runner can create it
+/// (FR-235).
+fn written_module(dir: &Path) -> PathBuf {
+    let module = dir.join("module");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::write(
+        module.join("manifest.yaml"),
+        "manifest_version: 1.0.0\nname: written-risk\nversion: 0.0.0\narchetypes: []\nobject_types:\n\
+         - name: acceptability_policy\n- name: risk_estimate\n- name: residual_risk\n- name: benefit_risk\n",
+    )
+    .unwrap();
+    module
+}
+
+#[trace("FR-154-AC-1", "FR-154-AC-2")]
+#[test]
+fn a_test_written_module_reports_an_accepted_risk_outside_the_acceptable_region() {
+    let work = tempfile::tempdir().unwrap();
+    let records = work.path().join("records");
+    std::fs::create_dir(&records).unwrap();
+    with_a_finding(&records);
+
+    let out = Command::new(installed_binary::quoin_binary())
+        .args(["risk", "discrepancies"])
+        .arg(&records)
+        .arg("--module")
+        .arg(written_module(work.path()))
+        .args(["--format", "json", "--strict"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        report,
+        serde_json::json!({
+            "attribution": "Regions come from the project's policy. Decisions come from the named person who made them.",
+            "findings": [{
+                "finding": "accepted-outside-acceptable-region",
+                "refs": {
+                    "residual_risk": "RR-1",
+                    "estimate": "EST-1",
+                    "decision": "accepted",
+                    "region": "High",
+                    "policy": "POL-1",
+                    "benefit_risk": [],
+                    "region_missing": null
+                }
+            }]
+        })
     );
 }

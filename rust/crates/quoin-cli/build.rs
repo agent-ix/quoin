@@ -6,6 +6,7 @@
 //! build identifies its distance and commit. Source archives have no Git
 //! metadata, so their Cargo package version remains the deterministic fallback.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::{fmt::Write as _, io};
 
@@ -21,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let version = build_version::resolve_version(Path::new("."), env!("CARGO_PKG_VERSION"));
     println!("cargo:rustc-env=QUOIN_VERSION={version}");
     embed_validation_inputs()?;
+    embed_selftest_cases()?;
     Ok(())
 }
 
@@ -136,4 +138,87 @@ fn output_directory() -> io::Result<std::path::PathBuf> {
     std::env::var_os("OUT_DIR")
         .map(std::path::PathBuf::from)
         .ok_or_else(|| io::Error::other("Cargo did not set OUT_DIR for the build script"))
+}
+
+/// Generate the self-test case table from `selftest-tests.txt`, taking each
+/// listed test's criteria from its `#[trace(...)]` attribute. A listed test
+/// that does not exist, is not traced, traces something other than a criterion
+/// or is listed twice fails the build.
+fn embed_selftest_cases() -> io::Result<()> {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let list = crate_root.join("selftest-tests.txt");
+    println!("cargo:rerun-if-changed={}", list.display());
+    let mut generated = String::from("const SELF_TEST_CASES: &[SelfTestCase] = &[\n");
+    let mut names = BTreeSet::new();
+    for line in std::fs::read_to_string(&list)?.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (target, name) = line.split_once(' ').ok_or_else(|| {
+            io::Error::other(format!("self-test line {line:?} is not `<target> <test>`"))
+        })?;
+        let source = crate_root.join("tests").join(format!("{target}.rs"));
+        println!("cargo:rerun-if-changed={}", source.display());
+        let criteria = traced_criteria(&std::fs::read_to_string(&source)?, name)
+            .ok_or_else(|| io::Error::other(format!("no traced test {name} in {target}")))?;
+        if let Some(id) = criteria.iter().find(|id| !is_criterion_id(id)) {
+            return Err(io::Error::other(format!(
+                "self-test {name} traces {id}, which is not a criterion id"
+            )));
+        }
+        if !names.insert(name.to_owned()) {
+            return Err(io::Error::other(format!(
+                "self-test {name} is listed twice"
+            )));
+        }
+        let _ = writeln!(
+            generated,
+            "SelfTestCase {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?} }},"
+        );
+    }
+    generated.push_str("];\n");
+    std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)
+}
+
+/// The ids traced by the `#[test]` function `name`, read from the attributes
+/// directly above it and from no earlier item.
+fn traced_criteria(source: &str, name: &str) -> Option<Vec<String>> {
+    let (before, _) = source.split_once(&format!("\nfn {name}("))?;
+    // Walk up from the function while the lines can only belong to it: the
+    // first line of any earlier item ends the walk.
+    let mut attributes = before
+        .lines()
+        .rev()
+        .take_while(|line| {
+            line.is_empty()
+                || ["#[", "//", ")]", " "]
+                    .iter()
+                    .any(|start| line.starts_with(start))
+        })
+        .filter(|line| !line.starts_with("//"))
+        .collect::<Vec<_>>();
+    attributes.reverse();
+    let attributes = attributes.join("\n");
+    if !attributes.contains("#[test]") {
+        return None;
+    }
+    let criteria = attributes
+        .split("#[trace(")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(")]"))
+        .flat_map(|(ids, _)| ids.split(','))
+        .map(|id| id.trim().trim_matches('"').to_owned())
+        .filter(|id| !id.is_empty())
+        .collect::<Vec<_>>();
+    (!criteria.is_empty()).then_some(criteria)
+}
+
+/// Whether `id` has the shape `<FR|NFR|StR>-<n>-<AC|CON|M>-<n>`.
+fn is_criterion_id(id: &str) -> bool {
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    matches!(
+        id.split('-').collect::<Vec<_>>().as_slice(),
+        ["FR" | "NFR" | "StR", requirement, "AC" | "CON" | "M", item]
+            if number(requirement) && number(item)
+    )
 }

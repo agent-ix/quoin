@@ -78,7 +78,7 @@ publish = false
 [workspace.dependencies]
 base64 = "=0.22.1"
 packageurl = "=0.7.1"
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", rev = "acce52e151a33aeed422d5dcd848e320526184ba" }
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.64.0" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", branch = "main" }
 filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", tag = "v0.1.0" }
 filament-contract-model = { git = "https://github.com/agent-ix/filament-contract-ir", branch = "main", version = "=0.1.0" }
