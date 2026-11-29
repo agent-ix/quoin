@@ -125,6 +125,7 @@ impl HostCatalog {
         }
     }
 
+    #[implements("FR-007-AC-4")]
     fn default_candidates(&self) -> std::io::Result<Vec<PathBuf>> {
         let mut candidates = self.env_roots.clone();
         let installed = self.default_home.as_path().join("filament").join("modules");

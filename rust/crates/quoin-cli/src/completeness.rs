@@ -230,6 +230,7 @@ fn module_snapshot(roots: &[String]) -> Result<Vec<serde_json::Value>, String> {
     Ok(modules)
 }
 
+#[implements("FR-006-AC-5")]
 fn locate(candidate: &Path) -> Option<PathBuf> {
     if candidate.join("manifest.yaml").is_file() {
         return Some(candidate.to_path_buf());
@@ -264,6 +265,7 @@ fn default_roots() -> Vec<String> {
 }
 
 /// The module directories installed under `home`, in name order.
+#[implements("FR-007-AC-4")]
 fn installed_roots(home: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(home.join("filament/modules")) else {
         return Vec::new();
