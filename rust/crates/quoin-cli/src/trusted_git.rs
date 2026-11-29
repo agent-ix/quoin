@@ -10,8 +10,11 @@ use std::ffi::OsStr;
 use std::io::{Seek, Write};
 use std::process::{Command, Output, Stdio};
 
+use ix_trace_rs::implements;
+
 /// Git reading the objects and files as they are: no replacement refs or
 /// grafts, and no monitor or cache that answers for the work tree.
+#[implements("FR-116-AC-22")]
 pub(crate) fn command(repo: impl AsRef<OsStr>, arguments: &[impl AsRef<OsStr>]) -> Command {
     let mut command = Command::new("git");
     command
@@ -47,6 +50,7 @@ fn entries(output: &[u8]) -> impl Iterator<Item = &[u8]> {
 
 /// Whether the index hides no work-tree file: an assume-unchanged (lower-case
 /// tag) or skip-worktree (`S`) entry is never compared.
+#[implements("FR-116-AC-22")]
 pub(crate) fn index_is_compared(repo: &str) -> Option<bool> {
     let listed = read(repo, &["ls-files", "-v", "-z", "--", ":/"])?;
     Some(!entries(&listed).any(|entry| {
@@ -60,6 +64,7 @@ pub(crate) fn index_is_compared(repo: &str) -> Option<bool> {
 /// `.gitignore`. A rule from `.git/info/exclude`, the user's excludes file or an
 /// uncommitted `.gitignore` hides nothing. The caller refuses an edited tracked
 /// `.gitignore`.
+#[implements("FR-116-AC-22")]
 pub(crate) fn untracked_are_ignored(repo: &str, pathspecs: &[&str]) -> Option<bool> {
     let mut listing = vec![
         "ls-files",

@@ -225,6 +225,7 @@ fn sign<T>(
 /// Whether every material path existed at `performed` and is unchanged at
 /// `head`; `None` when that cannot be established, as with an index that hides
 /// files.
+#[implements("FR-116-AC-22")]
 fn material_unchanged(
     repo: &str,
     performed: &str,
@@ -699,6 +700,7 @@ mod tests {
         material_unchanged(repo.to_str().expect("path"), performed, head, &material)
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn only_a_committed_ignore_rule_hides_an_untracked_file() {
         let (repo, head) = material_repository();
@@ -743,6 +745,7 @@ mod tests {
         assert_eq!(read(), Some(false), "edited .gitignore");
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn an_index_that_hides_a_file_leaves_currency_unevaluated() {
         for (set, clear) in [
@@ -760,6 +763,7 @@ mod tests {
         }
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn a_filesystem_monitor_does_not_answer_for_the_work_tree() {
         let (repo, head) = material_repository();
@@ -786,6 +790,7 @@ mod tests {
         plain(repo, &["replace", replaced, &substitute]);
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn a_replacement_ref_hides_no_material_change() {
         let (repo, performed) = material_repository();
@@ -797,6 +802,7 @@ mod tests {
         assert_eq!(current(root, &performed, &head), Some(false));
     }
 
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
     #[test]
     fn a_replacement_ref_does_not_move_a_record_onto_a_signed_commit() {
         let (repo, introduced) = repository(&attestation(), FILE);
@@ -823,6 +829,7 @@ mod tests {
         );
     }
 
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
     #[test]
     fn a_graft_does_not_move_the_introducing_commit() {
         let (repo, introduced) = repository(&attestation(), FILE);
