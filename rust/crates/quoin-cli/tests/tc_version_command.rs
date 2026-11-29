@@ -46,6 +46,51 @@ fn fr_002_ac_3_ac_4_normaliser_strips_the_v_and_falls_back_when_empty() {
     assert_eq!(normalize(None), "9.8.7");
 }
 
+#[trace("FR-237-CON-3")]
+#[test]
+fn tc_237_only_a_clean_tree_exactly_at_a_release_tag_has_a_release_revision() {
+    let repo = tempfile::tempdir().expect("tempdir");
+    let dir = repo.path();
+    let revision = || build_version::release_revision(dir);
+    // Not a Git tree, as in a source archive.
+    assert_eq!(revision(), None);
+
+    git(dir, &["init", "-q", "-b", "trunk"]);
+    std::fs::write(dir.join("file"), "one\n").expect("write");
+    git(dir, &["add", "file"]);
+    git(dir, &["commit", "-q", "-m", "one"]);
+    // No tag, as in a shallow checkout that fetched none.
+    assert_eq!(revision(), None);
+    git(dir, &["tag", "plugin-v9.9.9"]);
+    assert_eq!(revision(), None);
+
+    git(dir, &["tag", "v1.2.3"]);
+    let head = Command::new("git")
+        .current_dir(dir)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("git runs");
+    let head = String::from_utf8(head.stdout).expect("revision is UTF-8");
+    assert_eq!(revision().as_deref(), Some(head.trim()));
+
+    std::fs::write(dir.join("file"), "edited\n").expect("write");
+    assert_eq!(revision(), None, "a modified file");
+    std::fs::write(dir.join("file"), "one\n").expect("write");
+    std::fs::write(dir.join("new"), "untracked\n").expect("write");
+    assert_eq!(revision(), None, "an untracked file");
+    std::fs::remove_file(dir.join("new")).expect("remove");
+
+    // A directory holding no tracked file, as an archive unpacked inside
+    // another repository's ignored directory.
+    std::fs::write(dir.join(".git/info/exclude"), "unpacked/\n").expect("exclude");
+    let unpacked = dir.join("unpacked");
+    std::fs::create_dir(&unpacked).expect("directory");
+    assert_eq!(build_version::release_revision(&unpacked), None);
+
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    assert_eq!(revision(), None, "past the tag");
+}
+
 #[trace("FR-002-AC-4")]
 #[test]
 fn fr_002_ac_4_a_dirty_tree_is_described_from_its_release_tag_only() {

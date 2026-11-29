@@ -52,10 +52,31 @@ known faults as well as recognizing the released tools.
   seeded channel as separate FR-236 run records beside the verification record.
 - The verifier SHALL name each seeded run record's suite
   `SELFTEST-SEEDED-<CHANNEL>`.
+- The verifier SHALL count a seeded mismatch as detected only when the case,
+  which passed unmodified, fails on an assertion after the channel was changed,
+  and SHALL record that assertion.
+- When a test marks a command call as setup, the verifier SHALL run that call
+  unchanged.
+- When the `files` fault has changed a file, the verifier SHALL restore it before
+  the next command call of the case.
+- If a seeded mismatch cannot be put in place, the verifier SHALL record it as an
+  error with the reason.
 - If a case or an executed seeded mismatch does not do what it must, the
   verifier SHALL report `failed`.
-- If the binary's version is not a release version, or the source revision is
-  not stated, the verifier SHALL NOT report `passed`.
+- A binary SHALL count as released only when it was built from a clean tree
+  exactly at a release tag, which the build records in the binary with that
+  revision; when the build cannot tell, the binary does not count as released.
+- If the binary does not count as released, or the stated source revision is
+  missing or differs from the revision the binary records, the verifier SHALL
+  NOT report `passed`.
+- If any case of the kit is not selected, the verifier SHALL report incomplete
+  independence and SHALL NOT report `passed`.
+- If a stated name is blank or a placeholder, the verifier SHALL treat that
+  identity as unidentified.
+- The verifier SHALL compare names ignoring case, spacing, punctuation and
+  invisible characters.
+- The verifier SHALL record the programs it runs itself, with their versions
+  where they report one.
 - The verification SHALL run the released kit and tool binaries on a clean
   machine without using a developer checkout as the binary under test.
 - The verification SHALL identify the release and source revision for each
@@ -77,9 +98,9 @@ known faults as well as recognizing the released tools.
   a seeded mismatch is not detected, the verifier SHALL record the verification
   as incomplete or failed.
 - When the verifier and all tested case authors are identified, the verifier is
-  independent of those authors, every selected released case completes with its
-  expected result, and every seeded mismatch in a declared comparison channel
-  is detected, the verification SHALL report `passed`.
+  independent of those authors, every case of the released kit is selected and
+  completes with its expected result, and every seeded mismatch in a declared
+  comparison channel is detected, the verification SHALL report `passed`.
 - The verification record SHALL contain test outcomes and findings only.
 - Where the verifier prepares a verification record, the verifier SHALL NOT
   assign a process-risk rating, compliance result, or customer acceptance
@@ -104,7 +125,7 @@ known faults as well as recognizing the released tools.
 | FR-237-AC-3 | Given controlled mismatches for each output-comparison channel used by the kit, each affected case returns a failing result that identifies the case and mismatch; the unmodified released case retains its expected result. | Test |
 | FR-237-AC-4 | Given a reviewer who authored a tested case, or missing reviewer or case-author identity, the record reports incomplete independence and does not report verification as passed. | Test |
 | FR-237-AC-5 | Given any verification result, the record states outcomes and findings without assigning a process-risk rating, compliance result, or customer acceptance decision. | Inspection |
-| FR-237-AC-6 | Given an independent reviewer with identified tested case authors, a clean supported environment, all selected released cases completing with their expected results, and every seeded output mismatch detected, the record reports `passed`; if any case is skipped, unavailable, or errored, or any seeded mismatch is not detected, it does not report `passed`. | Test |
+| FR-237-AC-6 | Given an independent reviewer with identified tested case authors, a clean supported environment, every released case selected and completing with its expected result, and every seeded output mismatch detected, the record reports `passed`; if any case is skipped, unavailable, or errored, or any seeded mismatch is not detected, it does not report `passed`. | Test |
 
 ## Dependencies
 

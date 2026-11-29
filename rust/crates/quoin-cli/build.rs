@@ -21,6 +21,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let version = build_version::resolve_version(Path::new("."), env!("CARGO_PKG_VERSION"));
     println!("cargo:rustc-env=QUOIN_VERSION={version}");
+    // At a release tag an edit of any file changes the answer, and no watched
+    // Git file moves with it: a path that never exists reruns this script on
+    // every build.
+    if build_version::release_tag(Path::new(".")).is_some() {
+        println!("cargo:rerun-if-changed=release-revision-is-never-cached");
+    }
+    // Empty when this is not a release build, or Git cannot say.
+    let revision = build_version::release_revision(Path::new(".")).unwrap_or_default();
+    println!("cargo:rustc-env=QUOIN_RELEASE_REVISION={revision}");
     embed_validation_inputs()?;
     embed_selftest_cases()?;
     Ok(())

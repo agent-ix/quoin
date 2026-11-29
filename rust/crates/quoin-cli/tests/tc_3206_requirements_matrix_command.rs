@@ -45,11 +45,22 @@ fn installed_home() -> tempfile::TempDir {
 }
 
 fn quoin(home: &Path, arguments: &[&str]) -> Output {
-    Command::new(pack_support::installed_binary::quoin_binary())
-        .args(arguments)
-        .env("IX_HOME", home)
+    command(home, arguments).output().unwrap()
+}
+
+/// A call that only prepares what the test compares. `quoin selftest --verify`
+/// runs it unchanged (FR-237).
+fn setup(home: &Path, arguments: &[&str]) -> Output {
+    command(home, arguments)
+        .env("QUOIN_SELFTEST_SETUP", "1")
         .output()
         .unwrap()
+}
+
+fn command(home: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::new(pack_support::installed_binary::quoin_binary());
+    command.args(arguments).env("IX_HOME", home);
+    command
 }
 
 fn text(output: &Output) -> String {
@@ -71,7 +82,7 @@ fn tc_3206_the_matrix_command_renders_recorded_facts_and_refuses_misuse() {
         facts.to_str().unwrap(),
         dir.path().to_str().unwrap(),
     );
-    let recorded = quoin(
+    let recorded = setup(
         home.path(),
         &[
             "evidence",

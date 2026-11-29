@@ -33,6 +33,46 @@ const FAIL: &str = "fail";
 const ERROR: &str = "error";
 const NOT_EXECUTED: &str = "not-executed";
 
+/// The commit this binary was built from when it is a release build, empty
+/// otherwise (`build.rs`).
+const RELEASE_REVISION: &str = env!("QUOIN_RELEASE_REVISION");
+
+/// Every program the verifier runs besides the kit and the binary under test.
+const VERIFIER_TOOLS: [&str; 10] = [
+    "/bin/sh",
+    "/bin/cat",
+    "/bin/chmod",
+    "/bin/cp",
+    "/bin/rm",
+    "/usr/bin/cksum",
+    "/usr/bin/cmp",
+    "/usr/bin/comm",
+    "/usr/bin/find",
+    "/usr/bin/sort",
+];
+
+/// What a seeded fault writes in place of an output.
+const MARKER: &str = "quoin-seeded-mismatch\nquoin-seeded-mismatch\n";
+
+/// Names that identify nobody, in the form [`comparable`] compares.
+const PLACEHOLDERS: [&str; 15] = [
+    "unknown",
+    "n a",
+    "na",
+    "none",
+    "nobody",
+    "someone",
+    "anonymous",
+    "anon",
+    "tbd",
+    "todo",
+    "name",
+    "author",
+    "author name",
+    "reviewer",
+    "your name",
+];
+
 impl Channel {
     const ALL: [Self; 4] = [Self::Exit, Self::Stdout, Self::Stderr, Self::Files];
 
@@ -80,9 +120,41 @@ pub(super) fn arguments() -> [Arg; 4] {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ExternalTool {
     name: String,
-    version: String,
+    /// `None` when the program does not report one.
+    version: Option<String>,
+    stated_by: StatedBy,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum StatedBy {
+    Reviewer,
+    Verifier,
+}
+
+/// The programs the verifier itself runs, with the first line each prints for
+/// `--version`.
+#[implements("FR-237-AC-1")]
+fn verifier_tools() -> impl Iterator<Item = ExternalTool> {
+    VERIFIER_TOOLS.iter().map(|&name| {
+        let version = ProcessCommand::new(name)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .and_then(|text| text.lines().next().map(|line| line.trim().to_owned()))
+            .filter(|line| !line.is_empty());
+        ExternalTool {
+            name: name.to_owned(),
+            version,
+            stated_by: StatedBy::Verifier,
+        }
+    })
 }
 
 fn parse_external_tool(value: &str) -> Result<ExternalTool, String> {
@@ -90,7 +162,8 @@ fn parse_external_tool(value: &str) -> Result<ExternalTool, String> {
         Some((name, version)) if !name.trim().is_empty() && !version.trim().is_empty() => {
             Ok(ExternalTool {
                 name: name.trim().to_owned(),
-                version: version.trim().to_owned(),
+                version: Some(version.trim().to_owned()),
+                stated_by: StatedBy::Reviewer,
             })
         }
         _ => Err("expected NAME=VERSION".to_owned()),
@@ -110,6 +183,9 @@ struct Kit<'a> {
     binary: &'a Path,
     tool_version: &'a str,
     release: &'a semver::Version,
+    /// The commit the binary was built from, when it was built from a clean
+    /// tree exactly at a release tag; `None` when it was not or is unknown.
+    built_from: Option<&'a str>,
     /// The host target and its runner directory, or why no runner can run here.
     runners: Result<(&'static str, PathBuf), String>,
 }
@@ -125,6 +201,8 @@ struct Seeded {
     channel: Channel,
     /// Whether the wrapper changed an output during the run.
     applied: bool,
+    /// Why the fault could not be put in place, when it could not.
+    setup_error: Option<String>,
     result: CaseResult,
 }
 
@@ -185,7 +263,10 @@ struct KitIdentity<'a> {
 struct ToolIdentity<'a> {
     name: &'static str,
     version: String,
+    /// As the reviewer stated it.
     source_revision: Option<&'a str>,
+    /// As embedded in the binary; `None` when it is not a release build.
+    built_from_revision: Option<&'a str>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -209,6 +290,9 @@ struct Mismatch {
     status: &'static str,
     applied: bool,
     detected: bool,
+    /// The assertion the seeded run failed on.
+    assertion: Option<String>,
+    setup_error: Option<String>,
     run_record: Option<String>,
     detail: String,
 }
@@ -230,6 +314,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .into_iter()
         .flatten()
         .cloned()
+        .chain(verifier_tools())
         .collect::<Vec<_>>();
     let working_directory =
         std::env::current_dir().map_err(|error| format!("resolve current directory: {error}"))?;
@@ -251,6 +336,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         binary: &binary,
         tool_version: &tool_version,
         release: &release,
+        built_from: Some(RELEASE_REVISION).filter(|revision| !revision.is_empty()),
         runners,
     };
 
@@ -339,18 +425,25 @@ fn verify_case<'a>(case: &'a SelfTestCase, kit: &Kit<'_>, timeout: Duration) -> 
         .channels
         .iter()
         .map(|&channel| {
-            let (result, applied) = match &runner {
-                Some(runner) => run_seeded(case, channel, runner, kit, timeout)
-                    .unwrap_or_else(|error| (case_error(case, error, ""), false)),
-                None => (
-                    not_executed(case, "the unmodified case did not pass".to_owned()),
-                    false,
-                ),
-            };
-            Seeded {
+            let seeded = |applied, setup_error, result| Seeded {
                 channel,
                 applied,
+                setup_error,
                 result,
+            };
+            match &runner {
+                Some(runner) => match run_seeded(case, channel, runner, kit, timeout) {
+                    Ok((result, applied)) => seeded(applied, None, result),
+                    Err(error) => {
+                        let result = case_error(case, error.clone(), "");
+                        seeded(false, Some(error), result)
+                    }
+                },
+                None => seeded(
+                    false,
+                    None,
+                    not_executed(case, "the unmodified case did not pass".to_owned()),
+                ),
             }
         })
         .collect();
@@ -368,7 +461,9 @@ fn not_executed(case: &SelfTestCase, detail: String) -> CaseResult {
     }
 }
 
-/// Run the case against a wrapper of the binary that changes `channel`.
+/// Run the case against a wrapper of the binary that changes `channel`,
+/// returning its result and whether an output was changed. An error means the
+/// fault could not be put in place.
 #[implements("FR-237-AC-3")]
 fn run_seeded(
     case: &SelfTestCase,
@@ -382,6 +477,9 @@ fn run_seeded(
     let state =
         tempfile::tempdir().map_err(|error| format!("create fault state directory: {error}"))?;
     let wrapper = state.path().join("quoin");
+    std::fs::create_dir(state.path().join("saved"))
+        .and_then(|()| std::fs::write(state.path().join("marker"), MARKER))
+        .map_err(|error| format!("prepare fault state: {error}"))?;
     let script = fault_script(channel, kit.binary, case_dir.path(), state.path())?;
     write_executable(&wrapper, &script)?;
     let result = run_case_in(
@@ -392,12 +490,23 @@ fn run_seeded(
         kit.tool_version,
         timeout,
     );
-    Ok((result, state.path().join("applied").exists()))
+    match std::fs::read_to_string(state.path().join("error")) {
+        Ok(error) => Err(error.trim().to_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok((result, state.path().join("applied").exists()))
+        }
+        Err(error) => Err(format!("read fault state: {error}")),
+    }
 }
 
 /// A `/bin/sh` program that runs `binary` with its own arguments and changes
-/// one output. It creates `<state>/applied` when it has changed something.
-/// Tests may clear `PATH`, so every program is named by its absolute path.
+/// one output. It creates `<state>/applied` when it has changed something and
+/// writes why to `<state>/error` when it cannot. Tests may clear `PATH`, so
+/// every program is named by its absolute path.
+///
+/// A call a test marks with `QUOIN_SELFTEST_SETUP` only prepares what the test
+/// is about to compare, so it runs unchanged. Files changed by the `files`
+/// fault are restored before the next call, so no later command reads them.
 #[implements("FR-237-AC-3")]
 fn fault_script(
     channel: Channel,
@@ -406,36 +515,74 @@ fn fault_script(
     state: &Path,
 ) -> Result<String, String> {
     let binary = shell_quoted(binary)?;
-    let applied = shell_quoted(&state.join("applied"))?;
-    let marker = "printf 'quoin-seeded-mismatch\\nquoin-seeded-mismatch\\n'";
+    let preamble = format!(
+        "#!/bin/sh\n\
+         state={state}\n\
+         fail() {{ printf '%s\\n' \"$1\" > \"$state/error\"; exit 125; }}\n\
+         applied() {{ printf '' > \"$state/applied\" || fail 'could not record the fault'; }}\n\
+         [ -x {binary} ] || fail 'the binary under test cannot be executed'\n",
+        state = shell_quoted(state)?,
+    );
+    let setup = format!("[ -n \"${{QUOIN_SELFTEST_SETUP:-}}\" ] && exec {binary} \"$@\"\n");
     let body = match channel {
         Channel::Exit => format!(
-            "{binary} \"$@\"\nstatus=$?\n: > {applied}\n[ \"$status\" -eq 0 ] && exit 1\nexit 0\n"
+            "{setup}{binary} \"$@\"\nstatus=$?\napplied\n\
+             [ \"$status\" -eq 0 ] && exit 1\nexit 0\n"
         ),
         Channel::Stdout => format!(
-            "{binary} \"$@\" > /dev/null\nstatus=$?\n{marker}\n: > {applied}\nexit \"$status\"\n"
+            "{setup}{binary} \"$@\" > /dev/null\nstatus=$?\n\
+             /bin/cat \"$state/marker\" || fail 'could not write the changed output'\n\
+             applied\nexit \"$status\"\n"
         ),
         Channel::Stderr => format!(
-            "{binary} \"$@\" 2> /dev/null\nstatus=$?\n{marker} >&2\n: > {applied}\nexit \"$status\"\n"
+            "{setup}{binary} \"$@\" 2> /dev/null\nstatus=$?\n\
+             /bin/cat \"$state/marker\" >&2 || fail 'could not write the changed output'\n\
+             applied\nexit \"$status\"\n"
         ),
         // Overwrite every file the command created or changed in the case
         // directory, found by comparing checksum listings around the run.
-        Channel::Files => {
-            let case_dir = shell_quoted(case_dir)?;
-            let state = shell_quoted(state)?;
-            format!(
-                "list() {{ /usr/bin/find {case_dir} -type f -exec /usr/bin/cksum {{}} + | LC_ALL=C /usr/bin/sort; }}\n\
-                 list > {state}/before.$$\n\
-                 {binary} \"$@\"\n\
-                 status=$?\n\
-                 list > {state}/after.$$\n\
-                 LC_ALL=C /usr/bin/comm -13 {state}/before.$$ {state}/after.$$ |\n\
-                 while read -r _ _ path; do {marker} > \"$path\"; : > {applied}; done\n\
-                 exit \"$status\"\n"
-            )
-        }
+        Channel::Files => format!(
+            "for record in \"$state\"/saved/*.path; do\n\
+               [ -e \"$record\" ] || continue\n\
+               IFS= read -r path < \"$record\" || fail 'could not read a saved path'\n\
+               copy=${{record%.path}}\n\
+               if /usr/bin/cmp -s \"$state/marker\" \"$path\"; then\n\
+                 /bin/cp \"$copy\" \"$path\" || fail 'could not restore a changed file'\n\
+               fi\n\
+               /bin/rm \"$copy\" \"$record\" || fail 'could not forget a restored file'\n\
+             done\n\
+             {setup}\
+             list() {{\n\
+               /usr/bin/find {case_dir} -type f -exec /usr/bin/cksum {{}} + > \"$1.found\" &&\n\
+                 LC_ALL=C /usr/bin/sort \"$1.found\" > \"$1\"\n\
+             }}\n\
+             list \"$state/before.$$\" || fail 'could not list the case directory'\n\
+             {binary} \"$@\"\n\
+             status=$?\n\
+             list \"$state/after.$$\" || fail 'could not list the case directory'\n\
+             LC_ALL=C /usr/bin/comm -13 \"$state/before.$$\" \"$state/after.$$\" > \"$state/changed.$$\" ||\n\
+               fail 'could not compare the case directory'\n\
+             n=0\n\
+             while read -r _ _ path; do\n\
+               n=$((n + 1))\n\
+               copy=$state/saved/$$.$n\n\
+               /bin/cp \"$path\" \"$copy\" && printf '%s\\n' \"$path\" > \"$copy.path\" &&\n\
+                 /bin/cp \"$state/marker\" \"$path\" || fail 'could not change a written file'\n\
+               applied\n\
+             done < \"$state/changed.$$\"\n\
+             exit \"$status\"\n",
+            case_dir = shell_quoted(case_dir)?,
+        ),
     };
-    Ok(format!("#!/bin/sh\n{body}"))
+    Ok(format!("{preamble}{body}"))
+}
+
+/// The panic of a failed test as libtest reports it, bounded in length.
+#[implements("FR-237-AC-3")]
+fn failing_assertion(stderr: &str) -> Option<String> {
+    let panic = stderr.get(stderr.find("panicked at ")?..)?;
+    let end = panic.find("\nnote: run with").unwrap_or(panic.len());
+    Some(panic.get(..end)?.trim().chars().take(2000).collect())
 }
 
 fn shell_quoted(path: &Path) -> Result<String, String> {
@@ -450,7 +597,7 @@ fn shell_quoted(path: &Path) -> Result<String, String> {
 fn write_executable(path: &Path, script: &str) -> Result<(), String> {
     let failed = |error: std::io::Error| format!("write {}: {error}", path.display());
     let mut writer = ProcessCommand::new("/bin/sh")
-        .args(["-c", "cat > \"$1\" && chmod 700 \"$1\"", "sh"])
+        .args(["-c", "/bin/cat > \"$1\" && /bin/chmod 700 \"$1\"", "sh"])
         .arg(path)
         .stdin(Stdio::piped())
         .spawn()
@@ -513,6 +660,16 @@ fn retain(
     executed: &[Executed<'_>],
 ) -> Result<Outcome, String> {
     let baseline = out.with_extension("run.json");
+    let seeded_path =
+        |channel: Channel| out.with_extension(format!("seeded-{}.run.json", channel.name()));
+    // A record an earlier run left here would read as part of this one.
+    for path in std::iter::once(baseline.clone()).chain(Channel::ALL.map(seeded_path)) {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("remove {}: {error}", path.display())),
+        }
+    }
     let results = executed
         .iter()
         .map(|one| one.result.clone())
@@ -532,11 +689,10 @@ fn retain(
         if results.iter().all(|result| result.status == NOT_EXECUTED) {
             continue;
         }
-        let name = channel.name();
-        let path = out.with_extension(format!("seeded-{name}.run.json"));
+        let path = seeded_path(channel);
         write_run_record(
             &path,
-            &format!("SELFTEST-SEEDED-{}", name.to_ascii_uppercase()),
+            &format!("SELFTEST-SEEDED-{}", channel.name().to_ascii_uppercase()),
             kit.tool_version,
             timestamp,
             &results,
@@ -548,8 +704,13 @@ fn retain(
         .iter()
         .map(|one| verified_case(one, claims, &file_name(&baseline), &seeded_records))
         .collect::<Vec<_>>();
-    let released = kit.release.pre.is_empty() && kit.release.build.is_empty();
-    let (outcome, independence, findings) = assess(claims, released, &cases);
+    let unselected_cases = SELF_TEST_CASES
+        .iter()
+        .filter(|case| !executed.iter().any(|one| one.case.id == case.id))
+        .map(|case| case.id)
+        .collect::<Vec<_>>();
+    let (outcome, independence, findings) =
+        assess(claims, kit.built_from, unselected_cases.len(), &cases);
     let revision = claims.source_revision.as_deref();
     let record = VerificationRecord {
         schema_version: 1,
@@ -567,15 +728,12 @@ fn retain(
             name: "quoin",
             version: kit.release.to_string(),
             source_revision: revision,
+            built_from_revision: kit.built_from,
         }],
         external_tools,
         reviewer: claims.reviewer.as_deref(),
         cases,
-        unselected_cases: SELF_TEST_CASES
-            .iter()
-            .filter(|case| !executed.iter().any(|one| one.case.id == case.id))
-            .map(|case| case.id)
-            .collect(),
+        unselected_cases,
         findings,
     };
     write_json(out, &record)?;
@@ -593,18 +751,25 @@ fn verified_case(
     let mismatches = executed
         .seeded
         .iter()
-        .map(|seeded| Mismatch {
-            channel: seeded.channel,
-            status: seeded.result.status,
-            applied: seeded.applied,
-            detected: passed_unmodified && seeded.applied && seeded.result.status == FAIL,
-            run_record: seeded_records
-                .iter()
-                .find(|(channel, _)| {
-                    *channel == seeded.channel && seeded.result.status != NOT_EXECUTED
-                })
-                .map(|(_, name)| name.clone()),
-            detail: seeded.result.detail.clone(),
+        .map(|seeded| {
+            let assertion = (seeded.result.status == FAIL)
+                .then(|| failing_assertion(&seeded.result.stderr))
+                .flatten();
+            Mismatch {
+                channel: seeded.channel,
+                status: seeded.result.status,
+                applied: seeded.applied,
+                detected: passed_unmodified && seeded.applied && assertion.is_some(),
+                assertion,
+                setup_error: seeded.setup_error.clone(),
+                run_record: seeded_records
+                    .iter()
+                    .find(|(channel, _)| {
+                        *channel == seeded.channel && seeded.result.status != NOT_EXECUTED
+                    })
+                    .map(|(_, name)| name.clone()),
+                detail: seeded.result.detail.clone(),
+            }
         })
         .collect();
     VerifiedCase {
@@ -622,12 +787,28 @@ fn verified_case(
     }
 }
 
-/// A name as compared between reviewer and author: case and spacing ignored.
-fn comparable(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+/// A name as compared between reviewer and author, ignoring case, spacing,
+/// punctuation and invisible characters; `None` when it names nobody.
+#[implements("FR-237-AC-4")]
+fn comparable(name: &str) -> Option<String> {
+    let mut text = String::new();
+    for character in name.chars() {
+        match character {
+            // Soft hyphen, joiners, direction marks and the byte order mark.
+            '\u{ad}'
+            | '\u{34f}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{feff}' => {}
+            // White space and punctuation, including the general block.
+            _ if character.is_whitespace() || character.is_ascii_punctuation() => text.push(' '),
+            '\u{2010}'..='\u{205e}' => text.push(' '),
+            _ => text.extend(character.to_lowercase()),
+        }
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty() && !PLACEHOLDERS.contains(&text.as_str())).then_some(text)
 }
 
 /// The overall outcome, the independence state and every finding.
@@ -635,10 +816,11 @@ fn comparable(name: &str) -> String {
 /// `failed` means a case or a seeded mismatch ran and did not do what it must.
 /// Otherwise any finding makes the verification `incomplete`, so it is `passed`
 /// only with no finding at all.
-#[implements("FR-237-AC-4", "FR-237-AC-6", "FR-237-CON-4")]
+#[implements("FR-237-AC-4", "FR-237-AC-6", "FR-237-CON-3", "FR-237-CON-4")]
 fn assess(
     claims: &Claims,
-    released: bool,
+    built_from: Option<&str>,
+    unselected: usize,
     cases: &[VerifiedCase],
 ) -> (Outcome, Independence, Vec<Finding>) {
     let mut findings = Vec::new();
@@ -651,7 +833,7 @@ fn assess(
     };
 
     let mut independence = Independence::Established;
-    let reviewer = claims.reviewer.as_deref().map(comparable);
+    let reviewer = claims.reviewer.as_deref().and_then(comparable);
     if reviewer.is_none() {
         independence = Independence::Incomplete;
         find(None, None, "the reviewer is not identified");
@@ -662,27 +844,39 @@ fn assess(
             .iter()
             .map(|name| comparable(name))
             .collect::<Vec<_>>();
-        if authors.is_empty() || authors.iter().any(String::is_empty) {
+        if authors.is_empty() || authors.contains(&None) {
             independence = Independence::Incomplete;
             find(Some(case.id), None, "the case authors are not identified");
         }
-        if reviewer
-            .as_ref()
-            .is_some_and(|reviewer| authors.contains(reviewer))
-        {
+        if reviewer.is_some() && authors.contains(&reviewer) {
             independence = Independence::Incomplete;
             find(Some(case.id), None, "the reviewer authored this case");
         }
     }
-
-    if claims.source_revision.is_none() {
-        find(None, None, "the source revision is not identified");
-    }
-    if !released {
+    // The reviewer may have written a test that was left out.
+    if unselected > 0 {
+        independence = Independence::Incomplete;
         find(
             None,
             None,
-            "the binary under test is not a released version",
+            &format!("{unselected} cases of the kit were not selected"),
+        );
+    }
+
+    match (claims.source_revision.as_deref(), built_from) {
+        (None, _) => find(None, None, "the source revision is not identified"),
+        (Some(stated), Some(built)) if !stated.eq_ignore_ascii_case(built) => find(
+            None,
+            None,
+            "the stated source revision is not the one the binary was built from",
+        ),
+        _ => {}
+    }
+    if built_from.is_none() {
+        find(
+            None,
+            None,
+            "the binary was not built from a clean tree at a release tag",
         );
     }
     if cases.is_empty() {
@@ -704,13 +898,17 @@ fn assess(
                 "the seeded mismatch was not executed".to_owned()
             } else {
                 failed = true;
-                if mismatch.applied {
+                if let Some(error) = &mismatch.setup_error {
+                    format!("the seeded mismatch could not be set up: {error}")
+                } else if !mismatch.applied {
+                    "the seeded mismatch was never applied to an output".to_owned()
+                } else if mismatch.status == FAIL {
+                    "the seeded case failed without a failing assertion".to_owned()
+                } else {
                     format!(
                         "the seeded mismatch was not detected: the case is {}",
                         mismatch.status
                     )
-                } else {
-                    "the seeded mismatch was never applied to an output".to_owned()
                 }
             };
             find(Some(case.id), Some(mismatch.channel), &message);
@@ -767,10 +965,14 @@ mod tests {
         binary
     }
 
+    /// A runner's failing assertion, as libtest reports one.
+    const PANIC: &str = "echo \"thread 'case' panicked at case.rs:1:1: assertion failed\" >&2; \
+         echo \"test $2 ... FAILED\"; exit 101";
+
     fn comparing(checks: &str) -> String {
         format!(
             "\"$QUOIN_SELFTEST_BINARY\" > out 2> err\nstatus=$?\n\
-             if {checks}; then echo \"test $2 ... ok\"; else echo \"test $2 ... FAILED\"; exit 101; fi"
+             if {checks}; then echo \"test $2 ... ok\"; else {PANIC}; fi"
         )
     }
 
@@ -779,11 +981,16 @@ mod tests {
 
     fn execute(root: &Path, runner_body: &str) -> VerifiedCase {
         let binary = installation(root, runner_body);
+        execute_binary(root, &binary)
+    }
+
+    fn execute_binary(root: &Path, binary: &Path) -> VerifiedCase {
         let release = semver::Version::new(1, 2, 3);
         let kit = Kit {
-            binary: &binary,
+            binary,
             tool_version: "1.2.3\n",
             release: &release,
+            built_from: Some("revision-1"),
             runners: Ok(("test-target", root.to_owned())),
         };
         let executed = verify_case(&CASE, &kit, Duration::from_secs(20));
@@ -814,10 +1021,177 @@ mod tests {
             seen,
             Channel::ALL.map(|channel| (channel, FAIL, true, true))
         );
-        let (outcome, independence, findings) = assess(&independent(), true, &[case]);
+        let (outcome, independence, findings) = judged(&independent(), &[case]);
         assert_eq!(outcome, Outcome::Passed, "{findings:?}");
         assert_eq!(independence, Independence::Established);
         assert!(findings.is_empty(), "{findings:?}");
+    }
+
+    /// Assess a whole kit built from the revision the claims name.
+    fn judged(claims: &Claims, cases: &[VerifiedCase]) -> (Outcome, Independence, Vec<Finding>) {
+        assess(claims, Some("revision-1"), 0, cases)
+    }
+
+    fn mismatch(case: &VerifiedCase, channel: Channel) -> &Mismatch {
+        case.mismatches
+            .iter()
+            .find(|one| one.channel == channel)
+            .expect("the channel is declared")
+    }
+
+    #[cfg(target_os = "linux")]
+    #[trace("FR-237-AC-3")]
+    #[test]
+    fn tc_237_a_setup_call_is_not_faulted_so_its_failure_is_not_a_detection() {
+        let root = tempfile::tempdir().expect("root");
+        // The setup call's exit status is asserted; the call under test only
+        // has its standard output compared.
+        let body = format!(
+            "QUOIN_SELFTEST_SETUP=1 \"$QUOIN_SELFTEST_BINARY\" > /dev/null 2>&1 || {{ {PANIC}; }}\n\
+             \"$QUOIN_SELFTEST_BINARY\" > out 2> err\n\
+             if [ \"$(cat out)\" = out-line ]; then echo \"test $2 ... ok\"; else {PANIC}; fi"
+        );
+        let case = execute(root.path(), &body);
+        assert_eq!(case.status, PASS, "{}", case.detail);
+        assert!(mismatch(&case, Channel::Stdout).detected);
+        assert!(!mismatch(&case, Channel::Exit).detected);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[trace("FR-237-AC-3")]
+    #[test]
+    fn tc_237_a_file_fault_does_not_reach_a_later_command_reading_its_own_state() {
+        let root = tempfile::tempdir().expect("root");
+        // The command refuses a store it did not write; the test never reads
+        // the store itself, so it compares no file.
+        let binary = root.path().join("binary");
+        write_executable(
+            &binary,
+            "#!/bin/sh\nif [ -f store ]; then [ \"$(cat store)\" = state ] || exit 3\n\
+             else echo state > store; fi\n",
+        )
+        .expect("binary");
+        write_executable(
+            &root.path().join("runner"),
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = --list ]; then echo '{}: test'; exit 0; fi\n\
+                 \"$QUOIN_SELFTEST_BINARY\" || {{ {PANIC}; }}\n\
+                 \"$QUOIN_SELFTEST_BINARY\" || {{ {PANIC}; }}\n\
+                 echo \"test $2 ... ok\"\n",
+                CASE.id
+            ),
+        )
+        .expect("runner");
+        let case = execute_binary(root.path(), &binary);
+        assert_eq!(case.status, PASS, "{}", case.detail);
+        let files = mismatch(&case, Channel::Files);
+        assert!(files.applied);
+        assert!(!files.detected, "{}", files.detail);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[trace("FR-237-AC-3")]
+    #[test]
+    fn tc_237_a_failure_without_a_failing_assertion_is_not_a_detection() {
+        let root = tempfile::tempdir().expect("root");
+        let body = "\"$QUOIN_SELFTEST_BINARY\" > out 2> err\n\
+             if [ $? -eq 0 ]; then echo \"test $2 ... ok\"; \
+             else echo \"test $2 ... FAILED\"; exit 101; fi";
+        let case = execute(root.path(), body);
+        assert_eq!(case.status, PASS, "{}", case.detail);
+        let exit = mismatch(&case, Channel::Exit);
+        assert_eq!(
+            (exit.status, exit.applied, exit.detected),
+            (FAIL, true, false)
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[trace("FR-237-AC-2", "FR-237-AC-3")]
+    #[test]
+    fn tc_237_a_fault_that_cannot_be_set_up_is_reported_as_an_error() {
+        let root = tempfile::tempdir().expect("root");
+        installation(
+            root.path(),
+            "\"$QUOIN_SELFTEST_BINARY\" > /dev/null 2>&1\necho \"test $2 ... ok\"",
+        );
+        let case = execute_binary(root.path(), &root.path().join("absent"));
+        assert_eq!(case.status, PASS, "{}", case.detail);
+        assert!(case.mismatches.iter().all(|one| one.status == ERROR));
+        let (outcome, _, findings) = judged(&independent(), &[case]);
+        assert_eq!(outcome, Outcome::Failed);
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.message.contains("could not be set up")),
+            "{findings:?}"
+        );
+    }
+
+    #[trace("FR-237-CON-3")]
+    #[test]
+    fn tc_237_only_the_embedded_release_revision_can_pass() {
+        for built_from in [None, Some("revision-2")] {
+            let (outcome, _, findings) = assess(&independent(), built_from, 0, &[passed_case()]);
+            assert_eq!(outcome, Outcome::Incomplete, "{built_from:?} {findings:?}");
+        }
+    }
+
+    #[trace("FR-237-AC-4", "FR-237-AC-6")]
+    #[test]
+    fn tc_237_a_verification_that_leaves_cases_out_does_not_pass() {
+        let (outcome, independence, findings) =
+            assess(&independent(), Some("revision-1"), 1, &[passed_case()]);
+        assert_eq!(
+            (outcome, independence),
+            (Outcome::Incomplete, Independence::Incomplete),
+            "{findings:?}"
+        );
+    }
+
+    #[trace("FR-237-AC-4")]
+    #[test]
+    fn tc_237_placeholder_names_are_unidentified_and_spelling_variants_match() {
+        let named = |reviewer: &str, author: &str| {
+            let mut claims = independent();
+            claims.reviewer = Some(reviewer.to_owned());
+            let case = VerifiedCase {
+                authors: vec![author.to_owned()],
+                ..passed_case()
+            };
+            judged(&claims, &[case]).1
+        };
+        for placeholder in [
+            "unknown",
+            "-",
+            "?",
+            "N/A",
+            "TBD",
+            "<author name>",
+            "\u{200b}",
+        ] {
+            assert_eq!(
+                named("Rhea Viewer", placeholder),
+                Independence::Incomplete,
+                "author {placeholder:?}"
+            );
+            assert_eq!(
+                named(placeholder, "Ada Author"),
+                Independence::Incomplete,
+                "reviewer {placeholder:?}"
+            );
+        }
+        for variant in ["ADA-AUTHOR", "Ada. Author,", "Ada\u{200b} Au\u{feff}thor"] {
+            assert_eq!(
+                named(variant, "ada author"),
+                Independence::Incomplete,
+                "{variant:?}"
+            );
+        }
+        assert_eq!(
+            named("Rhea Viewer", "Ada Author"),
+            Independence::Established
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -830,7 +1204,7 @@ mod tests {
              && [ \"$(cat report.txt)\" = written ]";
         let case = execute(root.path(), &comparing(checks));
         assert_eq!(case.status, PASS, "{}", case.detail);
-        let (outcome, _, findings) = assess(&independent(), true, &[case]);
+        let (outcome, _, findings) = judged(&independent(), &[case]);
         assert_eq!(outcome, Outcome::Failed);
         let named = findings
             .iter()
@@ -856,7 +1230,7 @@ mod tests {
             let case = execute(root.path(), body);
             assert_eq!(case.status, status, "{body}");
             assert!(case.mismatches.iter().all(|one| !one.detected));
-            let (outcome, _, findings) = assess(&independent(), true, &[case]);
+            let (outcome, _, findings) = judged(&independent(), &[case]);
             assert_eq!(outcome, expected, "{body}");
             assert!(
                 findings
@@ -877,6 +1251,7 @@ mod tests {
                 binary: Path::new("/bin/true"),
                 tool_version: "1.2.3\n",
                 release: &release,
+                built_from: Some("revision-1"),
                 runners,
             };
             let executed = verify_case(&CASE, &kit, Duration::from_secs(5));
@@ -884,7 +1259,7 @@ mod tests {
             assert_eq!(case.status, NOT_EXECUTED);
             assert_eq!(case.run_record, None);
             assert_ne!(case.detail, "");
-            let (outcome, _, _) = assess(&independent(), true, &[case]);
+            let (outcome, _, _) = judged(&independent(), &[case]);
             assert_eq!(outcome, Outcome::Incomplete);
         }
     }
@@ -902,6 +1277,8 @@ mod tests {
                 status: FAIL,
                 applied: true,
                 detected: true,
+                assertion: Some("panicked at case.rs".to_owned()),
+                setup_error: None,
                 run_record: Some("seeded.json".to_owned()),
                 detail: String::new(),
             }],
@@ -921,7 +1298,7 @@ mod tests {
             ..passed_case()
         };
         let (outcome, independence, _) =
-            assess(&claims(Some("Rhea Viewer")), true, &[authored(&["Ada"])]);
+            judged(&claims(Some("Rhea Viewer")), &[authored(&["Ada"])]);
         assert_eq!(
             (outcome, independence),
             (Outcome::Passed, Independence::Established)
@@ -933,8 +1310,7 @@ mod tests {
             (Some("Rhea Viewer"), &[][..]),
             (Some("Rhea Viewer"), &["Ada Author", " "][..]),
         ] {
-            let (outcome, independence, findings) =
-                assess(&claims(reviewer), true, &[authored(authors)]);
+            let (outcome, independence, findings) = judged(&claims(reviewer), &[authored(authors)]);
             assert_eq!(
                 (outcome, independence),
                 (Outcome::Incomplete, Independence::Incomplete),
@@ -943,17 +1319,17 @@ mod tests {
         }
     }
 
-    #[trace("FR-237-AC-6", "FR-237-CON-4")]
+    #[trace("FR-237-CON-3")]
     #[test]
     fn tc_237_a_development_build_or_an_unnamed_revision_does_not_pass() {
         let mut unrevised = independent();
         unrevised.source_revision = None;
-        for (claims, released, cases) in [
-            (independent(), false, vec![passed_case()]),
-            (unrevised, true, vec![passed_case()]),
-            (independent(), true, Vec::new()),
+        for (claims, built_from, cases) in [
+            (independent(), None, vec![passed_case()]),
+            (unrevised, Some("revision-1"), vec![passed_case()]),
+            (independent(), Some("revision-1"), Vec::new()),
         ] {
-            let (outcome, _, findings) = assess(&claims, released, &cases);
+            let (outcome, _, findings) = assess(&claims, built_from, 0, &cases);
             assert_eq!(outcome, Outcome::Incomplete, "{findings:?}");
             assert_eq!(findings.len(), 1, "{findings:?}");
         }

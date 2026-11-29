@@ -1023,7 +1023,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-237-AC-1")]
+    #[trace("FR-237")]
     #[test]
     fn tc_237_verify_requires_a_destination_and_its_arguments_require_verify() {
         let parses = |arguments: &[&str]| command().try_get_matches_from(arguments).is_ok();

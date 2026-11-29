@@ -6,7 +6,9 @@
 # The channels are the command outputs the test compares: a comma-separated
 # list of `exit` (exit status), `stdout`, `stderr` and `files` (the content of a
 # file the command writes). `quoin selftest --verify` seeds a mismatch into each
-# listed channel and expects the test to fail (FR-237).
+# listed channel and expects the test to fail (FR-237). A quoin call that only
+# prepares what the test compares sets `QUOIN_SELFTEST_SETUP=1`, and `--verify`
+# runs it unchanged.
 #
 # A listed target is packaged as one runner executable, so its source must drive
 # the binary through `installed_binary`, create its own inputs or compile them
@@ -19,7 +21,7 @@ tc_selftest_runner tc_selftest_runner_cli_lists_configured_test_ids exit,stdout
 # validate and catalog
 tc_validate_command tc_521_validate_keeps_findings_advisory_until_strict exit,stdout
 tc_catalog_discovery tc_521_catalog_list_discovers_a_nested_module_through_the_shipped_binary exit,stdout
-tc_catalog_discovery tc_521_catalog_methods_preserves_first_wins_data stdout
+tc_catalog_discovery tc_521_catalog_methods_preserves_first_wins_data exit,stdout
 
 # evidence store
 tc_1915_fr033_evidence_record tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id exit,stdout,files

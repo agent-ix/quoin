@@ -234,6 +234,35 @@ fn read_json(path: &std::path::Path) -> serde_json::Value {
         .expect("the record is JSON")
 }
 
+/// The reviewer's stated tool and the programs the verifier runs, with the
+/// version of one that reports it.
+#[cfg(target_os = "linux")]
+fn assert_external_tools(record: &serde_json::Value) {
+    let tools = record["externalTools"].as_array().expect("external tools");
+    let stated = serde_json::json!({"name": "sh", "version": "5.1", "statedBy": "reviewer"});
+    assert!(tools.contains(&stated), "{record:#}");
+    for name in [
+        "/bin/sh",
+        "/usr/bin/find",
+        "/usr/bin/cksum",
+        "/usr/bin/sort",
+        "/usr/bin/comm",
+    ] {
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["name"] == name && tool["statedBy"] == "verifier"),
+            "{name}: {record:#}"
+        );
+    }
+    let find = tools.iter().find(|tool| tool["name"] == "/usr/bin/find");
+    assert!(
+        find.and_then(|tool| tool["version"].as_str())
+            .is_some_and(|version| version.contains("find")),
+        "{record:#}"
+    );
+}
+
 /// This test executable is the runner, so the two cases of this target run
 /// unmodified and under each seeded mismatch against the built binary.
 #[cfg(target_os = "linux")]
@@ -275,31 +304,27 @@ fn tc_237_verify_records_identities_outcomes_and_detected_mismatches() {
         .output()
         .expect("the selected Quoin binary starts");
 
-    // A build that is not exactly on a release tag cannot pass.
-    let released = !version.contains(['-', '+']);
-    let expected = if released { "passed" } else { "incomplete" };
+    // Whatever this binary was built from, it was not "revision-1", and two
+    // cases are not the kit: the outcome can only be incomplete.
     let record = read_json(&out);
-    assert_eq!(record["outcome"], expected, "{record:#}");
-    assert_eq!(output.status.success(), released, "{record:#}");
+    assert_eq!(record["outcome"], "incomplete", "{record:#}");
+    assert!(!output.status.success(), "{record:#}");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        format!("verification: {expected}")
+        "verification: incomplete"
     );
-    assert_eq!(record["independence"], "established");
+    assert_eq!(record["independence"], "incomplete");
     assert_eq!(
         record["kit"],
         serde_json::json!({"release": version, "target": target, "sourceRevision": "revision-1"})
     );
-    assert_eq!(
-        record["tools"],
-        serde_json::json!([{"name": "quoin", "version": version, "sourceRevision": "revision-1"}])
-    );
+    assert_eq!(record["tools"][0]["name"], "quoin");
+    assert_eq!(record["tools"][0]["version"], version.as_str());
+    assert_eq!(record["tools"][0]["sourceRevision"], "revision-1");
+    assert_ne!(record["tools"][0]["builtFromRevision"], "revision-1");
     assert_eq!(record["os"], std::env::consts::OS);
     assert_eq!(record["architecture"], std::env::consts::ARCH);
-    assert_eq!(
-        record["externalTools"],
-        serde_json::json!([{"name": "sh", "version": "5.1"}])
-    );
+    assert_external_tools(&record);
     assert_eq!(record["reviewer"], "Rhea Viewer");
     assert!(
         record["unselectedCases"]
@@ -324,6 +349,12 @@ fn tc_237_verify_records_identities_outcomes_and_detected_mismatches() {
             assert_eq!(mismatch["channel"], *channel);
             assert_eq!(mismatch["status"], "fail", "{record:#}");
             assert_eq!(mismatch["detected"], true, "{record:#}");
+            assert!(
+                mismatch["assertion"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("panicked at")),
+                "{record:#}"
+            );
             assert_eq!(
                 mismatch["runRecord"],
                 format!("verification.seeded-{channel}.run.json")
@@ -351,6 +382,9 @@ fn tc_237_verify_records_identities_outcomes_and_detected_mismatches() {
 fn tc_237_verify_without_a_runner_or_identities_records_every_case_as_not_executed() {
     let root = tempfile::tempdir().expect("temporary self-test root");
     let out = root.path().join("verification.json");
+    // What an earlier run at the same destination would have left.
+    let stale = root.path().join("verification.seeded-files.run.json");
+    std::fs::write(&stale, "{}").expect("stale record");
     let output = Command::new(quoin_binary())
         .current_dir(root.path())
         .args(["selftest", "--verify", "--out"])
@@ -360,6 +394,7 @@ fn tc_237_verify_without_a_runner_or_identities_records_every_case_as_not_execut
         .expect("the selected Quoin binary starts");
 
     assert!(!output.status.success());
+    assert!(!stale.exists(), "a seeded record of an earlier run remains");
     let record = read_json(&out);
     assert_eq!(record["outcome"], "incomplete", "{record:#}");
     assert_eq!(record["independence"], "incomplete");

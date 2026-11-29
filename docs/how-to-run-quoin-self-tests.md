@@ -128,8 +128,8 @@ them, that they are independent, or that the machine is clean.
    }
    ```
 
-3. Run the verification with your own name and the source revision the release
-   tag points at:
+3. Run the verification with your own name and the full commit id the release
+   tag points at. It must be the commit the binary was built from:
 
    ```sh
    quoin selftest --verify --out verification.json \
@@ -138,21 +138,24 @@ them, that they are independent, or that the machine is clean.
      --source-revision "<revision of the release tag>"
    ```
 
-   Add `--external-tool <name>=<version>` once for each external tool your run
-   relies on.
+   Run all the tests: with `--case` the outcome cannot be `passed`. The record
+   lists the system programs the verification itself runs. Add
+   `--external-tool <name>=<version>` once for any other tool your run relies on.
 
 4. Read `verification.json` and keep it with the run records written beside it:
    `verification.run.json` for the unmodified run and
    `verification.seeded-<channel>.run.json` for each changed channel.
 
 The channels are exit status, standard output, standard error and the content
-of written files. Each test is changed only in the channels it compares.
+of written files. Each test is changed only in the channels it compares. A
+changed output counts as detected when the test then fails on an assertion,
+which the record quotes; read it to see that the test failed for that output.
 
 | `outcome` | Meaning |
 | --- | --- |
-| `passed` | Every selected test passed, every changed output made its test fail, and the reviewer, authors, revision and released version are all stated |
-| `failed` | A test failed or errored, or a changed output was not detected |
-| `incomplete` | Nothing failed, but a test was not run, an identity or the revision is missing, the reviewer authored a test, or the binary is not a release |
+| `passed` | Every test of the kit passed and failed on each changed output, the reviewer and authors are named, and the stated revision is that of a release build |
+| `failed` | A test failed or errored, a changed output was not detected, or a change could not be made |
+| `incomplete` | Nothing failed, but a test was left out or not run, a name or the revision is missing or a placeholder, the revision does not match, the reviewer authored a test, or the binary is not a release build |
 
 `findings` lists every reason, with the test and channel it concerns, and
 `unselectedCases` lists the tests `--case` left out. The command exits non-zero

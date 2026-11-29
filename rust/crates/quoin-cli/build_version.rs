@@ -23,6 +23,41 @@ pub(crate) fn resolve_version(dir: &Path, package_version: &str) -> String {
     normalize_version(described.as_deref(), package_version)
 }
 
+/// The commit `dir` is built from, when that build is a release: `dir` holds
+/// tracked files, the tree has no modified or untracked file and `HEAD` is
+/// exactly at a release tag. `None` when it is not, or Git cannot say, as in a
+/// source archive or a checkout without tags (FR-237).
+#[implements("FR-237-CON-3")]
+pub(crate) fn release_revision(dir: &Path) -> Option<String> {
+    git_output(dir, &["ls-files", "--error-unmatch", "--", "."])?;
+    release_tag(dir)?;
+    let changes = git_output(dir, &["status", "--porcelain", "--untracked-files=normal"])?;
+    if !changes.trim().is_empty() {
+        return None;
+    }
+    let head = git_output(dir, &["rev-parse", "HEAD"])?;
+    Some(head.trim().to_owned()).filter(|head| !head.is_empty())
+}
+
+/// The release tag `HEAD` of `dir` is exactly at.
+pub(crate) fn release_tag(dir: &Path) -> Option<String> {
+    git_output(
+        dir,
+        &["describe", "--exact-match", "--tags", "--match", "v[0-9]*"],
+    )
+}
+
+/// The standard output of a Git command that succeeded in `dir`.
+fn git_output(dir: &Path, args: &[&str]) -> Option<String> {
+    Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+}
+
 /// Strip the leading `v` from a description, or fall back to the package
 /// version when there is none.
 #[implements("FR-002-AC-3")]
