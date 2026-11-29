@@ -8,6 +8,7 @@
 
 use std::fmt;
 
+use ix_trace_rs::implements;
 use quoin_store::{JsonNumber, JsonObject, JsonValue, canonical_bytes, parse_strict_json};
 use thiserror::Error;
 
@@ -569,6 +570,7 @@ pub enum Qualification {
 ///
 /// `None` is the explicit unconfigured-provider case and always refuses
 /// qualification as incomplete.
+#[implements("FR-065-AC-24")]
 #[must_use]
 #[allow(
     clippy::too_many_arguments,
