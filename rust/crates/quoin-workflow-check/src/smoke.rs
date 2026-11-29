@@ -47,8 +47,11 @@ fn executable(directory: &Path, name: &str, body: &str, windows_body: &str) -> R
     } else {
         format!("#!/bin/sh\n{body}\n")
     };
-    quoin_test_support::write_executable(&path, content.as_bytes(), 0o755)
+    #[cfg(unix)]
+    quoin_test_support::write_script(&path, content.as_bytes())
         .map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    fs::write(&path, content).map_err(|error| error.to_string())?;
     Ok(path)
 }
 fn text(value: &Value, pointer: &str) -> Result<String> {
@@ -1394,8 +1397,11 @@ fn runner_failures(h: &Harness) -> Result<()> {
                 "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{version}'; exit 0; fi\necho 'synthetic runner failure' >&2\nexit 7\n"
             )
         };
-        quoin_test_support::write_executable(&program, body.as_bytes(), 0o755)
+        #[cfg(unix)]
+        quoin_test_support::write_script(&program, body.as_bytes())
             .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        fs::write(&program, body).map_err(|error| error.to_string())?;
         let output = h
             .command(&h.binary)?
             .env("PATH", &search)

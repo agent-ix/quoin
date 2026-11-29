@@ -281,13 +281,12 @@ fn record_output(
 /// standing in for engineering-assurance.
 fn stub_verifier(env: &Env, meaning: &str) -> (String, String) {
     let script = env.base.join("stub-ea");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &script,
         format!(
             "#!/bin/sh\ncat >/dev/null\necho '{{\"protocol\":\"engineering-assurance.approval-verify-result/v1\",\"status\":\"approved\",\"meaning\":[\"{meaning}\"],\"approver\":\"r\"}}'\n"
         )
         .as_bytes(),
-        0o755,
     )
     .unwrap();
     let signers = env.base.join("allowed-signers");
@@ -765,10 +764,9 @@ fn tc_208_003_approval_role_is_verified_only_with_verifier() {
 fn scripted_verifier(env: &Env, body: &str) -> (String, String) {
     let script = env.base.join("scripted-ea");
     let log = env.base.join("request.json");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &script,
         format!("#!/bin/sh\ncat > '{}'\n{body}\n", log.display()).as_bytes(),
-        0o755,
     )
     .unwrap();
     let signers = env.base.join("allowed-signers");
@@ -991,10 +989,9 @@ fn tc_211_a_refused_trust_file_exits_two_and_an_absent_verifier_exits_three() {
     let signers = env.base.join("allowed-signers");
     std::fs::write(&signers, "").unwrap();
     let refusing = env.base.join("refusing-ea");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &refusing,
         b"#!/bin/sh\ncat >/dev/null\necho '{\"protocol\":\"engineering-assurance.error/v1\",\"code\":\"approval_verify_allowed_signers_invalid\"}'\nexit 2\n",
-        0o755,
     )
     .unwrap();
     let mut fact = direct("art-35(1)");

@@ -788,10 +788,9 @@ mod tests {
     #[cfg(unix)]
     fn executable(directory: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
         let path = directory.join(name);
-        quoin_test_support::write_executable(
+        quoin_test_support::write_script(
             &path,
             format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'engineering-assurance 0.10.1'; exit 0; fi\n{body}\n").as_bytes(),
-            0o755,
         )
         .expect("publish verifier atomically");
         path

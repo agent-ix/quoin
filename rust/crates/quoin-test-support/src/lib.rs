@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Shared helpers for publishing executable fixtures without racing their
-//! execution in Quoin tests and release smoke checks.
+//! Shared helpers for publishing safe fixtures in Quoin tests and release
+//! smoke checks.
 
 #![forbid(unsafe_code)]
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -32,42 +33,126 @@ impl Drop for StagingPath {
 ///
 /// Returns an I/O error if the staging file cannot be written or renamed.
 pub fn write_file(path: &Path, contents: &[u8]) -> io::Result<()> {
-    publish(path, contents, None)
+    publish(path, contents)
 }
 
-/// Atomically write an executable fixture into place.
+/// Publish a shell script through an immutable shared interpreter runner.
 ///
-/// The staging file is synced and closed before its permissions are set and
-/// the rename publishes the executable path. The process-wide lock serializes
-/// publishers; atomic rename keeps a reader from observing a writable target.
+/// The script itself is a non-executable sidecar. The runner invokes it with
+/// `/bin/sh`, so tests never write an executable file and then launch it. The
+/// runner is hard-linked or copied by a short-lived child into the requested
+/// path, preserving that path as `$0` for the sidecar lookup.
 ///
 /// # Errors
 ///
-/// Returns an I/O error if the staging file cannot be written, made
-/// executable, or renamed.
-pub fn write_executable(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
-    publish(path, contents, Some(mode))
+/// Returns an I/O error if the sidecar cannot be written or the shared runner
+/// cannot be published into place.
+#[cfg(unix)]
+pub fn write_script(path: &Path, contents: &[u8]) -> io::Result<()> {
+    publish(&script_path(path), contents)?;
+    copy_executable(script_runner_path(), path)
 }
 
-/// Atomically copy a built executable into a fixture directory.
+/// Replace a script fixture's non-executable sidecar.
 ///
-/// The fixture receives mode `0o755` on Unix. Other platforms use their native
-/// executable behavior.
+/// # Errors
+///
+/// Returns an I/O error if the sidecar cannot be written.
+#[cfg(unix)]
+pub fn replace_script(path: &Path, contents: &[u8]) -> io::Result<()> {
+    publish(&script_path(path), contents)
+}
+
+/// Publish an executable fixture from a completed hard link or child-process
+/// copy, then atomically rename it into place.
+///
+/// Hard links never open the executable for writing. The fallback child has
+/// exited and closed the copied file before the caller can execute it. The
+/// destination is never written in-process, including when replacing a prior
+/// fixture.
 ///
 /// # Errors
 ///
 /// Returns an I/O error if the source cannot be read or the destination cannot
-/// be staged and published.
+/// be linked or copied.
 pub fn copy_executable(source: &Path, destination: &Path) -> io::Result<()> {
-    let contents = fs::read(source)?;
-    write_executable(destination, &contents, 0o755)
+    if let Some(parent) = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let sequence = NEXT_STAGE.fetch_add(1, Ordering::Relaxed);
+    let file_name = destination
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let staging_path = destination
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!(
+            ".{file_name}.{}.{}.executable-stage",
+            std::process::id(),
+            sequence
+        ));
+    let staging = StagingPath(staging_path);
+    if fs::hard_link(source, &staging.0).is_err() {
+        copy_to_path(source, &staging.0)?;
+    }
+    #[cfg(windows)]
+    if destination.exists() {
+        fs::remove_file(destination)?;
+    }
+    fs::rename(&staging.0, destination)?;
+    Ok(())
 }
 
-fn publish(path: &Path, contents: &[u8], mode: Option<u32>) -> io::Result<()> {
+fn copy_to_path(source: &Path, destination: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    let status = Command::new("cp")
+        .arg("--")
+        .arg(source)
+        .arg(destination)
+        .status()?;
+    #[cfg(windows)]
+    let status = Command::new("cmd")
+        .args(["/C", "copy", "/B", "/Y"])
+        .arg(source)
+        .arg(destination)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("cp exited with {status}")))
+    }
+}
+
+#[cfg(unix)]
+fn script_path(path: &Path) -> PathBuf {
+    let mut sidecar = path.as_os_str().to_owned();
+    sidecar.push(".body");
+    PathBuf::from(sidecar)
+}
+
+#[cfg(unix)]
+fn script_runner_path() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/script-runner"
+    ))
+}
+
+fn publish(path: &Path, contents: &[u8]) -> io::Result<()> {
     let _guard = PUBLISH_LOCK
         .lock()
-        .expect("executable fixture publication lock is not poisoned");
-    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty());
+        .expect("fixture publication lock is not poisoned");
+    publish_locked(path, contents)
+}
+
+fn publish_locked(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty());
     let parent = parent.unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
 
@@ -92,21 +177,6 @@ fn publish(path: &Path, contents: &[u8], mode: Option<u32>) -> io::Result<()> {
     staging_file.write_all(contents)?;
     staging_file.sync_all()?;
     drop(staging_file);
-    if let Some(mode) = mode {
-        set_executable_mode(&staging_path.0, mode)?;
-    }
     fs::rename(&staging_path.0, path)?;
-    Ok(())
-}
-
-#[cfg(unix)]
-fn set_executable_mode(path: &Path, mode: u32) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
-}
-
-#[cfg(not(unix))]
-fn set_executable_mode(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }

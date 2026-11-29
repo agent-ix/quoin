@@ -326,14 +326,13 @@ fn signoff_interprets_engineering_assurance_results() {
     std::fs::write(&allowed_signers, "quality ssh-ed25519 AAAA\n").expect("signers written");
     let result_path = temp.path().join("verification.json");
     let verifier = temp.path().join("engineering-assurance");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &verifier,
         format!(
             "#!/bin/sh\ncat >/dev/null\ncat '{}'\n",
             result_path.display()
         )
         .as_bytes(),
-        0o755,
     )
     .expect("verifier written");
 
@@ -437,14 +436,13 @@ fn signoff_sends_the_exact_versioned_request_to_engineering_assurance() {
         .expect("allowed signers written");
     let request_path = temp.path().join("request.json");
     let verifier = temp.path().join("engineering-assurance");
-    quoin_test_support::write_executable(
+    quoin_test_support::write_script(
         &verifier,
         format!(
             "#!/bin/sh\ncat > '{}'\nprintf '%s\\n' '{{\"protocol\":\"engineering-assurance.signature-verify-result/v1\",\"kind\":\"commit\",\"status\":\"signed_valid\",\"signer\":{{\"mapping\":\"mapped\",\"principal\":\"quality\"}},\"signed_off_meaning\":{{\"values\":[\"tool-validation-accepted\"]}}}}'\n",
             request_path.display()
         )
         .as_bytes(),
-        0o755,
     )
     .expect("verifier shim written");
 

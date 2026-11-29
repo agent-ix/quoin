@@ -26,7 +26,7 @@ use ix_trace_rs::trace;
 #[cfg(unix)]
 use quoin_quire::{ModuleRoot, ModuleSelection};
 #[cfg(unix)]
-use quoin_test_support::write_executable;
+use quoin_test_support::write_script;
 use serde_json::{Value, json};
 #[cfg(unix)]
 use std::collections::BTreeSet;
@@ -107,8 +107,8 @@ fn failed_checks_are_ordered_provider_outcomes_and_not_infrastructure_success() 
 #[cfg(unix)]
 fn executable(directory: &Path, name: &str, body: &str) -> PathBuf {
     let path = directory.join(name);
-    write_executable(&path, format!("#!/bin/sh\n{body}\n").as_bytes(), 0o755)
-        .expect("publish executable stub atomically");
+    write_script(&path, format!("#!/bin/sh\n{body}\n").as_bytes())
+        .expect("publish executable script fixture");
     path
 }
 

@@ -42,6 +42,245 @@ fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Test fixtures must not write or copy a file, mark it executable, and then
+/// launch it from a test. Those operations race across test threads and can
+/// fail with ETXTBSY. Script stubs use the shared interpreter runner; binary
+/// copies use the shared hard-link/child-copy helper.
+#[trace("NFR-027-AC-9")]
+#[test]
+fn test_fixtures_do_not_write_executables_before_launch() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    rust_sources(&root.join("crates"), &mut files);
+
+    let mut violations = Vec::new();
+    let mut scanned = 0usize;
+    for file in &files {
+        if file.ends_with("quoin-test-support/src/lib.rs") {
+            continue;
+        }
+        scanned += 1;
+        let source = std::fs::read_to_string(file).unwrap();
+        let masked = mask(&source)
+            .unwrap_or_else(|error| panic!("could not inspect {}: {error}", file.display()));
+        let command_names = command_names(&masked);
+        let mut violation = false;
+        for (start, end) in function_bodies(&masked) {
+            let body = &masked[start..end];
+            let original_body = &source[start..end];
+            let writes = [
+                "fs::write(",
+                "std::fs::write(",
+                "fs::copy(",
+                "std::fs::copy(",
+            ]
+            .iter()
+            .any(|needle| body.contains(needle));
+            let executable_mode = has_executable_mode(body);
+            let launches = command_names
+                .iter()
+                .any(|name| body.contains(&format!("{name}::new(")))
+                || body.contains("std::process::Command::new(");
+            let copies_cargo_binary = copies_cargo_binary(body, original_body);
+            if (writes && executable_mode && launches) || copies_cargo_binary {
+                violation = true;
+                break;
+            }
+        }
+        if violation {
+            violations.push(file.strip_prefix(&root).unwrap().display().to_string());
+        }
+    }
+
+    eprintln!("executable-fixture convention population: {scanned} Rust files");
+    assert!(
+        scanned > 100,
+        "inconclusive: too few Rust files were scanned"
+    );
+    assert!(
+        violations.is_empty(),
+        "tests must use quoin-test-support for executable fixtures: {violations:?}"
+    );
+
+    assert!(unsafe_executable_fixture(
+        "fs::write(path, bytes); set_permissions(from_mode(0o755)); Command::new(path)"
+    ));
+    assert!(unsafe_executable_fixture(
+        "fs::write(path, bytes); set_permissions(Permissions::from_mode(0o700)); Command::new(path)"
+    ));
+    assert!(unsafe_executable_fixture(
+        "fs::write(path, bytes); set_mode(mode); Command::new(path)"
+    ));
+    assert!(!unsafe_executable_fixture(
+        "fs::write(path, bytes); set_permissions(Permissions::from_mode(0o600)); Command::new(path)"
+    ));
+    assert!(!unsafe_executable_fixture(
+        "write_script(path, body); Command::new(path)"
+    ));
+    assert!(!unsafe_executable_fixture(
+        "fs::hard_link(source, path); Command::new(path)"
+    ));
+    assert!(unsafe_executable_fixture(
+        "fs::copy(env!(\"CARGO_BIN_EXE_quoin\"), path); Command::new(path)"
+    ));
+    assert!(copies_cargo_binary(
+        "fs::copy(binary, destination)",
+        "let binary = env!(\"CARGO_BIN_EXE_quoin\"); fs::copy(binary, destination)"
+    ));
+}
+
+fn copies_cargo_binary(masked: &str, source: &str) -> bool {
+    let binary_names = cargo_binary_variables(source);
+    for needle in ["fs::copy(", "std::fs::copy("] {
+        let mut from = 0usize;
+        while let Some(found) = masked[from..].find(needle) {
+            let call_start = from + found;
+            let open = call_start + needle.len() - 1;
+            from = open + 1;
+            let Some(arguments) = call_argument(source, open) else {
+                continue;
+            };
+            let source_argument = arguments.split(',').next().unwrap_or("");
+            let names: BTreeSet<&str> = source_argument
+                .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+                .filter(|name| !name.is_empty())
+                .collect();
+            if source_argument.contains("CARGO_BIN_EXE_")
+                || binary_names
+                    .iter()
+                    .any(|name| names.contains(name.as_str()))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn cargo_binary_variables(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut from = 0usize;
+    while let Some(found) = source[from..].find("CARGO_BIN_EXE_") {
+        let binary_at = from + found;
+        from = binary_at + "CARGO_BIN_EXE_".len();
+        let Some(binding_at) = source[..binary_at].rfind("let ") else {
+            continue;
+        };
+        let binding = &source[binding_at + "let ".len()..binary_at];
+        let Some((left, right)) = binding.rsplit_once('=') else {
+            continue;
+        };
+        if right.contains(';') {
+            continue;
+        }
+        let Some(name) = left
+            .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .filter(|name| !name.is_empty())
+            .next_back()
+        else {
+            continue;
+        };
+        names.insert(name.to_owned());
+    }
+    names
+}
+
+fn unsafe_executable_fixture(source: &str) -> bool {
+    let writes = [
+        "fs::write(",
+        "std::fs::write(",
+        "fs::copy(",
+        "std::fs::copy(",
+    ]
+    .iter()
+    .any(|needle| source.contains(needle));
+    let executable_mode = has_executable_mode(source);
+    let launches = source.contains("Command::new(") || source.contains("ProcessCommand::new(");
+    let copies_cargo_binary = (source.contains("fs::copy(") || source.contains("std::fs::copy("))
+        && source.contains("CARGO_BIN_EXE_")
+        && launches;
+    (writes && executable_mode && launches) || copies_cargo_binary
+}
+
+fn has_executable_mode(source: &str) -> bool {
+    let mut from = 0usize;
+    while let Some(found) = source[from..].find("0o") {
+        let start = from + found + 2;
+        let end = source[start..]
+            .find(|character: char| !(('0'..='7').contains(&character) || character == '_'))
+            .map_or(source.len(), |offset| start + offset);
+        if let Ok(mode) = u32::from_str_radix(&source[start..end].replace('_', ""), 8)
+            && mode & 0o111 != 0
+        {
+            return true;
+        }
+        from = end.max(start + 1);
+    }
+
+    for method in ["from_mode(", "set_mode("] {
+        let mut from = 0usize;
+        while let Some(found) = source[from..].find(method) {
+            let open = from + found + method.len() - 1;
+            from = open + 1;
+            let Some(argument) = call_argument(source, open) else {
+                continue;
+            };
+            let argument = argument.trim();
+            if argument.is_empty() {
+                continue;
+            }
+            let literal = argument
+                .strip_prefix("0o")
+                .map(|digits| digits.trim_end_matches("u32").trim_end_matches("usize"));
+            let is_octal_literal = literal.is_some_and(|digits| {
+                !digits.is_empty()
+                    && digits
+                        .chars()
+                        .all(|character| ('0'..='7').contains(&character) || character == '_')
+            });
+            if !is_octal_literal {
+                // The mode is computed elsewhere. Treat an unknown value as
+                // potentially executable when paired with a write and launch.
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn function_bodies(masked: &str) -> Vec<(usize, usize)> {
+    let mut bodies = Vec::new();
+    let mut from = 0usize;
+    while let Some(found) = masked[from..].find("fn ") {
+        let start = from + found;
+        from = start + 3;
+        let Some(open_relative) = masked[start..].find('{') else {
+            continue;
+        };
+        let open = start + open_relative;
+        let mut depth = 0usize;
+        let mut close = None;
+        for (at, character) in masked.char_indices().skip_while(|(at, _)| *at < open) {
+            match character {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(at);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(close) = close {
+            bodies.push((open, close));
+            from = close + 1;
+        }
+    }
+    bodies
+}
+
 /// Provenance: quoin#375
 #[test]
 fn tc_375_every_rust_file_carries_the_agpl_spdx_header() {
