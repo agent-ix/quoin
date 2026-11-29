@@ -49,7 +49,7 @@ const ALLOWED: [&str; 12] = [
               it here would put the reading order somewhere other than the \
               order the oracle validates in, which is what a reader compares"
 )]
-#[implements("FR-047-AC-11")]
+#[implements("FR-047-AC-11", "FR-047-AC-13", "FR-047-AC-14")]
 pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceArgument> {
     let object = record("argument", Some(value))?;
     for key in object.keys() {
@@ -98,12 +98,11 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
             ("rejected", ClaimStatus::Rejected),
         ],
     )?;
-    // Optional (PLAT-965, PLAT-966) unless the claim is recorded `supported`:
-    // absent reads as empty, and an explicit null is a wrong shape that
-    // `string_array` refuses like any other.
+    // Optional (PLAT-965, PLAT-966) unless the claim is recorded `supported`.
+    // When present it is a non-empty list of unique references.
     let top_evidence_refs = match top.get("evidence_refs") {
         None => Vec::new(),
-        present => string_array("top_claim.evidence_refs", present, false)?,
+        present => string_array("top_claim.evidence_refs", present, true)?,
     };
     if top_status == ClaimStatus::Supported && top_evidence_refs.is_empty() {
         return reject("top_claim.evidence_refs is required when top_claim.status is supported");
@@ -157,8 +156,8 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
                 "assumption status",
                 &[
                     ("open", AssumptionStatus::Open),
-                    ("accepted", AssumptionStatus::Accepted),
-                    ("invalidated", AssumptionStatus::Invalidated),
+                    ("confirmed", AssumptionStatus::Confirmed),
+                    ("invalid", AssumptionStatus::Invalid),
                 ],
             )?,
             review_by,
@@ -199,30 +198,17 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
                 "statement",
                 "status",
                 "owner",
-                "resolution_refs",
-                "expires_at",
+                "resolution_ref",
             ],
-            &["resolution_refs", "expires_at"],
+            &["resolution_ref"],
         )?;
-        // `optionalStringAt` keys off PRESENCE, so an explicit null is a hard
-        // error here...
-        let expires_at = optional_string_at(row, "expires_at")?;
-        if let Some(instant) = &expires_at
-            && !is_instant(instant)
+        let resolution_ref = optional_string_at(row, "resolution_ref")?;
+        if resolution_ref
+            .as_deref()
+            .is_some_and(|reference| !reference.starts_with("ix://"))
         {
-            return reject("expires_at must be an ISO-8601 instant");
+            return reject(format!("{name}.resolution_ref must be an ix:// reference"));
         }
-        // ...while this one keys off TRUTHINESS, so an explicit null is
-        // silently absent. The asymmetry is the retained implementation's and
-        // is reproduced rather than tidied.
-        let resolution_refs = match row.get("resolution_refs") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(_) => Some(string_array(
-                &format!("{name}.resolution_refs"),
-                row.get("resolution_refs"),
-                true,
-            )?),
-        };
         challenges.push(Challenge {
             id: string_at(row, "id")?,
             target: string_at(row, "target")?,
@@ -233,12 +219,11 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
                 &[
                     ("open", ChallengeStatus::Open),
                     ("resolved", ChallengeStatus::Resolved),
-                    ("accepted-risk", ChallengeStatus::AcceptedRisk),
+                    ("accepted", ChallengeStatus::Accepted),
                 ],
             )?,
             owner: string_at(row, "owner")?,
-            resolution_refs,
-            expires_at,
+            resolution_ref,
         });
     }
 
@@ -258,7 +243,6 @@ pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceA
                 "relationship type",
                 &[
                     ("supports", RelationshipType::Supports),
-                    ("challenges", RelationshipType::Challenges),
                     ("references", RelationshipType::References),
                 ],
             )?,
@@ -427,36 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_null_is_asymmetric_across_the_two_optional_fields() {
-        let challenge = |extra: serde_json::Value| {
-            let mut argument = base();
-            let mut row = serde_json::json!({
-                "id": "CH-900",
-                "target": "CLAIM-900",
-                "statement": "A bounded recovery case needed review.",
-                "status": "open",
-                "owner": "release-owner"
-            });
-            for (key, value) in extra.as_object().unwrap() {
-                row[key] = value.clone();
-            }
-            argument["challenges"] = serde_json::json!([row]);
-            parse_assurance_argument(&argument)
-        };
-
-        // `optionalStringAt` keys off `key in object`, so the key IS present
-        // and reaches the string check.
-        assert!(
-            challenge(serde_json::json!({ "expires_at": null })).is_err(),
-            "an explicit null expires_at must be refused"
-        );
-        // Truthiness, so null is indistinguishable from absent.
-        let parsed = challenge(serde_json::json!({ "resolution_refs": null }))
-            .expect("an explicit null resolution_refs is silently absent");
-        assert_eq!(parsed.challenges[0].resolution_refs, None);
-    }
-
-    #[test]
     fn a_cycle_is_detected_per_start_node_rather_than_globally() {
         let mut argument = base();
         argument["reasoning"] = serde_json::json!([
@@ -479,8 +433,8 @@ mod tests {
         assert!(parse_assurance_argument(&argument).is_ok());
     }
 
-    /// PLAT-965/PLAT-966: `top_claim.evidence_refs` is optional, admitted
-    /// empty or absent, and refused when it is the wrong shape.
+    /// PLAT-965/PLAT-966: `top_claim.evidence_refs` is optional and refused
+    /// when it is the wrong shape.
     #[test]
     fn top_claim_evidence_refs_is_optional_and_typed() {
         let mut argument = base();
@@ -554,6 +508,89 @@ mod tests {
         }
         assert!(with_claim(None, None).is_err(), "status is required");
         assert!(with_claim(Some("accepted"), None).is_err());
+    }
+
+    /// The closed vocabularies and challenge fields of the module schema.
+    #[trace("FR-047-AC-13")]
+    #[test]
+    fn assumption_challenge_and_relationship_shapes_are_the_module_schema_s() {
+        let assumption = |status: &str| {
+            let mut argument = base();
+            argument["assumptions"] = serde_json::json!([{
+                "id": "ASM-900", "statement": "s", "owner": "o", "status": status,
+                "review_by": "2028-01-01T00:00:00Z"
+            }]);
+            parse_assurance_argument(&argument)
+        };
+        for status in ["open", "confirmed", "invalid"] {
+            assert!(assumption(status).is_ok(), "{status}");
+        }
+        for status in ["accepted", "invalidated"] {
+            assert!(assumption(status).is_err(), "{status}");
+        }
+
+        let challenge = |status: &str, extra: serde_json::Value| {
+            let mut argument = base();
+            let mut row = serde_json::json!({
+                "id": "CH-900", "target": "CLAIM-900", "statement": "s",
+                "status": status, "owner": "o"
+            });
+            for (key, value) in extra.as_object().unwrap() {
+                row[key] = value.clone();
+            }
+            argument["challenges"] = serde_json::json!([row]);
+            parse_assurance_argument(&argument)
+        };
+        for status in ["open", "resolved", "accepted"] {
+            assert!(challenge(status, serde_json::json!({})).is_ok(), "{status}");
+        }
+        assert!(challenge("accepted-risk", serde_json::json!({})).is_err());
+        let parsed = challenge(
+            "resolved",
+            serde_json::json!({"resolution_ref": "ix://widget/recovery-1"}),
+        )
+        .expect("an ix:// resolution reference is admitted");
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap()["challenges"][0]["resolution_ref"],
+            "ix://widget/recovery-1"
+        );
+        for extra in [
+            serde_json::json!({"resolution_ref": null}),
+            serde_json::json!({"resolution_ref": "evidence://widget/recovery-1"}),
+            serde_json::json!({"resolution_ref": ["ix://widget/recovery-1"]}),
+            serde_json::json!({"resolution_refs": ["ix://widget/recovery-1"]}),
+            serde_json::json!({"expires_at": "2028-01-01T00:00:00Z"}),
+        ] {
+            assert!(challenge("resolved", extra.clone()).is_err(), "{extra}");
+        }
+
+        let relationship = |kind: &str| {
+            let mut argument = base();
+            argument["relationships"] =
+                serde_json::json!([{"target": "ix://widget/AA-800", "type": kind}]);
+            parse_assurance_argument(&argument)
+        };
+        assert!(relationship("supports").is_ok());
+        assert!(relationship("references").is_ok());
+        assert!(relationship("challenges").is_err());
+    }
+
+    /// `evidence_refs`, when present, is a non-empty list of unique references.
+    #[trace("FR-047-AC-14")]
+    #[test]
+    fn top_claim_evidence_refs_are_non_empty_and_unique() {
+        let refs = |value: serde_json::Value| {
+            let mut argument = base();
+            argument["top_claim"]["evidence_refs"] = value;
+            parse_assurance_argument(&argument)
+        };
+        assert!(refs(serde_json::json!(["ix://widget/e-1", "ix://widget/e-2"])).is_ok());
+        for bad in [
+            serde_json::json!([]),
+            serde_json::json!(["ix://widget/e-1", "ix://widget/e-1"]),
+        ] {
+            assert!(refs(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]

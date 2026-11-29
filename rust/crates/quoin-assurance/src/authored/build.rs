@@ -54,7 +54,7 @@ pub fn build_authored_argument_view(
     let assumptions = build_assumptions(&argument, as_of)?;
     let mut challenges = Vec::with_capacity(argument.challenges.len());
     for challenge in &argument.challenges {
-        challenges.push(evaluate_challenge(challenge, as_of)?);
+        challenges.push(evaluate_challenge(challenge));
     }
 
     let evidence_index = index_evidence(&request.evidence)?;
@@ -282,7 +282,7 @@ fn build_assumptions(
 ) -> Result<Vec<AssumptionView>, ArgumentError> {
     let mut assumptions = Vec::with_capacity(argument.assumptions.len());
     for assumption in &argument.assumptions {
-        let reason = if assumption.status == AssumptionStatus::Accepted {
+        let reason = if assumption.status == AssumptionStatus::Confirmed {
             // `<=`, not `<`: an assumption whose review falls exactly on the
             // evaluation instant is DUE, not current.
             if instant_or_reject("review_by", &assumption.review_by)? <= as_of {
@@ -406,7 +406,7 @@ fn open_reasons(
         .iter()
         .any(|item| item.status == ViewStatus::Open)
     {
-        reasons.push("one or more assumptions are open, invalidated, or due for review".to_owned());
+        reasons.push("one or more assumptions are open, invalid, or due for review".to_owned());
     }
     if challenges
         .iter()
@@ -430,8 +430,8 @@ fn open_reasons(
 fn assumption_status_text(status: AssumptionStatus) -> &'static str {
     match status {
         AssumptionStatus::Open => "open",
-        AssumptionStatus::Accepted => "accepted",
-        AssumptionStatus::Invalidated => "invalidated",
+        AssumptionStatus::Confirmed => "confirmed",
+        AssumptionStatus::Invalid => "invalid",
     }
 }
 

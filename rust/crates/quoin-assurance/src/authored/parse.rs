@@ -7,6 +7,8 @@
 //! The predicates; the shape they produce is in [`super::view`] and the
 //! walk that consumes them is in [`super::build`].
 
+use ix_trace_rs::implements;
+
 use crate::argument::{
     ArgumentError, Challenge, ChallengeStatus, exact_keys, instant_epoch_millis, literal,
     optional_string_at, record, reject, string_array, string_at,
@@ -22,33 +24,18 @@ pub(super) fn instant_or_reject(name: &str, value: &str) -> Result<i64, Argument
     }
 }
 
-/// `evaluateChallenge(challenge, asOf)`.
-///
-/// The three tests are an `else if` CHAIN in the retained source, so an open
-/// challenge never reaches the reference check and a resolved one never
-/// reaches the expiry check. Flattening them into independent `if`s would have
-/// changed which reason a reader is given.
-pub(super) fn evaluate_challenge(
-    challenge: &Challenge,
-    as_of: i64,
-) -> Result<ChallengeView, ArgumentError> {
-    let refs = challenge.resolution_refs.clone().unwrap_or_default();
-    let reason = if challenge.status == ChallengeStatus::Open {
-        Some("challenge is open".to_owned())
-    } else if refs.is_empty() {
-        Some("challenge has no resolution reference".to_owned())
-    } else if challenge.status == ChallengeStatus::AcceptedRisk {
-        match &challenge.expires_at {
-            None => Some("accepted risk has no expiry".to_owned()),
-            Some(expires_at) if instant_or_reject("expires_at", expires_at)? <= as_of => {
-                Some("accepted risk is expired".to_owned())
-            }
-            Some(_) => None,
+/// An open challenge, or one resolved or accepted without a reference, stays
+/// open.
+#[implements("FR-047-AC-4")]
+pub(super) fn evaluate_challenge(challenge: &Challenge) -> ChallengeView {
+    let reason = match (challenge.status, &challenge.resolution_ref) {
+        (ChallengeStatus::Open, _) => Some("challenge is open".to_owned()),
+        (ChallengeStatus::Resolved | ChallengeStatus::Accepted, None) => {
+            Some("challenge has no resolution reference".to_owned())
         }
-    } else {
-        None
+        (ChallengeStatus::Resolved | ChallengeStatus::Accepted, Some(_)) => None,
     };
-    Ok(ChallengeView {
+    ChallengeView {
         id: challenge.id.clone(),
         target: challenge.target.clone(),
         statement: challenge.statement.clone(),
@@ -59,10 +46,9 @@ pub(super) fn evaluate_challenge(
             ChallengeViewStatus::Resolved
         },
         declared_status: challenge.status,
-        resolution_refs: refs,
-        expires_at: challenge.expires_at.clone(),
+        resolution_ref: challenge.resolution_ref.clone(),
         reason,
-    })
+    }
 }
 
 /// The nine required keys of a sufficiency decision, plus the one optional.
@@ -268,74 +254,42 @@ mod tests {
     /// Provenance: quoin#445
     #[trace("FR-047-AC-4")]
     #[test]
-    fn tc_1134_requires_resolution_evidence_and_a_current_expiry_for_accepted_risk() {
-        let risk = with(
-            &with(
+    fn tc_1134_a_resolved_or_accepted_challenge_closes_only_with_a_resolution_reference() {
+        for declared in ["resolved", "accepted"] {
+            let challenge = with(
                 &argument()["challenges"][0],
                 "status",
-                serde_json::json!("accepted-risk"),
-            ),
-            "resolution_refs",
-            serde_json::json!(["decision://risk/900"]),
-        );
-        let view = build(
-            with(&argument(), "challenges", serde_json::json!([risk.clone()])),
-            vec![decision()],
-            AS_OF,
-        );
-        assert_eq!(view.challenges[0].status, ChallengeViewStatus::Open);
-        assert_eq!(
-            view.challenges[0].reason.as_deref(),
-            Some("accepted risk has no expiry")
-        );
-        assert_eq!(
-            view.top_claim.reasons,
-            vec!["one or more challenges are open or no longer current".to_owned()]
-        );
+                serde_json::json!(declared),
+            );
+            let view = build(
+                with(
+                    &argument(),
+                    "challenges",
+                    serde_json::json!([challenge.clone()]),
+                ),
+                vec![decision()],
+                AS_OF,
+            );
+            assert_eq!(view.challenges[0].status, ChallengeViewStatus::Resolved);
+            assert_eq!(view.challenges[0].reason, None);
 
-        // An expiry that has passed is the same verdict for a different
-        // reason; one still ahead of `asOf` resolves it.
-        let expired = with(
-            &risk,
-            "expires_at",
-            serde_json::json!("2026-08-10T00:00:00.000Z"),
-        );
-        let view = build(
-            with(&argument(), "challenges", serde_json::json!([expired])),
-            vec![decision()],
-            AS_OF,
-        );
-        assert_eq!(
-            view.challenges[0].reason.as_deref(),
-            Some("accepted risk is expired")
-        );
-
-        let current = with(
-            &risk,
-            "expires_at",
-            serde_json::json!("2026-12-01T00:00:00.000Z"),
-        );
-        let view = build(
-            with(&argument(), "challenges", serde_json::json!([current])),
-            vec![decision()],
-            AS_OF,
-        );
-        assert_eq!(view.challenges[0].status, ChallengeViewStatus::Resolved);
-        assert_eq!(view.challenges[0].reason, None);
-
-        // A resolved challenge with no reference is open, and says so.
-        let mut bare = argument()["challenges"][0].clone();
-        bare.as_object_mut().unwrap().remove("resolution_refs");
-        let view = build(
-            with(&argument(), "challenges", serde_json::json!([bare])),
-            vec![decision()],
-            AS_OF,
-        );
-        assert_eq!(
-            view.challenges[0].reason.as_deref(),
-            Some("challenge has no resolution reference")
-        );
-        assert_eq!(view.challenges[0].resolution_refs, Vec::<String>::new());
+            let mut bare = challenge;
+            bare.as_object_mut().unwrap().remove("resolution_ref");
+            let view = build(
+                with(&argument(), "challenges", serde_json::json!([bare])),
+                vec![decision()],
+                AS_OF,
+            );
+            assert_eq!(view.challenges[0].status, ChallengeViewStatus::Open);
+            assert_eq!(
+                view.challenges[0].reason.as_deref(),
+                Some("challenge has no resolution reference")
+            );
+            assert_eq!(
+                view.top_claim.reasons,
+                vec!["one or more challenges are open or no longer current".to_owned()]
+            );
+        }
 
         // An open challenge never reaches the reference check.
         let open = with(

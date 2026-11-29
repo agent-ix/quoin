@@ -22,7 +22,7 @@ assumptions:
   - id: ASM-1018-B
     statement: The test environment represents the bounded target.
     owner: release-owner
-    status: accepted
+    status: confirmed
     review_by: "2026-09-01T00:00:00.000Z"
 participants:
   - id: reviewer-1018
@@ -35,8 +35,7 @@ challenges:
     statement: A bounded recovery case needed review.
     status: resolved
     owner: release-owner
-    resolution_refs:
-      - "evidence://experiment/recovery-1018"
+    resolution_ref: "ix://example.invalid/widget/experiment/recovery-1018"
 relationships:
   - target: "ix://example.invalid/widget/AP-1018"
     type: references

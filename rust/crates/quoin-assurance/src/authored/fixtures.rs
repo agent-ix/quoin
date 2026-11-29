@@ -20,7 +20,7 @@ pub(super) const AS_OF: &str = "2026-08-15T00:00:00.000Z";
 /// reference the fixture's sufficiency decision already cites, since one
 /// evidence record legitimately backs both a criterion and the claim it
 /// supports.
-pub(super) const CLAIM_EVIDENCE_REF: &str = "evidence://discharge/widget-900";
+pub(super) const CLAIM_EVIDENCE_REF: &str = "ix://example.invalid/widget/evidence/widget-900";
 
 /// The fixture `tests/authored-argument.test.ts` carried, field for field.
 pub(super) fn argument() -> serde_json::Value {
@@ -48,7 +48,7 @@ pub(super) fn argument() -> serde_json::Value {
             "id": "ASM-900",
             "statement": "The test environment represents the bounded target.",
             "owner": "release-owner",
-            "status": "accepted",
+            "status": "confirmed",
             "review_by": "2026-09-01T00:00:00.000Z"
         }],
         "participants": [{
@@ -63,7 +63,7 @@ pub(super) fn argument() -> serde_json::Value {
             "statement": "A bounded recovery case needed review.",
             "status": "resolved",
             "owner": "release-owner",
-            "resolution_refs": ["evidence://experiment/recovery-900"]
+            "resolution_ref": "ix://example.invalid/widget/experiment/recovery-900"
         }],
         "relationships": [{
             "target": "ix://example.invalid/widget/AP-900",
