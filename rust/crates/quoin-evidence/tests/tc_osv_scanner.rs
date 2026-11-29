@@ -135,3 +135,42 @@ fn vulnerable_packages_without_a_valid_identity_are_refused() {
         assert!(error.contains("package identity"), "{error}");
     }
 }
+
+// Hand-written in the shape `osv-scanner --all-packages --format json` writes:
+// a clean package carries no `vulnerabilities` or `groups` member at all.
+const ALL_PACKAGES_CLEAN: &str = r#"{"results":[{"source":{"path":"synthetic.cdx.json","type":"sbom"},"packages":[{"package":{"name":"left-pad","version":"1.3.0","ecosystem":"npm","purl":"pkg:npm/left-pad@1.3.0"}}]}]}"#;
+
+#[trace("FR-149-AC-2")]
+#[test]
+fn a_package_without_a_vulnerabilities_member_is_a_clean_package() {
+    assert_eq!(
+        parse_osv_scanner(ALL_PACKAGES_CLEAN).unwrap().findings,
+        [] as [Finding; 0]
+    );
+
+    let mixed = r#"{"results":[{"packages":[{"package":{"purl":"pkg:npm/left-pad@1.3.0"}},{"package":{"purl":"pkg:npm/lodash@4.17.15"},"vulnerabilities":[{"id":"GHSA-synthetic"}],"groups":[]}]}]}"#;
+    let findings = parse_osv_scanner(mixed).unwrap().findings;
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].path.as_deref(), Some("pkg:npm/lodash@4.17.15"));
+}
+
+#[trace("FR-149-AC-3")]
+#[test]
+fn an_empty_results_array_is_refused_and_names_all_packages() {
+    let error = parse_osv_scanner(r#"{"results":[]}"#)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("--all-packages"), "{error}");
+}
+
+#[trace("FR-149-AC-14")]
+#[test]
+fn a_package_entry_that_is_not_a_package_result_is_refused() {
+    for raw in [
+        r#"{"results":[{"packages":[{}]}]}"#,
+        r#"{"results":[{"packages":[{"package":{"purl":"pkg:npm/a@1"},"vulnerabilities":{}}]}]}"#,
+        r#"{"results":[{"packages":[{"package":{"purl":"pkg:npm/a@1"},"vulnerabilities":null}]}]}"#,
+    ] {
+        assert!(parse_osv_scanner(raw).is_err(), "accepted {raw}");
+    }
+}

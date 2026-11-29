@@ -15,16 +15,21 @@ use crate::types::Finding;
 
 /// Parse an OSV-Scanner JSON report into one finding per vulnerability per package.
 ///
+/// A package with no `vulnerabilities` member is a clean package: that is how
+/// OSV-Scanner writes one under `--all-packages`.
+///
 /// The report does not identify its database or how many rules were evaluated;
 /// both facts stay unset. A finding's path is the package purl where present,
 /// otherwise its `name@version` identity.
 ///
 /// # Errors
 ///
-/// Refuses malformed JSON, missing or empty result/package collections,
+/// Refuses malformed JSON, missing or empty result/package collections, a
+/// package entry with neither `package` nor `vulnerabilities`, a non-array
+/// `vulnerabilities`,
 /// vulnerabilities without ids, and vulnerable packages without an unambiguous
 /// syntactically valid identity.
-#[implements("FR-149")]
+#[implements("FR-149", "FR-149-AC-2", "FR-149-AC-14")]
 pub fn parse_osv_scanner(raw: &str) -> Result<FindingResult, EvidenceError> {
     let report: Value =
         serde_json::from_str(raw).map_err(|error| refuse(format!("input is not JSON: {error}")))?;
@@ -35,7 +40,12 @@ pub fn parse_osv_scanner(raw: &str) -> Result<FindingResult, EvidenceError> {
         .get("results")
         .and_then(Value::as_array)
         .filter(|results| !results.is_empty())
-        .ok_or_else(|| refuse("missing or empty `results` array"))?;
+        .ok_or_else(|| {
+            refuse(
+                "missing or empty `results` array: no package is named, so no scan is proven; \
+                 run osv-scanner with --all-packages",
+            )
+        })?;
 
     let mut findings = Vec::new();
     for (source_index, source) in results.iter().enumerate() {
@@ -53,23 +63,27 @@ pub fn parse_osv_scanner(raw: &str) -> Result<FindingResult, EvidenceError> {
             let item = item
                 .as_object()
                 .ok_or_else(|| refuse(format!("{label} is not a package result object")))?;
-            let vulnerabilities = item
-                .get("vulnerabilities")
-                .and_then(Value::as_array)
-                .ok_or_else(|| refuse(format!("{label} has no `vulnerabilities` array")))?;
-            let group_severities = group_severities(item.get("groups"));
+            let package = item.get("package").and_then(Value::as_object);
+            let vulnerabilities: &[Value] = match item.get("vulnerabilities") {
+                None if package.is_some() => &[],
+                None => return Err(refuse(format!("{label} has no `package` object"))),
+                Some(Value::Array(vulnerabilities)) => vulnerabilities,
+                Some(_) => {
+                    return Err(refuse(format!(
+                        "{label} has a `vulnerabilities` member that is not an array"
+                    )));
+                }
+            };
             if vulnerabilities.is_empty() {
                 continue;
             }
 
-            let package = item
-                .get("package")
-                .and_then(Value::as_object)
-                .ok_or_else(|| {
-                    refuse(format!(
-                        "{label} vulnerability has no package object or package identity"
-                    ))
-                })?;
+            let group_severities = group_severities(item.get("groups"));
+            let package = package.ok_or_else(|| {
+                refuse(format!(
+                    "{label} vulnerability has no package object or package identity"
+                ))
+            })?;
             let path = package_path(package).ok_or_else(|| {
                 refuse(format!(
                     "{label} vulnerability has no valid package identity (purl or name and version)"

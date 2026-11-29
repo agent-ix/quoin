@@ -125,3 +125,29 @@ fn tc_1692_001_osv_scanner_record_persists_only_a_scan_record() {
     assert!(!evidence.join("runs").exists());
     assert!(!evidence.join("runs/SUITE-OSV").exists());
 }
+
+/// A clean `--all-packages` report is recorded as a scan with no findings.
+#[trace("FR-149-AC-2")]
+#[test]
+fn tc_1692_002_a_clean_all_packages_report_is_recorded() {
+    let fixture = Fixture::new();
+    std::fs::write(
+        &fixture.results,
+        r#"{"results":[{"source":{"path":"synthetic.cdx.json","type":"sbom"},"packages":[{"package":{"name":"left-pad","version":"1.3.0","ecosystem":"npm","purl":"pkg:npm/left-pad@1.3.0"}}]}]}"#,
+    )
+    .unwrap();
+    let output = fixture.record();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let payload: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["kind"], "scan");
+    let scan_path = Path::new(payload["scan_path"].as_str().unwrap());
+    let stored: Value =
+        serde_json::from_slice(&std::fs::read(fixture.repo.path().join(scan_path)).unwrap())
+            .unwrap();
+    assert_eq!(stored["findings"], serde_json::json!([]));
+}

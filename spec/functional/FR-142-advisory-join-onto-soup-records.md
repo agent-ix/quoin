@@ -224,6 +224,7 @@ own fact.
 | FR-142-AC-35 | A record promoted after the `licence-policy` scan, or from another SBOM, is absent from `evaluated` and is stated not evaluated, never `no policy findings`. | Test |
 | FR-142-AC-36 | A record with a disposition attested after an advisory scan but before a later `licence-policy` scan that reports a ban finding on it shows the advisory resolved and the ban finding unresolved with `scan newer than attestation`; attesting again after the later scan resolves both. | Test |
 | FR-142-AC-37 | Two records carrying the same `disposition_clause`, each with an advisory and a current approved disposition under that clause attested after the scan, each show the advisory unresolved with `disposition clause shared by 2 records`; giving each record its own clause with its own fact resolves each advisory, and one fact never resolves the advisory of the record that does not name its clause. | Test |
+| FR-142-AC-38 | An osv-scanner finding whose path is `pkg:cargo/time@0.1.43` attaches to the record with that purl and is listed in no unmatched list, although `cargo` is not a type osv-scanner is assessed for. | Test |
 
 ## Constraints
 

@@ -34,13 +34,20 @@ compliance verdict.
   tool set includes quoin, quire-rs, quire-cli, engineering-assurance, and
   filament-analyze.
 - For GSN export, the caller may supply the retained FR-217 JSON report with
-  `quoin assurance --validation-report <file>`. Its `tools` entries identify
-  each tool by `tool` (the retained RunRecord's exact name/version) and
-  `packageIdentity` (the Toolchain Validation Kit package identity), and retain `intendedUse`, `validationReportId`,
-  `selfTestRuns`, and `anomalies`. The anomaly entries are the existing typed
-  FR-162/FR-163 report rows, not a new record shape. Missing `anomalies` means
-  the inventory was not provided; an empty array means the report supplied an
-  empty inventory.
+  `quoin assurance --validation-report <file>`, as `quoin validation report`
+  writes it. A tool is read from it as follows:
+  - `tools` rows (`name`, `version`, `suite`, `timestamp`, `retainedLocation`)
+    are its retained self-test runs. A row belongs to a retained RunRecord whose
+    `tool` is `<name> <version number>`; the row's `version` is either the number
+    or the tool's version output `<name> <number>`, surrounding whitespace
+    ignored. `name` is the package identity.
+  - `intendedUse` rows whose `tool` is the name are its IntendedUse records.
+  - `results` rows whose `tool` is the name are its self-test results. They name
+    no version, so they are read only where `tools` holds one version of the name.
+  - `knownAnomalies.producers` rows of the name and version state whether the
+    inventory was provided; `knownAnomalies.anomalies` rows whose `tool` is the
+    name are the FR-219 anomaly rows.
+  - The validation report reference is the `<file>` the caller named.
 
 ## Outputs
 
@@ -52,7 +59,7 @@ compliance verdict.
 ## Behavior
 
 - The strategy SHALL identify each producing tool by the package identity in
-  the Toolchain Validation Kit record and SHALL retain the source record ids
+  the Toolchain Validation Kit record and SHALL retain the source record ids it carries
   and reported tool versions.
 - Derived-case producer identity SHALL be joined only by an exact retained
   run match: a leaf's suite id and timestamp SHALL match the suite and
@@ -95,6 +102,7 @@ compliance verdict.
 | FR-224-AC-3 | Changing a source anomaly or self-test record changes only the displayed source facts and does not change the auditor verdict or create a confidence score. | Test |
 | FR-224-AC-4 | A case with no identified producing tool emits no inferred tool-confidence node. | Test |
 | FR-224-AC-5 | A producer identity joins only through an exact retained suite/timestamp run; a missing report entry leaves an open sub-goal, while no producer identity emits no tool-confidence node. | Test |
+| FR-224-AC-6 | The `validation-report.json` that `quoin validation report` writes, supplied to `quoin assurance --gsn --validation-report` over a retained run of a tool it reports, links that run to the intended use, retained runs, self-test results and anomaly inventory of that tool, with no tool-confidence gap. | Test |
 
 ## Dependencies
 

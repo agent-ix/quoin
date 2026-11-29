@@ -46,19 +46,25 @@ The Rust tests use authentic captured reports and fixture-only malformed inputs;
 | 1 | `--format json` writes one JSON object; its `results` array holds one entry per scanned source, each with `source` and `packages`; a package has `package` (`name`, `version`, `ecosystem`, optional `purl`), `vulnerabilities` (full OSV records) and `groups` (`ids`, `aliases`, `max_severity`). Source: `pkg/models/results.go`, `docs/output.md`. | VERIFIED |
 | 2 | The JSON object names no database, zip or database version. Source: `pkg/models/results.go` (top level is `results`, `experimental_config`, optional `image_metadata`, `license_summary`). | VERIFIED absent |
 | 3 | The JSON object states no ignore or suppression record, so a vulnerability set aside by an `osv-scanner.toml` ignore rule is absent without a trace. | UNVERIFIED (no such field is in `pkg/models/results.go`; the suppression itself was not exercised) |
-| 4 | With `--all-packages`, the JSON lists packages that have no vulnerabilities, so a clean scan of a non-empty SBOM names its packages. `docs/usage.md` states the flag outputs all packages in JSON. | UNVERIFIED (documented, not run) |
+| 4 | With `--all-packages`, the JSON lists every package, and a package with no vulnerabilities has a `package` member only: no `vulnerabilities` and no `groups` member. Without the flag a clean scan writes `"results": []`. | VERIFIED (2.7.1, offline run over CycloneDX SBOMs) |
 | 5 | The JSON for a scan that found no packages is not distinguishable from a clean scan by content alone; exit code 128 ("no packages found") distinguishes it, and that is a `failed` state upstream (FR-044). | VERIFIED for the exit code, UNVERIFIED for the content |
 | 6 | `group.max_severity` is a string; its exact vocabulary (a number or a word) is not stated in the documentation read. | UNVERIFIED |
 | 7 | `package.purl` is present for a Syft-purl input; for npm, PyPI and Go it equals the Syft purl up to spelling. | UNVERIFIED |
+| 8 | A run that cannot load a package ecosystem's database exits 127 and still writes a report: `"results": []` without `--all-packages`, and with it the packages with no vulnerabilities, the same content as a clean scan. | VERIFIED (2.7.1, offline run over a `pkg:cargo` SBOM with no crates.io database) |
 
 ## What the report must prove
 
 As with cargo-deny (FR-034), the existence of the `FindingRecord` is the proof the scan executed, so a report
 is recorded only when it proves a scan ran over packages: a JSON object whose `results` is an array holding at
-least one source, whose `packages` array is non-empty. A package with no `vulnerabilities` is a clean package. A
+least one source, whose `packages` array is non-empty. A package entry with a `package` member and no `vulnerabilities` member, or an empty one, is a clean package. A
 report whose packages all have none is a clean scan. A document that is not an object, an empty or truncated
 file, an object with no `results` array, an empty `results` array, or a source with no `packages` array is
-refused and never read as clean.
+refused and never read as clean. An empty `results` array names no package, and a failed run writes it too
+(row 8), so a clean scan is recorded from a `--all-packages` report.
+
+A `--all-packages` report of a run that failed to load a database cannot be told from a clean one (row 8), so
+the adapter does not detect it: only the report of a run that exited 0 (no vulnerability) or 1 (vulnerabilities)
+is to be recorded, which the run definition of FR-044 states.
 
 The adapter cannot see an ignore rule, a config file or an offline database (rows 2 and 3), so suppression is
 excluded by the run definition of FR-044 (an empty configuration and no filter option), not by this adapter.
@@ -92,6 +98,9 @@ terms are as recorded in `ix://agent-ix/engineering-assurance/FR-044` and are no
 
 - The adapter SHALL be selected by `--adapter osv-scanner` and by `--tool osv-scanner`.
 - The adapter SHALL read each vulnerability of each package of each source of `results` as one finding of the shape above.
+- The adapter SHALL read a package entry that has a `package` object and no `vulnerabilities` member as a clean package.
+- If a package entry has neither a `package` object nor a `vulnerabilities` array, or a `vulnerabilities` member that is not an array, then the adapter SHALL refuse the document.
+- If the document has an empty `results` array, then the refusal SHALL name `--all-packages`.
 - Where the report exposes a database identity, the adapter SHALL record it as the scan's ruleset.
 - Where the report exposes no database identity, the adapter SHALL leave the ruleset unset.
 - The adapter SHALL leave `rulesEvaluated` unset.
@@ -112,8 +121,8 @@ terms are as recorded in `ix://agent-ix/engineering-assurance/FR-044` and are no
 | ID | Criteria | Verification |
 | --- | --- | --- |
 | FR-149-AC-1 | `quoin evidence record --adapter osv-scanner --results <file>` over a captured OSV-Scanner report with vulnerabilities writes a `FindingRecord` under `scans/`, one finding per vulnerability per package, with rule id, the group's own severity string and the package purl as path, and writes nothing under `runs/`. | Test |
-| FR-149-AC-2 | A captured OSV-Scanner report whose packages all have no vulnerabilities is recorded as a scan with `findings: []`, distinguishable from no record. | Test |
-| FR-149-AC-3 | A truncated file, a non-JSON file, a JSON object with no `results` array and a JSON object with an empty `results` array are each refused with a non-zero exit and no `FindingRecord`. | Test |
+| FR-149-AC-2 | A report whose packages all have no vulnerabilities, whether the `vulnerabilities` member is absent (as `--all-packages` writes it) or empty, is recorded as a scan with `findings: []`, distinguishable from no record. | Test |
+| FR-149-AC-3 | A truncated file, a non-JSON file, a JSON object with no `results` array and a JSON object with an empty `results` array are each refused with a non-zero exit and no `FindingRecord`, and the empty-`results` refusal names `--all-packages`. | Test |
 | FR-149-AC-4 | A source with no `packages` array, or an empty one, is refused with an error naming `packages`, and writes no `FindingRecord`. | Test |
 | FR-149-AC-5 | A report with a vulnerability lacking an `id` is refused with an error naming the vulnerability and its package, and writes no `FindingRecord`. | Test |
 | FR-149-AC-6 | `--tool osv-scanner` selects the adapter, and `--tool cargo-audit` and `--tool cargo-deny` still select theirs. | Test |
@@ -124,6 +133,7 @@ terms are as recorded in `ix://agent-ix/engineering-assurance/FR-044` and are no
 | FR-149-AC-11 | When a captured report exposes no database identity, a Rust test asserts the retained finding record or success output states the database as `not recorded`. | Test |
 | FR-149-AC-12 | Rust tests in the existing harness each supply a vulnerability with a missing package, an empty package name, an empty package version, or a present malformed purl and assert the entire report is refused with a package-identity error and no `FindingRecord` is written. | Test |
 | FR-149-AC-13 | The Research status table states VERIFIED or UNVERIFIED for every documented claim, and does not mark a fixture-only path-recognition check as proof of advisory matching or report completeness. | Inspection |
+| FR-149-AC-14 | A package entry with neither a `package` object nor a `vulnerabilities` array, and one whose `vulnerabilities` is not an array, are each refused. | Test |
 ## Dependencies
 
 - **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md), [FR-034](./FR-034-finding-shaped-evidence.md); [engineering-assurance FR-044](ix://agent-ix/engineering-assurance/FR-044) produces the report.
