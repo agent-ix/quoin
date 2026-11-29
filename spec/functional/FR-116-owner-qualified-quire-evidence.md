@@ -130,9 +130,10 @@ skip-worktree index entry leaves currency unevaluated. Only a committed, unedite
 `.git/info/exclude`, `core.excludesFile` and an uncommitted `.gitignore` hide
 nothing. Filtered content differs from its commit, and for Inspection currency
 so do converted line endings. The other reads that compare a checkout with its
-commit (measurement tamper facts, source state, campaign sources and sign-off)
-read CRLF as LF in a text file whose committed attributes or `core.autocrlf`
-convert line endings, and run no filter program.
+commit (manual record discovery, measurement tamper facts, source state,
+campaign sources and sign-off) read CRLF as LF in a text file whose committed
+attributes or `core.autocrlf` convert line endings, and run no filter program.
+A committed manual record is attributed and parsed as its committed bytes.
 
 `quoin observe exec` and `quoin observe doctest` run one sub-invocation and
 journal what was observed. `quoin observe seal` writes the predicate and the
@@ -344,7 +345,7 @@ qualification and no current downstream discharge.
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
 | FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
 | FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
-| FR-116-AC-22 | A replacement ref, graft file or repository signature program changes neither the commit that introduced a record nor an Inspection's material comparison. A filesystem monitor, clean filter, trusted stat cache, ignored file mode or staged change does not make edited material current. An assume-unchanged or skip-worktree index entry, a subdirectory or a work tree moved by `core.worktree` leaves currency unevaluated. An untracked material file is stale unless a committed, unedited `.gitignore` ignores it. A converted line ending makes Inspection material stale, and is no change to a measurement collection, source state or campaign source. | Test |
+| FR-116-AC-22 | A replacement ref, graft file or repository signature program changes neither the commit that introduced a record nor an Inspection's material comparison. A filesystem monitor, clean filter, trusted stat cache, ignored file mode or staged change does not make edited material current. An assume-unchanged or skip-worktree index entry, a subdirectory or a work tree moved by `core.worktree` leaves currency unevaluated. An untracked material file is stale unless a committed, unedited `.gitignore` ignores it. A converted line ending makes Inspection material stale, and is no change to a manual record, measurement collection, source state or campaign source. | Test |
 
 ## Dependencies
 

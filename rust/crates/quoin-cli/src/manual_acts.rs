@@ -15,7 +15,7 @@ use quoin_evidence::qualify::manual::{
     AdmittedInspection, AdmittedWaiver, CiNotApplicable, INSPECTION_PROTOCOL, InspectedTarget,
     InspectionAttestation, Signed, Signer, WAIVER_PROTOCOL, Waiver,
 };
-use quoin_store::trusted_git::{Content, Untracked, is_work_tree_root, matches_head};
+use quoin_store::trusted_git::{Content, Untracked, holds, is_work_tree_root, matches_head};
 
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
 
@@ -153,7 +153,9 @@ fn on_disk(repo: &str, directory: &str) -> Result<BTreeMap<String, Vec<u8>>, Str
 /// Every `*.json` file of one store directory, with its bytes. The caller does
 /// not choose which are judged: a file the checked-out commit holds that is
 /// missing or edited, or a signed record removed without an admitted signature,
-/// is refused, so none can be dropped from a read.
+/// is refused, so none can be dropped from a read. A committed file is read as
+/// its committed bytes, so a checkout that converted its line endings still
+/// attributes it.
 pub(crate) fn discover(
     repo: &str,
     directory: &str,
@@ -162,7 +164,7 @@ pub(crate) fn discover(
     if let Some(verifier) = verifier.filter(|_| complete_history(repo)) {
         refuse_unadmitted_removals(repo, directory, verifier)?;
     }
-    let found = on_disk(repo, directory)?;
+    let mut found = on_disk(repo, directory)?;
     // Outside a git repository nothing is committed and nothing is admitted.
     let listed = run_git(
         repo,
@@ -182,11 +184,12 @@ pub(crate) fn discover(
         {
             let committed = held(repo, "HEAD", file)?
                 .ok_or_else(|| format!("cannot read the committed {file}"))?;
-            if found.get(file) != Some(&committed) {
+            if !found.contains_key(file) || !holds(Path::new(repo), file, &committed) {
                 return Err(format!(
                     "{file} is committed at HEAD but missing or edited in the checkout"
                 ));
             }
+            found.insert(file.to_owned(), committed);
         }
     }
     Ok(found.into_iter().collect())
@@ -850,6 +853,37 @@ mod tests {
         assert_eq!(current(root, &head, &head), Some(true));
         fs::write(root.join("docs/a.md"), "a\r\n").expect("convert");
         assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
+    #[test]
+    fn a_record_in_a_checkout_with_converted_line_endings_stays_attributed() {
+        let (repo, _) = repository(&attestation(), FILE);
+        let root = repo.path();
+        let record = serde_json::to_string_pretty(&attestation()).expect("record");
+        fs::write(root.join(FILE), record).expect("record");
+        run_git(root, &["add", "--", FILE]);
+        run_git(root, &["commit", "-q", "--amend", "--no-edit"]);
+        let head = run_git(root, &["rev-parse", "HEAD"]);
+        run_git(root, &["config", "core.autocrlf", "true"]);
+        fs::remove_file(root.join(FILE)).expect("remove");
+        run_git(root, &["checkout", "--", FILE]);
+        let converted = fs::read_to_string(root.join(FILE)).expect("converted");
+        assert!(converted.contains("\r\n"), "the checkout converted nothing");
+
+        let tools = tempfile::tempdir().expect("tools");
+        let signed = verifier(tools.path(), &head, "signed_valid");
+        let path = root.to_str().expect("path");
+        let read = inspections(path, Some(&signed), Some(&head)).expect("converted checkout");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].signed.commit.as_deref(), Some(head.as_str()));
+        assert!(matches!(read[0].signed.signer, Signer::Admitted { .. }));
+
+        let edited = converted.replace("\"protocol\"", "\"edited\": 1,\r\n  \"protocol\"");
+        assert_ne!(edited, converted);
+        fs::write(root.join(FILE), edited).expect("edit");
+        let refused = inspections(path, Some(&signed), Some(&head)).expect_err("edited");
+        assert!(refused.contains("missing or edited"), "{refused}");
     }
 
     #[trace("FR-166-AC-2")]
