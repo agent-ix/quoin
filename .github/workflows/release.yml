@@ -194,6 +194,7 @@ jobs:
           VERSION="${TAG#v}"
           PREFIX="$RUNNER_TEMP/quoin-smoke"
           mkdir -p "$PREFIX"
+          export PATH="$PREFIX/bin:$PATH"
           NPMRC="$(mktemp)"
           printf '@agent-ix:registry=https://registry.npmjs.org/\n' > "$NPMRC"
           attempt=0
