@@ -226,6 +226,7 @@ fn tc_985_104_a_collection_edited_after_intake_is_rejected() {
 /// An uncommitted edit the index is told to ignore is still read: the bytes on
 /// disk are compared with HEAD's. A `--repo` below the work tree root is
 /// refused.
+#[trace("FR-108-AC-9")]
 #[test]
 fn an_edit_the_index_hides_is_still_collection_edited() {
     let repo = tempfile::tempdir().unwrap();

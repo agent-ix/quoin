@@ -37,6 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ix_trace_rs::implements;
 use quoin_measurement::MeasurementPlan;
 use quoin_measurement::plans::{PlanLoadOptions, definition_changed_without_version_bump};
 use quoin_measurement::source::{DiskMeasurement, MeasurementSource as _};
@@ -110,6 +111,7 @@ struct History {
 /// last seen (before removal, or on disk now), so neither an edit that
 /// re-targets the observations nor one that corrupts the file before
 /// deleting it can leave the tampering unattributed to the plan it hid from.
+#[implements("FR-108-AC-9")]
 pub(super) fn deleted_and_edited(
     repo: &str,
 ) -> Result<(Vec<TamperedCollection>, Vec<TamperedCollection>), String> {

@@ -450,6 +450,7 @@ mod tests {
         assert_eq!(elsewhere.differing(), ["DOS-A", "DOS-B"]);
     }
 
+    #[trace("FR-191-AC-11")]
     #[test]
     fn a_replacement_ref_or_a_moved_work_tree_does_not_make_a_file_committed() {
         let work = tempfile::tempdir().unwrap();

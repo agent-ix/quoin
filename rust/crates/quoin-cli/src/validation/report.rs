@@ -1624,6 +1624,7 @@ fn report_revision(
 }
 
 /// Whether the file on disk holds exactly the bytes `revision` holds for it.
+#[implements("FR-218-AC-7")]
 fn committed_on_disk(repo: &Path, revision: &str, file: &Path) -> bool {
     let Some(name) = file.to_str() else {
         return false;
@@ -1717,6 +1718,7 @@ mod tests {
         assert!(output.status.success(), "git {arguments:?}");
     }
 
+    #[trace("FR-218-AC-7")]
     #[test]
     fn signoff_reads_only_the_report_bytes_its_commit_holds() {
         let repo = tempfile::tempdir().expect("repository");

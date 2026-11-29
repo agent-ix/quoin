@@ -105,6 +105,7 @@ fn entries(output: &[u8]) -> impl Iterator<Item = &[u8]> {
 /// `.git`, when git names the same one. `None` outside a work tree and when
 /// `core.worktree` moves it elsewhere.
 #[must_use]
+#[implements("FR-116-AC-22")]
 pub fn work_tree_root(directory: &Path) -> Option<PathBuf> {
     let directory = directory.canonicalize().ok()?;
     let marked = directory
@@ -206,6 +207,7 @@ fn submodule_matches(directory: &Path, commit: &str) -> Option<bool> {
 
 /// The entries whose path on disk is not what they record. The bytes are
 /// hashed as they are: no filter, line-ending conversion or stat cache.
+#[implements("FR-116-AC-22")]
 fn differing<'a>(root: &Path, recorded: &[Entry<'a>]) -> Option<Vec<(&'a str, Change)>> {
     let mut changes = Vec::new();
     let mut files = Vec::new();
@@ -271,6 +273,7 @@ fn differing<'a>(root: &Path, recorded: &[Entry<'a>]) -> Option<Vec<(&'a str, Ch
 /// whatever the index says. `None` when `root` is not a work tree root or git
 /// cannot answer.
 #[must_use]
+#[implements("FR-116-AC-22")]
 pub fn head_changes(root: &Path, path: &str) -> Option<Vec<(String, Change)>> {
     if !is_work_tree_root(root) {
         return None;
@@ -298,6 +301,7 @@ pub enum Untracked {
 /// `pathspecs`. `None` when that cannot be established: `root` is not a work
 /// tree root, or an index entry is assume-unchanged or skip-worktree.
 #[must_use]
+#[implements("FR-116-AC-22")]
 pub fn matches_head(root: &Path, pathspecs: &[&str], untracked: Untracked) -> Option<bool> {
     if !is_work_tree_root(root) || !index_is_compared(root)? {
         return None;

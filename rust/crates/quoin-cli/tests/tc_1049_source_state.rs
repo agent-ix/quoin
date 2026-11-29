@@ -170,6 +170,7 @@ fn tc_1049_004_a_dirty_claim_on_a_dirty_tree_and_a_clean_claim_on_a_clean_tree_a
     assert_eq!(stored_state(other.path()), "dirty");
 }
 
+#[trace("FR-044")]
 #[test]
 fn a_clean_claim_over_an_index_that_hides_a_file_is_stored_unverified() {
     let repo = tempfile::tempdir().unwrap();

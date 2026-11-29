@@ -833,6 +833,7 @@ mod tests {
         );
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn a_clean_filter_does_not_hide_an_edit() {
         let (repo, head) = material_repository();
@@ -846,6 +847,7 @@ mod tests {
         assert_eq!(current(root, &head, &head), Some(false));
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn a_trusted_stat_cache_does_not_hide_an_edit() {
         let (repo, head) = material_repository();
@@ -869,6 +871,7 @@ mod tests {
         assert_eq!(current(root, &head, &head), Some(false));
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn an_ignored_mode_change_and_a_staged_edit_are_not_current() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -892,6 +895,7 @@ mod tests {
         assert_eq!(current(root, &head, &head), Some(false), "staged");
     }
 
+    #[trace("FR-116-AC-22")]
     #[test]
     fn a_moved_work_tree_or_a_subdirectory_is_unevaluated() {
         let (repo, head) = material_repository();
@@ -940,6 +944,7 @@ mod tests {
 
     /// A signature program the repository names, with log signatures shown,
     /// would write into the output the introducing commit is read from.
+    #[trace("FR-116-AC-22", "FR-093-AC-10")]
     #[test]
     fn a_configured_signature_program_never_runs() {
         let (repo, _) = repository(&json!({"kept": true}), "spec/kept.json");

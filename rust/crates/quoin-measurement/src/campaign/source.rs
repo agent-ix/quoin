@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use engineering_assurance::campaign::{CampaignDefinition, CampaignSource};
+use ix_trace_rs::implements;
 use quoin_store::trusted_git::{self, Untracked, is_work_tree_root, matches_head};
 
 use crate::source::MemoryMeasurement;
@@ -287,6 +288,7 @@ fn git(
     Ok(output)
 }
 
+#[implements("FR-114-AC-2")]
 fn verify_source(source: &CampaignSource, path: &Path) -> Result<VerifiedSource, SourceError> {
     // EA opens the capability root through a symlink-free absolute path.
     let checkout = path.canonicalize().map_err(|error| SourceError::Git {
