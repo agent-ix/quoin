@@ -1467,7 +1467,6 @@ mod tests {
     };
     use ix_trace_rs::trace;
 
-    #[trace("FR-036-AC-8")]
     #[test]
     fn windows_runner_fixture_creates_its_nested_cmd_directory() {
         let scratch = tempfile::tempdir().expect("fixture scratch directory");
