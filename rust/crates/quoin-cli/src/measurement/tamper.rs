@@ -72,6 +72,7 @@ fn git(repo: &str, arguments: &[&str]) -> Result<std::process::Output, String> {
 /// Whether a failed history read means there is no history: `repo` is in no
 /// checkout, or its repository holds no commit. Any other failure (a checkout
 /// git refuses to read) says nothing about tampering.
+#[implements("FR-108-AC-9")]
 fn has_no_history(repo: &str) -> bool {
     let repo = Path::new(repo);
     !trusted_git::is_in_checkout(repo)

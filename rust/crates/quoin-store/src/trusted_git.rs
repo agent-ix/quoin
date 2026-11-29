@@ -56,6 +56,7 @@ const SETTINGS: [&str; 14] = [
 /// The `safe.directory` entries of the caller's system and global
 /// configuration, in order. These are the only files git itself trusts for
 /// them, and without them a checkout owned by another user cannot be read.
+#[implements("FR-116-AC-22")]
 fn safe_directories() -> &'static [String] {
     static ENTRIES: OnceLock<Vec<String>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
@@ -255,6 +256,7 @@ pub enum Content {
 /// Whether a checkout converts the line endings of `path`: by the attributes
 /// the index records, and where those say nothing by `core.autocrlf`. Reading
 /// that one setting from the whole configuration runs nothing.
+#[implements("FR-116-AC-22")]
 fn converts_line_endings(root: &Path, path: &str) -> bool {
     let attributes = read(
         root,
@@ -290,6 +292,7 @@ fn converts_line_endings(root: &Path, path: &str) -> bool {
 
 /// The bytes of `path` on disk with each CRLF read as LF, when the file is
 /// text and the checkout converts its line endings. No filter program runs.
+#[implements("FR-116-AC-22")]
 fn without_conversion(root: &Path, path: &str) -> Option<Vec<u8>> {
     let bytes = std::fs::read(root.join(path)).ok()?;
     if bytes.contains(&0) || !bytes.contains(&b'\r') || !converts_line_endings(root, path) {
@@ -308,6 +311,7 @@ fn without_conversion(root: &Path, path: &str) -> Option<Vec<u8>> {
 /// Whether `path` on disk holds `committed`, allowing the line-ending
 /// conversion the checkout is set to make.
 #[must_use]
+#[implements("FR-116-AC-22", "FR-218-AC-7")]
 pub fn holds(root: &Path, path: &str, committed: &[u8]) -> bool {
     std::fs::read(root.join(path)).is_ok_and(|bytes| bytes == committed)
         || without_conversion(root, path).is_some_and(|bytes| bytes == committed)

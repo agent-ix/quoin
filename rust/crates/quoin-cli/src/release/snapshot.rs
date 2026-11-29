@@ -39,6 +39,7 @@ pub(super) struct MatrixSections {
 
 /// Build the coverage, freshness and open findings through the code path
 /// `quoin matrix` uses (FR-115).
+#[implements("FR-166-CON-1", "FR-166-AC-2")]
 pub(super) fn matrix_sections(options: &AuditOptions, repo: &Path) -> Result<MatrixSections, Stop> {
     let repo_text = repo
         .to_str()

@@ -211,6 +211,7 @@ pub(crate) fn compute_for_matrix(
 
 /// What the repository states beside its retained runs. Without git no HEAD is
 /// read and nobody is admitted: the records are what the files on disk say.
+#[implements("FR-166-CON-1", "FR-166-AC-2")]
 fn repository_observations(repo: &str, inputs: &HostInputs) -> Result<HostObservations, String> {
     let verifier = inputs.signature_verifier.as_ref();
     let mut host = if inputs.without_git {

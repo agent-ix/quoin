@@ -419,6 +419,7 @@ fn unattributed<T>(file: String, record: T) -> Signed<T> {
 
 /// The Inspection attestations and waivers the checkout holds, read without
 /// git: none is admitted and no material currency is established.
+#[implements("FR-166-AC-2")]
 pub(crate) fn records_on_disk(
     repo: &str,
 ) -> Result<(Vec<AdmittedInspection>, Vec<AdmittedWaiver>), String> {
