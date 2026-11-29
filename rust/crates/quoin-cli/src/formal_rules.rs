@@ -50,7 +50,8 @@ pub(crate) fn command() -> Command {
                         .action(ArgAction::Append)
                         .num_args(1)
                         .value_name("FILE"),
-                ),
+                )
+                .args(crate::analysis_evidence::host_arguments()),
         )
 }
 

@@ -13,8 +13,8 @@
 use base64::Engine as _;
 use ix_trace_rs::trace;
 use quoin_evidence::export::provenance::{
-    DSSE_TYPE, PAYLOAD_TYPE, ProvenanceError, STATEMENT_TYPE, check_signed_subjects,
-    read_provenance,
+    DSSE_TYPE, PAYLOAD_TYPE, ProvenanceError, STATEMENT_TYPE, build_release_predicate,
+    check_signed_subjects, read_provenance,
 };
 use serde_json::{Value, json};
 
@@ -104,8 +104,9 @@ fn tc_1792_011_each_defect_refuses() {
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "id": "x" }])).is_err());
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x" }] }])).is_err());
     assert!(matches!(
-        mutate(&|p| p["testMatrix"] =
-            json!([{ "criteria": [{ "id": "x", "static_status": "retired", "method": "Test" }] }])),
+        mutate(
+            &|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "static_status": "retired", "method": "Test" }] }])
+        ),
         Err(ProvenanceError::EmptyMatrix)
     ));
     assert!(matches!(
@@ -148,6 +149,46 @@ fn tc_1792_011_each_defect_refuses() {
         .unwrap()
         .remove("signatures");
     assert!(read_provenance(no_signatures.to_string().as_bytes(), SUITES).is_err());
+}
+
+fn matrix_output(method: &str) -> Value {
+    json!({ "requirements": [{ "id": "FR-1", "criteria": [
+        { "id": "FR-1-AC-1", "static_status": "tagged", "method": method }
+    ] }] })
+}
+
+#[test]
+fn a_release_predicate_states_a_present_record_by_digest_and_an_absent_one_as_null() {
+    let revision = "0123456789abcdef0123456789abcdef01234567";
+    let matrix = matrix_output("Test");
+    let present = build_release_predicate(
+        &matrix,
+        SUITES,
+        revision,
+        Some(("runs/SUITE-001/a.json", b"record")),
+    )
+    .expect("predicate");
+    let read = read_provenance(&envelope(&present), SUITES).expect("readable by the export");
+    assert_eq!(present["testMatrix"], matrix["requirements"]);
+    assert_eq!(read.source_revision, revision);
+    assert_eq!(
+        read.runs[0].sha256.as_deref(),
+        Some(quoin_store::attachment::sha256_hex(b"record").as_str())
+    );
+
+    let absent = build_release_predicate(&matrix, SUITES, revision, None).expect("predicate");
+    assert_eq!(
+        absent["runs"],
+        json!([{ "suite": "SUITE-001", "recordPath": "runs/SUITE-001/absent.json", "sha256": null }])
+    );
+
+    assert_eq!(
+        build_release_predicate(&matrix_output("Inspection"), SUITES, revision, None),
+        Err(ProvenanceError::EmptyMatrix)
+    );
+    assert!(build_release_predicate(&json!([]), SUITES, revision, None).is_err());
+    assert!(build_release_predicate(&matrix, SUITES, "main", None).is_err());
+    assert!(build_release_predicate(&matrix, SUITES, revision, Some(("../a.json", b"r"))).is_err());
 }
 
 #[trace("FR-185-AC-11", "FR-186-AC-7")]

@@ -323,6 +323,57 @@ fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> 
     Ok(required)
 }
 
+/// The suite a release run records.
+pub const RELEASE_SUITE: &str = "SUITE-001";
+
+/// Build the version-2 predicate a release job signs, from the output of
+/// `quoin matrix --json`, the suite declarations and the run record the job
+/// produced, if it produced one. A job that produced none states a `null`
+/// digest.
+///
+/// # Errors
+/// [`ProvenanceError`] when the matrix is malformed or names no active Test
+/// criterion, the revision is not a full commit, or the record path leaves the
+/// evidence directory.
+pub fn build_release_predicate(
+    matrix_output: &Value,
+    suites_md: &[u8],
+    source_revision: &str,
+    record: Option<(&str, &[u8])>,
+) -> Result<Value, ProvenanceError> {
+    let rows = matrix_output
+        .get("requirements")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ProvenanceError::Payload("testMatrix: no requirements array".to_owned()))?;
+    if active_criteria(rows)?.is_empty() {
+        return Err(ProvenanceError::EmptyMatrix);
+    }
+    if !is_commit(source_revision) {
+        return Err(ProvenanceError::Payload(
+            "sourceRevision is not a full lowercase hex commit".to_owned(),
+        ));
+    }
+    let (record_path, digest) = match record {
+        Some((path, bytes)) if is_relative_path(path) => (
+            path.to_owned(),
+            Some(quoin_store::attachment::sha256_hex(bytes)),
+        ),
+        Some((path, _)) => {
+            return Err(ProvenanceError::Payload(format!(
+                "recordPath {path} is not a plain relative path"
+            )));
+        }
+        None => (format!("runs/{RELEASE_SUITE}/absent.json"), None),
+    };
+    Ok(serde_json::json!({
+        "version": 2,
+        "sourceRevision": source_revision,
+        "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
+        "testMatrix": rows,
+        "runs": [{ "suite": RELEASE_SUITE, "recordPath": record_path, "sha256": digest }],
+    }))
+}
+
 /// A full lowercase hex commit id (SHA-1 or SHA-256 object format).
 fn is_commit(text: &str) -> bool {
     matches!(text.len(), 40 | 64)

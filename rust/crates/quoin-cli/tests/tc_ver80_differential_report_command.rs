@@ -21,6 +21,8 @@ use filament_contract_model::{
 };
 use ix_trace_rs::trace;
 
+mod signed_observation_support;
+
 const DISAGREEMENT: &str =
     include_str!("../../../../tests/fixtures/evidence/differential-report-v2/disagreement.json");
 const SATISFIED: &str = include_str!(
@@ -154,6 +156,24 @@ impl Fixture {
             .arg(observation)
             .output()
             .unwrap()
+    }
+
+    /// `matrix` with a host that admits a signed observation of `revision`.
+    fn matrix_observed(&self, observation: &Path, revision: &str) -> Output {
+        let mut command = self.quoin();
+        command
+            .args([
+                "matrix",
+                "--repo",
+                ".",
+                "--module",
+                ".",
+                "--json",
+                "--run-observation",
+            ])
+            .arg(observation);
+        signed_observation_support::hosts(self.home.path(), revision).apply(&mut command);
+        command.output().unwrap()
     }
 
     fn runs_exist(&self) -> bool {
@@ -330,11 +350,10 @@ fn tc_001_new_runs_require_a_known_kind_and_legacy_analysis_projection_defaults_
     std::fs::write(
         &observation,
         serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
+            "protocol": "quoin.analysis-run-observation/v2",
             "record": record_path,
             "run_kind": "analysis",
             "selected_head": revision,
-            "checkout_sha": revision,
         })
         .to_string(),
     )
@@ -502,11 +521,10 @@ fn assert_real_matrix_consumption(
     std::fs::write(
         &observation_path,
         serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
+            "protocol": "quoin.analysis-run-observation/v2",
             "record": run,
             "run_kind": "analysis",
             "selected_head": same_revision,
-            "checkout_sha": same_revision,
         })
         .to_string(),
     )
@@ -607,7 +625,7 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
     std::fs::write(
         &observation,
         serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
+            "protocol": "quoin.analysis-run-observation/v2",
             "record": RUN,
         })
         .to_string(),
@@ -639,13 +657,13 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
     assert_eq!(sibling[0]["status"], "absent");
 
     let mut observation_data = serde_json::json!({
-        "protocol": "quoin.analysis-run-observation/v1",
+        "protocol": "quoin.analysis-run-observation/v2",
         "record": RUN,
         "selected_head": SELECTED,
-        "checkout_sha": PERFORMED
+        "ci_observation": "bundle.json"
     });
     std::fs::write(&observation, observation_data.to_string()).unwrap();
-    let output = fixture.matrix(&observation);
+    let output = fixture.matrix_observed(&observation, PERFORMED);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let matrix: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let analysis = matrix["requirements"][0]["criteria"][0]["analysis_evidence"]
@@ -731,11 +749,12 @@ fn tc_002_a_refused_report_with_stated_ids_exits_non_zero_and_writes_no_run() {
 fn analysis_rows(
     fixture: &Fixture,
     observation: &serde_json::Value,
+    performed: &str,
     criterion: &str,
 ) -> Vec<serde_json::Value> {
     let path = fixture.home.path().join("swap-observation.json");
     std::fs::write(&path, observation.to_string()).unwrap();
-    let output = fixture.matrix(&path);
+    let output = fixture.matrix_observed(&path, performed);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let matrix: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     matrix["requirements"][0]["criteria"]
@@ -775,10 +794,10 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let store = fixture.repo.path().join("spec/evidence");
     let observation = serde_json::json!({
-        "protocol": "quoin.analysis-run-observation/v1",
+        "protocol": "quoin.analysis-run-observation/v2",
         "record": RUN,
         "selected_head": HEAD,
-        "checkout_sha": HEAD,
+        "ci_observation": "bundle.json",
     });
     let statuses = |rows: &[serde_json::Value]| -> Vec<String> {
         rows.iter()
@@ -793,7 +812,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
 
     // Baseline: refused for the missing owner premises, with neither the
     // revision nor the conflict status the swaps below must introduce.
-    let rows = analysis_rows(&fixture, &observation, "FR-001-AC-1");
+    let rows = analysis_rows(&fixture, &observation, HEAD, "FR-001-AC-1");
     assert!(
         !statuses(&rows).contains(&"qualified-record".to_owned()),
         "{rows:?}"
@@ -818,9 +837,12 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     );
 
     // Revision swapped: the performed revision differs from the selected HEAD.
-    let mut swapped = observation.clone();
-    swapped["checkout_sha"] = serde_json::json!("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
-    let rows = analysis_rows(&fixture, &swapped, "FR-001-AC-1");
+    let rows = analysis_rows(
+        &fixture,
+        &observation,
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "FR-001-AC-1",
+    );
     assert!(
         statuses(&rows).contains(&"wrong-revision".to_owned()),
         "{rows:?}"
@@ -828,7 +850,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     assert!(!statuses(&rows).contains(&"qualified-record".to_owned()));
 
     // Criterion swapped: the report discharges AC-1 only; AC-2 has no record.
-    let rows = analysis_rows(&fixture, &observation, "FR-001-AC-2");
+    let rows = analysis_rows(&fixture, &observation, HEAD, "FR-001-AC-2");
     assert_eq!(statuses(&rows), vec!["absent".to_owned()], "{rows:?}");
 
     // Report bytes swapped: the stored projection now claims a refuted verdict
@@ -840,7 +862,7 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     std::fs::write(&projection_path, projection.to_string()).unwrap();
     // The store as the command will read it, tampering included.
     let tampered = evidence_tree(&store);
-    let rows = analysis_rows(&fixture, &observation, "FR-001-AC-1");
+    let rows = analysis_rows(&fixture, &observation, HEAD, "FR-001-AC-1");
     assert!(
         !statuses(&rows).contains(&"qualified-record".to_owned()),
         "{rows:?}"

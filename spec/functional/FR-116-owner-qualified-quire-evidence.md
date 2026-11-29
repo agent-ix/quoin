@@ -25,17 +25,13 @@ verification act supplies positive evidence for one exact selected obligation
 and its declared method. Inspection, Analysis, an executed gate and an executed
 doctest can qualify without being source-symbol declarations.
 
-This is the **normative owner contract; the Analysis-act qualifier is implemented**. It supplies the
-missing positive qualification premises identified by PLAT-1196. The shipped
-`quoin_evidence::qualify` computation qualifies analysis acts and is exercised
-by swap-and-refuse tests (PLAT-1790). Not yet implemented: Inspection, gate and
-doctest qualification, and the `selection-mismatch`, `invalid-target` and
-`ambiguous-target` causes, which the qualifier cannot yet produce. No live
-positive qualification has been performed (an admitted actor needs a real
-signature verifier; STD-717), so this contract claims no performed
-verification act or discharged downstream criterion. Quoin admits no waiver
-records yet, and FR-116-AC-17 has no tagged test. PLAT-1162's apparatus
-intake is a separate concern and does not establish these premises.
+This is the **normative owner contract**. `quoin_evidence::qualify` qualifies
+Analysis, executed-gate, executed-doctest and manual Inspection acts and
+reports a signed waiver as `waived`. A manual Analysis act has no producer
+definition yet. No live positive qualification has been performed, so this
+contract claims no performed verification act or discharged downstream
+criterion. PLAT-1162's apparatus intake is a separate concern and does not
+establish these premises.
 
 The contract uses [FR-030](./FR-030-evidence-store.md)'s canonical store,
 [FR-032](./FR-032-evidence-auditor.md)'s existing audit and
@@ -61,8 +57,39 @@ qualification time. A store record alone cannot answer those questions.
 
 The strict waiver policy is decided by quire-rs FR-078-AC-8: a waiver is the
 `waived` cause, adds no claim, and is rejected by strict mode under
-`WaiverPolicy::Reject`, the default. Quoin admits no waiver records yet. This
-contract decides positive verification only.
+`WaiverPolicy::Reject`, the default. This contract decides positive
+verification only.
+
+### Admitted observation artifacts
+
+The host admits three artifacts. A field copied from any of them into another
+input establishes nothing.
+
+| Artifact | Form | Admission |
+|---|---|---|
+| CI execution observation | An in-toto statement of predicate type `application/vnd.agent-ix.execution-observation.v1+json`, version 1, signed by the producing GitHub workflow over the files the job produced. The predicate states the job, the selected targets, each sub-invocation (argument vector, tool and version, features, non-secret environment, configuration sources, exit code and result) and each documentation example result. | Engineering-assurance `execution-observation-verify` authenticates the bundle and its subjects. The host then reads the live run attempt, job, artifact and triggering actor through `gh api` and refuses a contradiction. |
+| Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the host's allowed-signers file. |
+| Waiver | `quoin.waiver/v1` JSON in the repository: obligation, exact target, approval reference and reason. | As for an Inspection attestation. |
+
+**Authority rule.** The principals of the allowed-signers file are the
+organization owners. The actor of a manual record is the mapped signer of its
+introducing commit. The actor of a CI gate or doctest act is the triggering
+actor of the run when GitHub reports that actor as an active organization
+owner. The actor of an Analysis act is the signer of the record (FR-184). An
+admitted owner is authorized for every obligation in the selected inventory; no
+input claims a scope.
+
+**Reliance.** Each act kind needs its own FR-093 decision for its positive use:
+`qualify-analysis-act`, `qualify-inspection-act`, `qualify-gate-act` and
+`qualify-doctest-act`.
+
+**Current manual act.** An Inspection's performed revision is its introducing
+commit. It stays current while every material path of the target existed at
+that commit and is unchanged at the selected HEAD.
+
+`quoin observe exec` and `quoin observe doctest` run one sub-invocation and
+journal what was observed. `quoin observe seal` writes the predicate and the
+SHA-256 checksum file the workflow attests. They authenticate nothing.
 
 ## Inputs
 
@@ -222,8 +249,8 @@ The qualifier SHALL NOT interpret a waiver as a passing verification act, and
 SHALL NOT map it silently to Pass, Skip, Fail or absence. The strict waiver
 policy is decided by quire-rs FR-078-AC-8: an owner-recognized waiver is the
 `waived` cause, adds no claim, and is rejected by strict mode under
-`WaiverPolicy::Reject`, the default. Quoin admits no waiver records yet, so
-unknown waiver-shaped input remains unevaluated.
+`WaiverPolicy::Reject`, the default. A waiver whose introducing commit admits
+no signer is `unevaluated`. A file with an unknown protocol is refused as input.
 
 ## Constraints
 
@@ -235,13 +262,8 @@ unknown waiver-shaped input remains unevaluated.
 
 ## Acceptance Criteria
 
-The criteria below are obligations. Existing tests tagged to them exercise the
-Analysis-act qualifier only; the `selection-mismatch`, `invalid-target` and
-`ambiguous-target` clauses of FR-116-AC-8 and AC-13 and the reused
-configuration-name clause of FR-116-AC-10 have no implementation yet. Quoin
-admits no waiver records yet, and FR-116-AC-17 has no tagged test. This
-contract claims no live positive qualification and no current downstream
-discharge.
+The criteria below are obligations. This contract claims no live positive
+qualification and no current downstream discharge.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
@@ -261,12 +283,13 @@ discharge.
 | FR-116-AC-14 | Two owner targets with a shared rendered ID are not collapsed; unknown or ambiguous targets cannot qualify, and a shared suite/test-case reference does not grant a sibling target a decision without its own observed act. | Test |
 | FR-116-AC-15 | A genuine healthy audit with no positive owner premises, or a matching FR-093 reliance assessment alone, does not qualify an act; the bridge consumes the owner result rather than a precomputed healthy flag or a second checker. | Test |
 | FR-116-AC-16 | Accepted retained claims create no source symbols/binders or copied store records; legacy no-evidence audit/matrix behavior and the original canonical store formats remain unchanged. | Test |
-| FR-116-AC-17 | Waiver-shaped input produces no positive qualification and no claim, and remains distinct from Pass, Skip, Fail and absence. The strict outcome of an owner-recognized waiver is quire-rs FR-078-AC-8's (`waived` cause, rejected under `WaiverPolicy::Reject`, the default); Quoin admits no waiver records yet. | Test |
+| FR-116-AC-17 | A waiver produces no positive qualification and no claim, and remains distinct from Pass, Skip, Fail and absence. A waiver admitted through its signed introducing commit is the `waived` cause (quire-rs FR-078-AC-8, rejected under `WaiverPolicy::Reject`, the default); one that admits no signer is `unevaluated`. | Test |
 | FR-116-AC-18 | The result exposes the host-admission and bounded authority basis for every positive decision; an unadmitted self-asserted context cannot obtain a positive decision merely by copying the expected field values. | Test |
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
+| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) for original canonical records and locators; [FR-032](./FR-032-evidence-auditor.md) for the existing shared audit; [FR-093](./FR-093-evidence-producer-trust.md) for bounded owner reliance and invalidation; the original method catalog and the caller's admitted CI/manual/source observations.
 - **Downstream**: quire-rs [FR-078](ix://agent-ix/quire-rs/FR-078) / PLAT-1160's planned bridge and neutral backing projection; IR-1006 method-consumer qualification; the affected IR/RT Inspection and Analysis rows. [FR-115](./FR-115-evidence-backed-test-matrix.md)'s existing join is not itself this opt-in owner qualification.
-- **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract. The strict waiver policy is decided by quire-rs FR-078-AC-8 (`waived` cause, no claim, rejected under `WaiverPolicy::Reject`, the default); Quoin admits no waiver records yet, and FR-116-AC-17 has no tagged test.
+- **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract. The strict waiver policy is decided by quire-rs FR-078-AC-8 (`waived` cause, no claim, rejected under `WaiverPolicy::Reject`, the default).

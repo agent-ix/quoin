@@ -75,6 +75,7 @@ pub(crate) fn command() -> Command {
                 .help("Explicit ISO-8601 instant for authored argument evaluation."),
         )
         .args(crate::formal_rules::trust_arguments())
+        .args(crate::analysis_evidence::host_arguments())
         .args(case_approval::options())
         .arg(
             Arg::new("json")
@@ -230,8 +231,7 @@ fn authored(arguments: &ArgMatches) -> Result<Response, String> {
 
 fn derived(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
-    let signature_verifier = crate::analysis_evidence::signature_verifier(arguments)?;
-    let run_observations = read_run_observations(arguments)?;
+    let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
     let modules = values(arguments, "module");
     let formalization_path = arguments.get_one::<String>("formalization-records");
     let mut coverage_request = serde_json::json!({ "scope": repo, "modules": modules });
@@ -296,9 +296,8 @@ fn derived(arguments: &ArgMatches) -> Result<Response, String> {
     let case_request = match build_case_request(&CaseRequestInputs {
         arguments,
         repo: &repo,
-        signature_verifier: signature_verifier.as_ref(),
+        host: &host,
         modules: &modules,
-        run_observations: &run_observations,
         coverage: &coverage.payload,
         formalization_records: &formalization_records,
         store: &store.payload,
@@ -622,9 +621,8 @@ mod gsn_refusal_tests {
 struct CaseRequestInputs<'a> {
     arguments: &'a ArgMatches,
     repo: &'a str,
-    signature_verifier: Option<&'a crate::analysis_evidence::SignatureVerifier>,
+    host: &'a crate::analysis_evidence::HostInputs,
     modules: &'a [String],
-    run_observations: &'a [crate::run_observation::RunObservationFile],
     coverage: &'a serde_json::Value,
     formalization_records: &'a [quoin_assurance::FormalizationRecordView],
     store: &'a serde_json::Value,
@@ -637,9 +635,8 @@ fn build_case_request(input: &CaseRequestInputs<'_>) -> Result<serde_json::Value
     let CaseRequestInputs {
         arguments,
         repo,
-        signature_verifier,
+        host,
         modules,
-        run_observations,
         coverage,
         formalization_records,
         store,
@@ -663,14 +660,8 @@ fn build_case_request(input: &CaseRequestInputs<'_>) -> Result<serde_json::Value
             }))
         })
         .collect();
-    let (case_obligations, analysis_evidence) = analysis_case_inputs(
-        repo,
-        modules,
-        store,
-        field(coverage, "obligations")?,
-        run_observations,
-        *signature_verifier,
-    )?;
+    let (case_obligations, analysis_evidence) =
+        analysis_case_inputs(repo, modules, store, field(coverage, "obligations")?, host)?;
     let mut case_request = serde_json::json!({
         "bindings": field(store, "bindings")?, "observations": observations,
         "healthy": field(&field(audit, "report")?, "healthy")?,
@@ -714,15 +705,6 @@ fn read_formalization_records(
     )?)
 }
 
-fn read_run_observations(
-    arguments: &ArgMatches,
-) -> Result<Vec<crate::run_observation::RunObservationFile>, String> {
-    let paths = arguments
-        .get_many::<String>("run-observation")
-        .map_or_default(|paths| paths.cloned().collect::<Vec<_>>());
-    crate::run_observation::read_run_observations(&paths)
-}
-
 fn run_audit(
     obligations: &serde_json::Value,
     store: &serde_json::Value,
@@ -748,20 +730,13 @@ fn analysis_case_inputs(
     modules: &[String],
     store_inputs: &serde_json::Value,
     obligation_value: serde_json::Value,
-    observations: &[crate::run_observation::RunObservationFile],
-    signature_verifier: Option<&crate::analysis_evidence::SignatureVerifier>,
+    host: &crate::analysis_evidence::HostInputs,
 ) -> Result<(Vec<quoin_quire_types::Obligation>, serde_json::Value), Failure> {
     let mut obligations: Vec<quoin_quire_types::Obligation> =
         serde_json::from_value(obligation_value)
             .map_err(|error| format!("quire.coverage obligations are malformed: {error}"))?;
-    let analysis = crate::analysis_evidence::compute(
-        repo,
-        modules,
-        store_inputs,
-        &obligations,
-        observations,
-        signature_verifier,
-    )?;
+    let analysis =
+        crate::analysis_evidence::compute(repo, modules, store_inputs, &obligations, host)?;
     let report = serde_json::to_value(&analysis.report)
         .map_err(|error| format!("analysis evidence report is malformed: {error}"))?;
     crate::analysis_evidence::attach_unique_target_identities(

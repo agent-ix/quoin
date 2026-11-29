@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! `quoin observe`: the journal and the predicate a CI job signs (FR-116).
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "test fixtures may panic"
+)]
+
+use serde_json::{Value, json};
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn observe(directory: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .arg("observe")
+        .args(arguments)
+        .current_dir(directory)
+        .env_remove("GITHUB_JOB")
+        .output()
+        .expect("quoin runs")
+}
+
+#[test]
+fn each_sub_invocation_is_journalled_and_sealed_with_its_result() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let exec = |id: &str, argument: &str| {
+        observe(
+            root,
+            &[
+                "exec",
+                "--journal",
+                "journal.json",
+                "--id",
+                id,
+                "--procedure",
+                "gate",
+                "--",
+                "git",
+                argument,
+            ],
+        )
+    };
+    let passed = exec("first", "--version");
+    assert!(
+        passed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&passed.stderr)
+    );
+    assert!(!exec("second", "no-such-command").status.success());
+    assert!(!exec("first", "--version").status.success(), "reused id");
+
+    std::fs::create_dir_all(root.join("store")).expect("store");
+    std::fs::write(root.join("store/run.json"), "abc").expect("subject");
+    let seal = |subject: &str| {
+        let target =
+            json!({"source": "s", "document": "d", "id": "FR-1-AC-1", "origin": "criterion"})
+                .to_string();
+        observe(
+            root,
+            &[
+                "seal",
+                "--journal",
+                "journal.json",
+                "--job",
+                "gate",
+                "--target",
+                &target,
+                "--evidence",
+                "store",
+                "--subject",
+                subject,
+                "--out",
+                "predicate.json",
+                "--checksums",
+                "checksums.txt",
+            ],
+        )
+    };
+    assert!(!seal("../journal.json").status.success());
+    assert!(!root.join("predicate.json").exists());
+    let sealed = seal("run.json");
+    assert!(
+        sealed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sealed.stderr)
+    );
+
+    let predicate: Value =
+        serde_json::from_slice(&std::fs::read(root.join("predicate.json")).expect("predicate"))
+            .expect("JSON");
+    assert_eq!(predicate["job"], "gate");
+    let invocations = predicate["invocations"].as_array().expect("invocations");
+    assert_eq!(invocations.len(), 2);
+    assert_eq!(invocations[0]["result"], "pass");
+    assert_eq!(invocations[0]["argv"], json!(["git", "--version"]));
+    assert_eq!(invocations[0]["tool"]["name"], "git");
+    assert_eq!(invocations[1]["result"], "fail");
+    assert_ne!(invocations[1]["exit_code"], 0);
+    assert_eq!(
+        std::fs::read_to_string(root.join("checksums.txt")).expect("checksums"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  run.json\n"
+    );
+}

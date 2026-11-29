@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The FR-116 premises of the analysis act (FR-184), each read from a supplied
-//! observation. Nothing here runs a solver, reads a clock or touches a file
-//! (FR-184-CON-2).
+//! The FR-116 premises of one passing candidate, each read from a supplied
+//! observation: the analysis act (FR-184), and the premises it shares with the
+//! gate and doctest acts. Nothing here runs a solver, reads a clock or touches
+//! a file (FR-184-CON-2).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -11,13 +12,37 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use serde_json::Value;
 
+use super::acts::{self, ActKind};
 use super::{
-    Cause, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION, Premise, Refusal,
-    RetainedRun, RunLocator,
+    Cause, CiExecution, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION, Premise,
+    Refusal, RetainedRun, RunLocator,
 };
+use crate::observation::InvocationResult;
 use crate::paths::{RUNS_DIR, record_path};
 use crate::trust::assess_trust;
-use crate::types::TrustStatus;
+use crate::types::{TrustDecision, TrustStatus};
+
+/// The Quoin repository, the only one whose workflow runs the analysis act
+/// (FR-184).
+const ANALYSIS_REPOSITORY: &str = "agent-ix/quoin";
+/// The analysis producer's workflow (FR-184).
+const ANALYSIS_WORKFLOW: &str = ".github/workflows/evidence-observation.yml";
+/// The only ref whose workflow definition is trusted.
+const TRUSTED_REF: &str = "refs/heads/main";
+/// The runner label of the accepted analysis environment (FR-184).
+const ANALYSIS_RUNNER_LABEL: &str = "ubuntu-24.04";
+/// The invocation procedure of the analysis act.
+const ANALYSIS_PROCEDURE: &str = "run-package";
+/// The analyzer that runs it.
+const ANALYZER: &str = "filament-analyze";
+/// The arguments filament-analyze FR-009 gives the act.
+const ANALYSIS_ARGUMENTS: [&str; 5] = [
+    "run-package",
+    "--z3",
+    "--cvc5",
+    "--producer-execute",
+    "--output",
+];
 
 /// The two engines a `filament.differential-report/v2` agreement names.
 const ENGINES: [&str; 2] = ["z3", "cvc5"];
@@ -31,7 +56,12 @@ pub(super) struct Probe<'a> {
     pub(super) locator: &'a RunLocator,
 }
 
-fn refusal(cause: Cause, premise: Premise, locator: &RunLocator, reason: &str) -> Refusal {
+pub(super) fn refusal(
+    cause: Cause,
+    premise: Premise,
+    locator: &RunLocator,
+    reason: &str,
+) -> Refusal {
     Refusal {
         cause,
         premise: Some(premise),
@@ -40,17 +70,46 @@ fn refusal(cause: Cause, premise: Premise, locator: &RunLocator, reason: &str) -
     }
 }
 
-/// Evaluate every premise of one passing candidate.
+/// Evaluate every premise of one passing candidate judged as `act`, and name
+/// the asserting actor when one is admitted.
+///
+/// The analysis act's actor is the signer of the record (FR-184). A CI gate or
+/// doctest is performed by the run, so its actor is the dispatching principal,
+/// admitted only as an organization owner.
 pub(super) fn evaluate(
     probe: &Probe<'_>,
+    act: ActKind,
     provenance: &mut Vec<String>,
     refusals: &mut Vec<Refusal>,
-) {
-    let producer = report_premises(probe, provenance, refusals);
-    reliance(probe, producer, provenance, refusals);
-    actor(probe, provenance, refusals);
+) -> Option<String> {
+    let ci = match &probe.run.observation.execution {
+        Some(ExecutionAssociation::Ci(ci)) => Some(ci.as_ref()),
+        _ => None,
+    };
+    let producer = match act {
+        ActKind::Analysis => report_premises(probe, provenance, refusals),
+        ActKind::Gate(definition) => {
+            acts::gate_premises(definition, ci, probe.locator, provenance, refusals)
+                .map(|tool| (tool.name.as_str(), tool.version.as_str()))
+        }
+        ActKind::Doctest => acts::doctest_premises(ci, probe.locator, provenance, refusals)
+            .map(|tool| (tool.name.as_str(), tool.version.as_str())),
+    };
+    reliance(
+        probe.host.reliance_for(act.use_decision()),
+        act.use_decision(),
+        producer,
+        probe.locator,
+        provenance,
+        refusals,
+    );
+    let actor = match act {
+        ActKind::Analysis => actor(probe, provenance, refusals),
+        ActKind::Gate(_) | ActKind::Doctest => ci_actor(probe, ci, provenance, refusals),
+    };
     revision(probe, provenance, refusals);
-    association(probe, provenance, refusals);
+    association(probe, act, provenance, refusals);
+    actor
 }
 
 /// The FR-093 premise: a decision for this exact producer and positive use.
@@ -58,20 +117,26 @@ pub(super) fn evaluate(
 /// A decision that states any limitation is `unevaluated`: limitations are free
 /// text and cannot be shown not to exclude the target or the act. It stays so
 /// until an owner ruling or a structured limitation scope says otherwise.
-fn reliance(
-    probe: &Probe<'_>,
+pub(super) fn reliance(
+    decision: Option<&TrustDecision>,
+    use_decision: &str,
     producer: Option<(&str, &str)>,
+    locator: &RunLocator,
     provenance: &mut Vec<String>,
     refusals: &mut Vec<Refusal>,
 ) {
-    let locator = probe.locator;
     let mut refuse = |cause, reason: &str| {
         refusals.push(refusal(cause, Premise::BoundedReliance, locator, reason));
     };
-    let Some(decision) = &probe.host.reliance else {
+    let Some(decision) = decision else {
         refuse(
             Cause::Unevaluated,
-            "no FR-093 assessment of filament-analyze and the solvers exists for this positive use",
+            &if use_decision == POSITIVE_USE_DECISION {
+                "no FR-093 assessment of filament-analyze and the solvers exists for this positive use"
+                    .to_owned()
+            } else {
+                format!("no FR-093 assessment exists for the {use_decision} use")
+            },
         );
         return;
     };
@@ -112,11 +177,11 @@ fn reliance(
     if !assessment
         .permitted_decisions
         .iter()
-        .any(|permitted| permitted == POSITIVE_USE_DECISION)
+        .any(|permitted| permitted == use_decision)
     {
         refuse(
             Cause::QualificationRejected,
-            &format!("the assessed use does not permit {POSITIVE_USE_DECISION}"),
+            &format!("the assessed use does not permit {use_decision}"),
         );
         return;
     }
@@ -161,7 +226,11 @@ fn reliance(
     ));
 }
 
-fn actor(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Refusal>) {
+fn actor(
+    probe: &Probe<'_>,
+    provenance: &mut Vec<String>,
+    refusals: &mut Vec<Refusal>,
+) -> Option<String> {
     let locator = probe.locator;
     let mut refuse = |cause, reason: &str| {
         refusals.push(refusal(cause, Premise::ActorAuthority, locator, reason));
@@ -172,7 +241,7 @@ fn actor(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Ref
         } else {
             refuse(Cause::Unevaluated, "no signer admitted for the record");
         }
-        return;
+        return None;
     };
     if admission.actor.is_empty() || admission.admission_ref.is_empty() {
         refuse(
@@ -193,7 +262,44 @@ fn actor(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Ref
             "actor-authority:{}:{}",
             admission.actor, admission.admission_ref
         ));
+        return Some(admission.actor.clone());
     }
+    None
+}
+
+fn ci_actor(
+    probe: &Probe<'_>,
+    ci: Option<&CiExecution>,
+    provenance: &mut Vec<String>,
+    refusals: &mut Vec<Refusal>,
+) -> Option<String> {
+    let mut refuse = |cause, reason: &str| {
+        refusals.push(refusal(
+            cause,
+            Premise::ActorAuthority,
+            probe.locator,
+            reason,
+        ));
+    };
+    let Some(ci) = ci.filter(|ci| !ci.dispatcher.is_empty()) else {
+        refuse(Cause::Unevaluated, "no dispatching principal was observed");
+        return None;
+    };
+    if !ci.dispatcher_is_owner {
+        refuse(
+            Cause::QualificationRejected,
+            &format!(
+                "the dispatching principal {} is not an organization owner",
+                ci.dispatcher
+            ),
+        );
+        return None;
+    }
+    provenance.push(format!(
+        "actor-authority:{}:org-owner:{}/{}",
+        ci.dispatcher, ci.association.project, ci.association.run
+    ));
+    Some(ci.dispatcher.clone())
 }
 
 #[implements("FR-116-AC-7")]
@@ -224,7 +330,7 @@ fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<
             Cause::Unevaluated,
             Premise::PerformedRevision,
             locator,
-            "the run-package step has no CI checkout SHA for this record",
+            "no signed observation states the performed revision of this record",
         )),
         (Some(_), None) => refusals.push(refusal(
             Cause::Unevaluated,
@@ -245,22 +351,37 @@ fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<
     }
 }
 
-fn association(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Refusal>) {
+fn association(
+    probe: &Probe<'_>,
+    act: ActKind,
+    provenance: &mut Vec<String>,
+    refusals: &mut Vec<Refusal>,
+) {
     let locator = probe.locator;
     match &probe.run.observation.execution {
-        None => refusals.push(refusal(
-            Cause::Unevaluated,
-            Premise::ExecutionAssociation,
-            locator,
-            "no execution association supplied for this record",
-        )),
+        None => {
+            let (cause, reason) = probe.run.observation.execution_refusal.as_ref().map_or(
+                (
+                    Cause::Unevaluated,
+                    "no execution association supplied for this record",
+                ),
+                |(cause, reason)| (*cause, reason.as_str()),
+            );
+            refusals.push(refusal(
+                cause,
+                Premise::ExecutionAssociation,
+                locator,
+                reason,
+            ));
+        }
         Some(ExecutionAssociation::Manual { .. }) => refusals.push(refusal(
             Cause::QualificationRejected,
             Premise::ExecutionAssociation,
             locator,
-            "the analysis act admits a CI association only; a manual run is not admitted",
+            "this act admits a CI association only; a manual run is not admitted",
         )),
-        Some(ExecutionAssociation::Ci(ci)) => {
+        Some(ExecutionAssociation::Ci(execution)) => {
+            let ci = &execution.association;
             let parts = [
                 &ci.system,
                 &ci.project,
@@ -276,13 +397,163 @@ fn association(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut V
                     locator,
                     "the CI association omits its system, project, run, attempt, job or invocation",
                 ));
-            } else {
+                return;
+            }
+            let before = refusals.len();
+            ci_correlation(probe, act, execution, refusals);
+            if act == ActKind::Analysis {
+                analysis_context(probe, execution, refusals);
+            }
+            if refusals.len() == before {
                 provenance.push(format!(
                     "execution:ci:{}/{}/{}/{}/{}/{}",
                     ci.system, ci.project, ci.run, ci.attempt, ci.job, ci.invocation
                 ));
+                provenance.push(format!(
+                    "workflow:{}@{}",
+                    execution.workflow_path, execution.reference
+                ));
             }
         }
+    }
+}
+
+/// The observation is this act's: its repository, trusted ref, job, invocation
+/// and selected target (FR-116-AC-8, AC-9).
+fn ci_correlation(
+    probe: &Probe<'_>,
+    act: ActKind,
+    execution: &CiExecution,
+    refusals: &mut Vec<Refusal>,
+) {
+    let ci = &execution.association;
+    let mut refuse = |cause, reason: &str| {
+        refusals.push(refusal(
+            cause,
+            Premise::ExecutionAssociation,
+            probe.locator,
+            reason,
+        ));
+    };
+    let targets = &execution.observation.selection.targets;
+    if !targets.iter().any(|target| target.id == probe.obligation) {
+        if targets.is_empty() {
+            refuse(Cause::Unevaluated, "the observation selects no target");
+        } else {
+            refuse(
+                Cause::SelectionMismatch,
+                "the observation was selected for other targets",
+            );
+        }
+    }
+    if execution.observation.job != ci.job {
+        refuse(
+            Cause::QualificationRejected,
+            "the observation was made by another job",
+        );
+    }
+    if !execution
+        .observation
+        .invocations
+        .iter()
+        .any(|invocation| invocation.id == ci.invocation)
+    {
+        refuse(
+            Cause::QualificationRejected,
+            "the associated invocation is not in the observation",
+        );
+    }
+    if ci.system != "github" || execution.reference != TRUSTED_REF {
+        refuse(
+            Cause::QualificationRejected,
+            "the workflow is not a GitHub workflow at refs/heads/main",
+        );
+    }
+    let repository = match act {
+        ActKind::Analysis => Some(ANALYSIS_REPOSITORY),
+        ActKind::Gate(definition) => Some(definition.repository),
+        ActKind::Doctest => probe.host.repository.as_deref(),
+    };
+    if repository != Some(ci.project.as_str()) {
+        refuse(
+            Cause::QualificationRejected,
+            "the run belongs to another repository than the act's",
+        );
+    }
+}
+
+/// The accepted FR-093 context of the analysis producer (FR-184): workflow,
+/// manual dispatch by an organization owner, runner, and the run-package
+/// invocation. No tool or workflow version is prescribed.
+fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut Vec<Refusal>) {
+    let locator = probe.locator;
+    let mut refuse = |premise, cause, reason: &str| {
+        refusals.push(refusal(cause, premise, locator, reason));
+    };
+    let association = Premise::ExecutionAssociation;
+    let tool = Premise::ToolAndConfiguration;
+    let rejected = Cause::QualificationRejected;
+    if execution.workflow_path != ANALYSIS_WORKFLOW {
+        refuse(association, rejected, "another workflow produced the run");
+    }
+    if execution.event != "workflow_dispatch" {
+        refuse(association, rejected, "the run was not manually dispatched");
+    }
+    if !execution.dispatcher_is_owner {
+        refuse(
+            association,
+            rejected,
+            "the dispatching principal is not an organization owner",
+        );
+    }
+    if execution.runner_labels.is_empty() {
+        refuse(tool, Cause::Unevaluated, "no runner label was observed");
+    } else if !execution
+        .runner_labels
+        .iter()
+        .any(|label| label == ANALYSIS_RUNNER_LABEL)
+    {
+        refuse(tool, rejected, "the job ran on another runner");
+    }
+    let mut runs = execution
+        .observation
+        .invocations
+        .iter()
+        .filter(|invocation| invocation.procedure == ANALYSIS_PROCEDURE);
+    let Some(invocation) = runs.next() else {
+        refuse(
+            tool,
+            Cause::Unevaluated,
+            "no run-package invocation was observed",
+        );
+        return;
+    };
+    if runs.next().is_some() || invocation.id != execution.association.invocation {
+        refuse(
+            association,
+            rejected,
+            "the job has more than one run-package invocation, or another one is associated",
+        );
+    }
+    if invocation.tool.name != ANALYZER || invocation.tool.version.is_empty() {
+        refuse(
+            tool,
+            rejected,
+            "the invocation did not run an identified filament-analyze",
+        );
+    }
+    if !ANALYSIS_ARGUMENTS
+        .iter()
+        .all(|wanted| invocation.argv.iter().any(|argument| argument == wanted))
+    {
+        refuse(tool, rejected, "the invocation lacks a required argument");
+    }
+    if invocation.result != InvocationResult::Pass {
+        refuse(
+            tool,
+            Cause::RecordConflict,
+            "the entry passed but the observed invocation did not",
+        );
     }
 }
 

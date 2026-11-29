@@ -53,28 +53,18 @@ pub(crate) fn command() -> Command {
                 .value_name("FILE"),
         )
         .args(crate::formal_rules::trust_arguments())
+        .args(crate::analysis_evidence::host_arguments())
         .args(policy_args())
 }
 
 #[implements("FR-027-AC-10", "FR-115-AC-27", "FR-115-AC-28")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     eprintln!("Building evidence-backed matrix...");
-    let run_observation_paths = arguments
-        .get_many::<String>("run-observation")
-        .map_or_default(|paths| paths.cloned().collect::<Vec<_>>());
-    let run_observations = crate::run_observation::read_run_observations(&run_observation_paths)?;
-    let signature_verifier = crate::analysis_evidence::signature_verifier(arguments)?;
+    let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
     let repo = required(arguments, "repo")?;
     let request_limit = selected_request_limit(arguments, &repo)?;
     let options = AuditOptions::from_arguments(arguments);
-    let built = match build_with_limit(
-        &options,
-        &repo,
-        &run_observations,
-        signature_verifier.as_ref(),
-        request_limit,
-        true,
-    )? {
+    let built = match build_with_limit(&options, &repo, &host, request_limit, true)? {
         Built::Matrix(built) => built,
         Built::Declined(response) => return Ok(response),
     };
@@ -124,14 +114,12 @@ pub(crate) enum Built {
 pub(crate) fn build(
     options: &AuditOptions,
     repo: &str,
-    run_observations: &[crate::run_observation::RunObservationFile],
-    signature_verifier: Option<&crate::analysis_evidence::SignatureVerifier>,
+    host: &crate::analysis_evidence::HostInputs,
 ) -> Result<Built, String> {
     build_with_limit(
         options,
         repo,
-        run_observations,
-        signature_verifier,
+        host,
         configured_request_limit(repo).unwrap_or(DEFAULT_MAX_REQUEST_BYTES),
         false,
     )
@@ -141,8 +129,7 @@ pub(crate) fn build(
 fn build_with_limit(
     options: &AuditOptions,
     repo: &str,
-    run_observations: &[crate::run_observation::RunObservationFile],
-    signature_verifier: Option<&crate::analysis_evidence::SignatureVerifier>,
+    host: &crate::analysis_evidence::HostInputs,
     request_limit: usize,
     has_limit_flag: bool,
 ) -> Result<Built, String> {
@@ -170,8 +157,7 @@ fn build_with_limit(
             options.module_paths(),
             &audited.store_inputs,
             &obligations,
-            run_observations,
-            signature_verifier,
+            host,
         ) {
             Ok(computed) => computed,
             Err(Failure::Refused(response)) => return Ok(Built::Declined(response)),

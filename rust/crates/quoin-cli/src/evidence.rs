@@ -18,6 +18,7 @@ use crate::core_runtime::invoke;
 
 pub(crate) mod audit;
 mod mapping_facts;
+mod release_provenance;
 mod test_result;
 
 const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n  discharge/<authority>/<set>/<version>/<clause>.json  attested discharge facts\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence record-discharge  store attested clause-discharge facts\n  quoin evidence approval-subject  print the record id and digest an approval tag signs\n  quoin evidence facts-from-mappings  propose discharge facts from effective controls
@@ -127,6 +128,7 @@ pub(crate) fn command() -> Command {
         .subcommand(crate::discharge::approval_subject_command())
         .subcommand(mapping_facts::command())
         .subcommand(test_result::command())
+        .subcommand(release_provenance::command())
         .subcommand(audit::command())
 }
 
@@ -164,6 +166,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "approval-subject" => crate::discharge::approval_subject(arguments),
         "facts-from-mappings" => mapping_facts::run(arguments),
         "export-test-result" => test_result::run(arguments),
+        "release-provenance" => release_provenance::run(arguments),
         "audit" => audit::run(arguments),
         _ => Err("an unknown evidence command reached dispatch".to_owned()),
     }

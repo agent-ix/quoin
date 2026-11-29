@@ -23,6 +23,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 mod dropped_relation_support;
+mod signed_observation_support;
 
 /// The module every fixture repository carries: an FR archetype whose
 /// Acceptance Criteria table is an `obligations:` source.
@@ -830,6 +831,11 @@ fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
 #[test]
 fn tc_1080_215_the_matrix_json_requirements_export_as_a_test_result() {
     let fixture = populated();
+    // The export reads each criterion's method, so every one states it.
+    fixture.write(
+        "spec/FR-001-example.md",
+        &SPEC.replace("|  |\n", "| Test |\n"),
+    );
     let matrix: Value =
         serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
 
@@ -974,7 +980,7 @@ fn tc_1080_214_matrix_json_exposes_parent_groups_and_empty_children() {
 /// The retained runs reach `matrix.build` through the host: the run identity of
 /// a bound criterion is read from the real store, bounded to what a binding
 /// names, and a criterion whose run is gone has none. The source revision is the
-/// checkout SHA an observation file gives for that record (FR-116).
+/// commit of the signed execution observation named for that record (FR-116).
 #[trace("FR-196-AC-9", "FR-196-AC-10", "FR-196-AC-11")]
 #[test]
 fn tc_1080_211_the_matrix_carries_the_run_identity_the_store_retains() {
@@ -1012,29 +1018,34 @@ fn tc_1080_211_the_matrix_carries_the_run_identity_the_store_retains() {
         "{missing}"
     );
 
+    let revision = "9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1";
     let observation = fixture.home.path().join("observation.json");
     std::fs::write(
         &observation,
         serde_json::json!({
-            "protocol": "quoin.analysis-run-observation/v1",
+            "protocol": "quoin.analysis-run-observation/v2",
             "record": file,
-            "checkout_sha": "9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1",
+            "ci_observation": "bundle.json",
         })
         .to_string(),
     )
     .unwrap();
-    let observed: Value = serde_json::from_str(&fixture.ok(&[
-        "matrix",
-        "--module",
-        ".",
-        "--json",
-        "--run-observation",
-        observation.to_str().unwrap(),
-    ]))
-    .unwrap();
+    let mut command = fixture.command(env!("CARGO_BIN_EXE_quoin"));
+    command
+        .args(["matrix", "--module", ".", "--json", "--run-observation"])
+        .arg(&observation);
+    signed_observation_support::hosts(fixture.home.path(), revision).apply(&mut command);
+    let output = command.output().expect("the native quoin binary runs");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let observed: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         bindings_of(&observed, "FR-001-AC-1")[0]["run"]["source_revision"],
-        "9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1ab9f2c1"
+        revision
     );
 }
 

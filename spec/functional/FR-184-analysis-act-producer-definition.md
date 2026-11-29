@@ -95,47 +95,32 @@ act, and a report from a solver started any other way is not an observation of i
 
 ### Execution association
 
-The act SHALL run only in the Quoin repository's GitHub Actions workflow through the `workflow_dispatch` event. This
-is a manually started CI workflow execution, not a local/manual act; no `push`, `pull_request`, `schedule`, or other
-automatic trigger is admitted by this definition. A `workflow_dispatch` execution may select a ref, so the workflow
-definition's repository, path, source ref and source commit SHALL be part of the owner-approved FR-093 context. The
-dispatching actor or service principal SHALL also be selected in that context. The run SHALL be refused for positive
-qualification when its authenticated workflow source identity or dispatch principal differs from that accepted
-context. The run's Quoin checkout SHA and the actual `filament-analyze` build source revision SHALL be observed for
-that invocation and compared with their accepted context values; the approved workflow definition SHALL establish
-which analyzer source revision was built, and the collector SHALL verify the observed revision against that approved
-build step. A workflow id alone, or a checkout SHA that does not identify the workflow definition, does not establish
-the source revision of the workflow that produced the report.
+The act SHALL run only in the Quoin repository's GitHub Actions workflow
+`.github/workflows/evidence-observation.yml` at `refs/heads/main` through the `workflow_dispatch` event. This is a
+manually started CI workflow execution, not a local/manual act; no `push`, `pull_request`, `schedule`, or other
+automatic trigger is admitted by this definition. The dispatching principal SHALL be an active organization owner.
+The workflow commit is the one the run's signing certificate states, and it SHALL be the performed revision of the
+record; no commit is pinned. The run SHALL be refused for positive qualification when its workflow, ref, event,
+repository or dispatch principal differs from this context.
 
-The GitHub Actions runner SHALL be treated as an artifact publisher, not as the FR-116 observation authority. It may
-provide a run locator and publish a report artifact, but fields or JSON that the workflow emits do not authenticate
-themselves. A host-side GitHub evidence collector SHALL independently use host-controlled credentials to retrieve
-the run, its requested attempt and job, the workflow identity and source, dispatch actor, checkout/build revisions,
-and artifact through the authenticated GitHub API. The collector SHALL resolve the workflow path at the source ref
-and commit reported for the run and compare that source identity with the accepted FR-093 context. It SHALL check
-the observed dispatch principal, checkout SHA and analyzer build revision against that context and the approved
-workflow source before admitting an observation. The FR-116 qualification host SHALL accept the collector's
-host-authenticated observation through its typed CI observation boundary; it SHALL reject raw workflow output,
-caller-authored context and unverified collector data. The collector SHALL create the observation inside the
-host-controlled trusted boundary and pass it directly to the qualifier through a host-private typed interface. The
-qualifier SHALL check the collector's authenticated service identity against the identity selected in FR-093; neither
-the workflow nor an artifact can construct that typed observation or claim its authority reference. This handoff
-binds the admitted CI facts to the collector identity rather than to an artifact-supplied field.
+The GitHub Actions runner SHALL be treated as an artifact publisher, not as the FR-116 observation authority.
+JSON the workflow emits does not authenticate itself. The host collector admits a CI observation only from the
+signed execution observation (FR-116) that engineering-assurance `execution-observation-verify` authenticates, and
+then reads the run attempt, job, artifact and triggering actor through the GitHub API. The FR-116 host SHALL reject
+raw workflow output, caller-authored context and unverified collector data.
 
 The admitted artifact SHALL belong to the authenticated run and attempt. Its report SHALL validate under FR-151, and
-the collector SHALL select exactly one `filament.differential-report/v2` source report for the `run-package`
-invocation. The performed-act observation SHALL carry the GitHub artifact ID, run/attempt/job/invocation identity and
-the exact FR-151 projection read from that report. No report or artifact digest is added to validation evidence,
-`RunRecord`, `RunEntry`, the report schema or its projection. Artifact filenames alone do not establish identity.
-This specification change edits no workflow file and runs no workflow.
+one `run-package` invocation yields one `filament.differential-report/v2` report. The signed observation's subjects
+are the retained run record and its FR-151 projection. No report or artifact digest is added to validation
+evidence, `RunRecord`, `RunEntry`, the report schema or its projection. Artifact filenames alone do not establish
+identity.
 
 ### Source revision
 
-The qualifier SHALL take the performed Quoin revision FR-116 compares with the selected HEAD from the checkout SHA
-authenticated by the GitHub evidence collector for the `run-package` step. The collector SHALL also supply the
-observed `filament-analyze` source revision used to build the executable, which SHALL match the accepted FR-093
-context. The report carries neither revision. Without either observed revision, the result is `unevaluated`, naming
-the performed-revision or tool/configuration premise.
+The qualifier SHALL take the performed Quoin revision FR-116 compares with the selected HEAD from the commit the
+signed observation's certificate states for the `run-package` job. The observation SHALL state the
+`filament-analyze` tool and version the invocation ran. The report carries neither. Without an observed revision or
+tool identity the result is `unevaluated`, naming the performed-revision or tool/configuration premise.
 
 ### Formal-rule claim qualification
 
@@ -188,23 +173,19 @@ Engineering-assurance contract.
 
 ### Tool and configuration
 
-The supported environment is the actual GitHub Actions runner and toolchain context selected in the owner-approved
-FR-093 decision. For each run, the GitHub evidence collector SHALL obtain the runner platform and architecture from
-the authenticated run/job observation, and actual producer, executor, solver and verifier identities from the
-authenticated invocation and reports where those fields exist. It SHALL compare those observed values and the
-effective non-secret configuration with the accepted context. This requirement pins no runner image, language
-toolchain or tool version. The observed executables SHALL provide the FR-009 and engineering-assurance interfaces
+The supported environment is the GitHub-hosted runner labelled `ubuntu-24.04`, which the collector reads from the
+live job. The producer identity is the `filament-analyze` tool and version the signed observation states, with solver
+identities from the report where those fields exist. This requirement pins no language toolchain or tool version. The observed executables SHALL provide the FR-009 and engineering-assurance interfaces
 required for the act, including `producer-execute` and `signature-verify` where used. A missing tool or unsupported
 command leaves the relevant premise unevaluated or refused. The version recorded for any required tool is the
 observed version, not a version prescribed by this requirement.
 
 The executable SHALL run `run-package` with the FR-009 `filament.contract-package/v1` input and its absolute
 `--z3`, `--cvc5`, `--producer-execute`, and `--output` paths, subject to FR-009's bounds and refusal behavior. The
-workflow SHALL supply the actual package input and invocation to the collector. The collector SHALL check the
-selected claim and source identity against the report's package, assertion and clause identities, and pass the
-observed input contract, producer/tool identities, arguments and effective non-secret configuration to the FR-116
-host. The FR-151 projection already carries the report's observed producer and solver identity fields; this
-requirement adds none. Secrets SHALL NOT be copied into the report, artifact metadata or FR-093 decision.
+signed observation states the invocation's arguments, tool and non-secret environment; the qualifier requires the
+`run-package`, `--z3`, `--cvc5` and `--producer-execute` arguments and a passing invocation. The FR-151 projection
+already carries the report's observed producer and solver identity fields; this requirement adds none. Secrets SHALL
+NOT be copied into the report, observation, artifact metadata or FR-093 decision.
 
 ### Validation corpus and positive reliance boundary
 
@@ -304,7 +285,8 @@ Three premises keep the result `unevaluated`, each named in the result:
 Owner approval for version 1 was recorded 2026-11-13 via the planner relay, confirmed by the owner in session. The
 FR-116 owner (Peter) approved that definition with these answers:
 
-1. **Source revision.** The CI checkout SHA of the `run-package` step; without one the result is `unevaluated`.
+1. **Source revision.** The commit of the `run-package` job's CI run, as its signed observation states it; without
+   one the result is `unevaluated`.
 2. **CI only.** No local/manual acts. The workflow step needs the owner's clearance to edit, so this requirement
    originally named the step without editing a workflow file.
 3. **Package to obligation.** The recorder's `--discharges` plus actor authority is sufficient; FR-152 is unchanged.
@@ -321,16 +303,17 @@ FR-116 owner (Peter) approved that definition with these answers:
    pass. Strict mode still fails by default; a policy setting must opt in before approved waivers pass. It reuses the
    person-owned disposition pattern of the advisory join (PLAT-1516) and the anomaly release rationale (PLAT-1584).
    The strict waiver policy is decided by quire-rs FR-078-AC-8: the `waived` cause adds no claim, and strict rejects it
-   under `WaiverPolicy::Reject`, the default. Quoin admits no waiver records yet, so nothing is waivable, and
-   FR-116-AC-17 has no tagged test.
+   under `WaiverPolicy::Reject`, the default. A signed waiver record is admitted as FR-116 states.
 
 On 2026-11-22, the owner authorized a `workflow_dispatch`-only workflow job, with no automatic triggers and no live
 run during this effort, and accepted recording bounded FR-093 reliance. That acceptance does not assert a completed
-assessment or real validation evidence. The owner has not supplied an accepted workflow source ref/commit,
-authorized dispatch principal, environment values or validation corpus identity in this requirement. Those values
-must be explicitly accepted in the FR-093 decision and observed by the collector before qualification. No actual run
-or completed TC-006 corpus is claimed here. Until the corpus and accepted FR-093 assessment exist, nothing counts as
-covered.
+assessment or real validation evidence.
+
+On 2026-11-29 the context values were decided as stated under Execution association and Tool and configuration:
+workflow `.github/workflows/evidence-observation.yml` at `refs/heads/main`, the certificate's commit as the performed
+revision, an organization owner as the dispatching principal, runner label `ubuntu-24.04` and observed, unpinned tool
+versions. No validation corpus identity is supplied, and no actual run or completed TC-006 corpus is claimed here.
+Until the corpus and accepted FR-093 assessment exist, nothing counts as covered.
 
 ## Constraints
 
@@ -343,12 +326,12 @@ covered.
 
 ## Acceptance Criteria
 
-The criteria describe the approved definition; none claims an implemented qualifier.
+The criteria describe the approved definition; none claims a live positive qualification.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-184-AC-1 | With no FR-093 assessment of `filament-analyze` and the solvers, every analysis-backed obligation is `unevaluated` naming the bounded-reliance premise and none is counted. | Test |
-| FR-184-AC-2 | A `satisfied` agreement bound by `--discharges` to an Analysis obligation, latest in its suite, with the authenticated workflow association, accepted workflow source/dispatch authority, checked-out Quoin revision, analyzer build revision, and every other FR-116 premise admitted, yields a positive decision for that target only. | Test |
+| FR-184-AC-2 | A `satisfied` agreement bound by `--discharges` to an Analysis obligation, latest in its suite, with the authenticated workflow association, accepted workflow source/dispatch authority, the certificate's Quoin revision, the observed analyzer identity, and every other FR-116 premise admitted, yields a positive decision for that target only. | Test |
 | FR-184-AC-3 | A `refuted` agreement report bound to an Analysis obligation yields `failed` and no positive decision. | Test |
 | FR-184-AC-4 | An `inconclusive` report yields `errored` and no positive decision. | Test |
 | FR-184-AC-5 | An `unavailable` report yields `errored` and no positive decision. | Test |
@@ -356,17 +339,17 @@ The criteria describe the approved definition; none claims an implemented qualif
 | FR-184-AC-7 | A passing run followed by a later run of the suite that fails or errors on the bound symbol yields `stale` and no positive decision. | Test |
 | FR-184-AC-8 | A passing run followed by a later run of the suite that lacks the bound symbol yields `absent` and no positive decision. | Test |
 | FR-184-AC-9 | A passing report stated for an obligation whose declared method is Test yields `qualification-rejected` naming the method and act pairing premise. | Test |
-| FR-184-AC-10 | A passing report with an observed local/manual act, an observed automatic workflow trigger, or an authenticated association that mismatches the accepted workflow, actor, run, attempt, job, invocation or revision yields `qualification-rejected`, naming the execution-association premise. A missing association or an absent, unauthenticated or unverifiable collector observation yields `unevaluated`, naming that premise (FR-116-AC-13; quire-rs FR-078-AC-7). An authenticated matching `workflow_dispatch` execution is CI and is admitted only when its accepted workflow source, actor, run, attempt, job, invocation and checkout SHA agree. | Test |
+| FR-184-AC-10 | A passing report with an observed local/manual act, an observed automatic workflow trigger, or an authenticated association that mismatches the accepted workflow, actor, run, attempt, job, invocation or revision yields `qualification-rejected`, naming the execution-association premise. A missing association or an absent, unauthenticated or unverifiable collector observation yields `unevaluated`, naming that premise (FR-116-AC-13; quire-rs FR-078-AC-7). An authenticated matching `workflow_dispatch` execution is CI and is admitted only when its accepted workflow source, actor, run, attempt, job, invocation and certificate commit agree. | Test |
 | FR-184-AC-11 | A passing report with no supplied execution association yields `unevaluated` naming the execution association premise (FR-078-AC-7). | Test |
 | FR-184-AC-12 | A passing report whose engine record lacks the observed `identity.version`, `configuredExecutable` or a `status` and `outcome` (so it is not an observation of a solver started through `producer-execute`) yields `unevaluated` naming the tool and configuration premise and no positive decision. | Test |
 | FR-184-AC-13 | A satisfied agreement for an Analysis obligation yields a decision whose retained premises and result name the credit as consistency evidence only, and do not assert that the analysis request is relevant to the obligation's statement; the bridge adds no relevance claim. | Test |
-| FR-184-AC-14 | A satisfied agreement with no CI checkout SHA for the `run-package` step yields `unevaluated` naming the performed-revision premise. | Test |
+| FR-184-AC-14 | A satisfied agreement with no signed observation of the `run-package` job yields `unevaluated` naming the performed-revision premise. | Test |
 | FR-184-AC-15 | One report with `--discharges` for one obligation yields a decision for that obligation only; no sibling obligation is qualified by it. | Test |
 | FR-184-AC-16 | One satisfied report recorded with `--discharges FR-001-AC-1,FR-001-AC-2` qualifies neither obligation: each is `unevaluated` and uncounted. | Test |
 | FR-184-AC-17 | A report qualified with expected `run_kind: formal_rule` may qualify only when the FR-151 projection has the same run kind, its mapping matches every selected claim and source span, and a host-obtained FR-188 status recomputed at qualification for the selected repository HEAD reports every selected symbol `approved`. | Test |
 | FR-184-AC-18 | A formal-rule qualification whose projection lacks `run_kind: formal_rule`, whose report has no selection, whose mapping is missing, incomplete, extra, duplicate, or source-mismatched, or whose current FR-188 result reports a selected claim as `draft`, yields `qualification-rejected` with reason `draft_rule_in_judgement` and no positive decision; an unavailable current verifier/result remains `unevaluated`. | Test |
 | FR-184-AC-19 | An ordinary analysis report with no `formal_rule_selection` mapping remains eligible for qualification under the existing FR-116 premises and is not rejected as `draft_rule_in_judgement`. | Test |
-| FR-184-AC-20 | A `workflow_dispatch` run whose authenticated workflow source ref/commit or dispatch principal differs from the owner-approved FR-093 context yields no positive decision. A Quoin checkout SHA or `filament-analyze` build revision that differs from its accepted context, or that is reported only by workflow-authored JSON, is not an admitted performed revision. | Test |
+| FR-184-AC-20 | A `workflow_dispatch` run whose authenticated workflow, ref or dispatch principal differs from the owner-approved FR-093 context yields no positive decision. A revision or `filament-analyze` identity that is reported only by workflow-authored JSON is not admitted. | Test |
 | FR-184-AC-21 | A raw workflow-supplied run record, artifact locator, report or context object cannot establish execution association. The FR-116 host accepts a CI observation only from its host-authenticated GitHub evidence collector after collector-side API and artifact checks; missing or invalid collector authority leaves the association `unevaluated`. | Test |
 | FR-184-AC-22 | An artifact not belonging to the authenticated run and attempt, no report, multiple reports for one invocation, or a report that fails FR-151 validation yields no positive decision. The collector binds the selected report projection to the authenticated artifact/run/job/invocation observation without adding report or artifact digests. | Test |
 | FR-184-AC-23 | An FR-093 assessment using the two `real-sat`/`real-unsat` controls alone, a category list without exact corpus identity, any stub-only corpus, or incomplete TC-006 validation evidence remains `unevaluated`; the owner-approved retained TC-006 corpus and its source revision, case identities, expected outcomes and observed results are required before analysis can qualify. | Test |
