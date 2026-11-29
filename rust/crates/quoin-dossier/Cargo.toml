@@ -42,4 +42,4 @@ time = { workspace = true, features = ["parsing"] }
 quoin-test-support = { path = "../quoin-test-support" }
 quoin-core = { workspace = true }
 quoin-evidence = { workspace = true }
-quire-rs = { version = "=0.64.0", git = "https://github.com/agent-ix/quire-rs", tag = "v0.64.0" }
+quire-rs = { version = "=0.64.1", git = "https://github.com/agent-ix/quire-rs", tag = "v0.64.1" }
