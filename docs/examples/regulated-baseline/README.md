@@ -21,7 +21,7 @@ Follow these steps:
 
 Run these commands from the Quoin repository root. They copy the sample, create an isolated module store, and configure a disposable signing key.
 
-Install Quoin 0.38.4, Quire CLI 0.53.5 and Engineering Assurance 0.11.1 before running the example. Engineering Assurance must be on `PATH` as `engineering-assurance` for the release-history step.
+Install Quoin, Quire, and Engineering Assurance before running the example. Engineering Assurance must be on `PATH` as `engineering-assurance` for the release-history step.
 
 ```sh
 EXAMPLE_HOME=$(mktemp -d)
@@ -61,9 +61,7 @@ quire validate --scope "$PWD" \
   'spec/baselines/**/*.md'
 ```
 
-The command exits 0. It also prints `UnknownEdgeType` warnings from these module versions.
-
-The command leaves out `spec/assurance`. With these versions, no `AA-001` passes both tools: Quire requires `top_claim.status`, and `quoin assurance` refuses it as an unknown field. The record omits the field so the next command runs. Validating `AA-001` with Quire reports `"status" is a required property`.
+This command validates the product records. The next command reads `AA-001`.
 
 Inspect the synthetic argument with its authored decision and evidence index:
 

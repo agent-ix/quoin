@@ -10,12 +10,8 @@ To export a signed GSN case, run these commands from its project repository root
 
 ## Before you start
 
-Run these commands from the project repository root. Use Quoin 0.38.4. It accepts
-`--case-approval-tag`, `--case-approval-verifier` and
-`--case-approval-allowed-signers`, although `quoin assurance --help` does not list
-them. Install
-Engineering Assurance 0.11.1, Git with SSH signing support, Python 3, and
-`rfc8785` 0.1.4. The project must already produce a valid GSN case with
+Run these commands from the project repository root. Install Quoin, Engineering
+Assurance, Git with SSH signing support, Python 3, and `rfc8785`. The project must already produce a valid GSN case with
 `quoin assurance --gsn`. Use one terminal so the digest variable remains set.
 
 ## Procedure

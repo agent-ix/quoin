@@ -10,11 +10,13 @@ Use this procedure when a clause names the roles that must approve it before a r
 
 ## Before you start
 
-Use Quoin 0.38.4, Engineering Assurance 0.11.1, Git with SSH signing, and Python 3 with `rfc8785` 0.1.4. `quoin evidence record-discharge` and `quoin discharge` accept `--engineering-assurance` and `--allowed-signers`, although their `--help` output does not list them.
+Install Quoin, Engineering Assurance, Git with SSH signing, and Python 3 with `rfc8785`.
 
 You need a binding report (`binding.json`) whose clause set declares `approvalRoles` on at least one clause. The clause sets in the default modules declare none, so you need a module with your own approval roles.
 
-In Quoin 0.38.4, a `direct` fact cannot discharge a clause that lists expected outputs. Such a fact is refused with `no-producer`. A `disposition` fact, or a `direct` fact for a clause with no expected outputs, can be approved.
+A `direct` fact discharges only a clause that lists no expected outputs. For a clause with outputs, each evidence reference must be of a kind that an output names as its producer. Quoin reads no producer kinds from clause sets, so such a fact is refused with `no-producer`. When every output of a clause is a customer procedure, the refusal is `customer-owned`.
+
+A `disposition` fact is not subject to the producer rule. For a customer-procedure clause, only a `delegated` disposition with a rationale and an approval reference discharges it.
 
 ## Write the facts
 

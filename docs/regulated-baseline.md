@@ -138,8 +138,9 @@ Engineering Assurance defines the request bodies. Before submitting a request,
 print its schema with `engineering-assurance <command> --schema request` and
 build the request from it. For a worked release-history request and the release
 snapshot, see [Capture release evidence](how-to-capture-release-evidence.md).
-For the release decision, signed release tag and verification, see the
-[Engineering Assurance regulated assurance path](https://github.com/agent-ix/engineering-assurance/blob/main/docs/regulated-assurance-path.md).
+For the release decision, signed release tag and verification, see
+[Release a baseline](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-release-a-baseline.md)
+in Engineering Assurance.
 
 ## Step 8: Generate and check the dossier
 
@@ -150,11 +151,6 @@ modules, so `--module` is not needed. A project that holds its own
 `quoin catalog` finds them, including under `IX_CONFIG_ROOT` or `IX_HOME`.
 Repeat `--module <PATH>` for each module root only when you need a fixed module
 set. When no module is found, documents that read module records fail.
-
-Quoin 0.38.4 does not find installed modules for the `srs` and `architecture`
-documents. Without `--module` they exit 3 with `no module loaded`, and so does
-an unfiltered run. Pass the module root, for example
-`--module "$IX_HOME/filament/modules/spec-artifacts-iso"`.
 
 Review every document's `Gaps`
 section, then run `quoin dossier check` after committing the generated files.
@@ -172,12 +168,12 @@ content at the source commit and delegates PDF or DOCX rendering to Quire.
 Export needs `engineering-assurance` and `pandoc` on `PATH`, and PDF output also
 needs [Typst](https://github.com/typst/typst). A missing tool exits 4 with
 `missing converter`. A document with gaps still exports, and the command exits 1.
-This example uses pandoc 3.14 and Typst 0.15.1:
 
 ```sh
 quoin dossier export --scope . --doc trace-matrix --version 1.0.0 \
   --out dossier --as-of 2026-11-25T00:00:00Z --to docx --output trace.docx
 ```
+
 Review the exported artifact and its source commit before approval or use.
 
 For `quoin evidence export-test-result`, `--subject <FILE>` names a JSON array
@@ -188,12 +184,6 @@ subject and does not compute its digest or resolve its revision.
 
 ## Known limitations
 
-- With Quoin 0.38.4 and the default modules, `dossier generate --doc
-  threat-model` and an unfiltered run with every module root exit 3.
-- With the same versions, `dossier export` rejects the `software-description`,
-  `documentation-level-decision`, `software-design-specification` and
-  `device-description` documents. It also rejects an `rmm` document generated
-  without `--clause-binding`.
 - Quoin is not a compliance oracle, and this baseline does not include a
   tool-validation package.
 - The human organization supplies intended purpose, class, risk decisions,

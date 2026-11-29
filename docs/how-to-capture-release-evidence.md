@@ -10,7 +10,7 @@ From the project root, combine the release inputs into a snapshot and export a r
 
 ## Before you start
 
-Use Quoin 0.38.4, Quire CLI 0.53.5 and Engineering Assurance 0.11.1. You need:
+You need Quoin, Quire CLI, Engineering Assurance, and:
 
 - A committed Git project with a `spec/soup/` directory.
 - A clause-binding report, here `binding.json`.
@@ -105,7 +105,7 @@ The subject file lists the released files. Each entry has a name, a SHA-256 dige
 ]
 ```
 
-The execution-provenance file is a Sigstore bundle in JSON. Your release workflow writes it when it attests the released files, for example with the `actions/attest` GitHub action. The signed in-toto statement has these parts:
+The execution-provenance file is a Sigstore bundle in JSON. Your release workflow writes it when it attests the released files. The `actions/attest` GitHub action is one possible producer; this route is untested. The signed in-toto statement has these parts:
 
 - `subject`: the same names and digests as the subject file.
 - `predicateType`: `application/vnd.agent-ix.execution-provenance.v2+json`.

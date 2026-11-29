@@ -10,7 +10,7 @@ From the project root, start the design-gate workflow for a proposed boundary-cr
 
 ## Before you start
 
-Use Quoin 0.38.4. `quoin design-gate` runs the workflow with `ix-flow`, so `ix-flow` must be on `PATH`:
+`quoin design-gate` runs the workflow with `ix-flow`, so `ix-flow` must be on `PATH`:
 
 ```sh
 npm install -g @agent-ix/quoin@0.38.4 @agent-ix/ix-flow@0.3.5

@@ -10,7 +10,7 @@ From a project root, evaluate the clause sets selected by the project's source p
 
 ## Before you start
 
-Use Quoin 0.38.4 and install the default modules with `quoin module ensure-defaults`.
+Install Quoin and its default modules with `quoin module ensure-defaults`.
 
 Follow these steps:
 
