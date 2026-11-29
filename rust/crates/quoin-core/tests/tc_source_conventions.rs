@@ -76,9 +76,7 @@ fn test_fixtures_do_not_write_executables_before_launch() {
             ]
             .iter()
             .any(|needle| body.contains(needle));
-            let executable_mode = body.contains("0o755")
-                || body.contains("from_mode(0o755)")
-                || body.contains("set_mode(0o755)");
+            let executable_mode = has_executable_mode(body);
             let launches = command_names
                 .iter()
                 .any(|name| body.contains(&format!("{name}::new(")))
@@ -106,6 +104,15 @@ fn test_fixtures_do_not_write_executables_before_launch() {
 
     assert!(unsafe_executable_fixture(
         "fs::write(path, bytes); set_permissions(from_mode(0o755)); Command::new(path)"
+    ));
+    assert!(unsafe_executable_fixture(
+        "fs::write(path, bytes); set_permissions(Permissions::from_mode(0o700)); Command::new(path)"
+    ));
+    assert!(unsafe_executable_fixture(
+        "fs::write(path, bytes); set_mode(mode); Command::new(path)"
+    ));
+    assert!(!unsafe_executable_fixture(
+        "fs::write(path, bytes); set_permissions(Permissions::from_mode(0o600)); Command::new(path)"
     ));
     assert!(!unsafe_executable_fixture(
         "write_script(path, body); Command::new(path)"
@@ -187,14 +194,58 @@ fn unsafe_executable_fixture(source: &str) -> bool {
     ]
     .iter()
     .any(|needle| source.contains(needle));
-    let executable_mode = source.contains("0o755")
-        || source.contains("from_mode(0o755)")
-        || source.contains("set_mode(0o755)");
+    let executable_mode = has_executable_mode(source);
     let launches = source.contains("Command::new(") || source.contains("ProcessCommand::new(");
     let copies_cargo_binary = (source.contains("fs::copy(") || source.contains("std::fs::copy("))
         && source.contains("CARGO_BIN_EXE_")
         && launches;
     (writes && executable_mode && launches) || copies_cargo_binary
+}
+
+fn has_executable_mode(source: &str) -> bool {
+    let mut from = 0usize;
+    while let Some(found) = source[from..].find("0o") {
+        let start = from + found + 2;
+        let end = source[start..]
+            .find(|character: char| !(('0'..='7').contains(&character) || character == '_'))
+            .map_or(source.len(), |offset| start + offset);
+        if let Ok(mode) = u32::from_str_radix(&source[start..end].replace('_', ""), 8)
+            && mode & 0o111 != 0
+        {
+            return true;
+        }
+        from = end.max(start + 1);
+    }
+
+    for method in ["from_mode(", "set_mode("] {
+        let mut from = 0usize;
+        while let Some(found) = source[from..].find(method) {
+            let open = from + found + method.len() - 1;
+            from = open + 1;
+            let Some(argument) = call_argument(source, open) else {
+                continue;
+            };
+            let argument = argument.trim();
+            if argument.is_empty() {
+                continue;
+            }
+            let literal = argument
+                .strip_prefix("0o")
+                .map(|digits| digits.trim_end_matches("u32").trim_end_matches("usize"));
+            let is_octal_literal = literal.is_some_and(|digits| {
+                !digits.is_empty()
+                    && digits
+                        .chars()
+                        .all(|character| ('0'..='7').contains(&character) || character == '_')
+            });
+            if !is_octal_literal {
+                // The mode is computed elsewhere. Treat an unknown value as
+                // potentially executable when paired with a write and launch.
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn function_bodies(masked: &str) -> Vec<(usize, usize)> {
