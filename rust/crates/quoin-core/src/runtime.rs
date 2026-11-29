@@ -134,6 +134,7 @@ impl HostCatalog {
         Ok(candidates)
     }
 
+    #[implements("FR-006-AC-5")]
     fn locate(candidate: &Path) -> std::io::Result<Option<PathBuf>> {
         let candidate = lexical_absolute(candidate)?;
         if !candidate.exists() {
