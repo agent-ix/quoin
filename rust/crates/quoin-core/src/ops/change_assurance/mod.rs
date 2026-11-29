@@ -310,7 +310,7 @@ pub fn recover(
 /// effect on the receipt, so a stray upload cannot discharge a proof.
 ///
 /// No retention provider or FR-080 verifier is configured here, so a selected
-/// proof is never better than `incomplete` (FR-065-AC-24).
+/// proof is never better than `incomplete`.
 ///
 /// # Errors
 ///
