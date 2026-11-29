@@ -16,6 +16,8 @@ jobs:
     name: Build native release artifacts
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/native-release-build.yml
     with:
       tag: ${{ inputs.tag }}
