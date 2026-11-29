@@ -27,6 +27,7 @@ fn observe(directory: &Path, arguments: &[&str]) -> Output {
 
 /// `filament-analyze` answers no `--version`; its report states its identity.
 #[cfg(unix)]
+#[trace("FR-116-AC-20")]
 #[test]
 fn a_tool_without_a_version_flag_is_identified_by_the_report_it_wrote() {
     let directory = tempfile::tempdir().expect("directory");
