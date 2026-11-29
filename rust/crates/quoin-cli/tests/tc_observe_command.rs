@@ -28,6 +28,7 @@ fn observe(directory: &Path, arguments: &[&str]) -> Output {
 /// The analyzer's version is what the binary itself reports; the version its
 /// report states is never taken for it.
 #[cfg(unix)]
+#[trace("FR-116-AC-20", "FR-184-AC-20")]
 #[test]
 fn the_analyzer_version_is_measured_from_the_binary_and_never_from_its_report() {
     for (answer, version) in [("echo 'filament-analyze 0.2.0'", "0.2.0"), ("exit 2", "")] {
@@ -75,6 +76,7 @@ fn the_analyzer_version_is_measured_from_the_binary_and_never_from_its_report() 
 /// The examples run as an ordinary toolchain would run them; a second pass under
 /// `RUSTC_BOOTSTRAP=1` only decides the `compile_fail` ones.
 #[cfg(unix)]
+#[trace("FR-116-AC-5")]
 #[test]
 fn compile_fail_error_codes_are_checked_in_a_separate_doctest_pass() {
     let directory = tempfile::tempdir().expect("directory");

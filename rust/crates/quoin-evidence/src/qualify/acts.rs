@@ -79,6 +79,7 @@ fn set(invocation: &Invocation, name: &str) -> bool {
 /// Exactly `cargo test --doc` with selection flags. Anything else, `--` and
 /// what follows it included, can print a result line an example chose
 /// (`--nocapture`, `--show-output`) or run nothing (`--no-run`, `--list`).
+#[implements("FR-116-AC-5")]
 fn plain_doctest_command(argv: &[String]) -> bool {
     let mut arguments = argv.iter().map(String::as_str);
     let cargo = arguments
@@ -111,6 +112,7 @@ fn plain_doctest_command(argv: &[String]) -> bool {
 }
 
 /// Whether the environment can change what the doctest harness prints or runs.
+#[implements("FR-116-AC-5")]
 fn rewrites_doctest_output(invocation: &Invocation) -> bool {
     invocation.env.iter().any(|(name, value)| {
         let flags = name.ends_with("RUSTDOCFLAGS") && !ADMITTED_RUSTFLAGS.contains(&value.as_str());
@@ -126,6 +128,7 @@ fn rewrites_doctest_output(invocation: &Invocation) -> bool {
 /// Whether the error codes of `compile_fail` examples were compared: by nightly
 /// runs, or by a second pass of the same command under `RUSTC_BOOTSTRAP=1`. A
 /// stable rustdoc passes such an example on any compiler refusal.
+#[implements("FR-116-AC-5")]
 fn error_codes_checked(runs: &[&Invocation], checks: &[&Invocation]) -> bool {
     let nightly = runs.iter().all(|run| run.tool.version.contains("-nightly"));
     nightly

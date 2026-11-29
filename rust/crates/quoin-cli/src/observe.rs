@@ -331,6 +331,7 @@ fn invocation(
 /// Run the examples again under `RUSTC_BOOTSTRAP=1`, which makes rustdoc compare
 /// declared error codes, and give each passing `compile_fail` example the
 /// outcome of that pass. The first pass stays as it ran.
+#[implements("FR-116-AC-5")]
 fn check_error_codes(argv: &[String], cases: &mut [DoctestCase]) -> Result<(Ran, bool), String> {
     let ran = execute(argv, Some(true), true)?;
     std::io::stderr()

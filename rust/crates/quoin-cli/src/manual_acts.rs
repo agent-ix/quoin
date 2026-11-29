@@ -59,6 +59,7 @@ pub(crate) fn complete_history(repo: &str) -> bool {
 /// unless an admitted signer made that commit: otherwise anyone could drop a
 /// revocation or a failing record and let an older one govern again. A record
 /// whose exact bytes are back at HEAD is not removed.
+#[implements("FR-093-AC-10", "FR-116-AC-21")]
 fn refuse_unadmitted_removals(
     repo: &str,
     directory: &str,
@@ -497,6 +498,7 @@ mod tests {
 
     /// A signed revocation or failing record cannot be dropped or rewritten by a
     /// commit no owner signed.
+    #[trace("FR-093-AC-10", "FR-116-AC-21")]
     #[test]
     fn removing_a_signed_record_needs_a_signed_commit() {
         for directory in [
@@ -545,6 +547,7 @@ mod tests {
     }
 
     /// A shallow checkout cannot show removals, so it admits nobody.
+    #[trace("FR-093-AC-10")]
     #[test]
     fn a_shallow_checkout_has_an_incomplete_history() {
         let (repo, _) = repository(&attestation(), FILE);

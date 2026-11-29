@@ -1459,6 +1459,7 @@ mod tests {
     /// The admission rule over a stand-in verifier that finds every commit
     /// signed by the actor: only the pair's introducing commit counts.
     #[cfg(unix)]
+    #[trace("FR-153-AC-16")]
     #[test]
     fn only_the_pair_introduction_commit_admits_the_mapped_actor() {
         let (repo, commit) = pair_repo();

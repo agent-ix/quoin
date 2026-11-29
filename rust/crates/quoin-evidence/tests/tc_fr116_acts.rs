@@ -470,6 +470,7 @@ fn only_an_executed_example_qualifies_and_each_other_state_keeps_its_cause() {
 
 /// An invocation that can print its own result lines, run nothing or change what
 /// the examples prove establishes nothing, wherever it is among the runs.
+#[trace("FR-116-AC-5")]
 #[test]
 fn a_doctest_invocation_that_can_forge_or_skip_results_is_rejected() {
     let case = || json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"});
