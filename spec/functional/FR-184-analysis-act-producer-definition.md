@@ -128,15 +128,25 @@ the selected HEAD. The performed revision SHALL be current only when all of thes
 
 - it is the selected HEAD or an ancestor of it;
 - nothing differs between it and the selected HEAD, outside the evidence records;
-- the work tree has no uncommitted change and no untracked file outside the evidence records (ignored files are not
-  read).
+- the work tree has no uncommitted change outside the evidence records;
+- every untracked file outside the evidence records is ignored by a committed `.gitignore`. A rule from
+  `.git/info/exclude`, the user's excludes file or an uncommitted `.gitignore` hides nothing.
 
 The signed observation names no list of analysed files, so the whole work tree is the analysed material. The evidence
-records are the record directories of the store under `spec/evidence` (`runs`, `analysis-reports`, `scans`,
-`mock-inspections`, `trust`, `experiments`, `operational`, `scenarios`, `customer-artifacts`, `inspections` and
-`waivers`), `spec/evidence/bindings.json` and the signed observation bundles the host admitted. `suites.md` and
-`inspections.md` are not records. A performed revision that is not current is `wrong-revision`. A shallow checkout
-cannot show ancestry, so there the result is `unevaluated`.
+records are a fixed set: the record directories of the store under `spec/evidence` (`runs`, `analysis-reports`,
+`scans`, `mock-inspections`, `trust`, `experiments`, `operational`, `scenarios`, `customer-artifacts`, `inspections`,
+`waivers` and `observations`) and `spec/evidence/bindings.json`. No input adds to the set. A signed observation bundle
+kept in the checkout belongs in `spec/evidence/observations`; anywhere else it is material. `suites.md` and
+`inspections.md` are not records.
+
+The host SHALL compare without replacement refs and without a file-system monitor. A performed revision that is not
+current is `wrong-revision`. The result is `unevaluated` when the checkout is shallow, or when the index marks any file
+assume-unchanged or skip-worktree.
+
+The `run-package` invocation SHALL name exactly one `--package`: a regular file of the performed revision, outside the
+evidence records, stated relative to the checkout or under the hosted runner's workspace
+`/home/runner/work/quoin/quoin/`. A symbolic link, a path through one, or any other path is `qualification-rejected`,
+naming the execution-association premise.
 
 ### Formal-rule claim qualification
 
@@ -291,6 +301,8 @@ Three premises keep the result `unevaluated`, each named in the result:
 
 ### Open points
 
+- **Currency of the performed revision.** The currency rule under Source revision lets a performed revision earlier
+  than the selected HEAD count. Owner answers 1 and 7 do not state it, and the owner has not approved it.
 - **Report stating several obligations.** Rule stated by the lead from answer 8, owner may amend: a report whose
   `--discharges` states more than one obligation qualifies none of them.
 - **Producer-execute marker.** The report carries no field that names `producer-execute` directly; the qualifier
@@ -342,7 +354,8 @@ Until the corpus and accepted FR-093 assessment exist, nothing counts as covered
 
 ## Acceptance Criteria
 
-The criteria describe the approved definition; none claims a live positive qualification.
+The criteria describe the definition; AC-27 states the currency rule the owner has not approved (Open points). None
+claims a live positive qualification.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
@@ -372,7 +385,7 @@ The criteria describe the approved definition; none claims a live positive quali
 | FR-184-AC-24 | An observed environment or producer/tool/configuration value that is absent from or differs from the owner-approved FR-093 context cannot produce a positive decision. The requirement names no fixed runner, language toolchain or executable version. | Test |
 | FR-184-AC-25 | A formal-rule projection whose mapping says `approved` from preparation time yields no positive decision when a fresh FR-188 verification at qualification reports the selected symbol `draft` with reason `changed_since_approval`; missing verifier/result remains `unevaluated`, and a current approved result is the positive control. | Test |
 | FR-184-AC-26 | One composition test executes the real binary named by `FILAMENT_ANALYZE_BIN`, records its actual report through Quoin's production differential-report path, and invokes the production `qualified-record` path, asserting the per-target result from the observed report; the test cannot pass its positive partition without the real executable and all FR-116 premises admitted. | Test |
-| FR-184-AC-27 | A run made on one commit, whose pair an owner commits in a later one, qualifies while the performed revision is an ancestor of the selected HEAD and nothing outside the evidence records changed. A committed, uncommitted or untracked change outside them, or a performed revision that is no ancestor, is `wrong-revision`; a shallow checkout is `unevaluated`. | Test |
+| FR-184-AC-27 | A run made on one commit, whose pair an owner commits in a later one, qualifies while the performed revision is an ancestor of the selected HEAD and nothing outside the evidence records changed. A committed or uncommitted change outside them, an untracked file no committed `.gitignore` ignores, or a performed revision that is no ancestor, is `wrong-revision`; a shallow checkout or an assume-unchanged or skip-worktree entry is `unevaluated`. No caller path extends the records, replacement refs hide nothing, and a `--package` that is not a regular file of the performed revision outside them is `qualification-rejected`. | Test |
 
 ## Dependencies
 

@@ -425,11 +425,6 @@ fn retained_runs(
         }
     }
     let collections = collect_bundles(repo, &snapshots, read);
-    let admitted_bundles = collections
-        .iter()
-        .filter(|(_, collection)| collection.is_ok())
-        .map(|(bundle, _)| bundle.as_str())
-        .collect::<Vec<_>>();
     let runs = snapshots
         .into_iter()
         .map(|snapshot| {
@@ -448,16 +443,34 @@ fn retained_runs(
             match collection {
                 Some(Ok(collected)) => {
                     run.observation.revision_current = read.selected_head.and_then(|head| {
-                        crate::analysis_currency::revision_current(
-                            repo,
-                            &collected.commit,
-                            head,
-                            &admitted_bundles,
-                        )
+                        crate::analysis_currency::revision_current(repo, &collected.commit, head)
                     });
+                    // Only a current revision can be asked what it holds.
+                    let uncovered = collected
+                        .execution
+                        .observation
+                        .invocations
+                        .iter()
+                        .filter(|invocation| invocation.procedure == "run-package")
+                        .filter(|_| run.observation.revision_current == Some(true))
+                        .find_map(|invocation| {
+                            crate::analysis_currency::package_refusal(
+                                repo,
+                                &collected.commit,
+                                invocation,
+                            )
+                        });
                     run.observation.performed_revision = Some(collected.commit);
-                    run.observation.execution =
-                        Some(ExecutionAssociation::Ci(Box::new(collected.execution)));
+                    match uncovered {
+                        Some(reason) => {
+                            run.observation.execution_refusal =
+                                Some((Cause::QualificationRejected, reason));
+                        }
+                        None => {
+                            run.observation.execution =
+                                Some(ExecutionAssociation::Ci(Box::new(collected.execution)));
+                        }
+                    }
                 }
                 Some(Err(refusal)) => run.observation.execution_refusal = Some(refusal),
                 None => {}

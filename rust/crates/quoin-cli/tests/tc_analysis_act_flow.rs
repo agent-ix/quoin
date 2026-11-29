@@ -91,6 +91,8 @@ struct Flow {
     performed: String,
     /// The `ci_observation` value; a relative path is outside the checkout.
     bundle: String,
+    /// The `--package` arguments the signed invocation states.
+    package: Vec<String>,
 }
 
 impl Flow {
@@ -110,6 +112,7 @@ impl Flow {
             outside,
             performed,
             bundle: "bundle.json".to_owned(),
+            package: vec!["--package".to_owned(), PACKAGE.to_owned()],
         };
         let results = flow.outside.path().join("report.json");
         std::fs::write(&results, SATISFIED).unwrap();
@@ -186,6 +189,10 @@ impl Flow {
     fn stand_ins(&self, repo: &Path, performed: &str) -> PathBuf {
         let target = json!({"source": "acceptance-criterion",
             "document": "spec/FR-001-example.md", "id": "FR-001-AC-1", "origin": "authored-row"});
+        let mut argv = vec!["filament-analyze", "run-package"];
+        argv.extend(self.package.iter().map(String::as_str));
+        argv.extend(["--z3", "/z3", "--cvc5", "/cvc5"]);
+        argv.extend(["--producer-execute", "/ea", "--output", "report.json"]);
         let verified = json!({
             "protocol": "engineering-assurance.execution-observation-verify-result/v1",
             "status": "verified",
@@ -203,9 +210,7 @@ impl Flow {
                 "invocations": [{
                     "id": "run-package",
                     "procedure": "run-package",
-                    "argv": ["filament-analyze", "run-package", "--package", PACKAGE,
-                        "--z3", "/z3", "--cvc5", "/cvc5", "--producer-execute", "/ea",
-                        "--output", "report.json"],
+                    "argv": argv,
                     "tool": {"name": "filament-analyze", "version": "0.1.0"},
                     "features": [],
                     "env": {},
@@ -342,11 +347,12 @@ fn a_record_committed_after_its_run_qualifies_while_the_analysed_material_is_unc
     let rows = flow.rows();
     assert!(qualified(&rows), "{rows:#?}");
 
-    // The admitted bundle may be committed beside the records.
+    // The admitted bundle may be committed in its record directory.
     let bundle = flow
         .repo
         .path()
-        .join("spec/evidence/execution-observation.dsse.json");
+        .join("spec/evidence/observations/analysis.dsse.json");
+    std::fs::create_dir_all(bundle.parent().unwrap()).unwrap();
     std::fs::write(&bundle, "{}").unwrap();
     commit(flow.repo.path(), "keep the signed bundle");
     flow.bundle = bundle.to_str().unwrap().to_owned();
@@ -393,6 +399,153 @@ fn changed_or_uncommitted_material_is_wrong_revision() {
     std::fs::write(&package, "{\"analysed\":2}\n").unwrap();
     commit(flow.repo.path(), "owner: change the package");
     wrong(&flow);
+}
+
+fn assert_refused(flow: &Flow, status: &str, premise: &str) {
+    let rows = flow.rows();
+    assert!(refused(&rows, status, premise), "{rows:#?}");
+}
+
+/// The caller names the bundle path, so naming the analysed file there must not
+/// take it out of the comparison.
+#[trace("FR-184-AC-27")]
+#[test]
+fn naming_a_file_as_the_bundle_does_not_exclude_it() {
+    let mut flow = Flow::committed();
+    let package = flow.repo.path().join(PACKAGE);
+    flow.bundle = package.to_str().unwrap().to_owned();
+    std::fs::write(&package, "{\"analysed\":2}\n").unwrap();
+    assert_refused(&flow, "wrong-revision", "performed revision");
+    commit(flow.repo.path(), "owner: change the package");
+    assert_refused(&flow, "wrong-revision", "performed revision");
+}
+
+/// Index flags that stop git comparing a file leave currency unestablished.
+#[trace("FR-184-AC-27")]
+#[test]
+fn an_index_that_hides_a_file_is_unevaluated() {
+    for (set, unset) in [
+        ("--assume-unchanged", "--no-assume-unchanged"),
+        ("--skip-worktree", "--no-skip-worktree"),
+    ] {
+        let flow = Flow::committed();
+        git(flow.repo.path(), &["update-index", set, PACKAGE]);
+        std::fs::write(flow.repo.path().join(PACKAGE), "{\"analysed\":2}\n").unwrap();
+        assert_refused(&flow, "unevaluated", "performed revision");
+        std::fs::write(flow.repo.path().join(PACKAGE), "{\"analysed\":1}\n").unwrap();
+        git(flow.repo.path(), &["update-index", unset, PACKAGE]);
+        let rows = flow.rows();
+        assert!(qualified(&rows), "{rows:#?}");
+    }
+}
+
+/// Only a committed `.gitignore` hides an untracked file.
+#[trace("FR-184-AC-27")]
+#[test]
+fn only_a_committed_gitignore_hides_an_untracked_file() {
+    let mut flow = Flow::recorded();
+    let root = flow.repo.path().to_path_buf();
+    std::fs::write(root.join(".gitignore"), "build/\n*.log\n").unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/input"), "x").unwrap();
+    flow.performed = commit(&root, "owner: record the analysis");
+    std::fs::create_dir_all(root.join("build")).unwrap();
+    std::fs::write(root.join("build/out"), "x").unwrap();
+    std::fs::write(root.join("spec/trace.log"), "x").unwrap();
+    let rows = flow.rows();
+    assert!(qualified(&rows), "{rows:#?}");
+
+    let wrong = || assert_refused(&flow, "wrong-revision", "performed revision");
+    std::fs::write(root.join("extra.txt"), "x").unwrap();
+    std::fs::create_dir_all(root.join(".git/info")).unwrap();
+    std::fs::write(root.join(".git/info/exclude"), "extra.txt\n").unwrap();
+    wrong();
+    std::fs::remove_file(root.join(".git/info/exclude")).unwrap();
+
+    let excludes = flow.outside.path().join("excludes");
+    std::fs::write(&excludes, "extra.txt\n").unwrap();
+    git(
+        &root,
+        &["config", "core.excludesFile", excludes.to_str().unwrap()],
+    );
+    wrong();
+    git(&root, &["config", "--unset", "core.excludesFile"]);
+    std::fs::remove_file(root.join("extra.txt")).unwrap();
+
+    // An uncommitted ignore file that hides itself, at the root and below it.
+    std::fs::create_dir_all(root.join("added")).unwrap();
+    std::fs::write(root.join("added/.gitignore"), "*\n").unwrap();
+    std::fs::write(root.join("added/input"), "x").unwrap();
+    wrong();
+    std::fs::remove_dir_all(root.join("added")).unwrap();
+    std::fs::write(root.join("src/.gitignore"), "*\n").unwrap();
+    std::fs::write(root.join("src/added"), "x").unwrap();
+    wrong();
+}
+
+/// A replacement ref cannot stand an unchanged commit in for the checked-out
+/// one.
+#[trace("FR-184-AC-27")]
+#[test]
+fn a_replacement_ref_does_not_hide_a_committed_change() {
+    let flow = Flow::committed();
+    let root = flow.repo.path();
+    let recorded = git(root, &["rev-parse", "HEAD"]);
+    std::fs::write(root.join(PACKAGE), "{\"analysed\":2}\n").unwrap();
+    let changed = commit(root, "change the package");
+    git(root, &["replace", &changed, &recorded]);
+    // With the replacement in force the checkout looks like the recorded one.
+    git(root, &["reset", "-q", "--hard", "HEAD"]);
+    assert_refused(&flow, "wrong-revision", "performed revision");
+}
+
+/// The analysed package must be a file the currency comparison covers.
+#[trace("FR-184-AC-27")]
+#[test]
+fn a_package_that_currency_does_not_cover_is_refused() {
+    let mut flow = Flow::recorded();
+    let root = flow.repo.path().to_path_buf();
+    std::fs::write(root.join(".gitignore"), "ignored.json\n").unwrap();
+    std::fs::write(root.join("ignored.json"), "{}").unwrap();
+    std::fs::create_dir_all(root.join("spec/evidence/observations")).unwrap();
+    std::fs::write(root.join("spec/evidence/observations/package.json"), "{}").unwrap();
+    std::os::unix::fs::symlink("spec/evidence/observations", root.join("linked")).unwrap();
+    std::os::unix::fs::symlink(PACKAGE, root.join("link.json")).unwrap();
+    flow.performed = commit(&root, "owner: record the analysis");
+    let state = |flow: &mut Flow, arguments: &[&str]| {
+        flow.package = arguments
+            .iter()
+            .map(|&argument| argument.to_owned())
+            .collect();
+    };
+
+    // The path the hosted runner states resolves into the checkout.
+    let hosted = format!("/home/runner/work/quoin/quoin/{PACKAGE}");
+    state(&mut flow, &["--package", &hosted]);
+    let rows = flow.rows();
+    assert!(qualified(&rows), "{rows:#?}");
+
+    for arguments in [
+        &["--package", "spec/evidence/observations/package.json"][..],
+        &["--package", "spec/evidence/bindings.json"],
+        &["--package", "/etc/hostname"],
+        &["--package", "../package.json"],
+        &["--package", "/home/runner/work/quoin/quoin/../package.json"],
+        &["--package", "linked/package.json"],
+        &["--package", "link.json"],
+        &["--package", "ignored.json"],
+        &["--package", "absent.json"],
+        &["--package", "spec"],
+        &["--package", PACKAGE, "--package=ignored.json"],
+        &[],
+    ] {
+        state(&mut flow, arguments);
+        let rows = flow.rows();
+        assert!(
+            refused(&rows, "qualification-rejected", "execution association"),
+            "{arguments:?}: {rows:#?}"
+        );
+    }
 }
 
 #[trace("FR-184-AC-27", "FR-116-AC-7")]
