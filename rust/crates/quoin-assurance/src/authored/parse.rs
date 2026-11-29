@@ -7,6 +7,8 @@
 //! The predicates; the shape they produce is in [`super::view`] and the
 //! walk that consumes them is in [`super::build`].
 
+use std::collections::BTreeMap;
+
 use ix_trace_rs::implements;
 
 use crate::argument::{
@@ -14,7 +16,9 @@ use crate::argument::{
     optional_string_at, record, reject, string_array, string_at,
 };
 
-use super::view::{ChallengeView, ChallengeViewStatus, DecisionState, SufficiencyDecision};
+use super::view::{
+    ChallengeView, ChallengeViewStatus, DecisionState, EvidenceRefState, SufficiencyDecision,
+};
 
 /// `instant(name, value)`: the shared grammar, with the retained message.
 pub(super) fn instant_or_reject(name: &str, value: &str) -> Result<i64, ArgumentError> {
@@ -24,16 +28,27 @@ pub(super) fn instant_or_reject(name: &str, value: &str) -> Result<i64, Argument
     }
 }
 
-/// An open challenge, or one resolved or accepted without a reference, stays
-/// open.
+/// An open challenge stays open, and so does one resolved or accepted without
+/// a reference the evidence index records as resolved.
 #[implements("FR-047-AC-4")]
-pub(super) fn evaluate_challenge(challenge: &Challenge) -> ChallengeView {
+pub(super) fn evaluate_challenge(
+    challenge: &Challenge,
+    evidence: &BTreeMap<&str, EvidenceRefState>,
+) -> ChallengeView {
     let reason = match (challenge.status, &challenge.resolution_ref) {
         (ChallengeStatus::Open, _) => Some("challenge is open".to_owned()),
         (ChallengeStatus::Resolved | ChallengeStatus::Accepted, None) => {
             Some("challenge has no resolution reference".to_owned())
         }
-        (ChallengeStatus::Resolved | ChallengeStatus::Accepted, Some(_)) => None,
+        (ChallengeStatus::Resolved | ChallengeStatus::Accepted, Some(reference)) => {
+            let failure = match evidence.get(reference.as_str()) {
+                None => Some("does not resolve in the evidence store"),
+                Some(EvidenceRefState::Stale) => Some("is stale"),
+                Some(EvidenceRefState::Vacuous) => Some("is vacuous"),
+                Some(EvidenceRefState::Resolved) => None,
+            };
+            failure.map(|failure| format!("challenge resolution reference {failure}"))
+        }
     };
     ChallengeView {
         id: challenge.id.clone(),

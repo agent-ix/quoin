@@ -22,6 +22,10 @@ pub(super) const AS_OF: &str = "2026-08-15T00:00:00.000Z";
 /// supports.
 pub(super) const CLAIM_EVIDENCE_REF: &str = "ix://example.invalid/widget/evidence/widget-900";
 
+/// The resolution reference of the fixture's resolved challenge.
+pub(super) const CHALLENGE_RESOLUTION_REF: &str =
+    "ix://example.invalid/widget/experiment/recovery-900";
+
 /// The fixture `tests/authored-argument.test.ts` carried, field for field.
 pub(super) fn argument() -> serde_json::Value {
     serde_json::json!({
@@ -63,7 +67,7 @@ pub(super) fn argument() -> serde_json::Value {
             "statement": "A bounded recovery case needed review.",
             "status": "resolved",
             "owner": "release-owner",
-            "resolution_ref": "ix://example.invalid/widget/experiment/recovery-900"
+            "resolution_ref": CHALLENGE_RESOLUTION_REF
         }],
         "relationships": [{
             "target": "ix://example.invalid/widget/AP-900",
@@ -115,15 +119,19 @@ pub(super) fn request(
     request_with_evidence(argument, decisions, as_of, resolved_evidence())
 }
 
-/// [`request`], with an evidence index the caller states explicitly — for the
-/// PLAT-966 cases that need the claim's citation to read as unresolved,
-/// stale or vacuous rather than resolved.
+/// [`request`], with the claim's citations stated by the caller — for the
+/// PLAT-966 cases that need them to read as unresolved, stale or vacuous
+/// rather than resolved. The fixture challenge's resolution always resolves.
 pub(super) fn request_with_evidence(
     argument: serde_json::Value,
     decisions: Vec<serde_json::Value>,
     as_of: &str,
-    evidence: Vec<EvidenceIndexEntry>,
+    mut evidence: Vec<EvidenceIndexEntry>,
 ) -> BuildAuthoredArgumentRequest {
+    evidence.push(EvidenceIndexEntry {
+        reference: CHALLENGE_RESOLUTION_REF.to_owned(),
+        state: EvidenceRefState::Resolved,
+    });
     BuildAuthoredArgumentRequest {
         argument,
         decisions,

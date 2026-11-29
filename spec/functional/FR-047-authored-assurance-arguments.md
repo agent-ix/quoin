@@ -41,13 +41,18 @@ The top claim SHALL carry the module contract's `status`, one of `open`,
 or `rejected` claim SHALL keep the view's top claim open, with a reason naming
 the authored status.
 
-The module schema is authoritative for the argument's shape. An assumption
-status is `open`, `confirmed` or `invalid`. A challenge has `id`, `target`,
+The module schema is authoritative for the argument's shape, with one
+exception: `top_claim.evidence_refs` items are not yet checked for the `ix://`
+prefix the schema requires. An assumption status is `open`, `confirmed` or
+`invalid`. A challenge has `id`, `target`,
 `statement`, `status` (`open`, `resolved` or `accepted`), `owner` and an optional
 `resolution_ref`, an `ix://` reference, and no other field. A relationship type
 is `supports` or `references`. `top_claim.evidence_refs`, when present, is a
 non-empty list of unique references. A `resolved` or `accepted` challenge is
-resolved in the view only when it names a `resolution_ref`.
+resolved in the view only when it names a `resolution_ref` that the caller's
+evidence index records as resolved; a missing, stale or vacuous one keeps the
+challenge open with a reason naming that condition. The Markdown view names each
+challenge's declared status and resolution reference.
 
 ## Inputs
 
@@ -65,7 +70,7 @@ verified.
 | FR-047-AC-1 | The view preserves the authored claim, subject, owner, participants, authority, and independence, and emits no score. | Test |
 | FR-047-AC-2 | A criterion without an explicit sufficiency decision remains open even when evidence references exist elsewhere. | Test |
 | FR-047-AC-3 | Expired or future decisions and confirmed assumptions whose review is due reopen their branch and the top claim. | Test |
-| FR-047-AC-4 | A `resolved` or `accepted` challenge with a `resolution_ref` is resolved in the view; without one, and when `open`, it stays open. | Test |
+| FR-047-AC-4 | A `resolved` or `accepted` challenge whose `resolution_ref` the evidence index records as resolved is resolved in the view; when `open`, without a reference, or with a missing, stale or vacuous one, it stays open. | Test |
 | FR-047-AC-5 | The closed authored contract, decision shape, uniqueness, and timestamps are validated before rendering. | Test |
 | FR-047-AC-6 | Markdown and JSON preserve every open reason and render unchanged input deterministically. | Test |
 | FR-047-AC-7 | An authored instant naming a day, hour, minute or second that does not exist is refused, rather than rolled forward into a different instant that then decides a reported status. | Test |
@@ -76,6 +81,7 @@ verified.
 | FR-047-AC-12 | With every criterion decided and every reference resolved, an authored `challenged` or `rejected` top claim is reported open with a reason naming that status; `open` and `supported` are reported supported. | Test |
 | FR-047-AC-13 | The assumption statuses `open`, `confirmed`, `invalid`, the challenge statuses `open`, `resolved`, `accepted`, an optional `ix://` `resolution_ref`, and the relationship types `supports`, `references` parse; any other status or relationship type, a non-`ix://` or null `resolution_ref`, and any other challenge field are refused. | Test |
 | FR-047-AC-14 | A `top_claim.evidence_refs` that is empty or repeats a reference is refused. | Test |
+| FR-047-AC-15 | Each Markdown challenge line names the declared status, and the resolution reference when there is one. | Test |
 
 ## Constraints
 
@@ -95,8 +101,8 @@ reader is shared with the measurement surfaces rather than written a third time.
 - The evaluator resolves no evidence itself. The caller states what the
   evidence store found for each reference (an evidence index, the same shape
   `asOf` and the clause discharge report already arrive as); a reference named
-  in the index but not cited by the claim, and vice versa, is ordinary and
-  decides nothing on its own. `quoin assurance --argument` takes the index
+  in the index but cited by neither the claim nor a challenge, and vice versa,
+  is ordinary and decides nothing on its own. `quoin assurance --argument` takes the index
   from `--evidence <path>`; without it every cited reference is unresolved.
 - With `--gsn`, an unbacked top claim SHALL be exported as an open goal with
   its reason, as specified by [FR-234](./FR-234-gsn-model-export.md).

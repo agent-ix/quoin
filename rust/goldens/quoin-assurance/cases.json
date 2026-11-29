@@ -1797,7 +1797,7 @@
     },
     {
       "name": "parse-argument/ok-full",
-      "covers": ["FR-047-AC-1", "FR-047-AC-4", "FR-047-AC-5"],
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "assumptions": [
@@ -2326,7 +2326,7 @@
     },
     {
       "name": "parse-argument/a-resolved-challenge-carrying-a-resolution-ref",
-      "covers": ["FR-047-AC-4", "FR-047-AC-5"],
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "challenges": [

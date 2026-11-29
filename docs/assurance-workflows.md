@@ -86,10 +86,15 @@ quoin assurance --repo . --argument AA-001 \
   --as-of 2026-08-28T00:00:00Z
 ```
 
-Missing, open, future, or expired decisions remain open. Accepted assumptions
-whose review is due, unresolved challenges, accepted risks without a current
-expiry, open binding clauses, and unresolved applicability also keep the top
-claim open.
+The argument's `top_claim.status` is required: `open`, `supported`,
+`challenged` or `rejected`, and a `supported` claim lists `evidence_refs`. An
+authored `challenged` or `rejected` claim stays open.
+
+Missing, open, future, or expired decisions remain open. An assumption supports
+the claim only when it is `confirmed` and its review is not due. A `resolved`
+or `accepted` challenge is closed only when it names a `resolution_ref` that the
+`--evidence` index records as resolved. Other challenges, open binding clauses,
+and unresolved applicability also keep the top claim open.
 
 `quoin assurance --formalization-records records.json` accepts a top-level
 array of Contract IR FR-071 coverage-state records. It joins each record to

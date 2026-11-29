@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Agent-IX
 
 use super::super::fixtures::{
-    AS_OF, CLAIM_EVIDENCE_REF, argument, build, decision, json, request, request_with_evidence,
-    resolved_evidence, with,
+    AS_OF, CHALLENGE_RESOLUTION_REF, CLAIM_EVIDENCE_REF, argument, build, decision, json, request,
+    request_with_evidence, resolved_evidence, with,
 };
-use super::super::view::{EvidenceIndexEntry, EvidenceRefState, ViewStatus};
+use super::super::view::{ChallengeViewStatus, EvidenceIndexEntry, EvidenceRefState, ViewStatus};
 use super::build_authored_argument_view;
 use crate::argument::parse_assurance_argument;
 use ix_trace_rs::trace;
@@ -385,6 +385,37 @@ fn tc_1925_a_claim_citing_stale_or_vacuous_evidence_is_unbacked() {
             vec![format!(
                 "the top claim's evidence reference {CLAIM_EVIDENCE_REF} {expected_tail}"
             )]
+        );
+    }
+}
+
+/// A challenge's `resolution_ref` is looked up in the same evidence index as
+/// the claim's citations: a missing, stale or vacuous one reopens it.
+#[trace("FR-047-AC-4")]
+#[test]
+fn a_challenge_resolution_reference_must_resolve_in_the_evidence_index() {
+    for (state, expected) in [
+        (None, "does not resolve in the evidence store"),
+        (Some(EvidenceRefState::Stale), "is stale"),
+        (Some(EvidenceRefState::Vacuous), "is vacuous"),
+    ] {
+        let mut request = request(argument(), vec![decision()], AS_OF);
+        request.evidence = resolved_evidence();
+        request
+            .evidence
+            .extend(state.map(|state| EvidenceIndexEntry {
+                reference: CHALLENGE_RESOLUTION_REF.to_owned(),
+                state,
+            }));
+        let view = build_authored_argument_view(&request).expect("the fixture builds");
+        assert_eq!(view.challenges[0].status, ChallengeViewStatus::Open);
+        assert_eq!(
+            view.challenges[0].reason,
+            Some(format!("challenge resolution reference {expected}"))
+        );
+        assert_eq!(
+            view.top_claim.reasons,
+            vec!["one or more challenges are open or no longer current".to_owned()]
         );
     }
 }

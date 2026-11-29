@@ -2187,6 +2187,9 @@ mod tests {
                 .and_then(serde_json::Value::as_str),
             Some("owner")
         );
+        let data = resolved.source_data.as_ref().expect("source data retained");
+        assert_eq!(data["declaredStatus"], "accepted");
+        assert_eq!(data["resolutionRef"], "ix://example.invalid/EV-1");
         assert!(
             model
                 .nodes

@@ -129,10 +129,10 @@ pub struct AssumptionView {
     pub statement: String,
     /// Who owns it.
     pub owner: String,
-    /// Open when it is not accepted, or when its review has come due.
+    /// Open when it is not confirmed, or when its review has come due.
     pub status: ViewStatus,
     /// What the author declared, kept beside the derived status so a reader
-    /// can see that "accepted" and "supported" are different facts.
+    /// can see that "confirmed" and "supported" are different facts.
     pub declared_status: AssumptionStatus,
     /// The authored review instant.
     pub review_by: String,
@@ -154,7 +154,8 @@ pub struct ChallengeView {
     pub statement: String,
     /// Who owns it.
     pub owner: String,
-    /// Resolved only when declared resolved or accepted, with a reference.
+    /// Resolved only when declared resolved or accepted, with a reference the
+    /// evidence index records as resolved.
     pub status: ChallengeViewStatus,
     /// What the author declared.
     pub declared_status: ChallengeStatus,

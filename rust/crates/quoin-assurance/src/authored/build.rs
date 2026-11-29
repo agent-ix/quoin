@@ -52,12 +52,13 @@ pub fn build_authored_argument_view(
     let mut used: Vec<DecisionKey> = Vec::new();
     let reasoning = build_reasoning(&argument, &decisions, as_of, &mut used)?;
     let assumptions = build_assumptions(&argument, as_of)?;
-    let mut challenges = Vec::with_capacity(argument.challenges.len());
-    for challenge in &argument.challenges {
-        challenges.push(evaluate_challenge(challenge));
-    }
-
     let evidence_index = index_evidence(&request.evidence)?;
+    let challenges: Vec<ChallengeView> = argument
+        .challenges
+        .iter()
+        .map(|challenge| evaluate_challenge(challenge, &evidence_index))
+        .collect();
+
     let reasons = open_reasons(
         &argument,
         &reasoning,

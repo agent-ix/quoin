@@ -556,6 +556,7 @@ mod tests {
         );
         for extra in [
             serde_json::json!({"resolution_ref": null}),
+            serde_json::json!({"resolution_ref": ""}),
             serde_json::json!({"resolution_ref": "evidence://widget/recovery-1"}),
             serde_json::json!({"resolution_ref": ["ix://widget/recovery-1"]}),
             serde_json::json!({"resolution_refs": ["ix://widget/recovery-1"]}),

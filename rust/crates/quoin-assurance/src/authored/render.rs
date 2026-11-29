@@ -7,15 +7,15 @@
 //! Presentation only — every status it prints was decided in
 //! [`super::build`].
 
-use crate::argument::js_trim_end;
+use crate::argument::{ChallengeStatus, js_trim_end};
 
 use super::view::{AuthoredArgumentView, ChallengeViewStatus, ViewStatus};
 
 /// Render the view as deterministic markdown.
 ///
-/// Byte-for-byte with the retained `renderAuthoredArgument`, including the
-/// closing `trimEnd()` over JavaScript's whitespace set and the single newline
-/// that follows it.
+/// Each challenge line names its declared status and resolution reference. The
+/// body is closed by `trimEnd()` over JavaScript's whitespace set and the single
+/// newline that follows it.
 #[must_use]
 pub fn render_authored_argument(view: &AuthoredArgumentView) -> String {
     let mut lines: Vec<String> = vec![
@@ -92,12 +92,18 @@ pub fn render_authored_argument(view: &AuthoredArgumentView) -> String {
         lines.push(String::new());
     }
     for challenge in &view.challenges {
+        let reference = challenge
+            .resolution_ref
+            .as_deref()
+            .map(|reference| format!(": {reference}"))
+            .unwrap_or_default();
         lines.push(format!(
-            "- {} `{}` ({}): {}{}",
+            "- {} `{}` ({}): {} [{}{reference}]{}",
             mark(challenge.status == ChallengeViewStatus::Resolved),
             challenge.id,
             challenge.owner,
             challenge.statement,
+            challenge_status_text(challenge.declared_status),
             suffix(challenge.reason.as_deref())
         ));
     }
@@ -132,6 +138,15 @@ fn view_status_upper(status: ViewStatus) -> &'static str {
     match status {
         ViewStatus::Supported => "SUPPORTED",
         ViewStatus::Open => "OPEN",
+    }
+}
+
+/// What the author declared, in the argument's own spelling.
+fn challenge_status_text(status: ChallengeStatus) -> &'static str {
+    match status {
+        ChallengeStatus::Open => "open",
+        ChallengeStatus::Resolved => "resolved",
+        ChallengeStatus::Accepted => "accepted",
     }
 }
 
@@ -194,7 +209,7 @@ mod tests {
              \n\
              ## Challenges\n\
              \n\
-             - ✓ `CH-900` (release-owner): A bounded recovery case needed review.\n\
+             - ✓ `CH-900` (release-owner): A bounded recovery case needed review. [resolved: ix://example.invalid/widget/experiment/recovery-900]\n\
              \n\
              ## Participants and authority\n\
              \n\
@@ -233,11 +248,42 @@ mod tests {
              \n\
              ## Challenges\n\
              \n\
-             - ✓ `CH-900` (release-owner): A bounded recovery case needed review.\n\
+             - ✓ `CH-900` (release-owner): A bounded recovery case needed review. [resolved: ix://example.invalid/widget/experiment/recovery-900]\n\
              \n\
              ## Participants and authority\n\
              \n\
              - `reviewer-900` — decision reviewer; authority: may accept or reject this synthetic release; independence: did not produce the implementation evidence\n"
+        );
+    }
+
+    /// A reader can tell an accepted risk from a resolved objection, with or
+    /// without a reference.
+    #[trace("FR-047-AC-15")]
+    #[test]
+    fn a_challenge_line_names_the_declared_status_and_resolution_reference() {
+        let challenge = argument()["challenges"][0].clone();
+        let accepted = with(&challenge, "status", serde_json::json!("accepted"));
+        let mut open = with(&challenge, "status", serde_json::json!("open"));
+        open["id"] = serde_json::json!("CH-901");
+        open.as_object_mut().unwrap().remove("resolution_ref");
+        let rendered = render_authored_argument(&build(
+            with(
+                &argument(),
+                "challenges",
+                serde_json::json!([accepted, open]),
+            ),
+            vec![decision()],
+            AS_OF,
+        ));
+        assert!(
+            rendered.contains(
+                "needed review. [accepted: ix://example.invalid/widget/experiment/recovery-900]\n"
+            ),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("needed review. [open] — challenge is open\n"),
+            "{rendered}"
         );
     }
 
