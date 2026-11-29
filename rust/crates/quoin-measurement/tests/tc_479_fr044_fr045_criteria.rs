@@ -830,7 +830,7 @@ fn collection_document(collection: &MeasurementCollection) -> Value {
 
 /// A collection read through the store and re-serialized from its typed
 /// reading is the stored file, byte for byte.
-#[trace("NFR-025-AC-3")]
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
 #[test]
 fn a_stored_collection_reads_and_reserializes_byte_identically() {
     let temporary = planned_repository();

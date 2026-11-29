@@ -26,7 +26,7 @@ Withdrawn.
 
 | Metric | Target | Threshold | Method |
 | --- | --- | --- | --- |
-| Withdrawn | n/a | n/a | n/a |
+| Withdrawn | n/a | n/a | Withdrawn |
 
 ## Verification
 

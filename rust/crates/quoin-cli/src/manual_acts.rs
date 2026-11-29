@@ -903,7 +903,7 @@ mod tests {
 
     /// Stored Inspection attestations and waivers, written out as the store
     /// holds them, re-serialize from their typed reading byte for byte.
-    #[trace("NFR-025-AC-3")]
+    #[trace("NFR-025-AC-3", "NFR-025-M-2")]
     #[test]
     fn stored_attestations_and_waivers_reserialize_byte_identically() {
         const ATTESTATION: &str = r#"{
