@@ -57,7 +57,8 @@ Look for these counterparts: the same decision stated elsewhere (another route,
 backend or input form); the producer of the input and the consumer of the
 output; the checker; the upstream spec; stored or wire data written by other
 versions; other repositories in the same dependency graph; and user-facing
-commands and docs.
+commands and docs. Find them by searching for the name, link or value; a small
+review scope stays small and does not read the whole spec tree to do it.
 
 The spec change lists the counterparts. "None" says what was searched. Check the
 list and look for a counterpart it misses. A counterpart that disagrees, with a
