@@ -170,6 +170,49 @@ fn tc_1049_004_a_dirty_claim_on_a_dirty_tree_and_a_clean_claim_on_a_clean_tree_a
     assert_eq!(stored_state(other.path()), "dirty");
 }
 
+#[trace("FR-044", "FR-116-AC-22")]
+#[test]
+fn a_checkout_with_converted_line_endings_is_clean() {
+    let repo = tempfile::tempdir().unwrap();
+    with_plan(repo.path());
+    std::fs::write(repo.path().join("spec/source.txt"), "one\ntwo\n").unwrap();
+    let head = init_git(repo.path());
+    git(repo.path(), &["config", "core.autocrlf", "true"]);
+    std::fs::write(repo.path().join("spec/source.txt"), "one\r\ntwo\r\n").unwrap();
+    let output = record(repo.path(), &head, "clean");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stored_state(repo.path()), "clean");
+}
+
+/// A directory no ignore rule names, holding only files a committed rule
+/// ignores, hides nothing; one more file in it does make the tree dirty.
+#[trace("FR-044", "FR-116-AC-22")]
+#[test]
+fn an_untracked_directory_of_ignored_files_is_clean() {
+    let repo = tempfile::tempdir().unwrap();
+    with_plan(repo.path());
+    std::fs::write(repo.path().join("spec/.gitignore"), "*.log\n").unwrap();
+    let head = init_git(repo.path());
+    std::fs::create_dir_all(repo.path().join("logs/old")).unwrap();
+    std::fs::write(repo.path().join("logs/old/a.log"), "x\n").unwrap();
+    let output = record(repo.path(), &head, "clean");
+    assert!(
+        !output.status.success(),
+        "spec/.gitignore does not cover logs/"
+    );
+
+    std::fs::remove_dir_all(repo.path().join("logs")).unwrap();
+    std::fs::create_dir_all(repo.path().join("spec/logs/old")).unwrap();
+    std::fs::write(repo.path().join("spec/logs/old/a.log"), "x\n").unwrap();
+    let output = record(repo.path(), &head, "clean");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stored_state(repo.path()), "clean");
+
+    std::fs::write(repo.path().join("spec/logs/old/b.txt"), "x\n").unwrap();
+    let output = record(repo.path(), &head, "clean");
+    assert!(!output.status.success());
+}
+
 #[trace("FR-044")]
 #[test]
 fn a_clean_claim_over_an_index_that_hides_a_file_is_stored_unverified() {

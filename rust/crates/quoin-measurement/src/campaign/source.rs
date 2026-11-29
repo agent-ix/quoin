@@ -9,7 +9,7 @@ use std::process::Stdio;
 
 use engineering_assurance::campaign::{CampaignDefinition, CampaignSource};
 use ix_trace_rs::implements;
-use quoin_store::trusted_git::{self, Untracked, is_work_tree_root, matches_head};
+use quoin_store::trusted_git::{self, Content, Untracked, is_work_tree_root, matches_head};
 
 use crate::source::MemoryMeasurement;
 use thiserror::Error;
@@ -304,7 +304,12 @@ fn verify_source(source: &CampaignSource, path: &Path) -> Result<VerifiedSource,
             message: "checkout is not the repository root".to_owned(),
         });
     }
-    match matches_head(&checkout, &[":/"], Untracked::Ignored) {
+    match matches_head(
+        &checkout,
+        &[":/"],
+        Untracked::Ignored,
+        Content::AnyLineEnding,
+    ) {
         Some(true) => {}
         Some(false) => return Err(SourceError::Dirty(path.to_path_buf())),
         None => {
@@ -343,6 +348,39 @@ mod tests {
 
     fn run(root: &std::path::Path, args: &[&str]) {
         git(root, "test", args, 1 << 20).expect("Git runs");
+    }
+
+    /// Converted line endings are no tracked change; other bytes are.
+    #[trace("FR-114-AC-2", "FR-116-AC-22")]
+    #[test]
+    fn a_checkout_with_converted_line_endings_is_a_clean_source() {
+        let repo = tempfile::tempdir().expect("repository");
+        std::fs::write(repo.path().join("x"), b"one\ntwo\n").expect("tracked file");
+        run(repo.path(), &["init", "-q"]);
+        run(repo.path(), &["add", "x"]);
+        run(
+            repo.path(),
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+                "commit",
+                "-q",
+                "-m",
+                "source",
+            ],
+        );
+        run(repo.path(), &["config", "core.autocrlf", "true"]);
+        let source = CampaignSource {
+            repository: "fictional/source".to_owned(),
+        };
+        std::fs::write(repo.path().join("x"), b"one\r\ntwo\r\n").expect("convert");
+        verify_source(&source, repo.path()).expect("converted checkout verifies");
+
+        std::fs::write(repo.path().join("x"), b"one\r\nthree\r\n").expect("edit");
+        let refused = verify_source(&source, repo.path());
+        assert!(matches!(refused, Err(SourceError::Dirty(_))), "{refused:?}");
     }
 
     /// Provenance: PLAT-1071

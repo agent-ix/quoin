@@ -67,7 +67,7 @@ visible and acceptance remains a human decision.
 | FR-218-AC-4 | Given a signed report commit with a mapped signer matching `rated_by` and the required meaning trailer, sign-off verification reports the signature facts as valid. | Test |
 | FR-218-AC-5 | Given an unsigned commit, unmapped signer, signer different from `rated_by`, or missing trailer, sign-off verification reports `not_accepted` and names the reason. | Test |
 | FR-218-AC-6 | The report contains neither a report digest nor a commit identifier and does not decide customer acceptability. | Test |
-| FR-218-AC-7 | Sign-off verification reports `not_accepted` as `unsigned` when the report or its JSON record on disk differs from the bytes of the commit that last changed the report, whatever the index or a replacement ref says, and refuses a `--repo` that is not its work tree root. | Test |
+| FR-218-AC-7 | Sign-off verification reports `not_accepted` as `unsigned` when the report or its JSON record on disk differs from the bytes of the commit that last changed the report (converted line endings aside), whatever the index or a replacement ref says, and refuses a `--repo` that is not its work tree root. | Test |
 
 ## Dependencies
 

@@ -4,16 +4,18 @@
 //! The git reads behind an evidence trust decision (FR-093, FR-116).
 //!
 //! Local state must not change the answer. [`command`] runs git without the
-//! user's or system's configuration and overrides the repository settings that
-//! rewrite what a read returns. [`matches_head`] and [`head_changes`] compare
-//! the bytes on disk with the committed blobs, so no stat cache, clean filter
-//! or index flag stands in for a file's content.
+//! user's or system's configuration (except its `safe.directory` entries) and
+//! overrides the repository settings that rewrite what a read returns.
+//! [`matches_head`] and [`head_changes`] compare the bytes on disk with the
+//! committed blobs, so no stat cache, clean filter or index flag stands in for
+//! a file's content.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use ix_trace_rs::implements;
 
@@ -51,8 +53,38 @@ const SETTINGS: [&str; 14] = [
     "log.showSignature=false",
 ];
 
+/// The `safe.directory` entries of the caller's system and global
+/// configuration, in order. These are the only files git itself trusts for
+/// them, and without them a checkout owned by another user cannot be read.
+fn safe_directories() -> &'static [String] {
+    static ENTRIES: OnceLock<Vec<String>> = OnceLock::new();
+    ENTRIES.get_or_init(|| {
+        ["--system", "--global"]
+            .into_iter()
+            .filter_map(|scope| {
+                let output = Command::new("git")
+                    .args(["config", scope, "--includes", "-z", "--get-all"])
+                    .arg("safe.directory")
+                    .output()
+                    .ok()?;
+                output
+                    .status
+                    .success()
+                    .then(|| String::from_utf8(output.stdout).ok())?
+            })
+            .flat_map(|listed| {
+                listed
+                    .split_terminator('\0')
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    })
+}
+
 /// Git in `repo`, reading the objects as they are stored: no user or system
-/// configuration, replacement refs, grafts or signature programs.
+/// configuration beyond `safe.directory`, and no replacement refs, grafts or
+/// signature programs.
 #[implements("FR-116-AC-22")]
 pub fn command(repo: impl AsRef<OsStr>, arguments: &[impl AsRef<OsStr>]) -> Command {
     let mut command = Command::new("git");
@@ -70,6 +102,9 @@ pub fn command(repo: impl AsRef<OsStr>, arguments: &[impl AsRef<OsStr>]) -> Comm
         .arg(repo);
     for setting in SETTINGS {
         command.args(["-c", setting]);
+    }
+    for directory in safe_directories() {
+        command.args(["-c", &format!("safe.directory={directory}")]);
     }
     // The subcommand follows the caller's own `-c` pairs.
     let mut rest = arguments.iter().map(AsRef::as_ref);
@@ -101,6 +136,23 @@ fn entries(output: &[u8]) -> impl Iterator<Item = &[u8]> {
         .filter(|entry| !entry.is_empty())
 }
 
+/// The nearest of `directory` and its ancestors that holds a `.git`, whether
+/// or not git will read it.
+fn marked_root(directory: &Path) -> Option<&Path> {
+    directory
+        .ancestors()
+        .find(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())
+}
+
+/// Whether `directory` lies in a checkout, from the file system alone. A git
+/// failure there is a failure to read, not the absence of a repository.
+#[must_use]
+pub fn is_in_checkout(directory: &Path) -> bool {
+    directory
+        .canonicalize()
+        .is_ok_and(|directory| marked_root(&directory).is_some())
+}
+
 /// The root of the work tree holding `directory`: the nearest ancestor with a
 /// `.git`, when git names the same one. `None` outside a work tree and when
 /// `core.worktree` moves it elsewhere.
@@ -108,9 +160,7 @@ fn entries(output: &[u8]) -> impl Iterator<Item = &[u8]> {
 #[implements("FR-116-AC-22")]
 pub fn work_tree_root(directory: &Path) -> Option<PathBuf> {
     let directory = directory.canonicalize().ok()?;
-    let marked = directory
-        .ancestors()
-        .find(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())?;
+    let marked = marked_root(&directory)?;
     let reported = read(&directory, &["rev-parse", "--show-toplevel"])?;
     let reported = std::str::from_utf8(&reported).ok()?;
     let reported = Path::new(reported.strip_suffix('\n')?)
@@ -192,9 +242,80 @@ fn executable_as_recorded(_: &std::fs::Metadata, _: &str) -> bool {
     true
 }
 
+/// How the bytes of a file on disk are compared with its committed blob.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    /// They are the blob's bytes.
+    Exact,
+    /// They may also differ only by the line-ending conversion the checkout is
+    /// set to make.
+    AnyLineEnding,
+}
+
+/// Whether a checkout converts the line endings of `path`: by the attributes
+/// the index records, and where those say nothing by `core.autocrlf`. Reading
+/// that one setting from the whole configuration runs nothing.
+fn converts_line_endings(root: &Path, path: &str) -> bool {
+    let attributes = read(
+        root,
+        &["check-attr", "--cached", "-z", "text", "eol", "--", path],
+    )
+    .unwrap_or_default();
+    let fields = attributes.split(|byte| *byte == 0).collect::<Vec<_>>();
+    // Three fields per attribute: path, name and value.
+    let value = |name: &[u8]| {
+        fields
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .find(|[_, attribute, _]| *attribute == name)
+            .map(|[_, _, value]| *value)
+    };
+    match (value(b"text"), value(b"eol")) {
+        (Some(b"unset"), _) => false,
+        (Some(b"set" | b"auto"), _) | (_, Some(b"lf" | b"crlf")) => true,
+        _ => Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["config", "--get", "core.autocrlf"])
+            .output()
+            .is_ok_and(|output| {
+                matches!(
+                    output.stdout.trim_ascii().to_ascii_lowercase().as_slice(),
+                    b"true" | b"input" | b"yes" | b"on" | b"1"
+                )
+            }),
+    }
+}
+
+/// The bytes of `path` on disk with each CRLF read as LF, when the file is
+/// text and the checkout converts its line endings. No filter program runs.
+fn without_conversion(root: &Path, path: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(root.join(path)).ok()?;
+    if bytes.contains(&0) || !bytes.contains(&b'\r') || !converts_line_endings(root, path) {
+        return None;
+    }
+    let mut converted = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.iter().peekable();
+    while let Some(&byte) = rest.next() {
+        if byte != b'\r' || rest.peek() != Some(&&b'\n') {
+            converted.push(byte);
+        }
+    }
+    Some(converted)
+}
+
+/// Whether `path` on disk holds `committed`, allowing the line-ending
+/// conversion the checkout is set to make.
+#[must_use]
+pub fn holds(root: &Path, path: &str, committed: &[u8]) -> bool {
+    std::fs::read(root.join(path)).is_ok_and(|bytes| bytes == committed)
+        || without_conversion(root, path).is_some_and(|bytes| bytes == committed)
+}
+
 /// A submodule is unchanged when it is not checked out at all, or is checked
 /// out at the recorded commit with nothing changed in it.
-fn submodule_matches(directory: &Path, commit: &str) -> Option<bool> {
+fn submodule_matches(directory: &Path, commit: &str, content: Content) -> Option<bool> {
     if directory.join(".git").symlink_metadata().is_err() {
         return Some(std::fs::read_dir(directory).ok()?.next().is_none());
     }
@@ -202,13 +323,17 @@ fn submodule_matches(directory: &Path, commit: &str) -> Option<bool> {
     if std::str::from_utf8(&head).ok()?.trim_end() != commit {
         return Some(false);
     }
-    matches_head(directory, &[":/"], Untracked::Ignored)
+    matches_head(directory, &[":/"], Untracked::Ignored, content)
 }
 
 /// The entries whose path on disk is not what they record. The bytes are
-/// hashed as they are: no filter, line-ending conversion or stat cache.
+/// hashed as they are, with no filter or stat cache.
 #[implements("FR-116-AC-22")]
-fn differing<'a>(root: &Path, recorded: &[Entry<'a>]) -> Option<Vec<(&'a str, Change)>> {
+fn differing<'a>(
+    root: &Path,
+    recorded: &[Entry<'a>],
+    content: Content,
+) -> Option<Vec<(&'a str, Change)>> {
     let mut changes = Vec::new();
     let mut files = Vec::new();
     for entry in recorded {
@@ -234,13 +359,26 @@ fn differing<'a>(root: &Path, recorded: &[Entry<'a>]) -> Option<Vec<(&'a str, Ch
                 false
             }
             "120000" => {
-                metadata.file_type().is_symlink() && {
-                    let target = std::fs::read_link(&path).ok()?;
-                    let target = target.as_os_str().as_encoded_bytes();
-                    hashed(root, "--stdin", target)?.trim_end() == entry.object
+                let target = if metadata.file_type().is_symlink() {
+                    Some(
+                        std::fs::read_link(&path)
+                            .ok()?
+                            .into_os_string()
+                            .into_encoded_bytes(),
+                    )
+                } else if cfg!(windows) && metadata.is_file() {
+                    // Without symlink support the checkout writes the target
+                    // as the file's content.
+                    Some(std::fs::read(&path).ok()?)
+                } else {
+                    None
+                };
+                match target {
+                    Some(target) => hashed(root, "--stdin", &target)?.trim_end() == entry.object,
+                    None => false,
                 }
             }
-            "160000" => metadata.is_dir() && submodule_matches(&path, entry.object)?,
+            "160000" => metadata.is_dir() && submodule_matches(&path, entry.object, content)?,
             _ => return None,
         };
         if !same {
@@ -258,19 +396,28 @@ fn differing<'a>(root: &Path, recorded: &[Entry<'a>]) -> Option<Vec<(&'a str, Ch
         if objects.len() != files.len() {
             return None;
         }
-        changes.extend(
-            files
-                .iter()
-                .zip(objects)
-                .filter(|(entry, object)| entry.object != *object)
-                .map(|(entry, _)| (entry.path, Change::Different)),
-        );
+        for (entry, object) in files.iter().zip(objects) {
+            if entry.object == object {
+                continue;
+            }
+            let converted = match content {
+                Content::Exact => None,
+                Content::AnyLineEnding => without_conversion(root, entry.path),
+            };
+            let same = match converted {
+                Some(bytes) => hashed(root, "--stdin", &bytes)?.trim_end() == entry.object,
+                None => false,
+            };
+            if !same {
+                changes.push((entry.path, Change::Different));
+            }
+        }
     }
     Some(changes)
 }
 
 /// The files HEAD holds under `path` that are missing or changed on disk,
-/// whatever the index says. `None` when `root` is not a work tree root or git
+/// whatever the index says; line-ending conversion is no change. `None` when `root` is not a work tree root or git
 /// cannot answer.
 #[must_use]
 #[implements("FR-116-AC-22")]
@@ -279,7 +426,7 @@ pub fn head_changes(root: &Path, path: &str) -> Option<Vec<(String, Change)>> {
         return None;
     }
     let listing = read(root, &["ls-tree", "-r", "-z", "HEAD", "--", path])?;
-    let changes = differing(root, &parse(&listing)?)?;
+    let changes = differing(root, &parse(&listing)?, Content::AnyLineEnding)?;
     Some(
         changes
             .into_iter()
@@ -302,7 +449,12 @@ pub enum Untracked {
 /// tree root, or an index entry is assume-unchanged or skip-worktree.
 #[must_use]
 #[implements("FR-116-AC-22")]
-pub fn matches_head(root: &Path, pathspecs: &[&str], untracked: Untracked) -> Option<bool> {
+pub fn matches_head(
+    root: &Path,
+    pathspecs: &[&str],
+    untracked: Untracked,
+    content: Content,
+) -> Option<bool> {
     if !is_work_tree_root(root) || !index_is_compared(root)? {
         return None;
     }
@@ -323,52 +475,35 @@ pub fn matches_head(root: &Path, pathspecs: &[&str], untracked: Untracked) -> Op
     let mut tracked = vec!["ls-files", "-s", "-z", "--"];
     tracked.extend_from_slice(pathspecs);
     let listing = read(root, &tracked)?;
-    if !differing(root, &parse(&listing)?)?.is_empty() {
+    if !differing(root, &parse(&listing)?, content)?.is_empty() {
         return Some(false);
     }
     match untracked {
         Untracked::Ignored => Some(true),
-        Untracked::MustBeIgnored => untracked_are_ignored(root, pathspecs),
+        Untracked::MustBeIgnored => untracked_are_ignored(root, pathspecs, content),
     }
 }
 
-/// Whether every untracked entry under `pathspecs` is ignored by a committed
-/// `.gitignore` that is unedited on disk. A rule from `.git/info/exclude`, an
-/// excludes file or an uncommitted `.gitignore` hides nothing.
-#[implements("FR-116-AC-22")]
-fn untracked_are_ignored(root: &Path, pathspecs: &[&str]) -> Option<bool> {
-    // `--directory` names a wholly untracked directory once instead of walking
-    // a build tree. Such a directory counts as ignored only when a rule matches
-    // the directory itself: one whose files are each ignored (`*.log`) is not,
-    // which errs toward not current.
-    let mut listing = vec![
-        "ls-files",
-        "-z",
-        "--others",
-        "--directory",
-        "--no-empty-directory",
-        "--",
-    ];
+/// The untracked paths under `pathspecs`, as `ls-files` names them.
+fn untracked_paths(root: &Path, how: &[&str], pathspecs: &[&str]) -> Option<Vec<u8>> {
+    let mut listing = vec!["ls-files", "-z", "--others"];
+    listing.extend_from_slice(how);
+    listing.push("--");
     listing.extend_from_slice(pathspecs);
-    let untracked = read(root, &listing)?;
-    let count = entries(&untracked).count();
-    if count == 0 {
-        return Some(true);
-    }
-    let tree = read(root, &["ls-tree", "-r", "-z", "--full-tree", "HEAD"])?;
-    let mut rules = parse(&tree)?;
-    rules.retain(|entry| Path::new(entry.path).file_name() == Some(OsStr::new(".gitignore")));
-    let edited = differing(root, &rules)?
-        .into_iter()
-        .map(|(path, _)| path)
-        .collect::<BTreeSet<_>>();
-    let committed = rules
-        .iter()
-        .map(|entry| entry.path.as_bytes())
-        .filter(|path| !edited.iter().any(|edited| edited.as_bytes() == *path))
-        .collect::<BTreeSet<_>>();
+    read(root, &listing)
+}
+
+/// The paths of `listed` that no rule of the `committed` ignore files matches.
+fn unignored<'a>(
+    root: &Path,
+    committed: &BTreeSet<&[u8]>,
+    listed: &[&'a [u8]],
+) -> Option<Vec<&'a [u8]>> {
     let mut input = tempfile::tempfile().ok()?;
-    input.write_all(&untracked).ok()?;
+    for path in listed {
+        input.write_all(path).ok()?;
+        input.write_all(&[0]).ok()?;
+    }
     input.rewind().ok()?;
     let matched = command(root, &["check-ignore", "-v", "-z", "--stdin"])
         .stdin(Stdio::from(input))
@@ -384,6 +519,57 @@ fn untracked_are_ignored(root: &Path, pathspecs: &[&str]) -> Option<bool> {
         .0
         .iter()
         .filter(|[source, _, pattern, _]| committed.contains(source) && !pattern.starts_with(b"!"))
-        .count();
-    Some(ignored == count)
+        .map(|[_, _, _, path]| *path)
+        .collect::<BTreeSet<_>>();
+    Some(
+        listed
+            .iter()
+            .copied()
+            .filter(|path| !ignored.contains(path))
+            .collect(),
+    )
+}
+
+/// Whether every untracked entry under `pathspecs` is ignored by a committed
+/// `.gitignore` that is unedited on disk. A rule from `.git/info/exclude`, an
+/// excludes file or an uncommitted `.gitignore` hides nothing.
+#[implements("FR-116-AC-22")]
+fn untracked_are_ignored(root: &Path, pathspecs: &[&str], content: Content) -> Option<bool> {
+    // `--directory` names a wholly untracked directory once instead of walking
+    // a build tree.
+    let untracked = untracked_paths(root, &["--directory", "--no-empty-directory"], pathspecs)?;
+    let listed = entries(&untracked).collect::<Vec<_>>();
+    if listed.is_empty() {
+        return Some(true);
+    }
+    let tree = read(root, &["ls-tree", "-r", "-z", "--full-tree", "HEAD"])?;
+    let mut rules = parse(&tree)?;
+    rules.retain(|entry| Path::new(entry.path).file_name() == Some(OsStr::new(".gitignore")));
+    let edited = differing(root, &rules, content)?
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect::<BTreeSet<_>>();
+    let committed = rules
+        .iter()
+        .map(|entry| entry.path.as_bytes())
+        .filter(|path| !edited.iter().any(|edited| edited.as_bytes() == *path))
+        .collect::<BTreeSet<_>>();
+    let unmatched = unignored(root, &committed, &listed)?;
+    if unmatched.is_empty() {
+        return Some(true);
+    }
+    // A directory no rule names may still hold only ignored files (`*.log`).
+    if !unmatched.iter().all(|path| path.ends_with(b"/")) {
+        return Some(false);
+    }
+    let every = untracked_paths(root, &[], pathspecs)?;
+    let inside = entries(&every)
+        .filter(|path| {
+            unmatched
+                .iter()
+                .any(|directory| path.starts_with(directory))
+        })
+        .collect::<Vec<_>>();
+    // A nested repository lists as the directory itself and stays unmatched.
+    Some(unignored(root, &committed, &inside)?.is_empty())
 }

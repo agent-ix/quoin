@@ -48,6 +48,12 @@ pub(crate) fn intake_order(repo: &str) -> Result<IntakeOrder, String> {
     };
     let inside = git(&["rev-parse", "--git-dir"])?;
     if !inside.status.success() {
+        if trusted_git::is_in_checkout(Path::new(repo)) {
+            return Err(format!(
+                "git cannot read the checkout at {repo}: {}",
+                String::from_utf8_lossy(&inside.stderr).trim()
+            ));
+        }
         return Ok(IntakeOrder {
             groups: Vec::new(),
             source: "none",

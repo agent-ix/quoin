@@ -69,6 +69,32 @@ fn git(repo: &str, arguments: &[&str]) -> Result<std::process::Output, String> {
         .map_err(|error| format!("cannot run git: {error}"))
 }
 
+/// Whether a failed history read means there is no history: `repo` is in no
+/// checkout, or its repository holds no commit. Any other failure (a checkout
+/// git refuses to read) says nothing about tampering.
+fn has_no_history(repo: &str) -> bool {
+    let repo = Path::new(repo);
+    !trusted_git::is_in_checkout(repo)
+        || trusted_git::read(repo, &["rev-list", "--max-count=1", "--all"])
+            .is_some_and(|commits| commits.is_empty())
+}
+
+/// A `git log`'s output, `None` when there is no history to read, and an
+/// error when there is one that git cannot read.
+fn history_log(repo: &str, arguments: &[&str]) -> Result<Option<Vec<u8>>, String> {
+    let log = git(repo, arguments)?;
+    if log.status.success() {
+        return Ok(Some(log.stdout));
+    }
+    if has_no_history(repo) {
+        return Ok(None);
+    }
+    Err(format!(
+        "cannot read the git history of {repo}: {}",
+        String::from_utf8_lossy(&log.stderr).trim()
+    ))
+}
+
 /// `git show <revision>:<path>`'s bytes, or `None` when git cannot answer.
 /// `revision` may be attacker-controlled, so it is passed after
 /// `--end-of-options` and can never be read as an option.
@@ -115,7 +141,7 @@ struct History {
 pub(super) fn deleted_and_edited(
     repo: &str,
 ) -> Result<(Vec<TamperedCollection>, Vec<TamperedCollection>), String> {
-    let log = git(
+    let Some(log) = history_log(
         repo,
         &[
             "log",
@@ -130,16 +156,13 @@ pub(super) fn deleted_and_edited(
             "--",
             MEASUREMENTS_DIRECTORY,
         ],
-    )?;
-    if !log.status.success() {
-        // `intake_order` already reported the git problem (a non-work-tree
-        // or shallow clone); this check alone reports nothing rather than an
-        // error.
+    )?
+    else {
         return Ok((Vec::new(), Vec::new()));
-    }
+    };
     let mut histories: BTreeMap<String, History> = BTreeMap::new();
     let mut commit = String::new();
-    for line in String::from_utf8_lossy(&log.stdout).lines() {
+    for line in String::from_utf8_lossy(&log).lines() {
         if let Some(hash) = line.strip_prefix("commit ") {
             hash.clone_into(&mut commit);
             continue;
@@ -166,8 +189,9 @@ pub(super) fn deleted_and_edited(
     // committed one. A new, uncommitted collection is an intake not yet
     // committed, not a change to one. The bytes are compared, so no index
     // flag or filter hides one.
-    for (path, change) in head_changes(Path::new(repo), MEASUREMENTS_DIRECTORY).unwrap_or_default()
-    {
+    let changes = head_changes(Path::new(repo), MEASUREMENTS_DIRECTORY)
+        .ok_or_else(|| format!("cannot compare the measurement store of {repo} with HEAD"))?;
+    for (path, change) in changes {
         let Some(id) = id_of(&path) else {
             continue;
         };
@@ -254,15 +278,15 @@ fn plan_ids_of(bytes: &[u8]) -> BTreeSet<String> {
 /// revisions before it, and compared with the one before it, oldest first;
 /// the work-tree document `measurement.verify` will actually use is compared
 /// with the last committed one. Two adjacent revisions naming different plan
-/// ids are not compared. `false` when the plan cannot be found, its history
-/// cannot be read, or every adjacent pair agrees — including a plan never
-/// committed, or committed once and never changed.
-pub(super) fn definition_changed(repo: &str, plan_id: &str) -> bool {
+/// ids are not compared. `false` when the plan cannot be found, there is no
+/// history, or every adjacent pair agrees — including a plan never committed,
+/// or committed once and never changed. A history git cannot read is an error.
+pub(super) fn definition_changed(repo: &str, plan_id: &str) -> Result<bool, String> {
     let Some((path, current)) = plan_document(repo, plan_id) else {
-        return false;
+        return Ok(false);
     };
     let mut previous: Option<MeasurementPlan> = None;
-    for (commit, path_then) in plan_revisions(repo, &path) {
+    for (commit, path_then) in plan_revisions(repo, &path)? {
         let Some(bytes) = show(repo, &commit, &path_then) else {
             continue;
         };
@@ -273,11 +297,11 @@ pub(super) fn definition_changed(repo: &str, plan_id: &str) -> bool {
             continue;
         };
         if changed_without_bump(previous.as_ref(), &revision) {
-            return true;
+            return Ok(true);
         }
         previous = Some(revision);
     }
-    changed_without_bump(previous.as_ref(), &current)
+    Ok(changed_without_bump(previous.as_ref(), &current))
 }
 
 fn changed_without_bump(before: Option<&MeasurementPlan>, after: &MeasurementPlan) -> bool {
@@ -288,9 +312,9 @@ fn changed_without_bump(before: Option<&MeasurementPlan>, after: &MeasurementPla
 
 /// Every commit touching the document now at `path`, oldest first, with
 /// the path it had in that commit (`git log --follow --name-only`). Empty
-/// when git cannot answer.
-fn plan_revisions(repo: &str, path: &str) -> Vec<(String, String)> {
-    let Ok(log) = git(
+/// when there is no history.
+fn plan_revisions(repo: &str, path: &str) -> Result<Vec<(String, String)>, String> {
+    let Some(log) = history_log(
         repo,
         &[
             "log",
@@ -300,16 +324,14 @@ fn plan_revisions(repo: &str, path: &str) -> Vec<(String, String)> {
             "--",
             path,
         ],
-    ) else {
-        return Vec::new();
+    )?
+    else {
+        return Ok(Vec::new());
     };
-    if !log.status.success() {
-        return Vec::new();
-    }
     // Newest first as git walks it; a commit with no name line (a merge
     // git shows no diff for) keeps the path of the commit after it.
     let mut newest_first: Vec<(String, Option<String>)> = Vec::new();
-    for line in String::from_utf8_lossy(&log.stdout).lines() {
+    for line in String::from_utf8_lossy(&log).lines() {
         if let Some(hash) = line.strip_prefix("commit ") {
             newest_first.push((hash.to_owned(), None));
         } else if !line.is_empty()
@@ -329,7 +351,7 @@ fn plan_revisions(repo: &str, path: &str) -> Vec<(String, String)> {
         })
         .collect();
     revisions.reverse();
-    revisions
+    Ok(revisions)
 }
 
 /// The repository-relative document path of the `MeasurementPlan` named

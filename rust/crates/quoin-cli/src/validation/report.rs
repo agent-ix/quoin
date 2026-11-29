@@ -1623,16 +1623,15 @@ fn report_revision(
     Ok(signed.then_some((repo, report_directory, revision)))
 }
 
-/// Whether the file on disk holds exactly the bytes `revision` holds for it.
+/// Whether the file on disk holds what `revision` holds for it, converted
+/// line endings aside.
 #[implements("FR-218-AC-7")]
 fn committed_on_disk(repo: &Path, revision: &str, file: &Path) -> bool {
     let Some(name) = file.to_str() else {
         return false;
     };
     let committed = trusted_git::read(repo, &["cat-file", "blob", &format!("{revision}:{name}")]);
-    committed.is_some_and(|committed| {
-        std::fs::read(repo.join(file)).is_ok_and(|on_disk| on_disk == committed)
-    })
+    committed.is_some_and(|committed| trusted_git::holds(repo, name, &committed))
 }
 
 #[derive(Clone, Copy)]

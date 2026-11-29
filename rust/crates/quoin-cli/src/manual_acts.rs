@@ -14,7 +14,7 @@ use quoin_evidence::qualify::manual::{
     AdmittedInspection, AdmittedWaiver, CiNotApplicable, INSPECTION_PROTOCOL, InspectedTarget,
     InspectionAttestation, Signed, Signer, WAIVER_PROTOCOL, Waiver,
 };
-use quoin_store::trusted_git::{Untracked, is_work_tree_root, matches_head};
+use quoin_store::trusted_git::{Content, Untracked, is_work_tree_root, matches_head};
 
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
 
@@ -256,6 +256,7 @@ fn material_unchanged(
                 "--quiet",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--ignore-submodules=none",
                 "--end-of-options",
                 performed,
                 head,
@@ -271,9 +272,15 @@ fn material_unchanged(
         }
         literals.push(literal);
     }
-    // What the checkout holds beyond its HEAD was not inspected either.
+    // What the checkout holds beyond its HEAD was not inspected either. An
+    // inspection covers exact bytes, so a converted line ending is a change.
     let literals = literals.iter().map(String::as_str).collect::<Vec<_>>();
-    let checked_out = matches_head(Path::new(repo), &literals, Untracked::MustBeIgnored)?;
+    let checked_out = matches_head(
+        Path::new(repo),
+        &literals,
+        Untracked::MustBeIgnored,
+        Content::Exact,
+    )?;
     Some(unchanged && checked_out)
 }
 
@@ -779,6 +786,17 @@ mod tests {
         replace_with_head_tree(root, &performed);
         plain(root, &["diff", "--quiet", &performed, &head]);
         assert_eq!(current(root, &performed, &head), Some(false));
+    }
+
+    #[trace("FR-116-AC-22")]
+    #[test]
+    fn a_converted_line_ending_is_not_what_was_inspected() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        run_git(root, &["config", "core.autocrlf", "true"]);
+        assert_eq!(current(root, &head, &head), Some(true));
+        fs::write(root.join("docs/a.md"), "a\r\n").expect("convert");
+        assert_eq!(current(root, &head, &head), Some(false));
     }
 
     #[trace("FR-116-AC-22", "FR-093-AC-10")]

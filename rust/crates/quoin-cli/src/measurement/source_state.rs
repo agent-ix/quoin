@@ -23,7 +23,7 @@
 
 use std::path::Path;
 
-use quoin_store::trusted_git::{self, Untracked, matches_head};
+use quoin_store::trusted_git::{self, Content, Untracked, matches_head};
 use serde_json::Value;
 
 use crate::intake_order::MEASUREMENTS_DIRECTORY;
@@ -46,11 +46,16 @@ fn revision_exists(repo: &str, revision: &str) -> bool {
 }
 
 /// Whether the work tree holds what HEAD holds outside the measurement store
-/// (recording a collection must not make the next one look dirty). `None`
-/// when that cannot be established.
+/// (recording a collection must not make the next one look dirty). Converted
+/// line endings are not a change. `None` when that cannot be established.
 fn is_clean(repo: &str) -> Option<bool> {
     let exclude = format!(":(exclude){MEASUREMENTS_DIRECTORY}");
-    matches_head(Path::new(repo), &[".", &exclude], Untracked::MustBeIgnored)
+    matches_head(
+        Path::new(repo),
+        &[".", &exclude],
+        Untracked::MustBeIgnored,
+        Content::AnyLineEnding,
+    )
 }
 
 /// Check or downgrade the sources `record` attests, in place.
