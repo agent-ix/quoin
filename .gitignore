@@ -14,6 +14,9 @@ evals/.bin/
 !.npmrc
 builtin-modules/
 reports/
+# The release job's asset directory. An untracked file makes a build count as
+# not released (FR-237). Anchored: `src/release/` is source.
+/release/
 
 # Cargo build output for the Rust workspace (quoin#375). `rust/target/` is the
 # EXPLICIT target dir every gate names on the command line; an inherited

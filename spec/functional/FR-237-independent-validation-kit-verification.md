@@ -125,7 +125,7 @@ known faults as well as recognizing the released tools.
 | FR-237-AC-3 | Given controlled mismatches for each output-comparison channel used by the kit, each affected case returns a failing result that identifies the case and mismatch; the unmodified released case retains its expected result. | Test |
 | FR-237-AC-4 | Given a reviewer who authored a tested case, or missing reviewer or case-author identity, the record reports incomplete independence and does not report verification as passed. | Test |
 | FR-237-AC-5 | Given any verification result, the record states outcomes and findings without assigning a process-risk rating, compliance result, or customer acceptance decision. | Inspection |
-| FR-237-AC-6 | Given an independent reviewer with identified tested case authors, a clean supported environment, every released case selected and completing with its expected result, and every seeded output mismatch detected, the record reports `passed`; if any case is skipped, unavailable, or errored, or any seeded mismatch is not detected, it does not report `passed`. | Test |
+| FR-237-AC-6 | Given an independent reviewer with identified tested case authors, a clean supported environment, every released case selected and completing with its expected result, and every seeded output mismatch detected, the record reports `passed`; if any case is unselected, skipped, unavailable, or errored, or any seeded mismatch is not detected, it does not report `passed`. | Test |
 
 ## Dependencies
 

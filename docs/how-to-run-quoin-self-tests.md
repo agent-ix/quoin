@@ -151,6 +151,10 @@ of written files. Each test is changed only in the channels it compares. A
 changed output counts as detected when the test then fails on an assertion,
 which the record quotes; read it to see that the test failed for that output.
 
+Compare `builtFromRevision` in the record with the commit of the release tag in
+the upstream repository: a tag made only in a local clone can make a local build
+look released.
+
 | `outcome` | Meaning |
 | --- | --- |
 | `passed` | Every test of the kit passed and failed on each changed output, the reviewer and authors are named, and the stated revision is that of a release build |
