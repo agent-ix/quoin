@@ -11,6 +11,12 @@ type: FR
 
 # FR-024: Expose plugin and catalog operations as a stable library API
 
+> **⛔ Withdrawn — 2026-11-29.** This requirement is withdrawn and is not
+> implemented. Quoin is a native Rust CLI: it ships no `@agent-ix/quoin`
+> JavaScript package and exports no library API. The text below is retained for
+> history. It describes what was required, not what is required. The ids are not
+> reused.
+
 ## Description
 
 The package SHALL export its plugin install/list/remove and catalog-loading
@@ -47,9 +53,9 @@ not only the command line.
 
 | ID          | Criteria                                                                                             | Verification           |
 | ----------- | ---------------------------------------------------------------------------------------------------- | ---------------------- |
-| FR-024-AC-1 | The package entry point exports the named plugin and catalog operations                              | None (no native test is tagged to this criterion; PLAT-1045) |
-| FR-024-AC-2 | A plugin installed through `installPlugin` is listed by `listPlugins` and assembled by `loadCatalog` | None (no native test is tagged to this criterion; PLAT-1045) |
-| FR-024-AC-3 | A library-performed install/removal targets the same shared store the CLI uses                       | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-024-AC-1 | The package entry point exports the named plugin and catalog operations                              | Withdrawn |
+| FR-024-AC-2 | A plugin installed through `installPlugin` is listed by `listPlugins` and assembled by `loadCatalog` | Withdrawn |
+| FR-024-AC-3 | A library-performed install/removal targets the same shared store the CLI uses                       | Withdrawn |
 
 ## Dependencies
 
