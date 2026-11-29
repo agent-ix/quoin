@@ -74,3 +74,45 @@ fn unknown_operations_malformed_json_and_escaping_paths_refuse_without_writing()
 
     assert_eq!(tree(scratch.path()), before);
 }
+
+/// A root that is left through a symlink: as the source of a read, and as the
+/// store a write would land in.
+#[cfg(unix)]
+#[trace("FR-096-AC-3")]
+#[test]
+fn a_symlink_leading_out_of_the_root_is_refused_without_writing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = scratch.path().join("repo");
+    let outside = scratch.path().join("outside");
+    std::fs::create_dir_all(repo.join("spec")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("secret.bin"), b"outside").unwrap();
+    std::fs::write(repo.join("inside.bin"), b"inside").unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.bin"), repo.join("link.bin")).unwrap();
+    std::os::unix::fs::symlink(&outside, repo.join("spec/evidence")).unwrap();
+    let before = tree(scratch.path());
+    let attach = |source: &str| {
+        dispatch(
+            "measurement.attach",
+            &json!({
+                "repo": repo.to_str().unwrap(),
+                "path": source,
+                "media_type": "application/x-profile"
+            }),
+            &RuntimeSettings::default(),
+        )
+        .unwrap_err()
+    };
+
+    let read = attach("link.bin");
+    assert_eq!(read.code, CoreErrorCode::BadRequest);
+    assert_eq!(read.outcome(), Outcome::Invalid);
+    assert!(read.message.contains("is a symbolic link"), "{read}");
+
+    let write = attach("inside.bin");
+    assert_eq!(write.code, CoreErrorCode::Refused);
+    assert_eq!(write.outcome(), Outcome::Refused);
+    assert!(write.message.contains("is a symlink"), "{write}");
+
+    assert_eq!(tree(scratch.path()), before);
+}

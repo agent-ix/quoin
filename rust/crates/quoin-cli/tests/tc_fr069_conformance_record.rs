@@ -55,7 +55,8 @@ fn a_recorded_conformance_run_binds_through_criterion_targets() {
     fs::write(repo.path().join("spec/FR-001.md"), SPEC).expect("spec document");
     let failing = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"broken","status":"mismatch","trace_ids":["TC-FAILING"]}"#;
     let results = home.path().join("results.jsonl");
-    fs::write(&results, format!("{}\n{failing}\n", REAL_ROWS.trim_end())).expect("results");
+    let rows = format!("{}\n{failing}\n", REAL_ROWS.trim_end());
+    fs::write(&results, &rows).expect("results");
 
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args([
@@ -102,16 +103,13 @@ fn a_recorded_conformance_run_binds_through_criterion_targets() {
         .expect("run record persists"),
     )
     .expect("stored run is JSON");
-    let produced = REAL_ROWS
+    let produced = rows
         .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("real row")["trace_ids"].clone())
+        .map(|line| serde_json::from_str::<Value>(line).expect("producer row")["trace_ids"].clone())
         .collect::<Vec<_>>();
-    for (entry, ids) in run["entries"]
-        .as_array()
-        .expect("entries")
-        .iter()
-        .zip(&produced)
-    {
+    let entries = run["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), produced.len(), "one entry per producer row");
+    for (entry, ids) in entries.iter().zip(&produced) {
         assert_eq!(&entry["traceIds"], ids);
     }
 

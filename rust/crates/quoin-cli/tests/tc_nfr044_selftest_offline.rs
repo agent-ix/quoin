@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! A self-test run needs no network and no source checkout (NFR-044).
+//! `quoin selftest --run` itself needs no network (NFR-044).
 
 #![cfg(target_os = "linux")]
 #![allow(
@@ -19,15 +19,22 @@ const CASES: [&str; 2] = [
 ];
 
 /// The run is made in a network namespace with no interface, from an empty
-/// working directory and an empty `HOME`, with the runner already installed.
+/// working directory and an empty `HOME`, with a stub runner already installed.
+/// This shows that orchestrating a run and writing its record need no network;
+/// it says nothing about what the released runner's own cases need.
 #[trace("NFR-044-M-1")]
 #[test]
+#[ignore = "needs unprivileged user namespaces (unshare -rn); run with --ignored"]
 fn a_self_test_run_succeeds_with_the_network_disabled_and_an_empty_home() {
-    let probe = Command::new("unshare").args(["-rn", "true"]).output();
-    if !probe.is_ok_and(|output| output.status.success()) {
-        eprintln!("skipped: unshare -rn (a network namespace) is unavailable here");
-        return;
-    }
+    let probe = Command::new("unshare")
+        .args(["-rn", "true"])
+        .output()
+        .expect("unshare is installed");
+    assert!(
+        probe.status.success(),
+        "unshare -rn (a network namespace) is unavailable here: {}",
+        String::from_utf8_lossy(&probe.stderr)
+    );
     let root = tempfile::tempdir().expect("temporary root");
     let work = root.path().join("work");
     let home = root.path().join("home");

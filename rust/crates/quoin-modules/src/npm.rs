@@ -552,6 +552,104 @@ mod tests {
         }
     }
 
+    /// Resolve `demo@1.0.0` from the two given response bodies.
+    fn resolve_bodies(metadata: Vec<u8>, tarball: Vec<u8>) -> Result<(), ModulesError> {
+        let transport = FixtureTransport::new(vec![
+            response("https://registry.npmjs.org/demo/1.0.0", metadata),
+            response("https://registry.npmjs.org/demo/-/demo-1.0.0.tgz", tarball),
+        ]);
+        let temp = tempfile::tempdir().expect("temp cache");
+        resolve_package(
+            temp.path(),
+            &Source::Npm {
+                package: "demo".to_owned(),
+                version: Some("1.0.0".to_owned()),
+                registry: None,
+            },
+            &transport,
+        )
+        .map(drop)
+    }
+
+    #[trace("FR-187-CON-3")]
+    #[test]
+    fn metadata_body_at_the_limit_is_accepted() {
+        let mut metadata = version_metadata("1.0.0");
+        metadata.resize(16 * 1024 * 1024, b' ');
+        resolve_bodies(
+            metadata,
+            archive(&[("package/manifest.yaml", b"id: demo\n")]),
+        )
+        .expect("16 MiB of metadata is within the bound");
+    }
+
+    #[trace("FR-187-CON-4")]
+    #[test]
+    fn compressed_tarball_at_the_limit_is_accepted() {
+        // Bytes after the gzip stream count toward the compressed size.
+        let mut tarball = archive(&[("package/manifest.yaml", b"id: demo\n")]);
+        tarball.resize(64 * 1024 * 1024, 0);
+        resolve_bodies(version_metadata("1.0.0"), tarball)
+            .expect("64 MiB compressed is within the bound");
+    }
+
+    #[trace("FR-187-CON-5")]
+    #[test]
+    fn extracted_bytes_at_the_limit_are_accepted() {
+        let size: u64 = 512 * 1024 * 1024;
+        let mut header = tar::Header::new_gnu();
+        header.set_size(size);
+        header.set_mode(0o644);
+        header.set_cksum();
+        let mut tarball = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        tarball
+            .append_data(
+                &mut header,
+                "package/full.bin",
+                std::io::Read::take(std::io::repeat(0), size),
+            )
+            .expect("append a full-size file");
+        let bytes = tarball
+            .into_inner()
+            .expect("finish tar")
+            .finish()
+            .expect("finish gzip");
+        let temp = tempfile::tempdir().expect("temp extraction");
+        extract_package(&bytes, temp.path()).expect("512 MiB is within the bound");
+        assert_eq!(
+            fs::metadata(temp.path().join("full.bin"))
+                .expect("extracted file")
+                .len(),
+            size
+        );
+    }
+
+    #[trace("FR-187-CON-6")]
+    #[test]
+    fn archive_entry_count_at_the_limit_is_accepted() {
+        let mut tarball = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        for index in 0..10_000 {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(0);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tarball
+                .append_data(
+                    &mut header,
+                    format!("package/file-{index}"),
+                    Cursor::new([]),
+                )
+                .expect("append empty file");
+        }
+        let bytes = tarball
+            .into_inner()
+            .expect("finish tar")
+            .finish()
+            .expect("finish gzip");
+        let temp = tempfile::tempdir().expect("temp extraction");
+        extract_package(&bytes, temp.path()).expect("10,000 entries are within the bound");
+    }
+
     #[trace("FR-187-AC-6", "FR-187-CON-3")]
     #[test]
     fn metadata_body_over_limit_is_rejected() {

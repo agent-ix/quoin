@@ -256,6 +256,7 @@ fn source_label(source: &str) -> &str {
         _ => "nothing",
     }
 }
+
 #[implements("FR-013-AC-4")]
 fn available(name: &str, entries: &[serde_json::Value]) -> String {
     let mut names = entries
