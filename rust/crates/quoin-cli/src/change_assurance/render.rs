@@ -5,6 +5,9 @@
 //! `verify-receipt` (FR-068): outcome, reasons, proofs, and the event writer's
 //! claimed approval with its approver, time and meaning together.
 
+use ix_trace_rs::implements;
+
+#[implements("FR-068-AC-13", "FR-068-AC-14")]
 pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Result<String, String> {
     let record_id = receipt
         .get("record_id")
@@ -68,6 +71,12 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
             }
         }
     }
+    append_claimed_approval(&mut lines, receipt);
+    Ok(lines.join("\n"))
+}
+
+#[implements("FR-068-AC-13", "FR-068-AC-14")]
+fn append_claimed_approval(lines: &mut Vec<String>, receipt: &serde_json::Value) {
     if let Some(claim) = receipt
         .get("decision_event")
         .and_then(|event| event.get("claimed_approval"))
@@ -110,12 +119,12 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
                 .to_owned(),
         );
     }
-    Ok(lines.join("\n"))
 }
 
 /// The line that shows a claimed approval's time: the instant with its source
 /// as the signer's claim, or `time missing`. A missing time is never replaced
 /// by another instant.
+#[implements("FR-068-AC-14")]
 fn claimed_time_line(claim: &serde_json::Value) -> String {
     let member = |name: &str| claim.get(name).and_then(serde_json::Value::as_str);
     match (member("signed_at"), member("signed_at_source")) {
