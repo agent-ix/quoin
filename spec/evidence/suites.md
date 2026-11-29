@@ -28,7 +28,7 @@ FR-006).
 
 For the Quoin tag-attestation release-verification result, `SUITE-001` is the
 declared suite. Its required release bindings are `FR-186-AC-1` through
-`FR-186-AC-6`; each criterion must have at least one passing tagged case in the
+`FR-186-AC-8`; each criterion must have at least one passing tagged case in the
 fresh run. The maintained suite
 declaration and binding registry are committed. `make evidence` generates
 run-specific bindings and a run record for the tag; the workflow uploads those

@@ -173,7 +173,7 @@ index; the files are authoritative.
 - [FR-017](./functional/FR-017-reconcile-default-modules.md) — reconcile the default module set into the shared store.
 - [FR-018](./functional/FR-018-map-plugin-sources.md) — map plugin source arguments to typed sources.
 - [FR-019](./functional/FR-019-manage-plugin-registry.md) — install, list, and remove plugins through the registry.
-- [FR-024](./functional/FR-024-plugin-catalog-library-api.md) — expose plugin and catalog operations as a stable library API.
+- [FR-024](./functional/FR-024-plugin-catalog-library-api.md) — expose plugin and catalog operations as a stable library API (withdrawn).
 
 **Workflows**
 
@@ -188,7 +188,7 @@ index; the files are authoritative.
 
 - [FR-023](./functional/FR-023-runtime-configuration.md) — quoin runtime configuration surface (`object: configuration`).
 - [FR-025](./functional/FR-025-resolve-authoring-organization.md) — resolve the authoring organization.
-- [FR-026](./functional/FR-026-dispatch-through-oclif-runner.md) — dispatch commands through the oclif runner.
+- [FR-026](./functional/FR-026-dispatch-through-oclif-runner.md) — dispatch commands through the oclif runner (withdrawn).
 - [FR-027](./functional/FR-027-store-the-authoring-organization.md) — store the authoring organization.
 
 **Assurance evidence and reporting**
