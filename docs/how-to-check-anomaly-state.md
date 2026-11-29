@@ -10,7 +10,7 @@ From the repository root, compare each anomaly record with its git history and r
 
 ## Before you start
 
-Use Quoin 0.38.2 and run the commands from a Git worktree containing the anomaly records.
+Run the commands from a Git worktree containing the anomaly records.
 
 Follow these steps:
 

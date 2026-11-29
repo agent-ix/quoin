@@ -10,7 +10,7 @@ From a project root, inspect the recorded risk chain and compare its decisions w
 
 ## Before you start
 
-Use Quoin 0.38.2. The selected project scope must contain its authored risk records, policy, requirements, and anomaly documents.
+The selected project scope must contain its authored risk records, policy, requirements, and anomaly documents.
 
 Follow these steps:
 

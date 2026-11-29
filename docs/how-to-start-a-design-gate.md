@@ -57,7 +57,7 @@ phase: proposing
 next: ix-flow status design-gate-001
 ```
 
-The run is stored under `$HOME/.ix/flows`. To take it through proposal, checking and your decision, follow the skill's `SKILL.md` in the directory you passed to `--path`.
+The run is stored under `$HOME/.ix/flows`. If you set `IX_HOME`, Quoin stores it under `$IX_HOME/flows`. `ix-flow` does not read `IX_HOME`, so run `ix-flow status design-gate-001 --config-root "$IX_HOME"`. To take it through proposal, checking and your decision, follow the skill's `SKILL.md` in the directory you passed to `--path`.
 
 ## Result
 
