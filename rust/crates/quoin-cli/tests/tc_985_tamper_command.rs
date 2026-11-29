@@ -223,6 +223,42 @@ fn tc_985_104_a_collection_edited_after_intake_is_rejected() {
     );
 }
 
+/// An uncommitted edit the index is told to ignore is still read: the bytes on
+/// disk are compared with HEAD's. A `--repo` below the work tree root is
+/// refused.
+#[test]
+fn an_edit_the_index_hides_is_still_collection_edited() {
+    let repo = tempfile::tempdir().unwrap();
+    init_with_plan(repo.path(), "MP-961-gate.md");
+    record(repo.path(), "2.json", "2026-09-01T00:00:00Z");
+    let relative = format!("{MEASUREMENTS}/verify-rerun-pass.json");
+    git(repo.path(), &["add", &relative]);
+    git(repo.path(), &["commit", "--quiet", "-m", "record the pass"]);
+    git(
+        repo.path(),
+        &["update-index", "--assume-unchanged", &relative],
+    );
+    let stored = repo.path().join(&relative);
+    let mut collection: Value =
+        serde_json::from_str(&std::fs::read_to_string(&stored).unwrap()).unwrap();
+    collection["environment"]["runner"] = json!("edited-after-the-fact");
+    std::fs::write(&stored, collection.to_string()).unwrap();
+
+    let (_, payload, _) = verdict(repo.path(), "MP-961");
+    assert!(
+        reasons(&payload).contains(&"collection_edited".to_owned()),
+        "{payload}"
+    );
+
+    let output = quoin(
+        &repo.path().join("spec"),
+        &["measurement", "verify", "--plan", "MP-961"],
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("not the root"), "{stderr}");
+}
+
 /// The plan document's own objective, estimator, decision rule or protected
 /// apparatus changing between two committed revisions that share a
 /// `definition_version` is `definition_changed_without_version_bump`

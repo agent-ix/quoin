@@ -6,7 +6,10 @@
 //! `quoin measurement verify` and `quoin report` obtain the order here and
 //! nowhere else, so the two name the same pair of collections (FR-132-AC-15).
 
+use std::path::Path;
+
 use ix_trace_rs::implements;
+use quoin_store::trusted_git::{self, is_work_tree_root};
 
 /// The intake order handed to the checker, where it came from, and what the
 /// operator should be told about it.
@@ -30,7 +33,8 @@ pub(crate) struct IntakeOrder {
 /// collections merged together. `--no-renames` makes a moved file count as
 /// added where it now lives.
 ///
-/// A directory that is not a git work tree has no order, and says so. A
+/// A directory that is not in a git repository has no order, and says so. One
+/// that is in a repository but is not its work tree root is refused. A
 /// shallow clone's history is truncated, so its first-add commits are not
 /// the real ones: the order is dropped and the checker reports
 /// `order_unattested`. Any other git failure is an error, not a silent
@@ -38,13 +42,11 @@ pub(crate) struct IntakeOrder {
 #[implements("FR-108-AC-2")]
 pub(crate) fn intake_order(repo: &str) -> Result<IntakeOrder, String> {
     let git = |arguments: &[&str]| {
-        std::process::Command::new("git")
-            .args(["-C", repo])
-            .args(arguments)
+        trusted_git::command(repo, arguments)
             .output()
             .map_err(|error| format!("cannot run git: {error}"))
     };
-    let inside = git(&["rev-parse", "--is-inside-work-tree"])?;
+    let inside = git(&["rev-parse", "--git-dir"])?;
     if !inside.status.success() {
         return Ok(IntakeOrder {
             groups: Vec::new(),
@@ -54,6 +56,9 @@ pub(crate) fn intake_order(repo: &str) -> Result<IntakeOrder, String> {
                 String::from_utf8_lossy(&inside.stderr).trim()
             )),
         });
+    }
+    if !is_work_tree_root(Path::new(repo)) {
+        return Err(format!("{repo} is not the root of its git work tree"));
     }
     let shallow = git(&["rev-parse", "--is-shallow-repository"])?;
     if String::from_utf8_lossy(&shallow.stdout).trim() == "true" {

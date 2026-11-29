@@ -672,6 +672,9 @@ fn fresh_formal_rule_status(
 
 /// The checked-out commit, as `git` measures it.
 fn measured_head(repo: &str) -> Option<String> {
+    if !quoin_store::trusted_git::is_work_tree_root(Path::new(repo)) {
+        return None;
+    }
     let output = git(repo, &["rev-parse", "--verify", "HEAD"]).ok()?;
     let head = String::from_utf8(output.stdout).ok()?.trim().to_owned();
     (output.status.success() && valid_object_id(&head)).then_some(head)
@@ -952,7 +955,7 @@ fn first_pair_introduction(repo: &str, pair: EvidencePair<'_>) -> Option<String>
 /// The first first-parent commit that added all of `files` together, when it
 /// added them with exactly these bytes.
 pub(crate) fn introducing_commit(repo: &str, files: &[(String, &[u8])]) -> Option<String> {
-    if files.is_empty() {
+    if files.is_empty() || !quoin_store::trusted_git::is_work_tree_root(Path::new(repo)) {
         return None;
     }
     let mut arguments = vec![
@@ -1006,7 +1009,7 @@ fn git_show(repo: &str, commit: &str, path: &str) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn git(repo: &str, arguments: &[&str]) -> Result<Output, std::io::Error> {
-    crate::trusted_git::command(repo, arguments).output()
+    quoin_store::trusted_git::command(repo, arguments).output()
 }
 
 fn valid_object_id(value: &str) -> bool {

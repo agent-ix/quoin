@@ -169,3 +169,19 @@ fn tc_1049_004_a_dirty_claim_on_a_dirty_tree_and_a_clean_claim_on_a_clean_tree_a
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stored_state(other.path()), "dirty");
 }
+
+#[test]
+fn a_clean_claim_over_an_index_that_hides_a_file_is_stored_unverified() {
+    let repo = tempfile::tempdir().unwrap();
+    with_plan(repo.path());
+    std::fs::write(repo.path().join("spec/source.txt"), "committed\n").unwrap();
+    let head = init_git(repo.path());
+    git(
+        repo.path(),
+        &["update-index", "--assume-unchanged", "spec/source.txt"],
+    );
+    std::fs::write(repo.path().join("spec/source.txt"), "edited\n").unwrap();
+    let output = record(repo.path(), &head, "clean");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stored_state(repo.path()), "unverified");
+}

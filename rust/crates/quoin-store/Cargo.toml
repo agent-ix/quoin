@@ -22,6 +22,7 @@ engineering-assurance = { workspace = true, features = ["atomic-publish"] }
 ix-trace-rs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 
 # Unix only: the Windows release target has neither flag, and takes its own
 # path in `read_regular_file_bounded`. Already resolves once in the graph (aws-lc-sys's

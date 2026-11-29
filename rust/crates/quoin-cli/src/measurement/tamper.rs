@@ -40,6 +40,7 @@ use std::path::Path;
 use quoin_measurement::MeasurementPlan;
 use quoin_measurement::plans::{PlanLoadOptions, definition_changed_without_version_bump};
 use quoin_measurement::source::{DiskMeasurement, MeasurementSource as _};
+use quoin_store::trusted_git::{self, Change, head_changes};
 
 use crate::intake_order::MEASUREMENTS_DIRECTORY;
 
@@ -62,9 +63,7 @@ pub(super) fn to_wire(collections: Vec<TamperedCollection>) -> serde_json::Value
 }
 
 fn git(repo: &str, arguments: &[&str]) -> Result<std::process::Output, String> {
-    std::process::Command::new("git")
-        .args(["-C", repo])
-        .args(arguments)
+    trusted_git::command(repo, arguments)
         .output()
         .map_err(|error| format!("cannot run git: {error}"))
 }
@@ -162,31 +161,18 @@ pub(super) fn deleted_and_edited(
     }
     // The work tree against `HEAD`: `measurement.verify` reads the work
     // tree, so an uncommitted edit or removal is as much tampering as a
-    // committed one. A new, uncommitted collection (`A`, or untracked) is an
-    // intake not yet committed, not a change to one.
-    if let Ok(diff) = git(
-        repo,
-        &[
-            "diff",
-            "--no-renames",
-            "--relative",
-            "--name-status",
-            "HEAD",
-            "--",
-            MEASUREMENTS_DIRECTORY,
-        ],
-    ) && diff.status.success()
+    // committed one. A new, uncommitted collection is an intake not yet
+    // committed, not a change to one. The bytes are compared, so no index
+    // flag or filter hides one.
+    for (path, change) in head_changes(Path::new(repo), MEASUREMENTS_DIRECTORY).unwrap_or_default()
     {
-        for line in String::from_utf8_lossy(&diff.stdout).lines() {
-            let Some((status, id)) = status_line(line) else {
-                continue;
-            };
-            let history = histories.entry(id).or_default();
-            match status {
-                'M' => history.edited = true,
-                'D' => history.removed_from = Some("HEAD".to_owned()),
-                _ => {}
-            }
+        let Some(id) = id_of(&path) else {
+            continue;
+        };
+        let history = histories.entry(id).or_default();
+        match change {
+            Change::Different => history.edited = true,
+            Change::Missing => history.removed_from = Some("HEAD".to_owned()),
         }
     }
     let mut deleted = Vec::new();

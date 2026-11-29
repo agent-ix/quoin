@@ -8,20 +8,22 @@
 //! treats `sources` as opaque, and only this binary has git, so the claim is
 //! checked here, before the collection is published:
 //!
-//! - inside a git work tree, a source whose `revision` resolves to a commit
+//! - at a git work tree root, a source whose `revision` resolves to a commit
 //!   there is checkable: a `clean` claim must match a work tree with no
 //!   uncommitted change outside the measurement store, or the record is
 //!   refused;
 //! - a source whose `revision` does not resolve in `--repo` (it may belong to
-//!   another repository), and every source outside a git work tree, cannot be
-//!   checked, so its `sourceState` is rewritten to `unverified`. A claim of
-//!   `clean` is never stored when it could not be checked.
+//!   another repository), and every source where `--repo` is not a work tree
+//!   root or the index hides files, cannot be checked, so its `sourceState`
+//!   is rewritten to `unverified`. A claim of `clean` is never stored when it
+//!   could not be checked.
 //!
 //! `revision` and `sourceState` come from the collection file and are
 //! attacker-controlled: a revision reaches git only after `--end-of-options`.
 
-use std::process::Output;
+use std::path::Path;
 
+use quoin_store::trusted_git::{self, Untracked, matches_head};
 use serde_json::Value;
 
 use crate::intake_order::MEASUREMENTS_DIRECTORY;
@@ -29,22 +31,9 @@ use crate::intake_order::MEASUREMENTS_DIRECTORY;
 /// The `sourceState` stored when the claim could not be checked.
 pub(super) const UNVERIFIED: &str = "unverified";
 
-fn git(repo: &str, arguments: &[&str]) -> Option<Output> {
-    std::process::Command::new("git")
-        .args(["-C", repo])
-        .args(arguments)
-        .output()
-        .ok()
-}
-
-fn in_work_tree(repo: &str) -> bool {
-    git(repo, &["rev-parse", "--is-inside-work-tree"])
-        .is_some_and(|output| output.status.success() && output.stdout.starts_with(b"true"))
-}
-
 fn revision_exists(repo: &str, revision: &str) -> bool {
-    git(
-        repo,
+    trusted_git::read(
+        Path::new(repo),
         &[
             "rev-parse",
             "--verify",
@@ -53,22 +42,15 @@ fn revision_exists(repo: &str, revision: &str) -> bool {
             &format!("{revision}^{{commit}}"),
         ],
     )
-    .is_some_and(|output| output.status.success())
+    .is_some()
 }
 
-/// Whether the work tree has an uncommitted change outside the measurement
-/// store (recording a collection must not make the next one look dirty).
-fn is_dirty(repo: &str) -> Result<bool, String> {
+/// Whether the work tree holds what HEAD holds outside the measurement store
+/// (recording a collection must not make the next one look dirty). `None`
+/// when that cannot be established.
+fn is_clean(repo: &str) -> Option<bool> {
     let exclude = format!(":(exclude){MEASUREMENTS_DIRECTORY}");
-    let output = git(repo, &["status", "--porcelain", "--", ".", &exclude])
-        .ok_or_else(|| "cannot run git to check the source state".to_owned())?;
-    if !output.status.success() {
-        return Err(format!(
-            "git status failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(!output.stdout.is_empty())
+    matches_head(Path::new(repo), &[".", &exclude], Untracked::MustBeIgnored)
 }
 
 /// Check or downgrade the sources `record` attests, in place.
@@ -85,13 +67,12 @@ pub(super) fn attest(repo: &str, record: &mut Value) -> Result<(), String> {
     else {
         return Ok(());
     };
-    let checkable = in_work_tree(repo);
-    let dirty = if checkable { is_dirty(repo)? } else { false };
+    let clean = is_clean(repo);
     for (name, source) in sources {
         let Some(source) = source.as_object_mut() else {
             continue;
         };
-        let resolves = checkable
+        let resolves = clean.is_some()
             && source
                 .get("revision")
                 .and_then(Value::as_str)
@@ -103,7 +84,9 @@ pub(super) fn attest(repo: &str, record: &mut Value) -> Result<(), String> {
             );
             continue;
         }
-        if dirty && source.get("sourceState").and_then(Value::as_str) == Some("clean") {
+        if clean == Some(false)
+            && source.get("sourceState").and_then(Value::as_str) == Some("clean")
+        {
             return Err(format!(
                 "verificationStack.sources.{name}.sourceState: claims clean but {repo} has \
                  uncommitted changes"

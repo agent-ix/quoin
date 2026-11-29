@@ -14,9 +14,9 @@ use quoin_evidence::qualify::manual::{
     AdmittedInspection, AdmittedWaiver, CiNotApplicable, INSPECTION_PROTOCOL, InspectedTarget,
     InspectionAttestation, Signed, Signer, WAIVER_PROTOCOL, Waiver,
 };
+use quoin_store::trusted_git::{Untracked, is_work_tree_root, matches_head};
 
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
-use crate::trusted_git::{index_is_compared, read, untracked_are_ignored};
 
 /// Where the store holds Inspection attestations.
 const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
@@ -49,11 +49,13 @@ fn held(repo: &str, revision: &str, file: &str) -> Result<Option<Vec<u8>>, Strin
     Ok(output.status.success().then_some(output.stdout))
 }
 
-/// Whether the checkout has its whole history. A shallow one cannot show who
-/// introduced or removed a record, so it admits nobody.
+/// Whether the checkout is a work tree root with its whole history. A shallow
+/// one cannot show who introduced or removed a record, and a subdirectory or a
+/// moved work tree is not the repository asked about, so neither admits anybody.
 pub(crate) fn complete_history(repo: &str) -> bool {
-    git(repo, &["rev-parse", "--is-shallow-repository"])
-        .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"false"))
+    is_work_tree_root(Path::new(repo))
+        && git(repo, &["rev-parse", "--is-shallow-repository"])
+            .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"false"))
 }
 
 /// A signed record that a later commit removed or rewrote refuses the read
@@ -223,8 +225,7 @@ fn sign<T>(
 }
 
 /// Whether every material path existed at `performed` and is unchanged at
-/// `head`; `None` when that cannot be established, as with an index that hides
-/// files.
+/// `head` and in the work tree; `None` when that cannot be established.
 #[implements("FR-116-AC-22")]
 fn material_unchanged(
     repo: &str,
@@ -232,21 +233,11 @@ fn material_unchanged(
     head: &str,
     material: &[String],
 ) -> Option<bool> {
-    if material.is_empty() || !index_is_compared(repo)? {
+    if material.is_empty() {
         return None;
     }
-    // An edit to a committed ignore rule could hide an untracked file.
-    let mut unchanged = read(
-        repo,
-        &[
-            "status",
-            "--porcelain",
-            "--untracked-files=no",
-            "--",
-            ":(top,glob)**/.gitignore",
-        ],
-    )?
-    .is_empty();
+    let mut unchanged = true;
+    let mut literals = Vec::new();
     for path in material {
         if !relative(path) {
             return None;
@@ -265,7 +256,6 @@ fn material_unchanged(
                 "--quiet",
                 "--no-ext-diff",
                 "--no-textconv",
-                "--ignore-submodules=none",
                 "--end-of-options",
                 performed,
                 head,
@@ -279,23 +269,12 @@ fn material_unchanged(
             Some(1) => unchanged = false,
             _ => return None,
         }
-        // What the checkout holds beyond its HEAD was not inspected either.
-        let uncommitted = read(
-            repo,
-            &[
-                "status",
-                "--porcelain",
-                "--untracked-files=no",
-                "--ignore-submodules=none",
-                "--",
-                &literal,
-            ],
-        )?;
-        if !uncommitted.is_empty() || !untracked_are_ignored(repo, &[&literal])? {
-            unchanged = false;
-        }
+        literals.push(literal);
     }
-    Some(unchanged)
+    // What the checkout holds beyond its HEAD was not inspected either.
+    let literals = literals.iter().map(String::as_str).collect::<Vec<_>>();
+    let checked_out = matches_head(Path::new(repo), &literals, Untracked::MustBeIgnored)?;
+    Some(unchanged && checked_out)
 }
 
 /// An attestation of a protocol this build does not read keeps only the
@@ -852,6 +831,151 @@ mod tests {
             plain(root, &["log", "--diff-filter=A", "--format=%H", "--", FILE]).trim(),
             head
         );
+    }
+
+    #[test]
+    fn a_clean_filter_does_not_hide_an_edit() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let attributes = root.join(".git/info/attributes");
+        fs::create_dir_all(attributes.parent().expect("info")).expect("info");
+        fs::write(&attributes, format!("{MATERIAL} filter=hide\n")).expect("attributes");
+        plain(root, &["config", "filter.hide.clean", "echo before"]);
+        fs::write(root.join(MATERIAL), "hidden\n").expect("material");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[test]
+    fn a_trusted_stat_cache_does_not_hide_an_edit() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let write = |content: &str| {
+            fs::write(root.join(MATERIAL), content).expect("material");
+            fs::File::options()
+                .write(true)
+                .open(root.join(MATERIAL))
+                .expect("open")
+                .set_modified(past)
+                .expect("mtime");
+        };
+        plain(root, &["config", "core.checkStat", "minimal"]);
+        plain(root, &["config", "core.trustctime", "false"]);
+        write("before\n");
+        plain(root, &["update-index", "--really-refresh"]);
+        write("edited\n");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    #[test]
+    fn an_ignored_mode_change_and_a_staged_edit_are_not_current() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let mode = |mode| {
+            fs::set_permissions(root.join(MATERIAL), fs::Permissions::from_mode(mode))
+                .expect("mode");
+        };
+        plain(root, &["config", "core.fileMode", "false"]);
+        mode(0o755);
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false), "core.fileMode");
+        mode(0o644);
+        assert_eq!(current(root, &head, &head), Some(true));
+
+        fs::write(root.join(MATERIAL), "staged\n").expect("material");
+        plain(root, &["add", "--", MATERIAL]);
+        fs::write(root.join(MATERIAL), "before\n").expect("material");
+        assert_eq!(current(root, &head, &head), Some(false), "staged");
+    }
+
+    #[test]
+    fn a_moved_work_tree_or_a_subdirectory_is_unevaluated() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let path = root.to_str().expect("path");
+        let subdirectory = root.join("docs");
+        let material = ["a.md".to_owned()];
+        assert_eq!(
+            material_unchanged(
+                subdirectory.to_str().expect("path"),
+                &head,
+                &head,
+                &material
+            ),
+            None
+        );
+        assert!(!complete_history(subdirectory.to_str().expect("path")));
+
+        let elsewhere = tempfile::tempdir().expect("elsewhere");
+        fs::create_dir(elsewhere.path().join("docs")).expect("docs");
+        for (file, content) in [
+            (MATERIAL, "before\n"),
+            ("docs/a.md", "a\n"),
+            (".gitignore", "*.log\n"),
+        ] {
+            fs::write(elsewhere.path().join(file), content).expect("copy");
+        }
+        plain(
+            root,
+            &[
+                "config",
+                "core.worktree",
+                elsewhere.path().to_str().expect("path"),
+            ],
+        );
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        assert_eq!(plain_status(root).matches(MATERIAL).count(), 0);
+        assert_eq!(current(root, &head, &head), None);
+        assert!(!complete_history(path));
+        let bytes = attestation().to_string();
+        assert_eq!(
+            introducing_commit(path, &[(FILE.to_owned(), bytes.as_bytes())]),
+            None
+        );
+    }
+
+    /// A signature program the repository names, with log signatures shown,
+    /// would write into the output the introducing commit is read from.
+    #[test]
+    fn a_configured_signature_program_never_runs() {
+        let (repo, _) = repository(&json!({"kept": true}), "spec/kept.json");
+        let root = repo.path();
+        let tools = tempfile::tempdir().expect("tools");
+        let program = tools.path().join("gpg");
+        let ran = tools.path().join("ran");
+        quoin_test_support::write_script(
+            &program,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n*--verify*) : > '{}'; echo 'commit 0000000000000000000000000000000000000000' >&2;;\n*) cat >/dev/null; printf '\\n[GNUPG:] SIG_CREATED \\n' >&2; printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nfake\\n-----END PGP SIGNATURE-----\\n';;\nesac\n",
+                ran.display()
+            )
+            .as_bytes(),
+        )
+        .expect("program");
+        plain(
+            root,
+            &["config", "gpg.program", program.to_str().expect("path")],
+        );
+        plain(root, &["config", "log.showSignature", "true"]);
+        fs::create_dir_all(root.join(FILE).parent().expect("parent")).expect("directory");
+        let bytes = attestation().to_string();
+        fs::write(root.join(FILE), &bytes).expect("record");
+        plain(root, &["add", "--", FILE]);
+        plain(root, &["commit", "-q", "-S", "-m", "signed record"]);
+        let introduced = run_git(root, &["rev-parse", "HEAD"]);
+
+        let found = introducing_commit(
+            root.to_str().expect("path"),
+            &[(FILE.to_owned(), bytes.as_bytes())],
+        );
+        assert_eq!(found.as_deref(), Some(introduced.as_str()));
+        assert!(!ran.exists(), "the repository's gpg.program ran");
+        plain(root, &["log", "-1"]);
+        assert!(ran.exists(), "plain git runs it");
     }
 
     #[trace("FR-116-AC-17")]

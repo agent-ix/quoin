@@ -5,9 +5,10 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use engineering_assurance::campaign::{CampaignDefinition, CampaignSource};
+use quoin_store::trusted_git::{self, Untracked, is_work_tree_root, matches_head};
 
 use crate::source::MemoryMeasurement;
 use thiserror::Error;
@@ -207,10 +208,7 @@ fn git(
     args: &[&str],
     max_bytes: u64,
 ) -> Result<Vec<u8>, SourceError> {
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(path)
-        .args(args)
+    let mut child = trusted_git::command(path, args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -297,31 +295,25 @@ fn verify_source(source: &CampaignSource, path: &Path) -> Result<VerifiedSource,
         message: error.to_string(),
     })?;
     // Manifest paths are relative to the repository root, so the checkout is it.
-    let toplevel = git(
-        &checkout,
-        "show-toplevel",
-        &["rev-parse", "--show-toplevel"],
-        4096,
-    )?;
-    let toplevel = String::from_utf8_lossy(&toplevel);
-    let is_root = Path::new(toplevel.trim_end_matches('\n'))
-        .canonicalize()
-        .is_ok_and(|root| root == checkout);
-    if !is_root {
+    if !is_work_tree_root(&checkout) {
         return Err(SourceError::Git {
             operation: "show-toplevel",
             path: checkout,
             message: "checkout is not the repository root".to_owned(),
         });
     }
-    let status = git(
-        path,
-        "status",
-        &["status", "--porcelain", "--untracked-files=no"],
-        MAX_SOURCE_MANIFEST_BYTES,
-    )?;
-    if !status.is_empty() {
-        return Err(SourceError::Dirty(path.to_path_buf()));
+    match matches_head(&checkout, &[":/"], Untracked::Ignored) {
+        Some(true) => {}
+        Some(false) => return Err(SourceError::Dirty(path.to_path_buf())),
+        None => {
+            return Err(SourceError::Git {
+                operation: "compare",
+                path: checkout,
+                message: "tracked files cannot be compared with HEAD; \
+                          an index entry may be assume-unchanged or skip-worktree"
+                    .to_owned(),
+            });
+        }
     }
     let manifest = git(
         path,
@@ -389,6 +381,34 @@ mod tests {
                 refused,
                 Err(SourceError::Git {
                     operation: "show-toplevel",
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
+
+        // A clean filter makes `git status` report an edited file as clean.
+        let attributes = repo.path().join(".git/info/attributes");
+        std::fs::create_dir_all(attributes.parent().expect("info")).expect("info");
+        std::fs::write(&attributes, "sub/x filter=hide\n").expect("attributes");
+        run(
+            repo.path(),
+            &["config", "filter.hide.clean", "echo tracked"],
+        );
+        std::fs::write(repo.path().join("sub/x"), b"changed").expect("edit");
+        let refused = verify_source(&source, repo.path());
+        assert!(matches!(refused, Err(SourceError::Dirty(_))), "{refused:?}");
+
+        run(
+            repo.path(),
+            &["update-index", "--assume-unchanged", "sub/x"],
+        );
+        let refused = verify_source(&source, repo.path());
+        assert!(
+            matches!(
+                refused,
+                Err(SourceError::Git {
+                    operation: "compare",
                     ..
                 })
             ),

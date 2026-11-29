@@ -4,8 +4,8 @@
 //! Retained validation-report generation and sign-off verification (FR-217, FR-218, FR-220).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::Command as ProcessCommand;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
@@ -15,6 +15,7 @@ use quoin_completeness::{
 };
 use quoin_core::error::{CoreError, CoreErrorCode};
 use quoin_core::protocol::Response;
+use quoin_store::trusted_git::{self, is_work_tree_root};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -1590,11 +1591,17 @@ fn report_revision(
     let report = report
         .strip_prefix(&repo)
         .map_err(|_| "validation report must be inside --repo".to_owned())?;
-    let output = ProcessCommand::new("git")
-        .arg("-C")
-        .arg(&repo)
-        .args(["log", "-1", "--format=%H", "--"])
-        .arg(report)
+    if !is_work_tree_root(&repo) {
+        return Err("--repo is not the root of its git work tree".to_owned());
+    }
+    let arguments = [
+        OsStr::new("log"),
+        OsStr::new("-1"),
+        OsStr::new("--format=%H"),
+        OsStr::new("--"),
+        report.as_os_str(),
+    ];
+    let output = trusted_git::command(&repo, &arguments)
         .output()
         .map_err(|error| format!("git is unavailable: {error}"))?;
     if !output.status.success() {
@@ -1607,7 +1614,24 @@ fn report_revision(
         .map_err(|error| format!("git returned a non-UTF-8 commit id: {error}"))?
         .trim()
         .to_owned();
-    Ok((!revision.is_empty()).then_some((repo, report_directory, revision)))
+    // The signature covers the committed bytes, so the report and the record
+    // naming who rated it must be the ones on disk.
+    let signed = !revision.is_empty()
+        && [report, &report.with_extension("json")]
+            .into_iter()
+            .all(|file| committed_on_disk(&repo, &revision, file));
+    Ok(signed.then_some((repo, report_directory, revision)))
+}
+
+/// Whether the file on disk holds exactly the bytes `revision` holds for it.
+fn committed_on_disk(repo: &Path, revision: &str, file: &Path) -> bool {
+    let Some(name) = file.to_str() else {
+        return false;
+    };
+    let committed = trusted_git::read(repo, &["cat-file", "blob", &format!("{revision}:{name}")]);
+    committed.is_some_and(|committed| {
+        std::fs::read(repo.join(file)).is_ok_and(|on_disk| on_disk == committed)
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -1675,6 +1699,48 @@ fn cell(value: &str) -> String {
 mod tests {
     use super::*;
     use ix_trace_rs::trace;
+
+    fn fixture_git(repo: &Path, arguments: &[&str]) {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args([
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=f@example.invalid",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(arguments)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "git {arguments:?}");
+    }
+
+    #[test]
+    fn signoff_reads_only_the_report_bytes_its_commit_holds() {
+        let repo = tempfile::tempdir().expect("repository");
+        let root = repo.path();
+        let md = root.join("validation-report.md");
+        let json = root.join("validation-report.json");
+        std::fs::write(&md, "# report\n").expect("report");
+        std::fs::write(&json, "{\"ratedBy\":\"quality\"}").expect("record");
+        fixture_git(root, &["init", "-q"]);
+        fixture_git(root, &["add", "."]);
+        fixture_git(root, &["commit", "-q", "-m", "report"]);
+        let signed = || report_revision(root, root).expect("revision").is_some();
+        assert!(signed());
+
+        std::fs::write(&json, "{\"ratedBy\":\"other\"}").expect("record");
+        assert!(!signed(), "edited record");
+        std::fs::write(&json, "{\"ratedBy\":\"quality\"}").expect("record");
+        fixture_git(
+            root,
+            &["update-index", "--assume-unchanged", "validation-report.md"],
+        );
+        std::fs::write(&md, "# edited\n").expect("report");
+        assert!(!signed(), "edited report");
+    }
 
     fn run_input(tool: &str, case_status: &str, rating: &str, includes_quire_cli: bool) -> Value {
         let mut documents = vec![
