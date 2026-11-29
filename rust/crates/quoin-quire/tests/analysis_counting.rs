@@ -1231,6 +1231,7 @@ fn count_with_execution(store: &Recorded, tweak: impl Fn(&mut CiExecution)) -> C
     })
 }
 
+#[trace("FR-184-AC-20", "FR-184-AC-24")]
 #[test]
 fn a_differing_or_absent_context_value_gives_no_positive_decision() {
     let store = satisfied_store(&[AC1]);

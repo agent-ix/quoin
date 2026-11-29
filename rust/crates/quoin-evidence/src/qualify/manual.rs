@@ -7,6 +7,7 @@
 //! Pure: the host reads the file, verifies the commit signature and compares
 //! the inspected material; this module only judges what the host admitted.
 
+use ix_trace_rs::implements;
 use quoin_quire_types::TargetLocus;
 use serde::Deserialize;
 
@@ -172,6 +173,7 @@ fn locator<T>(signed: &Signed<T>, entry: &str) -> RunLocator {
 ///
 /// A current attestation with a failing finding fails the target whatever else
 /// passes; otherwise one clean current attestation qualifies it.
+#[implements("FR-116-AC-2", "FR-116-AC-9")]
 #[must_use]
 pub fn qualify_inspection(
     obligation: &str,
@@ -347,6 +349,7 @@ fn revision_premise(
 
 /// The result a waiver contributes: its own `waived` cause, never a pass. A
 /// waiver nobody is admitted to have signed is unevaluated.
+#[implements("FR-116-AC-17")]
 #[must_use]
 pub fn waiver_result(admitted: &AdmittedWaiver) -> Refusal {
     let waiver = &admitted.record;

@@ -11,6 +11,7 @@
     reason = "the fixture is valid and a panic names the failed step"
 )]
 
+use ix_trace_rs::trace;
 use quoin_evidence::observation::{DoctestMode, DoctestOutcome, parse_libtest_doctests};
 use quoin_evidence::qualify::manual::{
     AdmittedInspection, Signed, Signer, qualify_inspection, waiver_result,
@@ -204,6 +205,7 @@ fn gate(lanes: &[Value]) -> Qualification {
     )
 }
 
+#[trace("FR-116-AC-3")]
 #[test]
 fn the_lint_gate_needs_both_observed_lanes_and_keeps_its_method() {
     let both = gate(&[workspace_lane("pass"), model_lane("pass")]);
@@ -242,6 +244,7 @@ fn panic_with(answer: &Qualification) -> ! {
     panic!("{answer:?}")
 }
 
+#[trace("FR-116-AC-4")]
 #[test]
 fn a_failing_sub_invocation_is_not_masked_by_passing_lanes() {
     let masked = invocation(
@@ -257,6 +260,7 @@ fn a_failing_sub_invocation_is_not_masked_by_passing_lanes() {
     );
 }
 
+#[trace("FR-116-AC-10")]
 #[test]
 fn the_observed_tool_must_match_the_assessed_one_and_missing_observations_stay_unevaluated() {
     let mut other = model_lane("pass");
@@ -309,6 +313,7 @@ fn doctest(mode: &str, outcome: &str) -> Qualification {
     )
 }
 
+#[trace("FR-116-AC-5")]
 #[test]
 fn only_an_executed_example_qualifies_and_each_other_state_keeps_its_cause() {
     for mode in ["run", "compile_fail"] {
@@ -336,6 +341,7 @@ fn only_an_executed_example_qualifies_and_each_other_state_keeps_its_cause() {
     }
 }
 
+#[trace("FR-116-AC-5")]
 #[test]
 fn libtest_output_distinguishes_every_example_state() {
     let output = "running 6 tests\n\
@@ -363,6 +369,7 @@ fn libtest_output_distinguishes_every_example_state() {
     );
 }
 
+#[trace("FR-116-AC-9")]
 #[test]
 fn a_ci_act_refuses_a_mismatched_or_manual_association() {
     let lanes = [workspace_lane("pass"), model_lane("pass")];
@@ -454,6 +461,7 @@ fn inspect(method: &str, attestations: &[AdmittedInspection]) -> Qualification {
     )
 }
 
+#[trace("FR-116-AC-2", "FR-116-AC-9")]
 #[test]
 fn a_signed_current_inspection_qualifies_with_its_attester_and_reason() {
     let answer = inspect("Inspection", &[admitted("pass", owner(), Some(true))]);
@@ -501,6 +509,7 @@ fn a_signed_current_inspection_qualifies_with_its_attester_and_reason() {
     );
 }
 
+#[trace("FR-116-AC-17")]
 #[test]
 fn an_admitted_waiver_is_waived_and_never_a_pass() {
     let waiver = |signer| Signed {

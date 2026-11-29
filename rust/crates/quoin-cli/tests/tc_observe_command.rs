@@ -10,6 +10,7 @@
     reason = "test fixtures may panic"
 )]
 
+use ix_trace_rs::trace;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -24,6 +25,7 @@ fn observe(directory: &Path, arguments: &[&str]) -> Output {
         .expect("quoin runs")
 }
 
+#[trace("FR-116-AC-20")]
 #[test]
 fn each_sub_invocation_is_journalled_and_sealed_with_its_result() {
     let directory = tempfile::tempdir().expect("directory");

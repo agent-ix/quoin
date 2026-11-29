@@ -14,6 +14,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -50,6 +51,7 @@ fn json_at(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).expect("file")).expect("JSON")
 }
 
+#[trace("FR-186-AC-5", "FR-186-AC-8")]
 #[test]
 fn the_command_binds_the_produced_record_to_the_tag_commit_and_run() {
     let root = tempfile::tempdir().expect("temporary root");

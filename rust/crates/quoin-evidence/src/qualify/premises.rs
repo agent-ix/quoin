@@ -420,6 +420,7 @@ fn association(
 
 /// The observation is this act's: its repository, trusted ref, job, invocation
 /// and selected target (FR-116-AC-8, AC-9).
+#[implements("FR-116-AC-9")]
 fn ci_correlation(
     probe: &Probe<'_>,
     act: ActKind,
@@ -485,6 +486,7 @@ fn ci_correlation(
 /// The accepted FR-093 context of the analysis producer (FR-184): workflow,
 /// manual dispatch by an organization owner, runner, and the run-package
 /// invocation. No tool or workflow version is prescribed.
+#[implements("FR-184-AC-20", "FR-184-AC-24")]
 fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut Vec<Refusal>) {
     let locator = probe.locator;
     let mut refuse = |premise, cause, reason: &str| {

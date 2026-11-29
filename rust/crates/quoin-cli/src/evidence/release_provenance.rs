@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::export::provenance::build_release_predicate;
 use serde_json::{Value, json};
@@ -65,6 +66,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|error| format!("cannot write {}: {error}", path.display()))
 }
 
+#[implements("FR-186-AC-5", "FR-186-AC-7", "FR-186-AC-8")]
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let evidence = PathBuf::from(required(arguments, "evidence-dir")?);
     let matrix_path = PathBuf::from(required(arguments, "matrix")?);

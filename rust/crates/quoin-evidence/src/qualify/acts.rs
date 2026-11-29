@@ -7,6 +7,7 @@
 //! A definition is Quoin-owned source, never a caller's file: a caller that
 //! could write the definition could also write the answer.
 
+use ix_trace_rs::implements;
 
 use super::premises::refusal;
 use super::{
@@ -176,6 +177,7 @@ const fn result_cause(result: InvocationResult) -> Option<Cause> {
 
 /// Every required lane ran under its required arguments and features, and every
 /// sub-invocation of the gate passed. Returns the observed tool.
+#[implements("FR-116-AC-3", "FR-116-AC-4", "FR-116-AC-10")]
 pub(super) fn gate_premises<'a>(
     definition: &GateDefinition,
     ci: Option<&'a CiExecution>,
@@ -268,6 +270,7 @@ pub(super) fn gate_premises<'a>(
 
 /// The candidate entry's example was compiled and executed and did what its
 /// mode requires. Returns the observed tool.
+#[implements("FR-116-AC-5")]
 pub(super) fn doctest_premises<'a>(
     ci: Option<&'a CiExecution>,
     locator: &RunLocator,

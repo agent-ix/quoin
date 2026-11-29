@@ -13,6 +13,7 @@ use std::path::{Component, Path};
 use std::process::{Command as Process, Stdio};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::observation::{
     DoctestCase, ExecutionObservation, Invocation, InvocationResult, PREDICATE_VERSION, Selection,
@@ -203,6 +204,7 @@ fn tool(argv: &[String]) -> Result<Tool, String> {
     Ok(Tool { name, version })
 }
 
+#[implements("FR-116-AC-20")]
 fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Response, String> {
     let path = required(arguments, "journal")?;
     let id = required(arguments, "id")?;
@@ -273,6 +275,7 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
     }
 }
 
+#[implements("FR-116-AC-20")]
 fn seal(arguments: &ArgMatches) -> Result<Response, String> {
     let path = required(arguments, "journal")?;
     let journal = read_journal(&path)?;

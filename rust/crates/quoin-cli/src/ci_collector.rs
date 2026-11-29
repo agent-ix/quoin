@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
 
+use ix_trace_rs::implements;
 use quoin_evidence::observation::{ExecutionObservation, PREDICATE_VERSION};
 use quoin_evidence::qualify::{Cause, CiAssociation, CiExecution};
 use serde::Deserialize;
@@ -106,6 +107,7 @@ fn safe_segment(value: &str) -> bool {
 
 impl Collector {
     /// Admit the execution a bundle attests for exactly these files.
+    #[implements("FR-184-AC-21", "FR-184-AC-22", "FR-116-AC-9")]
     pub(crate) fn collect(
         &self,
         bundle: &str,
@@ -352,6 +354,7 @@ impl Collector {
 )]
 mod tests {
     use super::{Collector, Subject};
+    use ix_trace_rs::trace;
     use quoin_evidence::qualify::Cause;
     use serde_json::{Value, json};
     use std::path::Path;
@@ -444,6 +447,7 @@ mod tests {
         collect(&changed).expect_err("refused").0
     }
 
+    #[trace("FR-184-AC-21", "FR-116-AC-9")]
     #[test]
     fn only_a_verified_observation_matching_the_live_run_is_admitted() {
         let collected = collect(&answers()).expect("admitted");
@@ -486,6 +490,7 @@ mod tests {
         );
     }
 
+    #[trace("FR-184-AC-22")]
     #[test]
     fn an_artifact_of_another_run_or_attempt_admits_nothing() {
         assert_eq!(

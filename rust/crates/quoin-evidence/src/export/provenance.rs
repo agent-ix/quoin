@@ -335,6 +335,7 @@ pub const RELEASE_SUITE: &str = "SUITE-001";
 /// [`ProvenanceError`] when the matrix is malformed or names no active Test
 /// criterion, the revision is not a full commit, or the record path leaves the
 /// evidence directory.
+#[implements("FR-186-AC-7", "FR-186-AC-8")]
 pub fn build_release_predicate(
     matrix_output: &Value,
     suites_md: &[u8],

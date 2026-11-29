@@ -157,6 +157,7 @@ fn matrix_output(method: &str) -> Value {
     ] }] })
 }
 
+#[trace("FR-186-AC-7", "FR-186-AC-8")]
 #[test]
 fn a_release_predicate_states_a_present_record_by_digest_and_an_absent_one_as_null() {
     let revision = "0123456789abcdef0123456789abcdef01234567";

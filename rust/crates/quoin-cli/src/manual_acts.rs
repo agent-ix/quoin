@@ -8,6 +8,7 @@
 
 use std::path::{Component, Path};
 
+use ix_trace_rs::implements;
 use quoin_evidence::qualify::manual::{
     AdmittedInspection, AdmittedWaiver, INSPECTION_PROTOCOL, InspectionAttestation, Signed, Signer,
     WAIVER_PROTOCOL, Waiver,
@@ -110,6 +111,7 @@ fn material_unchanged(
 }
 
 /// Read and admit each Inspection attestation.
+#[implements("FR-116-AC-2")]
 pub(crate) fn inspections(
     repo: &str,
     files: &[String],
@@ -150,6 +152,7 @@ pub(crate) fn inspections(
 }
 
 /// Read and admit each waiver.
+#[implements("FR-116-AC-17")]
 pub(crate) fn waivers(
     repo: &str,
     files: &[String],
@@ -188,6 +191,7 @@ pub(crate) fn waivers(
 mod tests {
     use super::{Signer, inspections, waivers};
     use crate::analysis_evidence::{SignatureVerifier, git};
+    use ix_trace_rs::trace;
     use serde_json::json;
     use std::fs;
     use std::path::Path;
@@ -265,6 +269,7 @@ mod tests {
         })
     }
 
+    #[trace("FR-116-AC-2")]
     #[test]
     fn an_attestation_is_admitted_through_its_introducing_commit_while_material_is_unchanged() {
         let (repo, introduced) = repository(&attestation(), FILE);
@@ -301,6 +306,7 @@ mod tests {
         ));
     }
 
+    #[trace("FR-116-AC-17")]
     #[test]
     fn a_waiver_without_an_admitted_signature_admits_nobody() {
         let waiver = json!({
