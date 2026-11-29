@@ -2129,3 +2129,32 @@ fn the_report_reads_modules_from_ix_config_root_ahead_of_ix_home() {
     assert!(run(Some(good), broken.path()).status.success());
     assert!(!run(Some(broken.path()), good).status.success());
 }
+
+/// A cargo record is assessed by the cargo tools, so a clean OSV-Scanner scan
+/// that does not assess its type adds no line, and never calls it unsupported.
+#[trace("FR-142-AC-39")]
+#[test]
+fn a_cargo_record_is_never_called_an_unsupported_purl_type() {
+    let repo = Repo::new();
+    repo.record("cargo", "pkg:cargo/example@1.0.0", &[]);
+    repo.record("lake", "pkg:lake/example@1.0.0", &[]);
+    let clean = r#"{"results":[{"packages":[{"package":{"name":"other","version":"1.0.0","ecosystem":"npm","purl":"pkg:npm/other@1.0.0"},"vulnerabilities":[],"groups":[]}]}]}"#;
+    repo.store(&scan_record("osv-scanner", "osv", clean, false));
+    let binding = repo.binding(&[]);
+    let output = repo.report(&binding, &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let markdown = text(&output.stdout);
+
+    let cargo = block(&markdown, "pkg:cargo/example@1.0.0");
+    assert!(!cargo.contains("unsupported purl type"), "{cargo}");
+    assert!(!cargo.contains("osv-scanner"), "{cargo}");
+    assert!(
+        cargo.contains("cargo-audit: not assessed (see Scans)"),
+        "{cargo}"
+    );
+    let lake = block(&markdown, "pkg:lake/example@1.0.0");
+    assert!(
+        lake.contains("advisories not assessed: unsupported purl type"),
+        "{lake}"
+    );
+}

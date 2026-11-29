@@ -262,6 +262,7 @@ fn flags(row: &Row) -> String {
 }
 
 /// The row's standing for one tool: its advisories, or why it has none to show.
+/// A type that only other tools assess has nothing to show for this one.
 pub(super) fn tool_lines(row: &Row, tool: Tool, osv_database: Option<&str>) -> Vec<String> {
     let found: Vec<String> = row
         .join
@@ -283,7 +284,11 @@ pub(super) fn tool_lines(row: &Row, tool: Tool, osv_database: Option<&str>) -> V
             tool.name()
         )]
     } else if tool == Tool::OsvScanner && !tool.assesses(&row.join.purl) {
-        vec!["advisories not assessed: unsupported purl type".to_owned()]
+        if Tool::ALL.iter().any(|other| other.assesses(&row.join.purl)) {
+            Vec::new()
+        } else {
+            vec!["advisories not assessed: unsupported purl type".to_owned()]
+        }
     } else {
         vec![format!("{}: not assessed (see Scans)", tool.name())]
     }
