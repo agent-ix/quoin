@@ -134,13 +134,13 @@ signer configuration. Generate the release snapshot from the reviewed source
 records, and obtain the Engineering Assurance release-history and release
 verification results required by the release record.
 
-Engineering Assurance request bodies are a separate interface owned by
-Engineering Assurance. Before submitting each request, run that command's
-`--schema request` and construct the request from the printed schema, for
-example `engineering-assurance <command> --schema request`. Confirm that the
-selected Engineering Assurance version implements this option; this guide
-does not claim that the request schemas are already available. Quoin does not
-define those payloads.
+Engineering Assurance defines the request bodies. Before submitting a request,
+print its schema with `engineering-assurance <command> --schema request` and
+build the request from it. For a worked release-history request and the release
+snapshot, see [Capture release evidence](how-to-capture-release-evidence.md).
+For the release decision, signed release tag and verification, see
+[Release a baseline](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-release-a-baseline.md)
+in Engineering Assurance.
 
 ## Step 8: Generate and check the dossier
 
@@ -151,9 +151,11 @@ modules, so `--module` is not needed. A project that holds its own
 `quoin catalog` finds them, including under `IX_CONFIG_ROOT` or `IX_HOME`.
 Repeat `--module <PATH>` for each module root only when you need a fixed module
 set. When no module is found, documents that read module records fail.
+
 Review every document's `Gaps`
 section, then run `quoin dossier check` after committing the generated files.
 
+`quoin dossier generate` exits 1 when a document has gaps.
 Generation status describes whether the selected inputs supplied the document's
 required fields. It is not a submission-readiness decision.
 
@@ -162,6 +164,16 @@ required fields. It is not a submission-readiness decision.
 Commit the current dossier documents, then run `quoin dossier export` with the
 desired format and output path. Export checks that the files match regenerated
 content at the source commit and delegates PDF or DOCX rendering to Quire.
+
+Export needs `engineering-assurance` and `pandoc` on `PATH`, and PDF output also
+needs [Typst](https://github.com/typst/typst). A missing tool exits 4 with
+`missing converter`. A document with gaps still exports, and the command exits 1.
+
+```sh
+quoin dossier export --scope . --doc trace-matrix --version 1.0.0 \
+  --out dossier --as-of 2026-11-25T00:00:00Z --to docx --output trace.docx
+```
+
 Review the exported artifact and its source commit before approval or use.
 
 For `quoin evidence export-test-result`, `--subject <FILE>` names a JSON array
@@ -208,3 +220,11 @@ acceptance process described above.
 - Read [setup](../setup.md) to diagnose local CLI configuration.
 - Read [assurance workflows](assurance-workflows.md) for evidence and approval
   records.
+- [Generate dossier documents](how-to-generate-a-dossier.md) and
+  [export them](how-to-export-a-dossier.md).
+- [Write a change record for approval](how-to-write-a-change-record.md).
+- [Check software safety class obligations](how-to-check-safety-class-obligations.md).
+- [Record advisory and license scans](how-to-record-dependency-scans.md).
+- [Retain a customer-supplied record](how-to-retain-customer-supplied-records.md).
+- [Find the anomalies that name a requirement or hazard](how-to-find-anomalies-for-a-requirement.md).
+- [Review supplier feature ratings](how-to-review-feature-ratings.md).

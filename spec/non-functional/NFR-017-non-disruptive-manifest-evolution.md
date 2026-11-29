@@ -44,7 +44,7 @@ control.
 |---|---|---|---|
 | Default module manifests that fail to load after the change | 0 | 0 | Integration test loading every module in `default-modules.yaml` |
 | Corpus artifacts whose validation severity rises above `warning` by default | 0 | 0 | `quoin semantic sweep` report over the fixture corpus (FR-074) |
-| Corpus repository files written | 0 | 0 | Static changed-path test |
+| Withdrawn: corpus files written, which restates NFR-017-AC-3 (row id not reused) | — | — | Withdrawn |
 | Required manifest keys added | 0 | 0 | Static schema diff test |
 | Legacy-form promotion without a recorded sweep report | 0 | 0 | Unit test of the install-time guard |
 

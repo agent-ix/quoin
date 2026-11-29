@@ -343,3 +343,16 @@ fn name_version_fallback_is_unmatched_and_blocks_supported_records_from_clean_cl
         ScanOutcome::Read { advisories: 1, .. }
     ));
 }
+
+#[trace("FR-142-AC-38")]
+#[test]
+fn an_osv_finding_attaches_to_the_cargo_record_of_its_purl() {
+    let purl = "pkg:cargo/time@0.1.43";
+    let scans = [scan_osv(purl, "RUSTSEC-synthetic")];
+    let joined = join(&[record(purl, None)], &scans, &discharge());
+
+    assert_eq!(joined.unmatched, []);
+    assert_eq!(joined.records[0].advisories.len(), 1);
+    assert_eq!(joined.records[0].advisories[0].tool, Tool::OsvScanner);
+    assert_eq!(joined.records[0].advisories[0].rule_id, "RUSTSEC-synthetic");
+}

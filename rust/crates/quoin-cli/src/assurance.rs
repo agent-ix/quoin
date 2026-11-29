@@ -333,7 +333,7 @@ fn export_derived_case(
         .map_err(|error| format!("assurance.build_case returned an invalid case: {error}"))?;
     let validation_report = arguments
         .get_one::<String>("validation-report")
-        .map(|path| json_file(path, "TVK validation report"))
+        .map(|path| json_file(path, "TVK validation report").map(|report| (path, report)))
         .transpose()?;
     let run_records = field(&store.payload, "runs")?
         .as_array()
@@ -342,7 +342,12 @@ fn export_derived_case(
     let model = quoin_assurance::gsn::from_case_with_validation_report(
         &assurance,
         &run_records,
-        validation_report.as_ref(),
+        validation_report.as_ref().map(|(path, report)| {
+            quoin_assurance::gsn::ValidationReportSource {
+                reference: path,
+                report,
+            }
+        }),
     )?;
     render_case_export(model, Path::new(repo), arguments)
 }

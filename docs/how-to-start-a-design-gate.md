@@ -10,25 +10,55 @@ From the project root, start the design-gate workflow for a proposed boundary-cr
 
 ## Before you start
 
-Use Quoin 0.38.2 and install the Quoin design-gate skill. Prepare the target rule or decision and keep the run id for the resulting workflow.
+`quoin design-gate` runs the workflow with `ix-flow`, so `ix-flow` must be on `PATH`:
+
+```sh
+npm install -g @agent-ix/quoin@0.38.4 @agent-ix/ix-flow@0.3.5
+```
+
+Quoin also needs the design-gate skill directory. The npm package does not include it. Get it from the matching Quoin release tag:
+
+```sh
+git clone --depth 1 --branch v0.38.4 \
+  https://github.com/agent-ix/quoin.git "$HOME/quoin-v0.38.4"
+```
+
+Prepare the file to review and choose a run id.
 
 Follow these steps:
 
 1. Start the workflow for a project file.
-2. Review the workflow result and recorded evidence.
+2. Check the run and drive it.
 
 ## Start the workflow
 
+From the root of your project's Git repository:
+
 ```sh
 quoin design-gate \
-  --path /absolute/path/to/design-gate-skill \
-  --target docs/semantic-module-architecture/adr/0001-authority-by-concern.md \
+  --path "$HOME/quoin-v0.38.4/skills/design-gate" \
+  --target docs/design.md \
   --id design-gate-001 \
   --json
 ```
 
-Quoin passes the target and run id to the installed workflow. Review the workflow output and its recorded evidence before using its recommendation.
+The command creates the run, records the repository root and target as its context, and prints the run as JSON with `current_phase` set to `proposing`. Without `ix-flow` it stops with `could not resolve ix-flow executable on PATH`.
+
+## Check the run
+
+```sh
+ix-flow status design-gate-001
+```
+
+```text
+status: ok
+run: design-gate-001
+phase: proposing
+next: ix-flow status design-gate-001
+```
+
+The run is stored under `$HOME/.ix/flows`. To take it through proposal, checking and your decision, follow the skill's `SKILL.md` in the directory you passed to `--path`.
 
 ## Result
 
-The command prints the workflow result as JSON and retains the run output. A design gate supports review of the proposed boundary; a person remains responsible for accepting the design.
+You have a design-gate run in the `proposing` phase. A design gate supports review of the proposed boundary; a person remains responsible for accepting the design.

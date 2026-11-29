@@ -21,7 +21,7 @@ Follow these steps:
 
 Run these commands from the Quoin repository root. They copy the sample, create an isolated module store, and configure a disposable signing key.
 
-Install Quoin, Quire, and Engineering Assurance before running the example. Engineering Assurance must be available as `engineering-assurance` on `PATH` for the release-history step.
+Install Quoin, Quire, and Engineering Assurance before running the example. Engineering Assurance must be on `PATH` as `engineering-assurance` for the release-history step.
 
 ```sh
 EXAMPLE_HOME=$(mktemp -d)
@@ -61,6 +61,8 @@ quire validate --scope "$PWD" \
   'spec/baselines/**/*.md'
 ```
 
+This command validates the product records. The next command reads `AA-001`.
+
 Inspect the synthetic argument with its authored decision and evidence index:
 
 ```sh
@@ -76,15 +78,17 @@ The command reports the sample claim as supported by the indexed result. That ou
 
 ## 3. Record the sample evidence and inventory
 
-The evidence command transcribes the included JUnit XML. It does not run a test.
+The evidence command transcribes the included JUnit XML. It does not run a test. `inspect-mocks` records that Quoin looked for test doubles in the suite's source. The example has no test source, so it finds none. Without this record the matrix reports the criterion as `undischarged` with `mocked-confirmation`.
 
 ```sh
 quoin evidence record \
   --repo . \
   --suite example-checks \
-  --tool sample-runner \
+  --tool "sample-runner 1.0.0" \
   --adapter junit \
   --results sample-test-results.xml \
+  --timestamp 2026-11-25T00:00:00Z
+quoin evidence inspect-mocks --repo . --suite example-checks \
   --timestamp 2026-11-25T00:00:00Z
 
 quoin soup promote sample-sbom.json
@@ -99,12 +103,11 @@ The anomaly report leaves `AN-001` unassessed. The output does not make a safety
 
 ## 4. Generate release history
 
-Copy the sample change-assurance record into the retained record tree and commit it. The history command lists records added since the previous release; this first sample has no previous release tag.
+Retain the sample change-assurance record with `write-record`, which writes it under `spec/evidence/change-assurance/records/`, and commit it. The history command lists records added since the previous release; this first sample has no previous release tag.
 
 ```sh
-mkdir -p spec/change-assurance/records/CA-001
-cp change-assurance-record.json spec/change-assurance/records/CA-001/1.json
-git add spec/change-assurance/records
+quoin change-assurance write-record --repo . --input change-assurance-record.json
+git add spec/evidence/change-assurance/records
 git commit -S -m "Add synthetic change-assurance record"
 git rev-parse HEAD
 ```
@@ -116,7 +119,7 @@ engineering-assurance release-history --schema request
 engineering-assurance release-history --request - < release-history-request.json
 ```
 
-The result names the synthetic record at `spec/change-assurance/records/CA-001/1.json`.
+The result names the synthetic record at `spec/evidence/change-assurance/records/CA-001/1.json`.
 
 ## 5. Prepare a release review
 
@@ -131,4 +134,4 @@ Use those schemas with the reviewed sample record, baseline commit, generated hi
 
 ## Expected output
 
-Quoin records one synthetic passing result and one software inventory item. The anomaly report marks `AN-001` unassessed. The release-history output names `CA-001`, revision 1, at its committed path.
+Quoin records one synthetic passing result and one software inventory item. The matrix shows `FR-001-AC-1` as `bound`. The anomaly report marks `AN-001` unassessed. The release-history output names `CA-001`, revision 1, at its committed path.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -12,8 +13,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import behavioral_mutation_test
 import real_tool_test
 import wave2_evidence as evidence
 
@@ -89,6 +93,63 @@ fn another_ignored_test() {}
         ):
             self.assertEqual(real_tool_test.run(), 1)
         self.assertEqual(len(captured), 1)
+
+    def test_unknown_mutation_outcomes_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "outcomes.json"
+            path.write_text(
+                '{"outcomes":[{"scenario":"Baseline","summary":"Success"},'
+                '{"scenario":{"Mutant":{}},"summary":"NewOutcome"}]}',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "unrecognized summary"):
+                behavioral_mutation_test.raw_counts(path)
+
+    def test_unreadable_mutation_documents_fail_closed(self) -> None:
+        for document, reason in (
+            ('{"outcomes":[]}', "no outcome rows"),
+            ("null", "root is not an object"),
+            ('{"outcomes":[{"scenario":{"Mutant":{}},"summary":[]}]}', "summary is not a string"),
+        ):
+            with self.subTest(document=document), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "outcomes.json"
+                path.write_text(document, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, reason):
+                    behavioral_mutation_test.raw_counts(path)
+
+    @pytest.mark.trace("NFR-042-M-2")
+    def test_operator_mutant_with_null_function_and_span_is_retained(self) -> None:
+        mutant = {"name": "operator_mutant", "file": "src/kernel.rs", "function": None,
+                  "span": {"start": None}}
+        outcome = {"scenario": {"Mutant": mutant}, "summary": "MissedMutant"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "outcomes.json"
+            path.write_text(json.dumps({"outcomes": [outcome]}), encoding="utf-8")
+            self.assertEqual(
+                behavioral_mutation_test.raw_counts(path),
+                ({"killed": 0, "survived": 1, "unviable": 0}, False),
+            )
+            self.assertEqual(
+                behavioral_mutation_test.raw_survivors(path),
+                [{"mutation": "operator_mutant"}],
+            )
+        self.assertEqual(
+            behavioral_mutation_test.mutant_details(outcome),
+            {"file": "src/kernel.rs", "function": None, "line": None, "mutation": "operator_mutant"},
+        )
+
+    @pytest.mark.trace("NFR-042-M-1")
+    def test_all_mutation_kernel_entries_bind_their_criterion(self) -> None:
+        entries = [
+            behavioral_mutation_test.mutation_entry(name, "pass", {})
+            for name, _package, _source, _test_args in behavioral_mutation_test.KERNELS
+        ]
+        self.assertEqual(
+            [entry["symbol"] for entry in entries],
+            ["approval-decision", "discharge", "evidence-binding", "risk-completeness", "class-floor"],
+        )
+        self.assertTrue(all(entry["outcome"] == "pass" for entry in entries))
+        self.assertTrue(all(entry["traceIds"] == ["NFR-042-M-1"] for entry in entries))
 
     def test_run_timestamp_reservations_prevent_same_millisecond_collision(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
