@@ -123,6 +123,21 @@ signed observation's certificate states for the `run-package` job. The observati
 `filament-analyze` tool and version the invocation ran. The report carries neither. Without an observed revision or
 tool identity the result is `unevaluated`, naming the performed-revision or tool/configuration premise.
 
+The run and projection pair is committed after the run, so the performed revision is normally an earlier commit than
+the selected HEAD. The performed revision SHALL be current only when all of these hold:
+
+- it is the selected HEAD or an ancestor of it;
+- nothing differs between it and the selected HEAD, outside the evidence records;
+- the work tree has no uncommitted change and no untracked file outside the evidence records (ignored files are not
+  read).
+
+The signed observation names no list of analysed files, so the whole work tree is the analysed material. The evidence
+records are the record directories of the store under `spec/evidence` (`runs`, `analysis-reports`, `scans`,
+`mock-inspections`, `trust`, `experiments`, `operational`, `scenarios`, `customer-artifacts`, `inspections` and
+`waivers`), `spec/evidence/bindings.json` and the signed observation bundles the host admitted. `suites.md` and
+`inspections.md` are not records. A performed revision that is not current is `wrong-revision`. A shallow checkout
+cannot show ancestry, so there the result is `unevaluated`.
+
 ### Formal-rule claim qualification
 
 When a formal-rule judgement is qualified, the host SHALL supply expected
@@ -228,8 +243,8 @@ qualifier evaluates and retains (FR-116):
 3. the obligation's declared method is Analysis;
 4. the entry is in the latest run of its suite and no later run of that suite fails, errors or lacks its symbol
    (FR-153; the run is not superseded);
-5. every other FR-116 premise holds: bounded reliance (FR-093), actor authority, performed revision against the
-   selected HEAD, tool and configuration, execution association, and freshness. Freshness is revision and
+5. every other FR-116 premise holds: bounded reliance (FR-093), actor authority, performed revision current at the
+   selected HEAD (Source revision), tool and configuration, execution association, and freshness. Freshness is revision and
    supersession only; no age rule applies;
 6. the report is an observation of a solver started through `producer-execute` (see Producer-execute evidence below).
 
@@ -357,6 +372,7 @@ The criteria describe the approved definition; none claims a live positive quali
 | FR-184-AC-24 | An observed environment or producer/tool/configuration value that is absent from or differs from the owner-approved FR-093 context cannot produce a positive decision. The requirement names no fixed runner, language toolchain or executable version. | Test |
 | FR-184-AC-25 | A formal-rule projection whose mapping says `approved` from preparation time yields no positive decision when a fresh FR-188 verification at qualification reports the selected symbol `draft` with reason `changed_since_approval`; missing verifier/result remains `unevaluated`, and a current approved result is the positive control. | Test |
 | FR-184-AC-26 | One composition test executes the real binary named by `FILAMENT_ANALYZE_BIN`, records its actual report through Quoin's production differential-report path, and invokes the production `qualified-record` path, asserting the per-target result from the observed report; the test cannot pass its positive partition without the real executable and all FR-116 premises admitted. | Test |
+| FR-184-AC-27 | A run made on one commit, whose pair an owner commits in a later one, qualifies while the performed revision is an ancestor of the selected HEAD and nothing outside the evidence records changed. A committed, uncommitted or untracked change outside them, or a performed revision that is no ancestor, is `wrong-revision`; a shallow checkout is `unevaluated`. | Test |
 
 ## Dependencies
 

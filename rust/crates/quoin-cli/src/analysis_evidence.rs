@@ -248,6 +248,7 @@ fn request(
             inputs,
             authorized: &authorized,
             current_formal_rule_status: current_formal_rule_status.as_ref(),
+            selected_head: host.selected_head.as_deref(),
         },
     )?;
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
@@ -374,6 +375,7 @@ struct HostRead<'a> {
     inputs: &'a HostInputs,
     authorized: &'a [String],
     current_formal_rule_status: Option<&'a serde_json::Value>,
+    selected_head: Option<&'a str>,
 }
 
 impl HostRead<'_> {
@@ -423,6 +425,11 @@ fn retained_runs(
         }
     }
     let collections = collect_bundles(repo, &snapshots, read);
+    let admitted_bundles = collections
+        .iter()
+        .filter(|(_, collection)| collection.is_ok())
+        .map(|(bundle, _)| bundle.as_str())
+        .collect::<Vec<_>>();
     let runs = snapshots
         .into_iter()
         .map(|snapshot| {
@@ -440,6 +447,14 @@ fn retained_runs(
             );
             match collection {
                 Some(Ok(collected)) => {
+                    run.observation.revision_current = read.selected_head.and_then(|head| {
+                        crate::analysis_currency::revision_current(
+                            repo,
+                            &collected.commit,
+                            head,
+                            &admitted_bundles,
+                        )
+                    });
                     run.observation.performed_revision = Some(collected.commit);
                     run.observation.execution =
                         Some(ExecutionAssociation::Ci(Box::new(collected.execution)));
@@ -592,6 +607,7 @@ impl RunSnapshot {
             RunObservation {
                 run_kind: input.run_kind.clone(),
                 performed_revision: None,
+                revision_current: None,
                 execution: None,
                 execution_refusal,
                 actor,
@@ -936,7 +952,12 @@ fn signature_signer(signature: &serde_json::Value) -> SignatureSigner {
     SignatureSigner::Admitted(principal.to_owned())
 }
 
+/// The commit that introduced the pair. A shallow checkout names none: its
+/// boundary commit appears to add every file it holds.
 fn first_pair_introduction(repo: &str, pair: EvidencePair<'_>) -> Option<String> {
+    if !crate::manual_acts::complete_history(repo) {
+        return None;
+    }
     introducing_commit(
         repo,
         &[
@@ -1012,7 +1033,7 @@ pub(crate) fn git(repo: &str, arguments: &[&str]) -> Result<Output, std::io::Err
         .output()
 }
 
-fn valid_object_id(value: &str) -> bool {
+pub(crate) fn valid_object_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
@@ -1784,6 +1805,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
             inputs: &inputs,
             authorized: &[],
             current_formal_rule_status: None,
+            selected_head: None,
         };
         let collected = super::collect_bundles(".", &snapshots, &read);
         assert!(matches!(

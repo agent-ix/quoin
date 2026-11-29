@@ -184,6 +184,7 @@ fn admitted_run(file: &str) -> RunObservation {
     RunObservation {
         run_kind: Some("analysis".to_owned()),
         performed_revision: Some(HEAD.to_owned()),
+        revision_current: Some(true),
         execution: Some(analysis_execution(file)),
         actor: Some(ActorAdmission {
             actor: "signer-1".to_owned(),

@@ -242,6 +242,7 @@ fn admitted_run(file: &str, run_kind: Option<&str>) -> RunObservation {
     RunObservation {
         run_kind: run_kind.map(ToOwned::to_owned),
         performed_revision: Some(HEAD.to_owned()),
+        revision_current: Some(true),
         execution: Some(ExecutionAssociation::Ci(Box::new(analysis_execution(
             &format!("run-package:{file}"),
         )))),
@@ -1025,6 +1026,7 @@ fn an_observation_of_one_record_never_qualifies_another() {
 
     let mut runs = store.runs();
     runs[1].observation.performed_revision = Some("old-sha".to_owned());
+    runs[1].observation.revision_current = Some(false);
     let outcome = count(runs.clone(), store.bindings(), &[AC1], admitted());
     assert_eq!(counted(&outcome), 0);
     let wrong: Vec<_> = outcome
@@ -1074,8 +1076,8 @@ fn a_same_suite_newer_stale_revision_supersedes_an_older_current_pass() {
 
     let mut runs = store.runs();
     assert_eq!(runs.len(), 2);
-    runs[0].observation.performed_revision = Some(HEAD.to_owned());
     runs[1].observation.performed_revision = Some("stale-sha".to_owned());
+    runs[1].observation.revision_current = Some(false);
     let outcome = count(runs.clone(), store.bindings(), &[AC1], admitted());
     assert_eq!(counted(&outcome), 0, "the older pass was reused");
     let wrong_revision = outcome
@@ -1089,7 +1091,9 @@ fn a_same_suite_newer_stale_revision_supersedes_an_older_current_pass() {
     assert_eq!(wrong_revision.locator.unwrap().record, runs[1].file);
 
     runs[0].observation.performed_revision = Some("stale-sha".to_owned());
+    runs[0].observation.revision_current = Some(false);
     runs[1].observation.performed_revision = Some(HEAD.to_owned());
+    runs[1].observation.revision_current = Some(true);
     let reverse = count(runs, store.bindings(), &[AC1], admitted());
     assert_eq!(
         counted(&reverse),
@@ -2079,17 +2083,17 @@ fn swapping_the_snapshot_or_revision_refuses_with_the_revision_cause() {
     assert_healthy_control(&store);
     let wrong = [(CauseCode::WrongRevision, "performed revision")];
     let unevaluated = [(CauseCode::Unevaluated, "performed revision")];
-    // The selected HEAD is another snapshot than the one the run performed on.
-    let other_head = HostObservations {
-        selected_head: Some(OTHER_HEAD.to_owned()),
-        ..admitted()
-    };
-    assert_refused_exactly(&store.count(&[AC1], other_head), AC1, &wrong);
-    // The performed revision is another revision than the selected HEAD.
+    // The host found the performed revision not current at the selected HEAD.
     let outcome = store.count_with(&[AC1], admitted(), |observation| {
         observation.performed_revision = Some(OTHER_HEAD.to_owned());
+        observation.revision_current = Some(false);
     });
     assert_refused_exactly(&outcome, AC1, &wrong);
+    // The host could not tell, as in a shallow checkout.
+    let outcome = store.count_with(&[AC1], admitted(), |observation| {
+        observation.revision_current = None;
+    });
+    assert_refused_exactly(&outcome, AC1, &unevaluated);
     // An unavailable revision is unevaluated, never matched by omission.
     for head in [None, Some(String::new())] {
         let host = HostObservations {

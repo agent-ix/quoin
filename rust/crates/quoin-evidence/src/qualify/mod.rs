@@ -160,6 +160,10 @@ pub struct RunObservation {
     /// The commit the signing certificate of the run that produced the record
     /// states.
     pub performed_revision: Option<String>,
+    /// For the analysis act, whether the host found the performed revision
+    /// current at the selected HEAD (FR-184); `None` when it could not tell.
+    /// Gate and doctest acts do not read it.
+    pub revision_current: Option<bool>,
     /// The execution association of that run.
     pub execution: Option<ExecutionAssociation>,
     /// Why a supplied CI observation was not admitted, as the cause the

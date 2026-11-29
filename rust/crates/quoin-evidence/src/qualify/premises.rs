@@ -107,7 +107,7 @@ pub(super) fn evaluate(
         ActKind::Analysis => actor(probe, provenance, refusals),
         ActKind::Gate(_) | ActKind::Doctest => ci_actor(probe, ci, provenance, refusals),
     };
-    revision(probe, provenance, refusals);
+    revision(probe, act, provenance, refusals);
     association(probe, act, provenance, refusals);
     actor
 }
@@ -302,8 +302,15 @@ fn ci_actor(
     Some(ci.dispatcher.clone())
 }
 
+/// A gate or doctest ran at the selected HEAD. An analysis record is committed
+/// after its run, so the host says whether that run's commit is still current.
 #[implements("FR-116-AC-7")]
-fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<Refusal>) {
+fn revision(
+    probe: &Probe<'_>,
+    act: ActKind,
+    provenance: &mut Vec<String>,
+    refusals: &mut Vec<Refusal>,
+) {
     let locator = probe.locator;
     let performed = probe
         .run
@@ -329,15 +336,32 @@ fn revision(probe: &Probe<'_>, provenance: &mut Vec<String>, refusals: &mut Vec<
             locator,
             "no source HEAD was measured in the checkout to compare with",
         )),
-        (Some(performed), Some(head)) if performed != head => refusals.push(refusal(
-            Cause::WrongRevision,
-            Premise::PerformedRevision,
-            locator,
-            &format!("performed revision {performed} is not the selected HEAD {head}"),
-        )),
         (Some(performed), Some(head)) => {
-            provenance.push(format!("performed-revision:{performed}"));
-            provenance.push(format!("selected-head:{head}"));
+            let (current, otherwise) = if act == ActKind::Analysis {
+                (probe.run.observation.revision_current, "is not current at")
+            } else {
+                (Some(performed == head), "is not")
+            };
+            match current {
+                Some(true) => {
+                    provenance.push(format!("performed-revision:{performed}"));
+                    provenance.push(format!("selected-head:{head}"));
+                }
+                Some(false) => refusals.push(refusal(
+                    Cause::WrongRevision,
+                    Premise::PerformedRevision,
+                    locator,
+                    &format!("performed revision {performed} {otherwise} the selected HEAD {head}"),
+                )),
+                None => refusals.push(refusal(
+                    Cause::Unevaluated,
+                    Premise::PerformedRevision,
+                    locator,
+                    &format!(
+                        "whether performed revision {performed} is current at the selected HEAD {head} could not be established"
+                    ),
+                )),
+            }
         }
     }
 }

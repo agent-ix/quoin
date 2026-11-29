@@ -176,7 +176,8 @@ impl Fixture {
         command.output().unwrap()
     }
 
-    /// Make the fixture a git checkout and return the HEAD `quoin` measures.
+    /// Make the fixture a git checkout of its module and spec, and return the
+    /// HEAD `quoin` measures.
     fn commit_head(&self) -> String {
         let git = |arguments: &[&str]| {
             let output = Command::new("git")
@@ -190,7 +191,8 @@ impl Fixture {
             stdout(&output).trim().to_owned()
         };
         git(&["init", "-q"]);
-        git(&["commit", "-q", "--allow-empty", "-m", "selected"]);
+        git(&["add", "manifest.yaml", "spec/FR-001-example.md"]);
+        git(&["commit", "-q", "-m", "selected"]);
         git(&["rev-parse", "HEAD"])
     }
 
@@ -691,7 +693,7 @@ fn tc_002_matrix_leaves_a_recorded_pass_unevaluated_without_owner_evidence() {
             .all(|item| item["status"] != "qualified-record")
     );
     let detail = format!(
-        "performed revision premise: performed revision {PERFORMED} is not the selected HEAD {selected}"
+        "performed revision premise: performed revision {PERFORMED} is not current at the selected HEAD {selected}"
     );
     assert!(
         analysis.iter().any(|item| {
@@ -801,10 +803,10 @@ fn tc_plat_1790_swapped_inputs_refuse_through_the_matrix_command() {
     const RUN: &str = "runs/SUITE-SMT/2026-01-01T00~3A00~3A00Z.json";
     const PROJECTION: &str = "analysis-reports/SUITE-SMT/2026-01-01T00~3A00~3A00Z.json";
     let fixture = fixture();
-    let head = fixture.commit_head();
     let spec = SPEC.replace("|  |\n", "| Analysis |\n")
         + "| FR-001-AC-2 | The reader shall report the refused field. | Analysis |\n";
     std::fs::write(fixture.repo.path().join("spec/FR-001-example.md"), spec).unwrap();
+    let head = fixture.commit_head();
     let results = fixture.results(SATISFIED.as_bytes());
     let output = fixture.record(&results, &["--discharges", "FR-001-AC-1", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
