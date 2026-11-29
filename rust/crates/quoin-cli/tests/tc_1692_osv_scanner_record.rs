@@ -44,10 +44,12 @@ const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: One\n---\n\n## Acceptance 
 // Synthetic input: this test checks Quoin's storage family, not scanner output.
 const RESULTS: &str = r#"{"results":[{"source":{"path":"synthetic.cdx.json"},"packages":[{"package":{"name":"left-pad","version":"1.3.0","purl":"pkg:npm/left-pad@1.3.0"},"vulnerabilities":[{"id":"GHSA-synthetic"}],"groups":[]}]}]}"#;
 
+const EXIT_0: &str = r#"{"kind":"completed","observation":{"exitCode":0}}"#;
+const CLEAN: &str = r#"{"results":[{"source":{"path":"synthetic.cdx.json","type":"sbom"},"packages":[{"package":{"name":"left-pad","version":"1.3.0","ecosystem":"npm","purl":"pkg:npm/left-pad@1.3.0"}}]}]}"#;
+
 struct Fixture {
     repo: tempfile::TempDir,
     home: tempfile::TempDir,
-    results: PathBuf,
 }
 
 impl Fixture {
@@ -57,16 +59,40 @@ impl Fixture {
         std::fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
         std::fs::create_dir_all(repo.path().join("spec")).unwrap();
         std::fs::write(repo.path().join("spec/FR-001-example.md"), SPEC).unwrap();
-        let results = home.path().join("osv-results.json");
-        std::fs::write(&results, RESULTS).unwrap();
-        Self {
-            repo,
-            home,
-            results,
-        }
+        std::fs::create_dir_all(home.path().join("capability/out")).unwrap();
+        Self { repo, home }
     }
 
-    fn record(&self) -> Output {
+    /// Leave what a `producer-execute` run in `state` leaves: the report beneath
+    /// the capability root and the result line, which is returned.
+    fn producer_run(&self, state: &str, report: &str) -> PathBuf {
+        std::fs::write(
+            self.home.path().join("capability/out/osv-scanner.json"),
+            report,
+        )
+        .unwrap();
+        let result = self.home.path().join("producer-result.json");
+        std::fs::write(
+            &result,
+            format!(
+                r#"{{"protocol":"engineering-assurance.producer-execution-result/v1","producer":{{"name":"osv-scanner","version":"2.7.1"}},"state":{state},"artifacts":[{{"role":"advisory-report","path":"out/osv-scanner.json","byteLength":{}}}]}}"#,
+                report.len()
+            ),
+        )
+        .unwrap();
+        result
+    }
+
+    fn record(&self, results: &Path) -> Output {
+        let capability = self.home.path().join("capability");
+        self.record_as(
+            "osv-scanner 2.7.1",
+            results,
+            &["--capability-root", capability.to_str().unwrap()],
+        )
+    }
+
+    fn record_as(&self, tool: &str, results: &Path, extra: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_quoin"))
             .args([
                 "evidence",
@@ -78,13 +104,14 @@ impl Fixture {
                 "--suite",
                 "SUITE-OSV",
                 "--tool",
-                "osv-scanner 2.7.1",
+                tool,
                 "--results",
-                self.results.to_str().unwrap(),
+                results.to_str().unwrap(),
                 "--timestamp",
                 "2026-11-13T00:00:00Z",
                 "--json",
             ])
+            .args(extra)
             .current_dir(self.repo.path())
             .env("IX_HOME", self.home.path())
             .env(
@@ -94,6 +121,13 @@ impl Fixture {
             .output()
             .unwrap()
     }
+
+    fn refused(&self, output: &Output, naming: &str) {
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(naming), "{stderr}");
+        assert!(!self.repo.path().join("spec/evidence/scans").exists());
+    }
 }
 
 /// The command persists an OSV finding-shaped record under `scans/`, never `runs/`.
@@ -101,7 +135,10 @@ impl Fixture {
 #[test]
 fn tc_1692_001_osv_scanner_record_persists_only_a_scan_record() {
     let fixture = Fixture::new();
-    let output = fixture.record();
+    let output = fixture.record(&fixture.producer_run(
+        r#"{"kind":"completed","observation":{"exitCode":1}}"#,
+        RESULTS,
+    ));
     assert!(
         output.status.success(),
         "{}",
@@ -131,12 +168,7 @@ fn tc_1692_001_osv_scanner_record_persists_only_a_scan_record() {
 #[test]
 fn tc_1692_002_a_clean_all_packages_report_is_recorded() {
     let fixture = Fixture::new();
-    std::fs::write(
-        &fixture.results,
-        r#"{"results":[{"source":{"path":"synthetic.cdx.json","type":"sbom"},"packages":[{"package":{"name":"left-pad","version":"1.3.0","ecosystem":"npm","purl":"pkg:npm/left-pad@1.3.0"}}]}]}"#,
-    )
-    .unwrap();
-    let output = fixture.record();
+    let output = fixture.record(&fixture.producer_run(EXIT_0, CLEAN));
     assert!(
         output.status.success(),
         "{}",
@@ -150,4 +182,40 @@ fn tc_1692_002_a_clean_all_packages_report_is_recorded() {
         serde_json::from_slice(&std::fs::read(fixture.repo.path().join(scan_path)).unwrap())
             .unwrap();
     assert_eq!(stored["findings"], serde_json::json!([]));
+}
+
+/// A report with the content of a clean one is not recorded unless a completed
+/// producer result names it.
+#[trace("FR-149-AC-15")]
+#[test]
+fn tc_1692_003_a_bare_or_failed_run_is_never_recorded() {
+    let fixture = Fixture::new();
+
+    let bare = fixture.home.path().join("capability/out/osv-scanner.json");
+    std::fs::write(&bare, CLEAN).unwrap();
+    fixture.refused(
+        &fixture.record_as("osv-scanner 2.7.1", &bare, &[]),
+        "producer-execute",
+    );
+    fixture.refused(&fixture.record(&bare), "producer-execute");
+
+    let failed = fixture.producer_run(
+        r#"{"kind":"failed","reason":{"kind":"exit_code","value":127}}"#,
+        CLEAN,
+    );
+    fixture.refused(&fixture.record(&failed), "completed");
+
+    let completed = fixture.producer_run(EXIT_0, CLEAN);
+    fixture.refused(
+        &fixture.record_as("osv-scanner 2.7.1", &completed, &[]),
+        "--capability-root",
+    );
+    fixture.refused(
+        &fixture.record_as(
+            "cargo-audit 0.23.0",
+            &completed,
+            &["--capability-root", "."],
+        ),
+        "--capability-root applies only",
+    );
 }

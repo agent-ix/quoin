@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! OSV-Scanner's JSON finding adapter (FR-149), kept pure over the supplied report text.
+//! OSV-Scanner's finding adapter (FR-149), kept pure over the supplied producer
+//! result and report text.
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
 use ix_trace_rs::implements;
 use serde_json::Value;
@@ -13,7 +15,92 @@ use crate::error::EvidenceError;
 use crate::purl::PurlIdentity;
 use crate::types::Finding;
 
-/// Parse an OSV-Scanner JSON report into one finding per vulnerability per package.
+/// The result protocol `engineering-assurance producer-execute` writes.
+const RESULT_PROTOCOL: &str = "engineering-assurance.producer-execution-result/v1";
+/// The output role the advisory-scan request declares for the report.
+const REPORT_ROLE: &str = "advisory-report";
+
+/// The report artifact a completed advisory-scan result names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvisoryReportArtifact {
+    /// Relative path beneath the request's capability root.
+    pub path: String,
+    /// The byte length the executor observed.
+    pub byte_length: u64,
+}
+
+/// Read the Engineering Assurance producer result of an OSV-Scanner run and
+/// name its report artifact.
+///
+/// Only a run the executor reports `completed` with exit status 0 (no
+/// vulnerability) or 1 (vulnerabilities) is accepted: a failed run can write a
+/// report with the same content as a clean one.
+///
+/// # Errors
+///
+/// Refuses anything that is not a producer result (a bare OSV-Scanner report
+/// included), another producer, any other state or exit status, and a result
+/// without exactly one `advisory-report` artifact under the capability root.
+#[implements("FR-149-AC-15")]
+pub fn osv_advisory_artifact(result: &str) -> Result<AdvisoryReportArtifact, EvidenceError> {
+    let result: Value = serde_json::from_str(result)
+        .map_err(|error| refuse(format!("producer result is not JSON: {error}")))?;
+    let text = |pointer: &str| result.pointer(pointer).and_then(Value::as_str);
+    if text("/protocol") != Some(RESULT_PROTOCOL) {
+        return Err(refuse(format!(
+            "--results is not an {RESULT_PROTOCOL} line; run OSV-Scanner through \
+             `engineering-assurance producer-execute` and record its result. A bare OSV-Scanner \
+             report is refused"
+        )));
+    }
+    if text("/producer/name") != Some("osv-scanner") {
+        return Err(refuse("the producer result is not of an osv-scanner run"));
+    }
+    let state = text("/state/kind").unwrap_or("not stated");
+    if state != "completed" {
+        return Err(refuse(format!(
+            "the producer result state is {state:?}, not \"completed\""
+        )));
+    }
+    let exit = result
+        .pointer("/state/observation/exitCode")
+        .and_then(Value::as_i64);
+    if !matches!(exit, Some(0 | 1)) {
+        return Err(refuse("the completed run did not exit with status 0 or 1"));
+    }
+    let mut reports = result
+        .get("artifacts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|artifact| artifact.get("role").and_then(Value::as_str) == Some(REPORT_ROLE));
+    let (Some(report), None) = (reports.next(), reports.next()) else {
+        return Err(refuse(format!(
+            "the producer result does not name exactly one {REPORT_ROLE:?} artifact"
+        )));
+    };
+    let path = report
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|path| {
+            !path.is_empty()
+                && Path::new(path)
+                    .components()
+                    .all(|part| matches!(part, Component::Normal(_)))
+        })
+        .ok_or_else(|| refuse("the report artifact path is not a relative path"))?;
+    let byte_length = report
+        .get("byteLength")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| refuse("the report artifact states no byte length"))?;
+    Ok(AdvisoryReportArtifact {
+        path: path.to_owned(),
+        byte_length,
+    })
+}
+
+/// Parse the OSV-Scanner JSON report of a producer run into one finding per
+/// vulnerability per package.
 ///
 /// A package with no `vulnerabilities` member is a clean package: that is how
 /// OSV-Scanner writes one under `--all-packages`.
@@ -24,13 +111,30 @@ use crate::types::Finding;
 ///
 /// # Errors
 ///
-/// Refuses malformed JSON, missing or empty result/package collections, a
-/// package entry with neither `package` nor `vulnerabilities`, a non-array
-/// `vulnerabilities`,
-/// vulnerabilities without ids, and vulnerable packages without an unambiguous
-/// syntactically valid identity.
-#[implements("FR-149", "FR-149-AC-2", "FR-149-AC-14")]
-pub fn parse_osv_scanner(raw: &str) -> Result<FindingResult, EvidenceError> {
+/// Refuses what [`osv_advisory_artifact`] refuses, a missing report or one
+/// whose byte length is not the artifact's, malformed JSON, missing or empty
+/// result/package collections, a package entry without a valid identity, a
+/// non-array `vulnerabilities`, and vulnerabilities without ids.
+#[implements("FR-149", "FR-149-AC-2", "FR-149-AC-14", "FR-149-AC-15")]
+pub fn parse_osv_scanner(
+    result: &str,
+    report: Option<&str>,
+) -> Result<FindingResult, EvidenceError> {
+    let artifact = osv_advisory_artifact(result)?;
+    let raw = report.ok_or_else(|| {
+        refuse(
+            "usage: --capability-root <dir> is required (the producer request's capabilityRoot, \
+             which holds the advisory-report artifact)",
+        )
+    })?;
+    if u64::try_from(raw.len()).ok() != Some(artifact.byte_length) {
+        return Err(refuse(format!(
+            "{} is {} bytes, but the producer result records {}",
+            artifact.path,
+            raw.len(),
+            artifact.byte_length
+        )));
+    }
     let report: Value =
         serde_json::from_str(raw).map_err(|error| refuse(format!("input is not JSON: {error}")))?;
     if !report.is_object() {
@@ -63,10 +167,19 @@ pub fn parse_osv_scanner(raw: &str) -> Result<FindingResult, EvidenceError> {
             let item = item
                 .as_object()
                 .ok_or_else(|| refuse(format!("{label} is not a package result object")))?;
-            let package = item.get("package").and_then(Value::as_object);
+            let package = item
+                .get("package")
+                .and_then(Value::as_object)
+                .ok_or_else(|| {
+                    refuse(format!("{label} has no package object or package identity"))
+                })?;
+            let path = package_path(package).ok_or_else(|| {
+                refuse(format!(
+                    "{label} has no valid package identity (purl or name and version)"
+                ))
+            })?;
             let vulnerabilities: &[Value] = match item.get("vulnerabilities") {
-                None if package.is_some() => &[],
-                None => return Err(refuse(format!("{label} has no `package` object"))),
+                None => &[],
                 Some(Value::Array(vulnerabilities)) => vulnerabilities,
                 Some(_) => {
                     return Err(refuse(format!(
@@ -74,21 +187,7 @@ pub fn parse_osv_scanner(raw: &str) -> Result<FindingResult, EvidenceError> {
                     )));
                 }
             };
-            if vulnerabilities.is_empty() {
-                continue;
-            }
-
             let group_severities = group_severities(item.get("groups"));
-            let package = package.ok_or_else(|| {
-                refuse(format!(
-                    "{label} vulnerability has no package object or package identity"
-                ))
-            })?;
-            let path = package_path(package).ok_or_else(|| {
-                refuse(format!(
-                    "{label} vulnerability has no valid package identity (purl or name and version)"
-                ))
-            })?;
 
             for (vulnerability_index, vulnerability) in vulnerabilities.iter().enumerate() {
                 let vuln_label = format!(

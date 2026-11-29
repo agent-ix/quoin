@@ -345,6 +345,19 @@ struct ReportedTool<'a> {
     runs: Vec<&'a Value>,
 }
 
+impl ReportedTool<'_> {
+    /// Whether the report holds only the matched version of the tool, which
+    /// attributing a row that names no version needs.
+    fn one_version(&self) -> bool {
+        rows(self.source.report, "tools")
+            .filter(|row| text(row, "name") == Some(self.name))
+            .all(|row| {
+                text(row, "version").map(|version| version_number(self.name, version))
+                    == Some(self.version)
+            })
+    }
+}
+
 fn rows<'a>(value: &'a Value, member: &str) -> impl Iterator<Item = &'a Value> {
     value
         .get(member)
@@ -421,6 +434,7 @@ fn append_tool_facts(
     let Some(reported) = reported else {
         return vec!["validation-report tool entry not provided".to_owned()];
     };
+    append_incompleteness(reported, &mut gaps);
     append_intended_use(reported, &mut add_fact, &mut gaps);
     add_fact(
         reported.source.reference,
@@ -454,6 +468,30 @@ fn append_intended_use(
     }
 }
 
+/// An unexecuted case, or a reason of an incomplete report that names the tool,
+/// leaves its facts incomplete.
+#[implements("FR-224-AC-7")]
+fn append_incompleteness(reported: &ReportedTool<'_>, gaps: &mut Vec<String>) {
+    let report = reported.source.report;
+    for case in rows(report, "results").filter(|row| {
+        text(row, "tool") == Some(reported.name) && text(row, "result") == Some("not-executed")
+    }) {
+        gaps.push(format!(
+            "self-test case {} was not executed",
+            text(case, "id").unwrap_or("not stated")
+        ));
+    }
+    if text(report, "status") == Some("complete") {
+        return;
+    }
+    for reason in rows(report, "incompleteReasons")
+        .filter_map(Value::as_str)
+        .filter(|reason| reason.split_whitespace().any(|word| word == reported.name))
+    {
+        gaps.push(format!("validation report is incomplete: {reason}"));
+    }
+}
+
 /// The report's `results` rows name a tool but no version, so they are shown
 /// only where the report holds one version of that tool.
 #[implements("FR-224-AC-1", "FR-224-AC-2", "FR-224-AC-3")]
@@ -466,13 +504,7 @@ fn append_self_tests(
         let id = text(run, "retainedLocation").unwrap_or("self-test run");
         add_fact(id, run.to_string(), (*run).clone());
     }
-    let one_version = rows(reported.source.report, "tools")
-        .filter(|row| text(row, "name") == Some(reported.name))
-        .all(|row| {
-            text(row, "version").map(|version| version_number(reported.name, version))
-                == Some(reported.version)
-        });
-    if !one_version {
+    if !reported.one_version() {
         gaps.push(format!(
             "self-test results cannot be attributed to one version of {}",
             reported.name
@@ -500,6 +532,14 @@ fn append_anomalies(
     add_fact: &mut impl FnMut(&str, String, Value),
     gaps: &mut Vec<String>,
 ) {
+    // Anomaly rows name no version either.
+    if !reported.one_version() {
+        gaps.push(format!(
+            "anomalies cannot be attributed to one version of {}",
+            reported.name
+        ));
+        return;
+    }
     let known = reported.source.report.get("knownAnomalies");
     let statuses = known
         .into_iter()
@@ -1458,6 +1498,8 @@ mod tests {
     /// generator-to-export path is `tc_224_tool_confidence_report.rs`.
     fn validation_report(result: &str, anomalies: &serde_json::Value) -> serde_json::Value {
         serde_json::json!({
+            "status":"complete",
+            "incompleteReasons":[],
             "tools":[{"name":"pkg","version":"pkg 1.2.3\n","retainedLocation":"runs/pkg.json"}],
             "intendedUse":[{"tool":"pkg","statement":"Purpose: test"}],
             "results":[{"id":"case-1","tool":"pkg","result":result}],
@@ -1732,6 +1774,89 @@ mod tests {
                 .iter()
                 .find(|node| node.source == "self-test-results:pkg")
                 .and_then(|node| node.source_data.as_ref())
+        );
+    }
+
+    /// The open reason of the tool-confidence goal for one run of `tool`, or
+    /// none when every fact is sourced.
+    fn confidence_gap(tool: &str, report: &serde_json::Value) -> Option<String> {
+        let case: crate::AssuranceCase = serde_json::from_value(serde_json::json!({
+            "claims":[{"id":"StR-1","kind":"goal","statement":"Claim","status":"supported","children":[
+                {"id":"FR-1-AC-1","kind":"solution","statement":"Evidence","status":"supported","evidence":{"suites":[{"suite":"SUITE-1","at":"2026-01-01T00:00:00Z"}]},"children":[]}
+            ]}],"unreachable":[],"unreadable":[],"producerTrust":[]
+        }))
+        .expect("case fixture deserializes");
+        let runs = [serde_json::json!({
+            "suite":"SUITE-1","timestamp":"2026-01-01T00:00:00Z","tool":tool
+        })];
+        let source = super::ValidationReportSource {
+            reference: "validation-report.json",
+            report,
+        };
+        super::from_case_with_validation_report(&case, &runs, Some(source))
+            .expect("source facts map")
+            .nodes
+            .into_iter()
+            .find(|node| node.source == "tool-confidence-gap:FR-1-AC-1")
+            .and_then(|node| node.open_reason)
+    }
+
+    #[trace("FR-224-AC-2", "FR-224-AC-5")]
+    #[test]
+    fn a_report_of_another_version_name_or_producer_status_leaves_a_named_gap() {
+        let report = validation_report("pass", &serde_json::json!([]));
+        assert_eq!(confidence_gap("pkg 1.2.3", &report), None);
+        // Another version, and names that only share a prefix.
+        for tool in ["pkg 1.2.4", "pkg 1.2", "pk 1.2.3", "pkg-cli 1.2.3"] {
+            assert_eq!(
+                confidence_gap(tool, &report).as_deref(),
+                Some("validation-report tool entry not provided"),
+                "{tool}"
+            );
+        }
+
+        let mut two_versions = report.clone();
+        two_versions["tools"]
+            .as_array_mut()
+            .expect("tools")
+            .push(serde_json::json!({"name":"pkg","version":"2.0.0"}));
+        let reason = confidence_gap("pkg 1.2.3", &two_versions).expect("open gap");
+        assert!(
+            reason.contains("self-test results cannot be attributed"),
+            "{reason}"
+        );
+        assert!(
+            reason.contains("anomalies cannot be attributed"),
+            "{reason}"
+        );
+
+        let mut unprovided = report.clone();
+        unprovided["knownAnomalies"]["producers"][0]["status"] = "version mismatch".into();
+        assert_eq!(
+            confidence_gap("pkg 1.2.3", &unprovided).as_deref(),
+            Some("Anomaly inventory not provided")
+        );
+    }
+
+    #[trace("FR-224-AC-7")]
+    #[test]
+    fn an_incomplete_report_naming_the_tool_leaves_a_gap() {
+        let mut report = validation_report("not-executed", &serde_json::json!([]));
+        assert_eq!(
+            confidence_gap("pkg 1.2.3", &report).as_deref(),
+            Some("self-test case case-1 was not executed")
+        );
+        report["results"][0]["result"] = "pass".into();
+        report["status"] = "incomplete".into();
+        report["incompleteReasons"] = serde_json::json!([
+            "result missing for tool pkg-cli",
+            "intended use not provided"
+        ]);
+        assert_eq!(confidence_gap("pkg 1.2.3", &report), None);
+        report["incompleteReasons"] = serde_json::json!(["missing tool version for pkg"]);
+        assert_eq!(
+            confidence_gap("pkg 1.2.3", &report).as_deref(),
+            Some("validation report is incomplete: missing tool version for pkg")
         );
     }
 

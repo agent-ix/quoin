@@ -46,7 +46,8 @@ compliance verdict.
     no version, so they are read only where `tools` holds one version of the name.
   - `knownAnomalies.producers` rows of the name and version state whether the
     inventory was provided; `knownAnomalies.anomalies` rows whose `tool` is the
-    name are the FR-219 anomaly rows.
+    name are the FR-219 anomaly rows. They name no version either, so they are
+    read only where `tools` holds one version of the name.
   - The validation report reference is the `<file>` the caller named.
 
 ## Outputs
@@ -86,6 +87,9 @@ compliance verdict.
   anomaly inventory is missing, `quoin assurance` SHALL state that absence as
   an open sub-goal. `Quoin assurance` SHALL NOT interpret absence as a passing
   result or as evidence that no anomalies exist.
+- If a `results` row of the tool is `not-executed`, or the report is not `complete`
+  for a reason naming the tool, `quoin assurance` SHALL state that as an open
+  sub-goal.
 - The strategy SHALL show recorded status and anomaly facts as source-owned
   values. It SHALL NOT infer trustworthiness from them, assign a confidence
   level, or change the assurance case's existing auditor verdict.
@@ -103,6 +107,7 @@ compliance verdict.
 | FR-224-AC-4 | A case with no identified producing tool emits no inferred tool-confidence node. | Test |
 | FR-224-AC-5 | A producer identity joins only through an exact retained suite/timestamp run; a missing report entry leaves an open sub-goal, while no producer identity emits no tool-confidence node. | Test |
 | FR-224-AC-6 | The `validation-report.json` that `quoin validation report` writes, supplied to `quoin assurance --gsn --validation-report` over a retained run of a tool it reports, links that run to the intended use, retained runs, self-test results and anomaly inventory of that tool, with no tool-confidence gap. | Test |
+| FR-224-AC-7 | A `results` row of the tool with `result` `not-executed`, and a reason naming the tool in a report whose `status` is not `complete`, each leave an open sub-goal. | Test |
 
 ## Dependencies
 

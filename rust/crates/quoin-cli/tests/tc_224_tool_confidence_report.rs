@@ -7,6 +7,7 @@
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "integration-test assertions use panics as the failure report"
 )]
 
@@ -68,9 +69,9 @@ fn write(repo: &Path, relative: &str, body: &str) {
     std::fs::write(path, body).unwrap();
 }
 
-#[trace("FR-224-AC-6")]
-#[test]
-fn the_generated_validation_report_supplies_the_tool_confidence_facts() {
+/// The GSN model `quoin assurance` exports over one retained run, supplied the
+/// report `quoin validation report` writes from `run_record`.
+fn gsn_over_generated_report(run_record: &Value) -> Value {
     let root = tempfile::tempdir().unwrap();
     let repo = root.path();
     write(repo, "manifest.yaml", MODULE);
@@ -114,7 +115,7 @@ fn the_generated_validation_report_supplies_the_tool_confidence_facts() {
         ],
     ));
 
-    write(repo, "run-record.json", &selftest_run_record().to_string());
+    write(repo, "run-record.json", &run_record.to_string());
     let generated = quoin(
         repo,
         &[
@@ -146,12 +147,23 @@ fn the_generated_validation_report_supplies_the_tool_confidence_facts() {
         ],
     );
     succeeded(&output);
-    let model: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let nodes = model["nodes"].as_array().unwrap();
-    let sources = nodes
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn sources(model: &Value) -> Vec<&str> {
+    model["nodes"]
+        .as_array()
+        .unwrap()
         .iter()
         .map(|node| node["source"].as_str().unwrap())
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+#[trace("FR-224-AC-6")]
+#[test]
+fn the_generated_validation_report_supplies_the_tool_confidence_facts() {
+    let model = gsn_over_generated_report(&selftest_run_record());
+    let sources = sources(&model);
     for expected in [
         "tool-confidence:FR-001-AC-1:quoin",
         "IntendedUse:quoin",
@@ -167,6 +179,31 @@ fn the_generated_validation_report_supplies_the_tool_confidence_facts() {
             .iter()
             .any(|source| source.starts_with("tool-confidence-gap")),
         "{model:#}"
+    );
+}
+
+#[trace("FR-224-AC-7")]
+#[test]
+fn a_generated_report_with_an_unexecuted_case_leaves_a_gap() {
+    let mut run_record = selftest_run_record();
+    run_record["results"][0]["status"] = "not-executed".into();
+    let model = gsn_over_generated_report(&run_record);
+    let reason = model["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["source"] == "tool-confidence-gap:FR-001-AC-1")
+        .and_then(|node| node["openReason"].as_str())
+        .unwrap_or_else(|| panic!("no gap: {model:#}"));
+    assert!(
+        reason.contains("self-test case basic-command was not executed"),
+        "{reason}"
+    );
+    assert!(
+        reason.contains(
+            "validation report is incomplete: not-executed tool quoin case basic-command"
+        ),
+        "{reason}"
     );
 }
 

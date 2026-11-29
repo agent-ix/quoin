@@ -140,7 +140,7 @@ own fact.
 - If a retained scan of a tool has a `timestamp` that is not an instant, then the join SHALL report that tool's scan as unordered.
 - If a tool's scan is unordered, the join SHALL NOT read any scan of that tool.
 - If a tool's scan is unordered, the join SHALL NOT report any record free of that tool's advisories.
-- If a cargo-deny log was refused at recording by FR-034-AC-23 or FR-034-AC-25, or a osv-scanner report was refused at recording by FR-149-AC-3, FR-149-AC-4 or FR-149-AC-5, then the join SHALL report that tool as not run, because a refused input leaves no retained record.
+- If a cargo-deny log was refused at recording by FR-034-AC-23 or FR-034-AC-25, or a osv-scanner report was refused at recording by FR-149-AC-3, FR-149-AC-4, FR-149-AC-5 or FR-149-AC-15, then the join SHALL report that tool as not run, because a refused input leaves no retained record.
 - The join SHALL observe only retained `FindingRecord` entries.
 - The join SHALL NOT observe the producer run: a run whose result was not `completed` leaves no report to record, so nothing is retained from it.
 - If an older osv-scanner scan is retained while a later producer run failed, then the join SHALL read the older scan as the newest.

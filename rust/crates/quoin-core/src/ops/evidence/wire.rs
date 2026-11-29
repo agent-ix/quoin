@@ -251,6 +251,10 @@ pub struct ParseResultsRequest {
     /// The policy file's text, for the `licence-policy` adapter (FR-150).
     #[serde(default)]
     pub policy: Option<String>,
+    /// The text of the producer artifact the result line names, for the
+    /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
+    #[serde(default)]
+    pub artifact: Option<String>,
 }
 
 /// The payload `evidence.parse_results` writes to stdout.
@@ -360,6 +364,10 @@ pub struct RecordRequest {
     /// refuses it.
     #[serde(default)]
     pub policy: Option<String>,
+    /// The text of the producer artifact the result line names, for the
+    /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
+    #[serde(default)]
+    pub artifact: Option<String>,
     /// The obligations as quire derives them today.
     #[serde(default)]
     pub obligations: Vec<quoin_quire_types::Obligation>,

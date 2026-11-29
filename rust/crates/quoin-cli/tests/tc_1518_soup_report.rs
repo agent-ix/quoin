@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
-use quoin_evidence::adapters::{AdapterSelection, select_finding_adapter};
+use quoin_evidence::adapters::{AdapterSelection, FindingParser, select_finding_adapter};
 use quoin_evidence::store::write_scan;
 use quoin_evidence::types::FindingRecord;
 use quoin_evidence::{DiskEvidence, STORE_SCHEMA_VERSION, SuiteId};
@@ -68,6 +68,15 @@ fn audit_document(vulns: &[(&str, &str, &str)]) -> String {
     document.to_string()
 }
 
+/// A completed `producer-execute` result naming `report`, which the
+/// `osv-scanner` adapter requires beside it (FR-149).
+fn completed_osv_result(report: &str) -> String {
+    format!(
+        r#"{{"protocol":"engineering-assurance.producer-execution-result/v1","producer":{{"name":"osv-scanner"}},"state":{{"kind":"completed","observation":{{"exitCode":0}}}},"artifacts":[{{"role":"advisory-report","path":"out/osv-scanner.json","byteLength":{}}}]}}"#,
+        report.len()
+    )
+}
+
 fn scan_record(tool: &str, suite: &str, raw: &str, vacuous: bool) -> FindingRecord {
     scan_record_at(tool, suite, raw, SCANNED, vacuous)
 }
@@ -84,7 +93,12 @@ fn scan_record_at(
         tool: Some(tool),
     })
     .unwrap();
-    let parsed = adapter.run(raw, None).unwrap();
+    let parsed = if matches!(adapter.parse, FindingParser::ProducerResult(_)) {
+        adapter.run_with_artifact(&completed_osv_result(raw), None, Some(raw))
+    } else {
+        adapter.run(raw, None)
+    }
+    .unwrap();
     FindingRecord {
         schema_version: STORE_SCHEMA_VERSION,
         suite: SuiteId::new(suite),
@@ -499,7 +513,9 @@ fn failed_empty_and_idless_osv_reports_never_make_a_record_look_free_of_advisori
         })
         .unwrap();
         assert!(
-            adapter.run(raw, None).is_err(),
+            adapter
+                .run_with_artifact(&completed_osv_result(raw), None, Some(raw))
+                .is_err(),
             "{suite} report must be refused"
         );
 
