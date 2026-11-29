@@ -5,16 +5,44 @@ description: Install Quoin's matching offline self-test runner and retain a run 
 
 # Run Quoin's offline self-tests
 
-`quoin selftest --run` runs the configured command-level tests against the
+`quoin selftest --run` runs a set of Quoin's own command-level tests against the
 installed Quoin binary and retains their outcomes in the normal FR-236 JSON
 record. The command makes no network requests. Install the runner asset for
 the exact Quoin version and Linux target before running the tests.
+
+## What the tests cover
+
+The tests are a configured subset of the normal test suite. Each one makes its
+own inputs, or carries them in the runner, so no source checkout, installed
+module, Git repository or other tool is needed.
+
+| Feature | What is exercised |
+| --- | --- |
+| Self-test | The installed version and the configured test list |
+| Validate and catalog | `quoin validate`, `quoin catalog list` and `catalog methods` |
+| Evidence store | Recording a JUnit run and a customer artifact, and refusing a malformed result file |
+| Matrix and audit | `quoin matrix` and `quoin evidence audit` with a class policy |
+| Discharge | `quoin discharge --rmm` over a recorded discharge fact |
+| Anomaly | `quoin anomaly refs` |
+| SBOM and SOUP | `quoin soup promote`, licence-policy and OSV-Scanner recording |
+| Dossier | The release-record dossier |
+| Assurance case | `quoin assurance --argument`, with its GSN and SACM exports |
+| Measurement | `quoin measurement record` outside a Git work tree |
+| Risk | `quoin risk discrepancies` and `quoin risk-summary` |
+
+A pass says these commands behaved as the tests state. It does not cover every
+command or option. In particular, behaviour that needs Git history (such as
+`anomaly check`, `anomaly report` and `measurement verify`), installed default
+modules, Quire or an external signer is not run.
+
+`quoin selftest --list` prints the test names. The run record states the
+acceptance criteria each test traces.
 
 ## Before you start
 
 Install Quoin on Linux x86_64 or Linux aarch64 and make sure `quoin` is on
 `PATH`. You also need `curl`, `tar`, and `jq` for the steps below. Other
-platforms can list cases but cannot run this Linux-only runner.
+platforms can list the tests but cannot run this Linux-only runner.
 
 ## Install the matching runner
 
@@ -31,7 +59,7 @@ platforms can list cases but cannot run this Linux-only runner.
 
    `version` must be the exact version printed by the installed command.
 
-2. **Download the matching release asset and install its executable in the
+2. **Download the matching release asset and extract its executables into the
    version-and-target cache.**
 
    ```sh
@@ -42,19 +70,19 @@ platforms can list cases but cannot run this Linux-only runner.
    curl --fail --location \
      "https://github.com/agent-ix/quoin/releases/download/v$version/$asset" \
      --output "$tmp/$asset"
-   test "$(tar -tzf "$tmp/$asset")" = quoin-selftest-runner
    mkdir -p "$install_dir"
    tar -xzf "$tmp/$asset" -C "$install_dir"
-   chmod 0755 "$install_dir/quoin-selftest-runner"
    rm -rf "$tmp"
    ```
 
-   If your environment uses another cache location, set
-   `QUOIN_SELFTEST_CACHE_DIR` to its root for both installation and execution.
-   The runner is a release asset, so no source checkout or Cargo toolchain is
-   needed. The download is a separate setup step; `quoin selftest --run` itself
-   remains strictly offline. The command fails closed with the required asset
-   name and cache path if the matching runner is not already installed.
+   The asset holds one executable for each group of tests. Keep them all in
+   `$install_dir`. If your environment uses another cache location, set
+   `QUOIN_SELFTEST_CACHE_DIR` to its root: the command then looks in
+   `$QUOIN_SELFTEST_CACHE_DIR/quoin/selftest/v$version/$target`.
+
+   The download is a separate setup step. `quoin selftest --run` itself makes no
+   network request, and stops before any test with the asset name and cache path
+   if a runner it needs is not installed.
 
 ## Run and inspect the record
 
@@ -69,12 +97,12 @@ jq '{toolVersion, suite, results: [.results[] | {id, status, criteria}]}' \
   "$run_dir/selftest.json"
 ```
 
-`--list` shows the configured normal-suite test IDs. Without `--case`,
-`--run` executes each configured ID. Add one or more `--case <case-id>`
-options to select cases. A failure or error makes the command return non-zero;
-the record retains the result for every test that ran. With `--out`, the
-command writes the FR-236 record to that path and writes no run-result JSON to
-stdout. Remove the temporary record directory when it is no longer needed:
+Without `--case`, `--run` runs each configured test. Add one or more
+`--case <test-name>` options to run only those. Each test has 60 seconds. A
+failure or error makes the command exit non-zero, and the record keeps the
+result, detail and standard error of every test that ran. With `--out`, the
+command writes the record to that path and prints no record on standard output.
+Remove the temporary directory when it is no longer needed:
 
 ```sh
 rm -rf "$run_dir"

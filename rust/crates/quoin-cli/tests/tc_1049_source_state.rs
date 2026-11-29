@@ -15,17 +15,23 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
+mod installed_binary;
+
 use ix_trace_rs::trace;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
 const ZEROS: &str = "0000000000000000000000000000000000000000";
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../quoin-measurement/tests/fixtures/verify")
-}
+/// The `quoin-measurement` verify fixtures, compiled in because the self-test
+/// runner has no source tree (FR-235).
+const PLAN: &str =
+    include_str!("../../quoin-measurement/tests/fixtures/verify/plans/MP-961-gate.md");
+const COLLECTION: &str = include_str!(
+    "../../quoin-measurement/tests/fixtures/verify/wrong/selectively-reported-run/1.json"
+);
 
 fn git(repo: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
@@ -49,11 +55,7 @@ fn git(repo: &Path, arguments: &[&str]) -> String {
 fn with_plan(repo: &Path) {
     let assurance = repo.join("spec").join("assurance");
     std::fs::create_dir_all(&assurance).unwrap();
-    std::fs::copy(
-        fixtures().join("plans/MP-961-gate.md"),
-        assurance.join("MP-961-gate.md"),
-    )
-    .unwrap();
+    std::fs::write(assurance.join("MP-961-gate.md"), PLAN).unwrap();
 }
 
 fn init_git(repo: &Path) -> String {
@@ -64,10 +66,7 @@ fn init_git(repo: &Path) -> String {
 }
 
 fn record(repo: &Path, revision: &str, state: &str) -> Output {
-    let mut collection: Value = serde_json::from_str(
-        &std::fs::read_to_string(fixtures().join("wrong/selectively-reported-run/1.json")).unwrap(),
-    )
-    .unwrap();
+    let mut collection: Value = serde_json::from_str(COLLECTION).unwrap();
     let stack = collection["verificationStack"].as_object_mut().unwrap();
     stack.remove("protectedApparatus");
     stack.insert(
@@ -78,7 +77,7 @@ fn record(repo: &Path, revision: &str, state: &str) -> Output {
     let scratch = tempfile::tempdir().unwrap();
     let input = scratch.path().join("input.json");
     std::fs::write(&input, collection.to_string()).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_quoin"))
+    Command::new(installed_binary::quoin_binary())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .args(["measurement", "record", "--input", input.to_str().unwrap()])

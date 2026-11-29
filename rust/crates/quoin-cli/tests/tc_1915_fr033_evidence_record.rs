@@ -10,6 +10,8 @@
     reason = "test fixtures may panic"
 )]
 
+mod installed_binary;
+
 use ix_trace_rs::trace;
 use serde_json::Value;
 use std::fs;
@@ -63,7 +65,7 @@ impl Fixture {
     fn record(&self, adapter: Option<&str>, tool: &str, results: &str, suite: &str) -> Output {
         let results_path = self.home.path().join("results.txt");
         fs::write(&results_path, results).expect("adapter results");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+        let mut command = Command::new(installed_binary::quoin_binary());
         command.args([
             "evidence", "record", "--repo", ".", "--module", ".", "--suite", suite, "--tool", tool,
         ]);

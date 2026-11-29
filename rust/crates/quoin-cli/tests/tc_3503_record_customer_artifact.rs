@@ -9,6 +9,8 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
+mod installed_binary;
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -18,7 +20,7 @@ use ix_trace_rs::trace;
 const ARTIFACT: &str = r#"{"artifactId":"Complaint-001","title":"Complaint record","location":"/nonexistent/complaint.pdf","suppliedBy":"Quality manager","suppliedAt":"2026-11-20T09:30:00Z"}"#;
 
 fn quoin(repo: &Path, home: &Path, artifact: &str, stdin: Option<&str>) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_quoin"))
+    let mut child = Command::new(installed_binary::quoin_binary())
         .args([
             "evidence",
             "record-customer-artifact",

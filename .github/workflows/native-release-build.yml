@@ -109,21 +109,26 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
-          cd rust
-          cargo test --locked -j 4 --release -p quoin-cli --test tc_selftest_runner --no-run --message-format=json \
-            | tee "$RUNNER_TEMP/selftest-runner-build.json" \
-            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "tc_selftest_runner" and .executable != null) | .executable' \
-            > "$RUNNER_TEMP/selftest-runner-path"
-          RUNNER="$(tail -n 1 "$RUNNER_TEMP/selftest-runner-path")"
-          test -n "$RUNNER"
-          test -x "$RUNNER"
+          # One runner executable per test target in the configured list.
+          mapfile -t TEST_TARGETS < <(awk '!/^#/ && NF { print $1 }' rust/crates/quoin-cli/selftest-tests.txt | sort -u)
+          test "${#TEST_TARGETS[@]}" -gt 0
+          TEST_ARGS=()
+          for TEST_TARGET in "${TEST_TARGETS[@]}"; do TEST_ARGS+=(--test "$TEST_TARGET"); done
+          (cd rust && cargo test --locked -j 4 --release -p quoin-cli "${TEST_ARGS[@]}" --no-run --message-format=json) \
+            > "$RUNNER_TEMP/selftest-runner-build.json"
           PACKAGE_DIR="$RUNNER_TEMP/quoin-selftest-package"
           mkdir -p "$PACKAGE_DIR" "$GITHUB_WORKSPACE/release"
-          install -m 0755 "$RUNNER" "$PACKAGE_DIR/quoin-selftest-runner"
+          for TEST_TARGET in "${TEST_TARGETS[@]}"; do
+            RUNNER="$(jq -r --arg name "$TEST_TARGET" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable != null) | .executable' "$RUNNER_TEMP/selftest-runner-build.json" | tail -n 1)"
+            test -x "$RUNNER"
+            install -m 0755 "$RUNNER" "$PACKAGE_DIR/$TEST_TARGET"
+          done
           NAME="quoin-selftest-runner-v${VERSION}-${TARGET}.tar.gz"
-          tar -C "$PACKAGE_DIR" -czf "$GITHUB_WORKSPACE/release/$NAME" quoin-selftest-runner
-          test "$(tar -tzf "$GITHUB_WORKSPACE/release/$NAME")" = quoin-selftest-runner
-          test -s "$GITHUB_WORKSPACE/release/$NAME"
+          tar -C "$PACKAGE_DIR" -czf "$GITHUB_WORKSPACE/release/$NAME" "${TEST_TARGETS[@]}"
+          test "$(tar -tzf "$GITHUB_WORKSPACE/release/$NAME" | LC_ALL=C sort)" = "$(printf '%s\n' "${TEST_TARGETS[@]}" | LC_ALL=C sort)"
+          # A shipped test must use only the binary `selftest` names: remove the
+          # one Cargo built beside the runners so a baked-in path cannot work.
+          rm rust/target/release/quoin
       - name: Validate the packaged native executable and module catalog
         shell: bash
         env:
@@ -163,18 +168,20 @@ jobs:
               CACHE_ROOT="$RUNNER_TEMP/selftest-cache"
               RUNNER_CACHE="$CACHE_ROOT/quoin/selftest/v${VERSION}/$TARGET"
               mkdir -p "$RUNNER_CACHE" "$RUNNER_TEMP/customer-home"
-              test "$(tar -tzf "$RUNNER_ASSET")" = quoin-selftest-runner
               tar -xzf "$RUNNER_ASSET" -C "$RUNNER_CACHE"
-              test -x "$RUNNER_CACHE/quoin-selftest-runner"
-              ldd "$RUNNER_CACHE/quoin-selftest-runner" > "$RUNNER_TEMP/selftest-runner-ldd.txt" || true
-              if grep -F "$GITHUB_WORKSPACE" "$RUNNER_TEMP/selftest-runner-ldd.txt"; then
-                echo "self-test runner links to a private workspace library" >&2
-                exit 1
-              fi
+              for RUNNER in "$RUNNER_CACHE"/*; do
+                test -x "$RUNNER"
+                ldd "$RUNNER" > "$RUNNER_TEMP/selftest-runner-ldd.txt" || true
+                if grep -F "$GITHUB_WORKSPACE" "$RUNNER_TEMP/selftest-runner-ldd.txt"; then
+                  echo "self-test runner links to a private workspace library" >&2
+                  exit 1
+                fi
+              done
+              CASES="$(awk '!/^#/ && NF' "$GITHUB_WORKSPACE/rust/crates/quoin-cli/selftest-tests.txt" | wc -l)"
               cd "$RUNNER_TEMP"
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
                 "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
-              jq -e '.results | length == 2 and all(.[]; .status == "pass")' \
+              jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
                 "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
               cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'
           #!/usr/bin/env bash
@@ -196,7 +203,7 @@ jobs:
                 if REAL_QUOIN="$BINARY" QUOIN_SELFTEST_FAULT="$FAULT" \
                   QUOIN_SELFTEST_BINARY="$RUNNER_TEMP/quoin-version-fault" \
                   QUOIN_SELFTEST_EXPECT_VERSION="${VERSION}"$'\n' \
-                  "$RUNNER_CACHE/quoin-selftest-runner" \
+                  "$RUNNER_CACHE/tc_selftest_runner" \
                     --exact tc_selftest_runner_cli_reports_exact_installed_version \
                     --nocapture --test-threads=4 > "$FAULT_LOG" 2>&1; then
                   echo "seeded $FAULT version fault unexpectedly passed" >&2

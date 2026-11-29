@@ -14,6 +14,8 @@
 //! The record types come from `spec-objects-safety`, read in place from
 //! `SPEC_OBJECTS_SAFETY_DIR` or the checkout next to this repository.
 
+mod installed_binary;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -42,7 +44,7 @@ fn run(command: &str, scope: &Path, extra: &[&str]) -> Output {
         vec!["risk-summary"]
     };
     args.extend_from_slice(extra);
-    Command::new(env!("CARGO_BIN_EXE_quoin"))
+    Command::new(installed_binary::quoin_binary())
         .args(args)
         .arg(scope)
         .arg("--module")
@@ -195,7 +197,7 @@ fn each_failure_exits_2_with_the_diagnostic_code_of_risk_advise_and_an_unreadabl
     assert!(stderr(&s).contains("risk.scope_missing"), "{}", stderr(&s));
     assert!(stderr(&a).contains("risk.scope_missing"));
 
-    let out = Command::new(env!("CARGO_BIN_EXE_quoin"))
+    let out = Command::new(installed_binary::quoin_binary())
         .arg("risk-summary")
         .arg(dir.path())
         .args(["--module", "/nonexistent-module-root"])
@@ -217,7 +219,7 @@ fn each_failure_exits_2_with_the_diagnostic_code_of_risk_advise_and_an_unreadabl
         "---\nid: RR-1\ntitle: x\ntype: residual_risk\nobject: residual_risk\n---\n# x\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_quoin"))
+    let out = Command::new(installed_binary::quoin_binary())
         .arg("risk-summary")
         .arg(dir.path())
         .arg("--module")
@@ -253,4 +255,40 @@ fn each_failure_exits_2_with_the_diagnostic_code_of_risk_advise_and_an_unreadabl
     );
     assert!(stderr(&out).contains("RR-9.md"));
     assert!(!String::from_utf8_lossy(&out.stdout).contains("RR-9"));
+}
+
+#[trace("FR-169-AC-15")]
+#[test]
+fn a_test_written_module_summarises_the_hazard_chain() {
+    let work = tempfile::tempdir().unwrap();
+    let module = work.path().join("module");
+    std::fs::create_dir(&module).unwrap();
+    std::fs::write(
+        module.join("manifest.yaml"),
+        "manifest_version: 1.0.0\nname: written-risk\nversion: 0.0.0\narchetypes: []\nobject_types:\n\
+         - name: hazard\n- name: hazardous_situation\n- name: risk_estimate\n",
+    )
+    .unwrap();
+    let records = work.path().join("records");
+    std::fs::create_dir(&records).unwrap();
+    chain(&records);
+
+    let out = Command::new(installed_binary::quoin_binary())
+        .arg("risk-summary")
+        .arg(&records)
+        .arg("--module")
+        .arg(&module)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let markdown = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        markdown.contains("| HAZ-1 | HAZ-1 | null | SIT-1 |"),
+        "{markdown}"
+    );
 }

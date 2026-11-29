@@ -45,7 +45,7 @@ fn installed_home() -> tempfile::TempDir {
 }
 
 fn quoin(home: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quoin"))
+    Command::new(pack_support::installed_binary::quoin_binary())
         .args(arguments)
         .env("IX_HOME", home)
         .output()

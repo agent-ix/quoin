@@ -13,8 +13,10 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
+mod installed_binary;
+
 use ix_trace_rs::trace;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use serde_json::Value;
@@ -65,9 +67,16 @@ impl Fixture {
         fixture
     }
 
-    fn sbom() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../quoin-evidence/tests/fixtures/licence-npm.syft.cdx.json")
+    /// The Syft capture, compiled in because the self-test runner has no
+    /// source tree (FR-235), written beside the policy.
+    fn sbom(&self) -> PathBuf {
+        let path = self.home.path().join("licence-npm.syft.cdx.json");
+        std::fs::write(
+            &path,
+            include_str!("../../quoin-evidence/tests/fixtures/licence-npm.syft.cdx.json"),
+        )
+        .unwrap();
+        path
     }
 
     fn policy(&self) -> PathBuf {
@@ -77,7 +86,7 @@ impl Fixture {
     }
 
     fn record(&self, extra: &[&str]) -> Output {
-        let sbom = Self::sbom();
+        let sbom = self.sbom();
         let mut arguments = vec![
             "evidence",
             "record",
@@ -96,7 +105,7 @@ impl Fixture {
             "--json",
         ];
         arguments.extend_from_slice(extra);
-        Command::new(env!("CARGO_BIN_EXE_quoin"))
+        Command::new(installed_binary::quoin_binary())
             .args(&arguments)
             .current_dir(self.dir.path())
             .env("IX_HOME", self.home.path())
@@ -159,7 +168,7 @@ fn tc_1671_041_a_missing_or_misplaced_policy_exits_non_zero_and_writes_nothing()
     assert!(stderr.contains("--policy <file> is required"), "{stderr}");
 
     let policy = fixture.policy();
-    let misplaced = Command::new(env!("CARGO_BIN_EXE_quoin"))
+    let misplaced = Command::new(installed_binary::quoin_binary())
         .args([
             "evidence",
             "record",
@@ -174,7 +183,7 @@ fn tc_1671_041_a_missing_or_misplaced_policy_exits_non_zero_and_writes_nothing()
             "--adapter",
             "sbom",
             "--results",
-            Fixture::sbom().to_str().unwrap(),
+            fixture.sbom().to_str().unwrap(),
             "--policy",
             policy.to_str().unwrap(),
         ])

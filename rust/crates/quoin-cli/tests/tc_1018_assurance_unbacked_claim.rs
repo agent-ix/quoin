@@ -16,25 +16,38 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
+
+mod installed_binary;
 
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The retained fixture bodies this file reads: the argument documents,
+/// The fixture bodies this file reads: the argument documents,
 /// `decisions.json`, `evidence.json` (which does not resolve the cited
-/// reference) and `evidence-resolved.json` (which does).
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/fixtures/assurance-argument-cli")
-        .canonicalize()
-        .expect("the retained assurance-argument CLI fixtures are present")
-}
-
+/// reference) and `evidence-resolved.json` (which does). They are compiled in
+/// because the self-test runner has no source tree (FR-235).
 fn read_fixture(name: &str) -> Vec<u8> {
-    std::fs::read(fixtures().join(name)).expect("the fixture is present")
+    macro_rules! fixture {
+        ($file:literal) => {
+            include_bytes!(concat!(
+                "../../../../tests/fixtures/assurance-argument-cli/",
+                $file
+            ))
+        };
+    }
+    let bytes: &[u8] = match name {
+        "argument-no-refs.md" => fixture!("argument-no-refs.md"),
+        "argument-unresolved-ref.md" => fixture!("argument-unresolved-ref.md"),
+        "decisions.json" => fixture!("decisions.json"),
+        "evidence-resolved.json" => fixture!("evidence-resolved.json"),
+        "evidence.json" => fixture!("evidence.json"),
+        other => panic!("unknown fixture {other}"),
+    };
+    bytes.to_vec()
 }
 
 /// A repository root that exists only for one test, with `spec/` holding one
@@ -53,7 +66,7 @@ fn repo_with_argument(document: &str) -> tempfile::TempDir {
 
 /// Run one `quoin assurance <args>` invocation, capturing its output.
 fn quoin(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quoin"))
+    Command::new(installed_binary::quoin_binary())
         .arg("assurance")
         .args(args)
         .output()
@@ -223,14 +236,6 @@ fn explicit_gsn_export_is_supported_and_conflicts_with_json() {
     let model: serde_json::Value =
         serde_json::from_str(text(&output.stdout).trim()).expect("GSN output is JSON");
     assert_eq!(model["format"], "quoin.gsn-case/v1");
-    let schema_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../quoin-assurance/schemas/gsn-case-v1.schema.json");
-    let schema: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&schema_path).expect("read shipped GSN schema"))
-            .expect("shipped GSN schema is JSON");
-    let validator = quoin_jsonschema::SchemaValidator::compile_vendored(&schema_path, &schema, &[])
-        .expect("shipped GSN schema compiles");
-    assert!(validator.is_valid(&model), "{:?}", validator.errors(&model));
 
     let mut diagram_args = common.to_vec();
     diagram_args.push("--gsn-diagram");

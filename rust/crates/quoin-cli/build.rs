@@ -6,6 +6,7 @@
 //! build identifies its distance and commit. Source archives have no Git
 //! metadata, so their Cargo package version remains the deterministic fallback.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 use std::{fmt::Write as _, io};
@@ -19,7 +20,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     let version = Command::new("git")
-        .args(["describe", "--tags", "--dirty"])
+        // Only release tags: `plugin-v*` tags on the same history are not quoin
+        // versions.
+        .args(["describe", "--tags", "--dirty", "--match", "v[0-9]*"])
         .output()
         .ok()
         .filter(|output| output.status.success())
@@ -29,6 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
     println!("cargo:rustc-env=QUOIN_VERSION={version}");
     embed_validation_inputs()?;
+    embed_selftest_cases()?;
     Ok(())
 }
 
@@ -144,4 +148,57 @@ fn output_directory() -> io::Result<std::path::PathBuf> {
     std::env::var_os("OUT_DIR")
         .map(std::path::PathBuf::from)
         .ok_or_else(|| io::Error::other("Cargo did not set OUT_DIR for the build script"))
+}
+
+/// Generate the self-test case table from `selftest-tests.txt`, taking each
+/// listed test's criteria from its `#[trace(...)]` attribute. A listed test
+/// that does not exist, is not traced or is listed twice fails the build.
+fn embed_selftest_cases() -> io::Result<()> {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let list = crate_root.join("selftest-tests.txt");
+    println!("cargo:rerun-if-changed={}", list.display());
+    let mut generated = String::from("const SELF_TEST_CASES: &[SelfTestCase] = &[\n");
+    let mut names = BTreeSet::new();
+    for line in std::fs::read_to_string(&list)?.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (target, name) = line.split_once(' ').ok_or_else(|| {
+            io::Error::other(format!("self-test line {line:?} is not `<target> <test>`"))
+        })?;
+        let source = crate_root.join("tests").join(format!("{target}.rs"));
+        println!("cargo:rerun-if-changed={}", source.display());
+        let criteria = traced_criteria(&std::fs::read_to_string(&source)?, name)
+            .ok_or_else(|| io::Error::other(format!("no traced test {name} in {target}")))?;
+        if !names.insert(name.to_owned()) {
+            return Err(io::Error::other(format!(
+                "self-test {name} is listed twice"
+            )));
+        }
+        let _ = writeln!(
+            generated,
+            "SelfTestCase {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?} }},"
+        );
+    }
+    generated.push_str("];\n");
+    std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)
+}
+
+/// The ids traced by the `#[test]` function `name`, read from the attribute
+/// block above it.
+fn traced_criteria(source: &str, name: &str) -> Option<Vec<String>> {
+    let (before, _) = source.split_once(&format!("\nfn {name}("))?;
+    let attributes = before.rsplit("\n\n").next()?;
+    if !attributes.contains("#[test]") {
+        return None;
+    }
+    let criteria = attributes
+        .split("#[trace(")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(")]"))
+        .flat_map(|(ids, _)| ids.split(','))
+        .map(|id| id.trim().trim_matches('"').to_owned())
+        .filter(|id| !id.is_empty())
+        .collect::<Vec<_>>();
+    (!criteria.is_empty()).then_some(criteria)
 }

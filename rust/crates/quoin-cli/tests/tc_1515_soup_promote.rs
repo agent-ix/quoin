@@ -17,6 +17,8 @@
 //! components come from the real `CycloneDX` fixture, extended in the test with
 //! further components of the same shape. Validation needs `quire` on `PATH`.
 
+mod installed_binary;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -86,7 +88,7 @@ fn write(dir: &Path, name: &str, document: &Value) -> PathBuf {
 }
 
 fn promote(sbom: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quoin"))
+    Command::new(installed_binary::quoin_binary())
         .args(["soup", "promote"])
         .arg(sbom)
         .args(extra)
@@ -1114,4 +1116,80 @@ fn a_repeated_purl_carries_the_first_occurrences_values_and_lists_the_conflict()
     assert!(has_line(&report, "duplicate conflicts: 2"), "{report}");
     assert!(has_line(&report, "  pkg:npm/dup@1 license"), "{report}");
     assert!(has_line(&report, "  pkg:npm/dup@1 supplier"), "{report}");
+}
+
+/// A module the test writes that declares the `soup_record` type and its
+/// skeleton, which is all promotion reads. It needs no module checkout and no
+/// `quire`, so the self-test runner can create it (FR-235).
+fn written_module(dir: &Path) -> PathBuf {
+    let module = dir.join("module");
+    std::fs::create_dir_all(module.join("skeletons")).unwrap();
+    std::fs::write(
+        module.join("manifest.yaml"),
+        "name: spec-objects-security\nversion: 0.0.0\nobject_types:\n  - name: soup_record\n    data_schema: {type: object}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        module.join("skeletons/soup_record.md"),
+        "---\nid: SOUP-000\n---\n# [SOUP-000] Component\n\n## Known Anomalies\n",
+    )
+    .unwrap();
+    module
+}
+
+#[trace("FR-141-AC-2", "FR-141-AC-3")]
+#[test]
+fn promote_writes_one_record_per_component_from_a_test_written_module() {
+    let work = tempfile::tempdir().unwrap();
+    let sbom = write(
+        work.path(),
+        "bom.json",
+        &json!({"bomFormat": "CycloneDX", "specVersion": "1.5", "components": [
+            component("serde", "1.0.228", Some(PURL_B)),
+            component("left-pad", "1.3.0", Some(PURL_C)),
+            component("vendored-blob", "2.0", None),
+        ]}),
+    );
+    let module = written_module(work.path());
+    let out = work.path().join("soup");
+    let run = promote(
+        &sbom,
+        &[
+            "--out",
+            out.to_str().unwrap(),
+            "--module",
+            module.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let report = stdout(&run);
+    for line in [
+        "components read: 3",
+        "records created: 2",
+        "components skipped: 1",
+    ] {
+        assert!(report.lines().any(|l| l == line), "{line}\n{report}");
+    }
+    let written = files(&out);
+    let stated: Vec<_> = written
+        .iter()
+        .map(|record| {
+            (
+                field(record, "name").unwrap(),
+                field(record, "version").unwrap(),
+                field(record, "purl").unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        stated,
+        [
+            ("serde".into(), "1.0.228".into(), PURL_B.into()),
+            ("left-pad".into(), "1.3.0".into(), PURL_C.into()),
+        ]
+    );
 }

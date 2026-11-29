@@ -15,6 +15,8 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
+mod installed_binary;
+
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -144,7 +146,7 @@ impl Fixture {
     }
 
     fn quoin(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_quoin"))
+        Command::new(installed_binary::quoin_binary())
             .args(arguments)
             .current_dir(self.repo())
             .env("IX_HOME", self.home.path())

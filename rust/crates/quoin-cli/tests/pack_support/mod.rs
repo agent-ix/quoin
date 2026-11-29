@@ -12,6 +12,9 @@
     reason = "each test binary uses a different subset; in a test, a panic IS the failure report"
 )]
 
+#[path = "../installed_binary/mod.rs"]
+pub(crate) mod installed_binary;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -100,7 +103,7 @@ pub(crate) fn install_clause_set(
         writeln!(set, "  - id: {clause}\n    force: mandatory").unwrap();
     }
     std::fs::write(dir.join("set.yaml"), set).expect("clause set");
-    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+    let output = Command::new(installed_binary::quoin_binary())
         .args(["module", "install", &format!("path:{}", dir.display())])
         .env("IX_HOME", home)
         .output()
@@ -139,7 +142,7 @@ pub(crate) fn quoin(
     arguments: &[&str],
     extra: &[(&str, &Path)],
 ) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+    let mut command = Command::new(installed_binary::quoin_binary());
     command
         .args(arguments)
         .current_dir(cwd)

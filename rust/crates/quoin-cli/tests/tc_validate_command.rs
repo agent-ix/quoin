@@ -9,6 +9,8 @@
     reason = "test assertions report command-contract failures"
 )]
 
+mod installed_binary;
+
 use ix_trace_rs::trace;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,7 +26,7 @@ fn materialize(root: &Path, files: &BTreeMap<String, Vec<String>>) {
 }
 
 fn invoke(root: &Path, strict: bool) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+    let mut command = Command::new(installed_binary::quoin_binary());
     command.args(["validate", "--repo"]);
     command.arg(root);
     command.arg("--json");

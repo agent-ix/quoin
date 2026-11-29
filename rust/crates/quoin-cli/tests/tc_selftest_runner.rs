@@ -3,20 +3,24 @@
 
 //! Command-level test IDs shipped in the Quoin self-test runner (FR-235).
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+
+mod installed_binary;
+
+use installed_binary::quoin_binary;
+
 #[cfg(target_os = "linux")]
 use std::net::TcpListener;
-use std::path::PathBuf;
 use std::process::Command;
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
 use ix_trace_rs::trace;
-
-fn quoin_binary() -> PathBuf {
-    std::env::var_os("QUOIN_SELFTEST_BINARY")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_quoin")))
-}
 
 #[trace("FR-235-AC-1", "FR-235-AC-10")]
 #[test]
@@ -132,4 +136,82 @@ fn tc_selftest_missing_runner_refuses_without_network_access() {
         !received_request,
         "missing runner attempted an HTTP request before failing closed"
     );
+}
+
+/// Write an executable runner script. A child shell writes the file, so this
+/// process never holds it open for writing while another test forks.
+#[cfg(target_os = "linux")]
+fn write_runner(path: &std::path::Path, script: &str) {
+    use std::io::Write as _;
+    let mut writer = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("the script writer starts");
+    writer
+        .stdin
+        .take()
+        .expect("script writer stdin")
+        .write_all(script.as_bytes())
+        .expect("the script is written");
+    assert!(writer.wait().expect("script writer exits").success());
+}
+
+/// This test executable stands in the runner cache behind a wrapper that
+/// changes one byte of the stdout the version test expects.
+#[cfg(target_os = "linux")]
+#[trace("FR-235-AC-2")]
+#[test]
+fn a_one_byte_stdout_mismatch_fails_the_case_and_names_it_and_its_criteria() {
+    const CASE: &str = "tc_selftest_runner_cli_reports_exact_installed_version";
+    let root = tempfile::tempdir().expect("temporary self-test root");
+    let version = Command::new(quoin_binary())
+        .arg("--version")
+        .output()
+        .expect("the selected Quoin binary starts");
+    let version = String::from_utf8(version.stdout).expect("version output is UTF-8");
+    // The same output with its first byte changed.
+    let mut expected = version.clone().into_bytes();
+    expected[0] = if expected[0] == b'9' { b'8' } else { b'9' };
+    let expected = String::from_utf8(expected).expect("still UTF-8");
+    let target = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let directory = root
+        .path()
+        .join(format!("cache/quoin/selftest/v{}/{target}", version.trim()));
+    std::fs::create_dir_all(&directory).expect("runner cache");
+    let real = std::env::current_exe().expect("this test executable");
+    let real = real.display();
+
+    for (wrapper, status) in [
+        (format!("#!/bin/sh\nexec '{real}' \"$@\"\n"), "pass"),
+        (
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = --list ]; then exec '{real}' \"$@\"; fi\n\
+                 QUOIN_SELFTEST_EXPECT_VERSION='{expected}' exec '{real}' \"$@\"\n"
+            ),
+            "fail",
+        ),
+    ] {
+        write_runner(&directory.join("tc_selftest_runner"), &wrapper);
+        let out = root.path().join(format!("{status}.json"));
+        let output = Command::new(quoin_binary())
+            .current_dir(root.path())
+            .args(["selftest", "--run", "--case", CASE, "--out"])
+            .arg(&out)
+            .env("QUOIN_SELFTEST_CACHE_DIR", root.path().join("cache"))
+            .output()
+            .expect("the selected Quoin binary starts");
+        assert_eq!(output.status.success(), status == "pass");
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&out).expect("run record"))
+                .expect("run record is JSON");
+        let result = &record["results"][0];
+        assert_eq!(result["status"], status, "{record}");
+        assert_eq!(result["id"], CASE);
+        assert_eq!(
+            result["criteria"],
+            serde_json::json!(["FR-235-AC-1", "FR-235-AC-10"])
+        );
+    }
 }
