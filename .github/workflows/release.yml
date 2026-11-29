@@ -215,8 +215,19 @@ jobs:
           fi
 
           if [ "$LINUX_PACKAGE" = true ]; then
-            package_json="$PREFIX/lib/node_modules/@agent-ix/$NATIVE_PACKAGE/package.json"
-            test -f "$package_json"
+            if ! package_json="$(node - "$PREFIX/lib/node_modules/@agent-ix/quoin" "$NATIVE_PACKAGE" <<'NODE'
+          const packageName = `@agent-ix/${process.argv[3]}`;
+          try {
+            process.stdout.write(require.resolve(`${packageName}/package.json`, { paths: [process.argv[2]] }));
+          } catch (error) {
+            console.error(`::error::could not resolve ${packageName} from the installed Quoin package: ${error.message}`);
+            process.exitCode = 1;
+          }
+          NODE
+            )"; then
+              echo "::error::native package $NATIVE_PACKAGE is missing from the published Quoin install" >&2
+              exit 1
+            fi
             node - "$package_json" <<'NODE'
           const fs = require("node:fs");
           const pkg = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
