@@ -238,6 +238,29 @@ fn a_repeated_module_name_is_loaded_once() {
     assert_eq!(names(&catalog["entries"]), ["Kept"]);
 }
 
+/// Twenty installed modules declare one name. They are created in ascending
+/// directory order, so a newest-first listing would keep the last one.
+#[trace("FR-007-AC-4")]
+#[test]
+fn of_installed_modules_with_one_name_the_first_by_directory_name_wins() {
+    let home = Home::new();
+    for index in 0..20 {
+        let root = home
+            .ix_home()
+            .join(format!("filament/modules/dup-{index:02}"));
+        fs::create_dir_all(&root).expect("installed module root");
+        fs::write(
+            root.join("manifest.yaml"),
+            format!("name: dup\nartifact_types: [{{name: From{index:02}}}]\n"),
+        )
+        .expect("manifest writes");
+    }
+
+    let catalog = home.json("", &["catalog", "list", "--json"]);
+
+    assert_eq!(names(&catalog["entries"]), ["From00"]);
+}
+
 #[trace("FR-009-AC-1", "FR-009-AC-2", "FR-009-AC-3", "FR-009-AC-4")]
 #[test]
 fn manifest_fields_resolve_with_fallbacks_and_malformed_entries_are_ignored() {

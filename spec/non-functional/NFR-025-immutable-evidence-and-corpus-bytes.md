@@ -60,8 +60,7 @@ a claimed reversibility is not reversibility.
 ## Verification
 
 NFR-025-AC-3 and the round-trip metric are verified by reading and re-serializing
-stored records, historical assurance records included, and comparing the bytes. No
-test does this yet.
+stored records, historical assurance records included, and comparing the bytes.
 
 ## Acceptance Criteria
 

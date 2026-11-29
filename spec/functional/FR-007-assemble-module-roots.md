@@ -32,7 +32,7 @@ variable (with empty entries dropped), then every module directory under
 - The loader SHALL split `QUOIN_MODULE_PATHS` on `:`, drop empty entries, and
   place those roots first.
 - The loader SHALL then append every immediate directory under
-  `<config-root>/filament/modules`.
+  `<config-root>/filament/modules`, in name order.
 - When the shared module store does not exist, the loader SHALL contribute only
   the environment-variable roots.
 
@@ -43,6 +43,7 @@ variable (with empty entries dropped), then every module directory under
 | FR-007-AC-1 | `QUOIN_MODULE_PATHS` entries and installed module dirs are both included, env first | Test |
 | FR-007-AC-2 | Empty `QUOIN_MODULE_PATHS` entries are dropped                                      | Test |
 | FR-007-AC-3 | With no installed modules, only env roots are contributed                           | Test |
+| FR-007-AC-4 | Installed modules are taken in name order, so of two declaring one name the first by directory name is loaded | Test |
 
 ## Dependencies
 

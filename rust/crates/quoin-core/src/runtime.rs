@@ -888,20 +888,24 @@ mod tests {
         assert_eq!(roots, [module.to_str().expect("UTF-8 path")]);
     }
 
-    /// Twenty children created in reverse name order, so that returning the
-    /// first entry `read_dir` happens to yield would not pass.
+    /// Children are created in ascending name order, so a newest-first listing
+    /// (tmpfs) yields the last name first; eight candidates make a hashed
+    /// listing (ext4) very unlikely to yield the first name every time.
     #[trace("FR-006-AC-5")]
     #[test]
     fn the_first_child_by_name_with_a_manifest_is_the_module_root() {
         let scratch = tempfile::tempdir().expect("scratch directory");
-        for index in (0..20).rev() {
-            let child = scratch.path().join(format!("module-{index:02}"));
-            std::fs::create_dir_all(&child).expect("module root");
-            std::fs::write(child.join("manifest.yaml"), "name: child\n").expect("manifest");
+        for candidate in 0..8 {
+            let candidate = scratch.path().join(format!("candidate-{candidate}"));
+            for index in 0..20 {
+                let child = candidate.join(format!("module-{index:02}"));
+                std::fs::create_dir_all(&child).expect("module root");
+                std::fs::write(child.join("manifest.yaml"), "name: child\n").expect("manifest");
+            }
+
+            let root = HostCatalog::locate(&candidate).expect("the candidate is readable");
+
+            assert_eq!(root, Some(candidate.join("module-00")));
         }
-
-        let root = HostCatalog::locate(scratch.path()).expect("the candidate is readable");
-
-        assert_eq!(root, Some(scratch.path().join("module-00")));
     }
 }
