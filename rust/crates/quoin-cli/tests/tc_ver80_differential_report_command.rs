@@ -442,12 +442,14 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
     else {
         return Err("FILAMENT_ANALYZE_BIN must name the real executable absolute path".to_owned());
     };
-    let Some(producer_execute) =
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .map(|directory| directory.join("engineering-assurance"))
-            .find(|path| path.is_absolute() && path.is_file())
+    let Some(producer_execute) = std::env::var_os("QUOIN_TEST_ENGINEERING_ASSURANCE")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
     else {
-        return Err("engineering-assurance producer-execute must be installed on PATH".to_owned());
+        return Err(
+            "QUOIN_TEST_ENGINEERING_ASSURANCE must name the real executable absolute path"
+                .to_owned(),
+        );
     };
     let package_fixture = include_bytes!("fixtures/formal-rules/checked-package-v2-success.json");
     let mut evidence = CheckedPackageEvidence::default();
