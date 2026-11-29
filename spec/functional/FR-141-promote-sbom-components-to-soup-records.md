@@ -34,6 +34,9 @@ created record carries them and a person amends them afterwards.
 
 **Supplier.** The record's `supplier` is the component's declared supplier as the reader exposes it. Where the SBOM
 states none, the record leaves `supplier` absent (not stated); the command does not invent the literal `unknown`. Where the SBOM itself states `unknown`, that is a stated value and is written as written.
+A CycloneDX component's `author`, `authors`, `publisher` and `manufacturer` are not its supplier: CycloneDX 1.7 defines
+them as who created or published the component, and `supplier` as the organization that supplied it, which may be a
+distributor or repackager. None of them is written as `supplier`.
 
 **Licence.** The record's `license` is a single string, so it carries a licence only where the component declares exactly
 one readable licence. The text is written as the document wrote it, whether the reader classed it as an `id`, a `name` or an
@@ -72,6 +75,7 @@ with no purl is skipped and a repeated purl is one record, so the count that hol
 - The command SHALL give each new record the id `SOUP-<n>`, with `<n>` of at least three digits, numbering on from the highest `SOUP-` id among the records in the `--records` and `--out` directories, in ascending purl order.
 - The command SHALL write `supplier` on a record it creates as the declared supplier text the FR-041 reader exposes, as written.
 - Where the reader exposes no supplier for a component, the command SHALL leave `supplier` absent on the record it creates.
+- The command SHALL NOT write a CycloneDX component's `author`, `authors`, `publisher` or `manufacturer` as `supplier`.
 - Where the reader exposes exactly one declared licence for a component and its kind is `id`, `name` or `expression`, the command SHALL write `license` on the record it creates as that text, as written, for each of the three kinds.
 - Where the reader exposes no declared licence for a component, the command SHALL leave `license` absent on the record it creates.
 - Where the reader exposes more than one declared licence for a component, the command SHALL leave `license` absent on the record it creates.
@@ -143,6 +147,7 @@ with no purl is skipped and a repeated purl is one record, so the count that hol
 | FR-141-AC-24 | A component whose supplier and licence text contain a control character yields a record whose text has neither a `supplier` nor a `license` line, and the report lists both fields; a component whose only licence entry is unreadable yields a record with no `license` line and appears in the report. | Test |
 | FR-141-AC-25 | A document listing one purl twice with different suppliers and licences yields one record carrying the first occurrence's values, and the report lists the conflict. | Test |
 | FR-141-AC-26 | Given an SBOM that plans to create more than one `soup_record`, `quoin soup promote --discharges OB-1` refuses before writing any record, even if `OB-1` is unstated; the command offers no per-component mapping form. | Test |
+| FR-141-AC-27 | A CycloneDX component stating `author`, `authors`, `publisher` and `manufacturer` and no `supplier` yields a record with no `supplier` key. | Test |
 
 ## Constraints
 

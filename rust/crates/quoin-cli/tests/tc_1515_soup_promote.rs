@@ -866,6 +866,25 @@ fn an_unstated_supplier_or_licence_is_absent_and_never_the_word_unknown() {
     assert!(!text.contains("unknown"), "{text}");
 }
 
+/// `CycloneDX` `author`, `authors`, `publisher` and `manufacturer` name who made
+/// or published a component, not who supplied it.
+#[trace("FR-141-AC-27")]
+#[test]
+fn a_component_author_publisher_or_manufacturer_is_not_written_as_the_supplier() {
+    let (_work, out, _) = promoted(&bom(&[with(
+        "pkg:npm/authored@1",
+        "authored",
+        &json!({
+            "author": "Ada Author",
+            "authors": [{"name": "Ben Author"}],
+            "publisher": "Pat Publisher",
+            "manufacturer": {"name": "Maker Corp"}
+        }),
+    )]));
+    let text = std::fs::read_to_string(record_of(&out, "pkg:npm/authored@1")).unwrap();
+    assert!(!text.contains("supplier:"), "{text}");
+}
+
 #[trace("FR-141-AC-20")]
 #[test]
 fn several_licences_leave_the_licence_absent_and_are_listed_with_their_texts() {

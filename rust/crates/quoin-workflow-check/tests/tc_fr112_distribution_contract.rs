@@ -177,9 +177,7 @@ fn tc_fr112_npm_repack_requires_the_selected_release_manifest_assets() {
     }
 }
 
-#[trace("FR-102-AC-7")]
-#[test]
-fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
+fn assert_first_party_crates_are_unpublished() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let workspace_path = repository.join("rust/Cargo.toml");
     let manifest = fs::read_to_string(&workspace_path).expect("workspace manifest is readable");
@@ -220,6 +218,12 @@ fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
             path.display()
         );
     }
+}
+
+#[trace("FR-102-AC-7")]
+#[test]
+fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
+    assert_first_party_crates_are_unpublished();
 
     let native = workflow("native-release.yml");
     assert_eq!(
@@ -311,7 +315,7 @@ fn tc_fr112_smoke_checks_glibc_metadata_for_both_linux_platform_packages() {
         "{script}"
     );
     assert!(
-        script.contains("$PREFIX/lib/node_modules/@agent-ix/$NATIVE_PACKAGE/package.json"),
+        script.contains("require.resolve(`${packageName}/package.json`"),
         "{script}"
     );
     assert!(

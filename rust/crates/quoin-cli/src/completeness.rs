@@ -509,8 +509,9 @@ mod tests {
             unreadable,
             vec![serde_json::json!({"path":"unreadable.md","reason":"permission denied"})]
         );
+        let first = snapshot.first().expect("a snapshot entry");
         assert!(
-            index_snapshot(&[snapshot[0].clone(), snapshot[0].clone()]).is_err(),
+            index_snapshot(&[first.clone(), first.clone()]).is_err(),
             "duplicate selected paths must be rejected"
         );
     }

@@ -217,13 +217,8 @@ fn nonpassing_tagged_junit_cases_keep_ids_without_discharging_them() {
         &obligations,
     )
     .expect("the parsed run is recorded");
-    assert!(recorded.bound.is_empty());
-    assert!(
-        read_bindings(&store)
-            .expect("bindings read")
-            .bindings
-            .is_empty()
-    );
+    assert_eq!(recorded.bound, []);
+    assert_eq!(read_bindings(&store).expect("bindings read").bindings, []);
 }
 
 #[trace("FR-033-AC-6", "FR-033-CON-3")]

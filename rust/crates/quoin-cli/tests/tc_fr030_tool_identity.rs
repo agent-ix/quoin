@@ -99,12 +99,20 @@ impl Fixture {
 
     fn stored_tool(&self, output: &Output) -> String {
         let response: Value = serde_json::from_slice(&output.stdout).expect("JSON response");
-        let run_path = Path::new(response["run_path"].as_str().expect("run path"));
+        let run_path = Path::new(
+            response
+                .get("run_path")
+                .and_then(Value::as_str)
+                .expect("run path"),
+        );
         let run: Value = serde_json::from_slice(
             &fs::read(self.repo.path().join(run_path)).expect("stored run exists"),
         )
         .expect("run record is JSON");
-        run["tool"].as_str().expect("tool is retained").to_owned()
+        run.get("tool")
+            .and_then(Value::as_str)
+            .expect("tool is retained")
+            .to_owned()
     }
 }
 

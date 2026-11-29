@@ -49,7 +49,6 @@ const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin evidence",
     "quoin evidence approval-subject",
     "quoin evidence audit",
-    "quoin evidence read-back",
     "quoin evidence export-test-result",
     "quoin evidence facts-from-mappings",
     "quoin evidence gc",
@@ -438,7 +437,11 @@ fn every_captured_help_route_and_flag_exists_in_the_grammar() {
     grammar.build();
     let mut served = 0;
     let mut stale = Vec::new();
-    for case in capture["cases"].as_array().expect("cases") {
+    for case in capture
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .expect("cases")
+    {
         if case["kind"] != "help" {
             continue;
         }

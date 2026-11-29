@@ -84,6 +84,13 @@ pub use self::wire::{
 ///
 /// Consumers such as `quoin completeness` reuse selected content instead of
 /// reopening a document already read for this invocation.
+///
+/// # Errors
+/// - [`CoreErrorCode::BadRequest`] when stdin is not a
+///   [`DocumentSnapshotRequest`].
+/// - [`CoreErrorCode::Refused`] when the scope exceeds its ceiling, or when
+///   this build was dispatched without a quire host.
+/// - Whatever [`map_error`] makes of the engine's failure.
 #[implements("NFR-011-M-2")]
 pub fn document_snapshot(
     request: &serde_json::Value,
@@ -142,6 +149,9 @@ pub fn coverage(
 }
 
 /// Load coverage and property shapes for `quoin advise` from one Quire `Spec`.
+///
+/// # Errors
+/// The same request, bound, host and engine failures as [`coverage`].
 #[implements("NFR-011-M-2")]
 pub fn advise_inputs(
     request: &serde_json::Value,

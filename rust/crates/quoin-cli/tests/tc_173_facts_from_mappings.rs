@@ -1249,10 +1249,10 @@ fn tc_173_a_run_writes_no_file() {
     );
     let before_repo = listing(world.dir.path());
     let before_home = listing(world.home.path());
-    let _read_only = ReadOnlyTrees::new(&[world.dir.path(), world.home.path()]);
+    let read_only = ReadOnlyTrees::new(&[world.dir.path(), world.home.path()]);
     let output = world.facts_with(&["--repo", world.dir.path().to_str().unwrap()]);
     assert!(output.status.success(), "{output:?}");
-    drop(_read_only);
+    drop(read_only);
     assert_eq!(before_repo, listing(world.dir.path()));
     assert_eq!(before_home, listing(world.home.path()));
 }

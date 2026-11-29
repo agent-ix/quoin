@@ -93,7 +93,7 @@ traceability:
         template: "#[trace({ids})]"
 "##;
 
-const PARENT_GROUP_MODULE: &str = r##"name: quoin-cli-parent-group-matrix-fixture
+const PARENT_GROUP_MODULE: &str = r"name: quoin-cli-parent-group-matrix-fixture
 version: 0.1.0
 description: Fixture module for parent-group matrix projection
 artifact_types:
@@ -134,7 +134,7 @@ traceability:
       direction: outgoing
       check: implementation
   design_relations: [fr-has-component]
-"##;
+";
 
 const PARENT_GROUP_FR_SPEC: &str = r"---
 id: FR-001
@@ -638,6 +638,13 @@ fn sacm_derived_command_exports_the_retained_run_selected_by_gsn() {
     args.pop();
     args.push("--sacm");
     let xmi = fixture.ok(&args);
+    let healthy_id = healthy["id"].as_str().expect("healthy solution id");
+    assert_sacm_cites_retained_run(&xmi, &digest, run_path);
+    assert_sacm_marks_support(&xmi, healthy_id, open_id);
+}
+
+/// The SACM artifact is the retained run record, cited by its content digest.
+fn assert_sacm_cites_retained_run(xmi: &str, digest: &str, run_path: &str) {
     assert!(xmi.contains(&format!("gid=\"sha256:{digest}\"")), "{xmi}");
     assert!(
         xmi.contains(&format!("referencedArtifactElement=\"artifact-{digest}\"")),
@@ -653,7 +660,10 @@ fn sacm_derived_command_exports_the_retained_run_selected_by_gsn() {
     assert!(xmi.contains("content=\"verdict: bound\""), "{xmi}");
     assert!(xmi.contains("content=\"FR-001-AC-2\""), "{xmi}");
     assert!(!xmi.contains("spec/evidence/runs/legacy/"), "{xmi}");
-    let healthy_id = healthy["id"].as_str().expect("healthy solution id");
+}
+
+/// The recorded solution is asserted; the open goal still needs support.
+fn assert_sacm_marks_support(xmi: &str, healthy_id: &str, open_id: &str) {
     assert!(
         xmi.lines()
             .any(|element| element.contains("sacm:AssertedEvidence")

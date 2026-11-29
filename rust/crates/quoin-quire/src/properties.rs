@@ -428,6 +428,9 @@ pub fn classify(request: &Request) -> Result<Outcome> {
 ///
 /// The snapshot's selected paths become the command's document set; unreadable
 /// entries remain unresolved and are not reopened from disk.
+///
+/// # Errors
+/// The same failures as [`classify`].
 #[implements("NFR-011-M-2")]
 pub fn classify_with_snapshot(
     request: &Request,

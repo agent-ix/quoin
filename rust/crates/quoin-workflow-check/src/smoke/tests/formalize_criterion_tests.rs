@@ -9,6 +9,8 @@ use super::super::{
 };
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
+#[cfg(feature = "workflow-test")]
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "workflow-test")]
 #[trace("FR-189-AC-1")]
@@ -17,8 +19,7 @@ fn a_scripted_valid_draft_reaches_awaiting_approval() {
     let binary = std::env::var("QUOIN_BINARY").expect("QUOIN_BINARY from workflow-test");
     let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
     let plugin = std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-    let harness = Harness::new_for_formalize(&binary, &runner, &plugin, false)
-        .expect("formalize smoke harness");
+    let harness = Harness::new(&binary, &runner, &plugin, false).expect("formalize smoke harness");
 
     formalize_analysis_scenario(
         &harness,
@@ -36,31 +37,10 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
     let binary = std::env::var("QUOIN_BINARY").expect("QUOIN_BINARY from workflow-test");
     let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
     let plugin = std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-    let harness = Harness::new_for_formalize(&binary, &runner, &plugin, false)
-        .expect("formalize smoke harness");
+    let harness = Harness::new(&binary, &runner, &plugin, false).expect("formalize smoke harness");
     let (package, engineering_assurance, allowed_signers, tools) =
         formalize_analysis_fixture(&harness).expect("formalize analysis fixture");
-    let fsl_bad = executable(
-        &tools,
-        "fsl-bad",
-        "printf '%s\\n' '{\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"refusal\",\"diagnostics\":[{\"locus\":{\"kind\":\"region\",\"start\":1},\"message\":\"expected Boolean\"}]}' ; exit 20",
-        "echo {\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"refusal\",\"diagnostics\":[{\"locus\":{\"kind\":\"region\",\"start\":1},\"message\":\"expected Boolean\"}]}\r\nexit /b 20",
-    )
-    .expect("failing checker is available");
-    let fsl_ok = executable(
-        &tools,
-        "fsl-ok",
-        "printf '%s\\n' '{\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"success\",\"diagnostics\":[]}'",
-        "echo {\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"success\",\"diagnostics\":[]}\r\nexit /b 0",
-    )
-    .expect("passing checker is available");
-    let quire = executable(
-        &tools,
-        "quire-trace",
-        "printf '%s\\n' '{\"query\":{\"kind\":\"file\",\"path\":\"qsl/rule.native\"},\"claims\":{\"formalizes\":[{\"trace_id\":\"FR-001\",\"path\":\"qsl/rule.native\",\"symbol\":\"P1\"}]}}'",
-        "echo {\"query\":{\"kind\":\"file\",\"path\":\"qsl/rule.native\"},\"claims\":{\"formalizes\":[{\"trace_id\":\"FR-001\",\"path\":\"qsl/rule.native\",\"symbol\":\"P1\"}]}}\r\nexit /b 0",
-    )
-    .expect("Quire trace driver is available");
+    let (fsl_bad, fsl_ok, quire) = checker_stand_ins(&tools);
 
     let id = "smoke-formalize-retry-reset";
     harness.start("formalize", id).expect("workflow starts");
@@ -78,9 +58,70 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
         )
         .expect("formalization request is complete");
 
+    record_two_failed_drafts(&harness, id, &fsl_bad, &quire);
+    check_clean_draft_and_clear_failures(&harness, id, &fsl_ok, &quire);
+    refute_analysis_and_record_failure(&harness, id, &tools);
+
+    let after = status_of(&harness, id);
+    let items = after
+        .pointer("/data/items/formalization_failure")
+        .and_then(Value::as_array)
+        .expect("failure history is retained");
+    let active_failures = items
+        .iter()
+        .filter(|item| item.get("cleared").and_then(Value::as_bool) != Some(true))
+        .count();
+    require(
+        text(&after, "/current_phase").expect("phase") == "drafting"
+            && items.len() == 3
+            && active_failures == 1,
+        format!("the next consecutive failure count starts at one: {after}"),
+    )
+    .expect("successful draft reset the next failure count");
+}
+
+#[cfg(feature = "workflow-test")]
+fn status_of(harness: &Harness, id: &str) -> Value {
+    passed(
+        &harness
+            .flow(&["status", id])
+            .expect("run status is available"),
+    )
+    .expect("status is valid JSON")
+}
+
+/// A refusing checker, a passing checker and a Quire trace driver, in that order.
+#[cfg(feature = "workflow-test")]
+fn checker_stand_ins(tools: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let fsl_bad = executable(
+        tools,
+        "fsl-bad",
+        "printf '%s\\n' '{\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"refusal\",\"diagnostics\":[{\"locus\":{\"kind\":\"region\",\"start\":1},\"message\":\"expected Boolean\"}]}' ; exit 20",
+        "echo {\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"refusal\",\"diagnostics\":[{\"locus\":{\"kind\":\"region\",\"start\":1},\"message\":\"expected Boolean\"}]}\r\nexit /b 20",
+    )
+    .expect("failing checker is available");
+    let fsl_ok = executable(
+        tools,
+        "fsl-ok",
+        "printf '%s\\n' '{\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"success\",\"diagnostics\":[]}'",
+        "echo {\"format\":\"filament-outcome/1\",\"operation\":\"check\",\"category\":\"success\",\"diagnostics\":[]}\r\nexit /b 0",
+    )
+    .expect("passing checker is available");
+    let quire = executable(
+        tools,
+        "quire-trace",
+        "printf '%s\\n' '{\"query\":{\"kind\":\"file\",\"path\":\"qsl/rule.native\"},\"claims\":{\"formalizes\":[{\"trace_id\":\"FR-001\",\"path\":\"qsl/rule.native\",\"symbol\":\"P1\"}]}}'",
+        "echo {\"query\":{\"kind\":\"file\",\"path\":\"qsl/rule.native\"},\"claims\":{\"formalizes\":[{\"trace_id\":\"FR-001\",\"path\":\"qsl/rule.native\",\"symbol\":\"P1\"}]}}\r\nexit /b 0",
+    )
+    .expect("Quire trace driver is available");
+    (fsl_bad, fsl_ok, quire)
+}
+
+#[cfg(feature = "workflow-test")]
+fn record_two_failed_drafts(harness: &Harness, id: &str, fsl_bad: &Path, quire: &Path) {
     for attempt in 0..2 {
         let failed = harness
-            .flow_with_tools(&["advance", id, "checked"], Some((&fsl_bad, &quire)))
+            .flow_with_tools(&["advance", id, "checked"], Some((fsl_bad, quire)))
             .expect("failed check is returned as a workflow outcome");
         let failure: Value = serde_json::from_slice(&failed.stdout).expect("failure JSON");
         require(
@@ -89,12 +130,7 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
         )
         .expect("failed draft is diagnosed");
         let diagnostic = failure.to_string();
-        let before = passed(
-            &harness
-                .flow(&["status", id])
-                .expect("failed run status is available"),
-        )
-        .expect("status is valid JSON");
+        let before = status_of(harness, id);
         require(
             text(&before, "/current_phase").expect("phase") == "drafting"
                 && before
@@ -119,10 +155,13 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
         )
         .expect("failure item is accepted");
     }
+}
 
+#[cfg(feature = "workflow-test")]
+fn check_clean_draft_and_clear_failures(harness: &Harness, id: &str, fsl_ok: &Path, quire: &Path) {
     let checked = passed(
         &harness
-            .flow_with_tools(&["advance", id, "checked"], Some((&fsl_ok, &quire)))
+            .flow_with_tools(&["advance", id, "checked"], Some((fsl_ok, quire)))
             .expect("passing draft advances"),
     )
     .expect("passing draft result is valid");
@@ -132,12 +171,7 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
     )
     .expect("draft passes QSL check");
 
-    let status = passed(
-        &harness
-            .flow(&["status", id])
-            .expect("successful run status is available"),
-    )
-    .expect("status is valid JSON");
+    let status = status_of(harness, id);
     let failures = status
         .pointer("/data/items/formalization_failure")
         .and_then(Value::as_array)
@@ -166,16 +200,14 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
         )
         .expect("old failure is marked cleared");
     }
+}
 
+#[cfg(feature = "workflow-test")]
+fn refute_analysis_and_record_failure(harness: &Harness, id: &str, tools: &Path) {
     harness
         .advance(id, "analysed")
         .expect("cleanly checked draft advances to analysis");
-    let request = passed(
-        &harness
-            .flow(&["status", id])
-            .expect("checked request is available"),
-    )
-    .expect("status is valid JSON");
+    let request = status_of(harness, id);
     let request_item = request
         .pointer("/data/items/formalization_request/0")
         .expect("formalization request is retained");
@@ -197,10 +229,10 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
     )
     .expect("draft symbol is accepted");
 
-    let analyzer = analyzer_for_status(&tools, "refuted").expect("refuted analyzer is available");
-    let z3 = executable(&tools, "z3", "exit 0", "exit /b 0").expect("z3 stand-in is available");
+    let analyzer = analyzer_for_status(tools, "refuted").expect("refuted analyzer is available");
+    let z3 = executable(tools, "z3", "exit 0", "exit /b 0").expect("z3 stand-in is available");
     let cvc5 =
-        executable(&tools, "cvc5", "exit 0", "exit /b 0").expect("cvc5 stand-in is available");
+        executable(tools, "cvc5", "exit 0", "exit /b 0").expect("cvc5 stand-in is available");
     let outcome = harness
         .flow_with_analysis_tools(
             &["advance", id, "awaiting_approval"],
@@ -229,26 +261,4 @@ fn two_failures_then_a_valid_draft_reset_the_next_failure_count() {
     harness
         .advance(id, "drafting")
         .expect("failed analysis returns to drafting");
-
-    let after = passed(
-        &harness
-            .flow(&["status", id])
-            .expect("retry status is available"),
-    )
-    .expect("status is valid JSON");
-    let items = after
-        .pointer("/data/items/formalization_failure")
-        .and_then(Value::as_array)
-        .expect("failure history is retained");
-    let active_failures = items
-        .iter()
-        .filter(|item| item.get("cleared").and_then(Value::as_bool) != Some(true))
-        .count();
-    require(
-        text(&after, "/current_phase").expect("phase") == "drafting"
-            && items.len() == 3
-            && active_failures == 1,
-        format!("the next consecutive failure count starts at one: {after}"),
-    )
-    .expect("successful draft reset the next failure count");
 }

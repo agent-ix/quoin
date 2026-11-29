@@ -457,7 +457,7 @@ fn attention_for(
                 return Ok(None);
             }
             let binding = figure_binding(row, observation)?
-                .map_or_else(|| String::new(), |binding| format!(" {binding}"));
+                .map_or_else(String::new, |binding| format!(" {binding}"));
             Some(format!(
                 "{name}: zero seeded defects detected; add or connect the detector named by the \
                  family.{binding}"

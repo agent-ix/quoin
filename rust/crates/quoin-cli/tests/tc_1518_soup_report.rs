@@ -633,78 +633,6 @@ fn the_json_has_no_score_rank_class_or_percentage_key() {
     let report = report_json(&repo, &binding, &[]);
     keys(&report, &mut found);
     assert_ne!(found, [] as [std::string::String; 0]);
-    // The report has a closed set of keys. A new field cannot emit a score,
-    // rank, or class under a less obvious name and slip past fragment checks.
-    const REPORT_KEYS: &[&str] = &[
-        "action_statement",
-        "advisory",
-        "advisories",
-        "approval_ref",
-        "as_of",
-        "assessed_at",
-        "assessed_by",
-        "attested_by",
-        "cargo_deny_policy_findings_read",
-        "components_evaluated",
-        "database",
-        "decision",
-        "diagnostics_not_read",
-        "disagrees_with",
-        "disposition_clause",
-        "disposition_scope",
-        "end_of_support",
-        "evidence_refs",
-        "findings",
-        "id",
-        "impact_statement",
-        "items",
-        "justification",
-        "known_anomalies",
-        "license",
-        "license_fact_ref",
-        "licence_policy_scan",
-        "message",
-        "no_advisory_reported_by",
-        "older_suites_not_read",
-        "origin",
-        "package",
-        "path",
-        "past_end_of_support",
-        "policy_findings",
-        "policy_status",
-        "purl",
-        "rationale",
-        "reason",
-        "resolution",
-        "rule_id",
-        "ruleset",
-        "rows",
-        "scan_timestamp",
-        "scans",
-        "serves",
-        "severity",
-        "source",
-        "source_ref",
-        "state",
-        "status",
-        "statement",
-        "support_disagreement",
-        "support_status",
-        "suite",
-        "suites",
-        "supplier",
-        "timestamp",
-        "tool",
-        "unmatched",
-        "unmatched_policy_findings",
-        "unreadable_scans",
-        "unresolved_advisory",
-        "unresolved_policy_finding",
-        "value",
-        "version",
-        "vex_statement",
-        "vex_statements",
-    ];
     for key in found {
         assert!(
             REPORT_KEYS.contains(&key.as_str()),
@@ -728,6 +656,79 @@ fn the_json_has_no_score_rank_class_or_percentage_key() {
     let markdown = text(&repo.report(&binding, &[]).stdout);
     assert_no_scoring_terms(&markdown, "report Markdown prose");
 }
+
+/// The report has a closed set of keys. A new field cannot emit a score,
+/// rank, or class under a less obvious name and slip past fragment checks.
+const REPORT_KEYS: &[&str] = &[
+    "action_statement",
+    "advisory",
+    "advisories",
+    "approval_ref",
+    "as_of",
+    "assessed_at",
+    "assessed_by",
+    "attested_by",
+    "cargo_deny_policy_findings_read",
+    "components_evaluated",
+    "database",
+    "decision",
+    "diagnostics_not_read",
+    "disagrees_with",
+    "disposition_clause",
+    "disposition_scope",
+    "end_of_support",
+    "evidence_refs",
+    "findings",
+    "id",
+    "impact_statement",
+    "items",
+    "justification",
+    "known_anomalies",
+    "license",
+    "license_fact_ref",
+    "licence_policy_scan",
+    "message",
+    "no_advisory_reported_by",
+    "older_suites_not_read",
+    "origin",
+    "package",
+    "path",
+    "past_end_of_support",
+    "policy_findings",
+    "policy_status",
+    "purl",
+    "rationale",
+    "reason",
+    "resolution",
+    "rule_id",
+    "ruleset",
+    "rows",
+    "scan_timestamp",
+    "scans",
+    "serves",
+    "severity",
+    "source",
+    "source_ref",
+    "state",
+    "status",
+    "statement",
+    "support_disagreement",
+    "support_status",
+    "suite",
+    "suites",
+    "supplier",
+    "timestamp",
+    "tool",
+    "unmatched",
+    "unmatched_policy_findings",
+    "unreadable_scans",
+    "unresolved_advisory",
+    "unresolved_policy_finding",
+    "value",
+    "version",
+    "vex_statement",
+    "vex_statements",
+];
 
 #[trace("FR-144-AC-12")]
 #[test]
@@ -2128,4 +2129,47 @@ fn the_report_reads_modules_from_ix_config_root_ahead_of_ix_home() {
     assert!(!run(None, broken.path()).status.success());
     assert!(run(Some(good), broken.path()).status.success());
     assert!(!run(Some(broken.path()), good).status.success());
+}
+
+/// A row has no line of a tool that does not assess its purl type, and only a
+/// type no tool assesses is called unsupported, once.
+#[trace("FR-142-AC-39")]
+#[test]
+fn a_row_has_no_line_of_a_tool_that_does_not_assess_its_purl_type() {
+    let repo = Repo::new();
+    repo.record("cargo", "pkg:cargo/example@1.0.0", &[]);
+    repo.record("lake", "pkg:lake/example@1.0.0", &[]);
+    repo.record("npm", "pkg:npm/example@1.0.0", &[]);
+    let clean = r#"{"results":[{"packages":[{"package":{"name":"other","version":"1.0.0","ecosystem":"npm","purl":"pkg:npm/other@1.0.0"},"vulnerabilities":[],"groups":[]}]}]}"#;
+    repo.store(&scan_record("osv-scanner", "osv", clean, false));
+    let binding = repo.binding(&[]);
+    let output = repo.report(&binding, &[]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let markdown = text(&output.stdout);
+
+    let cargo = block(&markdown, "pkg:cargo/example@1.0.0");
+    assert!(!cargo.contains("unsupported purl type"), "{cargo}");
+    assert!(!cargo.contains("osv-scanner"), "{cargo}");
+    assert!(
+        cargo.contains("cargo-audit: not assessed (see Scans)"),
+        "{cargo}"
+    );
+    let npm = block(&markdown, "pkg:npm/example@1.0.0");
+    assert!(
+        npm.contains("osv-scanner: no advisory reported (scan read"),
+        "{npm}"
+    );
+    assert!(!npm.contains("cargo-audit"), "{npm}");
+    assert!(!npm.contains("cargo-deny"), "{npm}");
+    assert!(!npm.contains("unsupported purl type"), "{npm}");
+    let lake = block(&markdown, "pkg:lake/example@1.0.0");
+    assert_eq!(
+        lake.matches("advisories not assessed: unsupported purl type")
+            .count(),
+        1,
+        "{lake}"
+    );
+    for tool in ["cargo-audit", "cargo-deny", "osv-scanner"] {
+        assert!(!lake.contains(tool), "{lake}");
+    }
 }
