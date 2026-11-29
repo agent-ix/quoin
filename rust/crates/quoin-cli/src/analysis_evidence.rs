@@ -585,6 +585,7 @@ impl RunSnapshot {
     /// A checkout that converted the line endings of a committed record or
     /// projection reads its committed bytes: those are the bytes its
     /// introducing commit added and the observation attested.
+    #[implements("FR-153-AC-16")]
     fn read_as_committed(&mut self, repo: &str) {
         as_committed(repo, &self.run.path, &mut self.run.bytes);
         if let Some(projection) = &mut self.projection {
