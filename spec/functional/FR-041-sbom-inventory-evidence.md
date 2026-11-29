@@ -101,11 +101,17 @@ never exposes the JSON of an entry as licence text. An SPDX value of `NOASSERTIO
 none is declared. This is data for callers ([FR-150](./FR-150-licence-and-ban-policy-findings.md)); the run entries it
 emits are unchanged, and the reader judges no licence (FR-041-CON-3).
 
-### The reader exposes the declared supplier, and judges none
+### The reader exposes the declared supplier's name, and judges none
 
-The reader also exposes, for each component it returns, the supplier the document declares, kept as written: a
-CycloneDX component's `supplier.name`, or an SPDX package's `supplier` value. An absent value, an empty or
-whitespace-only value, and an SPDX value of `NOASSERTION` or `NONE` are exposed as no supplier. This is data for
+The reader also exposes, for each component it returns, the name of the supplier the document declares: a
+CycloneDX component's `supplier.name` as written, or the name in an SPDX package's `supplier` value. An SPDX 2.3
+`supplier` (clause 7.5) is `NOASSERTION`, or `Person:` or `Organization:` followed by the name and an optional
+`(<email>)`. The reader exposes the name without that prefix, the surrounding spaces and the email. The final
+parenthesised group is taken as the email only where it contains `@` or is empty, so a parenthesis that belongs to
+the name is kept. An SPDX value with neither prefix is kept as written. An absent value, an empty or
+whitespace-only value, a prefix with no name, and an SPDX value of `NOASSERTION` or `NONE` are exposed as no
+supplier. The record that receives the supplier has one `supplier` string and no field for its kind or its contact
+address, so neither is exposed. This is data for
 callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run entries it emits are unchanged.
 
 ## Acceptance Criteria
@@ -122,7 +128,7 @@ callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run
 | FR-041-AC-8 | A `--discharges` id that no obligation states is reported `unmatched` and binds nothing, including when the inventory lists no component. | Test |
 | FR-041-AC-9 | `--discharges` on a run adapter other than sbom and differential-report is refused with an error naming the adapter, and records nothing. | Test |
 | FR-041-AC-10 | For a CycloneDX component with a `license.id`, one with a `license.name`, one with an `expression` and one with no `licenses`, the reader exposes the declared text as written for the first three and nothing for the last; an SPDX package declaring `MIT`, one declaring `MIT OR Apache-2.0` and one declaring `NOASSERTION` expose an `id`, an `expression` and nothing respectively; the run entries emitted for the same documents are byte-identical to those emitted before the licences were exposed. | Test |
-| FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others; an SPDX package declaring `Organization: Example Corp`, one declaring `NOASSERTION` and one declaring `NONE` expose the first value as written and nothing for the other two; the run entries emitted for the same documents are byte-identical to those emitted before the supplier was exposed. | Test |
+| FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others; SPDX packages declaring `Organization: Example Corp`, `Person: Jane Doe (jane.doe@example.com)` and `Organization: Acme (UK)` expose `Example Corp`, `Jane Doe` and `Acme (UK)`, and ones declaring `NOASSERTION`, `NONE` and a prefix with no name expose nothing; the run entries emitted for the same documents are byte-identical to those emitted before the supplier was exposed. | Test |
 | FR-041-AC-12 | A CycloneDX component whose `licenses` entry is `{"license":{"url":"https://example.org/l"}}`, and one whose entry is `{"license":{"name":""}}`, each expose one licence of kind `unreadable` with no text, and a component with one readable and one unreadable entry exposes both, in document order. | Test |
 
 ## Constraints

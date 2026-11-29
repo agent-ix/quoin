@@ -28,11 +28,10 @@ use quoin_change_assurance::records::prepare_change_record;
 use quoin_change_assurance::schemas::{
     ASSET_NAMES, CHANGE_ASSURANCE_RECORD_V2, PROOF_ATTESTATION_V2, VERIFICATION_RECEIPT_V2, asset,
 };
-use quoin_change_assurance::verify::verify_change_assurance;
 use quoin_jsonschema::SchemaValidator;
 use quoin_store::{JsonValue, canonical_bytes};
 
-use crate::common::base_input;
+use crate::common::{base_input, verify_change_assurance};
 
 /// One asset, compiled.
 ///

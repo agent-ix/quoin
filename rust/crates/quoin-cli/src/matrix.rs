@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
-use quoin_core::protocol::{Response, canonical_json};
+use quoin_core::protocol::{Diagnostic, Response, canonical_json};
+use quoin_evidence::qualify::{Cause, Premise, RetainedRun};
 
 use crate::core_runtime::{Failure, invoke};
 use crate::evidence::audit::{
@@ -96,7 +97,7 @@ pub(crate) struct MatrixBuilt {
     /// The `matrix.build` response.
     pub(crate) response: Response,
     /// The diagnostics of the `auditor.audit` step.
-    pub(crate) audit_diagnostics: Vec<quoin_core::protocol::Diagnostic>,
+    pub(crate) audit_diagnostics: Vec<Diagnostic>,
 }
 
 /// What [`build`] produced.
@@ -206,17 +207,59 @@ fn build_with_limit(
     ensure_request_size(&request, request_limit, has_limit_flag)?;
     let response = invoke("matrix.build", &request)?;
     let mut diagnostics = audited.response.diagnostics;
-    diagnostics.extend(design_errors.into_iter().map(|error| {
-        quoin_core::protocol::Diagnostic {
-            code: "design-matrix-partial".to_owned(),
-            message: format!("quire-rs dropped a design relation while retaining valid matrix entries: {error}"),
-            context: BTreeMap::default(),
-        }
+    diagnostics.extend(design_errors.into_iter().map(|error| Diagnostic {
+        code: "design-matrix-partial".to_owned(),
+        message: format!(
+            "quire-rs dropped a design relation while retaining valid matrix entries: {error}"
+        ),
+        context: BTreeMap::default(),
     }));
+    diagnostics.extend(unadmitted_observations(&retained)?);
     Ok(Built::Matrix(MatrixBuilt {
         response,
         audit_diagnostics: diagnostics,
     }))
+}
+
+/// Why each supplied run observation, or its actor, was not admitted. The
+/// matrix states a cause only on a criterion the record is counted for, and a
+/// refused observation can leave its record counted for none.
+fn unadmitted_observations(runs: &[RetainedRun]) -> Result<Vec<Diagnostic>, String> {
+    let mut diagnostics = Vec::new();
+    for run in runs {
+        let execution = run
+            .observation
+            .execution_refusal
+            .as_ref()
+            .map(|(cause, reason)| (*cause, Premise::ExecutionAssociation, reason));
+        let actor = run.observation.actor_rejection.as_ref().map(|reason| {
+            (
+                Cause::QualificationRejected,
+                Premise::ActorAuthority,
+                reason,
+            )
+        });
+        for (cause, premise, reason) in execution.into_iter().chain(actor) {
+            let cause = serde_json::to_value(quoin_quire::evidence::cause_code(cause))
+                .map_err(|error| error.to_string())?;
+            let cause = cause
+                .as_str()
+                .ok_or_else(|| "an evidence cause is not a string".to_owned())?;
+            diagnostics.push(Diagnostic {
+                code: "observation-not-admitted".to_owned(),
+                message: format!(
+                    "{}: {cause}: {} premise: {reason}",
+                    run.file,
+                    premise.as_str()
+                ),
+                context: BTreeMap::from([
+                    ("cause".to_owned(), cause.to_owned()),
+                    ("record".to_owned(), run.file.clone()),
+                ]),
+            });
+        }
+    }
+    Ok(diagnostics)
 }
 
 #[implements("FR-027-AC-10", "FR-115-AC-27")]

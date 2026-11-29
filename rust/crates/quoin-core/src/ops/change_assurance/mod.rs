@@ -309,6 +309,9 @@ pub fn recover(
 /// Nothing is discovered: a stored attestation that no selection names has no
 /// effect on the receipt, so a stray upload cannot discharge a proof.
 ///
+/// No retention provider or FR-080 verifier is configured here, so proof
+/// integrity is not checked and each proof reports it as `not_configured`.
+///
 /// # Errors
 ///
 /// - [`CoreErrorCode::BadRequest`] when stdin is not a [`ReceiptRequest`] or
@@ -329,7 +332,7 @@ pub fn receipt(
     }
     let request: ReceiptRequest = parse(request, OP)?;
     let input = receipt_input(&request, capabilities, OP)?;
-    let receipt = verify::verify_change_assurance(&input).map_err(|e| map_error(&e, OP))?;
+    let receipt = verify::verify_change_assurance(&input, None).map_err(|e| map_error(&e, OP))?;
     ok(&ReceiptPayload {
         receipt: to_serde(&receipt.to_json().map_err(|e| map_error(&e, OP))?, OP)?,
     })
@@ -439,7 +442,8 @@ pub fn verify_receipt(
     let request: VerifyReceiptRequest = parse(request, OP)?;
     let document = strict_document(&request.receipt_hex, OP, "receipt_hex")?;
     let input = receipt_input(&request.inputs, capabilities, OP)?;
-    let verified = verify::verify_receipt(&document, &input).map_err(|e| map_error(&e, OP))?;
+    let verified =
+        verify::verify_receipt(&document, &input, None).map_err(|e| map_error(&e, OP))?;
     ok(&VerifyReceiptPayload {
         receipt: to_serde(&verified.to_json().map_err(|e| map_error(&e, OP))?, OP)?,
     })

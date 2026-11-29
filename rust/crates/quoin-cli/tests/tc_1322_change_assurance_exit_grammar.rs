@@ -164,6 +164,35 @@ fn tc_1322_a_rederived_receipt_exits_with_its_verdict() {
     assert_eq!(failing, 1, "a candidate the attestation does not cover");
 }
 
+/// The command configures no retention provider: a record whose proof holds is
+/// still `valid` and exits 0, and both the JSON and plain receipts say proof
+/// integrity was not checked.
+#[trace("FR-065-AC-24", "FR-068-AC-6")]
+#[test]
+fn a_valid_receipt_with_proofs_reports_integrity_not_checked() {
+    let root = retained_repo();
+    let mut arguments = inputs(root.path(), "candidate-1");
+    let output = run_with("receipt", &[], &arguments);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("the receipt is JSON");
+    assert_eq!(receipt["outcome"], "valid", "{receipt}");
+    let proof = &receipt["proofs"][0];
+    assert_eq!(proof["outcome"], "valid");
+    assert_eq!(proof["integrity_checkpoint_status"], "not_configured");
+    assert_eq!(proof["integrity_statement_digest"], serde_json::Value::Null);
+    assert_eq!(proof["integrity_tag_object_id"], serde_json::Value::Null);
+
+    arguments.retain(|argument| argument != "--json");
+    let plain = run_with("receipt", &[], &arguments);
+    assert_eq!(plain.status.code(), Some(0), "{}", text(&plain.stderr));
+    let plain = text(&plain.stdout);
+    assert!(
+        plain.contains("proof integrity: not checked (not_configured)"),
+        "{plain}"
+    );
+}
+
 /// Exit 2 is a refused document: a stored receipt whose bytes differ from the
 /// re-derived receipt is refused, whatever member was edited.
 ///

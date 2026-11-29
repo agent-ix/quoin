@@ -78,10 +78,13 @@ use quoin_measurement::source::DiskMeasurement;
 use quoin_measurement::store::{
     measurements_root, read_measurement_collection_results, write_measurement_collection,
 };
-use quoin_measurement::types::collection::MeasurementCollection;
+use quoin_measurement::types::collection::{MeasurementCollection, VerificationStackAttestation};
 use quoin_measurement::types::comparison::{ComparisonReasonCode, ComparisonStatus};
+use quoin_measurement::types::ids::NonEmptyText;
+use quoin_measurement::types::observation::{MeasurementObservation, MeasurementPopulation};
 use quoin_measurement::types::plan::MeasurementPlan;
 use quoin_measurement::{compare_measurement_collections, validate};
+use quoin_store::JsonValue;
 use serde_json::{Value, json};
 
 // ------------------------------------------------------- the committed tree
@@ -677,6 +680,177 @@ fn tc_479_004_historical_evidence_reads_before_the_profile_field() {
     assert!(
         v1.verification_stack.is_none(),
         "a schema-v1 collection carries no attestation and is still readable"
+    );
+}
+
+/// A stored JSON value as `serde_json` holds it.
+fn plain(value: &JsonValue) -> Value {
+    let bytes = quoin_store::canonical_json_bytes(value).expect("it serializes");
+    serde_json::from_slice(&bytes).expect("canonical bytes are JSON")
+}
+
+/// The members that are stated; an absent one is not written.
+fn stated<const N: usize>(members: [(&str, Option<Value>); N]) -> Value {
+    Value::Object(
+        members
+            .into_iter()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+            .collect(),
+    )
+}
+
+/// The document a typed observation states. The patterns name every field, so
+/// a new one does not compile until it is written here.
+fn observation_document(observation: &MeasurementObservation) -> Value {
+    let MeasurementObservation {
+        metric,
+        plan_id,
+        definition_version,
+        state,
+        value,
+        unit,
+        shape,
+        population,
+        dimensions,
+        reason,
+        interval,
+    } = observation;
+    let population = population.as_ref().map(|population| {
+        let MeasurementPopulation {
+            examined,
+            matched,
+            complete,
+            repetitions,
+            identity,
+            unmodelled,
+        } = population;
+        let mut document = stated([
+            ("examined", examined.map(|count| json!(count))),
+            ("matched", matched.map(|count| json!(count))),
+            ("complete", complete.map(|flag| json!(flag))),
+            ("repetitions", repetitions.as_ref().map(plain)),
+            ("identity", identity.as_ref().map(plain)),
+        ]);
+        for (name, member) in unmodelled {
+            document[name.as_str()] = plain(member);
+        }
+        document
+    });
+    let dimensions = dimensions.stated_entries().map(|entries| {
+        Value::Object(
+            entries
+                .iter()
+                .map(|(name, member)| (name.clone(), plain(member)))
+                .collect(),
+        )
+    });
+    stated([
+        ("metric", Some(json!(metric.as_str()))),
+        ("planId", Some(json!(plan_id.as_str()))),
+        (
+            "definitionVersion",
+            Some(json!(definition_version.as_str())),
+        ),
+        ("state", Some(json!(state.as_str()))),
+        ("value", value.map(|value| json!(value))),
+        ("unit", Some(json!(unit.as_str()))),
+        ("shape", Some(json!(shape.as_str()))),
+        ("population", population),
+        ("dimensions", dimensions),
+        ("reason", reason.as_ref().map(|reason| json!(reason))),
+        ("interval", interval.as_ref().map(plain)),
+    ])
+}
+
+/// The document a typed collection states, every field named as above.
+fn collection_document(collection: &MeasurementCollection) -> Value {
+    let MeasurementCollection {
+        schema_version,
+        collection_id,
+        subject,
+        scope,
+        tool_identity,
+        tool_version,
+        timestamp,
+        environment,
+        verification_stack,
+        observations,
+        raw_evidence,
+    } = collection;
+    let stack = verification_stack.as_ref().map(|stack| {
+        let VerificationStackAttestation {
+            build_profile,
+            capabilities,
+            artifacts,
+            unverified_artifacts,
+            protected_apparatus,
+        } = stack;
+        let capabilities: Vec<&str> = capabilities.iter().map(NonEmptyText::as_str).collect();
+        stated([
+            (
+                "schemaVersion",
+                Some(json!("verification-stack-attestation-v1")),
+            ),
+            (
+                "buildProfile",
+                build_profile.map(|profile| json!(profile.as_str())),
+            ),
+            ("capabilities", Some(json!(capabilities))),
+            ("artifacts", Some(json!(artifacts))),
+            (
+                "unverifiedArtifacts",
+                (!unverified_artifacts.is_empty()).then(|| json!(unverified_artifacts)),
+            ),
+            (
+                "protectedApparatus",
+                (!protected_apparatus.is_empty()).then(|| json!(protected_apparatus)),
+            ),
+        ])
+    });
+    stated([
+        ("schemaVersion", Some(json!(schema_version))),
+        ("collectionId", Some(json!(collection_id.as_str()))),
+        ("subject", Some(json!(subject.as_str()))),
+        ("scope", Some(plain(scope))),
+        ("toolIdentity", Some(json!(tool_identity.as_str()))),
+        ("toolVersion", Some(json!(tool_version.as_str()))),
+        ("timestamp", Some(json!(timestamp.as_str()))),
+        (
+            "environment",
+            Some(plain(&JsonValue::Object(environment.clone()))),
+        ),
+        ("verificationStack", stack),
+        (
+            "observations",
+            Some(observations.iter().map(observation_document).collect()),
+        ),
+        ("rawEvidence", Some(plain(raw_evidence))),
+    ])
+}
+
+/// A collection read through the store and re-serialized from its typed
+/// reading is the stored file, byte for byte.
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
+#[test]
+fn a_stored_collection_reads_and_reserializes_byte_identically() {
+    let temporary = planned_repository();
+    let root = temporary.path();
+    let mut document = new_collection_json();
+    document["observations"][0]["dimensions"] = json!({ "suite": "unit" });
+    document["observations"][0]["population"]["exclusions"] = json!(["c"]);
+    let candidate = from_serde(&document).expect("the candidate crosses the bridge");
+    let path = write_measurement_collection(root, &candidate).expect("the collection is published");
+    let stored = std::fs::read(&path).expect("the published collection is readable");
+
+    let collections =
+        quoin_measurement::store::read_measurement_collections(&DiskMeasurement::new(root))
+            .expect("the store reads");
+    assert_eq!(collections.len(), 1);
+    let rewritten =
+        from_serde(&collection_document(&collections[0])).expect("it crosses the bridge");
+    assert_eq!(
+        quoin_store::canonical_json_bytes(&rewritten).expect("it re-serializes"),
+        stored
     );
 }
 

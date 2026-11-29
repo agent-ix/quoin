@@ -7,7 +7,7 @@ Use this procedure to retain a report from `filament-analyze run-package` in a p
 
 ## Before you start
 
-Install Quoin 0.37.0 and `filament-analyze`. Run the command from a Quoin module root with a `manifest.yaml` and a `spec/` directory. Run `filament-analyze run-package` with a checked package and save its report as `build/analysis-report.json` inside the project.
+Install Quoin and `filament-analyze`. Run the command from a Quoin module root with a `manifest.yaml` and a `spec/` directory. Run `filament-analyze run-package` with a checked package and save its report as `build/analysis-report.json` inside the project.
 
 ## Record the report
 

@@ -108,6 +108,11 @@
         "output_missing",
         "output_size_mismatch",
         "output_integrity_mismatch",
+        "proof_integrity_statement_missing",
+        "proof_integrity_mismatch",
+        "proof_integrity_checkpoint_untrusted",
+        "proof_integrity_checkpoint_bad",
+        "proof_integrity_unavailable",
         "record_binding_mismatch",
         "candidate_revision_mismatch",
         "proof_id_mismatch",
@@ -256,6 +261,9 @@
         "obligation_ids",
         "attestation_id",
         "content_digest",
+        "integrity_statement_digest",
+        "integrity_tag_object_id",
+        "integrity_checkpoint_status",
         "audit_findings",
         "outcome",
         "reasons"
@@ -273,6 +281,35 @@
         "content_digest": {
           "anyOf": [
             { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            { "type": "null" }
+          ]
+        },
+        "integrity_statement_digest": {
+          "anyOf": [
+            { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            { "type": "null" }
+          ]
+        },
+        "integrity_tag_object_id": {
+          "anyOf": [
+            { "type": "string", "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$" },
+            { "type": "null" }
+          ]
+        },
+        "integrity_checkpoint_status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "not_configured",
+                "verified",
+                "wrong_checkpoint",
+                "untrusted_signer",
+                "signed_bad",
+                "unsigned",
+                "unverifiable"
+              ]
+            },
             { "type": "null" }
           ]
         },

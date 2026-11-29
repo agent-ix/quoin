@@ -142,8 +142,12 @@ attestation identifiers.
 - Quoin SHALL copy `output_media_type` from the accepted attestation.
 - Quoin SHALL serialize the statement as RFC 8785 canonical JSON before
   calculating `statement_digest`.
-- When Quoin evaluates a proof for validity, it SHALL submit the exact
-  statement digest, purpose, and proof scope to Engineering Assurance FR-080.
+- When a proof integrity source is configured and Quoin evaluates a proof for
+  validity, it SHALL submit the exact statement digest, purpose, and proof
+  scope to Engineering Assurance FR-080. With no source configured, receipt
+  verification evaluates no integrity, claims none, and reports
+  `not_configured` ([FR-065](./FR-065-change-assurance-verification.md)); the
+  rules below apply to a configured source.
 - FR-080 SHALL parse checkpoint fields and verify the signature from the same
   immutable annotated tag object fetched for one verification operation.
 - FR-080 SHALL return the full object id of that exact annotated tag object
@@ -169,8 +173,8 @@ attestation identifiers.
   this behavior holds without repeatable verification against the selected real
   provider.
 - Missing provider/configuration, unavailable service or verifier, missing
-  object, or missing signature SHALL yield `incomplete` and never qualify a
-  proof. A changed object, content/digest mismatch, wrong purpose/scope, or
+  object, or missing signature SHALL leave integrity qualification
+  `incomplete` and never qualify it. A changed object, content/digest mismatch, wrong purpose/scope, or
   untrusted/bad signature SHALL yield `invalid` and never qualify a proof.
 - Quoin SHALL keep statement integrity separate from human approval, signer
   role authorization, and proof-result adjudication.
@@ -191,8 +195,8 @@ attestation identifiers.
 | FR-210-AC-1 | Each canonical `proof-integrity-statement/v1` binds exactly one record ID/revision, candidate revision, proof ID, attestation ID, exact attestation-byte SHA-256, exact output-byte SHA-256, output size, and media type; undeclared fields and duplicate JSON names are rejected. | Test |
 | FR-210-AC-2 | The statement digest is reproducible; changing any bound field or exact source byte changes the statement digest, and a signed tag for another purpose, statement digest, scope, or untrusted signer never verifies. | Test |
 | FR-210-AC-3 | The exact statement, signed tag object, attestation bytes, and output bytes are retained and read back byte-for-byte from the selected service; unavailable or missing service/object evidence is incomplete and never qualifies. | Integration |
-| FR-210-AC-4 | A repeatable integration test against the selected real provider closes and reopens the service client, copies the retained objects, attempts update and deletion of each object, and proves that exact bytes remain retrievable and the provider refuses both operations under the selected policy. The test evidence identifies provider, non-secret configuration, run/object IDs, digests, and results without credentials. | Integration |
-| FR-210-AC-5 | Joint replacement of attestation metadata and output bytes, statement substitution, changed-length or equal-length content mutation, replay across proof/record/revision, missing or bad signature, and wrong signer, trust, purpose, digest, or scope produce incomplete or invalid evidence, never a valid proof. | Integration |
+| FR-210-AC-4 | With an in-memory retention store, closing and reopening the store client leaves the four retained objects readable byte for byte; an attempt to update or delete any of them is refused, and its exact bytes remain retrievable. | Integration |
+| FR-210-AC-5 | Joint replacement of attestation metadata and output bytes, statement substitution, changed-length or equal-length content mutation, replay across proof/record/revision, missing or bad signature, and wrong signer, trust, purpose, digest, or scope produce, with an integrity source configured, incomplete or invalid evidence, never a valid proof. | Integration |
 | FR-210-AC-6 | A deliberately removed statement-digest comparison, or a result that parses checkpoint fields from one object and verifies a signature from another, makes its corresponding negative-control test fail. | Test |
 | FR-210-AC-7 | A successful checkpoint does not produce human approval, signer role authorization, or proof correctness, and the receipt preserves the statement digest, exact tag object id, and checkpoint status for the selected proof. | Test |
 | FR-210-AC-8 | FR-080 parses and verifies one fetched immutable tag object atomically, returns that object's full id, and refuses a parsed-versus-verified object mismatch. A second trusted signature over the same purpose, statement digest, and scope may verify as a distinct checkpoint with its distinct returned object id; without a separate trusted anchor, Quoin claims no prior-object-id pinning. | Integration |

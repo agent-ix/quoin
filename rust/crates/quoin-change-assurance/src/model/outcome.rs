@@ -154,6 +154,17 @@ reasons! {
     /// The retained output, at its declared size, did not match the
     /// attestation's content commitment.
     OutputIntegrityMismatch => "output_integrity_mismatch", false;
+    /// No stored integrity statement matches the proof.
+    ProofIntegrityStatementMissing => "proof_integrity_statement_missing", true;
+    /// The stored statement, retained objects or checkpoint binding contradict
+    /// the selected proof.
+    ProofIntegrityMismatch => "proof_integrity_mismatch", false;
+    /// FR-080 reports the checkpoint's signer is untrusted.
+    ProofIntegrityCheckpointUntrusted => "proof_integrity_checkpoint_untrusted", false;
+    /// FR-080 reports the checkpoint as `signed_bad`.
+    ProofIntegrityCheckpointBad => "proof_integrity_checkpoint_bad", false;
+    /// The retention provider, tag object or verifier evidence is unavailable.
+    ProofIntegrityUnavailable => "proof_integrity_unavailable", true;
     /// The attestation was bound to a different record.
     RecordBindingMismatch => "record_binding_mismatch", false;
     /// The attestation was taken at a different candidate revision.
@@ -291,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_sixteen_reasons_leave_the_outcome_incomplete() {
+    fn exactly_eighteen_reasons_leave_the_outcome_incomplete() {
         let incomplete: Vec<&str> = Reason::ALL
             .iter()
             .filter(|reason| reason.is_incomplete())
@@ -311,6 +322,8 @@ mod tests {
                 "approval_missing",
                 "attestation_missing",
                 "output_missing",
+                "proof_integrity_statement_missing",
+                "proof_integrity_unavailable",
                 "result_unavailable",
                 "result_not_computed",
                 "audit_not_evaluated",

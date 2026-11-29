@@ -27,14 +27,13 @@ use quoin_change_assurance::intake::memory::MemoryEvidenceStore;
 use quoin_change_assurance::model::outcome::{Outcome, Reason};
 use quoin_change_assurance::{
     EvidenceStore, Published, RetainedPair, intake_attestation, prepare_change_record,
-    read_attestation, read_change_record, record_digest, verify_change_assurance,
-    write_change_record,
+    read_attestation, read_change_record, record_digest, write_change_record,
 };
 use quoin_store::{JsonValue, canonical_bytes};
 
 use crate::common::{
     OUTPUT, attestation_text, base_input, history, json, member, record_text, replacing, sealed,
-    without,
+    verify_change_assurance, without,
 };
 
 /// The scenario attestation's canonical bytes and the output it attests to.

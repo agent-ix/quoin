@@ -717,7 +717,7 @@ fn a_stated_supplier_and_one_licence_are_written_as_stated_for_each_licence_kind
         &json!({"spdxVersion": "SPDX-2.3", "packages": [
             {"name": "a", "versionInfo": "1", "supplier": "Organization: Acme, Inc.", "licenseDeclared": "MIT",
              "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/a@1"}]},
-            {"name": "c", "versionInfo": "1", "supplier": "Person: Gamma", "licenseDeclared": "MIT OR Apache-2.0",
+            {"name": "c", "versionInfo": "1", "supplier": "Person: Gamma (gamma@example.com)", "licenseDeclared": "MIT OR Apache-2.0",
              "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/c@1"}]},
         ]}),
     );
@@ -738,14 +738,11 @@ fn a_stated_supplier_and_one_licence_are_written_as_stated_for_each_licence_kind
     assert!(with_module(&spdx, &out, &[]).status.success());
     let record = record_of(&out, "pkg:npm/a@1");
     validates(&record);
-    assert_eq!(
-        field(&record, "supplier").as_deref(),
-        Some("Organization: Acme, Inc.")
-    );
+    assert_eq!(field(&record, "supplier").as_deref(), Some("Acme, Inc."));
     assert_eq!(field(&record, "license").as_deref(), Some("MIT"));
     let record = record_of(&out, "pkg:npm/c@1");
     validates(&record);
-    assert_eq!(field(&record, "supplier").as_deref(), Some("Person: Gamma"));
+    assert_eq!(field(&record, "supplier").as_deref(), Some("Gamma"));
     assert_eq!(
         field(&record, "license").as_deref(),
         Some("MIT OR Apache-2.0")

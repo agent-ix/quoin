@@ -15,17 +15,22 @@
 mod common;
 
 use ix_trace_rs::trace;
-use quoin_change_assurance::attestations::read_attestation_json;
+use quoin_change_assurance::attestations::{attestation_bytes, read_attestation_json};
 use quoin_change_assurance::error::{ChangeAssuranceError, Subject};
-use quoin_change_assurance::ids::{RecordId, Revision};
+use quoin_change_assurance::ids::{AttestationId, RecordId, Revision};
 use quoin_change_assurance::intake::memory::MemoryEvidenceStore;
-use quoin_change_assurance::intake::{Published, read_change_record, write_change_record};
+use quoin_change_assurance::intake::{
+    EvidenceStore, Published, intake_attestation, read_attestation, read_change_record,
+    write_change_record,
+};
 use quoin_change_assurance::model::outcome::{Outcome, Reason};
-use quoin_change_assurance::records::prepare_change_record;
-use quoin_change_assurance::verify::{verify_change_assurance, verify_receipt};
+use quoin_change_assurance::records::{prepare_change_record, record_bytes};
 use quoin_store::JsonValue;
 
-use crate::common::{attestation_text, base_input, event_text, history, json, record_text};
+use crate::common::{
+    OUTPUT, attestation_text, base_input, event_text, history, json, record_text,
+    verify_change_assurance, verify_receipt,
+};
 
 /// An undeclared member - a `digest` among them - is refused, on a record and
 /// on an attestation.
@@ -79,6 +84,28 @@ fn tc_455_002_records_are_addressed_by_identity_and_revision() {
         write_change_record(&mut store, &changed),
         Err(ChangeAssuranceError::ContentCollision { .. })
     ));
+}
+
+/// A retained record and a retained attestation read back and re-serialize to
+/// the bytes the store holds, under the identities they were retained by.
+#[trace("NFR-025-AC-3", "NFR-025-M-2")]
+#[test]
+fn retained_records_and_attestations_reserialize_byte_identically() {
+    let mut store = MemoryEvidenceStore::new();
+    let record = prepare_change_record(&json(&record_text())).unwrap();
+    write_change_record(&mut store, &record).unwrap();
+    let id = RecordId::parse("change-1", Subject::Record, "record_id").unwrap();
+    let revision = Revision::new(1, Subject::Record, "revision").unwrap();
+    let stored = store.record(&id, revision).unwrap().unwrap();
+    let read = read_change_record(&store, &id, revision).unwrap().unwrap();
+    assert_eq!(record_bytes(&read).unwrap(), stored);
+
+    intake_attestation(&mut store, attestation_text().as_bytes(), OUTPUT).unwrap();
+    let id = AttestationId::parse("att-1", Subject::Attestation, "attestation_id").unwrap();
+    let stored = store.attestation(&id).unwrap().unwrap();
+    let (attestation, output) = read_attestation(&store, &id).unwrap().unwrap();
+    assert_eq!(attestation_bytes(&attestation).unwrap(), stored.attestation);
+    assert_eq!(output, OUTPUT);
 }
 
 /// Everything agreeing verifies `valid` with no reasons, and the receipt is

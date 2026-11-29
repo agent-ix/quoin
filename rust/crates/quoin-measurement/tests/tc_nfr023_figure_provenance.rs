@@ -354,7 +354,7 @@ fn audit_finding_recall_attention(markdown: &str, rows: &[CurrentRow]) -> Figure
     }
 }
 
-#[trace("NFR-023-AC-1")]
+#[trace("NFR-023-AC-1", "NFR-023-M-1")]
 #[test]
 fn every_rendered_numeric_figure_names_its_collection_and_value_field() {
     let fixture = fixture();
@@ -384,7 +384,7 @@ fn every_rendered_numeric_figure_names_its_collection_and_value_field() {
     );
 }
 
-#[trace("NFR-023-AC-2")]
+#[trace("NFR-023-AC-2", "NFR-023-M-2")]
 #[test]
 fn every_reported_value_recomputes_from_the_artifact_field_it_names() {
     let fixture = fixture();
@@ -453,7 +453,7 @@ fn every_reported_value_recomputes_from_the_artifact_field_it_names() {
     assert!(attention_line.contains("zero seeded defects detected"));
 }
 
-#[trace("NFR-023-AC-3")]
+#[trace("NFR-023-AC-3", "NFR-023-M-3")]
 #[test]
 fn rendered_rates_carry_their_unit_and_population_identifier() {
     let fixture = fixture();

@@ -26,11 +26,11 @@ use quoin_change_assurance::verify::input::{
     AuditReport, ReportFinding, ReportUnevaluated, RetainedAttestation, RetainedAudit, Selection,
     VerificationInput,
 };
-use quoin_change_assurance::verify::verify_change_assurance;
 use quoin_store::{JsonValue, canonical_bytes};
 
 use crate::common::{
     OUTPUT, attestation_text, base_input, history, json, member, record_text, replacing, sealed,
+    verify_change_assurance,
 };
 
 const KIND: &str = "change_assurance.review_decided";

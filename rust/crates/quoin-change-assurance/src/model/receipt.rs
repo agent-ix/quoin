@@ -25,6 +25,7 @@ use crate::model::decision::ReviewDecision;
 use crate::model::json::{Fields, number, object, string_values};
 use crate::model::outcome::{Check, Outcome, Reason, normalize_reasons, outcome_for_reasons};
 use crate::model::record::Disposition;
+use crate::verify::integrity::is_full_object_id;
 
 /// The one `record_type` a verification receipt carries.
 pub const RECORD_TYPE: &str = "verification_receipt";
@@ -61,6 +62,69 @@ pub struct AuditFinding {
     pub kind: NonEmptyText,
 }
 
+/// The checkpoint status a proof receipt reports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CheckpointStatus {
+    /// No integrity source was configured: proof integrity was not checked.
+    NotConfigured,
+    /// FR-080 reports a trusted signer for the expected binding.
+    Verified,
+    /// The tag states another purpose, digest, scope or object.
+    WrongCheckpoint,
+    /// FR-080 reports a signer that is not trusted.
+    UntrustedSigner,
+    /// FR-080 reports `signed_bad`.
+    SignedBad,
+    /// FR-080 reports the tag as `unsigned`.
+    Unsigned,
+    /// FR-080 reports the tag as `unverifiable`.
+    Unverifiable,
+}
+
+impl CheckpointStatus {
+    /// The stored spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotConfigured => "not_configured",
+            Self::Verified => "verified",
+            Self::WrongCheckpoint => "wrong_checkpoint",
+            Self::UntrustedSigner => "untrusted_signer",
+            Self::SignedBad => "signed_bad",
+            Self::Unsigned => "unsigned",
+            Self::Unverifiable => "unverifiable",
+        }
+    }
+
+    /// Read a stored spelling.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "not_configured" => Some(Self::NotConfigured),
+            "verified" => Some(Self::Verified),
+            "wrong_checkpoint" => Some(Self::WrongCheckpoint),
+            "untrusted_signer" => Some(Self::UntrustedSigner),
+            "signed_bad" => Some(Self::SignedBad),
+            "unsigned" => Some(Self::Unsigned),
+            "unverifiable" => Some(Self::Unverifiable),
+            _ => None,
+        }
+    }
+}
+
+/// The per-proof integrity-statement members of a proof receipt, each `None`
+/// when the check did not reach it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ProofIntegrity {
+    /// The digest of the stored statement that matched the retained bytes.
+    pub statement_digest: Option<String>,
+    /// The full id of the tag object FR-080 read.
+    pub tag_object_id: Option<String>,
+    /// The status FR-080 reported, or that no integrity source was
+    /// configured.
+    pub checkpoint_status: Option<CheckpointStatus>,
+}
+
 /// One proof obligation's verdict.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProofResult {
@@ -74,6 +138,8 @@ pub struct ProofResult {
     /// only when the output matched it, so a receipt never cites a digest it
     /// did not check.
     pub content_digest: Option<String>,
+    /// What the integrity statement and its checkpoint were found to be.
+    pub integrity: ProofIntegrity,
     /// The findings the auditor recorded against this obligation's evidence.
     pub audit_findings: Vec<AuditFinding>,
     /// The verdict.
@@ -295,6 +361,9 @@ fn read_proofs(root: Fields<'_>) -> Result<Vec<ProofResult>, ChangeAssuranceErro
             "obligation_ids",
             "attestation_id",
             "content_digest",
+            "integrity_statement_digest",
+            "integrity_tag_object_id",
+            "integrity_checkpoint_status",
             "audit_findings",
             "outcome",
             "reasons",
@@ -315,18 +384,8 @@ fn read_proofs(root: Fields<'_>) -> Result<Vec<ProofResult>, ChangeAssuranceErro
                 "attestation_id",
             )?),
         };
-        let content_digest = if matches!(fields.value("content_digest")?, JsonValue::Null) {
-            None
-        } else {
-            let digest = fields.text("content_digest")?;
-            if !is_sha256_digest(digest) {
-                return Err(ChangeAssuranceError::shape(
-                    SUBJECT,
-                    FieldFailure::malformed("content_digest"),
-                ));
-            }
-            Some(digest.to_owned())
-        };
+        let content_digest = read_optional(fields, "content_digest", is_sha256_digest)?;
+        let integrity = read_integrity(fields)?;
         let mut audit_findings = Vec::new();
         for raw in fields.array("audit_findings", false)? {
             let finding = Fields::read(raw, SUBJECT, "audit finding")?;
@@ -346,12 +405,58 @@ fn read_proofs(root: Fields<'_>) -> Result<Vec<ProofResult>, ChangeAssuranceErro
             obligation_ids,
             attestation_id,
             content_digest,
+            integrity,
             audit_findings,
             outcome,
             reasons,
         });
     }
     Ok(proofs)
+}
+
+/// A member that is null or a string `accepts` admits.
+fn read_optional(
+    fields: Fields<'_>,
+    name: &'static str,
+    accepts: fn(&str) -> bool,
+) -> Result<Option<String>, ChangeAssuranceError> {
+    if matches!(fields.value(name)?, JsonValue::Null) {
+        return Ok(None);
+    }
+    let text = fields.text(name)?;
+    if !accepts(text) {
+        return Err(ChangeAssuranceError::shape(
+            SUBJECT,
+            FieldFailure::malformed(name),
+        ));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+fn read_integrity(fields: Fields<'_>) -> Result<ProofIntegrity, ChangeAssuranceError> {
+    let checkpoint_status = if matches!(
+        fields.value("integrity_checkpoint_status")?,
+        JsonValue::Null
+    ) {
+        None
+    } else {
+        let text = fields.text("integrity_checkpoint_status")?;
+        Some(CheckpointStatus::parse(text).ok_or_else(|| {
+            ChangeAssuranceError::shape(
+                SUBJECT,
+                FieldFailure::malformed("integrity_checkpoint_status"),
+            )
+        })?)
+    };
+    Ok(ProofIntegrity {
+        statement_digest: read_optional(fields, "integrity_statement_digest", is_sha256_digest)?,
+        tag_object_id: read_optional(fields, "integrity_tag_object_id", is_full_object_id)?,
+        checkpoint_status,
+    })
+}
+
+fn optional_text(value: Option<&str>) -> JsonValue {
+    value.map_or(JsonValue::Null, JsonValue::string)
 }
 
 fn read_unknowns(root: Fields<'_>) -> Result<Vec<ReceiptUnknown>, ChangeAssuranceError> {
@@ -497,10 +602,24 @@ fn write_proofs(proofs: &[ProofResult]) -> JsonValue {
                     ),
                     (
                         "content_digest",
-                        proof
-                            .content_digest
-                            .as_deref()
-                            .map_or(JsonValue::Null, JsonValue::string),
+                        optional_text(proof.content_digest.as_deref()),
+                    ),
+                    (
+                        "integrity_statement_digest",
+                        optional_text(proof.integrity.statement_digest.as_deref()),
+                    ),
+                    (
+                        "integrity_tag_object_id",
+                        optional_text(proof.integrity.tag_object_id.as_deref()),
+                    ),
+                    (
+                        "integrity_checkpoint_status",
+                        optional_text(
+                            proof
+                                .integrity
+                                .checkpoint_status
+                                .map(CheckpointStatus::as_str),
+                        ),
                     ),
                     (
                         "audit_findings",

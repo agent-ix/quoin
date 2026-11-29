@@ -8,6 +8,7 @@
 
 use std::fmt;
 
+use ix_trace_rs::implements;
 use quoin_store::{JsonNumber, JsonObject, JsonValue, canonical_bytes, parse_strict_json};
 use thiserror::Error;
 
@@ -360,6 +361,43 @@ pub trait ProofRetention {
     fn attempt_delete(&mut self, object_id: &str) -> Result<(), RetentionFailure>;
 }
 
+/// What receipt verification asks of the outside: the retention store, the
+/// statement and tag object held for a proof, and FR-080's reading of that tag.
+/// Quoin checks no key itself.
+pub trait ProofIntegritySource: ProofRetention {
+    /// The statement and tag object held for one selected proof, or `None`
+    /// when no statement matches it.
+    ///
+    /// # Errors
+    ///
+    /// A typed retention refusal.
+    fn checkpoint_objects(
+        &self,
+        scope: &ProofScope,
+    ) -> Result<Option<CheckpointObjects>, RetentionFailure>;
+    /// Ask Engineering Assurance FR-080 to read and judge these exact tag
+    /// bytes for the statement digest and proof scope.
+    ///
+    /// # Errors
+    ///
+    /// A typed failure when FR-080 produced no result.
+    fn fr080_checkpoint(
+        &self,
+        tag_object: &[u8],
+        statement_digest: &str,
+        scope: &ProofScope,
+    ) -> Result<Fr080CheckpointResult, CheckpointFailure>;
+}
+
+/// The two checkpoint objects held for one proof.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CheckpointObjects {
+    /// The stored `proof-integrity-statement/v1` bytes.
+    pub statement: Vec<u8>,
+    /// The stored tag object bytes, when present.
+    pub tag_object: Option<Vec<u8>>,
+}
+
 /// The binding all retained objects and checkpoints must share.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProofScope {
@@ -532,6 +570,7 @@ pub enum Qualification {
 ///
 /// `None` is the explicit unconfigured-provider case and always refuses
 /// qualification as incomplete.
+#[implements("FR-065-AC-24")]
 #[must_use]
 #[allow(
     clippy::too_many_arguments,
@@ -730,7 +769,7 @@ fn exact_json_number(value: u64) -> Result<f64, ProofIntegrityError> {
         .parse::<f64>()
         .map_err(|_| ProofIntegrityError::UnrepresentableSize)
 }
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("sha256:{}", quoin_store::attachment::sha256_hex(bytes))
 }
 
