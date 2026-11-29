@@ -81,7 +81,7 @@ stays unresolved rather than falling back to a value
 
 | ID          | Criteria                                                                                | Verification                        |
 | ----------- | --------------------------------------------------------------------------------------- | ----------------------------------- |
-| FR-023-AC-1 | `--config-root`, then `IX_HOME`, then `~/.ix` select the config root in that precedence | None (no native test is tagged to this criterion; PLAT-1045) |
+| FR-023-AC-1 | `--config-root`, then `IX_HOME`, then `~/.ix` select the config root in that precedence | Test |
 | FR-023-AC-2 | Withdrawn: duplicates FR-007-AC-1, which states the module-root order (id not reused). | Withdrawn |
 | FR-023-AC-3 | Withdrawn: `IX_SPEC_WORKFLOWS_ROOT` is no longer read; FR-020 states that it is ignored (id not reused). | Withdrawn |
 | FR-023-AC-4 | `--org`, then `QUOIN_ORG` select the authoring organization in that precedence, and neither defaults when absent | Test (tc_446_org_parity.rs, quoin-config/tests/tc_381_org_layouts.rs) |
