@@ -532,7 +532,7 @@ fn review_base_acceptance(h: &Harness) -> Result<()> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn design_gate_context_seeded(h: &Harness) -> Result<()> {
     let id = "smoke-design-gate-context";
     write(
@@ -563,7 +563,7 @@ fn design_gate_context_seeded(h: &Harness) -> Result<()> {
     assert_design_gate_empty_targets(h)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn validate_design_gate_context(
     h: &Harness,
     id: &str,
@@ -605,7 +605,7 @@ fn validate_design_gate_context(
     Ok(context.clone())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn design_gate_proposer_writes_refused(
     h: &Harness,
     id: &str,
@@ -657,7 +657,7 @@ fn design_gate_proposer_writes_refused(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn assert_design_gate_empty_targets(h: &Harness) -> Result<()> {
     let empty_id = "smoke-design-gate-empty-targets";
     launch_design_gate(h, empty_id, &[])?;
@@ -672,7 +672,7 @@ fn assert_design_gate_empty_targets(h: &Harness) -> Result<()> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn launch_design_gate(h: &Harness, id: &str, targets: &[&str]) -> Result<Value> {
     let mut command = h.command(&h.binary)?;
     command
@@ -935,7 +935,7 @@ fn formalize_retry_scenario(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn git(repo: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .arg("-C")
@@ -953,7 +953,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf)> {
     let module = json!({
         "name": "formalize-workflow-fixture",
@@ -1013,7 +1013,7 @@ fn formalize_analysis_fixture(h: &Harness) -> Result<(PathBuf, PathBuf, PathBuf,
 }
 
 /// The checked-package fixture cut down to the one drafted claim in `draft`.
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn formalize_package(draft: &str) -> Result<Value> {
     let mut package: Value = serde_json::from_slice(include_bytes!(
         "../../quoin-cli/tests/fixtures/formal-rules/checked-package-v2-success.json"
@@ -1071,7 +1071,7 @@ fn formalize_package(draft: &str) -> Result<Value> {
     Ok(package)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn analyzer_for_status(directory: &Path, status: &str) -> Result<PathBuf> {
     let body = format!(
         r#"while [ "$#" -gt 0 ]; do case "$1" in --output) output="$2"; shift 2 ;; --request) mode="$2"; shift 2 ;; *) shift ;; esac; done
@@ -1082,7 +1082,7 @@ exit {exit_code}"#,
     executable(directory, "filament-analyze", &body, "exit /b 99")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "workflow-test"))]
 fn formalize_analysis_scenario(
     h: &Harness,
     id: &str,
@@ -1509,10 +1509,11 @@ fn copy_tree(source: &Path, target: &Path) -> Result<()> {
 )]
 mod tests {
     use super::{
-        Harness, design_gate_context_seeded, design_gate_incompatible_host_refused,
-        design_gate_missing_host_refused, formalize_analysis_scenario, formalize_scenarios,
+        Harness, design_gate_incompatible_host_refused, design_gate_missing_host_refused,
         write_runner_fixture,
     };
+    #[cfg(feature = "workflow-test")]
+    use super::{design_gate_context_seeded, formalize_analysis_scenario, formalize_scenarios};
     use ix_trace_rs::trace;
 
     #[test]

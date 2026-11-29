@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 //! NFR-003-M-1 and NFR-003-M-2 over command x error class. Each class is its
 //! own module with its own enumeration from the binary's help; this module
-//! joins their probes into the two populations the plans declare, and holds
-//! the per-class tests.
+//! holds the per-class tests.
 //!
 //! A probe that does not match is a reading below the target, not a staging
 //! fault: each class test names the ids that read below it today, so the set
@@ -19,32 +18,11 @@ use std::collections::BTreeSet;
 use ix_trace_rs::trace;
 
 use super::context::Context;
-use super::failure::{Failure, probed};
+use super::failure::Failure;
 use super::{
-    Probed, bad_flag, catalog_conflict, malformed_input, missing_argument, missing_path,
+    bad_flag, catalog_conflict, malformed_input, missing_argument, missing_path,
     unknown_subcommand, unknown_type,
 };
-
-/// Every class's probes, in a fixed order.
-pub(crate) fn failures(cx: &Context) -> Vec<Failure> {
-    [
-        bad_flag::probe,
-        unknown_subcommand::probe,
-        missing_argument::probe,
-        missing_path::probe,
-        unknown_type::probe,
-        malformed_input::probe,
-        catalog_conflict::probe,
-    ]
-    .iter()
-    .flat_map(|probe| probe(cx))
-    .collect()
-}
-
-/// The populations of NFR-003-M-1 (actionable) and NFR-003-M-2 (silent).
-pub(crate) fn populations(cx: &Context) -> (Probed, Probed) {
-    probed(&failures(cx))
-}
 
 /// Assert that exactly `known` read below the target in `failures`, and that
 /// nothing silent is outside it.

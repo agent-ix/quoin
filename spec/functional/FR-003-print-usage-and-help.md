@@ -29,7 +29,7 @@ usage for an unrecognized command.
 ## Behavior
 
 - With no command, the CLI SHALL print the root usage describing the command
-  surface, the default module set, and the global flags.
+  surface and naming the version.
 - With `--help`/`-h` and a recognized command, the CLI SHALL print that command's
   help text.
 - With `--help`/`-h` and an unrecognized command, the CLI SHALL print the root
