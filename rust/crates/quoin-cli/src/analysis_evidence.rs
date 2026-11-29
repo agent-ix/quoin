@@ -24,6 +24,7 @@ use quoin_quire::coverage::Request as ScopeRequest;
 use quoin_quire::ids::{ModuleRoot, ScopeRoot};
 use quoin_quire::modules::ModuleSelection;
 use quoin_quire_types::Obligation;
+use quoin_store::trusted_git::holds;
 
 use crate::ci_collector::{Collected, Collector, NotAdmitted, Subject};
 use crate::core_runtime::Failure;
@@ -421,10 +422,18 @@ fn retained_runs(
         None => Vec::new(),
     };
     let mut snapshots = Vec::new();
+    let as_stored = |path: &str, bytes: Vec<u8>| {
+        if read.inputs.without_git {
+            bytes
+        } else {
+            as_committed(repo, path, bytes)
+        }
+    };
     for suite in list_recorded_suites(&source).map_err(|error| error.to_string())? {
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
-            let Some(snapshot) = RunSnapshot::read(&source, format!("{directory}/{name}"))? else {
+            let path = format!("{directory}/{name}");
+            let Some(snapshot) = RunSnapshot::read(&source, path, as_stored)? else {
                 continue;
             };
             snapshots.push(snapshot);
@@ -537,13 +546,21 @@ struct RunSnapshot {
 }
 
 impl RunSnapshot {
-    fn read(source: &DiskEvidence, path: String) -> Result<Option<Self>, String> {
+    /// `as_stored` maps the bytes read at a store path to the bytes the file
+    /// is retained and parsed as, so a value always comes from its retained
+    /// bytes.
+    fn read(
+        source: &DiskEvidence,
+        path: String,
+        as_stored: impl Fn(&str, Vec<u8>) -> Vec<u8>,
+    ) -> Result<Option<Self>, String> {
         let Some(bytes) = source
             .read_bytes(&path)
             .map_err(|error| error.to_string())?
         else {
             return Err(format!("listed evidence record disappeared: {path}"));
         };
+        let bytes = as_stored(&path, bytes);
         let record = serde_json::from_slice::<RunRecord>(&bytes)
             .map_err(|error| format!("{path} is unreadable: {error}"))?;
         validate_run_record(&record).map_err(|error| format!("{path} is invalid: {error}"))?;
@@ -557,6 +574,7 @@ impl RunSnapshot {
             .read_bytes(&projection_path)
             .map_err(|error| error.to_string())?
         {
+            let bytes = as_stored(&projection_path, bytes);
             let value = serde_json::from_slice(&bytes)
                 .map_err(|error| format!("{projection_path} is malformed: {error}"))?;
             Some(ParsedFile {
@@ -626,6 +644,22 @@ impl RunSnapshot {
             observation,
         }
     }
+}
+
+/// The bytes HEAD holds at the store path `path` when the file on disk differs
+/// from them only by the checkout's line-ending conversion: those are the bytes
+/// its introducing commit added and the observation attested. An uncommitted or
+/// edited file keeps `bytes`, as read from disk.
+#[implements("FR-153-AC-16")]
+fn as_committed(repo: &str, path: &str, bytes: Vec<u8>) -> Vec<u8> {
+    // The conversion only adds carriage returns.
+    if !bytes.contains(&b'\r') {
+        return bytes;
+    }
+    let file = format!("spec/evidence/{path}");
+    git_show(repo, "HEAD", &format!("./{file}"))
+        .filter(|committed| holds(Path::new(repo), &file, committed))
+        .unwrap_or(bytes)
 }
 
 #[derive(Clone, Copy)]
@@ -1308,9 +1342,184 @@ mod tests {
     }
 
     fn snapshot(repo: &std::path::Path) -> RunSnapshot {
-        RunSnapshot::read(&DiskEvidence::new(repo), RUN.to_owned())
+        RunSnapshot::read(&DiskEvidence::new(repo), RUN.to_owned(), |_, bytes| bytes)
             .expect("retained run is readable")
             .expect("retained run is canonical")
+    }
+
+    /// A committed pair in a checkout that converted its line endings.
+    struct ConvertedPair {
+        repo: tempfile::TempDir,
+        commit: String,
+        run_bytes: Vec<u8>,
+        projection_bytes: Vec<u8>,
+        /// The run record as the checkout wrote it.
+        converted: String,
+    }
+
+    fn converted_pair() -> ConvertedPair {
+        let pretty = |bytes: &[u8]| {
+            let value: serde_json::Value = serde_json::from_slice(bytes).expect("fixture JSON");
+            let mut text = serde_json::to_vec_pretty(&value).expect("JSON encoding");
+            text.push(b'\n');
+            text
+        };
+        let (run_bytes, projection_bytes) = (pretty(RUN_BYTES), pretty(PROJECTION_BYTES));
+        let (repo, _) = pair_repo();
+        let root = repo.path();
+        let run = root.join("spec/evidence").join(RUN);
+        fs::write(&run, &run_bytes).expect("run record");
+        fs::write(
+            root.join("spec/evidence").join(PROJECTION),
+            &projection_bytes,
+        )
+        .expect("projection");
+        git(root, &["add", "spec/evidence"]);
+        git(root, &["commit", "-q", "--amend", "--no-edit"]);
+        let commit = git(root, &["rev-parse", "HEAD"]);
+        git(root, &["config", "core.autocrlf", "true"]);
+        fs::remove_dir_all(root.join("spec")).expect("remove the checkout");
+        git(root, &["checkout", "--", "spec"]);
+        let converted = fs::read_to_string(&run).expect("converted run record");
+        assert!(converted.contains("\r\n"), "the checkout converted nothing");
+        ConvertedPair {
+            repo,
+            commit,
+            run_bytes,
+            projection_bytes,
+            converted,
+        }
+    }
+
+    /// A checkout that converts line endings still names the commit that added
+    /// the pair and hands the collector the digests of the committed bytes; an
+    /// edit in that checkout does neither.
+    #[cfg(unix)]
+    #[trace("FR-153-AC-16")]
+    #[test]
+    fn a_checkout_with_converted_line_endings_reads_the_committed_pair() {
+        let ConvertedPair {
+            repo,
+            commit,
+            run_bytes,
+            projection_bytes,
+            converted,
+        } = converted_pair();
+        let root = repo.path();
+        let run = root.join("spec/evidence").join(RUN);
+
+        let tools = tempfile::tempdir().expect("tools");
+        let subjects = tools.path().join("subjects.json");
+        let allowed_signers = tools.path().join("allowed_signers");
+        fs::write(&allowed_signers, "fixture\n").expect("allowed signers");
+        // Signs every commit as the actor, and keeps the subjects it is asked
+        // to verify a bundle for.
+        let body = format!(
+            r#"input=$(cat)
+if [ "$1" = execution-observation-verify ]; then
+cp "$(printf '%s' "$input" | sed -n 's/.*"subject_path":"\([^"]*\)".*/\1/p')" '{}'
+exit 1
+fi
+rev=$(printf '%s' "$input" | sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
+printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status":"signed_valid","kind":"commit","verified_commit_id":"%s","signer":{{"mapping":"mapped","principal":"alice@example.invalid"}}}}\n' "$rev""#,
+            subjects.display()
+        );
+        let mut observed = observation(&signature(&commit));
+        observed.ci_observation = Some("bundle.json".to_owned());
+        let inputs = super::HostInputs {
+            observations: vec![observed],
+            signature_verifier: Some(SignatureVerifier {
+                executable: executable(tools.path(), "engineering-assurance", &body),
+                allowed_signers,
+                gitsign: None,
+            }),
+            github_repository: Some("agent-ix/quoin".to_owned()),
+            ..super::HostInputs::default()
+        };
+        let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
+        let read = || {
+            let mut built = request(
+                root.to_str().expect("repo path"),
+                &[],
+                &audit_inputs,
+                &[],
+                &inputs,
+            )
+            .expect("host request");
+            let digests: serde_json::Value =
+                serde_json::from_slice(&fs::read(&subjects).expect("subjects"))
+                    .expect("subject list");
+            (built.runs.remove(0).observation, digests)
+        };
+        let subject = |path: &str, bytes: &[u8]| {
+            serde_json::json!({
+                "name": path,
+                "digest": {"sha256": quoin_store::attachment::sha256_hex(bytes)},
+            })
+        };
+
+        let (observation, digests) = read();
+        assert_eq!(
+            observation.actor.expect("the signed pair admits").actor,
+            "alice@example.invalid"
+        );
+        assert_eq!(
+            digests,
+            serde_json::json!([
+                subject(RUN, &run_bytes),
+                subject(PROJECTION, &projection_bytes)
+            ])
+        );
+
+        let edited = converted.replace("\"fixture\"", "\"edited\"");
+        assert_ne!(edited, converted);
+        fs::write(&run, &edited).expect("edit");
+        let (observation, digests) = read();
+        assert!(observation.actor.is_none(), "an edited record has no actor");
+        assert_eq!(
+            digests.get(0),
+            Some(&subject(RUN, edited.as_bytes())),
+            "an edited record is attested as it is on disk"
+        );
+    }
+
+    /// A write between the first read and the comparison with HEAD: the read
+    /// sees an edit, the file is then the committed one again, and the record
+    /// retained with the committed bytes is the committed record.
+    #[trace("FR-153-AC-16")]
+    #[test]
+    fn a_record_is_parsed_from_the_bytes_it_is_retained_as() {
+        let ConvertedPair {
+            repo,
+            run_bytes,
+            converted,
+            ..
+        } = converted_pair();
+        let root = repo.path();
+        let run = root.join("spec/evidence").join(RUN);
+        let edited = converted.replace("\"fixture\"", "\"edited\"");
+        assert_ne!(edited, converted);
+        fs::write(&run, &edited).expect("edit");
+
+        let snapshot =
+            RunSnapshot::read(&DiskEvidence::new(root), RUN.to_owned(), |path, bytes| {
+                if path == RUN {
+                    fs::write(&run, &converted).expect("concurrent restore");
+                }
+                super::as_committed(root.to_str().expect("repo path"), path, bytes)
+            })
+            .expect("retained run is readable")
+            .expect("retained run is canonical");
+        assert_eq!(snapshot.run.bytes, run_bytes);
+        assert_eq!(
+            serde_json::to_value(&snapshot.run.value).expect("parsed record"),
+            serde_json::to_value(
+                serde_json::from_slice::<quoin_evidence::types::RunRecord>(&run_bytes)
+                    .expect("committed record")
+            )
+            .expect("committed record"),
+            "the value is parsed from the retained bytes, not the first read"
+        );
     }
 
     #[trace("FR-030-AC-29")]
@@ -1321,7 +1530,8 @@ mod tests {
         fs::create_dir_all(path.parent().expect("run parent")).expect("run directory");
         fs::write(&path, [b'{', 0xff, b'}']).expect("invalid UTF-8 record bytes");
 
-        let result = RunSnapshot::read(&DiskEvidence::new(repo.path()), RUN.to_owned());
+        let source = DiskEvidence::new(repo.path());
+        let result = RunSnapshot::read(&source, RUN.to_owned(), |_, bytes| bytes);
         let error = result
             .err()
             .expect("invalid UTF-8 evidence must not be dropped");
@@ -1338,7 +1548,7 @@ mod tests {
         let source = DiskEvidence::new(repo.path());
         fs::remove_file(path).expect("record disappeared after listing");
 
-        let result = RunSnapshot::read(&source, RUN.to_owned());
+        let result = RunSnapshot::read(&source, RUN.to_owned(), |_, bytes| bytes);
         let error = result
             .err()
             .expect("missing retained evidence must not be dropped");

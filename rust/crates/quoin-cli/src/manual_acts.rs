@@ -901,6 +901,84 @@ mod tests {
         assert_eq!(only.material_current, [None]);
     }
 
+    /// Stored Inspection attestations and waivers, written out as the store
+    /// holds them, re-serialize from their typed reading byte for byte.
+    #[trace("NFR-025-AC-3")]
+    #[test]
+    fn stored_attestations_and_waivers_reserialize_byte_identically() {
+        const ATTESTATION: &str = r#"{
+  "ci_not_applicable_reason": "requires-human-judgement",
+  "procedure": "read the workflow",
+  "protocol": "quoin.inspection-attestation/v1",
+  "recording_tool": {
+    "name": "quoin",
+    "version": "0.1.0"
+  },
+  "targets": [
+    {
+      "material": [
+        "ci.yml"
+      ],
+      "questions": [
+        {
+          "finding": "pass",
+          "id": "Q1",
+          "note": "yes",
+          "text": "is it gated"
+        }
+      ],
+      "target": {
+        "document": "d",
+        "id": "FR-1-AC-1",
+        "line": 12,
+        "origin": "criterion",
+        "row": 1,
+        "source": "s"
+      }
+    }
+  ]
+}
+"#;
+        const WAIVER: &str = r#"{
+  "approval_ref": "APR-1",
+  "obligation": "FR-1-AC-1",
+  "protocol": "quoin.waiver/v1",
+  "reason": "later",
+  "target": {
+    "document": "d",
+    "id": "FR-1-AC-1",
+    "origin": "criterion",
+    "source": "s"
+  }
+}
+"#;
+        let reserialized = |record: serde_json::Value| {
+            let value =
+                quoin_store::parse_strict_json_str(&record.to_string()).expect("typed record");
+            quoin_store::canonical_json_bytes(&value).expect("canonical bytes")
+        };
+        let repo = tempfile::tempdir().expect("repository");
+        for (file, stored) in [
+            (FILE, ATTESTATION),
+            ("spec/evidence/waivers/w.json", WAIVER),
+        ] {
+            let path = repo.path().join(file);
+            fs::create_dir_all(path.parent().expect("directory")).expect("directory");
+            fs::write(path, stored).expect("record");
+        }
+        let (inspections, waivers) =
+            records_on_disk(repo.path().to_str().expect("path")).expect("records");
+        assert_eq!((inspections.len(), waivers.len()), (1, 1));
+        assert_eq!(
+            reserialized(serde_json::to_value(&inspections[0].signed.record).expect("record")),
+            ATTESTATION.as_bytes()
+        );
+        assert_eq!(
+            reserialized(serde_json::to_value(&waivers[0].record).expect("record")),
+            WAIVER.as_bytes()
+        );
+    }
+
     #[trace("FR-116-AC-22", "FR-093-AC-10")]
     #[test]
     fn a_replacement_ref_does_not_move_a_record_onto_a_signed_commit() {

@@ -415,6 +415,45 @@ fn tc_479_402_governing_definition_refusals_name_the_versions_and_write_nothing(
     assert_eq!(json_files(&operational_root(root)).len(), 0);
 }
 
+/// Every retained operational record, standalone or inside a pair envelope,
+/// re-serializes to the bytes the store holds.
+#[trace("NFR-025-AC-3")]
+#[test]
+fn stored_operational_records_read_and_reserialize_byte_identically() {
+    let (capability, exercise) = pair_records();
+
+    let standalone = temporary_repository();
+    let root = standalone.path();
+    let path = write_operational_record(root, &SystemClock, &capability).expect("written");
+    let records = read_operational_records(root).expect("read back");
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].canonical_bytes().expect("it re-serializes"),
+        std::fs::read(&path).expect("the retained bytes")
+    );
+
+    // A pair is one envelope file; reading it back and writing its two records
+    // into an empty store yields the same envelope.
+    let first = temporary_repository();
+    let pair = write_operational_pair(first.path(), &SystemClock, &capability, &exercise)
+        .expect("the base pair is admissible");
+    let read = read_operational_records(first.path()).expect("read back");
+    let documents: Vec<Value> = read
+        .iter()
+        .map(|record| {
+            serde_json::from_slice(&record.canonical_bytes().expect("it re-serializes"))
+                .expect("canonical bytes are JSON")
+        })
+        .collect();
+    let second = temporary_repository();
+    let again = write_operational_pair(second.path(), &SystemClock, &documents[0], &documents[1])
+        .expect("what was read is admissible");
+    assert_eq!(
+        std::fs::read(again).expect("rewritten"),
+        std::fs::read(pair).expect("retained")
+    );
+}
+
 /// Repeating an identical record id and canonical payload is byte-idempotent
 /// whether the retained record is standalone or a member of an atomic pair.
 ///
