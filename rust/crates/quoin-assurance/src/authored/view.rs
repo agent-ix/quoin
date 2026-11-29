@@ -129,10 +129,10 @@ pub struct AssumptionView {
     pub statement: String,
     /// Who owns it.
     pub owner: String,
-    /// Open when it is not accepted, or when its review has come due.
+    /// Open when it is not confirmed, or when its review has come due.
     pub status: ViewStatus,
     /// What the author declared, kept beside the derived status so a reader
-    /// can see that "accepted" and "supported" are different facts.
+    /// can see that "confirmed" and "supported" are different facts.
     pub declared_status: AssumptionStatus,
     /// The authored review instant.
     pub review_by: String,
@@ -154,18 +154,14 @@ pub struct ChallengeView {
     pub statement: String,
     /// Who owns it.
     pub owner: String,
-    /// Resolved only with a reference, and — for accepted risk — a current
-    /// expiry.
+    /// Resolved only when declared resolved or accepted, with a reference the
+    /// evidence index records as resolved.
     pub status: ChallengeViewStatus,
     /// What the author declared.
     pub declared_status: ChallengeStatus,
-    /// Always present, and empty when none were authored. The retained view
-    /// spreads `[...refs]` unconditionally, so this is NOT the optional field
-    /// the definition carries.
-    pub resolution_refs: Vec<String>,
-    /// The authored expiry, when there is one.
+    /// The authored resolution reference, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<String>,
+    pub resolution_ref: Option<String>,
     /// Why it is open. Omitted when it is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,

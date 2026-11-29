@@ -88,11 +88,11 @@ preserves the corresponding Quoin identifier.
   `in_context_of`, retaining its owner, status, and review instant.
 - A challenge whose current view status is resolved maps to a justification
   node connected to its target with `in_context_of`, retaining the source id,
-  owner, resolution references, and expiry when present.
+  owner, and resolution reference when present.
 - A challenge whose current view status is open maps to a `counter_claim`
   node with an outgoing `challenges` edge to its target. Its node retains the
-  challenge statement, owner, current open reason, declared status, resolution
-  references, and expiry when present. It SHALL NOT map to a context node or
+  challenge statement, owner, current open reason, declared status, and
+  resolution reference when present. It SHALL NOT map to a context node or
   use `in_context_of` or `supported_by` to represent the challenge. The target
   is the goal, strategy, or assumption named by the authored challenge. The
   authored top claim remains open as required by FR-047.
@@ -116,8 +116,8 @@ and [FR-225](./FR-225-signed-acceptance-of-case-content.md), respectively.
 | FR-234-AC-3 | `quoin assurance --gsn` on a derived repository with a bound run and a bound suite with no run retains the bound solution evidence and maps the open obligation as an undeveloped open goal. The open goal carries the auditor reason verbatim and its `LeafEvidence`, including the suite with no timestamp, and has no `supported_by` child. A childless ordinary goal is undeveloped and an unreachable requirement appears only in `unreachable`. | Test |
 | FR-234-AC-4 | Producer-trust and evidence-independence entries export as context nodes connected only by `in_context_of`; no such node supports a goal. | Test |
 | FR-234-AC-5 | `quoin assurance --argument <ID> --gsn` on an authored fixture exports its top claim, reasoning, criteria, evidence, assumptions, participants, and authority. Its citations retain their resolution outcomes or associated sufficiency decisions without a run selection. An undecided criterion is an undeveloped goal, and a missing or unresolved top-claim evidence reference keeps the root open with its reason. | Test |
-| FR-234-AC-6 | A currently open authored challenge exports as a `counter_claim` node and one `challenges` edge to its goal, strategy, or assumption target; it is absent from `context` nodes and has no `in_context_of` or `supported_by` challenge edge; its source id, statement, owner, current reason, declared status, resolution references, and expiry are preserved. | Test |
-| FR-234-AC-7 | A currently resolved authored challenge exports as a justification connected to its target by `in_context_of`, retaining its source id, owner, resolution references, and expiry when present. | Test |
+| FR-234-AC-6 | A currently open authored challenge exports as a `counter_claim` node and one `challenges` edge to its goal, strategy, or assumption target; it is absent from `context` nodes and has no `in_context_of` or `supported_by` challenge edge; its source id, statement, owner, current reason, declared status, and resolution reference when present are preserved. | Test |
+| FR-234-AC-7 | A currently resolved authored challenge exports as a justification connected to its target by `in_context_of`, retaining its source id, owner, and resolution reference when present. | Test |
 | FR-234-AC-8 | Content outside the declared mapping is listed in `unmapped` with a reason and is never silently dropped or approximated. | Test |
 | FR-234-AC-9 | Invoking `--gsn` with `--json` is a usage error and writes no model to stdout; invoking the command without `--gsn` preserves the existing output. | Test |
 | FR-234-AC-10 | Exporting unchanged input twice produces byte-identical JSON, including generated node ids, node ordering, edge ordering, and top-level lists. | Test |

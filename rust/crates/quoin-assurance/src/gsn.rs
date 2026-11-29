@@ -2157,13 +2157,13 @@ mod tests {
             "topClaim":{"id":"TC-1","statement":"Claim","status":"open","reasons":["challenge open"]},
             "reasoning":[],
             "assumptions":[
-                {"id":"AS-1","statement":"First assumption","owner":"ops","status":"supported","declaredStatus":"accepted","reviewBy":"2030-01-01T00:00:00Z"},
-                {"id":"AS-2","statement":"Second assumption","owner":"safety","status":"open","declaredStatus":"proposed","reviewBy":"2030-01-01T00:00:00Z","reason":"not accepted"}
+                {"id":"AS-1","statement":"First assumption","owner":"ops","status":"supported","declaredStatus":"confirmed","reviewBy":"2030-01-01T00:00:00Z"},
+                {"id":"AS-2","statement":"Second assumption","owner":"safety","status":"open","declaredStatus":"open","reviewBy":"2030-01-01T00:00:00Z","reason":"assumption is open"}
             ],
             "participants":[{"id":"P-1","role":"reviewer","authority":"approve","independence":"implementation"}],
             "challenges":[
-                {"id":"CH-1","target":"TC-1","statement":"Objection","owner":"auditor","status":"open","declaredStatus":"open","resolutionRefs":[],"reason":"unresolved"},
-                {"id":"CH-2","target":"TC-1","statement":"Resolved objection","owner":"owner","status":"resolved","declaredStatus":"accepted","resolutionRefs":["EV-1"],"expiresAt":"2030-01-01T00:00:00Z"}
+                {"id":"CH-1","target":"TC-1","statement":"Objection","owner":"auditor","status":"open","declaredStatus":"open","reason":"unresolved"},
+                {"id":"CH-2","target":"TC-1","statement":"Resolved objection","owner":"owner","status":"resolved","declaredStatus":"accepted","resolutionRef":"ix://example.invalid/EV-1"}
             ],
             "relationships":[{"target":"ix://example.invalid/Other-1","type":"references"}]
         });
@@ -2214,6 +2214,9 @@ mod tests {
                 .and_then(serde_json::Value::as_str),
             Some("owner")
         );
+        let data = resolved.source_data.as_ref().expect("source data retained");
+        assert_eq!(data["declaredStatus"], "accepted");
+        assert_eq!(data["resolutionRef"], "ix://example.invalid/EV-1");
         assert!(
             model
                 .nodes

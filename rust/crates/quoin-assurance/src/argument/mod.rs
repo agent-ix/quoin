@@ -21,8 +21,8 @@
 //! derived type. That is not a stylistic preference. Three of the behaviours
 //! below are invisible to serde and would each have been a silent divergence:
 //!
-//! - `null` in an optional field is **asymmetric** in the retained source, and
-//!   `Option<T>` collapses both halves. See [`Challenge`].
+//! - An explicit `null` in an optional field is refused, where `Option<T>`
+//!   would read it as absent.
 //! - JavaScript's `trim` and Rust's `str::trim` disagree on two code points,
 //!   **in opposite directions**. See [`js_trim_is_empty`].
 //! - An instant naming a day that does not exist must be refused, which
@@ -48,7 +48,8 @@ mod types;
 pub use parse::parse_assurance_argument;
 pub use types::{
     ArgumentError, ArgumentKind, ArgumentStatus, Assumption, AssumptionStatus, AssuranceArgument,
-    Challenge, ChallengeStatus, Participant, Reasoning, Relationship, RelationshipType, TopClaim,
+    Challenge, ChallengeStatus, ClaimStatus, Participant, Reasoning, Relationship,
+    RelationshipType, TopClaim,
 };
 
 pub(crate) use instant::{instant_epoch_millis, js_trim_end, js_trim_is_empty};
