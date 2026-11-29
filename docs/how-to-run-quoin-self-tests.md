@@ -107,3 +107,54 @@ Remove the temporary directory when it is no longer needed:
 ```sh
 rm -rf "$run_dir"
 ```
+
+## Verify a released kit independently
+
+`quoin selftest --verify` records an independent check of one release: that its
+tests pass, and that each test fails when an output it compares is changed.
+
+A person does this, and they must not have written any of the tests being
+verified. Quoin records the names it is given. It does not check who typed
+them, that they are independent, or that the machine is clean.
+
+1. On a clean machine with no source checkout, install the released Quoin binary
+   and its runner asset as above.
+2. Find who wrote each test and write `authors.json`, an object from each test
+   name `quoin selftest --list` prints to a list of its authors:
+
+   ```json
+   {
+     "tc_selftest_runner_cli_reports_exact_installed_version": ["<author name>"]
+   }
+   ```
+
+3. Run the verification with your own name and the source revision the release
+   tag points at:
+
+   ```sh
+   quoin selftest --verify --out verification.json \
+     --reviewer "<your name>" \
+     --case-authors authors.json \
+     --source-revision "<revision of the release tag>"
+   ```
+
+   Add `--external-tool <name>=<version>` once for each external tool your run
+   relies on.
+
+4. Read `verification.json` and keep it with the run records written beside it:
+   `verification.run.json` for the unmodified run and
+   `verification.seeded-<channel>.run.json` for each changed channel.
+
+The channels are exit status, standard output, standard error and the content
+of written files. Each test is changed only in the channels it compares.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `passed` | Every selected test passed, every changed output made its test fail, and the reviewer, authors, revision and released version are all stated |
+| `failed` | A test failed or errored, or a changed output was not detected |
+| `incomplete` | Nothing failed, but a test was not run, an identity or the revision is missing, the reviewer authored a test, or the binary is not a release |
+
+`findings` lists every reason, with the test and channel it concerns, and
+`unselectedCases` lists the tests `--case` left out. The command exits non-zero
+unless the outcome is `passed`. The record states test outcomes only: it is not
+a risk rating, a compliance result or an acceptance of the tool.

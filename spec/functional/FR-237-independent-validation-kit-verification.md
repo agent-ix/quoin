@@ -37,6 +37,25 @@ known faults as well as recognizing the released tools.
 
 ## Behavior
 
+- When `quoin selftest --verify --out <path>` is requested, Quoin SHALL write
+  the verification record to `<path>`, taking the reviewer from `--reviewer`,
+  the case authors from the `--case-authors` JSON object of test id to author
+  names, the source revision from `--source-revision` and external tools from
+  `--external-tool <name>=<version>`.
+- The kit SHALL declare for each case the comparison channels it uses among
+  `exit`, `stdout`, `stderr` and `files`.
+- When a case passes unmodified, the verifier SHALL run it once per declared
+  channel against a wrapper of the same binary that changes that one channel.
+- If a case does not pass unmodified, the verifier SHALL record its seeded
+  mismatches as not executed.
+- The verifier SHALL retain the unmodified results and the results of each
+  seeded channel as separate FR-236 run records beside the verification record.
+- The verifier SHALL name each seeded run record's suite
+  `SELFTEST-SEEDED-<CHANNEL>`.
+- If a case or an executed seeded mismatch does not do what it must, the
+  verifier SHALL report `failed`.
+- If the binary's version is not a release version, or the source revision is
+  not stated, the verifier SHALL NOT report `passed`.
 - The verification SHALL run the released kit and tool binaries on a clean
   machine without using a developer checkout as the binary under test.
 - The verification SHALL identify the release and source revision for each
@@ -91,4 +110,4 @@ known faults as well as recognizing the released tools.
 
 - **Upstream**: [FR-235](./FR-235-quoin-selftest.md) defines the packaged self-test cases; [FR-236](./FR-236-selftest-run-record.md) defines retained run records.
 - **Downstream**: [FR-217](./FR-217-validation-report.md) may present the resulting run evidence.
-- [PLAT-1849](https://linear.app/agent-ix/issue/PLAT-1849/independent-verification-of-the-validation-kit) owns the independent verifier and its retained record. FR-237-AC-1 through FR-237-AC-4 and FR-237-AC-6 are downstream implementation criteria; this specification change defines them but does not implement the verifier. FR-237-AC-5 remains an inspection criterion for the record's output boundary.
+- [PLAT-1849](https://linear.app/agent-ix/issue/PLAT-1849/independent-verification-of-the-validation-kit) owns the independent verifier and its retained record. `quoin selftest --verify` implements the verifier. The people running it state the reviewer's and authors' identities, ensure the reviewer's independence and provide the clean machine; the command does not establish these. FR-237-AC-5 remains an inspection criterion for the record's output boundary.

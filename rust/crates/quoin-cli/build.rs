@@ -142,8 +142,9 @@ fn output_directory() -> io::Result<std::path::PathBuf> {
 
 /// Generate the self-test case table from `selftest-tests.txt`, taking each
 /// listed test's criteria from its `#[trace(...)]` attribute. A listed test
-/// that does not exist, is not traced, traces something other than a criterion
-/// or is listed twice fails the build.
+/// that does not exist, is not traced, traces something other than a criterion,
+/// declares no or an unknown comparison channel, or is listed twice fails the
+/// build.
 fn embed_selftest_cases() -> io::Result<()> {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let list = crate_root.join("selftest-tests.txt");
@@ -154,8 +155,16 @@ fn embed_selftest_cases() -> io::Result<()> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (target, name) = line.split_once(' ').ok_or_else(|| {
-            io::Error::other(format!("self-test line {line:?} is not `<target> <test>`"))
+        let [target, name, declared] = line.split(' ').collect::<Vec<_>>()[..] else {
+            return Err(io::Error::other(format!(
+                "self-test line {line:?} is not `<target> <test> <channels>`"
+            )));
+        };
+        let channels = channel_variants(declared).ok_or_else(|| {
+            io::Error::other(format!(
+                "self-test {name} declares channels {declared:?}, not a list of distinct \
+                 exit, stdout, stderr and files"
+            ))
         })?;
         let source = crate_root.join("tests").join(format!("{target}.rs"));
         println!("cargo:rerun-if-changed={}", source.display());
@@ -173,11 +182,31 @@ fn embed_selftest_cases() -> io::Result<()> {
         }
         let _ = writeln!(
             generated,
-            "SelfTestCase {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?} }},"
+            "SelfTestCase {{ target: {target:?}, id: {name:?}, criteria: &{criteria:?}, channels: &[{channels}] }},"
         );
     }
     generated.push_str("];\n");
     std::fs::write(output_directory()?.join("selftest_cases.rs"), generated)
+}
+
+/// The `Channel` variants a comma-separated declaration names, as source text.
+fn channel_variants(declared: &str) -> Option<String> {
+    let mut seen = BTreeSet::new();
+    let mut variants = Vec::new();
+    for channel in declared.split(',') {
+        let variant = match channel {
+            "exit" => "Channel::Exit",
+            "stdout" => "Channel::Stdout",
+            "stderr" => "Channel::Stderr",
+            "files" => "Channel::Files",
+            _ => return None,
+        };
+        if !seen.insert(variant) {
+            return None;
+        }
+        variants.push(variant);
+    }
+    Some(variants.join(", "))
 }
 
 /// The ids traced by the `#[test]` function `name`, read from the attributes

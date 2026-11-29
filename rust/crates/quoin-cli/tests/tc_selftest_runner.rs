@@ -215,3 +215,179 @@ fn a_one_byte_stdout_mismatch_fails_the_case_and_names_it_and_its_criteria() {
         );
     }
 }
+
+#[cfg(target_os = "linux")]
+fn installed_version() -> String {
+    let version = Command::new(quoin_binary())
+        .arg("--version")
+        .output()
+        .expect("the selected Quoin binary starts");
+    String::from_utf8(version.stdout)
+        .expect("version output is UTF-8")
+        .trim()
+        .to_owned()
+}
+
+#[cfg(target_os = "linux")]
+fn read_json(path: &std::path::Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(path).expect("the record was written"))
+        .expect("the record is JSON")
+}
+
+/// This test executable is the runner, so the two cases of this target run
+/// unmodified and under each seeded mismatch against the built binary.
+#[cfg(target_os = "linux")]
+#[trace("FR-237-AC-1", "FR-237-AC-3", "FR-237-AC-6")]
+#[test]
+fn tc_237_verify_records_identities_outcomes_and_detected_mismatches() {
+    const VERSION_CASE: &str = "tc_selftest_runner_cli_reports_exact_installed_version";
+    const LIST_CASE: &str = "tc_selftest_runner_cli_lists_configured_test_ids";
+    let root = tempfile::tempdir().expect("temporary self-test root");
+    let version = installed_version();
+    let target = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let directory = root
+        .path()
+        .join(format!("cache/quoin/selftest/v{version}/{target}"));
+    std::fs::create_dir_all(&directory).expect("runner cache");
+    let real = std::env::current_exe().expect("this test executable");
+    write_runner(
+        &directory.join("tc_selftest_runner"),
+        &format!("#!/bin/sh\nexec '{}' \"$@\"\n", real.display()),
+    );
+    let authors = root.path().join("authors.json");
+    std::fs::write(
+        &authors,
+        serde_json::json!({VERSION_CASE: ["Ada Author"], LIST_CASE: ["Ada Author"]}).to_string(),
+    )
+    .expect("case authors");
+    let out = root.path().join("verification.json");
+
+    let output = Command::new(quoin_binary())
+        .current_dir(root.path())
+        .args(["selftest", "--verify", "--out"])
+        .arg(&out)
+        .args(["--case", VERSION_CASE, "--case", LIST_CASE])
+        .args(["--reviewer", "Rhea Viewer", "--case-authors"])
+        .arg(&authors)
+        .args(["--source-revision", "revision-1"])
+        .args(["--external-tool", "sh=5.1"])
+        .env("QUOIN_SELFTEST_CACHE_DIR", root.path().join("cache"))
+        .output()
+        .expect("the selected Quoin binary starts");
+
+    // A build that is not exactly on a release tag cannot pass.
+    let released = !version.contains(['-', '+']);
+    let expected = if released { "passed" } else { "incomplete" };
+    let record = read_json(&out);
+    assert_eq!(record["outcome"], expected, "{record:#}");
+    assert_eq!(output.status.success(), released, "{record:#}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        format!("verification: {expected}")
+    );
+    assert_eq!(record["independence"], "established");
+    assert_eq!(
+        record["kit"],
+        serde_json::json!({"release": version, "target": target, "sourceRevision": "revision-1"})
+    );
+    assert_eq!(
+        record["tools"],
+        serde_json::json!([{"name": "quoin", "version": version, "sourceRevision": "revision-1"}])
+    );
+    assert_eq!(record["os"], std::env::consts::OS);
+    assert_eq!(record["architecture"], std::env::consts::ARCH);
+    assert_eq!(
+        record["externalTools"],
+        serde_json::json!([{"name": "sh", "version": "5.1"}])
+    );
+    assert_eq!(record["reviewer"], "Rhea Viewer");
+    assert!(
+        record["unselectedCases"]
+            .as_array()
+            .is_some_and(|cases| !cases.is_empty()),
+        "{record:#}"
+    );
+
+    let seeded = [
+        (VERSION_CASE, &["exit", "stdout", "stderr"][..]),
+        (LIST_CASE, &["exit", "stdout"][..]),
+    ];
+    for (index, (id, channels)) in seeded.into_iter().enumerate() {
+        let case = &record["cases"][index];
+        assert_eq!(case["id"], id);
+        assert_eq!(case["authors"], serde_json::json!(["Ada Author"]));
+        assert_eq!(case["status"], "pass", "{record:#}");
+        assert_eq!(case["runRecord"], "verification.run.json");
+        let mismatches = case["mismatches"].as_array().expect("mismatches");
+        assert_eq!(mismatches.len(), channels.len(), "{record:#}");
+        for (mismatch, channel) in mismatches.iter().zip(channels) {
+            assert_eq!(mismatch["channel"], *channel);
+            assert_eq!(mismatch["status"], "fail", "{record:#}");
+            assert_eq!(mismatch["detected"], true, "{record:#}");
+            assert_eq!(
+                mismatch["runRecord"],
+                format!("verification.seeded-{channel}.run.json")
+            );
+        }
+    }
+
+    let unmodified = read_json(&root.path().join("verification.run.json"));
+    assert_eq!(unmodified["suite"], "SELFTEST");
+    assert_eq!(unmodified["results"][1]["id"], LIST_CASE);
+    assert_eq!(unmodified["results"][1]["status"], "pass");
+    assert!(
+        unmodified.get("sourceRevision").is_none(),
+        "the run record carries no source revision"
+    );
+    let faulted = read_json(&root.path().join("verification.seeded-stderr.run.json"));
+    assert_eq!(faulted["suite"], "SELFTEST-SEEDED-STDERR");
+    assert_eq!(faulted["results"].as_array().map(Vec::len), Some(1));
+    assert_eq!(faulted["results"][0]["status"], "fail");
+}
+
+#[cfg(target_os = "linux")]
+#[trace("FR-237-AC-2", "FR-237-AC-4", "FR-237-CON-4")]
+#[test]
+fn tc_237_verify_without_a_runner_or_identities_records_every_case_as_not_executed() {
+    let root = tempfile::tempdir().expect("temporary self-test root");
+    let out = root.path().join("verification.json");
+    let output = Command::new(quoin_binary())
+        .current_dir(root.path())
+        .args(["selftest", "--verify", "--out"])
+        .arg(&out)
+        .env("QUOIN_SELFTEST_CACHE_DIR", root.path().join("empty"))
+        .output()
+        .expect("the selected Quoin binary starts");
+
+    assert!(!output.status.success());
+    let record = read_json(&out);
+    assert_eq!(record["outcome"], "incomplete", "{record:#}");
+    assert_eq!(record["independence"], "incomplete");
+    assert_eq!(record["reviewer"], serde_json::Value::Null);
+    let listed = Command::new(quoin_binary())
+        .args(["selftest", "--list"])
+        .output()
+        .expect("the selected Quoin binary starts");
+    let listed = String::from_utf8(listed.stdout).expect("list is UTF-8");
+    let cases = record["cases"].as_array().expect("cases");
+    assert_eq!(
+        cases
+            .iter()
+            .filter_map(|case| case["id"].as_str())
+            .collect::<Vec<_>>(),
+        listed.lines().collect::<Vec<_>>()
+    );
+    assert!(
+        cases
+            .iter()
+            .all(|case| case["status"] == "not-executed"
+                && case["runRecord"] == serde_json::Value::Null),
+        "{record:#}"
+    );
+    let unmodified = read_json(&root.path().join("verification.run.json"));
+    assert_eq!(
+        unmodified["results"].as_array().map(Vec::len),
+        Some(cases.len())
+    );
+    assert_eq!(unmodified["results"][0]["status"], "not-executed");
+}
