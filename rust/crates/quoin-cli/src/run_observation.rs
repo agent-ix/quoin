@@ -255,16 +255,14 @@ mod tests {
         top.as_object_mut()
             .expect("an object")
             .insert("waiver".to_owned(), waiver.clone());
-        let mut association = observation(record);
-        association.as_object_mut().expect("an object").insert(
-            "ci_association".to_owned(),
+        let mut authority = observation(record);
+        authority.as_object_mut().expect("an object").insert(
+            "actor_authority".to_owned(),
             serde_json::json!({
-                "system": "github", "project": "agent-ix/quoin", "run": "1",
-                "attempt": "1", "job": "analysis", "invocation": "step",
-                "waiver": waiver,
+                "actor": "alice", "admission_ref": "policy-1", "waiver": waiver,
             }),
         );
-        for value in [top, association] {
+        for value in [top, authority] {
             let (directory, path) = file(&value);
             let error = read_run_observations(std::slice::from_ref(&path)).expect_err("refused");
             assert!(error.contains("unknown field `waiver`"), "{error}");
