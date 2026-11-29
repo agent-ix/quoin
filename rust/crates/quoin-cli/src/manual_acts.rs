@@ -156,6 +156,7 @@ fn on_disk(repo: &str, directory: &str) -> Result<BTreeMap<String, Vec<u8>>, Str
 /// is refused, so none can be dropped from a read. A committed file is read as
 /// its committed bytes, so a checkout that converted its line endings still
 /// attributes it.
+#[implements("FR-116-AC-22")]
 pub(crate) fn discover(
     repo: &str,
     directory: &str,
