@@ -315,13 +315,14 @@ FR-116 owner (Peter) approved that definition with these answers:
    obligation `unevaluated` until an assessment is written.
 7. **Freshness.** Nothing beyond revision and supersession.
 8. **Scope of one act.** One report qualifies only the one obligation stated.
-9. **Waiver.** Ruled (FR-116 owner, relayed by the planner 2026-11-13); the quire-rs side is pending. Option A: a
+9. **Waiver.** Ruled (FR-116 owner, relayed by the planner 2026-11-13). Option A: a
    waiver is a named person's decision with an approval reference, signed through the signed-records feature
    ([PLAT-1433](https://linear.app/agent-ix/issue/PLAT-1433)), and reported as its own waiver outcome and never as a
    pass. Strict mode still fails by default; a policy setting must opt in before approved waivers pass. It reuses the
    person-owned disposition pattern of the advisory join (PLAT-1516) and the anomaly release rationale (PLAT-1584).
-   The quire-rs FR-078 side still needs its own spec change from the IR and quire-rs owners; until it lands nothing is
-   waivable, and this requirement edits no quire-rs requirement.
+   The strict waiver policy is decided by quire-rs FR-078-AC-8: the `waived` cause adds no claim, and strict rejects it
+   under `WaiverPolicy::Reject`, the default. Quoin admits no waiver records yet, so nothing is waivable, and
+   FR-116-AC-17 has no tagged test.
 
 On 2026-11-22, the owner authorized a `workflow_dispatch`-only workflow job, with no automatic triggers and no live
 run during this effort, and accepted recording bounded FR-093 reliance. That acceptance does not assert a completed
