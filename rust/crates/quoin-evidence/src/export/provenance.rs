@@ -285,6 +285,7 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
 /// The active criteria of the signed Test Matrix, the `requirements` array
 /// `quoin matrix --json` writes: every `criteria[].id` whose `static_status` is
 /// not `retired`. A row or criterion of another shape refuses.
+#[implements("FR-185-AC-10", "FR-185-AC-13")]
 fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
     let mut required = BTreeSet::new();

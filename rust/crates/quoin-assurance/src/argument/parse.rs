@@ -7,6 +7,8 @@
 //! readers it reads through are in [`super::read`], and the two host-language
 //! grammars it defers to are in [`super::instant`].
 
+use ix_trace_rs::implements;
+
 use super::instant::is_instant;
 use super::read::{
     array_at, exact_keys, is_argument_id, literal, optional_string_at, record, string_array,
@@ -47,6 +49,7 @@ const ALLOWED: [&str; 12] = [
               it here would put the reading order somewhere other than the \
               order the oracle validates in, which is what a reader compares"
 )]
+#[implements("FR-047-AC-11")]
 pub fn parse_assurance_argument(value: &serde_json::Value) -> Checked<AssuranceArgument> {
     let object = record("argument", Some(value))?;
     for key in object.keys() {

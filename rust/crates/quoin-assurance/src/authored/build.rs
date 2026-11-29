@@ -10,6 +10,8 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
+
 use crate::argument::{
     ArgumentError, ArgumentStatus, AssumptionStatus, AssuranceArgument, ClaimStatus, TopClaim,
     parse_assurance_argument, reject,
@@ -371,6 +373,7 @@ fn claim_backing_reasons(
 /// with, so argument status comes before the claim's own evidence backing,
 /// evidence before criteria, criteria before assumptions, and the two
 /// discharge reasons last.
+#[implements("FR-047-AC-12")]
 fn open_reasons(
     argument: &AssuranceArgument,
     reasoning: &[ReasoningView],
