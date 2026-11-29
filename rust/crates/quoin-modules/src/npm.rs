@@ -52,6 +52,7 @@ impl NpmTransport for HttpNpmTransport {
             return Err(ModulesError::NpmRegistryUnsupported);
         }
         let client = Client::builder()
+            .https_only(true)
             .timeout(REQUEST_TIMEOUT)
             .redirect(Policy::custom(|attempt| {
                 if is_public_registry_url(attempt.url()) {
