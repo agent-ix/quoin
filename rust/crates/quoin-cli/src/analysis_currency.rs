@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use ix_trace_rs::implements;
 use quoin_evidence::paths::{
     ANALYSIS_REPORTS_DIR, CUSTOMER_ARTIFACTS_DIR, EXPERIMENTS_DIR, MOCK_INSPECTIONS_DIR,
     OPERATIONAL_EVIDENCE_DIR, RUNS_DIR, SCANS_DIR, SCENARIOS_DIR, TRUST_DIR, bindings_path,
@@ -60,6 +61,7 @@ fn material(repo: &Path, bundles: &[&str]) -> Vec<String> {
 /// `Some(true)` when `performed` is `head` or an ancestor of it and the material
 /// is the same at `performed`, at `head` and in the work tree; `None` when that
 /// cannot be established, as in a shallow checkout.
+#[implements("FR-184-AC-27", "FR-116-AC-7")]
 pub(crate) fn revision_current(
     repo: &str,
     performed: &str,

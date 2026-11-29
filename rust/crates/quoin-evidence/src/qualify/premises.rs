@@ -304,7 +304,7 @@ fn ci_actor(
 
 /// A gate or doctest ran at the selected HEAD. An analysis record is committed
 /// after its run, so the host says whether that run's commit is still current.
-#[implements("FR-116-AC-7")]
+#[implements("FR-116-AC-7", "FR-184-AC-27")]
 fn revision(
     probe: &Probe<'_>,
     act: ActKind,

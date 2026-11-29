@@ -954,6 +954,7 @@ fn signature_signer(signature: &serde_json::Value) -> SignatureSigner {
 
 /// The commit that introduced the pair. A shallow checkout names none: its
 /// boundary commit appears to add every file it holds.
+#[implements("FR-153-AC-18")]
 fn first_pair_introduction(repo: &str, pair: EvidencePair<'_>) -> Option<String> {
     if !crate::manual_acts::complete_history(repo) {
         return None;
