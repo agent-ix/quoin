@@ -47,6 +47,7 @@ mod run_observation;
 mod selftest;
 mod semantic;
 mod soup;
+mod trusted_git;
 mod update;
 mod validate;
 mod validation;

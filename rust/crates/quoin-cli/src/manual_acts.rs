@@ -16,6 +16,7 @@ use quoin_evidence::qualify::manual::{
 };
 
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
+use crate::trusted_git::{index_is_compared, read, untracked_are_ignored};
 
 /// Where the store holds Inspection attestations.
 const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
@@ -222,17 +223,29 @@ fn sign<T>(
 }
 
 /// Whether every material path existed at `performed` and is unchanged at
-/// `head`; `None` when that cannot be established.
+/// `head`; `None` when that cannot be established, as with an index that hides
+/// files.
 fn material_unchanged(
     repo: &str,
     performed: &str,
     head: &str,
     material: &[String],
 ) -> Option<bool> {
-    if material.is_empty() {
+    if material.is_empty() || !index_is_compared(repo)? {
         return None;
     }
-    let mut unchanged = true;
+    // An edit to a committed ignore rule could hide an untracked file.
+    let mut unchanged = read(
+        repo,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            ":(top,glob)**/.gitignore",
+        ],
+    )?
+    .is_empty();
     for path in material {
         if !relative(path) {
             return None;
@@ -251,6 +264,7 @@ fn material_unchanged(
                 "--quiet",
                 "--no-ext-diff",
                 "--no-textconv",
+                "--ignore-submodules=none",
                 "--end-of-options",
                 performed,
                 head,
@@ -265,21 +279,18 @@ fn material_unchanged(
             _ => return None,
         }
         // What the checkout holds beyond its HEAD was not inspected either.
-        let uncommitted = git(
+        let uncommitted = read(
             repo,
             &[
                 "status",
                 "--porcelain",
-                "--untracked-files=all",
+                "--untracked-files=no",
+                "--ignore-submodules=none",
                 "--",
                 &literal,
             ],
-        )
-        .ok()?;
-        if !uncommitted.status.success() {
-            return None;
-        }
-        if !uncommitted.stdout.is_empty() {
+        )?;
+        if !uncommitted.is_empty() || !untracked_are_ignored(repo, &[&literal])? {
             unchanged = false;
         }
     }
@@ -401,8 +412,8 @@ pub(crate) fn waivers(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{Signer, complete_history, discover, inspections, waivers};
-    use crate::analysis_evidence::{SignatureVerifier, git};
+    use super::{Signer, complete_history, discover, inspections, material_unchanged, waivers};
+    use crate::analysis_evidence::{SignatureVerifier, git, introducing_commit};
     use ix_trace_rs::trace;
     use serde_json::json;
     use std::fs;
@@ -638,6 +649,202 @@ mod tests {
             "quoin.inspection-attestation/v9"
         );
         assert_eq!(all[1].signed.record.targets.len(), 1);
+    }
+
+    /// Git without the hardening, to show that a hiding method does hide.
+    fn plain(repo: &Path, arguments: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(arguments)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("UTF-8")
+    }
+
+    fn plain_status(repo: &Path) -> String {
+        plain(
+            repo,
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                MATERIAL,
+                "docs",
+            ],
+        )
+    }
+
+    /// A repository whose material is a file and a directory, with a committed
+    /// ignore rule for `*.log`.
+    fn material_repository() -> (tempfile::TempDir, String) {
+        let (repo, _) = repository(&attestation(), FILE);
+        fs::create_dir(repo.path().join("docs")).expect("docs");
+        fs::write(repo.path().join("docs/a.md"), "a\n").expect("document");
+        fs::write(repo.path().join(".gitignore"), "*.log\n").expect("ignore");
+        run_git(repo.path(), &["add", "--", "docs", ".gitignore"]);
+        run_git(repo.path(), &["commit", "-q", "-m", "add docs"]);
+        let head = run_git(repo.path(), &["rev-parse", "HEAD"]);
+        (repo, head)
+    }
+
+    fn current(repo: &Path, performed: &str, head: &str) -> Option<bool> {
+        let material = [MATERIAL.to_owned(), "docs".to_owned()];
+        material_unchanged(repo.to_str().expect("path"), performed, head, &material)
+    }
+
+    #[test]
+    fn only_a_committed_ignore_rule_hides_an_untracked_file() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let read = || current(root, &head, &head);
+        fs::write(root.join("docs/build.log"), "log\n").expect("log");
+        assert_eq!(read(), Some(true));
+
+        let hidden = root.join("docs/hidden.md");
+        fs::write(&hidden, "unseen\n").expect("hidden");
+        assert_eq!(read(), Some(false));
+
+        let exclude = root.join(".git/info/exclude");
+        fs::create_dir_all(exclude.parent().expect("info")).expect("info");
+        fs::write(&exclude, "hidden.md\n").expect("exclude");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "info/exclude");
+        fs::remove_file(&exclude).expect("remove exclude");
+
+        let elsewhere = tempfile::tempdir().expect("excludes");
+        let excludes = elsewhere.path().join("ignore");
+        fs::write(&excludes, "hidden.md\n").expect("excludes");
+        run_git(
+            root,
+            &[
+                "config",
+                "core.excludesFile",
+                excludes.to_str().expect("path"),
+            ],
+        );
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "core.excludesFile");
+        run_git(root, &["config", "--unset", "core.excludesFile"]);
+
+        fs::write(root.join("docs/.gitignore"), "hidden.md\n.gitignore\n").expect("rule");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "uncommitted .gitignore");
+        fs::remove_file(root.join("docs/.gitignore")).expect("remove rule");
+
+        fs::write(root.join(".gitignore"), "*.log\nhidden.md\n").expect("edit");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(read(), Some(false), "edited .gitignore");
+    }
+
+    #[test]
+    fn an_index_that_hides_a_file_leaves_currency_unevaluated() {
+        for (set, clear) in [
+            ("--assume-unchanged", "--no-assume-unchanged"),
+            ("--skip-worktree", "--no-skip-worktree"),
+        ] {
+            let (repo, head) = material_repository();
+            let root = repo.path();
+            run_git(root, &["update-index", set, MATERIAL]);
+            fs::write(root.join(MATERIAL), "after\n").expect("material");
+            assert_eq!(plain_status(root), "", "{set}");
+            assert_eq!(current(root, &head, &head), None, "{set}");
+            run_git(root, &["update-index", clear, MATERIAL]);
+            assert_eq!(current(root, &head, &head), Some(false), "{set}");
+        }
+    }
+
+    #[test]
+    fn a_filesystem_monitor_does_not_answer_for_the_work_tree() {
+        let (repo, head) = material_repository();
+        let root = repo.path();
+        let tools = tempfile::tempdir().expect("tools");
+        let monitor = tools.path().join("monitor");
+        quoin_test_support::write_script(&monitor, b"#!/bin/sh\nprintf 'token\\0'\n")
+            .expect("monitor");
+        run_git(
+            root,
+            &["config", "core.fsmonitor", monitor.to_str().expect("path")],
+        );
+        plain(root, &["update-index", "--fsmonitor"]);
+        plain_status(root);
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        assert_eq!(plain_status(root), "");
+        assert_eq!(current(root, &head, &head), Some(false));
+    }
+
+    /// A replacement of `replaced` that is a root commit holding the tree of
+    /// HEAD.
+    fn replace_with_head_tree(repo: &Path, replaced: &str) {
+        let substitute = run_git(repo, &["commit-tree", "HEAD^{tree}", "-m", "substitute"]);
+        plain(repo, &["replace", replaced, &substitute]);
+    }
+
+    #[test]
+    fn a_replacement_ref_hides_no_material_change() {
+        let (repo, performed) = material_repository();
+        let root = repo.path();
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        let head = commit(root, "change material");
+        replace_with_head_tree(root, &performed);
+        plain(root, &["diff", "--quiet", &performed, &head]);
+        assert_eq!(current(root, &performed, &head), Some(false));
+    }
+
+    #[test]
+    fn a_replacement_ref_does_not_move_a_record_onto_a_signed_commit() {
+        let (repo, introduced) = repository(&attestation(), FILE);
+        let root = repo.path();
+        let tools = tempfile::tempdir().expect("tools");
+        let signed = verifier(tools.path(), &introduced, "signed_valid");
+        let mut rewritten = attestation();
+        rewritten["procedure"] = json!("rewritten");
+        fs::write(root.join(FILE), rewritten.to_string()).expect("rewrite");
+        let head = commit(root, "rewrite the record");
+        replace_with_head_tree(root, &introduced);
+        assert_eq!(
+            plain(root, &["show", &format!("{introduced}:{FILE}")]),
+            rewritten.to_string()
+        );
+        let path = root.to_str().expect("path");
+        // The rewrite removed a signed record's bytes, so the read is refused
+        // rather than admitting the new bytes under the old signature.
+        let refused = inspections(path, Some(&signed), Some(&head)).expect_err("rewritten");
+        assert!(refused.contains("removed or rewrote"), "{refused}");
+        assert_eq!(
+            introducing_commit(path, &[(FILE.to_owned(), rewritten.to_string().as_bytes())]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_graft_does_not_move_the_introducing_commit() {
+        let (repo, introduced) = repository(&attestation(), FILE);
+        let root = repo.path();
+        fs::write(root.join(MATERIAL), "after\n").expect("material");
+        let head = commit(root, "change material");
+        let grafts = root.join(".git/info/grafts");
+        fs::create_dir_all(grafts.parent().expect("info")).expect("info");
+        fs::write(&grafts, format!("{head}\n")).expect("grafts");
+        let bytes = attestation().to_string();
+        assert_eq!(
+            introducing_commit(
+                root.to_str().expect("path"),
+                &[(FILE.to_owned(), bytes.as_bytes())]
+            )
+            .as_deref(),
+            Some(introduced.as_str())
+        );
+        assert_eq!(
+            plain(root, &["log", "--diff-filter=A", "--format=%H", "--", FILE]).trim(),
+            head
+        );
     }
 
     #[trace("FR-116-AC-17")]

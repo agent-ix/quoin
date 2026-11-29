@@ -859,10 +859,7 @@ fn valid_gitsign_value(value: &str) -> bool {
 }
 
 fn git_output(repo: &Path, args: &[&OsStr]) -> Result<Vec<u8>, String> {
-    let output = ProcessCommand::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
+    let output = crate::trusted_git::command(repo, args)
         .output()
         .map_err(|error| format!("git is unavailable: {error}"))?;
     if !output.status.success() {

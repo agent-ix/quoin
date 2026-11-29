@@ -5,7 +5,7 @@
 
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use clap::ArgMatches;
 use ix_trace_rs::implements;
@@ -1006,10 +1006,7 @@ fn git_show(repo: &str, commit: &str, path: &str) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn git(repo: &str, arguments: &[&str]) -> Result<Output, std::io::Error> {
-    Command::new("git")
-        .args(["-C", repo])
-        .args(arguments)
-        .output()
+    crate::trusted_git::command(repo, arguments).output()
 }
 
 fn valid_object_id(value: &str) -> bool {

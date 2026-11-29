@@ -117,6 +117,14 @@ commit. It stays current while every material path of the target existed at
 that commit, is unchanged at the selected HEAD and has no uncommitted change or
 untracked file.
 
+**Host git reads.** Local repository state does not change what the host reads
+for a trust decision. Git runs without replacement refs, graft files, a
+filesystem monitor or an untracked cache. Any assume-unchanged or skip-worktree
+index entry leaves an Inspection's currency unevaluated. Only a committed,
+unedited `.gitignore` keeps an untracked file from making material stale;
+`.git/info/exclude`, `core.excludesFile` and an uncommitted `.gitignore` hide
+nothing.
+
 `quoin observe exec` and `quoin observe doctest` run one sub-invocation and
 journal what was observed. `quoin observe seal` writes the predicate and the
 SHA-256 checksum file the workflow attests. They authenticate nothing. A tool is
@@ -327,6 +335,7 @@ qualification and no current downstream discharge.
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
 | FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
 | FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
+| FR-116-AC-22 | A replacement ref or graft file changes neither the commit that introduced a record nor an Inspection's material comparison, and a filesystem monitor does not answer for the work tree. An assume-unchanged or skip-worktree index entry leaves Inspection currency unevaluated. An untracked material file is stale unless a committed, unedited `.gitignore` ignores it. | Test |
 
 ## Dependencies
 
