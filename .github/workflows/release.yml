@@ -215,7 +215,7 @@ jobs:
           fi
 
           if [ "$LINUX_PACKAGE" = true ]; then
-            package_json="$PREFIX/lib/node_modules/@agent-ix/$NATIVE_PACKAGE/package.json"
+            package_json="$PREFIX/lib/node_modules/@agent-ix/quoin/node_modules/@agent-ix/$NATIVE_PACKAGE/package.json"
             test -f "$package_json"
             node - "$package_json" <<'NODE'
           const fs = require("node:fs");
