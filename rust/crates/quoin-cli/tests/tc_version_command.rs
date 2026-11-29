@@ -1,49 +1,67 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Observable version-command contracts across the native CLI entry points.
+//! The version string the build script bakes into the CLI.
 
 #![allow(
     clippy::expect_used,
     reason = "in a test, a panic IS the failure report"
 )]
 
+#[path = "../build_version.rs"]
+mod build_version;
+
+use std::path::Path;
 use std::process::Command;
 
 use ix_trace_rs::trace;
 
-#[trace("FR-002-AC-1", "FR-002-AC-2", "FR-002-AC-4")]
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+        ])
+        .args(args)
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?} failed");
+}
+
+#[trace("FR-002-AC-3", "FR-002-AC-4")]
 #[test]
-fn fr_002_ac_1_ac_2_ac_4_version_aliases_print_the_nonempty_baked_version() {
-    let expected = env!("QUOIN_VERSION");
-    assert!(!expected.is_empty(), "the built CLI version is non-empty");
-    assert!(
-        !expected.starts_with('v'),
-        "the baked version has no leading v"
-    );
-    assert!(
-        !expected.ends_with("-dirty"),
-        "the baked version has no dirty marker"
-    );
+fn fr_002_ac_3_ac_4_normaliser_strips_the_v_and_falls_back_when_empty() {
+    let normalize = |described| build_version::normalize_version(described, "9.8.7");
 
-    for argument in ["version", "--version", "-v"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
-            .arg(argument)
-            .output()
-            .expect("the native CLI binary runs");
+    assert_eq!(normalize(Some("v1.2.3\n")), "1.2.3");
+    assert_eq!(normalize(Some("v1.2.3-4-gabc1234\n")), "1.2.3-4-gabc1234");
+    assert_eq!(normalize(Some("\n")), "9.8.7");
+    assert_eq!(normalize(None), "9.8.7");
+}
 
-        assert!(
-            output.status.success(),
-            "{argument} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(output.stderr.is_empty(), "{argument} wrote to stderr");
+#[trace("FR-002-AC-4")]
+#[test]
+fn fr_002_ac_4_a_dirty_tree_is_described_from_its_release_tag_only() {
+    let repo = tempfile::tempdir().expect("tempdir");
+    let dir = repo.path();
+    git(dir, &["init", "-q", "-b", "trunk"]);
+    std::fs::write(dir.join("file"), "one\n").expect("write");
+    git(dir, &["add", "file"]);
+    git(dir, &["commit", "-q", "-m", "one"]);
+    git(dir, &["tag", "v1.2.3"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    git(dir, &["tag", "plugin-v9.9.9"]);
+    std::fs::write(dir.join("file"), "uncommitted\n").expect("write");
 
-        let stdout = String::from_utf8(output.stdout).expect("the CLI version is UTF-8");
-        assert_eq!(stdout, format!("{expected}\n"), "{argument}");
-        assert!(
-            !stdout.trim().is_empty(),
-            "{argument} printed an empty version"
-        );
-    }
+    let version = build_version::resolve_version(dir, "9.8.7");
+
+    assert!(version.starts_with("1.2.3-1-g"), "{version}");
+    assert!(!version.ends_with("-dirty"), "{version}");
 }

@@ -1521,6 +1521,10 @@ mod tests {
         plan_scenario(&h).expect("plan acceptance remains deferred to a human");
     }
 
+    /// The native half of FR-021-AC-7 only: a relocated copy of `QUOIN_BINARY`
+    /// runs the plugin workflow lifecycle with credentials removed from its
+    /// environment. The npm installation the criterion also names is not
+    /// exercised here.
     #[cfg(feature = "workflow-test")]
     #[trace("FR-021-AC-7")]
     #[test]

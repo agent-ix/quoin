@@ -118,12 +118,13 @@ fn tc_fr001_target_value_syntaxes_bind_and_repeated_targets_accumulate() {
     );
 }
 
-/// Each version alias prints the same non-empty package version.
-#[trace("FR-002-AC-1", "FR-002-AC-2")]
+/// Each version alias prints the same non-empty baked version, verbatim.
+#[trace("FR-002-AC-1", "FR-002-AC-2", "FR-002-AC-4")]
 #[test]
 fn tc_fr002_version_aliases_print_the_nonempty_package_version() {
     let scratch = tempfile::tempdir().expect("scratch directory exists");
-    let mut observed = Vec::new();
+    let expected = env!("QUOIN_VERSION");
+    assert!(!expected.is_empty(), "the built CLI version is non-empty");
     for alias in ["version", "--version", "-v"] {
         let output = invoke(&[alias], scratch.path(), scratch.path());
         assert!(
@@ -131,13 +132,8 @@ fn tc_fr002_version_aliases_print_the_nonempty_package_version() {
             "{alias}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let printed = String::from_utf8(output.stdout)
-            .expect("version output is UTF-8")
-            .trim()
-            .to_owned();
-        assert!(!printed.is_empty(), "{alias} must print a package version");
-        assert_eq!(printed, env!("QUOIN_VERSION"), "{alias}");
-        observed.push(printed);
+        assert!(output.stderr.is_empty(), "{alias} wrote to stderr");
+        let printed = String::from_utf8(output.stdout).expect("version output is UTF-8");
+        assert_eq!(printed, format!("{expected}\n"), "{alias}");
     }
-    assert!(observed.windows(2).all(|pair| pair[0] == pair[1]));
 }

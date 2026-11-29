@@ -80,7 +80,6 @@ self-test runner does not invoke external tools.
 | --- | --- | --- |
 | FR-236-AC-1 | A successful run record contains the tool name and version output, OS, architecture, suite, timestamp, and every case result. | Test |
 | FR-236-AC-2 | A failed, errored, or not-executed run is retained with the corresponding status and detail. | Test |
-| FR-236-AC-3 | Rehomed to the Toolchain Validation Kit under [PLAT-1641](https://linear.app/agent-ix/issue/PLAT-1641): a retained record for a suite that invokes external tools contains the configuration index reference used by that run. Quoin selftest does not invoke external tools. | Inspection |
 | FR-236-AC-4 | A serialized run record contains no source commit digest, source revision pin, or report-content digest. | Test |
 | FR-236-AC-5 | Given no repository evidence store, `selftest --run --out <path>` retains the canonical run record at that path; without `--out`, the runner reports the missing retained destination and starts no case. | Test |
 | FR-236-AC-6 | Given nested ancestors with `spec/evidence/`, the recorder writes under the nearest one without invoking Git and creates its `runs/<suite>/` directories; when no ancestor has `spec/evidence/`, it uses required `--out`. | Test |
