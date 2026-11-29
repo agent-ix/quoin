@@ -4,6 +4,8 @@
 //! Shared helpers for publishing executable fixtures without racing their
 //! execution in Quoin tests and release smoke checks.
 
+#![forbid(unsafe_code)]
+
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
