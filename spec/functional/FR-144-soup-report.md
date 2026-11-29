@@ -36,7 +36,9 @@ the matrix of FR-135 is: it persists nothing and adds no record type.
 ## Behavior
 
 - When a user runs `quoin soup report --repo <repo> --binding <clause-binding-v1 report> --as-of <instant>`, the command SHALL render one row for each `soup_record` in the repository.
-- Each row SHALL state the component's supplier and licence as its record states them, `not stated` where the record states none, and the `license_fact_ref` of a record that names a licence fact instead of a licence.
+- Each row SHALL state the component's supplier and licence as its record states them and `not stated` where the record states none.
+- Where a record names `license_fact_ref` instead of `license`, the row SHALL show `licence fact: <ref>` in Markdown, and in JSON a `null` `license` beside that `license_fact_ref`; the command does not resolve the fact.
+- If a record states both `license` and `license_fact_ref`, then the command SHALL refuse with an error naming the record.
 - If a record's `supplier`, `license` or `license_fact_ref` is not a string, then the command SHALL refuse with an error naming the record and the field.
 - The command SHALL read the installed modules from the home `--config-root` or `IX_CONFIG_ROOT` names, else `IX_HOME`, else `~/.ix`.
 - Each row SHALL state the component's purl, version, the requirements it serves, its known anomalies, support status, end-of-support date, its attached advisories (from cargo-audit, cargo-deny and osv-scanner, each naming its tool) and the disposition of each advisory.
@@ -101,9 +103,10 @@ the matrix of FR-135 is: it persists nothing and adds no record type.
 | FR-144-AC-21 | A fixture with a joined advisory and a matching VEX statement renders the stored status, justification, impact statement, assessor, assessment date and evidence references on that advisory; an advisory without a statement renders `no statement`, and neither rendering changes the advisory's disposition state. | Test |
 | FR-144-AC-22 | A record with a statement whose advisory is absent from every current applicable scan renders `stale statement`; when an applicable scan is missing, unordered or vacuous, the statement is not labelled stale on that basis. | Test |
 | FR-144-AC-23 | An advisory with an `affected` VEX statement and an unresolved advisory disposition renders both facts independently, and no VEX status is rendered as an advisory disposition. | Test |
-| FR-144-AC-24 | A record with `supplier` and `license` renders both on its row in Markdown and JSON; a record with neither renders `not stated` for both; a record with `license_fact_ref` and no `license` names the fact. | Test |
+| FR-144-AC-24 | A record with `supplier` and `license` renders both on its row in Markdown and JSON; a record with neither renders `not stated` for both; a record with `license_fact_ref` and no `license` shows `licence fact: <ref>` in Markdown and a `null` `license` in JSON. | Test |
 | FR-144-AC-25 | A record whose `supplier`, `license` or `license_fact_ref` is a number exits non-zero naming the field and prints no report. | Test |
 | FR-144-AC-26 | With an unreadable module registry in one home and a good one in another, the report fails or succeeds according to `IX_CONFIG_ROOT` when set and `IX_HOME` otherwise. | Test |
+| FR-144-AC-27 | A record with both `license` and `license_fact_ref` exits non-zero naming both and prints no report. | Test |
 
 ## Dependencies
 

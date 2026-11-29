@@ -391,6 +391,108 @@ fn every_help_page_names_every_visible_option_and_subcommand() {
     assert!(found.is_empty(), "help omits:\n{}", found.join("\n"));
 }
 
+/// Whether `command`, or a command below it, takes `--flag`.
+fn takes(command: &Command, flag: &str) -> bool {
+    matches!(flag, "help" | "version")
+        || command
+            .get_arguments()
+            .any(|argument| argument.get_long() == Some(flag))
+        || command.get_subcommands().any(|child| takes(child, flag))
+}
+
+/// The `--flag` names in `text`, without their dashes.
+fn flags(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter_map(|token| token.strip_prefix("--"))
+        .filter(|flag| !flag.is_empty())
+}
+
+/// The flags a captured page offers as this command's own: everything in its
+/// usage, and the flag each line of a flag list starts with.
+fn offered(page: &str) -> Vec<&str> {
+    let mut section = "";
+    let mut offered = Vec::new();
+    for line in page.lines() {
+        if !line.is_empty() && !line.starts_with(' ') {
+            section = line;
+        }
+        if section == "USAGE" {
+            offered.extend(flags(line));
+        } else if section.ends_with("FLAGS") && line.trim_start().starts_with('-') {
+            offered.extend(flags(line).take(1));
+        }
+    }
+    offered
+}
+
+/// The reverse of the check above: a captured page may not outlive the grammar.
+/// Prose may name another command's flag, so it is checked against the whole
+/// grammar; what the page offers is checked against its own command.
+#[trace("FR-102-AC-8", "FR-102-CON-3")]
+#[test]
+fn every_captured_help_route_and_flag_exists_in_the_grammar() {
+    let capture: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/fixtures/retained-command-help.json"))
+            .expect("the help capture is JSON");
+    let mut grammar = command();
+    grammar.build();
+    let mut served = 0;
+    let mut stale = Vec::new();
+    for case in capture["cases"].as_array().expect("cases") {
+        if case["kind"] != "help" {
+            continue;
+        }
+        let words = case["argv"]
+            .as_array()
+            .expect("argv")
+            .iter()
+            .map(|word| word.as_str().expect("argv word"))
+            .collect::<Vec<_>>();
+        let argv = std::iter::once("quoin")
+            .chain(words.iter().copied())
+            .map(OsString::from)
+            .collect::<Vec<_>>();
+        let Some(page) = help::retained_help(&argv, "0.0.0") else {
+            continue;
+        };
+        served += 1;
+        let route = words
+            .iter()
+            .take_while(|word| **word != "--help")
+            .try_fold(&grammar, |node, word| node.find_subcommand(word));
+        let Some(node) = route else {
+            stale.push(format!("no command for {words:?}"));
+            continue;
+        };
+        for flag in offered(&page) {
+            if !takes(node, flag) {
+                stale.push(format!("{words:?} offers --{flag}"));
+            }
+        }
+        for flag in flags(&page) {
+            if !takes(&grammar, flag) {
+                stale.push(format!("{words:?} names --{flag}"));
+            }
+        }
+    }
+    assert!(served > 0, "the capture serves help pages");
+    assert!(stale.is_empty(), "stale help:\n{}", stale.join("\n"));
+}
+
+#[trace("FR-102-AC-8")]
+#[test]
+fn evidence_record_help_lists_every_adapter_name() {
+    let mut grammar = command();
+    let record = grammar
+        .find_subcommand_mut("evidence")
+        .and_then(|evidence| evidence.find_subcommand_mut("record"))
+        .expect("evidence record is registered");
+    let help = record.render_help().to_string();
+    for adapter in quoin_evidence::adapters::adapter_names() {
+        assert!(names(&help, adapter), "{adapter} missing from:\n{help}");
+    }
+}
+
 #[trace("FR-102-AC-8")]
 #[test]
 fn soup_help_lists_the_vex_export() {

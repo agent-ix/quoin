@@ -86,18 +86,14 @@ fn presentation(report: &Report) -> DossierSource {
                 policy.push(status);
             }
             let mut not_stated = Vec::new();
-            if row
-                .version
-                .as_deref()
-                .is_none_or(|value| matches!(value, "unknown" | "not stated"))
-            {
-                not_stated.push("version");
-            }
             let unstated = |value: &Option<String>| {
                 value
                     .as_deref()
                     .is_none_or(|value| matches!(value, "unknown" | "not stated"))
             };
+            if unstated(&row.version) {
+                not_stated.push("version");
+            }
             if unstated(&row.supplier) {
                 not_stated.push("supplier");
             }

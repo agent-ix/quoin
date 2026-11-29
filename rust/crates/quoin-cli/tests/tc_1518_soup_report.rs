@@ -1968,7 +1968,7 @@ fn each_row_states_the_supplier_and_licence_its_record_carries() {
     assert!(bare.contains("- Licence: not stated\n"), "{bare}");
     let fact = block(&markdown, "pkg:cargo/fact@1.0.0");
     assert!(
-        fact.contains("- Licence: stated by fact ix://example/licence/1\n"),
+        fact.contains("- Licence: licence fact: ix://example/licence/1\n"),
         "{fact}"
     );
 
@@ -1981,8 +1981,31 @@ fn each_row_states_the_supplier_and_licence_its_record_carries() {
     assert_eq!(bare["supplier"], "not stated");
     assert_eq!(bare["license"], "not stated");
     let fact = row(&report, "pkg:cargo/fact@1.0.0");
-    assert_eq!(fact["license"], "not stated");
+    assert_eq!(fact["license"], Value::Null);
     assert_eq!(fact["license_fact_ref"], "ix://example/licence/1");
+}
+
+#[trace("FR-144-AC-27")]
+#[test]
+fn a_record_with_both_a_licence_and_a_licence_fact_refuses_the_report() {
+    let repo = Repo::new();
+    repo.record(
+        "both",
+        "pkg:cargo/both@1.0.0",
+        &[
+            "license: \"MIT\"",
+            "license_fact_ref: \"ix://example/licence/1\"",
+        ],
+    );
+    let binding = repo.binding(&["C-OTHER"]);
+    let output = repo.report(&binding, &[]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("both `license` and `license_fact_ref`"),
+        "{stderr}"
+    );
 }
 
 #[trace("FR-144-AC-25")]

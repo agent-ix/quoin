@@ -310,6 +310,15 @@ fn absent_binding_skips_source_but_selected_source_failures_write_nothing() {
     );
     assert!(!text.contains("as_of:"));
     assert!(!text.contains("As of:"));
+    input.as_of = Some(AS_OF.to_owned());
+    let (dated, report) = generate(&input);
+    assert_eq!(
+        report.documents[0].gaps[0].gap_kind,
+        GapKind::NoClauseBinding
+    );
+    assert!(dated.contains(&format!("as_of: \"{AS_OF}\"")), "{dated}");
+    assert!(dated.contains(&format!("As of: {AS_OF}")), "{dated}");
+    input.as_of = None;
     let out = repo.path().join("never-written");
     input.soup_binding = Some(repo.path().join("missing-binding"));
     let error =

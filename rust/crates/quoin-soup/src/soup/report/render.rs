@@ -42,13 +42,24 @@ pub(super) fn supplier_text(row: &Row) -> String {
         .map_or_else(|| NOT_STATED.to_owned(), one_line)
 }
 
-/// The record's licence: its text, the fact that states it, or `not stated`.
+/// The record's licence: its text, the licence fact it names (which the report
+/// does not resolve), or `not stated`.
 #[implements("FR-144-AC-24")]
 pub(super) fn licence_value_text(row: &Row) -> String {
     match (&row.license, &row.license_fact_ref) {
         (Some(license), _) => one_line(license),
-        (None, Some(fact)) => format!("stated by fact {}", one_line(fact)),
+        (None, Some(fact)) => format!("licence fact: {}", one_line(fact)),
         (None, None) => NOT_STATED.to_owned(),
+    }
+}
+
+/// The JSON `license`: `null` where the record names a licence fact instead.
+#[implements("FR-144-AC-24")]
+fn record_licence_json(row: &Row) -> Value {
+    match (&row.license, &row.license_fact_ref) {
+        (Some(license), _) => json!(license),
+        (None, Some(_)) => Value::Null,
+        (None, None) => json!(NOT_STATED),
     }
 }
 
@@ -599,7 +610,7 @@ pub(super) fn row_json(row: &Row) -> Value {
         "path": row.join.path.display().to_string(),
         "version": row.version.as_deref().unwrap_or(NOT_STATED),
         "supplier": row.supplier.as_deref().unwrap_or(NOT_STATED),
-        "license": row.license.as_deref().unwrap_or(NOT_STATED),
+        "license": record_licence_json(row),
         "license_fact_ref": row.license_fact_ref,
         "serves": listed_json(&row.serves, |id| json!(id)),
         "known_anomalies": listed_json(&row.anomalies, |a| json!({

@@ -103,7 +103,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
                 .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
                 .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom and differential-report recordings."))
-                .arg(Arg::new("adapter").long("adapter").help("Format reader for --results. Defaults to the adapter claiming --tool, else the normalized shape."))
+                .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
                 .arg(
                     Arg::new("run-kind")
                         .long("run-kind")
@@ -134,6 +134,15 @@ pub(crate) fn command() -> Command {
         )
         .subcommand(test_result::command())
         .subcommand(audit::command())
+}
+
+/// The `--adapter` help, listing every name the adapter registry takes.
+#[implements("FR-102-AC-8")]
+fn adapter_help() -> String {
+    format!(
+        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape.",
+        quoin_evidence::adapters::adapter_names().join(", ")
+    )
 }
 
 fn record_command(name: &'static str, help: &'static str) -> Command {
