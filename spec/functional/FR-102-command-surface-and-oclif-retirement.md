@@ -64,7 +64,7 @@ blocks the cutover.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-102-AC-1 | Native fixture tests replay the retained command surface before shell replacement. | Test |
-| FR-102-AC-2 | `quoin-cli` accepts the retained command grammar and preserves exit status. | Property |
+| FR-102-AC-2 | Withdrawn: the exit statuses to preserve were those of the retired implementation, which no longer exists to compare against; the current grammar is covered by FR-102-AC-8 and FR-102-AC-5; this identifier is not reused. | Withdrawn |
 | FR-102-AC-5 | An unrecognised command exits non-zero and names the command. | Test |
 | FR-102-AC-6 | The repository contains no Node/oclif shell or generated TypeScript boundary surface, and the binary is named `quoin`. | Test |
 | FR-102-AC-7 | No first-party crate declares a crates.io publication target. The executable is delivered as GitHub Release assets, and, per FR-112, as npm packages repackaged from those same assets; neither channel rebuilds it. | Test |
