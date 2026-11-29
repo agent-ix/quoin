@@ -47,13 +47,13 @@ invent an assumption or justification to make a case appear complete.
   attached to the top claim, preserving its id, statement, owner, status, and
   review instant.
 - A resolved authored challenge SHALL produce a justification node attached
-  to its declared target, preserving the challenge id, owner, resolution
-  references, and expiry when present.
+  to its declared target, preserving the challenge id, owner, and resolution
+  reference when present.
 - An open authored challenge SHALL produce a counter-claim node attached to
   the challenge target. It SHALL NOT be represented as a context,
   justification, or supporting node. The counter-claim SHALL preserve the
-  challenge id, statement, owner, open reason, declared status, resolution
-  references, and expiry when present. The top claim remains open.
+  challenge id, statement, owner, open reason, declared status, and resolution
+  reference when present. The top claim remains open.
 - The case builder SHALL produce context nodes attached to the top claim for
   authored participants and authority.
 - The case builder SHALL retain participant and authority context as

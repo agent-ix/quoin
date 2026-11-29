@@ -47,8 +47,8 @@ pub mod sacm;
 
 pub use argument::{
     ArgumentError, ArgumentKind, ArgumentStatus, Assumption, AssumptionStatus, AssuranceArgument,
-    Challenge, ChallengeStatus, Participant, Reasoning, Relationship, RelationshipType, TopClaim,
-    parse_assurance_argument,
+    Challenge, ChallengeStatus, ClaimStatus, Participant, Reasoning, Relationship,
+    RelationshipType, TopClaim, parse_assurance_argument,
 };
 pub use authored::{
     ArgumentSummary, AssumptionView, AuthoredArgumentView, BuildAuthoredArgumentRequest,

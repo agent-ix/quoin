@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Agent-IX
 
 use super::super::fixtures::{
-    AS_OF, CLAIM_EVIDENCE_REF, argument, build, decision, json, request, request_with_evidence,
-    resolved_evidence, with,
+    AS_OF, CHALLENGE_RESOLUTION_REF, CLAIM_EVIDENCE_REF, argument, build, decision, json, request,
+    request_with_evidence, resolved_evidence, with,
 };
-use super::super::view::{EvidenceIndexEntry, EvidenceRefState, ViewStatus};
+use super::super::view::{ChallengeViewStatus, EvidenceIndexEntry, EvidenceRefState, ViewStatus};
 use super::build_authored_argument_view;
 use crate::argument::parse_assurance_argument;
 use ix_trace_rs::trace;
@@ -19,7 +19,7 @@ fn tc_1131_preserves_the_authored_claim_authority_and_independence() {
     // from `dist/` at this revision and written out — not a re-derivation
     // from the code under test.
     let expected: serde_json::Value = serde_json::from_str(
-        r#"{"schemaVersion":"authored-assurance-view-v1","argument":{"id":"AA-900","title":"Synthetic widget release decision","status":"active","owner":"release-owner","profile":"ix://example.invalid/widget/AP-900"},"asOf":"2026-08-15T00:00:00.000Z","topClaim":{"id":"CLAIM-900","statement":"The bounded synthetic widget change is acceptable.","subject":"widget revision 0123456789abcdef","status":"supported","reasons":[],"evidenceRefs":[{"reference":"evidence://discharge/widget-900","state":"resolved"}]},"reasoning":[{"id":"ARG-900","statement":"Argue from the explicitly reviewed clause disposition.","supports":"CLAIM-900","status":"supported","criteria":[{"criterion":"Every binding synthetic clause has a current disposition.","status":"supported","decision":{"reasoningId":"ARG-900","criterion":"Every binding synthetic clause has a current disposition.","state":"satisfied","evidenceRefs":["evidence://discharge/widget-900"],"decidedBy":"reviewer-900","authority":"may accept or reject this synthetic release","decidedAt":"2026-08-01T00:00:00.000Z","expiresAt":"2026-09-01T00:00:00.000Z"}}]}],"assumptions":[{"id":"ASM-900","statement":"The test environment represents the bounded target.","owner":"release-owner","status":"supported","declaredStatus":"accepted","reviewBy":"2026-09-01T00:00:00.000Z"}],"participants":[{"id":"reviewer-900","role":"decision reviewer","authority":"may accept or reject this synthetic release","independence":"did not produce the implementation evidence"}],"challenges":[{"id":"CH-900","target":"CLAIM-900","statement":"A bounded recovery case needed review.","owner":"release-owner","status":"resolved","declaredStatus":"resolved","resolutionRefs":["evidence://experiment/recovery-900"]}],"relationships":[{"target":"ix://example.invalid/widget/AP-900","type":"references"}],"unusedDecisions":[]}"#,
+        r#"{"schemaVersion":"authored-assurance-view-v1","argument":{"id":"AA-900","title":"Synthetic widget release decision","status":"active","owner":"release-owner","profile":"ix://example.invalid/widget/AP-900"},"asOf":"2026-08-15T00:00:00.000Z","topClaim":{"id":"CLAIM-900","statement":"The bounded synthetic widget change is acceptable.","subject":"widget revision 0123456789abcdef","status":"supported","reasons":[],"evidenceRefs":[{"reference":"ix://example.invalid/widget/evidence/widget-900","state":"resolved"}]},"reasoning":[{"id":"ARG-900","statement":"Argue from the explicitly reviewed clause disposition.","supports":"CLAIM-900","status":"supported","criteria":[{"criterion":"Every binding synthetic clause has a current disposition.","status":"supported","decision":{"reasoningId":"ARG-900","criterion":"Every binding synthetic clause has a current disposition.","state":"satisfied","evidenceRefs":["evidence://discharge/widget-900"],"decidedBy":"reviewer-900","authority":"may accept or reject this synthetic release","decidedAt":"2026-08-01T00:00:00.000Z","expiresAt":"2026-09-01T00:00:00.000Z"}}]}],"assumptions":[{"id":"ASM-900","statement":"The test environment represents the bounded target.","owner":"release-owner","status":"supported","declaredStatus":"confirmed","reviewBy":"2026-09-01T00:00:00.000Z"}],"participants":[{"id":"reviewer-900","role":"decision reviewer","authority":"may accept or reject this synthetic release","independence":"did not produce the implementation evidence"}],"challenges":[{"id":"CH-900","target":"CLAIM-900","statement":"A bounded recovery case needed review.","owner":"release-owner","status":"resolved","declaredStatus":"resolved","resolutionRef":"ix://example.invalid/widget/experiment/recovery-900"}],"relationships":[{"target":"ix://example.invalid/widget/AP-900","type":"references"}],"unusedDecisions":[]}"#,
     )
     .expect("the recorded oracle output is JSON");
     assert_eq!(json(&view), expected);
@@ -49,7 +49,7 @@ fn tc_1131_emits_no_score_at_any_depth() {
 #[test]
 fn tc_1132_leaves_an_undecided_criterion_open_instead_of_inferring_from_evidence() {
     // The argument DOES carry an evidence reference — the challenge's
-    // `resolution_refs` — so an implementation that inferred from evidence
+    // `resolution_ref` — so an implementation that inferred from evidence
     // has something to infer from here.
     let view = build(argument(), vec![], AS_OF);
     assert_eq!(view.reasoning[0].criteria[0].status, ViewStatus::Open);
@@ -100,7 +100,7 @@ fn tc_1133_reopens_expired_decisions_and_assumptions_due_for_review() {
         view.top_claim.reasons,
         vec![
             "one or more sufficiency criteria are open".to_owned(),
-            "one or more assumptions are open, invalidated, or due for review".to_owned(),
+            "one or more assumptions are open, invalid, or due for review".to_owned(),
         ]
     );
 }
@@ -281,11 +281,15 @@ fn tc_1925_a_claim_backed_by_resolved_evidence_passes_clean() {
 #[trace("FR-047-AC-8")]
 #[test]
 fn tc_1925_a_claim_with_no_evidence_references_is_unbacked() {
-    let claim_without_refs = with(
+    let mut claim_without_refs = with(
         &argument()["top_claim"],
-        "evidence_refs",
-        serde_json::json!([]),
+        "status",
+        serde_json::json!("open"),
     );
+    claim_without_refs
+        .as_object_mut()
+        .expect("the claim is an object")
+        .remove("evidence_refs");
     let view = build(
         with(&argument(), "top_claim", claim_without_refs),
         vec![decision()],
@@ -296,6 +300,38 @@ fn tc_1925_a_claim_with_no_evidence_references_is_unbacked() {
         view.top_claim.reasons,
         vec!["the top claim has no evidence references".to_owned()]
     );
+}
+
+/// An author who records the claim as challenged or rejected is never
+/// overridden by a complete set of decisions; `open` and `supported` leave the
+/// verdict to the evaluation.
+#[trace("FR-047-AC-12")]
+#[test]
+fn an_authored_challenged_or_rejected_claim_is_never_reported_supported() {
+    for (authored, expected) in [
+        ("supported", ViewStatus::Supported),
+        ("open", ViewStatus::Supported),
+        ("challenged", ViewStatus::Open),
+        ("rejected", ViewStatus::Open),
+    ] {
+        let claim = with(
+            &argument()["top_claim"],
+            "status",
+            serde_json::json!(authored),
+        );
+        let view = build(
+            with(&argument(), "top_claim", claim),
+            vec![decision()],
+            AS_OF,
+        );
+        assert_eq!(view.top_claim.status, expected, "{authored}");
+        let reasons = if expected == ViewStatus::Open {
+            vec![format!("the authored top claim status is {authored}")]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(view.top_claim.reasons, reasons, "{authored}");
+    }
 }
 
 /// A claim citing a reference the evidence store has never heard of is
@@ -353,6 +389,37 @@ fn tc_1925_a_claim_citing_stale_or_vacuous_evidence_is_unbacked() {
     }
 }
 
+/// A challenge's `resolution_ref` is looked up in the same evidence index as
+/// the claim's citations: a missing, stale or vacuous one reopens it.
+#[trace("FR-047-AC-4")]
+#[test]
+fn a_challenge_resolution_reference_must_resolve_in_the_evidence_index() {
+    for (state, expected) in [
+        (None, "does not resolve in the evidence store"),
+        (Some(EvidenceRefState::Stale), "is stale"),
+        (Some(EvidenceRefState::Vacuous), "is vacuous"),
+    ] {
+        let mut request = request(argument(), vec![decision()], AS_OF);
+        request.evidence = resolved_evidence();
+        request
+            .evidence
+            .extend(state.map(|state| EvidenceIndexEntry {
+                reference: CHALLENGE_RESOLUTION_REF.to_owned(),
+                state,
+            }));
+        let view = build_authored_argument_view(&request).expect("the fixture builds");
+        assert_eq!(view.challenges[0].status, ChallengeViewStatus::Open);
+        assert_eq!(
+            view.challenges[0].reason,
+            Some(format!("challenge resolution reference {expected}"))
+        );
+        assert_eq!(
+            view.top_claim.reasons,
+            vec!["one or more challenges are open or no longer current".to_owned()]
+        );
+    }
+}
+
 /// Every failing reference is reported, in authored order: an earlier
 /// stale reference does not hide a later vacuous one, and a resolved
 /// reference between them contributes nothing.
@@ -365,19 +432,19 @@ fn tc_1925_reports_every_failing_reference_in_authored_order() {
         &argument()["top_claim"],
         "evidence_refs",
         serde_json::json!([
-            "evidence://widget/stale",
+            "ix://example.invalid/widget/stale",
             CLAIM_EVIDENCE_REF,
-            "evidence://widget/vacuous",
-            "evidence://widget/missing"
+            "ix://example.invalid/widget/vacuous",
+            "ix://example.invalid/widget/missing"
         ]),
     );
     let mut evidence = resolved_evidence();
     evidence.push(EvidenceIndexEntry {
-        reference: "evidence://widget/stale".to_owned(),
+        reference: "ix://example.invalid/widget/stale".to_owned(),
         state: EvidenceRefState::Stale,
     });
     evidence.push(EvidenceIndexEntry {
-        reference: "evidence://widget/vacuous".to_owned(),
+        reference: "ix://example.invalid/widget/vacuous".to_owned(),
         state: EvidenceRefState::Vacuous,
     });
     let view = build_authored_argument_view(&request_with_evidence(
@@ -391,10 +458,10 @@ fn tc_1925_reports_every_failing_reference_in_authored_order() {
     assert_eq!(
         view.top_claim.reasons,
         vec![
-            "the top claim's evidence reference evidence://widget/stale is stale".to_owned(),
-            "the top claim's evidence reference evidence://widget/vacuous is vacuous"
+            "the top claim's evidence reference ix://example.invalid/widget/stale is stale".to_owned(),
+            "the top claim's evidence reference ix://example.invalid/widget/vacuous is vacuous"
                 .to_owned(),
-            "the top claim's evidence reference evidence://widget/missing does not resolve in the evidence store"
+            "the top claim's evidence reference ix://example.invalid/widget/missing does not resolve in the evidence store"
                 .to_owned(),
         ]
     );

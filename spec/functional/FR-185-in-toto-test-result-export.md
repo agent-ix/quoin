@@ -93,9 +93,11 @@ which this requirement adopts unchanged. The predicate fields conform to the
   extent the caller ran that verifier. Quoin checks the bundle's DSSE envelope,
   in-toto statement type, predicate type, subject, and closed predicate fields
   and refuses a malformed one.
-- The `testMatrix` SHALL be the Quire coverage matrix rows
-  `{document, id, criteria: [{id, status, ...}]}`. The required population SHALL
-  be the `id` of every criterion whose `status` is not `retired`. A row or
+- The `testMatrix` SHALL be the `requirements` array that
+  `quoin matrix --json` writes (FR-115): rows
+  `{id, criteria: [{id, static_status, ...}], ...}`, where `static_status` is
+  Quire's coverage status carried verbatim. The required population SHALL be the
+  `id` of every criterion whose `static_status` is not `retired`. A row or
   criterion of another shape, or a matrix with no active criterion, SHALL
   refuse the export; an empty population SHALL NOT yield `PASSED`.
 - Quoin SHALL require `sourceRevision` and every subject revision to be a full
@@ -221,6 +223,7 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-10 | For the complete computed Test Matrix population in verified provenance, an obligation omitted from `bindings.json` is listed in `failedTests`; adding or removing unrelated bindings does not shrink or expand the matrix population. | Test |
 | FR-185-AC-11 | Quoin verifies the maintained suite-declaration file against the signed `suiteDeclarationsSha256`; a missing or changed file refuses export. | Test |
 | FR-185-AC-12 | A valid source-workflow provenance signature, authenticated by the Engineering Assurance verifier, with matching suite-declaration digest, complete matrix, matching present run-record digests, and matching subject revision permits verdict evaluation. A signed null run digest lists affected obligations in `failedTests`; a non-null digest whose run record is missing or changed refuses export without output. Missing, malformed, or subject-mismatched provenance, a run record for the wrong suite, and a non-hex or empty matrix also refuse export. Signature and trust failures are the Engineering Assurance verifier's refusals (FR-069). Version-1 RunRecord values remain readable without acquiring revision fields. | Test |
+| FR-185-AC-13 | A provenance whose `testMatrix` is the `requirements` array `quoin matrix --json` wrote for a repository exports, and its result lists cover exactly the criterion ids of that array. | Test |
 
 ## Dependencies
 

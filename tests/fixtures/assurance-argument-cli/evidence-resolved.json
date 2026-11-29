@@ -6,5 +6,9 @@
   {
     "reference": "evidence://discharge/widget-1018",
     "state": "resolved"
+  },
+  {
+    "reference": "ix://example.invalid/widget/experiment/recovery-1018",
+    "state": "resolved"
   }
 ]

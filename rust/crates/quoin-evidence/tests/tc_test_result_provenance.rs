@@ -44,10 +44,10 @@ fn payload() -> Value {
         "sourceRevision": "0123456789abcdef0123456789abcdef01234567",
         "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(SUITES),
         "testMatrix": [
-            { "document": "spec/functional/FR-1.md", "id": "FR-1", "criteria": [
-                { "id": "FR-1-AC-1", "status": "tagged" },
-                { "id": "FR-1-AC-2", "status": "untagged" },
-                { "id": "FR-1-AC-3", "status": "retired" }
+            { "id": "FR-1", "criteria": [
+                { "id": "FR-1-AC-1", "static_status": "tagged" },
+                { "id": "FR-1-AC-2", "static_status": "untagged" },
+                { "id": "FR-1-AC-3", "static_status": "retired" }
             ] }
         ],
         "runs": [
@@ -99,7 +99,8 @@ fn tc_1792_011_each_defect_refuses() {
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "id": "x" }])).is_err());
     assert!(mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x" }] }])).is_err());
     assert!(matches!(
-        mutate(&|p| p["testMatrix"] = json!([{ "criteria": [{ "id": "x", "status": "retired" }] }])),
+        mutate(&|p| p["testMatrix"] =
+            json!([{ "criteria": [{ "id": "x", "static_status": "retired" }] }])),
         Err(ProvenanceError::EmptyMatrix)
     ));
     assert!(mutate(&|p| p["sourceRevision"] = json!("main")).is_err());

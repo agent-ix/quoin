@@ -9,7 +9,8 @@
     "top_claim": {
       "id": "CLAIM-900",
       "statement": "The bounded synthetic widget change is acceptable.",
-      "subject": "widget revision 0123456789abcdef"
+      "subject": "widget revision 0123456789abcdef",
+      "status": "open"
     },
     "reasoning": [
       {
@@ -1796,7 +1797,7 @@
     },
     {
       "name": "parse-argument/ok-full",
-      "covers": ["FR-047-AC-1", "FR-047-AC-4", "FR-047-AC-5"],
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "assumptions": [
@@ -1804,7 +1805,7 @@
             "id": "ASM-900",
             "statement": "The reviewed clause set is stable.",
             "owner": "release-owner",
-            "status": "accepted",
+            "status": "confirmed",
             "review_by": "2028-02-29T00:00:00Z"
           }
         ],
@@ -1813,10 +1814,9 @@
             "id": "CH-900",
             "target": "ASM-900",
             "statement": "The clause set moved once before.",
-            "status": "accepted-risk",
+            "status": "accepted",
             "owner": "release-owner",
-            "resolution_refs": ["ix://example.invalid/e/EV-1"],
-            "expires_at": "2029-01-01T00:00:00+05:30"
+            "resolution_ref": "ix://example.invalid/e/EV-1"
           }
         ],
         "relationships": [
@@ -1891,8 +1891,8 @@
       "review_by": "2026-08-15T23:59:59.250-11:00"
     },
     {
-      "name": "parse-argument/challenge-expires-at-null",
-      "covers": ["FR-047-AC-4", "FR-047-AC-5"],
+      "name": "parse-argument/challenge-expires-at-unknown",
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "challenges": [
@@ -1902,14 +1902,14 @@
             "statement": "A bounded recovery case needed review.",
             "status": "open",
             "owner": "release-owner",
-            "expires_at": null
+            "expires_at": "2029-01-01T00:00:00Z"
           }
         ]
       }
     },
     {
-      "name": "parse-argument/challenge-resolution-refs-null",
-      "covers": ["FR-047-AC-4", "FR-047-AC-5"],
+      "name": "parse-argument/challenge-resolution-ref-null",
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "challenges": [
@@ -1919,14 +1919,14 @@
             "statement": "A bounded recovery case needed review.",
             "status": "open",
             "owner": "release-owner",
-            "resolution_refs": null
+            "resolution_ref": null
           }
         ]
       }
     },
     {
-      "name": "parse-argument/challenge-resolution-refs-empty",
-      "covers": ["FR-047-AC-4", "FR-047-AC-5"],
+      "name": "parse-argument/challenge-resolution-ref-empty",
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "challenges": [
@@ -1936,14 +1936,14 @@
             "statement": "A bounded recovery case needed review.",
             "status": "open",
             "owner": "release-owner",
-            "resolution_refs": []
+            "resolution_ref": ""
           }
         ]
       }
     },
     {
-      "name": "parse-argument/challenge-resolution-refs-duplicated",
-      "covers": ["FR-047-AC-4", "FR-047-AC-5"],
+      "name": "parse-argument/challenge-resolution-ref-not-ix",
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "challenges": [
@@ -1953,7 +1953,7 @@
             "statement": "A bounded recovery case needed review.",
             "status": "open",
             "owner": "release-owner",
-            "resolution_refs": ["ix://e/1", "ix://e/1"]
+            "resolution_ref": "evidence://e/1"
           }
         ]
       }
@@ -2088,6 +2088,7 @@
           "id": "CLAIM-900",
           "statement": "S",
           "subject": "widget",
+          "status": "open",
           "confidence": "high"
         }
       }
@@ -2096,7 +2097,9 @@
       "name": "parse-argument/top-claim-missing-subject",
       "covers": ["FR-047-AC-1", "FR-047-AC-5"],
       "op": "parse_argument",
-      "overrides": { "top_claim": { "id": "CLAIM-900", "statement": "S" } }
+      "overrides": {
+        "top_claim": { "id": "CLAIM-900", "statement": "S", "status": "open" }
+      }
     },
     {
       "name": "parse-argument/top-claim-not-an-object",
@@ -2230,7 +2233,7 @@
             "id": "CLAIM-900",
             "statement": "The reviewed clause set is stable.",
             "owner": "release-owner",
-            "status": "accepted",
+            "status": "confirmed",
             "review_by": "2028-02-29T00:00:00Z"
           }
         ]
@@ -2306,7 +2309,7 @@
       "input": []
     },
     {
-      "name": "parse-argument/an-accepted-assumption-with-a-past-review",
+      "name": "parse-argument/a-confirmed-assumption-with-a-past-review",
       "covers": ["FR-047-AC-3", "FR-047-AC-5"],
       "op": "parse_argument",
       "overrides": {
@@ -2315,15 +2318,15 @@
             "id": "ASM-901",
             "statement": "The reviewed clause set was stable.",
             "owner": "release-owner",
-            "status": "accepted",
+            "status": "confirmed",
             "review_by": "2020-01-01T00:00:00Z"
           }
         ]
       }
     },
     {
-      "name": "parse-argument/a-resolved-challenge-carrying-resolution-refs",
-      "covers": ["FR-047-AC-4", "FR-047-AC-5"],
+      "name": "parse-argument/a-resolved-challenge-carrying-a-resolution-ref",
+      "covers": ["FR-047-AC-5", "FR-047-AC-13"],
       "op": "parse_argument",
       "overrides": {
         "challenges": [
@@ -2333,7 +2336,7 @@
             "statement": "The recovery path was unclear.",
             "status": "resolved",
             "owner": "release-owner",
-            "resolution_refs": ["ix://example.invalid/e/EV-2"]
+            "resolution_ref": "ix://example.invalid/e/EV-2"
           }
         ]
       }
