@@ -23,7 +23,7 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use ix_trace_rs::trace;
 use quire_rs::coverage::CoverageMatrixStatus;
-use quire_rs::evidence::{CauseCode, strict_decision};
+use quire_rs::evidence::{CauseCode, WaiverPolicy, strict_decision};
 use quoin_evidence::adapters::parse_differential_report;
 use quoin_evidence::qualify::{
     ActorAdmission, CiAssociation, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION,
@@ -576,7 +576,7 @@ fn an_admitted_passing_report_is_a_qualified_record_for_its_own_target_only() {
         "no relevance claim is made"
     );
     // The siblings stay unbacked, so the strict decision still rejects on them.
-    assert!(strict_decision(&outcome.report, &[]).is_err());
+    assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
 }
 
 #[trace("FR-184-AC-18")]
@@ -796,7 +796,7 @@ fn assert_uncounted_naming(outcome: &Counted, cause: CauseCode, premise: &str) {
         "{premise}: {:?}",
         causes(outcome)
     );
-    assert!(strict_decision(&outcome.report, &[]).is_err());
+    assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
     assert!(
         outcome
             .report
@@ -1256,7 +1256,7 @@ fn refuted_inconclusive_and_unavailable_reports_are_failed_or_errored_with_locat
             Some(&expected_locator(&store.runs()[0])),
             "{cause:?}: {results:?}"
         );
-        assert!(strict_decision(&outcome.report, &[]).is_err());
+        assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
     }
 
     let mut skipped = Recorded::new();
@@ -1669,7 +1669,7 @@ fn assert_refused_exactly(outcome: &Counted, id: &str, expected: &[(CauseCode, &
     assert_eq!(counted(outcome), 0, "{:?}", causes(outcome));
     assert_ne!(status(outcome, id), CoverageMatrixStatus::QualifiedRecord);
     assert!(unbacked(outcome).contains(&id.to_owned()));
-    assert!(strict_decision(&outcome.report, &[]).is_err());
+    assert!(strict_decision(&outcome.report, &[], WaiverPolicy::Reject).is_err());
     let mut want: Vec<(CauseCode, String)> = expected
         .iter()
         .map(|(cause, premise)| (*cause, (*premise).to_owned()))
