@@ -341,6 +341,50 @@ fn keys(value: &Value, found: &mut Vec<String>) {
     }
 }
 
+fn numeric_leaves(value: &Value, path: &str, found: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                let child = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                numeric_leaves(inner, &child, found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, inner) in items.iter().enumerate() {
+                numeric_leaves(inner, &format!("{path}[{index}]"), found);
+            }
+        }
+        Value::Number(number) => found.push((path.to_owned(), number.to_string())),
+        _ => {}
+    }
+}
+
+fn assert_no_scoring_terms(text: &str, context: &str) {
+    let tokens = text
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>();
+    for term in [
+        "score",
+        "scores",
+        "rank",
+        "ranks",
+        "class",
+        "classes",
+        "percentage",
+        "percent",
+    ] {
+        assert!(
+            !tokens.iter().any(|token| token == term),
+            "{context} contains scoring term {term:?}: {text}"
+        );
+    }
+}
+
 #[trace("FR-144-AC-1", "FR-144-AC-3", "FR-144-AC-11")]
 #[test]
 fn rows_carry_every_column_and_sort_unresolved_then_past_support_then_the_rest() {
@@ -451,7 +495,7 @@ fn absent_empty_and_stated_lists_render_not_stated_none_and_the_ids() {
     assert!(markdown.contains("- Support status: unknown"), "{markdown}");
 }
 
-#[trace("FR-144-AC-5", "NFR-030-AC-2")]
+#[trace("FR-144-AC-5", "NFR-030-AC-2", "NFR-030-M-3")]
 #[test]
 fn unmatched_advisories_and_unusable_scans_follow_the_rows_and_no_record_is_called_free() {
     let (repo, binding) = standard();
@@ -581,12 +625,13 @@ fn the_same_inputs_give_the_same_bytes_without_the_sbom_and_write_nothing() {
     assert_eq!(again.stdout, with_sbom.stdout);
 }
 
-#[trace("FR-144-AC-10", "NFR-030-AC-3")]
+#[trace("FR-144-AC-10", "NFR-030-AC-3", "NFR-030-M-2")]
 #[test]
 fn the_json_has_no_score_rank_class_or_percentage_key() {
     let (repo, binding) = standard();
     let mut found = Vec::new();
-    keys(&report_json(&repo, &binding, &[]), &mut found);
+    let report = report_json(&repo, &binding, &[]);
+    keys(&report, &mut found);
     assert_ne!(found, [] as [std::string::String; 0]);
     for key in found {
         assert!(
@@ -597,6 +642,19 @@ fn the_json_has_no_score_rank_class_or_percentage_key() {
             assert!(!key.to_lowercase().contains(banned), "{key}");
         }
     }
+    let mut numbers = Vec::new();
+    numeric_leaves(&report, "", &mut numbers);
+    assert_eq!(
+        numbers,
+        vec![
+            ("scans[0].advisories".to_owned(), "3".to_owned()),
+            ("scans[0].diagnostics_not_read".to_owned(), "0".to_owned()),
+        ],
+        "the report emits only the fixture's declared count fields; a numeric score/rank/class under an allowed key must fail"
+    );
+    assert_no_scoring_terms(&report.to_string(), "report JSON keys and values");
+    let markdown = text(&repo.report(&binding, &[]).stdout);
+    assert_no_scoring_terms(&markdown, "report Markdown prose");
 }
 
 /// The report has a closed set of keys. A new field cannot emit a score,
@@ -998,7 +1056,7 @@ fn the_wall_clock_is_not_an_input_only_as_of_is() {
     assert_eq!(later.stdout, repo.report(&binding, &["--json"]).stdout);
 }
 
-#[trace("FR-144-AC-5", "NFR-030-AC-2")]
+#[trace("FR-144-AC-5", "NFR-030-AC-2", "NFR-030-M-3")]
 #[test]
 fn a_cargo_deny_log_refused_at_recording_leaves_the_scan_not_run_and_no_record_free() {
     let refused = std::fs::read_to_string(
@@ -1044,7 +1102,7 @@ fn walk(value: &Value, found: &mut Vec<Value>) {
     }
 }
 
-#[trace("NFR-030-AC-1")]
+#[trace("NFR-030-AC-1", "NFR-030-M-1")]
 #[test]
 fn with_every_optional_input_absent_every_value_is_unknown_not_stated_or_an_input() {
     let repo = Repo::new();
