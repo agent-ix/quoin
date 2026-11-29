@@ -11,6 +11,10 @@ relationships:
 
 # FR-237: Independently verify each released tool validation kit
 
+> **Deferred.** This requirement is planned and is not built. No released tool
+> validation kit has been independently verified. Its text, constraints and
+> acceptance criteria are retained for later work.
+
 ## Description
 
 For each released tool validation kit, the release process SHALL record an
@@ -68,6 +72,8 @@ known faults as well as recognizing the released tools.
 
 ## Constraints
 
+Deferred: none of these constraints is implemented or verified.
+
 | ID | Constraint | Type | Validation |
 | --- | --- | --- | --- |
 | FR-237-CON-1 | The reviewer SHALL NOT be an author of any self-test case included in the verification. | Process | Inspection |
@@ -77,6 +83,8 @@ known faults as well as recognizing the released tools.
 | FR-237-CON-5 | The verification SHALL NOT imply that a person has accepted the tool for a regulated use. | Compliance | Inspection |
 
 ## Acceptance Criteria
+
+Deferred: none of these criteria is implemented or verified.
 
 | ID | Criteria | Verification |
 | --- | --- | --- |

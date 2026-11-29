@@ -166,7 +166,7 @@ These are proposed supplier-side ratings for IU-001, unsigned and unaccepted pen
 - **FR-225** — assurance-case export can record human acceptance without a verified tag for the exact case content.
 - **FR-235** — self-test execution can report a case passing when the installed command's observed result differs from the case oracle.
 - **FR-236** — run-record retention can persist a different outcome, trace set, or version from the execution it records.
-- **FR-237** — independent kit verification can report a release verified when its required tests or seeded-fault checks failed.
+- **FR-237** — (deferred, not built) the planned independent kit verification could report a release verified when its required tests or seeded-fault checks failed.
 
 ## Assurance activities
 
@@ -178,4 +178,4 @@ These are proposed supplier-side ratings for IU-001, unsigned and unaccepted pen
 | Verify discharge and approval outcomes with complete and incomplete evidence and with accepted and rejected signer inputs. | FR-046-AC-1; FR-093-AC-1; FR-188-AC-1; FR-208-AC-1; FR-211-AC-1; FR-225-AC-1 |
 | Compare generated dossier and assurance exports with their source records, including missing-source and malformed-model cases. | FR-040-AC-1; FR-194-AC-1; FR-196-AC-1 |
 | Exercise the self-test runner and report with passing, failing, timed-out, and missing-case inputs; inspect every retained run field. | FR-217-AC-1; FR-218-AC-1; FR-235-AC-1; FR-236-AC-1 |
-| Exercise independent kit verification with complete and incomplete runs, identity conflicts, and seeded mismatches; inspect the overall outcome and findings. | FR-237-AC-1; FR-237-AC-2; FR-237-AC-3; FR-237-AC-4; FR-237-AC-5; FR-237-AC-6 |
+| Deferred until FR-237 is built: exercise independent kit verification with complete and incomplete runs, identity conflicts, and seeded mismatches; inspect the overall outcome and findings. | FR-237-AC-1; FR-237-AC-2; FR-237-AC-3; FR-237-AC-4; FR-237-AC-5; FR-237-AC-6 |

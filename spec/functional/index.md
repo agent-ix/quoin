@@ -196,7 +196,7 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-214: Risk decision attribution: the signature state of the commit that last set each decision, and its mismatch with the named decider](./FR-214-risk-decision-signer-attribution.md)
 - [FR-235: Run quoin self-tests against the installed binary](./FR-235-quoin-selftest.md)
 - [FR-236: Retain versioned self-test run records](./FR-236-selftest-run-record.md)
-- [FR-237: Independently verify each released tool validation kit](./FR-237-independent-validation-kit-verification.md)
+- [FR-237: Independently verify each released tool validation kit](./FR-237-independent-validation-kit-verification.md) (deferred: planned, not available)
 - [FR-217: Generate a tool validation report from retained runs](./FR-217-validation-report.md)
 - [FR-218: Report validation coverage and verify a person's sign-off](./FR-218-validation-report-completeness-and-signoff.md)
 - [FR-219: Include tool anomalies and validation evidence in the report](./FR-219-validation-report-tool-evidence.md)
