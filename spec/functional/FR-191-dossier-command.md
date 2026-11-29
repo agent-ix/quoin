@@ -94,6 +94,15 @@ generators. `records-of-processing` carries no version in its own content; `gene
 - `check` SHALL write nothing.
 - `check` SHALL count a missing file as `differs`.
 
+### Module selection
+
+- If `--module` is given, `generate`, `check` and `export` SHALL read record types from exactly those module roots.
+- If no `--module` is given and `<scope>/manifest.yaml` exists, they SHALL read record types from the scope's own module.
+- If no `--module` is given and the scope holds no `manifest.yaml`, they SHALL read record types from the installed modules the module catalog finds: `QUOIN_MODULE_PATHS`, then `filament/modules` below the directory `--config-root` or `IX_CONFIG_ROOT` names, else `IX_HOME`, else `~/.ix`.
+- If the module catalog cannot be loaded, the command SHALL exit 3 and name the source `modules`.
+- `export` SHALL pass `quire export` only the `--module` values the caller gave.
+- The SOUP report source (FR-197) takes no dossier module selection and resolves modules as its named source command does.
+
 ### Sources and failure
 
 - A source is one of the record readers named in FR-192 to FR-207 or FR-233: `requirements`, `design-join`, `design-matrix`, `systems-records`, `matrix`, `discharge`, `soup-report`, `anomaly-report`, `risk-summary`, `risk-advise`, `acceptability-policy`, `release-snapshot`, `release-verify`, `threat-model-records`, `flow-findings`, `processing-activities`, and product-source JSON records. A source is a library operation of the Quoin workspace or an explicitly supplied EA result and gives the same result as its named source command, except as FR-195 states for approval-class clauses.
@@ -182,6 +191,7 @@ continues to allow committed, current incomplete documents.
 | FR-191-AC-26 | When `--output` already contains sentinel bytes and `quire export` exits unsuccessfully, `export` returns the Quire failure and the output retains exactly the sentinel bytes. | Test |
 | FR-191-AC-27 | One composed test builds a repository with a baseline commit that holds a Baseline file and a `README.md`, and a release commit that is the single child of the baseline and adds only the EA Release document and the release snapshot file; signs and tags the release commit as in EA FR-047-AC-1 (SSH key mapped to `decision_owner`, record trailers present); runs `engineering-assurance release-verify` on the tag and obtains a `released` result; runs `quoin dossier generate --doc release-record --version V --snapshot <snapshot> --release-verify <result>` so `DOS-REL` is complete; commits only `dossier/DOS-REL.md` and a non-selected `dossier/NOTES.md` (the dossier commit); and runs `quoin dossier export --doc release-record --version V --snapshot <snapshot> --release-verify <result> --release <TAG> --to pdf --output <PATH>` with a real `quire export`. The export exits 0, and the extracted PDF text holds the Release field `<TAG> (tag commit <full hash of the tagged commit>)` of quire-cli FR-034, and the Source commit and Date of the dossier commit. | Test |
 | FR-191-AC-28 | In the repository of FR-191-AC-27, with `export` run with exactly the inputs of the passing run, including `--output <PATH>` and with `--json` as the one flag added, each of two further commits, applied on its own on top of the dossier commit as separate cases, makes `export` exit 4 with the report carrying `quire` exit code 3 and the `quire export` refusal in its `stderr` member, and leaves the file at `<PATH>` unchanged: a commit that modifies `README.md` outside `dossier/` (a file no source record or snapshot reads), and a commit that deletes `dossier/NOTES.md`. | Test |
+| FR-191-AC-33 | With a module installed under `IX_HOME`, or under `IX_CONFIG_ROOT` ahead of `IX_HOME`, and no `--module`, `generate` over a repository holding a requirement, a part and a decision lists the requirement in `DOS-SRS`, the part and the decision in `DOS-ARCH`, and resolves both references in `DOS-SDS`; with `--module` naming an empty directory it exits 3 and writes nothing; with an installed manifest the catalog cannot read, it exits 3, names the source `modules` and writes nothing | Test |
 
 ## Dependencies
 

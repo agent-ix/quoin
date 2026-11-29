@@ -70,7 +70,7 @@ fn selectors(command: Command) -> Command {
         .arg(many(
             "module",
             "PATH",
-            "Module root to read record types from; repeat to add",
+            "Module root to read record types from; repeat to add. Without it the installed modules are read",
         ))
         .arg(many(
             "clause-binding",
@@ -167,7 +167,12 @@ pub(crate) fn command() -> Command {
 }
 
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
-    if let Some(refusal) = dropped_declarations(arguments) {
+    let modules = arguments
+        .subcommand()
+        .map_or_else(|| Ok(Vec::new()), |(_, selected)| source_modules(selected));
+    if let Ok(modules) = &modules
+        && let Some(refusal) = dropped_declarations(arguments, modules)
+    {
         return Ok(refusal);
     }
     run_with(
@@ -180,7 +185,33 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             records_of_processing: records_of_processing_source,
         }),
         arguments,
+        modules,
     )
+}
+
+/// The module roots the sources read. `--module` is used as given. Without it
+/// the scope's own module is used when the scope holds a `manifest.yaml`, as
+/// `quire validate` resolves it, and otherwise the installed modules the
+/// module catalog finds. Nothing installed leaves the list empty.
+fn source_modules(arguments: &ArgMatches) -> Result<Vec<PathBuf>, SourceFailure> {
+    let explicit = paths(arguments, "module");
+    if !explicit.is_empty() {
+        return Ok(explicit);
+    }
+    let scope = scope_path(arguments);
+    if scope.join("manifest.yaml").is_file() {
+        return Ok(vec![scope]);
+    }
+    crate::profile::module_roots()
+        .map(|modules| modules.into_iter().map(|module| module.root).collect())
+        .map_err(|detail| SourceFailure {
+            source: "modules".to_owned(),
+            detail,
+        })
+}
+
+fn scope_path(arguments: &ArgMatches) -> PathBuf {
+    PathBuf::from(text(arguments, "scope").unwrap_or_else(|| ".".to_owned()))
 }
 
 /// The `QQ-1022` refusal when the modules the sources will read lost a
@@ -195,17 +226,14 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 /// the modules to report them.
 #[implements("FR-193-AC-10")]
 #[implements("FR-193-AC-11")]
-fn dropped_declarations(arguments: &ArgMatches) -> Option<Response> {
+fn dropped_declarations(arguments: &ArgMatches, modules: &[PathBuf]) -> Option<Response> {
     let (subcommand, selected) = arguments.subcommand()?;
     let architecture_only = matches!(subcommand, "generate" | "check")
         && selected.get_many::<String>("doc").is_some_and(|mut docs| {
             docs.next().is_some_and(|doc| doc == "architecture") && docs.next().is_none()
         });
-    let scope = quoin_quire::ids::ScopeRoot::open(
-        text(selected, "scope").unwrap_or_else(|| ".".to_owned()),
-    )
-    .ok()?;
-    let modules = paths(selected, "module")
+    let scope = quoin_quire::ids::ScopeRoot::open(scope_path(selected)).ok()?;
+    let modules = modules
         .iter()
         .map(quoin_quire::ids::ModuleRoot::open)
         .collect::<Result<Vec<_>, _>>()
@@ -391,6 +419,7 @@ fn records_of_processing_source(
 fn run_with(
     registry: Result<Registry, DossierError>,
     arguments: &ArgMatches,
+    modules: Result<Vec<PathBuf>, SourceFailure>,
 ) -> Result<Response, String> {
     let (mode, selected) = match arguments.subcommand() {
         Some(("generate", selected)) => (Mode::Generate, selected),
@@ -399,7 +428,10 @@ fn run_with(
         _ => return Err("an unknown dossier command reached dispatch".to_owned()),
     };
     let json = selected.get_flag("json");
-    let result = registry.and_then(|registry| execute(&registry, mode, selected));
+    let result = registry.and_then(|registry| {
+        let modules = modules.map_err(DossierError::source_failed)?;
+        execute(&registry, mode, selected, modules)
+    });
     finish(mode, json, result)
 }
 
@@ -424,12 +456,13 @@ fn execute(
     registry: &Registry,
     mode: Mode,
     arguments: &ArgMatches,
+    modules: Vec<PathBuf>,
 ) -> Result<Report, DossierError> {
     let kinds = strings(arguments, "doc");
     let out = PathBuf::from(text(arguments, "out").unwrap_or_else(|| DEFAULT_OUT.to_owned()));
     let inputs = Inputs {
-        scope: PathBuf::from(text(arguments, "scope").unwrap_or_else(|| ".".to_owned())),
-        modules: paths(arguments, "module"),
+        scope: scope_path(arguments),
+        modules,
         clause_bindings: paths(arguments, "clause-binding"),
         pack: text(arguments, "pack"),
         soup_binding: text(arguments, "soup-binding").map(PathBuf::from),
@@ -458,7 +491,8 @@ fn execute(
                 output: PathBuf::from(text(arguments, "output").unwrap_or_default()),
                 release: text(arguments, "release"),
                 approvals,
-                modules: inputs.modules.clone(),
+                // quire export resolves its own modules unless one was named.
+                modules: paths(arguments, "module"),
                 template: text(arguments, "template").map(PathBuf::from),
                 quire: PathBuf::from(
                     text(arguments, "quire").unwrap_or_else(|| "quire".to_owned()),
@@ -734,7 +768,7 @@ mod tests {
             DossierErrorCode::RegistryConflict,
             "document srs (DOS-SRS) conflicts with registered srs (DOS-SRS)",
         );
-        let response = run_with(Err(conflict), &matches).unwrap();
+        let response = run_with(Err(conflict), &matches, Ok(Vec::new())).unwrap();
         assert_eq!(response.outcome.code(), 2);
         assert_eq!(response.diagnostics[0].code, "DOSSIER_REGISTRY_CONFLICT");
         assert!(!out.exists());
