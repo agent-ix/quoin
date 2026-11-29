@@ -439,6 +439,37 @@ fn an_index_that_hides_a_file_is_unevaluated() {
     }
 }
 
+/// A repository's stat settings cannot hide an edit: with them git calls a
+/// same-size file with its old modification time unchanged.
+#[trace("FR-184-AC-27", "FR-116-AC-22")]
+#[test]
+fn a_same_size_edit_with_its_old_modification_time_is_wrong_revision() {
+    let flow = Flow::committed();
+    let root = flow.repo.path();
+    let package = root.join(PACKAGE);
+    let set_modified = |time: std::time::SystemTime| {
+        std::fs::File::options()
+            .write(true)
+            .open(&package)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(time))
+            .unwrap();
+    };
+    // Older than the index, so git does not recheck it as racily clean.
+    let recorded = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    git(root, &["config", "core.checkStat", "minimal"]);
+    git(root, &["config", "core.trustctime", "false"]);
+    set_modified(recorded);
+    git(root, &["update-index", "--refresh"]);
+    let rows = flow.rows();
+    assert!(qualified(&rows), "{rows:#?}");
+
+    std::fs::write(&package, "{\"analysed\":2}\n").unwrap();
+    set_modified(recorded);
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
+    assert_refused(&flow, "wrong-revision", "performed revision");
+}
+
 /// Only a committed `.gitignore` hides an untracked file.
 #[trace("FR-184-AC-27")]
 #[test]

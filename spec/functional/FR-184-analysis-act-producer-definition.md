@@ -139,9 +139,10 @@ records are a fixed set: the record directories of the store under `spec/evidenc
 kept in the checkout belongs in `spec/evidence/observations`; anywhere else it is material. `suites.md` and
 `inspections.md` are not records.
 
-The host SHALL compare without replacement refs and without a file-system monitor. A performed revision that is not
-current is `wrong-revision`. The result is `unevaluated` when the checkout is shallow, or when the index marks any file
-assume-unchanged or skip-worktree.
+The host SHALL compare as FR-116 Host git reads states: without local configuration or replacement refs, and by the
+bytes on disk, so no stat setting stands in for a file's content; a converted line ending is a change. A performed
+revision that is not current is `wrong-revision`. The result is `unevaluated` when the checkout is shallow or is not the
+root of its work tree, or when the index marks any file assume-unchanged or skip-worktree.
 
 The `run-package` invocation SHALL name exactly one `--package`: a regular file of the performed revision, outside the
 evidence records, stated relative to the checkout or under the hosted runner's workspace
