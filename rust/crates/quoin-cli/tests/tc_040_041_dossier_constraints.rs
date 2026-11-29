@@ -362,7 +362,7 @@ fn replace_table_cell(
     lines.join("\n")
 }
 
-#[trace("NFR-040-AC-3")]
+#[trace("NFR-040-AC-3", "NFR-040-M-3")]
 #[test]
 fn outputs_do_not_supply_unrecorded_criticality_or_safety_values() {
     let work = tempfile::tempdir().unwrap();
@@ -454,7 +454,7 @@ fn untimed_document_selection_writes_no_evaluation_time() {
     }
 }
 
-#[trace("NFR-041-AC-3")]
+#[trace("NFR-041-AC-3", "NFR-041-M-3")]
 #[test]
 fn authored_requirement_bytes_are_preserved_and_change_only_the_srs_content() {
     let before = tempfile::tempdir().unwrap();
@@ -569,7 +569,7 @@ fn assert_absence_is_named(id: &str, markdown: &str) {
     }
 }
 
-#[trace("NFR-041-AC-1")]
+#[trace("NFR-041-AC-1", "NFR-041-M-1")]
 #[test]
 fn missing_values_remain_explicit_gaps_in_the_selected_m2_documents() {
     let work = tempfile::tempdir().unwrap();

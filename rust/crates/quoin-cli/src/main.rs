@@ -199,8 +199,33 @@ fn emit_error_to<'a>(
     std::process::ExitCode::from(error.exit)
 }
 
+/// No command, `--help`, or help for a command that does not exist. The global
+/// configuration flags do not name a command.
+#[implements("FR-003-AC-1", "FR-003-AC-3")]
 fn is_root_help_request(arguments: &[OsString]) -> bool {
-    matches!(arguments, [_, flag] if flag == "--help" || flag == "-h")
+    let is_help = |flag: &&OsString| *flag == "--help" || *flag == "-h";
+    let mut words = Vec::new();
+    let mut rest = arguments.iter().skip(1);
+    while let Some(word) = rest.next() {
+        if word == "--config-root" {
+            // Without its value this is a usage error, not a help request.
+            if rest.next().is_none() {
+                return false;
+            }
+        } else if word != "--no-project-config"
+            && !word.as_encoded_bytes().starts_with(b"--config-root=")
+        {
+            words.push(word);
+        }
+    }
+    match words.as_slice() {
+        [] => true,
+        [flag] => is_help(flag),
+        [name, flag] if is_help(flag) => name.to_str().is_some_and(|name| {
+            !name.starts_with('-') && command().find_subcommand(name).is_none()
+        }),
+        _ => false,
+    }
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError> {

@@ -139,7 +139,7 @@ fn tc_452_640_the_module_manifest_schema_admits_the_contract_keys() {
 /// constraint.
 ///
 /// Provenance: agent-ix/quoin#452
-#[trace("FR-070-CON-1", "NFR-017-AC-4")]
+#[trace("FR-070-CON-1", "NFR-017-AC-4", "NFR-017-M-4")]
 #[test]
 fn tc_452_641_the_pinned_schema_adds_no_required_key_versus_pre_cr003() {
     const PRE_CR003_REQUIRED_ARRAYS: &[(&str, &[&str])] = &[

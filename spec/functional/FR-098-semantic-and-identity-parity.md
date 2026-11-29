@@ -43,8 +43,7 @@ serializations whose bytes are determined by the parsed value alone. No digest i
   and normalized diagnostic shape with the committed expected fixture captured
   from the retained implementation before cutover.
 - Quoin SHALL treat a validation verdict as contractual and SHALL treat
-  diagnostic message text as non-contractual, comparing diagnostics as the
-  normalized tuple of instance location, schema keyword and schema path.
+  diagnostic message text as non-contractual.
 - Quoin SHALL preserve every refusal and non-success path a ported capability
   had, including refusals for malformed input, stale records, tampered records
   and unavailable hosts.
@@ -86,7 +85,7 @@ serializations whose bytes are determined by the parsed value alone. No digest i
 ## Error Conditions
 
 A differing canonical result, a differing exit status, a differing normalized
-diagnostic tuple, any byte difference during replay, an unreadable store and a
+diagnostic shape, any byte difference during replay, an unreadable store and a
 differential run whose compared population is empty each block cutover.
 
 ## Constraints
@@ -102,7 +101,7 @@ differential run whose compared population is empty each block cutover.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-098-AC-1 | Native Rust tests replay retained expected fixtures over the golden corpora and report the compared population count with each run. | Test |
-| FR-098-AC-2 | For every schema in the corpus, Rust returns the retained expected verdict, and diagnostics agree as normalized instance-location, keyword and schema-path tuples. | Property |
+| FR-098-AC-2 | Withdrawn: verdict replay over the golden corpus (`rust/goldens/quoin-quire/assurance-bases.json`) is covered by FR-098-AC-1, and the retained validator's diagnostics were never captured, so there is nothing to compare them with (id not reused). | Withdrawn |
 | FR-098-AC-3 | Withdrawn: the replay of captured records through the retained implementation is gone; records are checked by behavior under FR-063 and FR-064 (id not reused). | Withdrawn |
 | FR-098-AC-4 | JCS output over adversarial input is determined by the parsed value: source member order does not change the bytes, `-0` and `0` share one form, a `__proto__` member is kept as data, and integer-like member names order as strings in JCS and numerically in the pretty canonical form. | Test |
 | FR-098-AC-5 | Withdrawn: there is no retained implementation to compare refusal classifications with (id not reused). | Withdrawn |

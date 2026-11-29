@@ -236,7 +236,7 @@ fn tc_452_662_installing_writes_the_derived_manifest() {
 /// leaves nothing behind.
 ///
 /// Provenance: agent-ix/quoin#452
-#[trace("FR-074-AC-3")]
+#[trace("FR-074-AC-3", "NFR-017-M-5")]
 #[test]
 fn tc_452_663_legacy_forms_error_without_a_sweep_report_refuses_the_install() {
     let (dir, home) = scratch();

@@ -639,3 +639,13 @@ fn tc_001_the_adapter_is_selected_by_name_and_by_filament_analyze_tools_only() {
     assert!(listing.summary.contains("filament.differential-report/v2"));
     assert!(!listing.summary.contains("differential-summary"));
 }
+
+/// A satisfied report carrying a waiver member yields no entry to qualify.
+#[trace("FR-116-AC-17")]
+#[test]
+fn a_report_carrying_a_waiver_is_refused_and_transcribes_nothing() {
+    let mut report: Value = serde_json::from_str(SATISFIED).unwrap();
+    assert!(parse_differential_report(&emit(&report, false)).is_ok());
+    report["waiver"] = json!({"by": "owner", "reason": "accepted"});
+    assert!(parse_differential_report(&emit(&report, false)).is_err());
+}
