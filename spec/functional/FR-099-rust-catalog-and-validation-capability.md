@@ -55,15 +55,6 @@ store.
 - `quoin-catalog` SHALL assemble one catalog from the resolved module roots,
   SHALL resolve a requested type case-insensitively, and SHALL report duplicate
   type declarations rather than silently selecting one.
-- Quoin SHALL reimplement natively each `@agent-ix/ix-cli-core` symbol `src/`
-  imports — twelve: `BaseCommand`, `ConfigService`,
-  `RunnerLoadOptions`, `loadConfig`, `run`, `maybeOfferUpdate`,
-  `registerPluginSchema`, `runConfigDoctor`, `runConfigEdit`, `runConfigGet`,
-  `runConfigSet` and `runSelfUpdate`.
-- Quoin SHALL NOT port that package's authentication, secrets or marketplace
-  surface beyond those symbols; `runSelfUpdate` and `maybeOfferUpdate` are
-  reimplemented only to the extent [FR-022](./FR-022-self-update.md) already
-  requires.
 - Module reconcile SHALL remain idempotent and SHALL perform no git or network
   access when every declared module is already materialized under the `ref` its
   declaration names (NFR-010: that `ref` is a tag or branch name, and neither
@@ -72,7 +63,7 @@ store.
   SHALL refuse it, preserving the existing strict-parsing behaviour.
 - Quoin SHALL keep exactly one catalog and one module store across the port and
   SHALL NOT introduce a second catalog, registry or module resolver.
-- Markdown skill prose outside `workflow-assets/` SHALL remain data. A workflow
+- Markdown skill prose SHALL remain data. A workflow
   launch SHALL require an explicit `--path` to an installed skill directory,
   canonicalize that directory, and require both `SKILL.md` and the selected
   `workflows/<name>/def.yaml`. Rust skill-contract tests SHALL read the shipped

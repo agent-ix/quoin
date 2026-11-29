@@ -1544,8 +1544,7 @@ mod tests {
         let runner = std::env::var("IX_FLOW_RUNNER").expect("IX_FLOW_RUNNER from workflow-test");
         let plugin =
             std::env::var("QUOIN_PLUGIN_ROOT").expect("QUOIN_PLUGIN_ROOT from workflow-test");
-        Harness::new_for_formalize(&binary, &runner, &plugin, false)
-            .expect("workflow smoke harness")
+        Harness::new(&binary, &runner, &plugin, false).expect("workflow smoke harness")
     }
 
     #[cfg(feature = "workflow-test")]

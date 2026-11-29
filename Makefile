@@ -152,7 +152,7 @@ workflow-test: rust-build workflow-test-runtime
 # and keys (PLAT-1789). Fails, never skips, when no verifier is named.
 .PHONY: e2e-signing
 e2e-signing:
-	@test -n "$$QUOIN_E2E_EA" || { echo "e2e-signing: set QUOIN_E2E_EA to an engineering-assurance executable" >&2; exit 1; }
+	@test -n "$$QUOIN_TEST_ENGINEERING_ASSURANCE" || { echo "e2e-signing: set QUOIN_TEST_ENGINEERING_ASSURANCE to an engineering-assurance executable" >&2; exit 1; }
 	cd $(RUST_DIR) && cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-cli --test tc_plat_1789_signed_approval_chain -- --ignored
 
 .PHONY: skill-test

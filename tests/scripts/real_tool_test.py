@@ -55,7 +55,7 @@ def run() -> int:
     entries: list[dict] = []
     failed = False
 
-    ea_value = os.environ.get("QUOIN_TEST_ENGINEERING_ASSURANCE") or os.environ.get("QUOIN_E2E_EA")
+    ea_value = os.environ.get("QUOIN_TEST_ENGINEERING_ASSURANCE")
     ea_path = Path(ea_value).expanduser() if ea_value else None
     ea_available = bool(ea_path and ea_path.is_absolute() and ea_path.is_file() and os.access(ea_path, os.X_OK))
     ea_version = "unavailable"
@@ -82,12 +82,11 @@ def run() -> int:
             continue
         if not ea_available:
             entries.append(not_executed_entry(name, config, trace_ids,
-                "QUOIN_TEST_ENGINEERING_ASSURANCE or QUOIN_E2E_EA must name an executable"))
+                "QUOIN_TEST_ENGINEERING_ASSURANCE must name an executable"))
             failed = True
             continue
         env = os.environ.copy()
         env["QUOIN_TEST_ENGINEERING_ASSURANCE"] = str(ea_path)
-        env["QUOIN_E2E_EA"] = str(ea_path)
         command = ["cargo", "test", "--locked", "--package", package]
         if test_kind == "--lib":
             command.extend(["--lib", test_name, "--", "--ignored"])

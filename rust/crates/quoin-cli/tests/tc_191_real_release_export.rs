@@ -11,7 +11,7 @@
 //! - `ssh-keygen` and `pdftotext` (or an executable path in `PDFTOTEXT`)
 //!
 //! ```text
-//! QUOIN_E2E_EA=/absolute/path/to/engineering-assurance \
+//! QUOIN_TEST_ENGINEERING_ASSURANCE=/absolute/path/to/engineering-assurance \
 //! QUIRE_E2E_QUIRE=/absolute/path/to/quire \
 //! PDFTOTEXT=/absolute/path/to/pdftotext \
 //! cargo test --locked -j 4 -p quoin-cli --features e2e-release-export \
@@ -341,7 +341,7 @@ fn generate_and_commit_dossier(repo: &Path, verify_path: &Path, quoin_version: &
 #[trace("FR-191-AC-27", "FR-191-AC-28", "FR-191-AC-31")]
 #[test]
 fn real_ea_release_and_quire_dossier_export_scenario() {
-    let ea = binary("QUOIN_E2E_EA");
+    let ea = binary("QUOIN_TEST_ENGINEERING_ASSURANCE");
     let quire = binary("QUIRE_E2E_QUIRE");
     let pdftotext =
         std::env::var_os("PDFTOTEXT").map_or_else(|| PathBuf::from("pdftotext"), PathBuf::from);
