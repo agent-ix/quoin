@@ -112,6 +112,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 - A source is one of the record readers named in FR-192 to FR-207 or FR-233: `requirements`, `design-join`, `design-matrix`, `systems-records`, `matrix`, `discharge`, `soup-report`, `anomaly-report`, `risk-summary`, `risk-advise`, `acceptability-policy`, `release-snapshot`, `release-verify`, `threat-model-records`, `flow-findings`, `processing-activities`, `modules` (the module selection), and product-source JSON records. A source is a library operation of the Quoin workspace or an explicitly supplied EA result and gives the same result as its named source command, except as FR-195 states for approval-class clauses.
 - `generate`, `check` and `export` SHALL compute every selected document in memory before they write or compare anything.
 - If a source fails, the command SHALL exit 3, SHALL name the failed source and its error in `source_failure`, and SHALL write nothing.
+- The `threat-model` and `records-of-processing` flow findings SHALL fail their source when an archetype or manifest of a selected module does not load. An advisory module-load diagnostic, such as `UnknownEdgeType` or `semantic.unused-import`, SHALL NOT fail the source.
 - If `generate` exits 2 or 3, `generate` SHALL leave every existing file under `<DIR>` unmodified.
 - `generate` SHALL check before writing that `<DIR>` can be created, and SHALL exit 2 if it cannot.
 
@@ -201,6 +202,8 @@ continues to allow committed, current incomplete documents.
 | FR-191-AC-36 | `export` without `--module` passes `quire export` no `--module` although installed modules supplied the document; with `--module` it passes exactly that value | Test |
 | FR-191-AC-37 | With an installed manifest the catalog cannot read, `generate` of a document that reads no module does not fail on source `modules` and writes the document | Test |
 | FR-191-AC-38 | With no installed module, or an installed manifest the catalog cannot read, no `--module` and no scope `manifest.yaml`, `generate` of each document that reads modules exits 3, names the source `modules` and writes nothing, also when `IX_FILAMENT_MODULES_PATH` names a module | Test |
+| FR-191-AC-39 | `generate` of `threat-model` and of `records-of-processing` over a module whose load reports only an advisory (an `allowed_links` verb no vocabulary declares) writes the document | Test |
+| FR-191-AC-40 | `generate` of `threat-model` and of `records-of-processing` over a module with an archetype that does not load exits 3, names the archetype in `source_failure` and writes nothing | Test |
 
 ## Dependencies
 

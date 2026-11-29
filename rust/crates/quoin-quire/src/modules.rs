@@ -34,6 +34,8 @@ pub enum NoticeKind {
     /// A module loaded with something advisory to say (a duplicate archetype,
     /// a manifest without a name, a search path that is not a directory).
     ModuleLoad,
+    /// An archetype or manifest did not load; the registry lacks it.
+    ModuleFailure,
     /// The corpus walk had something to say about a document.
     Corpus,
     /// The source-symbol walk could not read a file, or refused a declared
@@ -47,15 +49,19 @@ impl NoticeKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ModuleLoad => "module-load",
+            Self::ModuleFailure => "module-failure",
             Self::Corpus => "corpus",
             Self::SymbolExtraction => "symbol-extraction",
         }
     }
 }
 
-/// One advisory thing a run noticed.
+/// One thing a run noticed.
 ///
-/// Advisory by construction: anything that stops the run is an [`Error`].
+/// A notice does not stop the run that returns it; anything that does is an
+/// [`Error`]. [`NoticeKind::ModuleFailure`] reports a part of a module that is
+/// missing from the registry, which a caller may refuse; the others are
+/// advisory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     /// Which walk produced it.
@@ -157,7 +163,7 @@ impl ModuleSelection {
         collect(NoticeKind::ModuleLoad, registry.diagnostics(), notices);
         for failure in registry.failures() {
             notices.push(Notice {
-                kind: NoticeKind::ModuleLoad,
+                kind: NoticeKind::ModuleFailure,
                 message: format!(
                     "archetype '{}' in module '{}' did not load: {}",
                     failure.archetype, failure.module, failure.reason
@@ -236,6 +242,7 @@ mod tests {
     fn tc_379_040_notice_kinds_have_distinct_stable_tokens() {
         let kinds = [
             NoticeKind::ModuleLoad,
+            NoticeKind::ModuleFailure,
             NoticeKind::Corpus,
             NoticeKind::SymbolExtraction,
         ];
