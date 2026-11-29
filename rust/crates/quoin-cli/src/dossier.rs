@@ -193,6 +193,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 /// the scope's own module is used when the scope holds a `manifest.yaml`, as
 /// `quire validate` resolves it, and otherwise the installed modules the
 /// module catalog finds. Nothing installed leaves the list empty.
+#[implements("FR-191-AC-33")]
 fn source_modules(arguments: &ArgMatches) -> Result<Vec<PathBuf>, SourceFailure> {
     let explicit = paths(arguments, "module");
     if !explicit.is_empty() {
