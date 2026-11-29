@@ -89,7 +89,9 @@ that commit and is unchanged at the selected HEAD.
 
 `quoin observe exec` and `quoin observe doctest` run one sub-invocation and
 journal what was observed. `quoin observe seal` writes the predicate and the
-SHA-256 checksum file the workflow attests. They authenticate nothing.
+SHA-256 checksum file the workflow attests. They authenticate nothing. A tool
+that answers no `--version` is identified by the producer name and version in
+the report it wrote to `--output`, when that report names the program that ran.
 
 ## Inputs
 

@@ -25,6 +25,49 @@ fn observe(directory: &Path, arguments: &[&str]) -> Output {
         .expect("quoin runs")
 }
 
+/// `filament-analyze` answers no `--version`; its report states its identity.
+#[cfg(unix)]
+#[test]
+fn a_tool_without_a_version_flag_is_identified_by_the_report_it_wrote() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let analyzer = root.join("filament-analyze");
+    quoin_test_support::write_script(
+        &analyzer,
+        b"#!/bin/sh\n[ \"$1\" = run-package ] || exit 2\nprintf '%s' '{\"producer\":{\"name\":\"filament-analyze\",\"version\":\"0.1.0\"}}' > \"$3\"\n",
+    )
+    .expect("stand-in");
+    let run = observe(
+        root,
+        &[
+            "exec",
+            "--journal",
+            "journal.json",
+            "--id",
+            "run-package",
+            "--procedure",
+            "run-package",
+            "--",
+            analyzer.to_str().expect("path"),
+            "run-package",
+            "--output",
+            "report.json",
+        ],
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let journal: Value =
+        serde_json::from_slice(&std::fs::read(root.join("journal.json")).expect("journal"))
+            .expect("JSON");
+    assert_eq!(
+        journal["invocations"][0]["tool"],
+        json!({"name": "filament-analyze", "version": "0.1.0"})
+    );
+}
+
 #[trace("FR-116-AC-20")]
 #[test]
 fn each_sub_invocation_is_journalled_and_sealed_with_its_result() {

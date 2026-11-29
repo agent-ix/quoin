@@ -204,6 +204,24 @@ fn tool(argv: &[String]) -> Result<Tool, String> {
     Ok(Tool { name, version })
 }
 
+/// The identity a tool without `--version` states in the report it wrote to
+/// `--output`, accepted only when that report names the program that ran.
+/// `filament-analyze` is such a tool.
+fn tool_from_report(argv: &[String]) -> Option<Tool> {
+    let base = Path::new(argv.first()?).file_name()?.to_str()?;
+    let output = argv
+        .iter()
+        .skip_while(|argument| *argument != "--output")
+        .nth(1)?;
+    let report: serde_json::Value = serde_json::from_slice(&std::fs::read(output).ok()?).ok()?;
+    let name = report.pointer("/producer/name")?.as_str()?;
+    let version = report.pointer("/producer/version")?.as_str()?;
+    (name == base && !version.is_empty()).then(|| Tool {
+        name: name.to_owned(),
+        version: version.to_owned(),
+    })
+}
+
 #[implements("FR-116-AC-20")]
 fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Response, String> {
     let path = required(arguments, "journal")?;
@@ -217,7 +235,7 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
     {
         return Err(format!("journal {path} already records invocation {id}"));
     }
-    let tool = tool(&argv)?;
+    let queried = tool(&argv);
     let (program, rest) = argv.split_first().ok_or("the argument vector is empty")?;
     let mut process = Process::new(program);
     process.args(rest);
@@ -238,6 +256,7 @@ fn record(arguments: &ArgMatches, procedure: &str, doctest: bool) -> Result<Resp
             Err(_) => (None, false, Vec::new()),
         }
     };
+    let tool = queried.or_else(|error| tool_from_report(&argv).ok_or(error))?;
     let result = match exit_code {
         Some(0) => InvocationResult::Pass,
         Some(_) => InvocationResult::Fail,
