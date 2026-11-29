@@ -28,9 +28,9 @@ SBOM a second time and does not generate one. The command uses the component sym
 SBOM states one and `name@version` otherwise, and the supplier and declared licences that the reader exposes
 (FR-041-AC-10, FR-041-AC-11, FR-041-AC-12).
 
-A record's `name` and `version` are the percent-decoded name and version segments of its purl. Its `supplier` and
-`license` are what the SBOM states, as written. They are facts the SBOM supplies, not reviewer statements, so a
-created record carries them and a person amends them afterwards.
+A record's `name` and `version` are the percent-decoded name and version segments of its purl. Its `supplier` is the
+supplier name the SBOM states and its `license` is the licence text the SBOM states, as written. They are facts the
+SBOM supplies, not reviewer statements, so a created record carries them and a person amends them afterwards.
 
 **Supplier.** The record's `supplier` is the component's declared supplier as the reader exposes it. Where the SBOM
 states none, the record leaves `supplier` absent (not stated); the command does not invent the literal `unknown`. Where the SBOM itself states `unknown`, that is a stated value and is written as written.
@@ -73,7 +73,7 @@ with no purl is skipped and a repeated purl is one record, so the count that hol
 - The command SHALL write `name` and `version` from the percent-decoded purl segments, and `version` only where the purl carries one.
 - If a decoded name or version contains a control character, then the command SHALL skip the component and list it in the report.
 - The command SHALL give each new record the id `SOUP-<n>`, with `<n>` of at least three digits, numbering on from the highest `SOUP-` id among the records in the `--records` and `--out` directories, in ascending purl order.
-- The command SHALL write `supplier` on a record it creates as the declared supplier text the FR-041 reader exposes, as written.
+- The command SHALL write `supplier` on a record it creates as the supplier name the FR-041 reader exposes, unchanged.
 - Where the reader exposes no supplier for a component, the command SHALL leave `supplier` absent on the record it creates.
 - The command SHALL NOT write a CycloneDX component's `author`, `authors`, `publisher` or `manufacturer` as `supplier`.
 - Where the reader exposes exactly one declared licence for a component and its kind is `id`, `name` or `expression`, the command SHALL write `license` on the record it creates as that text, as written, for each of the three kinds.
@@ -138,7 +138,7 @@ with no purl is skipped and a repeated purl is one record, so the count that hol
 | FR-141-AC-15 | A file already at the destination of a new record that is not the `soup_record` of that purl makes the command exit non-zero naming the file and write no record. | Test |
 | FR-141-AC-16 | A component whose decoded name contains a control character is skipped, listed in the report, and writes no record. | Test |
 | FR-141-AC-17 | The file name of a purl carrying qualifiers contains neither the qualifiers nor the subpath, and a record file that is not valid UTF-8 or exceeds 1 MiB below the records directory makes the command exit non-zero naming it. | Test |
-| FR-141-AC-18 | A CycloneDX and an SPDX fixture whose components state a supplier and exactly one licence (one as an id, one as a name, one as an expression) promote to records whose own text carries a `supplier` and a `license` line equal to the stated texts exactly. | Test |
+| FR-141-AC-18 | A CycloneDX and an SPDX fixture whose components state a supplier and exactly one licence (one as an id, one as a name, one as an expression) promote to records whose own text carries a `license` line equal to the stated text exactly and a `supplier` line equal to the stated supplier name: the CycloneDX `supplier.name`, or the SPDX value without its `Person:` or `Organization:` prefix and its email. | Test |
 | FR-141-AC-19 | A component with no supplier and no licence, one with an SPDX `NOASSERTION` supplier and licence, and one with an empty supplier name yield records with no `supplier` key and no `license` key, and none carries the literal `unknown`; a component whose SBOM states the supplier `unknown` yields a record carrying `supplier: unknown`. | Test |
 | FR-141-AC-20 | A component declaring two licences yields a record with no `license` key and appears in the report with both declared texts; a component with one readable and one unreadable licence yields no `license` key and appears with the readable text and `unreadable`; the `supplier` is still written in both. | Test |
 | FR-141-AC-21 | A component whose supplier contains a control character yields a record whose text has no `supplier` line, and the report lists the component and field. | Test |
