@@ -27,7 +27,7 @@ Follow these steps:
 
 ## Write the release history
 
-Save this request as `build/release-history-request.json`. Set `repository` to the absolute path of your project and `baseline_commit` to a full commit id. `previous_release_tag` is `null` for a first release.
+Run `mkdir -p build`, then save this request as `build/release-history-request.json`. Set `repository` to the absolute path of your project and `baseline_commit` to a full commit id. `previous_release_tag` is `null` for a first release.
 
 ```json
 {
@@ -42,7 +42,6 @@ Save this request as `build/release-history-request.json`. Set `repository` to t
 Engineering Assurance writes the history to standard output:
 
 ```sh
-mkdir -p build
 engineering-assurance release-history --request - \
   < build/release-history-request.json > build/release-history.json
 ```
@@ -111,6 +110,24 @@ The execution-provenance file is a Sigstore bundle in JSON. Your release workflo
 - `predicateType`: `application/vnd.agent-ix.execution-provenance.v2+json`.
 - `predicate`: the object below.
 
+In the release job, Quoin writes the predicate from the matrix and the run record. `quoin evidence release-provenance` is in no release yet: use Quoin built from main, or the next release. Omit `--record` when the job produced no run:
+
+```sh
+quoin matrix --repo . --json > build/matrix.json
+quoin evidence release-provenance \
+  --matrix build/matrix.json \
+  --record "spec/evidence/runs/SUITE-001/<run file>.json" \
+  --source-revision "$(git rev-parse HEAD)" \
+  --tag v1.0.0 \
+  --workflow-run-id 1 --workflow-run-attempt 1 --workflow-name release \
+  --evidence-exit-code 0 \
+  --predicate-out build/predicate.json
+```
+
+Besides the predicate, the command writes `spec/evidence/test-matrix.json` and `spec/evidence/release-provenance.json`.
+
+The predicate has this shape:
+
 ```json
 {
   "version": 2,
@@ -118,9 +135,8 @@ The execution-provenance file is a Sigstore bundle in JSON. Your release workflo
   "suiteDeclarationsSha256": "<SHA-256 of spec/evidence/suites.md>",
   "testMatrix": [
     {
-      "document": "spec/functional/FR-001-sensor-status.md",
       "id": "FR-001",
-      "criteria": [{"id": "FR-001-AC-1", "status": "untagged"}]
+      "criteria": [{"id": "FR-001-AC-1", "static_status": "untagged", "method": "Test"}]
     }
   ],
   "runs": [
@@ -133,7 +149,7 @@ The execution-provenance file is a Sigstore bundle in JSON. Your release workflo
 }
 ```
 
-Fill `testMatrix` with the `.coverage_matrix.entries` array of `quire matrix --format json`. Each criterion needs an `id` and a `status`. `recordPath` is relative to `spec/evidence/`. A `sha256` of `null` states that the suite produced no run.
+Each criterion in `testMatrix` needs an `id`, a `static_status` and a `method`. At least one criterion must have the method `Test` and not be `retired`. `recordPath` is relative to `spec/evidence/`. A `sha256` of `null` states that the suite produced no run.
 
 Quoin checks the bundle's structure and digests. It does not verify the signature, so verify the bundle's signer before the export.
 

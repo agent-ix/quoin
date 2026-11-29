@@ -10,7 +10,7 @@ From a project root, inspect approval state and coverage for formalized declarat
 
 ## Before you start
 
-Use Quoin 0.38.2. Provide the verifier and its allowed-signers file when the report reads signed approval state.
+Provide the verifier and its allowed-signers file when the report reads signed approval state.
 
 Follow these steps:
 

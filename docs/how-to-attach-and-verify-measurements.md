@@ -10,7 +10,7 @@ From a project root, attach a producer file to the evidence store and check the 
 
 ## Before you start
 
-Use Quoin 0.38.2. Prepare a project with an active measurement plan and at least one recorded collection. Keep the source file under the repository root.
+Prepare a project with an active measurement plan and at least one recorded collection. Keep the source file under the repository root.
 
 Follow these steps:
 

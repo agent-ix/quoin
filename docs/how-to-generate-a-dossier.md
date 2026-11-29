@@ -83,7 +83,8 @@ The command exits 1 when any document has gaps, and 0 when all are complete.
 ## Supply the other inputs
 
 A requirements mapping matrix and a SOUP list read a clause-binding report, here
-`binding.json`:
+`binding.json`. The SOUP list also needs inventory records under `spec/soup/`;
+[create them from your SBOM](how-to-build-a-soup-inventory.md) first.
 
 ```sh
 quoin dossier generate --scope . "${modules[@]}" \
@@ -94,12 +95,15 @@ quoin dossier generate --scope . "${modules[@]}" \
 
 A release record reads a [release snapshot](how-to-capture-release-evidence.md)
 and the output of
-[`engineering-assurance release-verify`](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-release-a-baseline.md):
+[`engineering-assurance release-verify`](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-release-a-baseline.md).
+The snapshot must be the file `quoin release snapshot` wrote, here
+`build/release-snapshot.json`; any other JSON is refused. Save the `release-verify`
+output to a file:
 
 ```sh
 quoin dossier generate --scope . "${modules[@]}" \
   --doc release-record \
-  --snapshot release/snapshot.json \
+  --snapshot build/release-snapshot.json \
   --release-verify build/release-verify.json \
   --version 1.0.0 --as-of 2026-11-25T00:00:00Z
 ```

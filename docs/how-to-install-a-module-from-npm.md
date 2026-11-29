@@ -10,7 +10,7 @@ Install a public module package into the Quoin user store, then confirm that Quo
 
 ## Before you start
 
-Use Quoin 0.38.2. Run the install commands from any directory. Each module stays in the user configuration store, outside the project repository.
+Run the install commands from any directory. Each module stays in the user configuration store, outside the project repository.
 
 Follow these steps:
 
