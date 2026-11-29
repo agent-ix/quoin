@@ -217,6 +217,7 @@ pub(crate) fn revision_current(repo: &str, performed: &str, head: &str) -> Optio
 /// Why the package a `run-package` invocation analysed is not covered by the
 /// currency of `performed`: it must be one regular file of that commit, in the
 /// checkout and outside the evidence records.
+#[implements("FR-184-AC-27")]
 pub(crate) fn package_refusal(
     repo: &str,
     performed: &str,
