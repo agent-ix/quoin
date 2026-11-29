@@ -63,9 +63,11 @@ pub struct SbomComponent {
     pub purl: Option<String>,
     /// The licences it declares, in document order. Empty when it declares none.
     pub licences: Vec<DeclaredLicence>,
-    /// The supplier the document declares, as written. `None` where it is
-    /// absent, empty or whitespace-only, or an SPDX `NOASSERTION` or `NONE`
-    /// (in `CycloneDX` those words are names).
+    /// The name of the supplier the document declares: a `CycloneDX`
+    /// `supplier.name` as written, or an SPDX `supplier` without its `Person:`
+    /// or `Organization:` prefix and its email. `None` where it is absent or
+    /// names nobody, or is an SPDX `NOASSERTION` or `NONE` (in `CycloneDX`
+    /// those words are names).
     pub supplier: Option<String>,
 }
 
@@ -204,14 +206,39 @@ fn spdx_components(root: &Value) -> Option<Vec<SbomComponent>> {
                     purl: locator.filter(|value| !value.is_empty()).map(str::to_owned),
                     licences: spdx_licence(package).into_iter().collect(),
                     supplier: string_member(package, "supplier")
-                        .filter(|text| {
-                            !text.trim().is_empty() && !matches!(*text, "NOASSERTION" | "NONE")
-                        })
+                        .and_then(spdx_supplier)
                         .map(str::to_owned),
                 })
             })
             .collect(),
     )
+}
+
+/// The name in a package's `supplier` value. SPDX writes it as `Person:` or
+/// `Organization:`, the name, and an optional `(<email>)`; the prefix and the
+/// email are not part of the name. The final parenthesised group is taken as the
+/// email only when it holds an `@` or is empty, so a name such as `Acme (UK)`
+/// keeps its own. A value with neither prefix is kept as written. `NOASSERTION`,
+/// `NONE`, a blank value and a prefix with no name are no supplier.
+fn spdx_supplier(value: &str) -> Option<&str> {
+    if value.trim().is_empty() || matches!(value, "NOASSERTION" | "NONE") {
+        return None;
+    }
+    let Some(rest) = value
+        .strip_prefix("Organization:")
+        .or_else(|| value.strip_prefix("Person:"))
+    else {
+        return Some(value);
+    };
+    // Only spaces are trimmed: any other control character stays in the name, so
+    // a caller still sees it (FR-141 omits such a supplier and reports it).
+    let rest = rest.trim_matches(' ');
+    let name = rest
+        .strip_suffix(')')
+        .and_then(|open| open.rsplit_once('('))
+        .filter(|(_, email)| email.is_empty() || email.contains('@'))
+        .map_or(rest, |(name, _)| name.trim_end_matches(' '));
+    (!name.trim().is_empty()).then_some(name)
 }
 
 /// The `licenseDeclared` value of a package. `NOASSERTION` and `NONE` declare
@@ -304,7 +331,7 @@ mod tests {
 
     #[trace("FR-041-AC-11")]
     #[test]
-    fn tc_1812_001_the_declared_supplier_is_exposed_as_written() {
+    fn tc_1812_001_the_declared_supplier_is_exposed_as_its_name() {
         let cdx = read_components(
             r#"{"bomFormat":"CycloneDX","components":[
                 {"name":"a","supplier":{"name":"Acme, Inc."}},
@@ -319,15 +346,29 @@ mod tests {
             suppliers,
             [Some("Acme, Inc."), None, None, None, Some("NONE")]
         );
-        let spdx = read_components(
-            r#"{"spdxVersion":"SPDX-2.3","packages":[
-                {"name":"a","supplier":"Organization: Example Corp"},
-                {"name":"b","supplier":"NOASSERTION"},
-                {"name":"c","supplier":"NONE"}]}"#,
-        )
-        .unwrap();
-        let suppliers: Vec<_> = spdx.iter().map(|c| c.supplier.as_deref()).collect();
-        assert_eq!(suppliers, [Some("Organization: Example Corp"), None, None]);
+        // SPDX 7.5: `Person:` or `Organization:`, a name and an optional
+        // `(<email>)`. The supplier is the name; only an email group, or the
+        // empty group some tools write, is taken off the end of it.
+        for (written, name) in [
+            ("Organization: Example Corp", Some("Example Corp")),
+            ("Person: Jane Doe (jane.doe@example.com)", Some("Jane Doe")),
+            ("Person: Jane Doe ()", Some("Jane Doe")),
+            ("Organization: Acme (UK) Ltd", Some("Acme (UK) Ltd")),
+            ("Organization: Acme (UK)", Some("Acme (UK)")),
+            ("Organization: Acme (UK) (a@acme.test)", Some("Acme (UK)")),
+            ("Example Corp", Some("Example Corp")),
+            ("Organization: ", None),
+            ("Person: (jane.doe@example.com)", None),
+            ("NOASSERTION", None),
+            ("NONE", None),
+        ] {
+            let document = serde_json::json!({
+                "spdxVersion": "SPDX-2.3",
+                "packages": [{"name": "a", "supplier": written}],
+            });
+            let spdx = read_components(&document.to_string()).unwrap();
+            assert_eq!(spdx[0].supplier.as_deref(), name, "{written}");
+        }
     }
 
     #[trace("FR-041-AC-12")]
