@@ -483,9 +483,9 @@ fn capture_suite_context(directory: &Path, run: &Path) -> std::path::PathBuf {
     let saved: Value =
         serde_json::from_slice(&std::fs::read(&context).expect("context")).expect("context JSON");
     let mut run_value: Value =
-        serde_json::from_slice(&std::fs::read(&run).expect("run")).expect("run JSON");
+        serde_json::from_slice(&std::fs::read(run).expect("run")).expect("run JSON");
     run_value["timestamp"] = saved["timestamp"].clone();
-    std::fs::write(&run, serde_json::to_vec(&run_value).expect("matching run"))
+    std::fs::write(run, serde_json::to_vec(&run_value).expect("matching run"))
         .expect("retained run");
     context
 }
