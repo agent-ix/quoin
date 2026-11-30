@@ -1,6 +1,6 @@
 ---
 id: FRR-002
-title: "Proposed Quoin features that can make false assurance claims"
+title: "Quoin features that can make false assurance claims"
 type: FeatureRiskRating
 scope: supplier
 rating: high_process_risk
@@ -110,11 +110,11 @@ relationships:
   - target: ix://agent-ix/quoin/FR-237
     type: rates_feature
 ---
-# Proposed Quoin features that can make false assurance claims
+# Quoin features that can make false assurance claims
 
 ## Rationale
 
-These are proposed supplier-side ratings for IU-001, unsigned and unaccepted pending a human decision. Each retained high feature can itself falsely state that verification, traceability, discharge, or approval occurred.
+These are supplier-side ratings for IU-001, accepted by a human decision. Each retained high feature can itself falsely state that verification, traceability, discharge, or approval occurred.
 
 ## Assurance activities
 

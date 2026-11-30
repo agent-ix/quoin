@@ -1,6 +1,6 @@
 ---
 id: FRR-001
-title: "Proposed Quoin features that do not make false assurance claims"
+title: "Quoin features that do not make false assurance claims"
 type: FeatureRiskRating
 scope: supplier
 rating: not_high_process_risk
@@ -330,12 +330,11 @@ relationships:
   - target: ix://agent-ix/quoin/FR-234
     type: rates_feature
 ---
-# Proposed Quoin features that do not make false assurance claims
+# Quoin features that do not make false assurance claims
 
 ## Rationale
 
-This is a proposed supplier rating for the stated intended use, not an accepted
-decision. Each feature meets the not-high threshold because its failure can
+This is an accepted supplier rating for the stated intended use. Each feature meets the not-high threshold because its failure can
 mislead or inconvenience a person, while the feature itself neither creates
 authoritative verification evidence nor makes an acceptance decision.
 
@@ -353,7 +352,7 @@ making any consequential decision.
 
 ## Strict-rule demotions
 
-The newly transferred features are proposed not-high because their own behavior does not falsely report a verification, trace, discharge, or approval result. Their impact or use as input to a later assurance step is not by itself such a claim. All 152 transferred feature IDs are represented by rates_feature relationships and their existing assurance activities below.
+The newly transferred features are rated not-high because their own behavior does not falsely report a verification, trace, discharge, or approval result. Their impact or use as input to a later assurance step is not by itself such a claim. All 152 transferred feature IDs are represented by rates_feature relationships and their existing assurance activities below.
 
 ## Assurance activities
 
