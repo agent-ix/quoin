@@ -178,22 +178,31 @@ struct NextestFilterMatch {
 /// `classname` (the binary id) and `name`, so a test whose name repeats its
 /// binary's last segment is expected under the same identity it is recorded
 /// under. Two tests that would share one recorded identity are refused: the
-/// record could not tell their results apart.
+/// record could not tell their results apart. A list that selects no test is
+/// refused too.
 #[implements("FR-217-AC-1")]
 fn expected_tests(lists: &[NextestList]) -> Result<Vec<String>, String> {
     let mut identities = BTreeMap::<String, String>::new();
-    for binary in lists.iter().flat_map(|list| list.rust_suites.values()) {
-        for (name, case) in &binary.testcases {
-            if case.ignored || case.filter_match.status != "matches" {
-                continue;
+    for (part, list) in lists.iter().enumerate() {
+        let before = identities.len();
+        for binary in list.rust_suites.values() {
+            for (name, case) in &binary.testcases {
+                if case.ignored || case.filter_match.status != "matches" {
+                    continue;
+                }
+                let identity = quoin_evidence::adapters::qualified_name(&binary.binary_id, name);
+                let test = format!("{} {name}", binary.binary_id);
+                if let Some(first) = identities.insert(identity.clone(), test.clone()) {
+                    return Err(format!(
+                        "tests `{first}` and `{test}` would be recorded under one identity `{identity}`"
+                    ));
+                }
             }
-            let identity = quoin_evidence::adapters::qualified_name(&binary.binary_id, name);
-            let test = format!("{} {name}", binary.binary_id);
-            if let Some(first) = identities.insert(identity.clone(), test.clone()) {
-                return Err(format!(
-                    "tests `{first}` and `{test}` would be recorded under one identity `{identity}`"
-                ));
-            }
+        }
+        // A part that selects nothing would leave its tests out of the
+        // inventory unnoticed (a wrong package or filter).
+        if identities.len() == before {
+            return Err(format!("nextest list {} selects no test", part + 1));
         }
     }
     Ok(identities.into_keys().collect())
@@ -666,6 +675,17 @@ mod tests {
         let aliased = nextest_list(&[("crate", &[("t", false)]), ("crate::t", &[("t", false)])]);
         let refused = expected_tests(&[aliased]).expect_err("one identity for two tests");
         assert!(refused.contains("`crate::t`"), "{refused}");
+    }
+
+    #[trace("FR-217-AC-1", "FR-218-AC-2")]
+    #[test]
+    fn a_list_part_that_selects_no_test_is_refused() {
+        let workspace = nextest_list(&[("quoin-cli", &[("selected", false)])]);
+        let filtered = nextest_list(&[("quoin-jev", &[("ignored_only", true)])]);
+        let refused = expected_tests(&[workspace, filtered]).expect_err("an empty part");
+        assert_eq!(refused, "nextest list 2 selects no test");
+        let empty = nextest_list(&[]);
+        assert!(expected_tests(&[empty]).is_err());
     }
 
     #[trace("FR-217-AC-1", "FR-218-AC-2")]

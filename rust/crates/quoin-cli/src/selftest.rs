@@ -162,14 +162,9 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let explicit_output = requested_output
         .as_deref()
         .map(|path| absolute_path(&working_directory, path));
-    let retained_location = store_path
-        .as_deref()
-        .or(explicit_output.as_deref())
-        .ok_or_else(|| "self-test run record destination was not selected".to_owned())?;
-    let retained_location = retained_location
-        .to_str()
-        .ok_or_else(|| "self-test run record destination is not valid UTF-8".to_owned())?;
-    let record = run_record(&tool_version, &timestamp, &results, retained_location);
+    let retained_location =
+        retained_location(store_path.is_some(), explicit_output.as_deref(), &timestamp)?;
+    let record = run_record(&tool_version, &timestamp, &results, &retained_location);
     let mut bytes = serde_json::to_string_pretty(&record)
         .map_err(|error| format!("serialize self-test run record: {error}"))?
         .into_bytes();
@@ -266,6 +261,29 @@ fn require_retained_destination(
         );
     }
     Ok(())
+}
+
+/// Where the record says it is retained. A record can be published (attached
+/// to a release or given to a report), so it never names a directory of the
+/// machine that wrote it: a store record is named by its repository-relative
+/// store path, an `--out` record by its file name.
+fn retained_location(
+    in_store: bool,
+    explicit_output: Option<&Path>,
+    timestamp: &str,
+) -> Result<String, String> {
+    let location = if in_store {
+        record_path(Path::new("spec/evidence"), timestamp)
+    } else {
+        explicit_output
+            .and_then(Path::file_name)
+            .map(PathBuf::from)
+            .ok_or_else(|| "self-test run record destination names no file".to_owned())?
+    };
+    location
+        .to_str()
+        .map(|location| location.replace('\\', "/"))
+        .ok_or_else(|| "self-test run record destination is not valid UTF-8".to_owned())
 }
 
 fn record_path(evidence_store: &Path, timestamp: &str) -> PathBuf {
@@ -1177,6 +1195,21 @@ mod tests {
             record["anomalySet"]["producerVersion"],
             record["toolVersion"]
         );
+    }
+
+    #[trace("FR-236-AC-1")]
+    #[test]
+    fn the_retained_location_names_no_local_directory() {
+        let timestamp = "2026-11-24T19:30:01.123Z";
+        assert_eq!(
+            retained_location(true, Some(Path::new("/home/user/out.json")), timestamp),
+            Ok("spec/evidence/runs/SELFTEST/2026-11-24T193001123Z.json".to_owned())
+        );
+        assert_eq!(
+            retained_location(false, Some(Path::new("/home/user/run/out.json")), timestamp),
+            Ok("out.json".to_owned())
+        );
+        assert!(retained_location(false, None, timestamp).is_err());
     }
 
     #[trace("FR-235-AC-8")]

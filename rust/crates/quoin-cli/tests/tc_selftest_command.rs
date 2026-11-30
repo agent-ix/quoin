@@ -254,6 +254,12 @@ fn a_run_with_no_sibling_checkouts_invokes_the_installed_command_and_probes_no_r
     assert!(!version.is_empty(), "{record}");
     assert_eq!(stderr.trim_end(), version);
     assert!(record.get("runEnvironment").is_none(), "{record}");
+    // The record can be published, so it names its file, not this machine's
+    // directory.
+    assert_eq!(record["retainedLocation"], "record.json", "{record}");
+    let text = std::fs::read_to_string(&out).expect("record text");
+    let local = installation.path("");
+    assert!(!text.contains(local.to_string_lossy().as_ref()), "{text}");
 }
 
 #[trace("FR-236-AC-7")]
