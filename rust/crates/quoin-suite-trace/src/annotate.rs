@@ -113,7 +113,8 @@ pub(crate) fn annotate(xml: &str, index: &TraceIndex) -> Annotated {
             .paths
             .get(&key)
             .filter(|paths| paths.len() == 1)
-            .and_then(BTreeSet::first);
+            .and_then(BTreeSet::first)
+            .map(String::as_str);
         seen.insert(key);
         out.push_str(xml.get(last..whole.start()).unwrap_or_default());
         let joined = ids.iter().cloned().collect::<Vec<_>>().join(",");
@@ -162,7 +163,7 @@ fn case_key(attrs: &str) -> (String, String) {
     (classname, name)
 }
 
-fn source_attributes(attributes: &str, source: Option<&String>) -> String {
+fn source_attributes(attributes: &str, source: Option<&str>) -> String {
     let Some(source) = source else {
         return attributes.to_owned();
     };
@@ -193,6 +194,7 @@ fn unescape(text: &str) -> String {
 
 #[cfg(test)]
 #[allow(
+    clippy::expect_used,
     clippy::unwrap_used,
     clippy::indexing_slicing,
     reason = "in a test, a panic IS the failure report; the production lints stand"
