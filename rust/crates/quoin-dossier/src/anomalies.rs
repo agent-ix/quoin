@@ -224,6 +224,7 @@ mod tests {
                 assessment: Vec::new(),
                 affected: Vec::new(),
                 release_rationale: Vec::new(),
+                verification: Vec::new(),
                 fixing_change: quoin_anomaly::Derived::Absent,
                 rationale_change: quoin_anomaly::Derived::Absent,
             }],

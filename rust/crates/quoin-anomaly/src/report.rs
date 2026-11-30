@@ -21,7 +21,7 @@ use crate::carried::{CarriedAnomaly, read_carried};
 use crate::derived::{Derived, fixing_change, rationale_in};
 use crate::error::AnomalyError;
 use crate::history::{history_of, locate};
-use crate::record::{RationaleEntry, Record};
+use crate::record::{RationaleEntry, Record, VerificationRow};
 
 /// A condition the gate tests (FR-164).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -103,6 +103,8 @@ pub struct ReportRow {
     pub affected: Vec<Affected>,
     /// The authored release rationale; empty while the section is absent.
     pub release_rationale: Vec<RationaleEntry>,
+    /// The authored fix-verification rows; empty while the section is absent.
+    pub verification: Vec<VerificationRow>,
     /// The fixing change, derived from git (FR-136).
     pub fixing_change: Derived,
     /// The change that last edited the release rationale, derived from git
@@ -268,6 +270,7 @@ fn row_of(path: &Path, record: Record) -> Result<ReportRow, AnomalyError> {
         assessment,
         affected,
         release_rationale: record.release_rationale.unwrap_or_default(),
+        verification: record.fix_verification.unwrap_or_default(),
         fixing_change: fixing,
         rationale_change: rationale,
     })

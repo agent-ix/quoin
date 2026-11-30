@@ -8,7 +8,7 @@
 //! spec-artifacts-process's `mappings.yaml` that the checks here need. Remove
 //! this module's table and frontmatter reading, and read the extractor's
 //! `title`, `status`, `resolution`, `closedBy`, `severity`, `safetyImpact`,
-//! `assessment`, `releaseRationale` and `fixVerification` keys instead, when #393 lands. The exception is recorded in FR-136.
+//! `assessment`, `releaseRationale` and `verification` keys instead, when #393 lands. The exception is recorded in FR-136.
 //!
 //! Vocabulary checks (an unknown `Kind` or `Impact`, an unknown `status`) are
 //! `quire validate`'s under spec-artifacts-process FR-014/FR-015 and are not
@@ -63,7 +63,7 @@ pub struct RationaleEntry {
 }
 
 /// One `## Fix Verification` row, as authored.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VerificationRow {
     /// `Criterion` or `Test` (or a word outside the vocabulary, which is
     /// `quire validate`'s to report).
@@ -74,6 +74,7 @@ pub struct VerificationRow {
     /// What the row says demonstrates the fix, verbatim.
     pub rationale: String,
     /// 1-based document line of the row.
+    #[serde(skip)]
     pub line: usize,
 }
 

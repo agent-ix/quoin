@@ -329,6 +329,7 @@ struct KnownAnomaly {
     status: String,
     high_process_risk_features: Vec<String>,
     highlight: Option<String>,
+    verification: Vec<quoin_anomaly::VerificationRow>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1023,6 +1024,7 @@ fn anomalies_for_record(
                 status: row.status.clone(),
                 high_process_risk_features,
                 highlight,
+                verification: row.verification.clone(),
             }
         })
         .collect();
@@ -1409,6 +1411,36 @@ fn append_known_anomalies(report: &ValidationReport, lines: &mut Vec<String>) {
                 cell(&anomaly.affected_frs.join(", ")),
                 cell(&anomaly.status),
                 cell(&anomaly.source)
+            ));
+        }
+    }
+    if !report
+        .known_anomalies
+        .anomalies
+        .iter()
+        .any(|anomaly| !anomaly.verification.is_empty())
+    {
+        return;
+    }
+    lines.extend([
+        String::new(),
+        "## Authored fix verification".to_owned(),
+        String::new(),
+        "These are the source documents' verification statements. Lifecycle status and human assessment remain as authored.".to_owned(),
+        String::new(),
+        "| Tool | Anomaly | Source | Kind | Target | Rationale |".to_owned(),
+        "| --- | --- | --- | --- | --- | --- |".to_owned(),
+    ]);
+    for anomaly in &report.known_anomalies.anomalies {
+        for verification in &anomaly.verification {
+            lines.push(format!(
+                "| {} | {} | {} | {} | {} | {} |",
+                cell(&anomaly.tool),
+                cell(&anomaly.anomaly),
+                cell(&anomaly.source),
+                cell(&verification.kind),
+                cell(verification.target.as_deref().unwrap_or("not stated")),
+                cell(&verification.rationale)
             ));
         }
     }
@@ -1878,6 +1910,67 @@ mod tests {
         let markdown = render_markdown(&report);
         assert!(markdown.contains("CLI defect"));
         assert!(markdown.contains("Engine defect"));
+        assert!(!markdown.contains("## Authored fix verification"));
+    }
+
+    #[trace("FR-217-AC-7", "FR-217-AC-8")]
+    #[test]
+    fn authored_fix_verification_is_visible_without_assigning_an_assessment() {
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let mut input = run_input("quire-cli", "pass", "not_high_process_risk", false);
+        let document = |rationale: &str| {
+            format!(
+                "---\nid: AN-001\ntitle: Retained defect\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n\n## Description\n\nA recorded defect.\n\n## Fix Verification\n\n| Kind | Target | Rationale |\n| --- | --- | --- |\n| Criterion | FR-001-AC-1 | {rationale} |\n"
+            )
+        };
+        input["anomalySet"]["documents"] = json!([
+            {"path":"cli/AN-001.md", "raw":document("CLI release repair evidence")},
+            {"path":"engine/AN-001.md", "raw":document("Engine release repair evidence")},
+            {"path":"cli/AN-002.md", "raw":"---\nid: AN-002\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n"}
+        ]);
+        let path = write_run(temp.path(), "run.json", &input);
+        let report = build_report(&[path]).expect("report builds");
+        let json = serde_json::to_value(&report).expect("report JSON");
+        let rows = json["knownAnomalies"]["anomalies"]
+            .as_array()
+            .expect("anomalies");
+        assert_eq!(rows.len(), 3);
+        for (source, rationale) in [
+            ("cli/AN-001.md", "CLI release repair evidence"),
+            ("engine/AN-001.md", "Engine release repair evidence"),
+        ] {
+            let row = rows
+                .iter()
+                .find(|row| row["source"] == source)
+                .expect("source row");
+            assert_eq!(row["status"], "identified");
+            assert_eq!(row["safetyImpact"], "unassessed");
+            assert_eq!(row["severity"], "not stated");
+            assert_eq!(
+                row["verification"],
+                json!([{
+                    "kind": "Criterion", "target": "FR-001-AC-1", "rationale": rationale
+                }])
+            );
+        }
+        let no_fix = rows
+            .iter()
+            .find(|row| row["source"] == "cli/AN-002.md")
+            .expect("unfixed source");
+        assert_eq!(no_fix["verification"], json!([]));
+        let markdown = render_markdown(&report);
+        assert!(markdown.contains("## Authored fix verification"));
+        assert!(
+            markdown
+                .contains("cli/AN-001.md | Criterion | FR-001-AC-1 | CLI release repair evidence")
+        );
+        assert!(markdown.contains(
+            "engine/AN-001.md | Criterion | FR-001-AC-1 | Engine release repair evidence"
+        ));
+        let (_, verification) = markdown
+            .split_once("## Authored fix verification")
+            .expect("verification section");
+        assert!(!verification.contains("cli/AN-002.md"));
     }
 
     #[trace("FR-217-AC-1", "FR-218-AC-2")]
