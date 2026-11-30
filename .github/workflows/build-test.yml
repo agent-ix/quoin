@@ -80,7 +80,7 @@ jobs:
         run: rust/target/debug/quoin module ensure-defaults
       - name: Install Quire for dossier PDF and DOCX integration tests
         run: |
-          npm install --prefix "$RUNNER_TEMP/quoin-quire" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/quire-cli@0.52.0
+          npm install --prefix "$RUNNER_TEMP/quoin-quire" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/quire-cli@0.54.2
           echo "$RUNNER_TEMP/quoin-quire/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Install Pandoc for dossier PDF and DOCX integration tests
         uses: pandoc/actions/setup@v1
