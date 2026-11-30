@@ -451,6 +451,6 @@ fn retain_suite_command_produces_report_input_from_the_evidence_store_and_matrix
             .as_array()
             .expect("anomalies")
             .as_slice(),
-        []
+        &[] as &[Value]
     );
 }

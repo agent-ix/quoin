@@ -88,8 +88,8 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             .or_else(|| find_executable("engineering-assurance"))
             .ok_or_else(|| "engineering-assurance is unavailable on PATH".to_owned())?;
         let mut verification = verify_signoff(&executable, &allowed, &repo, &report_directory)?;
-        if verification.get("reportStatus").is_none() {
-            verification["reportStatus"] =
+        if verification.report_status == "not provided" {
+            verification.report_status =
                 std::fs::read(report_directory.join("validation-report.json"))
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -99,10 +99,10 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
                             .and_then(Value::as_str)
                             .map(str::to_owned)
                     })
-                    .map_or_else(|| json!("not provided"), |status| json!(status));
+                    .unwrap_or_else(|| "not provided".to_owned());
         }
         let payload = json!({"rendered": serde_json::to_string_pretty(&verification).map_err(|error| error.to_string())?});
-        return Ok(if verification["status"] == "accepted" {
+        return Ok(if verification.status == "accepted" {
             Response::ok(payload)
         } else {
             Response::partial(
@@ -1505,7 +1505,7 @@ fn verify_signoff(
     allowed_signers: &Path,
     repo: &Path,
     report_directory: &Path,
-) -> Result<Value, String> {
+) -> Result<SignoffResult, String> {
     let Some((repo, report_directory, revision)) = report_revision(repo, report_directory)? else {
         return Ok(signoff_result(
             "not_accepted",
@@ -1551,23 +1551,7 @@ fn verify_signoff(
         .pointer("/signer/principal")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let report_json_path = report_directory.join("validation-report.json");
-    let report_json = std::fs::read_to_string(&report_json_path).map_err(|error| {
-        format!(
-            "validation report JSON is not readable at {}: {error}",
-            report_json_path.display()
-        )
-    })?;
-    let report_value: Value = serde_json::from_str(&report_json)
-        .map_err(|error| format!("validation report JSON is invalid: {error}"))?;
-    let report_status = report_value
-        .get("status")
-        .and_then(Value::as_str)
-        .unwrap_or("not provided");
-    let expected_principal = report_value
-        .get("ratedBy")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let (report_status, expected_principal) = report_metadata(&report_directory)?;
     let meaning = value
         .pointer("/signed_off_meaning/values")
         .and_then(Value::as_array)
@@ -1606,7 +1590,7 @@ fn verify_signoff(
             meaning_present,
         },
     );
-    answer["reportStatus"] = json!(report_status);
+    answer.report_status = report_status;
     Ok(answer)
 }
 
@@ -1700,15 +1684,52 @@ struct SignerChecks {
 
 #[implements("FR-218-AC-4")]
 #[implements("FR-218-AC-5")]
-fn signoff_result(status: &str, reason: Option<&str>, checks: SignoffChecks) -> Value {
-    json!({
-        "status": status,
-        "reason": reason,
-        "signatureValid": checks.signer.signature_valid,
-        "signerMapped": checks.signer.mapped,
-        "principalMatchesRatedBy": checks.signer.principal_matches,
-        "meaningPresent": checks.meaning_present,
-    })
+fn signoff_result(status: &str, reason: Option<&str>, checks: SignoffChecks) -> SignoffResult {
+    SignoffResult {
+        status: status.to_owned(),
+        reason: reason.map(str::to_owned),
+        signature_valid: checks.signer.signature_valid,
+        signer_mapped: checks.signer.mapped,
+        principal_matches_rated_by: checks.signer.principal_matches,
+        meaning_present: checks.meaning_present,
+        report_status: "not provided".to_owned(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SignoffResult {
+    status: String,
+    reason: Option<String>,
+    signature_valid: bool,
+    signer_mapped: bool,
+    principal_matches_rated_by: bool,
+    meaning_present: bool,
+    report_status: String,
+}
+
+fn report_metadata(directory: &Path) -> Result<(String, String), String> {
+    let path = directory.join("validation-report.json");
+    let bytes = std::fs::read(&path).map_err(|error| {
+        format!(
+            "validation report JSON is not readable at {}: {error}",
+            path.display()
+        )
+    })?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("validation report JSON is invalid: {error}"))?;
+    Ok((
+        value
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("not provided")
+            .to_owned(),
+        value
+            .get("ratedBy")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+    ))
 }
 
 fn required_path(arguments: &ArgMatches, name: &str) -> Result<PathBuf, String> {
