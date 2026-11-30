@@ -173,6 +173,7 @@ fn holds_repository(directory: &Path) -> bool {
 /// Any `.git` in `directory` itself counts. One further up counts only when it
 /// is a repository's, so a stray empty `.git` above is not a checkout.
 #[must_use]
+#[implements("FR-108-AC-8")]
 pub fn is_in_checkout(directory: &Path) -> bool {
     directory.canonicalize().is_ok_and(|directory| {
         directory.join(".git").symlink_metadata().is_ok()
