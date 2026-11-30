@@ -3,7 +3,7 @@
 
 //! Retain normal-suite records and their Quoin matrix for release reports (FR-217).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use clap::{Arg, ArgMatches, Command};
@@ -72,7 +72,13 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     quoin_evidence::store::validate_run_record(&evidence).map_err(|error| error.to_string())?;
     let matrix = read(&matrix_path)?;
     let saved_context = read(&super::required_path(arguments, "context")?)?;
-    let record = retain(evidence, matrix, saved_context, &out.to_string_lossy())?;
+    // The record is published with a release: it names the file it is retained
+    // as, never the directory of the machine that wrote it.
+    let location = out
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("retain suite: {} names no file", out.display()))?;
+    let record = retain(evidence, matrix, saved_context, location)?;
     let mut bytes = serde_json::to_vec_pretty(&record).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
     std::fs::write(&out, bytes).map_err(|error| format!("retain suite: {error}"))?;
@@ -91,10 +97,12 @@ pub(crate) fn context_command() -> Command {
         .about("Capture tested-tool context and full test inventory before a normal suite starts")
         .arg(Arg::new("suite").long("suite").required(true))
         .arg(
-            Arg::new("expected-tests")
-                .long("expected-tests")
+            Arg::new("nextest-list")
+                .long("nextest-list")
                 .required(true)
-                .value_name("FILE"),
+                .action(clap::ArgAction::Append)
+                .value_name("FILE")
+                .help("`cargo nextest list --message-format json` output; repeat for each separately run part of the suite"),
         )
         .arg(
             Arg::new("out")
@@ -109,13 +117,18 @@ pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
     let suite = arguments
         .get_one::<String>("suite")
         .ok_or("suite is required")?;
-    let expected: Vec<String> = read(&super::required_path(arguments, "expected-tests")?)?;
+    let lists = arguments
+        .get_many::<String>("nextest-list")
+        .ok_or("nextest-list is required")?
+        .map(|path| read::<NextestList>(Path::new(path)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let expected = expected_tests(&lists)?;
     let out = super::required_path(arguments, "out")?;
-    let version =
-        std::process::Command::new(std::env::current_exe().map_err(|error| error.to_string())?)
-            .arg("--version")
-            .output()
-            .map_err(|error| format!("observe Quoin version: {error}"))?;
+    let quoin = std::env::current_exe().map_err(|error| error.to_string())?;
+    let version = std::process::Command::new(&quoin)
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("observe Quoin version: {error}"))?;
     if !version.status.success() {
         return Err("cannot observe Quoin version".to_owned());
     }
@@ -127,6 +140,63 @@ pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
     Ok(Response::ok(
         serde_json::json!({"rendered":format!("suite context retained at {}",out.display())}),
     ))
+}
+
+/// The members of `cargo nextest list --message-format json` the inventory
+/// reads. Other members are accepted: the list is the runner's own output, and
+/// its build metadata varies between nextest releases without changing which
+/// tests a run selects.
+#[derive(Debug, Deserialize)]
+struct NextestList {
+    #[serde(rename = "rust-suites")]
+    rust_suites: BTreeMap<String, NextestBinary>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct NextestBinary {
+    binary_id: String,
+    testcases: BTreeMap<String, NextestCase>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct NextestCase {
+    ignored: bool,
+    filter_match: NextestFilterMatch,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextestFilterMatch {
+    status: String,
+}
+
+/// The identity each test a run will execute is recorded under.
+///
+/// A test is expected when nextest selects it (not ignored, filter matched).
+/// Its identity is the one the `JUnit` adapter stores for nextest's
+/// `classname` (the binary id) and `name`, so a test whose name repeats its
+/// binary's last segment is expected under the same identity it is recorded
+/// under. Two tests that would share one recorded identity are refused: the
+/// record could not tell their results apart.
+#[implements("FR-217-AC-1")]
+fn expected_tests(lists: &[NextestList]) -> Result<Vec<String>, String> {
+    let mut identities = BTreeMap::<String, String>::new();
+    for binary in lists.iter().flat_map(|list| list.rust_suites.values()) {
+        for (name, case) in &binary.testcases {
+            if case.ignored || case.filter_match.status != "matches" {
+                continue;
+            }
+            let identity = quoin_evidence::adapters::qualified_name(&binary.binary_id, name);
+            let test = format!("{} {name}", binary.binary_id);
+            if let Some(first) = identities.insert(identity.clone(), test.clone()) {
+                return Err(format!(
+                    "tests `{first}` and `{test}` would be recorded under one identity `{identity}`"
+                ));
+            }
+        }
+    }
+    Ok(identities.into_keys().collect())
 }
 
 #[implements("FR-217-AC-1", "FR-217-AC-8")]
@@ -546,6 +616,56 @@ mod tests {
         context.suite = Some(run.suite.to_string());
         context.timestamp = Some("2020-01-01T00:00:00Z".to_owned());
         assert!(retain(run, matrix, context, "record.json").is_err());
+    }
+
+    fn nextest_list(binaries: &[(&str, &[(&str, bool)])]) -> NextestList {
+        let suites = binaries
+            .iter()
+            .map(|(binary, cases)| {
+                let testcases = cases
+                    .iter()
+                    .map(|(name, ignored)| {
+                        let status = if *ignored { "mismatch" } else { "matches" };
+                        (
+                            (*name).to_owned(),
+                            json!({"ignored": ignored, "filter-match": {"status": status}}),
+                        )
+                    })
+                    .collect::<serde_json::Map<_, _>>();
+                (
+                    (*binary).to_owned(),
+                    json!({"binary-id": binary, "kind": "test", "testcases": testcases}),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>();
+        serde_json::from_value(json!({"rust-build-meta": {}, "rust-suites": suites}))
+            .expect("nextest list")
+    }
+
+    #[trace("FR-217-AC-1", "FR-218-AC-2")]
+    #[test]
+    fn a_test_named_like_its_file_is_expected_under_its_recorded_identity() {
+        let workspace = nextest_list(&[(
+            "quoin-workflow-check::tc_013_paths",
+            &[("tc_013_paths", false), ("ignored_case", true)],
+        )]);
+        let separate = nextest_list(&[("quoin-jev", &[("cassette::tests::replays", false)])]);
+        let expected = expected_tests(&[workspace, separate]).expect("inventory");
+        let junit = concat!(
+            r#"<testsuites><testsuite><testcase classname="quoin-jev" name="cassette::tests::replays"/></testsuite>"#,
+            r#"<testsuite><testcase classname="quoin-workflow-check::tc_013_paths" name="tc_013_paths"/></testsuite></testsuites>"#
+        );
+        let recorded = quoin_evidence::adapters::parse_junit(junit)
+            .expect("JUnit entries")
+            .entries
+            .into_iter()
+            .map(|entry| entry.symbol.to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(expected, recorded);
+
+        let aliased = nextest_list(&[("crate", &[("t", false)]), ("crate::t", &[("t", false)])]);
+        let refused = expected_tests(&[aliased]).expect_err("one identity for two tests");
+        assert!(refused.contains("`crate::t`"), "{refused}");
     }
 
     #[trace("FR-217-AC-1", "FR-218-AC-2")]

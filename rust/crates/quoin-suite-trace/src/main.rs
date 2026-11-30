@@ -11,6 +11,7 @@
 //! parses no source comments itself. It runs no test and records nothing.
 
 mod annotate;
+mod combine;
 mod error;
 mod targets;
 
@@ -22,9 +23,10 @@ use quoin_quire::coverage::{self, Request};
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 
 use crate::annotate::{TraceIndex, annotate};
+use crate::combine::combine;
 use crate::error::Error;
 
-const USAGE: &str = "usage: quoin-suite-trace --repo <dir> --junit <nextest-junit.xml> --out <annotated.xml> [--manifest-path <Cargo.toml>] [--module <dir>]";
+const USAGE: &str = "usage: quoin-suite-trace --repo <dir> --junit <nextest-junit.xml> [--junit <nextest-junit.xml> ...] --out <annotated.xml> [--manifest-path <Cargo.toml>] [--module <dir>]";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -43,7 +45,8 @@ fn main() -> ExitCode {
 /// The parsed command line.
 struct Args {
     repo: PathBuf,
-    junit: PathBuf,
+    /// The reports of one suite run, in parts when a crate is run alone.
+    junit: Vec<PathBuf>,
     out: PathBuf,
     manifest: Option<PathBuf>,
     module: Option<PathBuf>,
@@ -51,30 +54,38 @@ struct Args {
 
 fn parse(args: Vec<String>) -> Result<Args, Error> {
     let mut repo = None;
-    let mut junit = None;
+    let mut junit = Vec::new();
     let mut out = None;
     let mut manifest = None;
     let mut module = None;
     let mut rest = args.into_iter();
     while let Some(flag) = rest.next() {
+        let value = PathBuf::from(
+            rest.next()
+                .ok_or_else(|| Error::Usage(format!("`{flag}` needs a value; {USAGE}")))?,
+        );
         let slot = match flag.as_str() {
             "--repo" => &mut repo,
-            "--junit" => &mut junit,
+            "--junit" => {
+                junit.push(value);
+                continue;
+            }
             "--out" => &mut out,
             "--manifest-path" => &mut manifest,
             "--module" => &mut module,
             other => return Err(Error::Usage(format!("unknown argument `{other}`; {USAGE}"))),
         };
-        *slot = Some(PathBuf::from(rest.next().ok_or_else(|| {
-            Error::Usage(format!("`{flag}` needs a value; {USAGE}"))
-        })?));
+        *slot = Some(value);
     }
     let need = |value: Option<PathBuf>, name: &str| {
         value.ok_or_else(|| Error::Usage(format!("`{name}` is required; {USAGE}")))
     };
+    if junit.is_empty() {
+        return Err(Error::Usage(format!("`--junit` is required; {USAGE}")));
+    }
     Ok(Args {
         repo: need(repo, "--repo")?,
-        junit: need(junit, "--junit")?,
+        junit,
         out: need(out, "--out")?,
         manifest,
         module,
@@ -91,7 +102,12 @@ fn run(args: Vec<String>) -> Result<(), Error> {
         .manifest
         .unwrap_or_else(|| repo.join("rust").join("Cargo.toml"));
 
-    let xml = std::fs::read_to_string(&args.junit).map_err(|error| io(&args.junit, &error))?;
+    let reports = args
+        .junit
+        .iter()
+        .map(|path| std::fs::read_to_string(path).map_err(|error| io(path, &error)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let xml = combine(&reports)?;
     let targets = targets::from_metadata(&metadata(&manifest)?, &repo)?;
 
     let modules = match &args.module {

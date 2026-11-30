@@ -19,6 +19,9 @@ pub(crate) enum Error {
         /// What the operating system said.
         reason: String,
     },
+    /// A `JUnit` report is not the nextest shape the reports are combined in.
+    #[error("{0}")]
+    Report(String),
     /// `cargo metadata` failed or printed something that is not its JSON shape.
     #[error("cargo metadata: {0}")]
     Metadata(String),

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AnomalyError;
 use crate::record::{MappingErrorCode, Record, parse_record};
-use crate::refs::anomaly_documents;
+use crate::refs::product_anomaly_documents;
 
 /// The `resolution` of a defect deliberately shipped unfixed.
 const WONT_FIX: &str = "wont-fix";
@@ -111,14 +111,15 @@ pub fn read_carried(scope: &Path) -> Result<CarriedRead, AnomalyError> {
     })
 }
 
-/// Read every `Anomaly` document under `scope`, including resolved records.
+/// Read the product's `Anomaly` documents under `scope`, including resolved
+/// records; the worked examples under `docs/examples/` are not read.
 ///
 /// # Errors
 ///
 /// Returns an error when `scope` cannot be read.
 pub fn read_anomalies(scope: &Path) -> Result<AnomalyRead, AnomalyError> {
     let mut read = AnomalyRead::default();
-    for (path, text) in anomaly_documents(scope)? {
+    for (path, text) in product_anomaly_documents(scope)? {
         match parse_record(&text) {
             Ok(record) => read.anomalies.push(AuthoredAnomaly { path, record }),
             Err(error) => read.unreadable.push(UnreadableAnomaly {
