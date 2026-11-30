@@ -446,10 +446,11 @@ fn retain_suite_command_produces_report_input_from_the_evidence_store_and_matrix
             .expect("detail")
             .contains("producer-result.json")
     );
-    assert!(
-        !report["knownAnomalies"]["anomalies"]
+    assert_ne!(
+        report["knownAnomalies"]["anomalies"]
             .as_array()
             .expect("anomalies")
-            .is_empty()
+            .as_slice(),
+        []
     );
 }
