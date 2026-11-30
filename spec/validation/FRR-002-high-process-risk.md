@@ -4,7 +4,8 @@ title: "Proposed Quoin features that can make false assurance claims"
 type: FeatureRiskRating
 scope: supplier
 rating: high_process_risk
-status: proposed
+status: accepted
+rated_by: Peter Krenesky
 relationships:
   - target: ix://agent-ix/quoin/IU-001
     type: uses_intended_use
