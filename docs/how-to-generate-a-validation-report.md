@@ -15,16 +15,7 @@ For Quoin's release suite, run `make evidence` at the release revision. It retai
 
 The target requires cargo-nextest, jq, and Quire. It returns the suite's exit status after retaining the evidence. Pass the normal-suite record to `--results` for a release report. Self-test records provide supplemental evidence; a report containing only those records is labeled `self-test subset`.
 
-To retain an existing run immediately after its suite finishes, using the same built Quoin command, set `RUN_RECORD` to the retained run path:
-
-```sh
-quoin matrix --repo "$PWD" --json > matrix.json
-quoin validation retain-suite \
-  --run "$RUN_RECORD" \
-  --matrix matrix.json --out normal-suite-record.json
-```
-
-Keep that record with the release artifacts. Retention observes the command version and host environment at retention time; it cannot recover those facts for a historical run made elsewhere.
+The target captures the tested command's version, environment, validation inputs, and anomaly set before the suite starts. It also saves the full expected-test inventory. The suite context and retained run must name the same suite and timestamp. Keep these files together with the release artifacts.
 
 The examples use two sample records in `docs/examples/validation-report/`. Replace those paths with your retained run records.
 

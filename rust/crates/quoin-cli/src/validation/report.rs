@@ -22,7 +22,10 @@ use serde_json::{Value, json};
 use super::EMBEDDED_EXTERNAL_TOOLS_INDEX;
 
 mod normal_suite;
-pub(super) use normal_suite::{command as retain_suite_command, run as retain_suite};
+pub(super) use normal_suite::{
+    command as retain_suite_command, context as suite_context,
+    context_command as suite_context_command, run as retain_suite,
+};
 
 const SIGNATURE_REQUEST: &str = "engineering-assurance.signature-verify-request/v1";
 const SIGNATURE_RESULT: &str = "engineering-assurance.signature-verify-result/v1";
@@ -163,6 +166,8 @@ struct RunRecord {
     retained_location: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     normal_suite: Option<normal_suite::NormalSuite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_tests: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1551,7 +1556,7 @@ fn verify_signoff(
         .pointer("/signer/principal")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let (report_status, expected_principal) = report_metadata(report_directory)?;
+    let (report_status, expected_principal) = report_metadata(&report_directory)?;
     let meaning = value
         .pointer("/signed_off_meaning/values")
         .and_then(Value::as_array)

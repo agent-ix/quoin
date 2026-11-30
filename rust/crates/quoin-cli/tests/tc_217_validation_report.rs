@@ -392,21 +392,24 @@ fn retain_suite_command_produces_report_input_from_the_evidence_store_and_matrix
     std::fs::write(&run, serde_json::to_vec(&json!({
         "schemaVersion":1,"suite":"SUITE-001","tool":"cargo-nextest 1.0.0",
         "timestamp":"2026-11-29T12:00:00Z","evidenceKind":"Unit",
-        "entries":[{"symbol":"suite::test","outcome":"pass","traceIds":["FR-001-AC-1"],"config":{"artifact":"producer-result.json"}}]
+        "entries":[{"symbol":"suite::test","outcome":"pass","path":"test.rs","traceIds":["FR-001-AC-1"],"config":{"artifact":"producer-result.json"}}]
     })).expect("run JSON")).expect("run file");
     std::fs::write(
         &matrix,
         serde_json::to_vec(&json!({"requirements":[{"id":"FR-001","criteria":[{
-            "id":"FR-001-AC-1","static_status":"tagged","binders":[],"evidence_status":"bound",
+            "id":"FR-001-AC-1","static_status":"tagged","binders":[{"path":"test.rs","line":1,"column":1,"qualified_name":"test","kind":"function"}],"evidence_status":"bound",
             "evidence_detail":{"bindings":[],"findings":[],"unevaluated":[]}
         }]}]}))
         .expect("matrix JSON"),
     )
     .expect("matrix file");
+    let context = capture_suite_context(directory.path(), &run);
     let retained = directory.path().join("retained.json");
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["validation", "retain-suite", "--run"])
         .arg(&run)
+        .arg("--context")
+        .arg(&context)
         .arg("--matrix")
         .arg(&matrix)
         .arg("--out")
@@ -453,4 +456,36 @@ fn retain_suite_command_produces_report_input_from_the_evidence_store_and_matrix
             .as_slice(),
         &[] as &[Value]
     );
+}
+
+fn capture_suite_context(directory: &Path, run: &Path) -> std::path::PathBuf {
+    let context = directory.join("context.json");
+    let expected = directory.join("expected.json");
+    std::fs::write(&expected, r#"["suite::test"]"#).expect("test inventory");
+    let captured = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args([
+            "validation",
+            "suite-context",
+            "--suite",
+            "SUITE-001",
+            "--expected-tests",
+        ])
+        .arg(&expected)
+        .arg("--out")
+        .arg(&context)
+        .output()
+        .expect("capture context");
+    assert!(
+        captured.status.success(),
+        "{}",
+        String::from_utf8_lossy(&captured.stderr)
+    );
+    let saved: Value =
+        serde_json::from_slice(&std::fs::read(&context).expect("context")).expect("context JSON");
+    let mut run_value: Value =
+        serde_json::from_slice(&std::fs::read(&run).expect("run")).expect("run JSON");
+    run_value["timestamp"] = saved["timestamp"].clone();
+    std::fs::write(&run, serde_json::to_vec(&run_value).expect("matching run"))
+        .expect("retained run");
+    context
 }

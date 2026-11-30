@@ -76,7 +76,11 @@ EVIDENCE_DIR := $(CARGO_TARGET)/nextest/evidence
 evidence: build-inputs
 	@command -v cargo-nextest >/dev/null || { echo "evidence: cargo-nextest is not installed (cargo install cargo-nextest --locked)"; exit 1; }
 	@( cd $(RUST_DIR) && cargo build --locked --quiet $(CARGO_TARGET_FLAG) -p quoin-cli --bin quoin ) || exit 1; \
+	mkdir -p $(EVIDENCE_DIR); \
 	rm -f $(EVIDENCE_DIR)/junit.xml $(EVIDENCE_DIR)/junit-traced.xml; \
+	( cd $(RUST_DIR) && cargo nextest list --workspace --locked --message-format json $(CARGO_TARGET_FLAG) ) > $(EVIDENCE_DIR)/inventory.json || exit 1; \
+	jq -e '[."rust-suites"[] as $$suite | $$suite.testcases | to_entries[] | select(.value.ignored == false and .value."filter-match".status == "matches") | $$suite."binary-id" + "::" + .key] | sort | if length > 0 then . else error("no expected tests") end' $(EVIDENCE_DIR)/inventory.json > $(EVIDENCE_DIR)/expected-tests.json || exit 1; \
+	$(CARGO_TARGET)/debug/quoin validation suite-context --suite SUITE-001 --expected-tests $(EVIDENCE_DIR)/expected-tests.json --out $(EVIDENCE_DIR)/suite-context.json || exit 1; \
 	status=0; \
 	( cd $(RUST_DIR) && cargo nextest run --workspace --locked --profile evidence $(CARGO_TARGET_FLAG) ) || status=$$?; \
 	test -f $(EVIDENCE_DIR)/junit.xml || { echo "evidence: nextest wrote no JUnit report"; exit 1; }; \
@@ -85,11 +89,13 @@ evidence: build-inputs
 	record_status=0; \
 	$(CARGO_TARGET)/debug/quoin evidence record --repo $(CURDIR) --suite SUITE-001 --kind Unit --adapter junit \
 		--tool "cargo-nextest $$(cargo nextest --version | sed -n '1s/^cargo-nextest //;1s/ .*//p')" \
+		--timestamp "$$(jq -er .timestamp $(EVIDENCE_DIR)/suite-context.json)" \
 		--results $(EVIDENCE_DIR)/junit-traced.xml --json > $(EVIDENCE_DIR)/recorded.json || record_status=$$?; \
 	test $$record_status -le 1 || exit $$record_status; \
 	$(CARGO_TARGET)/debug/quoin matrix --repo $(CURDIR) --json > $(EVIDENCE_DIR)/matrix.json || exit 1; \
 	$(CARGO_TARGET)/debug/quoin validation retain-suite \
 		--run "$$(jq -er .run_path $(EVIDENCE_DIR)/recorded.json)" \
+		--context $(EVIDENCE_DIR)/suite-context.json \
 		--matrix $(EVIDENCE_DIR)/matrix.json --out $(EVIDENCE_DIR)/normal-suite-record.json || exit 1; \
 	if test $$status -ne 0; then exit $$status; else exit $$record_status; fi
 

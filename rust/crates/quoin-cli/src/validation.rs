@@ -65,6 +65,7 @@ pub(crate) fn command() -> Command {
         )
         .subcommand(report::command())
         .subcommand(report::retain_suite_command())
+        .subcommand(report::suite_context_command())
 }
 
 #[implements("FR-235-AC-4")]
@@ -75,6 +76,9 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let Some((subcommand, matches)) = arguments.subcommand() else {
         return Err("validation requires a subcommand".to_owned());
     };
+    if subcommand == "suite-context" {
+        return report::suite_context(matches);
+    }
     if subcommand == "retain-suite" {
         return report::retain_suite(matches);
     }

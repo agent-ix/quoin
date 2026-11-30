@@ -4,8 +4,8 @@
 //! Writing each test case's trace ids into the `JUnit` report.
 //!
 //! The report is rewritten by inserting a `<properties>` element right after
-//! each matched `<testcase>` start tag and changing nothing else, so the
-//! runner's own timings, outcomes and output survive byte for byte. The
+//! each matched `<testcase>` start tag and retaining the traced source path.
+//! The runner's timings, outcomes and output remain unchanged. The
 //! `quoin evidence record` `JUnit` adapter reads the `trace` property and
 //! nothing here judges a result.
 
@@ -35,12 +35,15 @@ fn compiled(pattern: &'static str) -> Regex {
 #[derive(Debug, Default)]
 pub(crate) struct TraceIndex {
     ids: BTreeMap<(String, String), BTreeSet<String>>,
+    paths: BTreeMap<(String, String), BTreeSet<String>>,
 }
 
 impl TraceIndex {
     /// Join the engine's per-file relations to the targets the files compile into.
+    #[implements("FR-033-AC-15")]
     pub(crate) fn build(traces: &[TestTrace], targets: &[Target]) -> Self {
         let mut ids: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+        let mut paths = BTreeMap::<(String, String), BTreeSet<String>>::new();
         for trace in traces {
             // A package's library and binary roots share `src/`, so a file
             // under it matches both. The library owns it: a binary only owns a
@@ -56,12 +59,15 @@ impl TraceIndex {
                     continue;
                 };
                 path.push(trace.symbol.clone());
-                ids.entry((target.binary_id().to_owned(), path.join("::")))
+                let key = (target.binary_id().to_owned(), path.join("::"));
+                paths
+                    .entry(key.clone())
                     .or_default()
-                    .insert(trace.trace_id.clone());
+                    .insert(trace.path.clone());
+                ids.entry(key).or_default().insert(trace.trace_id.clone());
             }
         }
-        Self { ids }
+        Self { ids, paths }
     }
 
     /// Tagged tests the index holds.
@@ -101,6 +107,11 @@ pub(crate) fn annotate(xml: &str, index: &TraceIndex) -> Annotated {
             continue;
         };
         tagged += 1;
+        let source = index
+            .paths
+            .get(&key)
+            .filter(|paths| paths.len() == 1)
+            .and_then(BTreeSet::first);
         seen.insert(key);
         out.push_str(xml.get(last..whole.start()).unwrap_or_default());
         let joined = ids.iter().cloned().collect::<Vec<_>>().join(",");
@@ -108,14 +119,11 @@ pub(crate) fn annotate(xml: &str, index: &TraceIndex) -> Annotated {
             "<properties><property name=\"trace\" value=\"{}\"/></properties>",
             escape(&joined)
         );
-        if closer.as_str().is_empty() {
-            out.push_str(whole.as_str());
-            out.push_str(&property);
-        } else {
-            out.push_str("<testcase");
-            out.push_str(attrs.as_str());
-            out.push('>');
-            out.push_str(&property);
+        out.push_str("<testcase");
+        out.push_str(&source_attributes(attrs.as_str(), source));
+        out.push('>');
+        out.push_str(&property);
+        if !closer.as_str().is_empty() {
             out.push_str("</testcase>");
         }
         last = whole.end();
@@ -152,6 +160,20 @@ fn case_key(attrs: &str) -> (String, String) {
     (classname, name)
 }
 
+fn source_attributes(attributes: &str, source: Option<&String>) -> String {
+    let Some(source) = source else {
+        return attributes.to_owned();
+    };
+    let original = ATTRIBUTE.replace_all(attributes, |capture: &regex::Captures<'_>| {
+        if capture.get(1).is_some_and(|name| name.as_str() == "file") {
+            String::new()
+        } else {
+            capture.get(0).map_or("", |whole| whole.as_str()).to_owned()
+        }
+    });
+    format!("{original} file=\"{}\"", escape(source))
+}
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -185,7 +207,10 @@ mod tests {
                 tags.iter().map(|t| (*t).to_owned()).collect(),
             );
         }
-        TraceIndex { ids }
+        TraceIndex {
+            ids,
+            paths: BTreeMap::new(),
+        }
     }
 
     #[trace("FR-033-AC-15")]
@@ -238,6 +263,12 @@ mod tests {
         }];
         let built = TraceIndex::build(&traces, &lib);
         assert_eq!(built.len(), 1);
+        let xml = r#"<testcase name="ops::tests::x" classname="p" file="wrong.rs"/>"#;
+        let annotated = annotate(xml, &built);
+        let entries = quoin_evidence::adapters::parse_junit(&annotated.xml)
+            .expect("adapter reads source identity")
+            .entries;
+        assert_eq!(entries[0].path.as_deref(), Some("p/src/ops.rs"));
         assert!(
             built
                 .ids
