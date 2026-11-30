@@ -69,6 +69,24 @@ fn json(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).expect("stdout is JSON")
 }
 
+/// A document line as its label and the JSON it states, so object key order is
+/// not compared. A line stating no JSON is compared as text.
+fn stated(line: &str) -> (&str, Option<Value>) {
+    line.split_once(": ")
+        .and_then(|(label, rest)| Some((label, Some(serde_json::from_str(rest).ok()?))))
+        .unwrap_or((line, None))
+}
+
+/// The section of `document` that starts where [`EVIDENCE`] does, line for line.
+fn evidence_of(document: &str) -> Vec<(&str, Option<Value>)> {
+    document
+        .lines()
+        .skip_while(|line| Some(*line) != EVIDENCE.lines().next())
+        .take(EVIDENCE.lines().count())
+        .map(stated)
+        .collect()
+}
+
 #[trace("FR-201-AC-3")]
 #[test]
 fn missing_release_record_inputs_leave_gaps_and_exit_partial() {
@@ -144,10 +162,14 @@ fn release_record_generation_needs_no_git_and_is_repeatable() {
         "Status: not_released",
         "- approval_not_found",
         "`release_not_verified`",
-        EVIDENCE,
     ] {
         assert!(first_text.contains(shown), "{shown}\n{first_text}");
     }
+    assert_eq!(
+        evidence_of(&first_text),
+        EVIDENCE.lines().map(stated).collect::<Vec<_>>(),
+        "{first_text}"
+    );
     assert!(!first_text.contains("Status: released"), "{first_text}");
     let second = generate();
     assert_eq!(

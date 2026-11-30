@@ -152,7 +152,7 @@ control is its own incompleteness.
 
 ## Dependencies
 
-- engineering-assurance FR-024 defines `protected_apparatus`,
+- ix://agent-ix/engineering-assurance/FR-024 defines `protected_apparatus`,
   `negative_controls`, and their entry grammar.
 - FR-065 defines change-assurance verification and the reason/outcome
   precedence this requirement's reasons fold into.

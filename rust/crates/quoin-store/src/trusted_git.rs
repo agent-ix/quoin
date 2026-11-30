@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::io::{Seek, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -145,13 +145,39 @@ fn marked_root(directory: &Path) -> Option<&Path> {
         .find(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())
 }
 
+/// Whether the `.git` entry of `directory` is a repository's: a directory
+/// holding `HEAD`, or a `gitdir:` file. One that cannot be examined counts.
+fn holds_repository(directory: &Path) -> bool {
+    let entry = directory.join(".git");
+    let missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    match std::fs::metadata(&entry) {
+        Ok(metadata) if metadata.is_dir() => entry
+            .join("HEAD")
+            .symlink_metadata()
+            .map_or_else(|error| !missing(&error), |_| true),
+        Ok(metadata) if metadata.is_file() => {
+            let mut prefix = [0; 7];
+            match std::fs::File::open(&entry).and_then(|mut file| file.read_exact(&mut prefix)) {
+                Ok(()) => &prefix == b"gitdir:",
+                Err(error) => error.kind() != std::io::ErrorKind::UnexpectedEof,
+            }
+        }
+        Ok(_) => false,
+        Err(error) => !missing(&error),
+    }
+}
+
 /// Whether `directory` lies in a checkout, from the file system alone. A git
 /// failure there is a failure to read, not the absence of a repository.
+///
+/// Any `.git` in `directory` itself counts. One further up counts only when it
+/// is a repository's, so a stray empty `.git` above is not a checkout.
 #[must_use]
 pub fn is_in_checkout(directory: &Path) -> bool {
-    directory
-        .canonicalize()
-        .is_ok_and(|directory| marked_root(&directory).is_some())
+    directory.canonicalize().is_ok_and(|directory| {
+        directory.join(".git").symlink_metadata().is_ok()
+            || directory.ancestors().skip(1).any(holds_repository)
+    })
 }
 
 /// The root of the work tree holding `directory`: the nearest ancestor with a
@@ -576,4 +602,38 @@ fn untracked_are_ignored(root: &Path, pathspecs: &[&str], content: Content) -> O
         .collect::<Vec<_>>();
     // A nested repository lists as the directory itself and stays unmatched.
     Some(unignored(root, &committed, &inside)?.is_empty())
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "test fixtures may panic")]
+mod tests {
+    use super::is_in_checkout;
+    use ix_trace_rs::trace;
+    use std::fs;
+
+    #[trace("FR-108-AC-8")]
+    #[test]
+    fn only_a_repository_entry_above_makes_a_checkout() {
+        let outer = tempfile::tempdir().expect("outer");
+        let inner = outer.path().join("a/b");
+        fs::create_dir_all(&inner).expect("inner");
+        let entry = outer.path().join(".git");
+        let nearest = outer.path().join("a/.git");
+
+        fs::create_dir(&nearest).expect("stray directory");
+        assert!(!is_in_checkout(&inner), "empty directory above");
+        // The directory's own entry counts whatever it holds.
+        assert!(is_in_checkout(&outer.path().join("a")));
+        fs::remove_dir(&nearest).expect("remove");
+        fs::write(&nearest, "").expect("stray file");
+        assert!(!is_in_checkout(&inner), "empty file above");
+
+        // A stray entry does not hide a repository further up.
+        fs::create_dir(&entry).expect("repository");
+        fs::write(entry.join("HEAD"), "garbage").expect("head");
+        assert!(is_in_checkout(&inner), "broken repository above a stray");
+        fs::remove_dir_all(&entry).expect("remove");
+        fs::write(&entry, "gitdir: /nonexistent\n").expect("linked work tree");
+        assert!(is_in_checkout(&inner), "gitdir file above");
+    }
 }

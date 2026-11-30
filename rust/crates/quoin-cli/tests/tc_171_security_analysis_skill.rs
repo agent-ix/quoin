@@ -64,7 +64,13 @@ fn module(var: &str, sibling: &str, probe: &str) -> PathBuf {
                 .join("../../../..")
                 .join(sibling)
         },
-        PathBuf::from,
+        // The variable may name the package directory or its repository.
+        |configured| {
+            let package = Path::new(sibling)
+                .file_name()
+                .and_then(|name| name.to_str());
+            quoin_test_support::module_dir(configured, package.expect("package name"))
+        },
     );
     // Canonicalised: `quire` rejects `..` in `--module`.
     let root = std::fs::canonicalize(&root).unwrap_or_else(|error| {

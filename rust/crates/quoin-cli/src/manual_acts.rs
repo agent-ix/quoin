@@ -167,7 +167,7 @@ pub(crate) fn discover(
     }
     let mut found = on_disk(repo, directory)?;
     // Outside a git repository nothing is committed and nothing is admitted.
-    let listed = run_git(
+    let listed = git(
         repo,
         &[
             "ls-tree",
@@ -177,7 +177,16 @@ pub(crate) fn discover(
             "--",
             &format!("{directory}/"),
         ],
-    )?;
+    );
+    let listed = match listed {
+        Ok(listed) => listed,
+        // The host has no git: no commit can be read, so the records are the
+        // files on disk and none of them is attributed or admitted.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(found.into_iter().collect());
+        }
+        Err(error) => return Err(format!("cannot run git: {error}")),
+    };
     if listed.status.success() {
         for file in String::from_utf8_lossy(&listed.stdout)
             .split('\0')

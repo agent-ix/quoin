@@ -36,7 +36,7 @@ fn module() -> PathBuf {
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../../spec-objects-security/spec_objects_security")
         },
-        PathBuf::from,
+        |configured| quoin_test_support::module_dir(configured, "spec_objects_security"),
     );
     // Canonicalised: `quire` rejects `..` in `--module`.
     let root = std::fs::canonicalize(&root).unwrap_or_else(|error| {

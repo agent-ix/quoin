@@ -99,7 +99,7 @@ fn security_module() -> PathBuf {
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../../spec-objects-security/spec_objects_security")
         },
-        PathBuf::from,
+        |configured| quoin_test_support::module_dir(configured, "spec_objects_security"),
     );
     assert!(
         root.exists(),

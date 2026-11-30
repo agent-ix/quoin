@@ -434,6 +434,7 @@ fn tc_002_audit_reports_the_obligation_undischarged_until_it_is_stated() {
 
 #[trace("FR-184-AC-26")]
 #[test]
+#[ignore = "needs the FILAMENT_ANALYZE_BIN and QUOIN_TEST_ENGINEERING_ASSURANCE executables, which nothing here provides"]
 fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consumer()
 -> Result<(), String> {
     let Some(binary) = std::env::var_os("FILAMENT_ANALYZE_BIN")

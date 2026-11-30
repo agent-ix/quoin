@@ -49,7 +49,10 @@ rust-deny:
 	cd $(RUST_DIR) && cargo deny check
 
 rust-test: build-inputs
-	cd $(RUST_DIR) && cargo test --workspace --locked $(CARGO_TARGET_FLAG)
+	cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked $(CARGO_TARGET_FLAG)
+	# Alone: other crates enable serde_json/arbitrary_precision, which changes
+	# how quoin-jev reads numbers.
+	cd $(RUST_DIR) && cargo test -p quoin-jev --locked $(CARGO_TARGET_FLAG)
 
 rust-gate: rust-lint rust-deny rust-test workflow-test
 	@echo "rust-gate: fmt, clippy -D warnings, cargo deny, tests and installed workflow scenarios passed"

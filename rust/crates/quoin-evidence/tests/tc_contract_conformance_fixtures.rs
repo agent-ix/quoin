@@ -113,13 +113,14 @@ fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
     assert_eq!(json["symbol"], "contract-v0.1::package::package-constructs");
     assert_eq!(json["outcome"], "pass");
     assert!(json["traceIds"].is_array());
+    // Key order depends on the build's serde_json features; the shape does not.
     assert_eq!(
         json.as_object()
             .unwrap()
             .keys()
             .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["outcome", "symbol", "traceIds"]
+            .collect::<std::collections::BTreeSet<_>>(),
+        ["outcome", "symbol", "traceIds"].into()
     );
 }
 

@@ -142,16 +142,62 @@ fn tc_3513_verify_and_report_evaluate_a_paired_plan() {
 
 fn paired_repo(values: &[(&str, f64)]) -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
-    let assurance = repo.path().join("spec").join("assurance");
+    paired_repo_at(repo.path(), values);
+    repo
+}
+
+fn paired_repo_at(repo: &Path, values: &[(&str, f64)]) {
+    let assurance = repo.join("spec").join("assurance");
     std::fs::create_dir_all(&assurance).unwrap();
     std::fs::write(assurance.join("MP-001.md"), PLAN).unwrap();
-    git(repo.path(), &["init", "--quiet"]);
-    git(repo.path(), &["add", "spec"]);
-    git(repo.path(), &["commit", "--quiet", "-m", "plan"]);
+    git(repo, &["init", "--quiet"]);
+    git(repo, &["add", "spec"]);
+    git(repo, &["commit", "--quiet", "-m", "plan"]);
     for (id, value) in values {
-        record(repo.path(), id, *value);
+        record(repo, id, *value);
     }
-    repo
+}
+
+/// A `.git` above the repository that holds no repository is not a checkout:
+/// `verify` still answers `order_unattested`.
+#[trace("FR-108-AC-8", "FR-132-AC-16")]
+#[test]
+fn tc_3607_a_stray_git_entry_above_the_repository_is_not_a_checkout() {
+    for stray_is_file in [false, true] {
+        let outer = tempfile::tempdir().unwrap();
+        let repo = outer.path().join("repo");
+        paired_repo_at(&repo, &[("run-a", 1.0), ("run-b", 1.0), ("run-c", 2.0)]);
+        std::fs::remove_dir_all(repo.join(".git")).unwrap();
+        let stray = outer.path().join(".git");
+        if stray_is_file {
+            std::fs::write(&stray, "").unwrap();
+        } else {
+            std::fs::create_dir(&stray).unwrap();
+        }
+        let (_, verdict) = verify(&repo);
+        assert!(
+            verdict["reasons"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("order_unattested")),
+            "{verdict}"
+        );
+    }
+}
+
+/// A checkout git cannot read is still a failure, not an unattested order.
+#[trace("FR-108-AC-8")]
+#[test]
+fn tc_3608_a_broken_real_checkout_fails_verify() {
+    let repo = paired_repo(&[("run-a", 1.0), ("run-b", 1.0)]);
+    std::fs::write(repo.path().join(".git/config"), "[broken\n").unwrap();
+    for path in [repo.path().to_path_buf(), repo.path().join("spec")] {
+        let output = quoin(&path, &["measurement", "verify", "--plan", "MP-001"]);
+        assert!(!output.status.success());
+        assert_eq!(output.stdout, [] as [u8; 0]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("git cannot read the checkout"), "{stderr}");
+    }
 }
 
 /// Without a git work tree, or without git at all, the report still renders

@@ -257,13 +257,14 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
             .expect("signed predicate input"),
     )
     .expect("predicate JSON");
+    // Key order depends on the build's serde_json features; the members do not.
     assert_eq!(
         predicate
             .as_object()
             .expect("closed predicate")
             .keys()
             .map(String::as_str)
-            .collect::<Vec<_>>(),
+            .collect::<std::collections::BTreeSet<_>>(),
         [
             "runs",
             "sourceRevision",
@@ -271,6 +272,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
             "testMatrix",
             "version"
         ]
+        .into()
     );
     assert_eq!(predicate["version"], 2);
     assert_eq!(predicate["sourceRevision"], initial_revision);

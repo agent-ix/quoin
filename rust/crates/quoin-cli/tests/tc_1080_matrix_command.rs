@@ -1346,6 +1346,61 @@ fn tc_1080_208_matrix_has_no_strict_flag() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument"));
 }
 
+/// With no git on PATH the matrix of a checkout renders, and a committed
+/// Inspection attestation discharges nothing: no commit can be read for it.
+#[trace("FR-115-AC-6")]
+#[test]
+fn tc_1080_216_without_git_the_matrix_renders_and_admits_no_manual_record() {
+    let fixture = populated();
+    fixture.write(
+        "spec/evidence/inspections/a.json",
+        r#"{"protocol":"quoin.inspection-attestation/v1","targets":[{"target":{"source":"spec/FR-001-example.md","document":"FR-001","id":"FR-001-AC-3","origin":"criterion"},"material":["manifest.yaml"],"questions":[{"id":"Q1","text":"?","finding":"pass","note":""}]}],"procedure":"read","recording_tool":{"name":"recorder","version":"1.0"},"ci_not_applicable_reason":"requires-human-judgement"}"#,
+    );
+    for arguments in [
+        &["init", "--quiet"][..],
+        &["add", "-A"],
+        &[
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "records",
+        ],
+    ] {
+        let status = fixture
+            .command("git")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(arguments)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {arguments:?}");
+    }
+    let no_programs = tempfile::tempdir().unwrap();
+    let output = fixture
+        .command(env!("CARGO_BIN_EXE_quoin"))
+        .args(["matrix", "--module", ".", "--json"])
+        .env("PATH", no_programs.path())
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        statuses(&matrix).get("FR-001-AC-3").map(String::as_str),
+        Some("undischarged")
+    );
+}
+
 /// `quoin matrix` never launches `ix-flow`: an `ix-flow` on PATH that would
 /// leave a marker is never run.
 #[trace("FR-115-AC-13")]

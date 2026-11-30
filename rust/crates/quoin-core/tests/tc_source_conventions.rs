@@ -449,11 +449,16 @@ fn tc_nfr_027_ci_runs_the_rust_gates_without_softening_them() {
     eprintln!("NFR-027 CI gate-config population: 2 files");
 
     assert!(ci_runs_rust_gates(&makefile, &workflow));
-    let narrow_test = makefile.replace(
-        "cargo test --workspace --locked",
-        "cargo test --workspace -p quoin-core",
-    );
-    assert!(!ci_runs_rust_gates(&narrow_test, &workflow));
+    for (recipe, narrowed) in [
+        (
+            "cargo test --workspace --exclude quoin-jev --locked",
+            "cargo test --workspace -p quoin-core",
+        ),
+        ("cargo test -p quoin-jev --locked", "true"),
+    ] {
+        let narrow_test = makefile.replace(recipe, narrowed);
+        assert!(!ci_runs_rust_gates(&narrow_test, &workflow), "{recipe}");
+    }
     let disabled_lint = workflow.replace(
         "      - name: Format and lint\n        run: make rust-lint",
         "      - name: Format and lint\n        if: false\n        run: make rust-lint",
@@ -482,10 +487,14 @@ fn ci_runs_rust_gates(makefile: &str, workflow: &str) -> bool {
         && !workflow.contains("continue-on-error")
 }
 
+/// The whole workspace, in two runs: `quoin-jev` runs alone.
 fn has_full_workspace_test_recipe(makefile: &str) -> bool {
-    makefile.lines().any(|line| {
-        line.trim() == "cd $(RUST_DIR) && cargo test --workspace --locked $(CARGO_TARGET_FLAG)"
-    })
+    [
+        "cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked $(CARGO_TARGET_FLAG)",
+        "cd $(RUST_DIR) && cargo test -p quoin-jev --locked $(CARGO_TARGET_FLAG)",
+    ]
+    .iter()
+    .all(|recipe| makefile.lines().any(|line| line.trim() == *recipe))
 }
 
 fn required_workflow_step(workflow: &str, name: &str, command: &str) -> bool {
@@ -561,8 +570,10 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
     "$CAPABILITY_TOOL",
     "$CONFIGURED_TOOL",
     "$EDITOR",
+    "$OPERATOR_COMMAND",
     "/bin/sh",
     "engineering-assurance",
+    "gh",
     "git",
     "ix-flow",
     "node",
@@ -573,8 +584,15 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
 
 /// Non-literal executor arguments, each keyed by the file that owns it:
 /// `runner_program()` names `ix-flow`; `config edit` starts the operator's own
-/// editor.
+/// editor; `observe` runs the command the operator gives after `--`.
 const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
+    ("quoin-cli/src/ci_collector.rs", "&self.gh", "gh"),
+    ("quoin-cli/src/observe.rs", "program", "$OPERATOR_COMMAND"),
+    (
+        "quoin-cli/src/observe.rs",
+        "argv.first()?",
+        "$OPERATOR_COMMAND",
+    ),
     ("quoin-cli/src/flow.rs", "runner_program()", "ix-flow"),
     ("quoin-cli/src/flow.rs", "resolved", "ix-flow"),
     ("quoin-cli/src/flow.rs", "node_program()", "node"),
