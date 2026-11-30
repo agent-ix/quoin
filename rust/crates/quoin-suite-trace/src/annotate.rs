@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
+use ix_trace_rs::implements;
 use quoin_quire::coverage::TestTrace;
 use regex::Regex;
 
@@ -90,6 +91,7 @@ pub(crate) struct Annotated {
 }
 
 /// Insert a `trace` property into every test case the index knows.
+#[implements("FR-033-AC-15")]
 pub(crate) fn annotate(xml: &str, index: &TraceIndex) -> Annotated {
     let mut out = String::with_capacity(xml.len() + 4096);
     let mut last = 0;

@@ -104,6 +104,7 @@ pub(crate) fn context_command() -> Command {
         )
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-8")]
 pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
     let suite = arguments
         .get_one::<String>("suite")
@@ -128,6 +129,7 @@ pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
     ))
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-8")]
 fn capture_context(
     suite: &str,
     expected: &[String],
@@ -168,6 +170,7 @@ fn capture_context(
     })
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-12")]
 fn retain(
     run: EvidenceRun,
     matrix: MatrixOutput,
@@ -202,6 +205,7 @@ fn retain(
     Ok(context)
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-12")]
 fn cases(run: &EvidenceRun) -> Result<Vec<CaseResult>, String> {
     run.entries
         .iter()
