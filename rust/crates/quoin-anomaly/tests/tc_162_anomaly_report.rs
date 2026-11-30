@@ -243,6 +243,7 @@ fn a_row_carries_every_key_as_authored_and_states_absent_values_as_absent() {
         "assessment",
         "affected",
         "releaseRationale",
+        "verification",
         "fixingChange",
         "rationaleChange",
     ]);
@@ -254,6 +255,7 @@ fn a_row_carries_every_key_as_authored_and_states_absent_values_as_absent() {
     assert_eq!(identified["resolution"], Value::Null);
     assert_eq!(identified["assessment"], json!([]));
     assert_eq!(identified["affected"], json!([]));
+    assert_eq!(identified["verification"], json!([]));
     assert_eq!(identified["title"], "Fixture identified");
     let wont_fix = &json["anomalies"][1];
     assert_eq!(wont_fix["severity"], "major");
