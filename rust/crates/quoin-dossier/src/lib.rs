@@ -194,6 +194,20 @@ mod tests {
     }
 
     #[cfg(not(feature = "test-stubs"))]
+    const M1_M2_DOCUMENT_IDS: [&str; 10] = [
+        "DOS-SRS",
+        "DOS-ARCH",
+        "DOS-TRACE",
+        "DOS-RMM",
+        "DOS-VR",
+        "DOS-SOUP",
+        "DOS-ANOM",
+        "DOS-RISK",
+        "DOS-RMP",
+        "DOS-REL",
+    ];
+
+    #[cfg(not(feature = "test-stubs"))]
     #[trace("FR-191-AC-18")]
     #[test]
     fn the_m1_and_m2_registry_selects_and_exports_ten_documents_in_dossier_order() {
@@ -218,18 +232,7 @@ mod tests {
             }
         }
 
-        let expected = [
-            "DOS-SRS",
-            "DOS-ARCH",
-            "DOS-TRACE",
-            "DOS-RMM",
-            "DOS-VR",
-            "DOS-SOUP",
-            "DOS-ANOM",
-            "DOS-RISK",
-            "DOS-RMP",
-            "DOS-REL",
-        ];
+        let expected = M1_M2_DOCUMENT_IDS;
         let generators = builtin_generators(crate::testing::sources())
             .into_iter()
             .take(expected.len())
@@ -300,7 +303,7 @@ mod tests {
             "0123456789012345678901234567890123456789",
         );
         assert_eq!(
-            args[1..1 + expected.len()],
+            args[1..=expected.len()],
             expected.map(|id| out.path().join(format!("{id}.md")).display().to_string())
         );
         assert!(args.windows(2).any(|pair| pair == ["--bundle-id", "DOS"]));
