@@ -82,14 +82,16 @@ evidence: build-inputs
 	test -f $(EVIDENCE_DIR)/junit.xml || { echo "evidence: nextest wrote no JUnit report"; exit 1; }; \
 	( cd $(RUST_DIR) && cargo run --locked --quiet $(CARGO_TARGET_FLAG) -p quoin-suite-trace -- \
 		--repo $(CURDIR) --junit $(EVIDENCE_DIR)/junit.xml --out $(EVIDENCE_DIR)/junit-traced.xml ) || exit 1; \
+	record_status=0; \
 	$(CARGO_TARGET)/debug/quoin evidence record --repo $(CURDIR) --suite SUITE-001 --kind Unit --adapter junit \
 		--tool "cargo-nextest $$(cargo nextest --version | sed -n '1s/^cargo-nextest //;1s/ .*//p')" \
-		--results $(EVIDENCE_DIR)/junit-traced.xml --json > $(EVIDENCE_DIR)/recorded.json || exit 1; \
+		--results $(EVIDENCE_DIR)/junit-traced.xml --json > $(EVIDENCE_DIR)/recorded.json || record_status=$$?; \
+	test $$record_status -le 1 || exit $$record_status; \
 	$(CARGO_TARGET)/debug/quoin matrix --repo $(CURDIR) --json > $(EVIDENCE_DIR)/matrix.json || exit 1; \
 	$(CARGO_TARGET)/debug/quoin validation retain-suite \
 		--run "$$(jq -er .run_path $(EVIDENCE_DIR)/recorded.json)" \
 		--matrix $(EVIDENCE_DIR)/matrix.json --out $(EVIDENCE_DIR)/normal-suite-record.json || exit 1; \
-	exit $$status
+	if test $$status -ne 0; then exit $$status; else exit $$record_status; fi
 
 # Narrow external parser check for the GSN Mermaid output. Run through
 # locked-build.sh and supply the real parser explicitly; an unset path is a
