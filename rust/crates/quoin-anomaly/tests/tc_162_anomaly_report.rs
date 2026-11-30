@@ -1376,3 +1376,32 @@ fn output_bytes_repeat_for_each_fail_on_configuration() {
         );
     }
 }
+
+#[trace("FR-162-AC-1")]
+#[test]
+fn repository_report_excludes_example_anomalies_but_explicit_example_scope_reads_them() {
+    let root = tempfile::tempdir().expect("temporary repository");
+    let spec = root.path().join("spec/anomalies");
+    let example = root.path().join("docs/examples/project/spec/anomalies");
+    std::fs::create_dir_all(&spec).unwrap();
+    std::fs::create_dir_all(&example).unwrap();
+    let record =
+        "---\nid: AN-001\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n";
+    std::fs::write(spec.join("real.md"), record).unwrap();
+    std::fs::write(
+        example.join("example.md"),
+        record.replace("AN-001", "AN-999"),
+    )
+    .unwrap();
+    let report = build_report(root.path(), &[]).unwrap();
+    assert_eq!(
+        report
+            .anomalies
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
+        ["AN-001"]
+    );
+    let explicit = build_report(&example, &[]).unwrap();
+    assert_eq!(explicit.anomalies[0].id, "AN-999");
+}

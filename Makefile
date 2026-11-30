@@ -15,7 +15,7 @@ QUIRE ?= quire
 # make spec-validation QUIRE_MODULE_ARGS='--module /tmp/modules/spec-artifacts-iso --module /tmp/modules/spec-artifacts-process ...'
 QUIRE_MODULE_ARGS ?=
 
-.PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-gate build-inputs help evidence real-tool-test test-real mutation-test wave2-validation spec-validation test-sacm-interop
+.PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-gate build-inputs help evidence test-real spec-validation test-sacm-interop
 
 build: rust-build
 
@@ -84,18 +84,12 @@ evidence: build-inputs
 		--repo $(CURDIR) --junit $(EVIDENCE_DIR)/junit.xml --out $(EVIDENCE_DIR)/junit-traced.xml ) || exit 1; \
 	$(CARGO_TARGET)/debug/quoin evidence record --repo $(CURDIR) --suite SUITE-001 --kind Unit --adapter junit \
 		--tool "cargo-nextest $$(cargo nextest --version | sed -n '1s/^cargo-nextest //;1s/ .*//p')" \
-		--results $(EVIDENCE_DIR)/junit-traced.xml || exit 1; \
+		--results $(EVIDENCE_DIR)/junit-traced.xml --json > $(EVIDENCE_DIR)/recorded.json || exit 1; \
+	$(CARGO_TARGET)/debug/quoin matrix --repo $(CURDIR) --json > $(EVIDENCE_DIR)/matrix.json || exit 1; \
+	$(CARGO_TARGET)/debug/quoin validation retain-suite \
+		--run "$$(jq -er .run_path $(EVIDENCE_DIR)/recorded.json)" \
+		--matrix $(EVIDENCE_DIR)/matrix.json --out $(EVIDENCE_DIR)/normal-suite-record.json || exit 1; \
 	exit $$status
-
-# Focused Wave 2 verification: replay the ignored real-tool checks and the
-# behavioral mutation kernels, then transcribe each result into Quoin's own
-# evidence store. Run through locked-build.sh; the script retains raw outputs
-# under target/wave2-evidence-mutation/.
-# `make real-tool-test` is also supported on a clean checkout: build the
-# recorder CLI before the runner invokes `quoin evidence record`.
-real-tool-test: build-inputs
-	cd $(RUST_DIR) && cargo build --locked -p quoin-cli --bin quoin $(CARGO_TARGET_FLAG)
-	python3 tests/scripts/real_tool_test.py
 
 # Narrow external parser check for the GSN Mermaid output. Run through
 # locked-build.sh and supply the real parser explicitly; an unset path is a
@@ -119,14 +113,6 @@ test-sacm-interop:
 	  cd "$(RUST_DIR)" && QUOIN_SACM_INTEROP_FIXTURE="$$export_file" cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-assurance --features e2e-sacm-interop --test tc_sacm_export export_external_interop_fixture -- --exact; \
 	  cp "$$export_file" "$$import_file"; \
 	  cd "$(CURDIR)" && QUOIN_SACM_TOOL="$(QUOIN_SACM_TOOL)" QUOIN_SACM_INTEROP_FIXTURE="$$import_file" python3 tests/scripts/test_sacm_interop.py
-
-mutation-test:
-	python3 tests/scripts/behavioral_mutation_test.py
-
-wave2-validation: build-inputs
-	cd $(RUST_DIR) && cargo build --locked --package quoin-cli --bin quoin $(CARGO_TARGET_FLAG)
-	@set +e; $(MAKE) real-tool-test; real_status=$$?; $(MAKE) mutation-test; mutation_status=$$?; \
-	  set -e; test $$real_status -eq 0 && test $$mutation_status -eq 0
 
 # Set IX_FLOW_PACKAGE to a built local ix-flow package when testing a host API
 # change before its npmjs release; dependencies still resolve from npmjs.

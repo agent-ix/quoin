@@ -113,16 +113,14 @@ OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/absolute/path/to/local-osv-db \
   --output-file /absolute/path/to/report.json
 ```
 
-`make real-tool-test` runs this replay when `QUOIN_TEST_OSV_REPORT` and
-`QUOIN_OSV_MIRROR_DATE` are set. To replay one file by hand through the Rust adapter and
-SOUP join:
+Replay an authentic report through the Rust adapter and SOUP join:
 
 ```sh
 cd rust
 QUOIN_TEST_OSV_REPORT=/absolute/path/to/report.json \
-  env -u CARGO_TARGET_DIR /home/peter/dev/worktrees/locked-build.sh "$PWD/target" \
-  cargo test -p quoin-cli --bin quoin -- --ignored \
-  tc_osv_scanner_authentic_ecosystem_report_is_parsed_and_joined
+  QUOIN_OSV_MIRROR_DATE=2026-11-29 \
+  cargo test -p quoin-soup --lib \
+  tc_osv_scanner_authentic_ecosystem_report_is_parsed_and_joined -- --ignored --test-threads=4
 ```
 
 The path must be absolute. This test reads the supplied report without rewriting it;

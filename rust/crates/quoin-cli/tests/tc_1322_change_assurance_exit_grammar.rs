@@ -183,6 +183,24 @@ fn a_valid_receipt_with_proofs_reports_integrity_not_checked() {
     assert_eq!(proof["integrity_statement_digest"], serde_json::Value::Null);
     assert_eq!(proof["integrity_tag_object_id"], serde_json::Value::Null);
 
+    let (retained, _) = emitted_receipt(root.path(), "candidate-1");
+    let verified = verify(root.path(), &retained, "candidate-1");
+    assert_eq!(verified.status.code(), Some(0));
+    let value: serde_json::Value =
+        serde_json::from_slice(&verified.stdout).expect("verification JSON");
+    assert_eq!(
+        value["proofs"][0]["integrity_checkpoint_status"],
+        "not_configured"
+    );
+    let mut plain_arguments = inputs(root.path(), "candidate-1");
+    plain_arguments.retain(|argument| argument != "--json");
+    let plain_verified = run_with(
+        "verify-receipt",
+        &["--input", retained.to_str().expect("path")],
+        &plain_arguments,
+    );
+    assert!(text(&plain_verified.stdout).contains("proof integrity: not checked (not_configured)"));
+
     arguments.retain(|argument| argument != "--json");
     let plain = run_with("receipt", &[], &arguments);
     assert_eq!(plain.status.code(), Some(0), "{}", text(&plain.stderr));

@@ -222,6 +222,7 @@ fn run_record_with_anomaly_documents(
     retained_location: &str,
     anomaly_documents: Option<&[crate::validation::EmbeddedFile]>,
 ) -> serde_json::Value {
+    let tool_version = tool_version.trim_end();
     serde_json::json!({
         "schemaVersion": 1,
         "tool": "quoin",
@@ -1157,7 +1158,7 @@ mod tests {
             "/repo/spec/evidence/runs/SELFTEST/run.json",
         );
         assert_eq!(record["tool"], "quoin");
-        assert_eq!(record["toolVersion"], "0.38.2\n");
+        assert_eq!(record["toolVersion"], "0.38.2");
         assert_eq!(record["os"], std::env::consts::OS);
         assert_eq!(record["architecture"], std::env::consts::ARCH);
         assert_eq!(record["suite"], "SELFTEST");

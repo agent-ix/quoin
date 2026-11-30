@@ -34,7 +34,7 @@ use crate::declarations::VocabularyDeclaration;
 /// path and reads the disk fails the gate. The walk and the reads stay in the
 /// command shell — which is where a CLI's I/O belongs — and the decision
 /// crosses the boundary as bytes.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocumentSource {

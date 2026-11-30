@@ -907,7 +907,19 @@ fn a_missing_history_and_a_malformed_binding_are_refused_naming_the_input() {
 #[test]
 fn coverage_soup_and_anomaly_members_equal_the_views_they_are_built_from() {
     let repo = full();
+    repo.write(
+        "docs/examples/project/spec/anomalies/AN-999.md",
+        "---\nid: AN-999\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n",
+    );
     let snapshot = repo.snapshot(&repo.run());
+
+    assert!(
+        !snapshot["anomalies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == "AN-999")
+    );
 
     let matrix: Value = serde_json::from_str(&repo.ok(&[
         "matrix",

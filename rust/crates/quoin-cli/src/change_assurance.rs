@@ -428,6 +428,7 @@ fn receipt_response(response: Response, json: bool, verified: bool) -> Result<Re
                 "candidate_revision",
                 "outcome",
                 "reasons",
+                "proofs",
             ];
             let mut output = serde_json::Map::new();
             for field in fields {

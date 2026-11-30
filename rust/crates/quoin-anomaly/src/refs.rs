@@ -49,7 +49,13 @@ fn markdown_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), AnomalyErro
 /// Returns an error when `scope` cannot be read.
 pub fn anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
     let mut files = Vec::new();
-    markdown_files(scope, &mut files)?;
+    let specification = scope.join("spec");
+    let root = if specification.is_dir() {
+        specification.as_path()
+    } else {
+        scope
+    };
+    markdown_files(root, &mut files)?;
     files.sort();
     let mut out = Vec::new();
     for path in files {
