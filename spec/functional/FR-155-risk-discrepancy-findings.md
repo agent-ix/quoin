@@ -34,7 +34,7 @@ benefit-risk record covers a residual risk when it lists that risk
 ([FR-103](ix://agent-ix/spec-objects-safety/FR-103)). When no region resolves, the finding
 `decision-without-region` carries in `refs.region_missing` the reason, spelled as [FR-146](./FR-146-risk-advise-policy-cells.md) spells its tokens: `level-not-in-policy` when a level is not
 in the policy's lists, `level-not-assessed` when a level is `unknown`, `not_assessed` or `not_applicable`,
-`cell-not-in-policy` when the policy lists no region for the pair of levels, `policy-not-found` when the residual
+`policy-not-found` when the residual
 risk names no policy or a policy that is not loaded, `policy-ambiguous` when it names more than one, or
 `estimate-not-found` when the estimate it references is not loaded or was skipped for breaking its type's contract.
 
@@ -91,7 +91,7 @@ waiting for a residual-risk record.
 | FR-155-AC-11 | Every finding in JSON has exactly the keys `finding` and `refs`, and every `refs` has exactly the keys of the table above; findings are in the stated order. | Test |
 | FR-155-AC-12 | The same fixture yields the same findings with and without `--strict`, and the Markdown of each finding with a region contains "the policy marks this cell as" followed by the region. | Test |
 | FR-155-AC-13 | Two residual risks on different policies each show their own policy id and their own region. | Test |
-| FR-155-AC-14 | An `accepted` or `not_accepted` residual risk whose policy is not loaded, whose references name two policies, whose pair of levels the policy lists no region for, or whose estimate is not loaded, each yield `decision-without-region` with `refs.region_missing` `policy-not-found`, `policy-ambiguous`, `cell-not-in-policy` and `estimate-not-found` respectively. | Test |
+| FR-155-AC-14 | An `accepted` or `not_accepted` residual risk whose policy is not loaded, whose references name two policies, or whose estimate is not loaded, each yield `decision-without-region` with `refs.region_missing` `policy-not-found`, `policy-ambiguous` and `estimate-not-found` respectively. | Test |
 
 ## Dependencies
 

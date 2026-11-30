@@ -437,7 +437,7 @@ fn an_undeclared_level_or_a_marker_gives_a_finding_and_no_region() {
 
 #[trace("FR-146-AC-11")]
 #[test]
-fn a_pair_the_policy_lists_no_region_for_is_a_cell_finding_not_a_level_finding() {
+fn a_policy_listing_no_region_for_a_pair_stops_the_report() {
     let c = corpus();
     chain(&c);
     let text = std::fs::read_to_string(c.dir.path().join("POL-1.md")).unwrap();
@@ -446,14 +446,11 @@ fn a_pair_the_policy_lists_no_region_for_is_a_cell_finding_not_a_level_finding()
         text.replace("| Minor | Rare | Low |\n", ""),
     )
     .unwrap();
-    let json = c.json();
-    let entry = cell(&json, "EST-B");
-    assert_eq!(tokens(entry), ["cell-not-in-policy"]);
-    assert_eq!(
-        entry["findings"][0]["names"],
-        serde_json::json!(["Minor", "Rare", "POL-1"])
-    );
-    assert_eq!(entry["region"], Value::Null);
+    let error = advise(c.dir.path(), &modules()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Record);
+    for named in ["POL-1", "Severity 'Minor', Probability 'Rare'"] {
+        assert!(error.message.contains(named), "{}", error.message);
+    }
 }
 
 #[trace("FR-146-AC-6")]
@@ -1159,7 +1156,7 @@ fn every_fr145_through_fr148_fixture_is_read_only() {
     each_estimate_shows_the_region_its_policy_cell_names();
     a_pre_control_estimate_takes_the_policy_of_its_situation_and_is_not_compared();
     an_undeclared_level_or_a_marker_gives_a_finding_and_no_region();
-    a_pair_the_policy_lists_no_region_for_is_a_cell_finding_not_a_level_finding();
+    a_policy_listing_no_region_for_a_pair_stops_the_report();
     no_policy_and_two_policies_show_no_region();
     control_links_are_tested_by_their_edges_alone();
     entries_with_different_gap_counts_are_ordered_by_estimate_id();

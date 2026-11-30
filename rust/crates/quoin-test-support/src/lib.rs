@@ -24,6 +24,18 @@ impl Drop for StagingPath {
     }
 }
 
+/// The module directory a `*_DIR` variable names: `configured` itself when it
+/// holds `manifest.yaml`, else its `package` directory (a repository checkout).
+#[must_use]
+pub fn module_dir(configured: impl Into<PathBuf>, package: &str) -> PathBuf {
+    let configured = configured.into();
+    if configured.join("manifest.yaml").is_file() {
+        configured
+    } else {
+        configured.join(package)
+    }
+}
+
 /// Atomically write a non-executable fixture into place.
 ///
 /// The contents are synced and the writable file handle is closed before the

@@ -155,7 +155,8 @@ fn on_disk(repo: &str, directory: &str) -> Result<BTreeMap<String, Vec<u8>>, Str
 /// missing or edited, or a signed record removed without an admitted signature,
 /// is refused, so none can be dropped from a read. A committed file is read as
 /// its committed bytes, so a checkout that converted its line endings still
-/// attributes it.
+/// attributes it. A host without git has no commit to compare with and reads
+/// the files on disk.
 #[implements("FR-116-AC-22")]
 pub(crate) fn discover(
     repo: &str,
@@ -167,7 +168,7 @@ pub(crate) fn discover(
     }
     let mut found = on_disk(repo, directory)?;
     // Outside a git repository nothing is committed and nothing is admitted.
-    let listed = run_git(
+    let listed = git(
         repo,
         &[
             "ls-tree",
@@ -177,7 +178,16 @@ pub(crate) fn discover(
             "--",
             &format!("{directory}/"),
         ],
-    )?;
+    );
+    let listed = match listed {
+        Ok(listed) => listed,
+        // The host has no git: no commit can be read, so the records are the
+        // files on disk and none of them is attributed or admitted.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(found.into_iter().collect());
+        }
+        Err(error) => return Err(format!("cannot run git: {error}")),
+    };
     if listed.status.success() {
         for file in String::from_utf8_lossy(&listed.stdout)
             .split('\0')

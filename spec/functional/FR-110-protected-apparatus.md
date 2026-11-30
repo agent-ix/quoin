@@ -205,7 +205,7 @@ and never rejects.
 
 ## Dependencies
 
-- engineering-assurance FR-024 defines `protected_apparatus`,
+- ix://agent-ix/engineering-assurance/FR-024 defines `protected_apparatus`,
   `negative_controls`, and the resolver rules this requirement implements.
 - FR-044 defines the store, intake and comparison; FR-107 the ratchet;
   FR-108 the checker.

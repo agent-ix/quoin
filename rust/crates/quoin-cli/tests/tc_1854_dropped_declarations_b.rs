@@ -179,7 +179,7 @@ fn soup_module() -> PathBuf {
     let from_home = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join("dev/spec-objects-security/spec_objects_security"));
     let root = std::env::var_os("SPEC_OBJECTS_SECURITY_DIR")
-        .map(PathBuf::from)
+        .map(|configured| quoin_test_support::module_dir(configured, "spec_objects_security"))
         .or_else(|| Some(beside.clone()).filter(|path| path.is_dir()))
         .or(from_home)
         .unwrap_or(beside);

@@ -134,7 +134,7 @@ engine change.
 ## Dependencies
 
 - **Upstream**: [FR-191](./FR-191-dossier-command.md); spec-artifacts-process FR-018 (the `threat-model` `document_kind`);
-  spec-objects-security FR-025 (`protects` and `safeguards`), FR-026 (`scopes`) and FR-027; spec-objects-architecture
+  spec-objects-security FR-025 (`protects` and `safeguards`), ix://agent-ix/spec-objects-security/FR-026 (`scopes`) and FR-027; spec-objects-architecture
   `connection`, `data_sink`, `carries`, `crosses` and `delivers_to` (PLAT-1532, PLAT-1440); the `covers` verb (PLAT-1657); the quire-rs
   relation report and `flow_rules` (FR-096; PLAT-1537, PLAT-1538), which must be delivered before the checks evaluate.
 - **Downstream**: PLAT-1543.

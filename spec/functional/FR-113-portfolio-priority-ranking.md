@@ -128,7 +128,7 @@ requirement's tests trace against directly.
   stays inside.
 - FR-107 defines the stage-verdict machinery this reuses "usable evidence" from, and
   the `target` progress distance this requirement's `gap` generalizes.
-- engineering-assurance FR-020 owns `objective`'s `direction` and `bound`; FR-026
-  (PLAT-967) owns the steering fields `weight`, `value_half_life` and `budget` this
+- engineering-assurance FR-020 owns `objective`'s `direction` and `bound`;
+  ix://agent-ix/engineering-assurance/FR-026 (PLAT-967) owns the steering fields `weight`, `value_half_life` and `budget` this
   requirement reads, declared advisory and structurally excluded from
   `DecisionRule::holds` and from the plan's measurement definition.
