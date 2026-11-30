@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use std::io::Read as _;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
@@ -408,6 +409,7 @@ fn parse_selection(raw: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "proof_id": proof_id, "attestation_id": attestation_id }))
 }
 
+#[implements("FR-065-AC-24", "FR-068-AC-6")]
 fn receipt_response(response: Response, json: bool, verified: bool) -> Result<Response, String> {
     if !response.outcome.carries_payload() {
         return Ok(response);

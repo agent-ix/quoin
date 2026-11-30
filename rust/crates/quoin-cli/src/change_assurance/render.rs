@@ -7,6 +7,7 @@
 
 use ix_trace_rs::implements;
 
+#[implements("FR-068-AC-13", "FR-068-AC-14", "FR-065-AC-24")]
 pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Result<String, String> {
     let record_id = receipt
         .get("record_id")

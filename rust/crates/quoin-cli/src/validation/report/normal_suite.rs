@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use clap::{Arg, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_assurance::matrix::MatrixOutput;
 use quoin_core::protocol::Response;
 use quoin_evidence::types::RunRecord as EvidenceRun;
@@ -56,6 +57,7 @@ pub(crate) fn command() -> Command {
         )
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-3", "FR-217-AC-12")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let run_path = super::required_path(arguments, "run")?;
     let matrix_path = super::required_path(arguments, "matrix")?;
@@ -86,6 +88,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_slice(&bytes).map_err(|error| format!("parse {}: {error}", path.display()))
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-12")]
 fn retain(
     run: EvidenceRun,
     matrix: MatrixOutput,
@@ -117,6 +120,7 @@ fn retain(
     })
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-12")]
 fn cases(run: &EvidenceRun) -> Result<Vec<CaseResult>, String> {
     run.entries
         .iter()
@@ -133,6 +137,7 @@ fn cases(run: &EvidenceRun) -> Result<Vec<CaseResult>, String> {
         .collect()
 }
 
+#[implements("FR-217-AC-1", "FR-218-AC-2")]
 pub(super) fn validate(record: &RunRecord) -> Result<(), String> {
     let Some(normal) = &record.normal_suite else {
         return Ok(());
@@ -148,6 +153,7 @@ pub(super) fn validate(record: &RunRecord) -> Result<(), String> {
     Ok(())
 }
 
+#[implements("FR-217-AC-1", "FR-218-AC-2")]
 pub(super) fn coverage(records: &[RunRecord], reasons: &mut Vec<String>) -> Vec<CriterionCoverage> {
     let mut rows = Vec::new();
     for record in records {
@@ -208,6 +214,7 @@ pub(super) fn coverage(records: &[RunRecord], reasons: &mut Vec<String>) -> Vec<
     rows
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-11")]
 pub(super) fn apply_feature_coverage(features: &mut Vec<Coverage>, criteria: &[CriterionCoverage]) {
     let keys = criteria
         .iter()
@@ -251,6 +258,7 @@ pub(super) fn apply_feature_coverage(features: &mut Vec<Coverage>, criteria: &[C
     features.sort_by(|a, b| (&a.tool, &a.fr).cmp(&(&b.tool, &b.fr)));
 }
 
+#[implements("FR-217-AC-1")]
 pub(super) fn append_coverage(rows: &[CriterionCoverage], lines: &mut Vec<String>) {
     if rows.is_empty() {
         return;

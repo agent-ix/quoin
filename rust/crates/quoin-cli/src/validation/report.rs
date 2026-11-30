@@ -448,6 +448,7 @@ fn build_report(paths: &[PathBuf]) -> Result<ValidationReport, String> {
     })
 }
 
+#[implements("FR-217-AC-1", "FR-218-AC-2")]
 fn validation_documents(
     records: &[RunRecord],
 ) -> (
@@ -638,6 +639,7 @@ fn feature_target(target: &str, repository_namespace: &str) -> Option<String> {
     (namespace == repository_namespace && is_fr_id(feature)).then(|| feature.to_owned())
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-10")]
 fn ratings_for_feature(
     documents: &[quoin_completeness::BundleDocument],
     state: &FeatureRatingState,

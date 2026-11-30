@@ -215,6 +215,7 @@ fn run_record(
     )
 }
 
+#[implements("FR-236-AC-1", "FR-236-AC-8")]
 fn run_record_with_anomaly_documents(
     tool_version: &str,
     timestamp: &str,
