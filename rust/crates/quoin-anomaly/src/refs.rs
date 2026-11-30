@@ -23,19 +23,25 @@ pub struct RefEntry {
     pub impact: String,
 }
 
-fn markdown_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), AnomalyError> {
+fn markdown_files(
+    root: &Path,
+    skip: Option<&Path>,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), AnomalyError> {
     let entries = std::fs::read_dir(root).map_err(|error| AnomalyError::io(root, &error))?;
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name();
-        if matches!(name.to_str(), Some(".git" | "target" | "node_modules")) {
+        if matches!(name.to_str(), Some(".git" | "target" | "node_modules"))
+            || skip.is_some_and(|skip| path == skip)
+        {
             continue;
         }
         let Ok(kind) = entry.file_type() else {
             continue;
         };
         if kind.is_dir() {
-            markdown_files(&path, out)?;
+            markdown_files(&path, skip, out)?;
         } else if path.extension().is_some_and(|extension| extension == "md") {
             out.push(path);
         }
@@ -45,19 +51,32 @@ fn markdown_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), AnomalyErro
 
 /// Every `Anomaly` document under `scope`, sorted by path, with its text.
 ///
+/// This is what `quoin anomaly check` verifies: every record in the scope,
+/// the worked examples under `docs/examples/` included.
+///
+/// # Errors
+///
+/// Returns an error when `scope` cannot be read.
+pub fn anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
+    documents(scope, None)
+}
+
+/// The `Anomaly` documents of the product in `scope`: every one
+/// [`anomaly_documents`] reads except the worked examples under the scope's
+/// own `docs/examples/`, which describe an example project, not this one. An
+/// example directory given as the scope is read in full.
+///
 /// # Errors
 ///
 /// Returns an error when `scope` cannot be read.
 #[implements("FR-162-AC-1")]
-pub fn anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
+pub fn product_anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
+    documents(scope, Some(&scope.join("docs").join("examples")))
+}
+
+fn documents(scope: &Path, skip: Option<&Path>) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
     let mut files = Vec::new();
-    let specification = scope.join("spec");
-    let root = if specification.is_dir() {
-        specification.as_path()
-    } else {
-        scope
-    };
-    markdown_files(root, &mut files)?;
+    markdown_files(scope, skip, &mut files)?;
     files.sort();
     let mut out = Vec::new();
     for path in files {
@@ -153,7 +172,7 @@ impl CorpusIds {
 /// Returns an error when `scope` cannot be read.
 pub fn corpus_ids(scope: &Path) -> Result<CorpusIds, AnomalyError> {
     let mut files = Vec::new();
-    markdown_files(scope, &mut files)?;
+    markdown_files(scope, None, &mut files)?;
     let mut ids = CorpusIds::default();
     for path in files {
         let Ok(text) = std::fs::read_to_string(&path) else {

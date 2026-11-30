@@ -1405,3 +1405,44 @@ fn repository_report_excludes_example_anomalies_but_explicit_example_scope_reads
     let explicit = build_report(&example, &[]).unwrap();
     assert_eq!(explicit.anomalies[0].id, "AN-999");
 }
+
+#[trace("FR-162-AC-1")]
+#[test]
+fn check_reads_every_anomaly_and_the_report_leaves_out_only_examples() {
+    let root = tempfile::tempdir().expect("temporary repository");
+    let record = |id: &str| {
+        format!(
+            "---\nid: {id}\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n"
+        )
+    };
+    for (path, id) in [
+        ("spec/anomalies/AN-001.md", "AN-001"),
+        ("AN-002.md", "AN-002"),
+        ("docs/examples/project/spec/anomalies/AN-999.md", "AN-999"),
+    ] {
+        let file = root.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, record(id)).unwrap();
+    }
+    let checked = quoin_anomaly::anomaly_documents(root.path()).unwrap();
+    assert_eq!(
+        checked
+            .iter()
+            .map(|(path, _)| path.strip_prefix(root.path()).unwrap().to_path_buf())
+            .collect::<Vec<_>>(),
+        [
+            PathBuf::from("AN-002.md"),
+            PathBuf::from("docs/examples/project/spec/anomalies/AN-999.md"),
+            PathBuf::from("spec/anomalies/AN-001.md"),
+        ]
+    );
+    let report = build_report(root.path(), &[]).unwrap();
+    assert_eq!(
+        report
+            .anomalies
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
+        ["AN-001", "AN-002"]
+    );
+}

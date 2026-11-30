@@ -71,21 +71,41 @@ spec-validation:
 # `quoin evidence record`. Needs `cargo install cargo-nextest --locked`.
 # The tests' own exit status is returned after the run is recorded, so a red
 # suite is recorded as red rather than skipped.
+#
+# As in `rust-test`, `quoin-jev` is built and run apart from the rest of the
+# workspace (other crates enable serde_json/arbitrary_precision). Both parts
+# are listed in the expected-test inventory and their reports are combined
+# into the one recorded run. nextest's store is placed under the selected
+# Cargo target directory, so CARGO_TARGET_DIR is honoured.
 EVIDENCE_DIR := $(CARGO_TARGET)/nextest/evidence
+NEXTEST_STORE_CONFIG := $(CARGO_TARGET)/nextest-store.toml
+NEXTEST_FLAGS := --locked $(CARGO_TARGET_FLAG) --tool-config-file quoin:$(NEXTEST_STORE_CONFIG)
+NEXTEST_WORKSPACE := --workspace --exclude quoin-jev
+NEXTEST_JEV := -p quoin-jev
 
 evidence: build-inputs
 	@command -v cargo-nextest >/dev/null || { echo "evidence: cargo-nextest is not installed (cargo install cargo-nextest --locked)"; exit 1; }
 	@( cd $(RUST_DIR) && cargo build --locked --quiet $(CARGO_TARGET_FLAG) -p quoin-cli --bin quoin ) || exit 1; \
 	mkdir -p $(EVIDENCE_DIR); \
-	rm -f $(EVIDENCE_DIR)/junit.xml $(EVIDENCE_DIR)/junit-traced.xml; \
-	( cd $(RUST_DIR) && cargo nextest list --workspace --locked --message-format json $(CARGO_TARGET_FLAG) ) > $(EVIDENCE_DIR)/inventory.json || exit 1; \
-	jq -e '[."rust-suites"[] as $$suite | $$suite.testcases | to_entries[] | select(.value.ignored == false and .value."filter-match".status == "matches") | $$suite."binary-id" + "::" + .key] | sort | if length > 0 then . else error("no expected tests") end' $(EVIDENCE_DIR)/inventory.json > $(EVIDENCE_DIR)/expected-tests.json || exit 1; \
-	$(CARGO_TARGET)/debug/quoin validation suite-context --suite SUITE-001 --expected-tests $(EVIDENCE_DIR)/expected-tests.json --out $(EVIDENCE_DIR)/suite-context.json || exit 1; \
+	rm -f $(EVIDENCE_DIR)/junit.xml $(EVIDENCE_DIR)/junit-workspace.xml $(EVIDENCE_DIR)/junit-jev.xml $(EVIDENCE_DIR)/junit-traced.xml; \
+	printf '[store]\ndir = "%s"\n' "$(CARGO_TARGET)/nextest" > $(NEXTEST_STORE_CONFIG) || exit 1; \
+	( cd $(RUST_DIR) && cargo nextest list $(NEXTEST_WORKSPACE) --message-format json $(NEXTEST_FLAGS) ) > $(EVIDENCE_DIR)/inventory-workspace.json || exit 1; \
+	( cd $(RUST_DIR) && cargo nextest list $(NEXTEST_JEV) --message-format json $(NEXTEST_FLAGS) ) > $(EVIDENCE_DIR)/inventory-jev.json || exit 1; \
+	$(CARGO_TARGET)/debug/quoin validation suite-context --suite SUITE-001 \
+		--nextest-list $(EVIDENCE_DIR)/inventory-workspace.json --nextest-list $(EVIDENCE_DIR)/inventory-jev.json \
+		--out $(EVIDENCE_DIR)/suite-context.json || exit 1; \
 	status=0; \
-	( cd $(RUST_DIR) && cargo nextest run --workspace --locked --profile evidence $(CARGO_TARGET_FLAG) ) || status=$$?; \
-	test -f $(EVIDENCE_DIR)/junit.xml || { echo "evidence: nextest wrote no JUnit report"; exit 1; }; \
+	( cd $(RUST_DIR) && cargo nextest run $(NEXTEST_WORKSPACE) --profile evidence $(NEXTEST_FLAGS) ) || status=$$?; \
+	test -f $(EVIDENCE_DIR)/junit.xml || { echo "evidence: nextest wrote no JUnit report for the workspace"; exit 1; }; \
+	mv $(EVIDENCE_DIR)/junit.xml $(EVIDENCE_DIR)/junit-workspace.xml || exit 1; \
+	jev_status=0; \
+	( cd $(RUST_DIR) && cargo nextest run $(NEXTEST_JEV) --profile evidence $(NEXTEST_FLAGS) ) || jev_status=$$?; \
+	test -f $(EVIDENCE_DIR)/junit.xml || { echo "evidence: nextest wrote no JUnit report for quoin-jev"; exit 1; }; \
+	mv $(EVIDENCE_DIR)/junit.xml $(EVIDENCE_DIR)/junit-jev.xml || exit 1; \
+	test $$status -ne 0 || status=$$jev_status; \
 	( cd $(RUST_DIR) && cargo run --locked --quiet $(CARGO_TARGET_FLAG) -p quoin-suite-trace -- \
-		--repo $(CURDIR) --junit $(EVIDENCE_DIR)/junit.xml --out $(EVIDENCE_DIR)/junit-traced.xml ) || exit 1; \
+		--repo $(CURDIR) --junit $(EVIDENCE_DIR)/junit-workspace.xml --junit $(EVIDENCE_DIR)/junit-jev.xml \
+		--out $(EVIDENCE_DIR)/junit-traced.xml ) || exit 1; \
 	record_status=0; \
 	$(CARGO_TARGET)/debug/quoin evidence record --repo $(CURDIR) --suite SUITE-001 --kind Unit --adapter junit \
 		--tool "cargo-nextest $$(cargo nextest --version | sed -n '1s/^cargo-nextest //;1s/ .*//p')" \

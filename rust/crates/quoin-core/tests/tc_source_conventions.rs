@@ -599,6 +599,12 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("quoin-cli/src/config.rs", "&editor", "$EDITOR"),
     ("quoin-dossier/src/export.rs", "&options.quire", "quire"),
     ("quoin-cli/src/selftest.rs", "binary", "quoin"),
+    // `validation suite-context` observes the version of the running quoin.
+    (
+        "quoin-cli/src/validation/report/normal_suite.rs",
+        "&quoin",
+        "quoin",
+    ),
     (
         "quoin-cli/src/selftest.rs",
         "runner",

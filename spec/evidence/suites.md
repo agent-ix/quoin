@@ -66,7 +66,12 @@ obligation. `make evidence` closes that gap in three steps:
 1. `cargo nextest run --profile evidence` runs the Rust workspace and writes
    JUnit XML (profile in `rust/.config/nextest.toml`). It needs
    `cargo install cargo-nextest --locked`. Doc tests are not run by nextest.
-2. `quoin-suite-trace` asks the quire engine, which defines the tag grammar, for
+   As in `make rust-test`, `quoin-jev` is built and run on its own, because
+   other crates change how it reads JSON numbers. Both parts are in the
+   expected-test inventory that `quoin validation suite-context` captures
+   before the run, under the identity each test is recorded with.
+2. `quoin-suite-trace` combines the two reports into one run, asks the quire
+   engine, which defines the tag grammar, for
    every test symbol and the ids it verifies, joins each to the name nextest
    reported (binary id and module path, from `cargo metadata`), and inserts
    `<property name="trace" value="ID,ID"/>` into that test case. It parses no

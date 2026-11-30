@@ -245,8 +245,21 @@ fn a_run_with_no_sibling_checkouts_invokes_the_installed_command_and_probes_no_r
     let record: Value =
         serde_json::from_slice(&std::fs::read(&out).expect("record")).expect("record JSON");
     assert_eq!(record["results"][0]["status"], "pass", "{record}");
-    assert_eq!(record["results"][0]["stderr"], record["toolVersion"]);
+    // The case's stderr is kept as written; `toolVersion` drops the trailing
+    // newline of the `--version` line.
+    let stderr = record["results"][0]["stderr"]
+        .as_str()
+        .expect("case stderr");
+    let version = record["toolVersion"].as_str().expect("tool version");
+    assert!(!version.is_empty(), "{record}");
+    assert_eq!(stderr.trim_end(), version);
     assert!(record.get("runEnvironment").is_none(), "{record}");
+    // The record can be published, so it names its file, not this machine's
+    // directory.
+    assert_eq!(record["retainedLocation"], "record.json", "{record}");
+    let text = std::fs::read_to_string(&out).expect("record text");
+    let local = installation.path("");
+    assert!(!text.contains(local.to_string_lossy().as_ref()), "{text}");
 }
 
 #[trace("FR-236-AC-7")]
