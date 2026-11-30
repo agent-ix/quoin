@@ -345,35 +345,7 @@ fn signoff_interprets_engineering_assurance_results() {
     assert_eq!(accepted["principalMatchesRatedBy"], true);
     assert_eq!(accepted["meaningPresent"], true);
 
-    std::fs::write(
-        repository.join("validation-report.json"),
-        r#"{"ratedBy":"quality","status":"incomplete"}"#,
-    )
-    .expect("incomplete report");
-    std::fs::write(
-        repository.join("validation-report.md"),
-        "# Incomplete report\n",
-    )
-    .expect("incomplete Markdown");
-    git(&repository, &["add", "."]);
-    git(&repository, &["commit", "-m", "Incomplete report"]);
-    let incomplete_report = verify(&repository, &allowed_signers, &verifier);
-    assert_eq!(incomplete_report["status"], "not_accepted");
-    assert_eq!(incomplete_report["reason"], "report_incomplete");
-    assert_eq!(incomplete_report["reportStatus"], "incomplete");
-    assert_eq!(incomplete_report["signatureValid"], true);
-    std::fs::write(
-        repository.join("validation-report.json"),
-        r#"{"ratedBy":"quality","status":"complete"}"#,
-    )
-    .expect("complete report");
-    std::fs::write(
-        repository.join("validation-report.md"),
-        "# Complete report\n",
-    )
-    .expect("complete Markdown");
-    git(&repository, &["add", "."]);
-    git(&repository, &["commit", "-m", "Complete report"]);
+    assert_incomplete_report_refused(&repository, &allowed_signers, &verifier);
 
     set_result("signed_untrusted", "unmapped", "", true);
     assert_eq!(
@@ -491,4 +463,36 @@ fn signoff_sends_the_exact_versioned_request_to_engineering_assurance() {
             "allowed_signers": allowed_signers,
         })
     );
+}
+
+fn assert_incomplete_report_refused(repository: &Path, allowed_signers: &Path, verifier: &Path) {
+    std::fs::write(
+        repository.join("validation-report.json"),
+        r#"{"ratedBy":"quality","status":"incomplete"}"#,
+    )
+    .expect("incomplete report");
+    std::fs::write(
+        repository.join("validation-report.md"),
+        "# Incomplete report\n",
+    )
+    .expect("incomplete Markdown");
+    git(repository, &["add", "."]);
+    git(repository, &["commit", "-m", "Incomplete report"]);
+    let incomplete_report = verify(repository, allowed_signers, verifier);
+    assert_eq!(incomplete_report["status"], "not_accepted");
+    assert_eq!(incomplete_report["reason"], "report_incomplete");
+    assert_eq!(incomplete_report["reportStatus"], "incomplete");
+    assert_eq!(incomplete_report["signatureValid"], true);
+    std::fs::write(
+        repository.join("validation-report.json"),
+        r#"{"ratedBy":"quality","status":"complete"}"#,
+    )
+    .expect("complete report");
+    std::fs::write(
+        repository.join("validation-report.md"),
+        "# Complete report\n",
+    )
+    .expect("complete Markdown");
+    git(repository, &["add", "."]);
+    git(repository, &["commit", "-m", "Complete report"]);
 }

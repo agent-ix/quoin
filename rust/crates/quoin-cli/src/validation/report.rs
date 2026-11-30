@@ -1551,7 +1551,7 @@ fn verify_signoff(
         .pointer("/signer/principal")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let (report_status, expected_principal) = report_metadata(&report_directory)?;
+    let (report_status, expected_principal) = report_metadata(report_directory)?;
     let meaning = value
         .pointer("/signed_off_meaning/values")
         .and_then(Value::as_array)
@@ -1669,16 +1669,21 @@ fn committed_on_disk(repo: &Path, revision: &str, file: &Path) -> bool {
     committed.is_some_and(|committed| trusted_git::holds(repo, name, &committed))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SignoffChecks {
+    #[serde(flatten)]
     signer: SignerChecks,
     meaning_present: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SignerChecks {
+    #[serde(rename = "signerMapped")]
     mapped: bool,
     signature_valid: bool,
+    #[serde(rename = "principalMatchesRatedBy")]
     principal_matches: bool,
 }
 
@@ -1688,10 +1693,7 @@ fn signoff_result(status: &str, reason: Option<&str>, checks: SignoffChecks) -> 
     SignoffResult {
         status: status.to_owned(),
         reason: reason.map(str::to_owned),
-        signature_valid: checks.signer.signature_valid,
-        signer_mapped: checks.signer.mapped,
-        principal_matches_rated_by: checks.signer.principal_matches,
-        meaning_present: checks.meaning_present,
+        checks,
         report_status: "not provided".to_owned(),
     }
 }
@@ -1701,10 +1703,8 @@ fn signoff_result(status: &str, reason: Option<&str>, checks: SignoffChecks) -> 
 struct SignoffResult {
     status: String,
     reason: Option<String>,
-    signature_valid: bool,
-    signer_mapped: bool,
-    principal_matches_rated_by: bool,
-    meaning_present: bool,
+    #[serde(flatten)]
+    checks: SignoffChecks,
     report_status: String,
 }
 
