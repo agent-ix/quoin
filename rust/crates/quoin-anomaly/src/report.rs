@@ -15,6 +15,7 @@ mod render;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ix_trace_rs::implements;
 use serde::Serialize;
 
 use crate::carried::{CarriedAnomaly, read_carried};
@@ -78,6 +79,7 @@ pub struct Affected {
 }
 
 /// One listed anomaly.
+#[implements("FR-162-AC-3")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportRow {
@@ -232,6 +234,7 @@ fn shown(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+#[implements("FR-162-AC-3")]
 fn row_of(path: &Path, record: Record) -> Result<ReportRow, AnomalyError> {
     let located = locate(path)?;
     let fixing = fixing_change(&history_of(located.as_ref()), &record);
