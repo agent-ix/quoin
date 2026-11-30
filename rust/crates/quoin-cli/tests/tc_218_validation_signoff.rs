@@ -32,12 +32,11 @@ fn git(repository: &Path, arguments: &[&str]) -> Output {
 
 fn verify(repository: &Path, allowed_signers: &Path, verifier: &Path) -> Value {
     let output = invoke(repository, allowed_signers, verifier);
-    assert!(
-        output.status.success(),
-        "sign-off verifier failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).expect("rendered sign-off facts are JSON")
+
+    let value: Value =
+        serde_json::from_slice(&output.stdout).expect("rendered sign-off facts are JSON");
+    assert_eq!(output.status.success(), value["status"] == "accepted");
+    value
 }
 
 fn invoke(repository: &Path, allowed_signers: &Path, verifier: &Path) -> Output {
@@ -174,7 +173,7 @@ impl SignedReportFixture {
             .expect("report written");
         std::fs::write(
             self.repository.join("validation-report.json"),
-            format!(r#"{{"ratedBy":"{rated_by}"}}"#),
+            format!(r#"{{"ratedBy":"{rated_by}","status":"complete"}}"#),
         )
         .expect("report JSON written");
         git(
@@ -260,11 +259,8 @@ fn signoff_verification_resolves_relative_repository_and_output_paths() {
         .current_dir(&repository)
         .output()
         .expect("sign-off verification command runs");
-    assert!(
-        output.status.success(),
-        "sign-off verifier failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+
+    assert_eq!(output.status.code(), Some(1));
     let result: Value = serde_json::from_slice(&output.stdout).expect("sign-off output is JSON");
     assert_eq!(result["status"], "not_accepted");
     assert_eq!(result["reason"], "unsigned");
@@ -285,11 +281,8 @@ fn signoff_verification_resolves_relative_repository_and_output_paths() {
         .current_dir(temp.path())
         .output()
         .expect("sign-off verification command runs from the parent directory");
-    assert!(
-        output.status.success(),
-        "sign-off verifier failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+
+    assert_eq!(output.status.code(), Some(1));
     let result: Value = serde_json::from_slice(&output.stdout).expect("sign-off output is JSON");
     assert_eq!(result["status"], "not_accepted");
     assert_eq!(result["reason"], "unsigned");
@@ -311,7 +304,7 @@ fn signoff_interprets_engineering_assurance_results() {
     std::fs::write(repository.join("validation-report.md"), "# Report\n").expect("report written");
     std::fs::write(
         repository.join("validation-report.json"),
-        r#"{"ratedBy":"quality"}"#,
+        r#"{"ratedBy":"quality","status":"complete"}"#,
     )
     .expect("report JSON written");
     git(&repository, &["add", "."]);
@@ -351,6 +344,8 @@ fn signoff_interprets_engineering_assurance_results() {
     assert_eq!(accepted["status"], "accepted");
     assert_eq!(accepted["principalMatchesRatedBy"], true);
     assert_eq!(accepted["meaningPresent"], true);
+
+    assert_incomplete_report_refused(&repository, &allowed_signers, &verifier);
 
     set_result("signed_untrusted", "unmapped", "", true);
     assert_eq!(
@@ -420,7 +415,7 @@ fn signoff_sends_the_exact_versioned_request_to_engineering_assurance() {
     std::fs::write(repository.join("validation-report.md"), "# Report\n").expect("report written");
     std::fs::write(
         repository.join("validation-report.json"),
-        r#"{"ratedBy":"quality"}"#,
+        r#"{"ratedBy":"quality","status":"complete"}"#,
     )
     .expect("report JSON written");
     git(&repository, &["add", "."]);
@@ -468,4 +463,36 @@ fn signoff_sends_the_exact_versioned_request_to_engineering_assurance() {
             "allowed_signers": allowed_signers,
         })
     );
+}
+
+fn assert_incomplete_report_refused(repository: &Path, allowed_signers: &Path, verifier: &Path) {
+    std::fs::write(
+        repository.join("validation-report.json"),
+        r#"{"ratedBy":"quality","status":"incomplete"}"#,
+    )
+    .expect("incomplete report");
+    std::fs::write(
+        repository.join("validation-report.md"),
+        "# Incomplete report\n",
+    )
+    .expect("incomplete Markdown");
+    git(repository, &["add", "."]);
+    git(repository, &["commit", "-m", "Incomplete report"]);
+    let incomplete_report = verify(repository, allowed_signers, verifier);
+    assert_eq!(incomplete_report["status"], "not_accepted");
+    assert_eq!(incomplete_report["reason"], "report_incomplete");
+    assert_eq!(incomplete_report["reportStatus"], "incomplete");
+    assert_eq!(incomplete_report["signatureValid"], true);
+    std::fs::write(
+        repository.join("validation-report.json"),
+        r#"{"ratedBy":"quality","status":"complete"}"#,
+    )
+    .expect("complete report");
+    std::fs::write(
+        repository.join("validation-report.md"),
+        "# Complete report\n",
+    )
+    .expect("complete Markdown");
+    git(repository, &["add", "."]);
+    git(repository, &["commit", "-m", "Complete report"]);
 }

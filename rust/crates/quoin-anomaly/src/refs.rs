@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
 use serde::Serialize;
 
 use crate::error::AnomalyError;
@@ -47,9 +48,16 @@ fn markdown_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), AnomalyErro
 /// # Errors
 ///
 /// Returns an error when `scope` cannot be read.
+#[implements("FR-162-AC-1")]
 pub fn anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
     let mut files = Vec::new();
-    markdown_files(scope, &mut files)?;
+    let specification = scope.join("spec");
+    let root = if specification.is_dir() {
+        specification.as_path()
+    } else {
+        scope
+    };
+    markdown_files(root, &mut files)?;
     files.sort();
     let mut out = Vec::new();
     for path in files {

@@ -21,6 +21,12 @@ use serde_json::{Value, json};
 
 use super::EMBEDDED_EXTERNAL_TOOLS_INDEX;
 
+mod normal_suite;
+pub(super) use normal_suite::{
+    command as retain_suite_command, context as suite_context,
+    context_command as suite_context_command, run as retain_suite,
+};
+
 const SIGNATURE_REQUEST: &str = "engineering-assurance.signature-verify-request/v1";
 const SIGNATURE_RESULT: &str = "engineering-assurance.signature-verify-result/v1";
 const SIGNED_OFF_MEANING: &str = "tool-validation-accepted";
@@ -84,11 +90,29 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             .map(PathBuf::from)
             .or_else(|| find_executable("engineering-assurance"))
             .ok_or_else(|| "engineering-assurance is unavailable on PATH".to_owned())?;
-        let verification = verify_signoff(&executable, &allowed, &repo, &report_directory)?;
-        return Ok(Response::ok(json!({
-            "rendered": serde_json::to_string_pretty(&verification)
-                .map_err(|error| error.to_string())?
-        })));
+        let mut verification = verify_signoff(&executable, &allowed, &repo, &report_directory)?;
+        if verification.report_status == "not provided" {
+            verification.report_status =
+                std::fs::read(report_directory.join("validation-report.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .and_then(|value| {
+                        value
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_else(|| "not provided".to_owned());
+        }
+        let payload = json!({"rendered": serde_json::to_string_pretty(&verification).map_err(|error| error.to_string())?});
+        return Ok(if verification.status == "accepted" {
+            Response::ok(payload)
+        } else {
+            Response::partial(
+                payload,
+                &CoreError::new(CoreErrorCode::Rejected, "validation sign-off not accepted"),
+            )
+        });
     }
 
     if arguments.get_one::<String>("repo").is_some()
@@ -123,7 +147,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct RunRecord {
     schema_version: u32,
@@ -140,9 +164,13 @@ struct RunRecord {
     #[serde(default)]
     external_tools: Vec<ExternalToolEvidence>,
     retained_location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    normal_suite: Option<normal_suite::NormalSuite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_tests: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct CaseResult {
     id: String,
@@ -153,14 +181,14 @@ struct CaseResult {
     stderr: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ValidationInputs {
     provided: bool,
     documents: Vec<DocumentSource>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct AnomalySet {
     provided: bool,
@@ -168,7 +196,7 @@ struct AnomalySet {
     documents: Vec<DocumentSource>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ExternalToolEvidence {
     tool_id: String,
@@ -192,6 +220,9 @@ struct ExternalToolEntry {
 #[serde(rename_all = "camelCase")]
 struct ValidationReport {
     status: String,
+    scope: String,
+    normal_suites: Vec<normal_suite::NormalSuite>,
+    criterion_coverage: Vec<normal_suite::CriterionCoverage>,
     tools: Vec<ToolRun>,
     intended_use: Vec<IntendedUse>,
     results: Vec<ReportCase>,
@@ -265,6 +296,7 @@ struct Coverage {
 struct RatingEvidence {
     id: String,
     rating: String,
+    status: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -288,6 +320,7 @@ struct AnomalyProducer {
 #[serde(rename_all = "camelCase")]
 struct KnownAnomaly {
     tool: String,
+    source: String,
     anomaly: String,
     title: String,
     severity: String,
@@ -327,8 +360,10 @@ fn build_report(paths: &[PathBuf]) -> Result<ValidationReport, String> {
     let records = read_run_records(paths)?;
     let (intended_use, mut reasons, documents_by_tool) = validation_documents(&records);
     let (tools, results) = summarize_runs(&records, &intended_use, &mut reasons);
-    let (coverage, feature_ratings_by_tool) =
+    let (mut coverage, feature_ratings_by_tool) =
         feature_coverage(&records, &documents_by_tool, &results);
+    let criterion_coverage = normal_suite::coverage(&records, &mut reasons);
+    normal_suite::apply_feature_coverage(&mut coverage, &criterion_coverage);
     let mut high_risk_by_tool = BTreeMap::<String, BTreeSet<String>>::new();
     for item in &coverage {
         if feature_ratings_by_tool
@@ -356,6 +391,7 @@ fn build_report(paths: &[PathBuf]) -> Result<ValidationReport, String> {
         .iter()
         .filter(|record| record.tool == "quoin")
         .filter_map(|record| record.validation_inputs.as_ref())
+        .filter(|inputs| inputs.provided)
         .flat_map(|inputs| inputs.documents.iter().cloned())
         .collect::<Vec<_>>();
     let external_tools_index = embedded_external_tools_index(EMBEDDED_EXTERNAL_TOOLS_INDEX);
@@ -389,6 +425,17 @@ fn build_report(paths: &[PathBuf]) -> Result<ValidationReport, String> {
     };
     Ok(ValidationReport {
         status: status.to_owned(),
+        scope: if records.iter().any(|record| record.normal_suite.is_some()) {
+            "normal suite with supplemental runs"
+        } else {
+            "self-test subset"
+        }
+        .to_owned(),
+        normal_suites: records
+            .iter()
+            .filter_map(|record| record.normal_suite.clone())
+            .collect(),
+        criterion_coverage,
         tools,
         intended_use,
         results,
@@ -406,6 +453,7 @@ fn build_report(paths: &[PathBuf]) -> Result<ValidationReport, String> {
     })
 }
 
+#[implements("FR-217-AC-1", "FR-218-AC-2")]
 fn validation_documents(
     records: &[RunRecord],
 ) -> (
@@ -414,10 +462,13 @@ fn validation_documents(
     BTreeMap<String, Vec<DocumentSource>>,
 ) {
     let mut by_path = BTreeMap::<(String, String), String>::new();
-    let mut provided = false;
+    let mut provided_tools = BTreeSet::new();
     for record in records {
         if let Some(inputs) = &record.validation_inputs {
-            provided |= inputs.provided;
+            if !inputs.provided {
+                continue;
+            }
+            provided_tools.insert(record.tool.as_str());
             for document in &inputs.documents {
                 by_path
                     .entry((record.tool.clone(), document.path.clone()))
@@ -458,8 +509,16 @@ fn validation_documents(
         .iter()
         .map(|document| format!("unreadable validation input {}", document.path))
         .collect::<Vec<_>>();
-    if !provided {
-        reasons.push("validation inputs not provided".to_owned());
+    for record in records {
+        if !provided_tools.contains(record.tool.as_str()) {
+            reasons.push(format!(
+                "validation inputs not provided for {}",
+                record.tool
+            ));
+        }
+        if !intended_use.iter().any(|item| item.tool == record.tool) {
+            reasons.push(format!("intended use not provided for {}", record.tool));
+        }
     }
     if intended_use.is_empty() {
         reasons.push("intended use not provided".to_owned());
@@ -585,6 +644,7 @@ fn feature_target(target: &str, repository_namespace: &str) -> Option<String> {
     (namespace == repository_namespace && is_fr_id(feature)).then(|| feature.to_owned())
 }
 
+#[implements("FR-217-AC-1", "FR-217-AC-10")]
 fn ratings_for_feature(
     documents: &[quoin_completeness::BundleDocument],
     state: &FeatureRatingState,
@@ -623,6 +683,9 @@ fn ratings_for_feature(
         if let Some(document) = candidates.get(*occurrence) {
             ratings.push(RatingEvidence {
                 id: rating_id.clone(),
+                status: field(&document.frontmatter, "status")
+                    .unwrap_or("not stated")
+                    .to_owned(),
                 rating: field(&document.frontmatter, "rating")
                     .unwrap_or("not provided")
                     .to_owned(),
@@ -645,8 +708,14 @@ fn read_run_records(paths: &[PathBuf]) -> Result<Vec<RunRecord>, String> {
     for path in paths {
         let raw = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read run record {}: {error}", path.display()))?;
-        let record: RunRecord = serde_json::from_str(&raw)
+        let mut record: RunRecord = serde_json::from_str(&raw)
             .map_err(|error| format!("cannot parse run record {}: {error}", path.display()))?;
+        if let Some(version) = &mut record.tool_version {
+            *version = version.trim_end().to_owned();
+        }
+        if let Some(set) = &mut record.anomaly_set {
+            set.producer_version = set.producer_version.trim_end().to_owned();
+        }
         if record.schema_version != 1 {
             return Err(format!(
                 "run record {} has unsupported schemaVersion {}",
@@ -660,7 +729,7 @@ fn read_run_records(paths: &[PathBuf]) -> Result<Vec<RunRecord>, String> {
         for case in &record.results {
             if !matches!(
                 case.status.as_str(),
-                "pass" | "fail" | "error" | "not-executed"
+                "pass" | "fail" | "error" | "skip" | "not-executed"
             ) {
                 return Err(format!(
                     "run record {} has unknown case status {:?}",
@@ -669,6 +738,7 @@ fn read_run_records(paths: &[PathBuf]) -> Result<Vec<RunRecord>, String> {
                 ));
             }
         }
+        normal_suite::validate(&record)?;
         records.push(record);
     }
     records.sort_by(|left, right| {
@@ -844,9 +914,15 @@ fn known_anomalies(
         left.high_process_risk_features
             .is_empty()
             .cmp(&right.high_process_risk_features.is_empty())
-            .then_with(|| (&left.tool, &left.anomaly).cmp(&(&right.tool, &right.anomaly)))
+            .then_with(|| {
+                (&left.tool, &left.anomaly, &left.source).cmp(&(
+                    &right.tool,
+                    &right.anomaly,
+                    &right.source,
+                ))
+            })
     });
-    anomalies.dedup_by(|left, right| left.tool == right.tool && left.anomaly == right.anomaly);
+    anomalies.dedup_by(|left, right| left.tool == right.tool && left.source == right.source);
     let all_provided =
         !producers.is_empty() && producers.iter().all(|row| row.status == "provided");
     let any_provided = producers.iter().any(|row| row.status == "provided");
@@ -935,6 +1011,7 @@ fn anomalies_for_record(
             });
             KnownAnomaly {
                 tool: record.tool.clone(),
+                source: row.path.clone(),
                 anomaly: row.id.clone(),
                 title: row.title.clone().unwrap_or_else(|| "not stated".to_owned()),
                 severity: row
@@ -990,7 +1067,15 @@ fn embedded_anomaly_report(documents: &[DocumentSource]) -> Result<quoin_anomaly
         std::fs::write(&path, document.raw.as_bytes())
             .map_err(|error| format!("materialize embedded anomaly {}: {error}", document.path))?;
     }
-    quoin_anomaly::build_report(&scope, &[]).map_err(|error| error.to_string())
+    let mut report = quoin_anomaly::build_report(&scope, &[]).map_err(|error| error.to_string())?;
+    for row in &mut report.anomalies {
+        row.path = Path::new(&row.path)
+            .strip_prefix(&scope)
+            .map_err(|error| error.to_string())?
+            .to_string_lossy()
+            .replace('\\', "/");
+    }
+    Ok(report)
 }
 
 fn embedded_external_tools_index(bytes: Option<&[u8]>) -> ExternalToolsIndexState {
@@ -1162,6 +1247,7 @@ fn render_markdown(report: &ValidationReport) -> String {
     append_intended_use(report, &mut lines);
     append_results(report, &mut lines);
     append_coverage(report, &mut lines);
+    normal_suite::append_coverage(&report.criterion_coverage, &mut lines);
     append_known_anomalies(report, &mut lines);
     append_external_tools(report, &mut lines);
     append_incomplete_reasons(report, &mut lines);
@@ -1172,9 +1258,14 @@ fn render_markdown(report: &ValidationReport) -> String {
 #[implements("FR-217-AC-1")]
 fn render_tool_section(report: &ValidationReport) -> Vec<String> {
     let mut lines = vec![
+        "---\nid: validation-report\ntitle: Tool validation report\n---".to_owned(),
         "# Tool validation report".to_owned(),
         String::new(),
         format!("Status: `{}`", report.status),
+        format!("Scope: {}", report.scope),
+        String::new(),
+        "Evidence completeness describes the presence of required run evidence. Coverage and test outcomes are reported separately.".to_owned(),
+        "This report does not record independent acceptance or independent kit verification.".to_owned(),
         String::new(),
         "## Tools as run".to_owned(),
         String::new(),
@@ -1185,7 +1276,7 @@ fn render_tool_section(report: &ValidationReport) -> Vec<String> {
         lines.push(format!(
             "| {} | {} | {} | {} | {} | {} | {} |",
             cell(&tool.name),
-            cell(&tool.version),
+            cell(tool.version.trim_end()),
             cell(&tool.os),
             cell(&tool.architecture),
             cell(&tool.suite),
@@ -1236,11 +1327,21 @@ fn append_results(report: &ValidationReport, lines: &mut Vec<String>) {
 #[implements("FR-217-AC-12")]
 #[implements("FR-218-AC-3")]
 fn append_coverage(report: &ValidationReport, lines: &mut Vec<String>) {
+    let unrated = report
+        .coverage
+        .iter()
+        .filter(|row| row.rating_status == "unrated")
+        .map(|row| format!("{} {}", row.tool, row.fr))
+        .collect::<Vec<_>>();
+    if !unrated.is_empty() {
+        lines.push(format!("unrated features: {}", unrated.join(", ")));
+    }
     lines.extend([
         String::new(),
         "## Coverage".to_owned(),
         String::new(),
-        "| Tool | FR | Rating | Rating status | Rating IDs | Cases | Result |".to_owned(),
+        "| Tool | FR | Rating | Rating status | Rating IDs and authored status | Cases | Result |"
+            .to_owned(),
         "| --- | --- | --- | --- | --- | --- | --- |".to_owned(),
     ]);
     for item in &report.coverage {
@@ -1254,7 +1355,7 @@ fn append_coverage(report: &ValidationReport, lines: &mut Vec<String>) {
                 &item
                     .ratings
                     .iter()
-                    .map(|rating| rating.id.as_str())
+                    .map(|rating| format!("{} ({})", rating.id, rating.status))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -1279,7 +1380,7 @@ fn append_known_anomalies(report: &ValidationReport, lines: &mut Vec<String>) {
         lines.push(format!(
             "Anomaly set: {} {} — {}.",
             cell(&producer.tool),
-            cell(&producer.version),
+            cell(producer.version.trim_end()),
             cell(&producer.status)
         ));
     }
@@ -1289,9 +1390,9 @@ fn append_known_anomalies(report: &ValidationReport, lines: &mut Vec<String>) {
         lines.push("none known".to_owned());
     } else {
         lines.extend([
-            "| Tool | Anomaly | Title | Severity | Safety impact | Affected FRs | Status |"
+            "| Tool | Anomaly | Title | Severity | Safety impact | Affected FRs | Status | Source |"
                 .to_owned(),
-            "| --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+            "| --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
         ]);
         for anomaly in &report.known_anomalies.anomalies {
             let title = anomaly.highlight.as_ref().map_or_else(
@@ -1299,14 +1400,15 @@ fn append_known_anomalies(report: &ValidationReport, lines: &mut Vec<String>) {
                 |highlight| format!("{} ({highlight})", anomaly.title),
             );
             lines.push(format!(
-                "| {} | {} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} | {} |",
                 cell(&anomaly.tool),
                 cell(&anomaly.anomaly),
                 cell(&title),
                 cell(&anomaly.severity),
                 cell(&anomaly.safety_impact),
                 cell(&anomaly.affected_frs.join(", ")),
-                cell(&anomaly.status)
+                cell(&anomaly.status),
+                cell(&anomaly.source)
             ));
         }
     }
@@ -1408,7 +1510,7 @@ fn verify_signoff(
     allowed_signers: &Path,
     repo: &Path,
     report_directory: &Path,
-) -> Result<Value, String> {
+) -> Result<SignoffResult, String> {
     let Some((repo, report_directory, revision)) = report_revision(repo, report_directory)? else {
         return Ok(signoff_result(
             "not_accepted",
@@ -1454,19 +1556,7 @@ fn verify_signoff(
         .pointer("/signer/principal")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let report_json_path = report_directory.join("validation-report.json");
-    let report_json = std::fs::read_to_string(&report_json_path).map_err(|error| {
-        format!(
-            "validation report JSON is not readable at {}: {error}",
-            report_json_path.display()
-        )
-    })?;
-    let report_value: Value = serde_json::from_str(&report_json)
-        .map_err(|error| format!("validation report JSON is invalid: {error}"))?;
-    let expected_principal = report_value
-        .get("ratedBy")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let (report_status, expected_principal) = report_metadata(&report_directory)?;
     let meaning = value
         .pointer("/signed_off_meaning/values")
         .and_then(Value::as_array)
@@ -1488,10 +1578,12 @@ fn verify_signoff(
         ("not_accepted", Some("signer_mismatch"))
     } else if !meaning_present {
         ("not_accepted", Some("meaning_missing"))
+    } else if report_status != "complete" {
+        ("not_accepted", Some("report_incomplete"))
     } else {
         ("accepted", None)
     };
-    Ok(signoff_result(
+    let mut answer = signoff_result(
         result_status,
         reason,
         SignoffChecks {
@@ -1502,7 +1594,9 @@ fn verify_signoff(
             },
             meaning_present,
         },
-    ))
+    );
+    answer.report_status = report_status;
+    Ok(answer)
 }
 
 #[implements("FR-218-AC-4")]
@@ -1580,30 +1674,67 @@ fn committed_on_disk(repo: &Path, revision: &str, file: &Path) -> bool {
     committed.is_some_and(|committed| trusted_git::holds(repo, name, &committed))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SignoffChecks {
+    #[serde(flatten)]
     signer: SignerChecks,
     meaning_present: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SignerChecks {
+    #[serde(rename = "signerMapped")]
     mapped: bool,
     signature_valid: bool,
+    #[serde(rename = "principalMatchesRatedBy")]
     principal_matches: bool,
 }
 
 #[implements("FR-218-AC-4")]
 #[implements("FR-218-AC-5")]
-fn signoff_result(status: &str, reason: Option<&str>, checks: SignoffChecks) -> Value {
-    json!({
-        "status": status,
-        "reason": reason,
-        "signatureValid": checks.signer.signature_valid,
-        "signerMapped": checks.signer.mapped,
-        "principalMatchesRatedBy": checks.signer.principal_matches,
-        "meaningPresent": checks.meaning_present,
-    })
+fn signoff_result(status: &str, reason: Option<&str>, checks: SignoffChecks) -> SignoffResult {
+    SignoffResult {
+        status: status.to_owned(),
+        reason: reason.map(str::to_owned),
+        checks,
+        report_status: "not provided".to_owned(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SignoffResult {
+    status: String,
+    reason: Option<String>,
+    #[serde(flatten)]
+    checks: SignoffChecks,
+    report_status: String,
+}
+
+fn report_metadata(directory: &Path) -> Result<(String, String), String> {
+    let path = directory.join("validation-report.json");
+    let bytes = std::fs::read(&path).map_err(|error| {
+        format!(
+            "validation report JSON is not readable at {}: {error}",
+            path.display()
+        )
+    })?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("validation report JSON is invalid: {error}"))?;
+    Ok((
+        value
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("not provided")
+            .to_owned(),
+        value
+            .get("ratedBy")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+    ))
 }
 
 fn required_path(arguments: &ArgMatches, name: &str) -> Result<PathBuf, String> {
@@ -1730,6 +1861,48 @@ mod tests {
             "externalTools": [],
             "retainedLocation": format!("spec/evidence/runs/{tool}/run.json"),
         })
+    }
+
+    #[trace("FR-217-AC-8")]
+    #[test]
+    fn same_anomaly_id_from_two_source_documents_is_preserved() {
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let mut input = run_input("quire-cli", "pass", "not_high_process_risk", false);
+        input["anomalySet"]["documents"] = json!([
+            {"path":"cli/AN-001.md", "raw":"---\nid: AN-001\ntitle: CLI defect\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n"},
+            {"path":"engine/AN-001.md", "raw":"---\nid: AN-001\ntitle: Engine defect\ntype: Anomaly\nstatus: identified\nsafety_impact: unassessed\n---\n"}
+        ]);
+        let path = write_run(temp.path(), "run.json", &input);
+        let report = build_report(&[path.clone(), path]).expect("report builds");
+        assert_eq!(report.known_anomalies.anomalies.len(), 2);
+        let markdown = render_markdown(&report);
+        assert!(markdown.contains("CLI defect"));
+        assert!(markdown.contains("Engine defect"));
+    }
+
+    #[trace("FR-217-AC-1", "FR-218-AC-2")]
+    #[test]
+    fn validation_inputs_are_checked_for_each_tool() {
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let quoin = write_run(
+            temp.path(),
+            "quoin.json",
+            &run_input("quoin", "pass", "high_process_risk", false),
+        );
+        let mut quire = run_input("quire-cli", "pass", "not_high_process_risk", false);
+        quire
+            .as_object_mut()
+            .expect("object")
+            .remove("validationInputs");
+        let quire = write_run(temp.path(), "quire.json", &quire);
+        let report = build_report(&[quoin, quire]).expect("report builds");
+        assert!(
+            report
+                .incomplete_reasons
+                .iter()
+                .any(|reason| reason == "validation inputs not provided for quire-cli")
+        );
+        assert!(render_markdown(&report).contains("unrated features: quire-cli FR-001"));
     }
 
     fn write_run(directory: &Path, name: &str, record: &Value) -> PathBuf {

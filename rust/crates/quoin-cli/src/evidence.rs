@@ -364,7 +364,7 @@ fn inspect_mocks(arguments: &ArgMatches) -> Result<Response, String> {
 }
 
 #[implements("FR-030-AC-28")]
-fn canonical_timestamp(now: OffsetDateTime) -> Result<String, String> {
+pub(crate) fn canonical_timestamp(now: OffsetDateTime) -> Result<String, String> {
     let milliseconds = (now.nanosecond() / 1_000_000) * 1_000_000;
     let timestamp = now
         .replace_nanosecond(milliseconds)

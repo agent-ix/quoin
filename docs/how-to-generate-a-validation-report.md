@@ -11,6 +11,12 @@ From a project root, combine retained test results into Markdown and JSON files 
 
 Install Quoin. Collect the JSON run records produced by the normal test suites for the tools in scope. Keep each record's tool version, environment, test results, validation inputs, and anomaly set.
 
+For Quoin's release suite, run `make evidence` at the release revision. It retains `rust/target/nextest/evidence/normal-suite-record.json` with the evidence-store run and the computed Quoin matrix. Use the selected target directory when `CARGO_TARGET_DIR` is set.
+
+The target requires cargo-nextest, jq, and Quire. It returns the suite's exit status after retaining the evidence. Pass the normal-suite record to `--results` for a release report. Self-test records provide supplemental evidence; a report containing only those records is labeled `self-test subset`.
+
+The target captures the tested command's version, environment, validation inputs, and anomaly set before the suite starts. It also saves the full expected-test inventory. The suite context and retained run must name the same suite and timestamp. Keep these files together with the release artifacts.
+
 The examples use two sample records in `docs/examples/validation-report/`. Replace those paths with your retained run records.
 
 To verify sign-off, also install Engineering Assurance and Git, and configure SSH commit signing. Set `gpg.format` to `ssh`, set `user.signingkey` to the private key used for the report commit, and configure `gpg.ssh.allowedSignersFile` to a file that maps the signer's principal to its public key. The allowed-signers principal must match the report's `ratedBy` value. Quoin invokes Engineering Assurance from `PATH`; use `--engineering-assurance` if it is installed at another path.
@@ -30,7 +36,7 @@ To verify sign-off, also install Engineering Assurance and Git, and configure SS
 
 2. **Review the result.** Read the report status, tool versions, test results, coverage rows, and known anomalies. The JSON file contains the same report data for automated review.
 
-   `complete` means the required run evidence is present and its high-process-risk features have passing cases. The status does not decide whether a tool is acceptable for a customer's use.
+   `complete` means the required run evidence and expected test results are present. Failed tests and uncovered requirements remain visible. Ratings do not determine evidence completeness. A person decides whether the evidence supports the intended use.
 
 3. **Record a person's sign-off.** Commit the report with an SSH signature and the required meaning trailer:
 
@@ -51,7 +57,7 @@ To verify sign-off, also install Engineering Assurance and Git, and configure SS
      --allowed-signers /path/to/allowed_signers
    ```
 
-   The verification result reports signature validity, signer mapping, principal match, and trailer presence. A person decides whether to accept the report.
+   The verification result reports signature validity, signer mapping, principal match, trailer presence, and report status. A refusal or incomplete report exits with code 1. Signature facts remain visible when the report is incomplete. A person decides whether to accept the report.
 
 ## Expected output
 

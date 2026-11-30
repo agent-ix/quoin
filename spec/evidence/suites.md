@@ -23,8 +23,8 @@ FR-006).
 | SUITE-001 | Unit and integration suite | `make evidence` | cargo-nextest | Unit |
 | SUITE-002 | Spec validation gate | `make validate` | quire-cli | Static |
 | SUITE-003 | Agent evals | `make evals` | cli-agent-evals | Eval |
-| SUITE-004 | Real-tool integration checks | `make real-tool-test` | real-tool-test lane | Integration |
-| SUITE-005 | Behavioral mutation checks | `make mutation-test` | cargo-mutants | Integration |
+| SUITE-004 | Real-tool integration checks | Caller-selected ignored Rust tests | real-tool-test lane | Integration |
+| SUITE-005 | Behavioral mutation checks | Caller-selected `cargo mutants` kernels | cargo-mutants | Integration |
 
 For the Quoin tag-attestation release-verification result, `SUITE-001` is the
 declared suite. Every active FR-186 criterion verified by Test is a required
@@ -79,8 +79,10 @@ The target returns the tests' own exit status after recording, so a red suite is
 recorded as red. Tagged tests absent from a run (filtered or ignored) are
 counted in the tool's summary line and bind nothing.
 
-Local runs of `SUITE-004` and `SUITE-005` are transcribed by their repository
-targets and retained in the generated evidence store. Those run-specific files
+The former Python runners for `SUITE-004` and `SUITE-005` have been removed.
+Callers must retain their selected ignored-test and cargo-mutants outputs and
+transcribe them explicitly with `quoin evidence record`; no replacement
+automated recorder is supplied. Those run-specific files
 are not committed: they describe one exact tool and input set and go stale with
 the next commit. Consumer CI may also transcribe its own run when it executes a
 suite.

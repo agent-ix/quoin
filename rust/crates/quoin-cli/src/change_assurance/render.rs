@@ -7,7 +7,7 @@
 
 use ix_trace_rs::implements;
 
-#[implements("FR-068-AC-13", "FR-068-AC-14")]
+#[implements("FR-068-AC-13", "FR-068-AC-14", "FR-065-AC-24")]
 pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Result<String, String> {
     let record_id = receipt
         .get("record_id")
@@ -38,7 +38,7 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
             lines.push(format!("  reasons: {}", reasons.join(", ")));
         }
     }
-    if !verified && let Some(proofs) = receipt.get("proofs").and_then(serde_json::Value::as_array) {
+    if let Some(proofs) = receipt.get("proofs").and_then(serde_json::Value::as_array) {
         for proof in proofs {
             let id = proof
                 .get("proof_id")
