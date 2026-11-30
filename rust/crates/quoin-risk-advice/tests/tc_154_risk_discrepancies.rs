@@ -480,25 +480,6 @@ fn each_other_reason_no_region_resolves_is_named_in_region_missing() {
         assert_eq!(report["findings"][1]["refs"]["policy"], Value::Null);
         assert!(c.markdown().contains("policy-not-found"));
     }
-    let c = corpus();
-    policy(&c, "POL-1");
-    let text = std::fs::read_to_string(c.dir.path().join("POL-1.md")).unwrap();
-    std::fs::write(
-        c.dir.path().join("POL-1.md"),
-        text.replace("| Minor | Rare | Low |\n", ""),
-    )
-    .unwrap();
-    estimate(&c, "EST-1", "post_control", ("Minor", "Rare"), &[]);
-    residual(&c, "RR-1", "EST-1", "POL-1", "accepted");
-    // The policy type refuses a missing pair, so no report is produced.
-    let error = discrepancies(c.dir.path(), &modules()).unwrap_err();
-    assert!(
-        error
-            .message
-            .contains("Severity 'Minor', Probability 'Rare'"),
-        "{}",
-        error.message
-    );
 }
 
 #[trace("FR-154-AC-9")]

@@ -1347,14 +1347,18 @@ fn tc_1080_208_matrix_has_no_strict_flag() {
 }
 
 /// With no git on PATH the matrix of a checkout renders, and a committed
-/// Inspection attestation discharges nothing: no commit can be read for it.
+/// Inspection attestation has no signer: no commit can be read for it.
 #[trace("FR-115-AC-6")]
 #[test]
 fn tc_1080_216_without_git_the_matrix_renders_and_admits_no_manual_record() {
     let fixture = populated();
     fixture.write(
+        "spec/FR-001-example.md",
+        &SPEC.replace("refused field. |  |", "refused field. | Inspection |"),
+    );
+    fixture.write(
         "spec/evidence/inspections/a.json",
-        r#"{"protocol":"quoin.inspection-attestation/v1","targets":[{"target":{"source":"spec/FR-001-example.md","document":"FR-001","id":"FR-001-AC-3","origin":"criterion"},"material":["manifest.yaml"],"questions":[{"id":"Q1","text":"?","finding":"pass","note":""}]}],"procedure":"read","recording_tool":{"name":"recorder","version":"1.0"},"ci_not_applicable_reason":"requires-human-judgement"}"#,
+        r#"{"protocol":"quoin.inspection-attestation/v1","targets":[{"target":{"source":"acceptance-criterion","document":"spec/FR-001-example.md","id":"FR-001-AC-3","origin":"authored-row"},"material":["manifest.yaml"],"questions":[{"id":"Q1","text":"?","finding":"pass","note":""}]}],"procedure":"read","recording_tool":{"name":"recorder","version":"1.0"},"ci_not_applicable_reason":"requires-human-judgement"}"#,
     );
     for arguments in [
         &["init", "--quiet"][..],
@@ -1395,9 +1399,18 @@ fn tc_1080_216_without_git_the_matrix_renders_and_admits_no_manual_record() {
         String::from_utf8_lossy(&output.stderr)
     );
     let matrix: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        statuses(&matrix).get("FR-001-AC-3").map(String::as_str),
-        Some("undischarged")
+    let inspected = matrix["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|requirement| requirement["criteria"].as_array().unwrap())
+        .find(|criterion| criterion["id"] == "FR-001-AC-3")
+        .unwrap();
+    assert!(
+        inspected
+            .to_string()
+            .contains("no commit introduced the record with these exact bytes"),
+        "{inspected}"
     );
 }
 
