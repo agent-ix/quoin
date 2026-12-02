@@ -190,22 +190,22 @@ NOT be copied into the report, observation, artifact metadata or FR-093 decision
 
 ### Validation corpus and positive reliance boundary
 
-The validation corpus SHALL be a versioned, owner-approved `filament-analyze` TC-006 artifact at an exact source
-revision. The owning ticket VER-17 tracks the missing retained corpus. The artifact must enumerate exact case
-identities and input bytes, expected
-classifications, real-engine versus controlled-failure cases, tool/configuration identities, and the reports or
-non-report outcomes that each case is expected to produce. A category list or test name without those identities is
-not a validation corpus. The validation-evidence reference SHALL identify the approved corpus artifact, source
-revision, each case identity and expected outcome, and the corresponding observed outcome. Partial or stub-only
-evidence does not satisfy this definition.
+For `qualify-analysis-act`, the accountable owner SHALL select the validation-corpus identity and supporting
+validation-evidence references in the FR-093 decision. This requirement selects no TC-006 artifact and the qualifier
+does not inspect corpus contents. A corpus name, test result or synthetic fixture supplies no owner approval or
+authenticated execution evidence. FR-093 SHALL preserve explicit accepted and observed corpus, input-contract,
+producer, configuration, adapter and environment identities and enforce its revalidation triggers. Qualification
+requires the governing use-specific decision to be admitted from its owner-signed introducing commit and accepted
+under FR-093, together with every other FR-116 premise. Missing, invalid, ambiguous, unobserved, refused or
+mismatching reliance SHALL NOT qualify. A decision with limitations remains subject to the existing FR-116 refusal
+rules.
 
-The two cases in `official_z3_cvc5_differential_corpus_agrees` (`real-sat` and `real-unsat`) are only the current
-real-engine SAT/UNSAT controls. They SHALL NOT be described as the complete TC-006 corpus or as a `run-package`
-end-to-end result. The current filament-analyze test matrix states that the complete retained corpus (#24) remains
-open, and VER-17 does not yet provide exact case identities. Therefore the exact `validationCorpus` identity remains
-unresolved: no FR-093 assessment based on this definition can be accepted and no analysis obligation can qualify
-until the owning team defines and retains it. This requirement does not claim that the corpus, workflow, or any live
-run exists, and does not create a live run.
+VER-17 and filament-analyze issue #24 are closed. Filament-analyze PR #111 retains six generated named cases through
+the library and spawned `run-package` CLI; its real-engine SAT/UNSAT controls may skip when a required tool is
+absent. Those test changes establish neither an owner-approved FR-093 corpus identity nor an authenticated
+qualifying CI execution. The two `real-sat` and `real-unsat` controls alone SHALL NOT be described as a complete
+TC-006 corpus or a `run-package` end-to-end result. This requirement supplies no owner approval and claims no
+completed live qualification.
 
 ### Actor authority
 
@@ -264,15 +264,13 @@ A `refuted` agreement is `failed`; an `inconclusive` or `unavailable` report is 
 
 ### Default `unevaluated`
 
-Three premises keep the result `unevaluated`, each named in the result:
+Missing reliance or execution evidence keeps the result `unevaluated`, naming the applicable premise:
 
 - **Premise: no FR-093 assessment.** Bounded reliance on `filament-analyze` and the solvers for this positive use
   ([FR-093](./FR-093-evidence-producer-trust.md)) is open: no assessment exists. Every analysis-backed obligation
   SHALL stay `unevaluated` and uncounted until an assessment is written.
-- **Premise: no authenticated workflow association.** A result without the collector-authenticated workflow
-  association and artifact identity specified above SHALL be `unevaluated`.
-- **Premise: unresolved validation corpus.** A result whose validation evidence does not identify the owner-approved
-  TC-006 corpus artifact and its exact cases SHALL remain `unevaluated` naming bounded reliance.
+- **Premise: no authenticated workflow association.** A result without the signed execution observation and
+  authenticated workflow association specified above SHALL be `unevaluated`.
 
 ### Open points
 
@@ -313,8 +311,9 @@ assessment or real validation evidence.
 On 2026-11-29 the context values were decided as stated under Execution association and Tool and configuration:
 workflow `.github/workflows/evidence-observation.yml` at `refs/heads/main`, the certificate's commit as the performed
 revision, an organization owner as the dispatching principal, runner label `ubuntu-24.04` and observed, unpinned tool
-versions. No validation corpus identity is supplied, and no actual run or completed TC-006 corpus is claimed here.
-Until the corpus and accepted FR-093 assessment exist, nothing counts as covered.
+versions. No validation-corpus identity, completed FR-093 assessment or actual qualifying run is supplied here.
+Until an admitted owner’s governing FR-093 decision is accepted with explicit matching accepted and observed
+context, and every other FR-116 premise is admitted, no analysis obligation qualifies.
 
 ## Constraints
 
