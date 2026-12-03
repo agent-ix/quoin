@@ -20,9 +20,9 @@ use quoin_store::trusted_git::{Content, Untracked, holds, is_work_tree_root, mat
 use crate::analysis_evidence::{SignatureVerifier, admitted_signer, git, introducing_commit};
 
 /// Where the store holds Inspection attestations.
-const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
+pub(crate) const INSPECTIONS_DIR: &str = "spec/evidence/inspections";
 /// Where the store holds waivers.
-const WAIVERS_DIR: &str = "spec/evidence/waivers";
+pub(crate) const WAIVERS_DIR: &str = "spec/evidence/waivers";
 
 /// A repository-relative path that stays inside the repository.
 fn relative(path: &str) -> bool {

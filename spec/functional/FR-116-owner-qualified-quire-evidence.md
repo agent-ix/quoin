@@ -92,8 +92,8 @@ verifier, the host also walks the first-parent history of each store directory,
 including `spec/evidence/trust`: a commit that removed or rewrote the bytes of an
 admitted record, and that does not itself admit a signer, refuses the read unless
 the checked-out commit holds those bytes again. A shallow checkout cannot show
-that history, so no record in it admits a signer. A record of a protocol this
-build does not read is `unevaluated`.
+that history, so no record in it, and no retained run and projection pair, admits
+a signer. A record of a protocol this build does not read is `unevaluated`.
 
 **Selected HEAD.** The selected source HEAD is the commit `git rev-parse HEAD`
 reports for the checkout. A caller value that differs refuses the read.
@@ -111,6 +111,12 @@ The examples run without `RUSTC_BOOTSTRAP`. A `compile_fail` example qualifies
 only when the toolchain compared its declared error code: every run used a
 nightly toolchain, or a separate `doctest-error-codes` invocation of the same
 command under `RUSTC_BOOTSTRAP=1` ran.
+
+**Current analysis act.** The record of an Analysis act can be committed only
+after the commit its run was made on, so its performed revision need not be the
+selected HEAD. It is current under the rule FR-184 states: HEAD or an ancestor of
+it, with nothing changed outside the evidence records. A gate or doctest act's
+performed revision is current only when it is the selected HEAD.
 
 **Current manual act.** An Inspection's performed revision is its introducing
 commit. It stays current while every material path of the target existed at
@@ -272,9 +278,12 @@ excuse a definition's required CI execution.
 ### Freshness at qualification time
 
 The qualifier SHALL compare the performed revision from the correlated act
-observation with the actual selected source HEAD supplied by the host. It SHALL
-report a mismatch as wrong-revision and a missing/unanswered performed revision
-as unevaluated. Supplying the current HEAD next to an unrelated old record
+observation with the actual selected source HEAD supplied by the host, by the
+rule for that act: equality for a gate or doctest act, the FR-184 currency rule
+for an Analysis act and the current-manual-act rule for an Inspection. It SHALL
+report a performed revision that is not current as wrong-revision, and a
+missing/unanswered performed revision, or a currency the host could not
+establish, as unevaluated. Supplying the current HEAD next to an unrelated old record
 cannot satisfy this check. These are read-time premises of this opt-in use, not
 restored commit fields, tool-revision pins or digest requirements in FR-030.
 
@@ -330,7 +339,7 @@ qualification and no current downstream discharge.
 | FR-116-AC-4 | A gate qualifies only when every required sub-invocation and result is observed under its effective configuration; a masked failing sub-invocation is not accepted from the aggregate zero exit. | Test |
 | FR-116-AC-5 | A doctest qualifies from actual passing execution of the required selected examples; discovery-only, no-run, ignored, skipped, failed and errored controls retain their distinct non-qualified outcomes. For a declared `compile_fail` doctest, the expected compiler refusal is the passing act. A successful compilation is failed, and so is a refusal with a different declared error code. A refusal is never success for any other act. | Test |
 | FR-116-AC-6 | Missing authority is unevaluated; evaluated authority excluding the target/method/use is qualification-rejected. An accepted advisory use or limitation excluding the required act grants no positive verification decision. | Test |
-| FR-116-AC-7 | A mismatched performed revision is wrong-revision, an unavailable performed revision is unevaluated, and a current HEAD paired with an unrelated historical record cannot make it current. No persisted run commit is introduced. | Test |
+| FR-116-AC-7 | A performed revision that is not current for its act is wrong-revision, an unavailable performed revision or unestablished currency is unevaluated, and a current HEAD paired with an unrelated historical record cannot make it current. No persisted run commit is introduced. | Test |
 | FR-116-AC-8 | A record, source/tool observation or execution witness belonging to a different selection, record/entry, obligation or method cannot qualify the requested act; missing correlation is unevaluated, a different selection is selection-mismatch, and contradictory correlations are record-conflict. | Test |
 | FR-116-AC-9 | A definition requiring CI refuses a mismatched run/attempt/job/workflow/invocation association; a manual exception cannot replace required CI, while an allowed manual act retains its real attester and explicit not-applicable reason without an invented run. | Test |
 | FR-116-AC-10 | The actual tool/version, adapter when required and effective configuration must match the bounded producer definition; a reused configuration name with different required arguments/features is rejected, and missing observations remain unevaluated. | Test |

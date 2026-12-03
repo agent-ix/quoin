@@ -268,6 +268,7 @@ fn request(
             inputs,
             authorized: &authorized,
             current_formal_rule_status: current_formal_rule_status.as_ref(),
+            selected_head: host.selected_head.as_deref(),
         },
     )?;
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
@@ -394,6 +395,7 @@ struct HostRead<'a> {
     inputs: &'a HostInputs,
     authorized: &'a [String],
     current_formal_rule_status: Option<&'a serde_json::Value>,
+    selected_head: Option<&'a str>,
 }
 
 impl HostRead<'_> {
@@ -468,9 +470,35 @@ fn retained_runs(
             );
             match collection {
                 Some(Ok(collected)) => {
+                    run.observation.revision_current = read.selected_head.and_then(|head| {
+                        crate::analysis_currency::revision_current(repo, &collected.commit, head)
+                    });
+                    // Only a current revision can be asked what it holds.
+                    let uncovered = collected
+                        .execution
+                        .observation
+                        .invocations
+                        .iter()
+                        .filter(|invocation| invocation.procedure == "run-package")
+                        .filter(|_| run.observation.revision_current == Some(true))
+                        .find_map(|invocation| {
+                            crate::analysis_currency::package_refusal(
+                                repo,
+                                &collected.commit,
+                                invocation,
+                            )
+                        });
                     run.observation.performed_revision = Some(collected.commit);
-                    run.observation.execution =
-                        Some(ExecutionAssociation::Ci(Box::new(collected.execution)));
+                    match uncovered {
+                        Some(reason) => {
+                            run.observation.execution_refusal =
+                                Some((Cause::QualificationRejected, reason));
+                        }
+                        None => {
+                            run.observation.execution =
+                                Some(ExecutionAssociation::Ci(Box::new(collected.execution)));
+                        }
+                    }
                 }
                 Some(Err(refusal)) => run.observation.execution_refusal = Some(refusal),
                 None => {}
@@ -629,6 +657,7 @@ impl RunSnapshot {
             RunObservation {
                 run_kind: input.run_kind.clone(),
                 performed_revision: None,
+                revision_current: None,
                 execution: None,
                 execution_refusal,
                 actor,
@@ -992,7 +1021,13 @@ fn signature_signer(signature: &serde_json::Value) -> SignatureSigner {
     SignatureSigner::Admitted(principal.to_owned())
 }
 
+/// The commit that introduced the pair. A shallow checkout names none: its
+/// boundary commit appears to add every file it holds.
+#[implements("FR-153-AC-18")]
 fn first_pair_introduction(repo: &str, pair: EvidencePair<'_>) -> Option<String> {
+    if !crate::manual_acts::complete_history(repo) {
+        return None;
+    }
     introducing_commit(
         repo,
         &[
@@ -1065,7 +1100,7 @@ pub(crate) fn git(repo: &str, arguments: &[&str]) -> Result<Output, std::io::Err
     quoin_store::trusted_git::command(repo, arguments).output()
 }
 
-fn valid_object_id(value: &str) -> bool {
+pub(crate) fn valid_object_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
@@ -2013,6 +2048,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
             inputs: &inputs,
             authorized: &[],
             current_formal_rule_status: None,
+            selected_head: None,
         };
         let collected = super::collect_bundles(".", &snapshots, &read);
         assert!(matches!(

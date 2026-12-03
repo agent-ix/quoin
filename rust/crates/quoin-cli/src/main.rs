@@ -12,6 +12,7 @@
 //! oclif shell remains published during the staged cutover.
 
 mod advise;
+mod analysis_currency;
 mod analysis_evidence;
 mod analysis_package;
 mod anomaly;
