@@ -1,13 +1,11 @@
 name: Evidence observation
 
 # The only trusted producer of an execution observation (FR-116). It runs on a
-# `v*` tag push, or on an owner's dispatch run on a tag ref, and refuses every
-# other ref.
+# `v*` tag push and refuses every other ref.
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
 
 permissions:
   contents: read

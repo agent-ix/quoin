@@ -8,7 +8,7 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
-**Tag-triggered CI observations do not verify yet.** They need engineering-assurance EA-192, which lets the `execution_observer` entry name a tag ref; until it lands, Engineering Assurance 0.12.x trusts only the base-branch ref and refuses a tag run as `untrusted_signer`. The workflow `.github/workflows/evidence-observation.yml` is not yet in this repository. Quoin verifies observations with `engineering-assurance execution-observation-verify` (0.12.1 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
+Quoin verifies observations with `engineering-assurance execution-observation-verify` and an engineering-assurance release that supports the `source_ref_prefix` form of the `execution_observer` entry (0.13.0 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
 
 ## Before you start
 
@@ -32,13 +32,13 @@ Follow these steps:
 
 The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`. A release older than 0.12.1 refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
 
-The entry names your repository, the workflow `.github/workflows/evidence-observation.yml` and the ref `refs/tags/v` form that EA-192 defines (today `refs/heads/main`, which a tag run does not match):
+The entry names your repository, the workflow `.github/workflows/evidence-observation.yml` and the tag form: the event `push` and the ref prefix `refs/tags/v`:
 
 ```json
-{"role": "execution_observer", "issuer": "https://token.actions.githubusercontent.com", "repository": "example/sensor", "workflow_path": ".github/workflows/evidence-observation.yml", "ref": "refs/heads/main"}
+{"role": "execution_observer", "issuer": "https://token.actions.githubusercontent.com", "repository": "example/sensor", "workflow_path": ".github/workflows/evidence-observation.yml", "event": "push", "source_ref_prefix": "refs/tags/v"}
 ```
 
-Run the workflow on a `v*` tag push, or dispatch it on a tag ref (`gh workflow run evidence-observation.yml --ref vX.Y.Z`). The person who started the run must be an active organization owner.
+The workflow runs on a `v*` tag push only. The person who pushed the tag must be an active organization owner.
 
 ## Observe the run
 

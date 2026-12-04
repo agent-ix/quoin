@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! The evidence-observation workflow is the only trusted CI producer (FR-116):
-//! it runs on a `v*` tag push or a dispatch, refuses every other ref, signs with
+//! it runs on a `v*` tag push, refuses every other ref, signs with
 //! the OIDC token, and observes through `quoin observe`.
 
 #![allow(
@@ -46,12 +46,11 @@ fn the_observation_workflow_runs_only_on_a_v_tag_and_may_sign() {
     let workflow: Value =
         serde_yaml_ng::from_str(&read(".github/workflows/evidence-observation.yml")).unwrap();
     let events = workflow["on"].as_mapping().expect("events");
-    assert_eq!(events.len(), 2, "a tag push and a dispatch, nothing else");
+    assert_eq!(events.len(), 1, "a tag push, nothing else");
     assert_eq!(
         events[&Value::String("push".into())]["tags"][0].as_str(),
         Some("v*")
     );
-    assert!(events.contains_key(Value::String("workflow_dispatch".into())));
     assert!(
         events[&Value::String("push".into())]
             .get("branches")
