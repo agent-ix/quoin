@@ -213,7 +213,7 @@ As of: 2026-08-15T00:00:00Z
     );
 }
 
-#[trace("FR-191-AC-41")]
+#[trace("FR-191-AC-41", "FR-191-AC-42", "FR-115-AC-29")]
 #[test]
 fn only_documents_below_spec_are_requirements() {
     let work = scope();
@@ -228,10 +228,26 @@ fn only_documents_below_spec_are_requirements() {
         fs::create_dir_all(&path).unwrap();
         fs::write(path.join(format!("{id}.md")), decoy).unwrap();
     }
-    let body = generate(&work, "DOS-SRS", &["--doc", "srs"]);
-    assert!(body.contains("FR-001"), "{body}");
+    for (id, args) in [
+        ("DOS-SRS", ["--doc", "srs"]),
+        ("DOS-TRACE", ["--doc", "trace-matrix"]),
+        ("DOS-VR", ["--doc", "verification-report"]),
+    ] {
+        let body = generate(&work, id, &args);
+        assert!(body.contains("FR-001"), "{id}: {body}");
+        for (_, decoy) in decoys {
+            assert!(!body.contains(decoy), "{id} read {decoy}: {body}");
+        }
+    }
+    let matrix = quoin(&work, &["matrix", "--repo", ".", "--json"]);
+    assert!(matrix.status.success(), "{matrix:?}");
+    let matrix = String::from_utf8_lossy(&matrix.stdout);
+    assert!(matrix.contains("FR-001"), "{matrix}");
     for (_, decoy) in decoys {
-        assert!(!body.contains(decoy), "the SRS read {decoy}: {body}");
+        assert!(
+            !matrix.contains(decoy),
+            "quoin matrix listed {decoy}: {matrix}"
+        );
     }
 }
 

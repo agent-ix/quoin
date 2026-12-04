@@ -10,6 +10,7 @@
 //! `quoin evidence audit --strict`.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
@@ -205,7 +206,8 @@ fn build_with_limit(
     );
     let request = serde_json::Value::Object(request);
     ensure_request_size(&request, request_limit, has_limit_flag)?;
-    let response = invoke("matrix.build", &request)?;
+    let mut response = invoke("matrix.build", &request)?;
+    keep_spec_requirements(&mut response.payload, repo)?;
     let mut diagnostics = audited.response.diagnostics;
     diagnostics.extend(design_errors.into_iter().map(|error| Diagnostic {
         code: "design-matrix-partial".to_owned(),
@@ -219,6 +221,28 @@ fn build_with_limit(
         response,
         audit_diagnostics: diagnostics,
     }))
+}
+
+/// Keep only the requirements whose document lies below `<repo>/spec`. The
+/// engine's coverage walk can also report an id it finds in a file outside the
+/// document root, such as a requirement-shaped file under `skills/` or
+/// `tests/fixtures/`; that file is not a record (FR-030, FR-191-AC-42).
+#[implements("FR-191-AC-42", "FR-115-AC-29")]
+fn keep_spec_requirements(payload: &mut serde_json::Value, repo: &str) -> Result<(), String> {
+    let declared = quoin_quire::records::document_ids(Path::new(repo))
+        .map_err(|error| format!("the document ids of {repo}/spec are unreadable: {error}"))?;
+    if let Some(requirements) = payload
+        .get_mut("requirements")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        requirements.retain(|requirement| {
+            requirement
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|id| declared.contains(id))
+        });
+    }
+    Ok(())
 }
 
 /// Why each supplied run observation, or its actor, was not admitted. The
