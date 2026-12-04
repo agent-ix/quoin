@@ -46,21 +46,20 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
   [FR-047](ix://agent-ix/engineering-assurance/FR-047).
 - The snapshot's FR-168 `change_records` carry the version history that EA
   [FR-052](ix://agent-ix/engineering-assurance/FR-052) supplies. The
-  snapshot itself has no release id or name, baseline name or item list.
-  Those fields come only from the EA result's `release` and `baseline`
-  members when its status is `released`. The dossier does not run either
+  snapshot itself has no release id, release name or baseline commit.
+  Those fields come only from the EA result's `release` member and its
+  `baseline_commit` string when its status is `released`. The dossier does not run either
   source command.
 
 ## Outputs
 
 - `dossier/DOS-REL.md`: `# Release record`, `## Release`,
-  `## Baseline`, `## Decision`, `## Evidence at release`,
+  `## Baseline commit`, `## Decision`, `## Evidence at release`,
   `## Version history`, then `## Gaps`.
 - The release section names the EA `release.id`, `release.name` and
   `release.snapshot_path` when present; the tag is shown only when the
-  source EA `approval` member supplies it. The baseline section shows the
-  snapshot's `baseline_commit` and, when present, the EA `baseline.name`
-  and `baseline.items`.
+  source EA `approval` member supplies it. The baseline commit section shows the
+  EA `baseline_commit`, which is the parent of the release commit.
   The decision section shows source status, approver, meaning, signed-at claim,
   accepted anomalies and, for `not_released`, every EA reason.
 - `Evidence at release` shows the snapshot's `coverage`,
@@ -95,8 +94,7 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
 - The document SHALL NOT render a snapshot anomaly with status `closed` and a
   resolution other than `fixed` or `wont-fix` in either list unless it is
   FR-162-carried because its `safety_impact` is `unassessed`.
-- When an EA result is `not_released` and has no `release` or `baseline`
-  member, the document SHALL show those absent fields as `not stated`
+- When an EA result is `not_released` and has no `release` member or `baseline_commit`, the document SHALL show those absent fields as `not stated`
   rather than taking them from current files or inventing them.
 - The document SHALL order version-history rows exactly as the snapshot's
   `change_records`, with `Record | Revision | Commit` columns.
@@ -133,7 +131,7 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-201-AC-1 | A `released` fixture shows the EA approver, meaning, signed-at claim, release id/name/snapshot path, baseline name/items and accepted anomalies byte-equal to the EA result; the baseline commit equals the supplied snapshot. | Test |
+| FR-201-AC-1 | A `released` fixture shows the EA approver, meaning, signed-at claim, release id/name/snapshot path, baseline commit and accepted anomalies byte-equal to the EA result. | Test |
 | FR-201-AC-2 | A `not_released` fixture shows that status, every EA reason and `release_not_verified`; no status cell says `released`. | Test |
 | FR-201-AC-3 | Missing `--release-verify` produces `no_release_verify_input`, missing `--snapshot` produces `no_snapshot`, and each leaves the document `incomplete` with command exit 1. | Test |
 | FR-201-AC-4 | Version-history rows equal the snapshot's FR-168 `change_records` in source order. | Test |

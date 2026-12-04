@@ -53,11 +53,12 @@ fn discrepancies(scope: &Path, extra: &[&str]) -> Output {
 }
 
 fn put(dir: &Path, id: &str, kind: &str, front: &str, body: &str) {
+    std::fs::create_dir_all(dir.join("spec")).unwrap();
     let text = format!(
         "---\nid: {id}\ntitle: \"{id}\"\ntype: {kind}\nobject: {kind}\n{front}---\n# [{id}] {id}\n\n{body}\
          \n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n|---|---|---|---|\n| record_id | UUID | 1..1 | identity |\n"
     );
-    std::fs::write(dir.join(format!("{id}.md")), text).unwrap();
+    std::fs::write(dir.join("spec").join(format!("{id}.md")), text).unwrap();
 }
 
 /// One `accepted` residual risk in the High region, which is outside the
@@ -123,11 +124,17 @@ fn with_5000_residual_risks(dir: &Path) {
 }
 
 fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .flatten()
-        .map(|entry| (entry.path(), std::fs::read(entry.path()).unwrap()))
-        .collect();
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        for entry in std::fs::read_dir(&path).unwrap().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                pending.push(entry.path());
+            } else {
+                files.push((entry.path(), std::fs::read(entry.path()).unwrap()));
+            }
+        }
+    }
     files.sort();
     files
 }
@@ -136,6 +143,7 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn strict_exits_1_only_with_findings_and_changes_neither_the_report_nor_a_file() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     with_a_finding(dir.path());
     let before = tree(dir.path());
 
@@ -165,6 +173,7 @@ fn strict_exits_1_only_with_findings_and_changes_neither_the_report_nor_a_file()
 #[test]
 fn an_empty_scope_exits_zero_even_when_strict() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let out = discrepancies(dir.path(), &["--strict", "--format", "json"]);
     assert_eq!(out.status.code(), Some(0));
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -175,6 +184,7 @@ fn an_empty_scope_exits_zero_even_when_strict() {
 #[test]
 fn a_missing_scope_and_a_malformed_record_exit_2_with_and_without_strict() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     for extra in [&[][..], &["--strict"][..]] {
         let out = discrepancies(&dir.path().join("absent"), extra);
         assert_eq!(out.status.code(), Some(2));
@@ -193,8 +203,12 @@ fn a_missing_scope_and_a_malformed_record_exit_2_with_and_without_strict() {
         assert_eq!(out.stdout, [] as [u8; 0]);
         assert!(String::from_utf8_lossy(&out.stderr).contains("RR-1"));
     }
-    std::fs::remove_file(dir.path().join("RR-1.md")).unwrap();
-    std::fs::write(dir.path().join("RR-2.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::remove_file(dir.path().join("spec").join("RR-1.md")).unwrap();
+    std::fs::write(
+        dir.path().join("spec").join("RR-2.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     for extra in [&[][..], &["--strict"][..]] {
         let out = discrepancies(dir.path(), extra);
         assert_eq!(out.status.code(), Some(2));
@@ -203,11 +217,11 @@ fn a_missing_scope_and_a_malformed_record_exit_2_with_and_without_strict() {
     }
 }
 
-#[trace("NFR-100-AC-3", "NFR-100-M-3")]
 #[cfg(feature = "nfr-100-performance-test")]
 #[test]
 fn one_discrepancy_run_over_5000_residual_risks_finishes_within_10_seconds() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     with_5000_residual_risks(dir.path());
 
     let started = Instant::now();

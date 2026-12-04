@@ -323,6 +323,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-CON-3 | `quoin matrix` SHALL write nothing under `spec/`. | Architecture | Test |
 | FR-115-CON-4 | `matrix.build` SHALL refuse a contradictory `AuditReport` (an id in both `healthy` and `findings`/`unevaluated`) rather than resolve it by precedence. | Architecture | Test |
 
+- `quoin matrix` and every dossier document built from its matrix SHALL list only the requirements whose documents lie below `<repo>/spec`; an id found only in a file outside that directory, such as a requirement-shaped file under `skills/` or `tests/fixtures/`, SHALL NOT appear as a requirement.
+
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
@@ -355,6 +357,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the latest retained run entries that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. Unknown trace ids are ignored; no binding or run record is written or changed, and `quoin evidence audit` continues to use only the persisted graph. | Test |
 | FR-115-AC-27 | `matrix.build` accepts requests up to its documented hard ceiling below the core transport ceiling. `quoin matrix` defaults to 64 MiB, checks the serialized request before invoking the core, and accepts a positive `--max-request-bytes` override (which takes precedence over `quoin.matrix_max_request_bytes`); matrix-backed `quoin dossier` sources use the same configured limit. An over-limit refusal names the observed size and selected limit, gives the config key and repeatable `--module` scoped alternative, and mentions `--max-request-bytes` only when the invoking command provides that flag. Help documents the default, hard ceiling, override and config key. Hand-written sizes immediately below and above a limit respectively pass and refuse; an override raises the selected limit. | Test |
 | FR-115-AC-28 | Before matrix assembly, `quoin matrix` writes one concise progress line to stderr so a long run is distinguishable from a hang; the matrix payload remains on stdout unchanged. | Test |
+| FR-115-AC-29 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `quoin matrix --json` lists only the requirements of the documents under `spec/`. | Test |
 
 ## Dependencies
 

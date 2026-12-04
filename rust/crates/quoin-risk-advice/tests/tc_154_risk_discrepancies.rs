@@ -486,24 +486,28 @@ fn each_other_reason_no_region_resolves_is_named_in_region_missing() {
 #[test]
 fn an_unreadable_file_or_unparseable_frontmatter_is_an_error_naming_the_path() {
     let c = outside("accepted");
-    std::fs::write(c.dir.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::write(
+        c.dir.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     let error = discrepancies(c.dir.path(), &modules()).unwrap_err();
     assert!(error.message.contains("RR-9.md"), "{}", error.message);
-    std::fs::remove_file(c.dir.path().join("RR-9.md")).unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("RR-9.md")).unwrap();
 
     std::fs::write(
-        c.dir.path().join("RR-8.md"),
+        c.dir.path().join("spec").join("RR-8.md"),
         "---\nid: RR-8\ntype: residual_risk\nrelationships: [unclosed\n  - : :\n---\n# RR-8\n",
     )
     .unwrap();
     let error = discrepancies(c.dir.path(), &modules()).unwrap_err();
     assert!(error.message.contains("RR-8.md"), "{}", error.message);
 
-    std::fs::remove_file(c.dir.path().join("RR-8.md")).unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("RR-8.md")).unwrap();
 
     // A fence that is never closed is as unparseable; a plain README is not a record.
     std::fs::write(
-        c.dir.path().join("RR-7.md"),
+        c.dir.path().join("spec").join("RR-7.md"),
         "---\nid: RR-7\ntype: residual_risk\n# RR-7\n",
     )
     .unwrap();
@@ -511,13 +515,21 @@ fn an_unreadable_file_or_unparseable_frontmatter_is_an_error_naming_the_path() {
     assert!(error.message.contains("RR-7.md"), "{}", error.message);
     assert!(!error.message.contains("cannot be read or parsed"));
     assert!(advise(c.dir.path(), &modules()).is_ok());
-    std::fs::remove_file(c.dir.path().join("RR-7.md")).unwrap();
-    std::fs::write(c.dir.path().join("README.md"), "# Notes\n\nno fence here\n").unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("RR-7.md")).unwrap();
+    std::fs::write(
+        c.dir.path().join("spec").join("README.md"),
+        "# Notes\n\nno fence here\n",
+    )
+    .unwrap();
     assert_eq!(c.tokens(), ["accepted-outside-acceptable-region"]);
-    std::fs::remove_file(c.dir.path().join("README.md")).unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("README.md")).unwrap();
 
     // `risk advise` keeps listing such a file instead of refusing.
-    std::fs::write(c.dir.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::write(
+        c.dir.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     assert_eq!(
         advise(c.dir.path(), &modules()).unwrap().unreadable.len(),
         1
@@ -536,4 +548,15 @@ fn records_the_command_does_not_read_cannot_stop_it() {
     );
     c.put("ANOM-1", "Anomaly", "status: bogus\n", "");
     assert_eq!(c.tokens(), ["accepted-outside-acceptable-region"]);
+}
+
+#[trace("FR-155-AC-1", "FR-162-AC-15")]
+#[test]
+fn a_record_outside_the_document_root_is_not_reported() {
+    let c = outside("accepted");
+    let before = c.report();
+    c.copy_outside_spec("skills/example", "RR-1", "RR-DECOY");
+    c.copy_outside_spec("tests/fixtures", "EST-1", "EST-DECOY");
+    assert_eq!(c.report(), before);
+    assert!(!c.markdown().contains("DECOY"));
 }

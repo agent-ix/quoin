@@ -100,7 +100,7 @@ const ALLOCATION_HEADERS: [&str; 2] = ["Source", "Target"];
 /// # Errors
 /// The scope and module errors of [`records::read`].
 pub fn load(request: &Request) -> Result<Systems> {
-    let corpus = records::read(request.scope.as_path(), &request.modules, &[])?;
+    let corpus = records::read_documents(request.scope.as_path(), &request.modules, &[])?;
     Ok(extract(&corpus.documents))
 }
 

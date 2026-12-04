@@ -75,7 +75,7 @@ fn generate(plan: Option<&str>) -> (tempfile::TempDir, Output) {
     }
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["dossier", "generate", "--version", "1.0", "--json"])
-        .args(["--doc", "risk-management-plan", "--scope", "spec"])
+        .args(["--doc", "risk-management-plan", "--scope", "."])
         .arg("--module")
         .arg(module_root())
         .current_dir(work.path())
@@ -136,4 +136,32 @@ fn an_unusable_plan_makes_generate_exit_3_name_the_plan_and_write_nothing() {
         assert_eq!(source, "risk management plan");
         assert!(!work.path().join("dossier").exists());
     }
+}
+
+#[trace("FR-162-AC-15", "FR-191-AC-42")]
+#[test]
+fn a_plan_outside_the_document_root_is_not_the_plan_record() {
+    let work = tempfile::tempdir().unwrap();
+    let records = work.path().join("spec");
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("policy.md"), POLICY).unwrap();
+    for directory in ["skills/example", "tests/fixtures"] {
+        let path = work.path().join(directory);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("plan.md"), plan_document()).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["dossier", "generate", "--version", "1.0", "--json"])
+        .args(["--doc", "risk-management-plan", "--scope", "."])
+        .arg("--module")
+        .arg(module_root())
+        .current_dir(work.path())
+        .output()
+        .expect("quoin starts");
+    assert_eq!(code(&output), 1);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["documents"][0]["gaps"][0]["gap_kind"],
+        "no_plan_record"
+    );
 }

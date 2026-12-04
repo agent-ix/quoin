@@ -212,3 +212,94 @@ As of: 2026-08-15T00:00:00Z
 "
     );
 }
+
+#[trace("FR-191-AC-41", "FR-191-AC-42", "FR-115-AC-29")]
+#[test]
+fn only_documents_below_spec_are_requirements() {
+    let work = scope();
+    let decoys = [
+        ("skills/example", "FR-097"),
+        ("docs/examples/project/spec", "FR-098"),
+        ("tests/fixtures", "FR-099"),
+    ];
+    for (directory, id) in decoys {
+        let decoy = REQUIREMENT.replace("FR-001", id).replace("Search", "Decoy");
+        let path = work.path().join("repo").join(directory);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join(format!("{id}.md")), decoy).unwrap();
+    }
+    // A requirement-shaped file outside spec/ whose id collides with a record:
+    // its extra criterion must not join the record's criteria.
+    for directory in ["skills/example", "tests/fixtures"] {
+        let colliding = REQUIREMENT.replace(
+            "| FR-001-AC-2 |",
+            "| FR-001-AC-9 | A decoy criterion. | Test |\n| FR-001-AC-2 |",
+        );
+        let path = work.path().join("repo").join(directory);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("FR-001.md"), colliding).unwrap();
+    }
+    for (id, args) in [
+        ("DOS-SRS", ["--doc", "srs"]),
+        ("DOS-TRACE", ["--doc", "trace-matrix"]),
+        ("DOS-VR", ["--doc", "verification-report"]),
+    ] {
+        let body = generate(&work, id, &args);
+        assert!(body.contains("FR-001"), "{id}: {body}");
+        for (_, decoy) in decoys {
+            assert!(!body.contains(decoy), "{id} read {decoy}: {body}");
+        }
+        assert!(
+            !body.contains("FR-001-AC-9"),
+            "{id} read a colliding id: {body}"
+        );
+        for criterion in ["FR-001-AC-1 ", "FR-001-AC-2 "] {
+            assert_eq!(
+                body.matches(criterion).count(),
+                1,
+                "{id} {criterion}: {body}"
+            );
+        }
+    }
+    let matrix = quoin(&work, &["matrix", "--repo", ".", "--json"]);
+    assert!(matrix.status.success(), "{matrix:?}");
+    let matrix = String::from_utf8_lossy(&matrix.stdout);
+    assert!(matrix.contains("FR-001"), "{matrix}");
+    assert!(!matrix.contains("FR-001-AC-9"), "{matrix}");
+    for (_, decoy) in decoys {
+        assert!(
+            !matrix.contains(decoy),
+            "quoin matrix listed {decoy}: {matrix}"
+        );
+    }
+    // Every figure of the matrix is derived from the kept requirements: the
+    // whole payload, with its reason and parent groups, equals the one over the same
+    // repository without the decoys.
+    let clean = scope();
+    let mut payloads = Vec::new();
+    for repository in [&work, &clean] {
+        let output = quoin(repository, &["matrix", "--repo", ".", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        payloads.push(value);
+    }
+    assert_eq!(payloads[0], payloads[1]);
+}
+
+#[trace("FR-191-AC-41")]
+#[test]
+fn a_scope_without_a_spec_directory_fails_naming_the_document_root() {
+    let work = scope();
+    fs::remove_dir_all(work.path().join("repo/spec")).unwrap();
+    for (id, document) in [("DOS-SRS", "srs"), ("DOS-TRACE", "trace-matrix")] {
+        let output = quoin(
+            &work,
+            &["dossier", "generate", "--version", "1.0", "--doc", document],
+        );
+        assert_eq!(output.status.code(), Some(3), "{output:?}");
+        let text =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains("spec"), "{text}");
+        assert!(!work.path().join(format!("repo/dossier/{id}.md")).exists());
+    }
+}

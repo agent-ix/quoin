@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use quoin_quire::ModuleSelection;
-use quoin_quire::records::read;
+use quoin_quire::records::read_documents;
 
 use serde::Serialize;
 
@@ -168,7 +168,8 @@ fn load(
     checked: &[&str],
     refuse_unreadable: bool,
 ) -> Result<Loaded, AdviceError> {
-    let corpus = read(scope, modules, checked).map_err(|error| AdviceError::read(&error))?;
+    let corpus =
+        read_documents(scope, modules, checked).map_err(|error| AdviceError::read(&error))?;
     let unreadable: Vec<String> = corpus
         .unreadable
         .iter()

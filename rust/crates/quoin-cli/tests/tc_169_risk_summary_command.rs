@@ -58,11 +58,12 @@ fn summary(scope: &Path, extra: &[&str]) -> Output {
 }
 
 fn put(dir: &Path, id: &str, kind: &str, front: &str, body: &str) {
+    std::fs::create_dir_all(dir.join("spec")).unwrap();
     let text = format!(
         "---\nid: {id}\ntitle: \"{id}\"\ntype: {kind}\nobject: {kind}\n{front}---\n# [{id}] {id}\n\n{body}\
          \n## Properties\n\n| Field | Type | Multiplicity | Constraints |\n|---|---|---|---|\n| record_id | UUID | 1..1 | identity |\n"
     );
-    std::fs::write(dir.join(format!("{id}.md")), text).unwrap();
+    std::fs::write(dir.join("spec").join(format!("{id}.md")), text).unwrap();
 }
 
 fn chain(dir: &Path) {
@@ -85,11 +86,17 @@ fn chain(dir: &Path) {
 }
 
 fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .flatten()
-        .map(|entry| (entry.path(), std::fs::read(entry.path()).unwrap()))
-        .collect();
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        for entry in std::fs::read_dir(&path).unwrap().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                pending.push(entry.path());
+            } else {
+                files.push((entry.path(), std::fs::read(entry.path()).unwrap()));
+            }
+        }
+    }
     files.sort();
     files
 }
@@ -98,6 +105,7 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn an_empty_scope_exits_zero_and_markdown_is_the_default() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let out = summary(dir.path(), &["--format", "json"]);
     assert_eq!(out.status.code(), Some(0));
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -117,6 +125,7 @@ fn an_empty_scope_exits_zero_and_markdown_is_the_default() {
 #[test]
 fn retired_requirements_remain_linked_and_are_reported_by_exact_status() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     chain(dir.path());
     put(dir.path(), "CTRL-1", "control", "", "");
     for (id, status) in [
@@ -163,6 +172,7 @@ fn retired_requirements_remain_linked_and_are_reported_by_exact_status() {
 #[test]
 fn an_unknown_format_exits_2_with_no_report() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     chain(dir.path());
     let out = summary(dir.path(), &["--format", "xml"]);
     assert_eq!(out.status.code(), Some(2));
@@ -173,6 +183,7 @@ fn an_unknown_format_exits_2_with_no_report() {
 #[test]
 fn neither_format_changes_a_file() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     chain(dir.path());
     let before = tree(dir.path());
     for format in ["markdown", "json"] {
@@ -188,6 +199,7 @@ fn neither_format_changes_a_file() {
 #[test]
 fn each_failure_exits_2_with_the_diagnostic_code_of_risk_advise_and_an_unreadable_file_is_named() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let stderr = |out: &Output| String::from_utf8_lossy(&out.stderr).into_owned();
 
     let absent = dir.path().join("absent");
@@ -215,7 +227,7 @@ fn each_failure_exits_2_with_the_diagnostic_code_of_risk_advise_and_an_unreadabl
         PathBuf::from,
     );
     std::fs::write(
-        dir.path().join("RR-1.md"),
+        dir.path().join("spec").join("RR-1.md"),
         "---\nid: RR-1\ntitle: x\ntype: residual_risk\nobject: residual_risk\n---\n# x\n",
     )
     .unwrap();
@@ -243,9 +255,13 @@ fn each_failure_exits_2_with_the_diagnostic_code_of_risk_advise_and_an_unreadabl
         stderr(&out)
     );
 
-    std::fs::remove_file(dir.path().join("RR-1.md")).unwrap();
+    std::fs::remove_file(dir.path().join("spec").join("RR-1.md")).unwrap();
     chain(dir.path());
-    std::fs::write(dir.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::write(
+        dir.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     let out = summary(dir.path(), &["--format", "json"]);
     assert!(out.status.success());
     assert!(

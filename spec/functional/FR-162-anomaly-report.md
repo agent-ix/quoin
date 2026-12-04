@@ -93,6 +93,7 @@ the gate is FR-164; the rules that bind all three are NFR-035.
 - The JSON object SHALL have exactly the keys `anomalies`, `byHazard`, `byRequirement`, `ungrouped` and `unreadable`, and `gate` when FR-164 applies.
 - The Markdown SHALL hold, in this order, a rows table, a section for each of `byHazard`, `byRequirement`, `ungrouped` and `unreadable`, and the gate section when FR-164 applies; each section SHALL be present and state `none` when empty.
 - The command SHALL write nothing into the repository.
+- The command SHALL read `Anomaly` documents only from `<scope>/spec`, so a record-shaped file under `skills/`, `docs/` or `tests/fixtures/` is not a carried anomaly (FR-030, FR-191). A scope with no `spec/` directory is an error naming it.
 - The command SHALL read only the `Anomaly` documents in scope and, for FR-136's derived values, the git history of those files.
 - The command SHALL render the same bytes for the same working tree, history, options and git signature-verification configuration. `signature` and `signatureCode` are what git reports against the local keyring and allowed-signers configuration, so the claim excludes them across machines that differ in it.
 
@@ -114,6 +115,7 @@ the gate is FR-164; the rules that bind all three are NFR-035.
 | FR-162-AC-12 | The documents the tests use are those shipped by `agent-ix/spec-artifacts-process` FR-014, FR-015 and FR-016, which include open and `closed` `wont-fix` anomalies that carry a release rationale; the commit sequences are authored by this repository's tests, and the quoin repository contains no copy of the documents. | Inspection |
 | FR-162-AC-13 | The report prints a snapshot-tested Markdown and JSON over one fixture corpus holding every case above, and the snapshots contain no text of any standard. | Test |
 | FR-162-AC-14 | For `fixingChange` and `rationaleChange`, the JSON holds `state` `present` with the five values, and `absent`, `pending` and `not-applicable` each with the five values `null`; the Markdown reads as the encoding above in each case. | Test |
+| FR-162-AC-15 | Over a repository with `Anomaly` documents under `skills/`, `docs/examples/` and `tests/fixtures/` as well as under `spec/anomalies/`, `report` lists and counts only those under `spec/`, and over a scope with no `spec/` it exits non-zero naming the missing directory. | Test |
 
 ## Dependencies
 

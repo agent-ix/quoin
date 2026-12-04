@@ -80,12 +80,10 @@ impl Generator for ArchitectureGenerator {
             detail: format!("failed to read systems records: {error}"),
         })?;
 
-        let corpus =
-            quoin_quire::records::read(&inputs.scope, &selection, &["ADR"]).map_err(|error| {
-                SourceFailure {
-                    source: "adrs".to_owned(),
-                    detail: format!("failed to read ADR documents: {error}"),
-                }
+        let corpus = quoin_quire::records::read_documents(&inputs.scope, &selection, &["ADR"])
+            .map_err(|error| SourceFailure {
+                source: "adrs".to_owned(),
+                detail: format!("failed to read ADR documents: {error}"),
             })?;
         if let Some(failure) = unusable_input("adrs", &corpus) {
             return Err(failure);

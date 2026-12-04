@@ -74,8 +74,9 @@ fn advise(scope: &Path, module: &Path, extra: &[&str]) -> Output {
 
 fn decision_repo(author: &str, decider: &str) -> (tempfile::TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     std::fs::write(
-        dir.path().join("RR-1.md"),
+        dir.path().join("spec").join("RR-1.md"),
         format!(
             "---\nid: RR-1\ntitle: \"RR-1\"\ntype: residual_risk\nobject: residual_risk\nfixture_contract_field: fixture-value\n\
              relationships:\n  - target: EST-1\n    type: estimate\n  - target: POL-1\n    type: references\n---\n\
@@ -101,7 +102,7 @@ fn decision_repo(author: &str, decider: &str) -> (tempfile::TempDir, String) {
     };
     git(&["init", "-q", "-b", "main"]);
     git(&["config", "commit.gpgsign", "false"]);
-    git(&["add", "RR-1.md"]);
+    git(&["add", "spec/RR-1.md"]);
     git(&["commit", "-q", "-m", "decision"]);
     let commit = git(&["rev-parse", "HEAD"]);
     (dir, commit)
@@ -184,6 +185,7 @@ impl SignatureVerifier {
 #[test]
 fn json_over_an_empty_scope_exits_zero_with_the_six_keys() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let module = risk_module();
     let out = advise(dir.path(), module.path(), &["--format", "json"]);
     assert!(
@@ -216,6 +218,7 @@ fn json_over_an_empty_scope_exits_zero_with_the_six_keys() {
 #[test]
 fn markdown_is_the_default() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let module = risk_module();
     let out = advise(dir.path(), module.path(), &[]);
     assert!(out.status.success());
@@ -226,6 +229,7 @@ fn markdown_is_the_default() {
 #[test]
 fn a_missing_scope_and_a_malformed_record_each_exit_2_naming_what_is_wrong() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let module = safety_module_root();
     let missing = dir.path().join("absent");
     let out = advise(&missing, module.as_path(), &[]);
@@ -233,7 +237,7 @@ fn a_missing_scope_and_a_malformed_record_each_exit_2_naming_what_is_wrong() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("absent"));
 
     std::fs::write(
-        dir.path().join("RR-1.md"),
+        dir.path().join("spec").join("RR-1.md"),
         "---\nid: RR-1\ntitle: \"RR-1\"\ntype: residual_risk\nobject: residual_risk\n---\n# [RR-1] RR-1\n\n\
          ## Determination\n\n| Decision | Rationale | Decided by |\n| --- | --- | --- |\n| maybe | r | |\n\n\
          ## Properties\n\n| Field | Type | Multiplicity | Constraints |\n|---|---|---|---|\n| id | UUID | 1..1 | identity |\n",
@@ -254,6 +258,7 @@ fn a_missing_scope_and_a_malformed_record_each_exit_2_naming_what_is_wrong() {
 #[test]
 fn each_failure_exits_2_with_its_own_diagnostic_code_and_an_unreadable_file_is_named_on_stderr() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let module = risk_module();
     let code_of = |out: &Output| String::from_utf8_lossy(&out.stderr).into_owned();
     let out = advise(&dir.path().join("absent"), module.path(), &[]);
@@ -277,7 +282,7 @@ fn each_failure_exits_2_with_its_own_diagnostic_code_and_an_unreadable_file_is_n
     );
 
     std::fs::write(
-        dir.path().join("RR-1.md"),
+        dir.path().join("spec").join("RR-1.md"),
         "---\nid: RR-1\ntitle: \"RR-1\"\ntype: residual_risk\nobject: residual_risk\n---\n# [RR-1] RR-1\n",
     )
     .unwrap();
@@ -295,7 +300,7 @@ fn each_failure_exits_2_with_its_own_diagnostic_code_and_an_unreadable_file_is_n
     assert!(stderr.contains("--module DIR"), "{stderr}");
 
     std::fs::write(
-        dir.path().join("RR-1.md"),
+        dir.path().join("spec").join("RR-1.md"),
         "---\nid: RR-1\ntitle: x\ntype: residual_risk\nobject: residual_risk\n---\n# x\n",
     )
     .unwrap();
@@ -306,8 +311,12 @@ fn each_failure_exits_2_with_its_own_diagnostic_code_and_an_unreadable_file_is_n
         code_of(&out)
     );
 
-    std::fs::remove_file(dir.path().join("RR-1.md")).unwrap();
-    std::fs::write(dir.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::remove_file(dir.path().join("spec").join("RR-1.md")).unwrap();
+    std::fs::write(
+        dir.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     let out = advise(dir.path(), module.path(), &[]);
     assert!(out.status.success());
     assert!(
@@ -472,6 +481,7 @@ fn risk_advice_reports_signature_verifier_unavailability() {
 #[test]
 fn risk_advice_requires_verification_options_as_a_pair() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let module = risk_module();
     let out = advise(
         dir.path(),

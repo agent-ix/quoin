@@ -47,6 +47,17 @@ impl Corpus {
         self.put_titled(id, id, kind, front, body);
     }
 
+    /// A copy of the in-spec record `from` under a new id in `directory` outside
+    /// the document root: no reader may list it (FR-030, FR-162-AC-15).
+    pub(crate) fn copy_outside_spec(&self, directory: &str, from: &str, id: &str) {
+        let text = std::fs::read_to_string(self.dir.path().join("spec").join(format!("{from}.md")))
+            .unwrap()
+            .replace(from, id);
+        let path = self.dir.path().join(directory);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join(format!("{id}.md")), text).unwrap();
+    }
+
     pub(crate) fn put_titled(&self, id: &str, title: &str, kind: &str, front: &str, body: &str) {
         // The safety types require the `## Properties` identity table every
         // authored record carries.
@@ -65,7 +76,7 @@ impl Corpus {
         let text = format!(
             "---\nid: {id}\ntitle: \"{title}\"\ntype: {kind}\nobject: {kind}\n{front}---\n# [{id}] {id}\n\n{body}{properties}"
         );
-        std::fs::write(self.dir.path().join(format!("{id}.md")), text).unwrap();
+        std::fs::write(self.dir.path().join("spec").join(format!("{id}.md")), text).unwrap();
     }
 }
 
@@ -162,8 +173,10 @@ pub(crate) fn keys(value: &Value) -> Vec<&str> {
     keys
 }
 
+/// A scope whose records live under its document root `<scope>/spec`, the only
+/// directory the readers walk (FR-030).
 pub(crate) fn corpus() -> Corpus {
-    Corpus {
-        dir: tempfile::tempdir().unwrap(),
-    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("spec")).unwrap();
+    Corpus { dir }
 }

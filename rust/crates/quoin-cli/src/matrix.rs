@@ -10,6 +10,7 @@
 //! `quoin evidence audit --strict`.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
@@ -203,6 +204,7 @@ fn build_with_limit(
         serde_json::to_value(quoin_assurance::matrix::bounded_runs(&bindings, &retained))
             .map_err(|error| format!("the retained runs are malformed: {error}"))?,
     );
+    keep_spec_documents(&mut request);
     let request = serde_json::Value::Object(request);
     ensure_request_size(&request, request_limit, has_limit_flag)?;
     let response = invoke("matrix.build", &request)?;
@@ -219,6 +221,34 @@ fn build_with_limit(
         response,
         audit_diagnostics: diagnostics,
     }))
+}
+
+/// Keep only the documents below `<repo>/spec` in what `matrix.build` is
+/// given. The engine groups criteria by requirement id across every document it
+/// reads, so a requirement-shaped file outside the document root, such as one
+/// under `skills/` or `tests/fixtures/`, would add its criteria to a record's
+/// requirement or list a requirement of its own; that file is not a record
+/// (FR-030, FR-191-AC-42). Filtering the input leaves every figure the engine
+/// derives (`unclassified`, `reason`, the requirement list) derived from the
+/// records only.
+#[implements("FR-191-AC-42", "FR-115-AC-29")]
+fn keep_spec_documents(request: &mut serde_json::Map<String, serde_json::Value>) {
+    fn below_spec(path: Option<&serde_json::Value>) -> bool {
+        path.and_then(serde_json::Value::as_str)
+            .is_none_or(|document| document.starts_with("spec/"))
+    }
+    for (key, field) in [
+        ("coverage", "document"),
+        ("design_coverage", "document"),
+        ("parented_target_groups", "parent_document"),
+    ] {
+        if let Some(entries) = request
+            .get_mut(key)
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            entries.retain(|entry| below_spec(entry.get(field)));
+        }
+    }
 }
 
 /// Why each supplied run observation, or its actor, was not admitted. The
@@ -337,13 +367,40 @@ fn request_size_error(observed: usize, limit: usize, has_limit_flag: bool) -> St
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_MAX_REQUEST_BYTES, HARD_MAX_REQUEST_BYTES, ensure_request_size, request_size_error,
-        select_request_limit,
+        DEFAULT_MAX_REQUEST_BYTES, HARD_MAX_REQUEST_BYTES, ensure_request_size,
+        keep_spec_documents, request_size_error, select_request_limit,
     };
     use ix_trace_rs::trace;
     use serde_json::json;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[trace("FR-191-AC-42")]
+    #[test]
+    fn only_documents_below_spec_reach_the_matrix_build() {
+        let mut request = json!({
+            "coverage": [{"document": "spec/FR-001.md"}, {"document": "skills/x/FR-001.md"}],
+            "design_coverage": [{"document": "spec/FR-001.md"}, {"document": "tests/fixtures/FR-001.md"}],
+            "parented_target_groups": [
+                {"parent_document": "spec/a.md"},
+                {"parent_document": "skills/b.md"}
+            ],
+            "runs": [],
+        });
+        let Some(map) = request.as_object_mut() else {
+            return;
+        };
+        keep_spec_documents(map);
+        assert_eq!(request["coverage"], json!([{"document": "spec/FR-001.md"}]));
+        assert_eq!(
+            request["design_coverage"],
+            json!([{"document": "spec/FR-001.md"}])
+        );
+        assert_eq!(
+            request["parented_target_groups"],
+            json!([{"parent_document": "spec/a.md"}])
+        );
+    }
 
     #[trace("FR-115-AC-27")]
     #[test]

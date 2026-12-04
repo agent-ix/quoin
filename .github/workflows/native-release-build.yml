@@ -179,8 +179,13 @@ jobs:
               done
               CASES="$(awk '!/^#/ && NF' "$GITHUB_WORKSPACE/rust/crates/quoin-cli/selftest-tests.txt" | wc -l)"
               cd "$RUNNER_TEMP"
+              # NFR-044: run the packaged self-test with the network denied, in a
+              # new user and network namespace with no interfaces.
+              if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+                sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              fi
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
-                "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+                unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
               jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
                 "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
               cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'

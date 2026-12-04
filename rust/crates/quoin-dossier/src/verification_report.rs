@@ -84,11 +84,12 @@ impl Generator for VerificationReportGenerator {
                 detail: format!("failed to open module: {error}"),
             })?;
         let selection = quoin_quire::ModuleSelection::Closed(modules);
-        let corpus = quoin_quire::records::read(&inputs.scope, &selection, &REQUIREMENT_TYPES)
-            .map_err(|error| SourceFailure {
-                source: "requirements".to_owned(),
-                detail: format!("failed to read requirement documents: {error}"),
-            })?;
+        let corpus =
+            quoin_quire::records::read_documents(&inputs.scope, &selection, &REQUIREMENT_TYPES)
+                .map_err(|error| SourceFailure {
+                    source: "requirements".to_owned(),
+                    detail: format!("failed to read requirement documents: {error}"),
+                })?;
         if let Some(failure) = unusable_input("requirements", &corpus) {
             return Err(failure);
         }

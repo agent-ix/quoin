@@ -153,16 +153,11 @@ fn signing_repo(root: &Path) -> SigningRepo {
     }
 }
 
-/// Commit a baseline and then the release record with its snapshot. Returns
-/// the baseline and release commits.
+/// Commit a baseline commit holding a README and then the release record with
+/// its snapshot. Returns the baseline and release commits.
 fn commit_release(repo: &Path, quoin_version: &str) -> (String, String) {
-    fs::write(repo.join("README.md"), "baseline README\n").unwrap();
-    fs::write(
-        repo.join("baseline.md"),
-        "---\nid: BL-1\ntitle: Baseline one\ntype: Baseline\nname: Baseline one\nitems:\n  - path: README.md\n    kind: spec_artifact\n---\n\nBaseline.\n",
-    )
-    .unwrap();
-    let baseline = commit(repo, &["README.md", "baseline.md"], "baseline");
+    fs::write(repo.join("README.md"), "parent README\n").unwrap();
+    let parent = commit(repo, &["README.md"], "parent");
 
     fs::create_dir_all(repo.join("release")).unwrap();
     let snapshot = repo.join(SNAPSHOT_PATH);
@@ -171,7 +166,7 @@ fn commit_release(repo: &Path, quoin_version: &str) -> (String, String) {
         "tool_identity": {"name": "quoin", "version": quoin_version},
         "clean_tree_precondition": "not_verified",
         "as_of": "2026-11-26T00:00:00Z",
-        "baseline_commit": baseline,
+        "baseline_commit": parent,
         "previous_release": null,
         "coverage": [],
         "evidence_freshness": {"bound": 0, "stale": 0, "suspect": 0, "undischarged": 0, "no run evidence": 0},
@@ -187,24 +182,18 @@ fn commit_release(repo: &Path, quoin_version: &str) -> (String, String) {
     )
     .unwrap();
     let record = format!(
-        "---\nid: REL-1\ntitle: Release one\ntype: Release\nname: Release one\nbaseline:\n  path: baseline.md\n  commit: \"{baseline}\"\nsnapshot_path: {SNAPSHOT_PATH}\ndecision_owner: ada@example.invalid\n---\n\nRelease record.\n"
+        "---\nid: REL-1\ntitle: Release one\ntype: Release\nname: Release one\nbaseline_commit: {parent}\nsnapshot_path: {SNAPSHOT_PATH}\ndecision_owner: ada@example.invalid\n---\n\nRelease record.\n"
     );
     fs::write(repo.join(RECORD_PATH), record).unwrap();
     let release = commit(repo, &[RECORD_PATH, SNAPSHOT_PATH], "release");
-    assert_eq!(
-        git(repo, &["show", "-s", "--format=%P", &release]),
-        baseline
-    );
-    let mut release_paths = git(
-        repo,
-        &["diff-tree", "-r", "--name-only", &baseline, &release],
-    )
-    .lines()
-    .map(str::to_owned)
-    .collect::<Vec<_>>();
+    assert_eq!(git(repo, &["show", "-s", "--format=%P", &release]), parent);
+    let mut release_paths = git(repo, &["diff-tree", "-r", "--name-only", &parent, &release])
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
     release_paths.sort();
     assert_eq!(release_paths, [RECORD_PATH, SNAPSHOT_PATH]);
-    (baseline, release)
+    (parent, release)
 }
 
 /// Sign the release tag over the record's blob digest.

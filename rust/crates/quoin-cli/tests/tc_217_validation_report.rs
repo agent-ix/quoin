@@ -462,13 +462,14 @@ fn retain_suite_command_produces_report_input_from_the_evidence_store_and_matrix
             .expect("detail")
             .contains("producer-result.json")
     );
-    assert_ne!(
-        report["knownAnomalies"]["anomalies"]
-            .as_array()
-            .expect("anomalies")
-            .as_slice(),
-        &[] as &[Value]
+    // The release embeds `spec/anomalies`, which holds no open anomaly record:
+    // the set is provided and empty, not missing.
+    assert_eq!(
+        report["knownAnomalies"]["provided"],
+        json!(true),
+        "{report}"
     );
+    assert_eq!(report["knownAnomalies"]["anomalies"], json!([]), "{report}");
 }
 
 fn capture_suite_context(directory: &Path, run: &Path) -> std::path::PathBuf {
@@ -530,4 +531,28 @@ fn capture_suite_context(directory: &Path, run: &Path) -> std::path::PathBuf {
     std::fs::write(run, serde_json::to_vec(&run_value).expect("matching run"))
         .expect("retained run");
     context
+}
+
+#[trace("FR-217-AC-1")]
+#[test]
+fn report_markdown_starts_with_the_id_and_title_frontmatter_the_exporter_requires() {
+    let temp = tempfile::tempdir().expect("temporary fixture directory");
+    let result = write_run(temp.path(), "pass", false);
+    let output_directory = temp.path().join("report");
+    let output = invoke(&result, &output_directory);
+    assert!(output.status.success());
+    let markdown = std::fs::read_to_string(output_directory.join("validation-report.md"))
+        .expect("Markdown report is written");
+    let body = markdown
+        .strip_prefix("---\n")
+        .expect("report starts with a frontmatter fence");
+    let (frontmatter, rest) = body
+        .split_once("\n---")
+        .expect("frontmatter is closed by a fence");
+    let lines = frontmatter.lines().collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        ["id: validation-report", "title: Tool validation report"]
+    );
+    assert!(rest.trim_start().starts_with("# Tool validation report"));
 }

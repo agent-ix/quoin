@@ -56,3 +56,25 @@ fn a_repository_without_systems_tables_yields_no_records() {
     let loaded = systems::load(&request(&fixtures().join("repo"))).unwrap();
     assert_eq!(loaded, systems::Systems::default());
 }
+
+#[ix_trace_rs::trace("FR-162-AC-15", "FR-191-AC-42")]
+#[test]
+fn a_systems_record_outside_the_document_root_yields_nothing() {
+    let work = tempfile::tempdir().unwrap();
+    let source = fixtures().join("systems-repo");
+    std::fs::copy(
+        source.join("manifest.yaml"),
+        work.path().join("manifest.yaml"),
+    )
+    .unwrap();
+    let record = std::fs::read_to_string(source.join("spec/FR-001-systems.md")).unwrap();
+    for directory in ["skills/example", "tests/fixtures"] {
+        let path = work.path().join(directory);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("FR-001-systems.md"), &record).unwrap();
+    }
+    std::fs::create_dir(work.path().join("spec")).unwrap();
+
+    let loaded = systems::load(&request(&work.path().to_path_buf())).unwrap();
+    assert_eq!(loaded, systems::Systems::default());
+}
