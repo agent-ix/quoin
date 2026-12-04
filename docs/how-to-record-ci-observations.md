@@ -8,7 +8,7 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
-**CI observations cannot qualify yet.** Quoin needs `engineering-assurance execution-observation-verify`, which is in no Engineering Assurance release and not on its main branch. You can observe and seal a run today, but `quoin matrix` will not count it. These commands are also in no Quoin release: use Quoin built from main, or the next release.
+**CI observations qualify only from the trusted workflow.** Quoin verifies the observation with `engineering-assurance execution-observation-verify` (Engineering Assurance 0.12.1 and later). The observation counts only when `.github/workflows/evidence-observation.yml` produced it on a `v*` tag push or an organization owner's `workflow_dispatch`. These commands are in no Quoin release yet: use Quoin built from main, or the next release.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ You need:
 
 - A Rust repository in a GitHub organization, with requirements under `spec/` and a suite registry in `spec/evidence/suites.md`.
 - Quoin on the CI runner and on your machine.
-- To use the observation in the matrix, an Engineering Assurance release with `execution-observation-verify`. None exists yet.
+- To use the observation in the matrix, Engineering Assurance 0.12.1 or later, which has `execution-observation-verify`.
 - `gh`, signed in to an account that can read the run and organization membership.
 - An allowed-signers file of the organization owners.
 - A [trust decision](how-to-record-inspections-and-waivers.md#decide-what-to-rely-on) for the use `qualify-doctest-act`, committed with an owner's signature before the CI run. Its `name` is `cargo` and its `version` is the line `cargo --version` prints on the runner.
@@ -30,9 +30,9 @@ Follow these steps:
 
 ## Name the trusted workflow
 
-Do not do this step yet. The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`, and no Engineering Assurance release has that role. A current release refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
+The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`. A release older than 0.12.1 refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
 
-When the role is released, the entry will name your repository and the workflow `.github/workflows/evidence-observation.yml` on `main`. The workflow must start by `push` or `workflow_dispatch`, and the person who started the run must be an active organization owner.
+The entry names your repository and the workflow `.github/workflows/evidence-observation.yml`. The workflow must start by a `v*` tag push or `workflow_dispatch`, and the person who started the run must be an active organization owner.
 
 ## Observe the run
 
@@ -136,6 +136,6 @@ quoin matrix --repo . \
 
 ## Result
 
-Once the verifier is released, a criterion whose example ran and passed reads `qualified-record`. A criterion that is not counted has a `cause` and a `detail`. An empty list means the observation was not admitted: check the verifier command, the `gh` sign-in and the workflow identity.
+A criterion whose example ran and passed reads `qualified-record`. A criterion that is not counted has a `cause` and a `detail`. An empty list means the observation was not admitted: check the verifier command, the `gh` sign-in and the workflow identity.
 
 The observation itself proves nothing until it is signed and verified.
