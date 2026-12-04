@@ -105,6 +105,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 - If a selected document reads modules, no `--module` is given, the scope holds no `manifest.yaml`, and the module catalog finds no module or cannot be loaded, the command SHALL exit 3 and name the source `modules`. No source SHALL fall back to another module discovery.
 - If no selected document reads modules, the module selection SHALL NOT consult the module catalog.
 - `export` SHALL pass `quire export` only the `--module` values the caller gave.
+- Every selected document that reads record documents SHALL read them from `<scope>/spec` only, the document root every engine reader uses (FR-030), and SHALL fail with a missing-document-root error when `<scope>/spec` is not a directory. A document of a record type under any other directory of the scope, such as `skills/`, `docs/` or `tests/fixtures/`, SHALL NOT be a record.
 - The `soup-report` and `discharge` sources take no dossier module selection and resolve modules as their named source commands do.
 
 ### Sources and failure
@@ -204,6 +205,7 @@ continues to allow committed, current incomplete documents.
 | FR-191-AC-38 | With no installed module, or an installed manifest the catalog cannot read, no `--module` and no scope `manifest.yaml`, `generate` of each document that reads modules exits 3, names the source `modules` and writes nothing, also when `IX_FILAMENT_MODULES_PATH` names a module | Test |
 | FR-191-AC-39 | `generate` of `threat-model` and of `records-of-processing` over a module whose load reports only an advisory (an `allowed_links` verb no vocabulary declares) writes the document | Test |
 | FR-191-AC-40 | `generate` of `threat-model` and of `records-of-processing` over a module with an archetype that does not load exits 3, names the archetype in `source_failure` and writes nothing | Test |
+| FR-191-AC-41 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `generate` of `srs` and of `trace-matrix` lists only the documents under `spec/`; over a scope with no `spec/` directory each exits 3 naming the missing document root. | Test |
 
 ## Dependencies
 
