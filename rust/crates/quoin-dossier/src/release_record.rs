@@ -102,13 +102,7 @@ fn read_verify(path: &std::path::Path) -> Result<Value, SourceFailure> {
                 && valid_strings("reasons")
                 && object.get("approval").and_then(Value::as_object).is_some()
                 && valid_nested_strings("release", &["id", "name", "snapshot_path"])
-                && valid_nested_strings("baseline", &["name", "commit"])
-                && object
-                    .get("baseline")
-                    .and_then(Value::as_object)
-                    .and_then(|baseline| baseline.get("items"))
-                    .and_then(Value::as_array)
-                    .is_some()
+                && valid_string("baseline_commit")
                 && valid_string("approver")
                 && valid_strings("meaning")
                 && valid_string("signed_at")
@@ -137,11 +131,11 @@ fn render(snapshot: Option<&ReleaseSnapshot>, verify: Option<&Value>) -> Generat
     } else {
         body.push_str("not stated\n\n");
     }
-    body.push_str("## Baseline\n\n");
+    body.push_str("## Baseline commit\n\n");
     if let Some(verify) = verify {
-        render_baseline(&mut body, snapshot, verify);
+        render_baseline_commit(&mut body, verify);
     } else {
-        body.push_str("Baseline commit: not stated\nBaseline name: not stated\nBaseline items: not stated\n\n");
+        body.push_str("Baseline commit: not stated\n\n");
     }
     body.push_str("## Decision\n\n");
     if let Some(verify) = verify {
@@ -205,23 +199,8 @@ fn render_release(body: &mut String, verify: &Value) {
     body.push('\n');
 }
 
-fn render_baseline(body: &mut String, snapshot: Option<&ReleaseSnapshot>, verify: &Value) {
-    let baseline = verify.get("baseline").and_then(Value::as_object);
-    text_field(
-        body,
-        "Baseline commit",
-        snapshot.map(|value| value.baseline_commit.as_str()),
-    );
-    field(
-        body,
-        "Baseline name",
-        baseline.and_then(|value| value.get("name")),
-    );
-    field(
-        body,
-        "Baseline items",
-        baseline.and_then(|value| value.get("items")),
-    );
+fn render_baseline_commit(body: &mut String, verify: &Value) {
+    field(body, "Baseline commit", verify.get("baseline_commit"));
     body.push('\n');
 }
 
@@ -431,7 +410,7 @@ mod tests {
             "reasons": [],
             "approval": {"tag":"v1.2.3"},
             "release": {"id":"REL-12","name":"Release 12","snapshot_path":"release/snapshot.json"},
-            "baseline": {"name":"Baseline 12","commit":"snapshot-commit","items":[{"path":"spec.md","kind":"specification"}]},
+            "baseline_commit": "baseline-commit-12",
             "approver": "Ada Example",
             "meaning": ["release authorization"],
             "signed_at": "2026-11-02T03:04:05Z",
@@ -451,13 +430,16 @@ mod tests {
             "REL-12",
             "Release 12",
             "release/snapshot.json",
-            "Baseline 12",
-            "snapshot-commit",
+            "baseline-commit-12",
             "ANOM-12",
         ] {
             assert!(generated.body.contains(source), "missing {source}");
         }
-        assert!(generated.body.contains("Baseline commit: snapshot-commit"));
+        assert!(
+            generated
+                .body
+                .contains("Baseline commit: baseline-commit-12")
+        );
     }
 
     #[trace("FR-201-AC-11")]
@@ -567,7 +549,7 @@ mod tests {
                 "reasons": [],
                 "approval": {"status":"approved","tag":"v1"},
                 "release": {"id":"REL-1","name":"Release one","snapshot_path":"release/snapshot.json"},
-                "baseline": {"name":"Baseline one","commit":"baseline-commit","items":[]},
+                "baseline_commit": "baseline-commit-1",
                 "approver": "Ada Example",
                 "meaning": ["release authorization"],
                 "signed_at": "2026-11-02T03:04:05Z",
