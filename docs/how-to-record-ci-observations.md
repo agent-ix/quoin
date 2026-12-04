@@ -8,7 +8,7 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
-**CI observations cannot qualify yet.** Quoin needs `engineering-assurance execution-observation-verify`, which is in no Engineering Assurance release and not on its main branch. You can observe and seal a run today, but `quoin matrix` will not count it. These commands are also in no Quoin release: use Quoin built from main, or the next release.
+**Tag-triggered CI observations do not verify yet.** They need engineering-assurance EA-192, which lets the `execution_observer` entry name a tag ref; until it lands, Engineering Assurance 0.12.x trusts only the base-branch ref and refuses a tag run as `untrusted_signer`. The workflow `.github/workflows/evidence-observation.yml` is not yet in this repository. Quoin verifies observations with `engineering-assurance execution-observation-verify` (0.12.1 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
 
 ## Before you start
 
@@ -16,9 +16,9 @@ You need:
 
 - A Rust repository in a GitHub organization, with requirements under `spec/` and a suite registry in `spec/evidence/suites.md`.
 - Quoin on the CI runner and on your machine.
-- To use the observation in the matrix, an Engineering Assurance release with `execution-observation-verify`. None exists yet.
+- To use the observation in the matrix, Engineering Assurance 0.12.1 or later, which has `execution-observation-verify`.
 - `gh`, signed in to an account that can read the run and organization membership.
-- An allowed-signers file of the organization owners.
+- `.engineering-assurance/allowed_signers` on the default branch, listing the organization owners. The file must be added (by `engineering-assurance release-setup`, merged through a PR) before Inspections verify.
 - A [trust decision](how-to-record-inspections-and-waivers.md#decide-what-to-rely-on) for the use `qualify-doctest-act`, committed with an owner's signature before the CI run. Its `name` is `cargo` and its `version` is the line `cargo --version` prints on the runner.
 
 Follow these steps:
@@ -30,9 +30,15 @@ Follow these steps:
 
 ## Name the trusted workflow
 
-Do not do this step yet. The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`, and no Engineering Assurance release has that role. A current release refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
+The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`. A release older than 0.12.1 refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
 
-When the role is released, the entry will name your repository and the workflow `.github/workflows/evidence-observation.yml` on `main`. The workflow must start by `push` or `workflow_dispatch`, and the person who started the run must be an active organization owner.
+The entry names your repository, the workflow `.github/workflows/evidence-observation.yml` and the ref `refs/tags/v` form that EA-192 defines (today `refs/heads/main`, which a tag run does not match):
+
+```json
+{"role": "execution_observer", "issuer": "https://token.actions.githubusercontent.com", "repository": "example/sensor", "workflow_path": ".github/workflows/evidence-observation.yml", "ref": "refs/heads/main"}
+```
+
+Run the workflow on a `v*` tag push, or dispatch it on a tag ref (`gh workflow run evidence-observation.yml --ref vX.Y.Z`). The person who started the run must be an active organization owner.
 
 ## Observe the run
 
@@ -114,6 +120,8 @@ Give the job `id-token: write` and `attestations: write`, attest the files, and 
 
 Check out the commit the job ran on. Copy the run record from the artifact to the same path under `spec/evidence/` and the bundle to `build/bundle.json`. Do not commit them first: the matrix compares the signed commit with the checked-out one.
 
+Export the default branch's `.engineering-assurance/allowed_signers` (not the PR branch's) and set `DEFAULT_BRANCH_SIGNERS` to its path.
+
 Save this as `build/run-observation.json`. `record` is the run's path under `spec/evidence`:
 
 ```json
@@ -128,7 +136,7 @@ Save this as `build/run-observation.json`. `record` is the run's path under `spe
 quoin matrix --repo . \
   --run-observation build/run-observation.json \
   --engineering-assurance "$(command -v engineering-assurance)" \
-  --allowed-signers "$HOME/allowed_signers" \
+  --allowed-signers "$DEFAULT_BRANCH_SIGNERS" \
   --github-repository example/sensor \
   --json |
   jq '.requirements[].criteria[] | {id, evidence: .analysis_evidence}'
@@ -136,6 +144,6 @@ quoin matrix --repo . \
 
 ## Result
 
-Once the verifier is released, a criterion whose example ran and passed reads `qualified-record`. A criterion that is not counted has a `cause` and a `detail`. An empty list means the observation was not admitted: check the verifier command, the `gh` sign-in and the workflow identity.
+A criterion whose example ran and passed reads `qualified-record`. A criterion that is not counted has a `cause` and a `detail`. An empty list means the observation was not admitted: check the verifier command, the `gh` sign-in and the workflow identity.
 
 The observation itself proves nothing until it is signed and verified.
