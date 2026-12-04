@@ -167,6 +167,5 @@ spec/
 ├── functional/       # FR-XXX
 ├── non-functional/   # NFR-XXX
 ├── integration/      # IT-XXX
-├── assurance/        # requested AP/AD/MP artifacts (when their module is installed)
-└── analysis/
+└── assurance/        # requested AP/AD/MP artifacts (when their module is installed)
 ```

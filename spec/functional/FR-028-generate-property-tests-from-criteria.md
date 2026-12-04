@@ -54,7 +54,7 @@ classification, and SHALL NOT propose rewording a criterion
 
 - Property test files in the repository's test tree, each carrying its criterion's
   `row_id`.
-- One `SpecReview` artifact at `reviews/YY-MM-DD-<slug>.md` with
+- One `SpecReview` artifact at `reviews/YYYY-MM-DD-<slug>-spec-correctness.md` with
   `analysis: spec-correctness`, whose findings are the criteria the run could not
   ground and why.
 - A census of the classification reported as counts.
@@ -133,7 +133,7 @@ wrong, so the second pass can afford recall the deterministic pass cannot.
 | FR-028-AC-4  | Every emitted tracking tag names a `row_id` present in the classification output                                        | agent-behaviour-eval (TC-EV-050)   |
 | FR-028-AC-5  | Every emitted tracking tag is reported as backed by `quire coverage`, not merely present in the file                     | agent-behaviour-eval (TC-EV-052)   |
 | FR-028-AC-6  | Every test the skill emits runs in the repository's runner — no skip, ignore, or disabled marker is written             | agent-behaviour-eval (TC-EV-051)   |
-| FR-028-AC-7  | The run writes exactly one `SpecReview` at `reviews/YY-MM-DD-<slug>.md` with `analysis: spec-correctness`, and it passes `quire validate` | agent-behaviour-eval (TC-EV-051)   |
+| FR-028-AC-7  | The run writes exactly one `SpecReview` at `reviews/YYYY-MM-DD-<slug>-spec-correctness.md` with `analysis: spec-correctness`, and it passes `quire validate` | agent-behaviour-eval (TC-EV-051)   |
 | FR-028-AC-8  | A criterion whose domain, precondition, or oracle cannot be cited yields a recorded reason and no test                  | agent-behaviour-eval (TC-EV-053)   |
 | FR-028-AC-9  | The census output carries no threshold, no verdict, and no rewording suggestion                                         | agent-behaviour-eval (TC-EV-053)   |
 | FR-028-AC-10 | No specification artifact the skill writes names a test framework, harness, or generator library                        | Inspection      |

@@ -212,7 +212,7 @@
         "ix_uri": "ix://agent-ix/quoin/FR-079-AC-4",
         "fr_behavior_bullet": "Each rendered negative fixture SHALL carry an `expect` value that no other rendered negative fixture of the same variant carries, so that \"its own distinct reason\" is a comparison of declared identifiers rather than of message text.",
         "prior_finding": {
-          "review": "spec/reviews/module-cookiecutter-failure-domain.md",
+          "review": "reviews/2026-01-01-module-cookiecutter-failure-domain.md",
           "finding_id": "FND-010",
           "quote": "FR-079-AC-4 requires each negative fixture be refused \"for its own distinct reason,\" but no requirement defines a canonical identifier or registry for a declared failure mode; distinctness depends on comparing free-text diagnostic strings, so two authors of two rendered variants could label one violation two different ways, or two distinct violations could coincidentally emit the same diagnostic, with no structural check for either case.",
           "status": "Already resolved in the tree this fixture is drawn from. `git log -S \"distinct reason\"` shows FR-079's Behaviour bullet quoted above and the review file carrying FND-010 landed in the same commit (9a42589, 'Canonical semantic-module cookiecutter, verified by instantiation (#307) (#348)', 2026-09-04) — the Behaviour bullet answers FND-010 by name ('a comparison of declared identifiers rather than of message text'). The finding's quoted text is accurate as a record of what FND-010 said; it is not a live, unresolved concern about the row as currently specified."

@@ -145,7 +145,7 @@ unless a rule changed; if a rule changed, review that rule and what links to it.
         from the target repository — use its skeleton + schema as the contract.
     -   Write **one `SpecReview` document per analysis** to the repo-root
         `reviews/YYYY-MM-DD-<slug>-<analysis>.md` (plus `reviews/YYYY-MM-DD-<slug>-base.md`
-        for the base checklist), the same root `gap-analysis` uses; never `spec/reviews/`.
+        for the base checklist), the same root `gap-analysis` uses.
         A repo that pins a different review root wins. Findings go in a validated
         `## Findings` table (`| ID | Severity | Summary | Refs |`, `FND-NNN` ids, Severity ∈
         `low`/`medium`/`high`).

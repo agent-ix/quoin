@@ -63,7 +63,7 @@ struct AnalysisProperty {
 /// parse as the expected shape; [`JevErrorCode::SchemaUnavailable`] when it
 /// parses fine and simply does not list `criterion-strength` yet (PLAT-891's
 /// exact situation) -- the caller must stop and report this rather than emit
-/// `spec/reviews/criterion-strength.md` anyway.
+/// `reviews/YYYY-MM-DD-<slug>-criterion-strength.md` anyway.
 pub fn check(home: &IxHome) -> Result<()> {
     let path = schema_path(home);
     let raw = std::fs::read_to_string(&path).map_err(|error| {
@@ -95,7 +95,7 @@ pub fn check(home: &IxHome) -> Result<()> {
         format!(
             "{} does not list \"{ANALYSIS_VALUE}\" in SpecReview.analysis yet (PLAT-891); \
              reinstall the spec-artifacts-process module before emitting \
-             spec/reviews/criterion-strength.md",
+             reviews/YYYY-MM-DD-<slug>-criterion-strength.md",
             path.display()
         ),
     ))

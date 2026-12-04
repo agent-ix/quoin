@@ -166,8 +166,7 @@ A `SpecReview` (`spec-artifacts-process` archetype) at
   (validated table `ID | Severity | Summary | Refs`), `## Coverage` (rollup, including the
   plan-completion line).
 
-> **Note:** `reviews/` is at the **repo root** by deliberate choice for this skill, not
-> `spec/reviews/`. quire validation is path-agnostic, so this is fine.
+> **Note:** `reviews/` is at the **repo root**; quire validation is path-agnostic.
 
 Validate before finishing:
 

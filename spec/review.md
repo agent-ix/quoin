@@ -122,7 +122,7 @@ Both lenses from the `spec-review` process were run against `spec.md` + `src/`:
 
 The remaining four lenses from the `spec-review` process were also run. Kept
 inline here (the dependency skill permits inline analysis) rather than as
-separate `spec/analysis/*.md` files, since no `analysis` archetype exists and
+separate files, since no analysis-output archetype exists and
 loose files would not validate under Quire.
 
 ### Dependency & Ordering — no cycles

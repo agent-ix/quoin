@@ -432,7 +432,7 @@ fn review_base_lifecycle(h: &Harness) -> Result<Value> {
         &h.flow(&["advance", "smoke-base", "validated"])?,
         "WORKFLOW_ANALYSES_MISSING",
     )?;
-    h.add("smoke-base", "base", "spec/reviews/base.md")?;
+    h.add("smoke-base", "base", "reviews/base.md")?;
     review_base_documents(h)?;
     review_base_acceptance(h)?;
     Ok(started)
@@ -444,14 +444,14 @@ fn review_base_documents(h: &Harness) -> Result<()> {
         &h.flow(&["advance", "smoke-base", "validated"])?,
         "WORKFLOW_DOCUMENT_UNAVAILABLE",
     )?;
-    fs::create_dir_all(h.root.join("spec/reviews/base.md")).map_err(|error| error.to_string())?;
+    fs::create_dir_all(h.root.join("reviews/base.md")).map_err(|error| error.to_string())?;
     refused(
         &h.flow(&["advance", "smoke-base", "validated"])?,
         "WORKFLOW_DOCUMENT_UNAVAILABLE",
     )?;
-    fs::remove_dir_all(h.root.join("spec/reviews/base.md")).map_err(|error| error.to_string())?;
+    fs::remove_dir_all(h.root.join("reviews/base.md")).map_err(|error| error.to_string())?;
     write(
-        &h.root.join("spec/reviews/base.md"),
+        &h.root.join("reviews/base.md"),
         "---\nid: SR-001\ntitle: Synthetic review\ntype: SpecReview\nanalysis: base\n",
     )?;
     refused(
@@ -459,7 +459,7 @@ fn review_base_documents(h: &Harness) -> Result<()> {
         "WORKFLOW_DOCUMENT_INVALID",
     )?;
     write(
-        &h.root.join("spec/reviews/base.md"),
+        &h.root.join("reviews/base.md"),
         review("integrity", "low"),
     )?;
     refused(
@@ -467,7 +467,7 @@ fn review_base_documents(h: &Harness) -> Result<()> {
         "WORKFLOW_REVIEW_MISMATCH",
     )?;
     write(
-        &h.root.join("spec/reviews/base.md"),
+        &h.root.join("reviews/base.md"),
         review("base", "pretend"),
     )?;
     refused(
@@ -483,13 +483,13 @@ fn review_base_documents(h: &Harness) -> Result<()> {
         json!("v2"),
     )?;
     write(&review_schema, live_review_schema.to_string())?;
-    write(&h.root.join("spec/reviews/base.md"), review("base", "low"))?;
+    write(&h.root.join("reviews/base.md"), review("base", "low"))?;
     refused(
         &h.flow(&["advance", "smoke-base", "validated"])?,
         "WORKFLOW_DOCUMENT_INVALID",
     )?;
     write(
-        &h.root.join("spec/reviews/base.md"),
+        &h.root.join("reviews/base.md"),
         review_with_revision("base", "low", "v2"),
     )?;
     h.advance("smoke-base", "validated")?;
@@ -499,14 +499,14 @@ fn review_base_documents(h: &Harness) -> Result<()> {
 /// Acceptance rechecks the document, then waits for an explicit human ack.
 fn review_base_acceptance(h: &Harness) -> Result<()> {
     write(
-        &h.root.join("spec/reviews/base.md"),
+        &h.root.join("reviews/base.md"),
         review("integrity", "low"),
     )?;
     refused(
         &h.flow(&["advance", "smoke-base", "accepted"])?,
         "WORKFLOW_REVIEW_MISMATCH",
     )?;
-    write(&h.root.join("spec/reviews/base.md"), review("base", "low"))?;
+    write(&h.root.join("reviews/base.md"), review("base", "low"))?;
     let deferred: Value =
         serde_json::from_slice(&h.flow(&["advance", "smoke-base", "accepted"])?.stdout)
             .map_err(|e| e.to_string())?;
@@ -1200,13 +1200,13 @@ fn review_all_scenario(h: &Harness) -> Result<()> {
     h.answers("smoke-all", "request", &selection("all", &[]))?;
     h.advance("smoke-all", "analyses_run")?;
     h.advance("smoke-all", "reviews_rendered")?;
-    h.add("smoke-all", "base", "spec/reviews/base.md")?;
+    h.add("smoke-all", "base", "reviews/base.md")?;
     refused(
         &h.flow(&["advance", "smoke-all", "validated"])?,
         "WORKFLOW_ANALYSES_MISSING",
     )?;
     for lens in LENSES {
-        let file = format!("spec/reviews/{lens}.md");
+        let file = format!("reviews/{lens}.md");
         write(&h.root.join(&file), review(lens, "low"))?;
         h.add("smoke-all", lens, &file)?;
     }
@@ -1260,13 +1260,13 @@ fn review_profile_scenario(h: &Harness) -> Result<()> {
     )?;
     h.advance("smoke-profile", "analyses_run")?;
     h.advance("smoke-profile", "reviews_rendered")?;
-    write(&h.root.join("spec/reviews/base.md"), review("base", "low"))?;
+    write(&h.root.join("reviews/base.md"), review("base", "low"))?;
     write(
-        &h.root.join("spec/reviews/integrity.md"),
+        &h.root.join("reviews/integrity.md"),
         review("integrity", "low"),
     )?;
-    h.add("smoke-profile", "base", "spec/reviews/base.md")?;
-    h.add("smoke-profile", "integrity", "spec/reviews/integrity.md")?;
+    h.add("smoke-profile", "base", "reviews/base.md")?;
+    h.add("smoke-profile", "integrity", "reviews/integrity.md")?;
     h.advance("smoke-profile", "validated")?;
     write(&profile_schema, schema("AssuranceProfile").to_string())
 }

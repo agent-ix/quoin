@@ -24,7 +24,7 @@ relationships:
 The bundled `spec-review` workflow (launched via `quoin review`, driven by
 `ix-flow`) lets the author choose a review set — `base`, `all`, or a `subset` of
 the seven analyses — and produces one `SpecReview` document per selected analysis
-under `spec/reviews/`. Each doc is a validated artifact: a `## Summary` plus a
+under `reviews/`. Each doc is a validated artifact: a `## Summary` plus a
 `## Findings` table whose `Severity` column is constrained to `low|medium|high`.
 The author keeps direct authoring, but two guardrails keep quality stable over
 many uses: the agent fetches the template from quoin (`quoin write . --types
@@ -40,7 +40,7 @@ These examples clarify expectations; they are illustrative, not verification cri
 
 - **Given** a spec directory and a choice of `subset` with `integrity` and `dependency`
 - **When** the author runs the review
-- **Then** `spec/reviews/integrity.md` and `spec/reviews/dependency.md` are authored as `SpecReview` artifacts and pass `quire validate`
+- **Then** `reviews/YYYY-MM-DD-<slug>-integrity.md` and `reviews/YYYY-MM-DD-<slug>-dependency.md` are authored as `SpecReview` artifacts and pass `quire validate`
 
 ### US-007-EX-2: Coverage gate blocks an incomplete review
 

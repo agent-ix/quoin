@@ -59,7 +59,7 @@ pub(super) fn run(state: &str, repos: &[String]) -> Result<()> {
         }
     }
     for repo in repos {
-        for dir in ["spec/reviews", "reviews"] {
+        for dir in ["reviews"] {
             let mut paths = Vec::new();
             files(&Path::new(repo).join(dir), &mut paths)?;
             paths.sort();
