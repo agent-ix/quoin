@@ -139,6 +139,19 @@ jobs:
           manifest-path: rust/Cargo.toml
           command: check
 
+  workflow-lint:
+    name: Workflow syntax
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        shell: bash
+        run: bash <(curl --fail --silent --show-error --location https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 "$RUNNER_TEMP"
+      - name: Lint the workflow files
+        run: '"$RUNNER_TEMP/actionlint" -color'
+
   windows-workflows:
     name: Windows workflow behavior
     runs-on: windows-2025

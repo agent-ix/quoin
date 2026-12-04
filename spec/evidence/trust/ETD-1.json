@@ -1,0 +1,44 @@
+{
+  "acceptedContext": {
+    "configuration": "toolchain pinned by rust/rust-toolchain.toml (channel 1.100.0); command cargo test --doc --workspace --locked; no RUSTDOCFLAGS, RUSTC wrapper or target runner",
+    "environment": "GitHub Actions ubuntu-24.04 hosted runner, .github/workflows/evidence-observation.yml",
+    "inputContract": "quoin observe doctest journal and quoin observe results run results (FR-116)",
+    "name": "cargo",
+    "validationCorpus": "rust/crates/quoin-evidence/tests/tc_fr116_acts.rs doctest act cases (FR-116-AC-5)",
+    "version": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "decidedAt": "2026-12-04T21:00:00Z",
+  "decision": "relied-upon",
+  "id": "ETD-1",
+  "limitations": [],
+  "observedContext": {
+    "configuration": "toolchain pinned by rust/rust-toolchain.toml (channel 1.100.0); command cargo test --doc --workspace --locked; no RUSTDOCFLAGS, RUSTC wrapper or target runner",
+    "environment": "GitHub Actions ubuntu-24.04 hosted runner, .github/workflows/evidence-observation.yml",
+    "inputContract": "quoin observe doctest journal and quoin observe results run results (FR-116)",
+    "name": "cargo",
+    "validationCorpus": "rust/crates/quoin-evidence/tests/tc_fr116_acts.rs doctest act cases (FR-116-AC-5)",
+    "version": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "owner": "kreneskyp@gmail.com",
+  "revalidateOn": [
+    "producer-version",
+    "configuration",
+    "validation-corpus",
+    "input-contract",
+    "environment"
+  ],
+  "schemaVersion": 1,
+  "use": {
+    "id": "qualify-doctest-act",
+    "intendedFunction": "Run the documentation examples of the Quoin workspace with cargo test --doc in the tag-triggered evidence-observation workflow and record each example's outcome",
+    "permittedDecisions": [
+      "qualify-doctest-act"
+    ]
+  },
+  "validationEvidence": [
+    {
+      "id": "doctest-act-cases",
+      "reference": "rust/crates/quoin-evidence/tests/tc_fr116_acts.rs"
+    }
+  ]
+}

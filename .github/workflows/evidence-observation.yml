@@ -19,11 +19,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    env:
-      JOURNAL: ${{ runner.temp }}/observation-journal.json
-      PREDICATE: ${{ runner.temp }}/observation-predicate.json
-      CHECKSUMS: ${{ runner.temp }}/observation-checksums.txt
-      RESULTS: ${{ runner.temp }}/observation-results.json
     steps:
       - name: Refuse any ref that is not a v* tag
         env:
@@ -33,6 +28,19 @@ jobs:
             refs/tags/v*) ;;
             *) echo "::error::evidence observation runs only on a refs/tags/v* ref, not $REF"; exit 1 ;;
           esac
+      # The runner context is not available at job level, so the paths are
+      # derived from RUNNER_TEMP in this step and exported to every later one.
+      - name: Name the observation files
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "JOURNAL=$RUNNER_TEMP/observation-journal.json"
+            echo "PREDICATE=$RUNNER_TEMP/observation-predicate.json"
+            echo "CHECKSUMS=$RUNNER_TEMP/observation-checksums.txt"
+            echo "RESULTS=$RUNNER_TEMP/observation-results.json"
+            echo "OBSERVATION_DIR=$RUNNER_TEMP/observation"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -89,7 +97,7 @@ jobs:
           set -euo pipefail
           started_at=$(date +%s)
           quoin observe results --journal "$JOURNAL" --root rust --out "$RESULTS"
-          quoin evidence record --suite SUITE-006 --kind Unit --tool "cargo $(cargo --version | cut -d' ' -f2)" --results "$RESULTS"
+          quoin evidence record --suite SUITE-006 --kind Unit --tool "cargo $(cd rust && cargo --version | cut -d' ' -f2)" --results "$RESULTS"
           mapfile -t records < <(find spec/evidence/runs/SUITE-006 -type f -name '*.json' -newermt "@$started_at" -print | sort)
           test "${#records[@]}" -eq 1 || { echo "::error::expected one SUITE-006 run record, found ${#records[@]}" >&2; exit 1; }
           echo "RECORD=${records[0]#spec/evidence/}" >> "$GITHUB_ENV"
@@ -110,9 +118,9 @@ jobs:
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-checksums: ${{ runner.temp }}/observation-checksums.txt
+          subject-checksums: ${{ env.CHECKSUMS }}
           predicate-type: application/vnd.agent-ix.execution-observation.v1+json
-          predicate-path: ${{ runner.temp }}/observation-predicate.json
+          predicate-path: ${{ env.PREDICATE }}
           create-storage-record: false
       - name: Gather the signed observation
         env:
@@ -120,14 +128,14 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$BUNDLE_PATH"
-          mkdir -p "$RUNNER_TEMP/observation"
-          cp -- "$BUNDLE_PATH" "$RUNNER_TEMP/observation/observation.sigstore.json"
-          cp -- "$PREDICATE" "$CHECKSUMS" "$RUNNER_TEMP/observation/"
-          cp -- "spec/evidence/$RECORD" "$RUNNER_TEMP/observation/"
+          mkdir -p "$OBSERVATION_DIR"
+          cp -- "$BUNDLE_PATH" "$OBSERVATION_DIR/observation.sigstore.json"
+          cp -- "$PREDICATE" "$CHECKSUMS" "$OBSERVATION_DIR/"
+          cp -- "spec/evidence/$RECORD" "$OBSERVATION_DIR/"
       - uses: actions/upload-artifact@v7
         with:
           name: evidence-observation
-          path: ${{ runner.temp }}/observation/
+          path: ${{ env.OBSERVATION_DIR }}
           if-no-files-found: error
       - name: Fail the job when an observed step failed
         if: always()
