@@ -157,9 +157,8 @@ pub(crate) fn command() -> Command {
                     option(
                         "results",
                         "FILE",
-                        "A run results file whose trace ids select the targets; repeatable",
+                        "The run results whose trace ids select the targets",
                     )
-                    .action(ArgAction::Append)
                     .required(true),
                 )
                 .arg(
@@ -595,8 +594,8 @@ fn results(arguments: &ArgMatches) -> Result<Response, String> {
     Ok(Response::ok(serde_json::json!({ "rendered": "" })))
 }
 
-/// The targets of the trace ids the results files state, resolved through the
-/// FR-078 selection. An id that names no single selected target, or a file with no id at
+/// The targets of the trace ids a results file states, resolved through the
+/// FR-078 selection. An id that names no single selected target, or no id at
 /// all, refuses the seal.
 #[implements("FR-116-AC-13", "FR-116-AC-14")]
 fn selected_targets(arguments: &ArgMatches) -> Result<Vec<TargetLocus>, String> {
@@ -609,22 +608,19 @@ fn selected_targets(arguments: &ArgMatches) -> Result<Vec<TargetLocus>, String> 
     struct Results {
         entries: Vec<Entry>,
     }
-    let mut ids = Vec::new();
-    for path in values(arguments, "results") {
-        let bytes = std::fs::read(&path).map_err(|error| format!("cannot read {path}: {error}"))?;
-        let parsed: Results = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("results {path} are malformed: {error}"))?;
-        let named = parsed
-            .entries
-            .into_iter()
-            .flat_map(|entry| entry.trace_ids)
-            .collect::<Vec<_>>();
-        if named.is_empty() {
-            return Err(format!(
-                "results {path} name no criterion; nothing to observe"
-            ));
-        }
-        ids.extend(named);
+    let path = required(arguments, "results")?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    let parsed: Results = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("results {path} are malformed: {error}"))?;
+    let ids = parsed
+        .entries
+        .into_iter()
+        .flat_map(|entry| entry.trace_ids)
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Err(format!(
+            "results {path} name no criterion; nothing to observe"
+        ));
     }
     let repo = required(arguments, "repo")?;
     let scope = quoin_quire::coverage::Request {

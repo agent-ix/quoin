@@ -24,9 +24,6 @@ jobs:
       PREDICATE: ${{ runner.temp }}/observation-predicate.json
       CHECKSUMS: ${{ runner.temp }}/observation-checksums.txt
       RESULTS: ${{ runner.temp }}/observation-results.json
-      ANALYSIS_TOOLS: ${{ runner.temp }}/analysis-tools
-      ANALYSIS_REPORT: ${{ runner.temp }}/analysis-report.json
-      ANALYSIS_RESULTS: ${{ runner.temp }}/analysis-results.json
     steps:
       - name: Refuse any ref that is not a v* tag
         env:
@@ -73,33 +70,6 @@ jobs:
           echo "$GITHUB_WORKSPACE/rust/target/debug" >> "$GITHUB_PATH"
       - name: Install default spec modules
         run: quoin module ensure-defaults
-      # The analysis act's tools. filament-analyze publishes no binary, so it is
-      # built from its tag, as is engineering-assurance, which starts the solvers.
-      - name: Install the analysis tools
-        shell: bash
-        working-directory: rust
-        env:
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$REGISTRY_TOKEN" || { echo "::error::REGISTRY_TOKEN must read private Rust build dependencies" >&2; exit 1; }
-          mkdir -p "$ANALYSIS_TOOLS/bin" "$ANALYSIS_TOOLS/download"
-          download() {
-            curl --fail --location --silent --show-error "$1" --output "$ANALYSIS_TOOLS/download/$2"
-            echo "$3  $ANALYSIS_TOOLS/download/$2" | sha256sum --check --strict
-            unzip -q "$ANALYSIS_TOOLS/download/$2" -d "$ANALYSIS_TOOLS/download"
-          }
-          download https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip z3.zip 32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f
-          download https://github.com/cvc5/cvc5/releases/download/cvc5-1.4.2/cvc5-Linux-x86_64-static.zip cvc5.zip 7eb18f8c814c36a46c5a7d003983e9cfbc4b0a9828d6dd596239291bd4cc61d8
-          install -m 0755 "$ANALYSIS_TOOLS/download/z3-4.13.3-x64-glibc-2.35/bin/z3" "$ANALYSIS_TOOLS/bin/z3"
-          install -m 0755 "$ANALYSIS_TOOLS/download/cvc5-Linux-x86_64-static/bin/cvc5" "$ANALYSIS_TOOLS/bin/cvc5"
-          cleanup() {
-            git config --global --unset-all "url.https://x-access-token:${REGISTRY_TOKEN}@github.com/.insteadOf" || true
-          }
-          trap cleanup EXIT
-          git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
-          cargo install --locked --root "$ANALYSIS_TOOLS" --git https://github.com/agent-ix/filament-analyze --tag v0.1.0 --bin filament-analyze filament-analyze
-          cargo install --locked --root "$ANALYSIS_TOOLS" --git https://github.com/agent-ix/engineering-assurance --tag v0.13.0 --features full --bin engineering-assurance engineering-assurance
       # Every observed step runs even when an earlier one failed, so that the
       # signed record states each outcome; the last step fails the job.
       - name: Observe the gate steps and the documentation examples
@@ -112,7 +82,6 @@ jobs:
           quoin observe exec --journal "$JOURNAL" --id clippy-workspace --procedure make-lint --config-source rust/clippy.toml -- cargo clippy --locked --workspace --all-targets --all-features -- -D warnings || failed=1
           quoin observe exec --journal "$JOURNAL" --id clippy-model --procedure make-lint --config-source rust/clippy.toml -- cargo clippy --locked -p quoin-evidence -- -D warnings || failed=1
           quoin observe doctest --journal "$JOURNAL" -- cargo test --doc --workspace --locked || failed=1
-          quoin observe exec --journal "$JOURNAL" --id run-package --procedure run-package -- "$ANALYSIS_TOOLS/bin/filament-analyze" run-package --package "$GITHUB_WORKSPACE/.github/evidence-observation/contract-package.json" --z3 "$ANALYSIS_TOOLS/bin/z3" --cvc5 "$ANALYSIS_TOOLS/bin/cvc5" --producer-execute "$ANALYSIS_TOOLS/bin/engineering-assurance" --output "$ANALYSIS_REPORT" || failed=1
           echo "OBSERVED_FAILED=$failed" >> "$GITHUB_ENV"
       - name: Record the documentation example results
         shell: bash
@@ -124,43 +93,19 @@ jobs:
           mapfile -t records < <(find spec/evidence/runs/SUITE-006 -type f -name '*.json' -newermt "@$started_at" -print | sort)
           test "${#records[@]}" -eq 1 || { echo "::error::expected one SUITE-006 run record, found ${#records[@]}" >&2; exit 1; }
           echo "RECORD=${records[0]#spec/evidence/}" >> "$GITHUB_ENV"
-      # The report is recorded whatever the runner's exit status, so a refuted
-      # or disagreeing analysis is signed as such. A run that wrote no report
-      # has nothing to record; its failed invocation is already journalled.
-      - name: Record the analysis act report
-        shell: bash
-        run: |
-          set -uo pipefail
-          test -s "$ANALYSIS_REPORT" || { echo "::warning::run-package wrote no report"; exit 0; }
-          started_at=$(date +%s)
-          version=$(jq -er '.producer.version' "$ANALYSIS_REPORT")
-          if ! quoin evidence record --suite SUITE-007 --kind Analysis --adapter differential-report --run-kind analysis --tool "filament-analyze $version" --results "$ANALYSIS_REPORT" --discharges FR-184-AC-27; then
-            echo "OBSERVED_FAILED=1" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          mapfile -t records < <(find spec/evidence/runs/SUITE-007 -type f -name '*.json' -newermt "@$started_at" -print | sort)
-          test "${#records[@]}" -eq 1 || { echo "::error::expected one SUITE-007 run record, found ${#records[@]}" >&2; exit 1; }
-          record="${records[0]#spec/evidence/}"
-          echo "ANALYSIS_RECORD=$record" >> "$GITHUB_ENV"
-          echo "ANALYSIS_PROJECTION=analysis-reports/${record#runs/}" >> "$GITHUB_ENV"
-          printf '{"entries":[{"symbol":"run-package","outcome":"pass","traceIds":["FR-184-AC-27"]}]}\n' > "$ANALYSIS_RESULTS"
       - name: Seal the observation
         env:
           JOB: ${{ github.job }}
         run: |
-          set -euo pipefail
-          arguments=(--results "$RESULTS" --subject "$RECORD")
-          if [ -n "${ANALYSIS_RECORD:-}" ]; then
-            arguments+=(--results "$ANALYSIS_RESULTS" --subject "$ANALYSIS_RECORD" --subject "$ANALYSIS_PROJECTION")
-          fi
           quoin observe seal \
             --journal "$JOURNAL" \
             --job "$JOB" \
+            --results "$RESULTS" \
             --repo . \
             --evidence spec/evidence \
+            --subject "$RECORD" \
             --out "$PREDICATE" \
-            --checksums "$CHECKSUMS" \
-            "${arguments[@]}"
+            --checksums "$CHECKSUMS"
       - name: Sign the execution observation
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -179,9 +124,6 @@ jobs:
           cp -- "$BUNDLE_PATH" "$RUNNER_TEMP/observation/observation.sigstore.json"
           cp -- "$PREDICATE" "$CHECKSUMS" "$RUNNER_TEMP/observation/"
           cp -- "spec/evidence/$RECORD" "$RUNNER_TEMP/observation/"
-          if [ -n "${ANALYSIS_RECORD:-}" ]; then
-            (cd spec/evidence && cp --parents -t "$RUNNER_TEMP/observation" -- "$ANALYSIS_RECORD" "$ANALYSIS_PROJECTION")
-          fi
       - uses: actions/upload-artifact@v7
         with:
           name: evidence-observation
