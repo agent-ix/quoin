@@ -379,3 +379,81 @@ fn seal_refuses_results_that_select_no_target_or_an_unselected_one() {
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("invalid-target"));
     assert!(!root.join("predicate.json").exists());
 }
+
+/// Every `--results` file selects its criteria, so a job that observes more
+/// than one act seals all of their targets.
+#[trace("FR-184-AC-28", "FR-116-AC-13")]
+#[test]
+fn every_results_file_selects_its_targets_for_the_seal() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let exec = observe(
+        root,
+        &[
+            "exec",
+            "--journal",
+            "journal.json",
+            "--id",
+            "first",
+            "--procedure",
+            "gate",
+            "--",
+            "git",
+            "--version",
+        ],
+    );
+    assert!(exec.status.success());
+    std::fs::create_dir_all(root.join("store")).expect("store");
+    std::fs::write(root.join("store/run.json"), "abc").expect("subject");
+    for (file, id) in [
+        ("gates.json", "FR-001-AC-1"),
+        ("analysis.json", "FR-001-AC-2"),
+    ] {
+        std::fs::write(
+            root.join(file),
+            json!({"entries": [{"symbol": "a", "outcome": "pass", "traceIds": [id]}]}).to_string(),
+        )
+        .expect("results");
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../quoin-quire/tests/fixtures/analysis");
+    let sealed = observe(
+        root,
+        &[
+            "seal",
+            "--journal",
+            "journal.json",
+            "--job",
+            "gate",
+            "--results",
+            "gates.json",
+            "--results",
+            "analysis.json",
+            "--repo",
+            repo.to_str().expect("path"),
+            "--evidence",
+            "store",
+            "--subject",
+            "run.json",
+            "--out",
+            "predicate.json",
+            "--checksums",
+            "checksums.txt",
+        ],
+    );
+    assert!(
+        sealed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sealed.stderr)
+    );
+    let predicate: Value =
+        serde_json::from_slice(&std::fs::read(root.join("predicate.json")).expect("predicate"))
+            .expect("JSON");
+    let mut ids = predicate["selection"]["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .map(|target| target["id"].as_str().expect("id").to_owned())
+        .collect::<Vec<_>>();
+    ids.sort();
+    assert_eq!(ids, ["FR-001-AC-1", "FR-001-AC-2"]);
+}
