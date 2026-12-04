@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use quoin_quire_types::{ClausePolicy, OutputPolicy, SetPolicy};
 
 use crate::error::{Error, Result};
@@ -156,8 +157,7 @@ fn set_ref(set: &quire_rs::clauses::ClauseSet) -> Result<ClauseSetRef> {
     })
 }
 
-/// Quire's catalog entry carries `kind` and `description` only, so no
-/// `producers` are read until it declares them.
+#[implements("FR-211-AC-1")]
 fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
     set.clauses
         .iter()
@@ -170,7 +170,11 @@ fn set_policy(set: &quire_rs::clauses::ClauseSet) -> SetPolicy {
                         .output_catalog
                         .get(name)
                         .is_some_and(|entry| entry.kind == "procedure"),
-                    producers: Vec::new(),
+                    producers: set
+                        .output_catalog
+                        .get(name)
+                        .and_then(|entry| entry.producers.clone())
+                        .unwrap_or_default(),
                 })
                 .collect();
             (
