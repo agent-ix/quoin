@@ -68,10 +68,12 @@ input establishes nothing.
 | Artifact | Form | Admission |
 |---|---|---|
 | CI execution observation | An in-toto statement of predicate type `application/vnd.agent-ix.execution-observation.v1+json`, version 1, signed by the producing GitHub workflow over the files the job produced. The predicate states the job, the selected targets, each sub-invocation (argument vector, tool and version, features, non-secret environment, configuration sources, exit code and result) and each documentation example result. | Engineering-assurance `execution-observation-verify` authenticates the bundle and its subjects. The host then reads the live run attempt, job and triggering actor through `gh api` and refuses a contradiction. |
-| Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the host's allowed-signers file. |
+| Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the trusted signers file below. |
 | Waiver | `quoin.waiver/v1` JSON in the repository: obligation, exact target, approval reference and reason. | As for an Inspection attestation. |
 
-**Authority rule.** The principals of the allowed-signers file are the
+**Trusted signers file.** One file is the trust root for every signature the host checks: `.engineering-assurance/allowed_signers`, read from the protected default branch at verification time, the file engineering-assurance release verification also uses. A file on a pull request branch or at the observed commit is never read, so a committer cannot admit their own key.
+
+**Authority rule.** The principals of the trusted signers file are the
 organization owners. The actor of a manual record is the mapped signer of its
 introducing commit. The actor of a CI gate or doctest act is the triggering
 actor of the run when GitHub reports that actor as an active organization
@@ -82,7 +84,7 @@ input claims a scope.
 **Reliance.** Each act kind needs its own FR-093 decision for its positive use:
 `qualify-analysis-act`, `qualify-inspection-act`, `qualify-gate-act` and
 `qualify-doctest-act`. The host counts a decision only when an admitted owner's
-signed commit introduced it (FR-093-AC-10).
+signed commit introduced it (FR-093-AC-10), where an admitted owner is a principal of the trusted signers file.
 
 **Store discovery.** The host reads every `*.json` file under
 `spec/evidence/inspections` and `spec/evidence/waivers`; the caller names none.
@@ -297,7 +299,7 @@ pass.
 **CI producer.** CI is not always on. The only trusted producer of a CI
 execution observation is the GitHub Actions workflow
 `.github/workflows/evidence-observation.yml` of this repository, started by a
-push of a `v*` tag or by a `workflow_dispatch` of an active organization owner.
+push of a `v*` tag or by a `workflow_dispatch` of an active organization owner that runs on a `v*` tag ref (`gh workflow run evidence-observation.yml --ref vX.Y.Z`).
 It runs `quoin observe exec`, `quoin observe doctest` and `quoin observe seal`,
 and signs the predicate with `actions/attest` (GitHub OIDC and Sigstore keyless
 signing). Authentication is the signing certificate's workflow identity: the
@@ -307,28 +309,15 @@ certificate, never a field of the predicate. Engineering-assurance owns that
 verifier. Quoin owns the workflow and the consumer
 (`quoin-cli`'s CI collector).
 
-The observed ref is a tag ref. `.engineering-assurance/workflow-identities.json`
-lists the `execution_observer` entry for this workflow; its `ref` must move from
-`refs/heads/main` to the tag form once engineering-assurance FR-064 and FR-092
-accept a tag-triggered `execution_observer`. A run from any other ref (a branch,
-a pull request) matches no entry and is refused as `untrusted_signer`.
+The observed ref is always a tag ref: every qualifying run's certificate ref is `refs/tags/v*`, for a push and for a dispatch alike. Any branch ref, including `main`, and any pull request ref qualifies nothing. Today `.engineering-assurance/workflow-identities.json` lists the `execution_observer` entry at `refs/heads/main`, engineering-assurance FR-092 trusts only that base-branch form, and the host (`qualify/premises.rs`) accepts any `push` or `workflow_dispatch`. The tag rule becomes true when engineering-assurance EA-192 adds a `source_ref_prefix` form for `execution_observer` and the entry moves to `refs/tags/v`. Until then a tag-triggered observation is refused as `untrusted_signer`.
 
-**Binding.** The consumer correlates one observation to the selected owner
-context only through these facts, each from the certificate or the live run read
-and none from the predicate alone: provider (GitHub Actions), workflow path, run
-id, run attempt, job, and the invocation identifier of each sub-invocation; the
-selected targets (exact `CriterionIdentity`) and method; each sub-invocation's
-tool and version, argument vector, features, non-secret environment and
-effective-configuration source; the exit code and result of every
-sub-invocation in execution order; and, for a doctest, the name and outcome of
-every selected example. The certificate's commit must equal the performed
-revision, and the triggering actor must be an active organization owner.
+**Binding.** Identity facts come from the signing certificate and the live run read, never from the predicate: repository, workflow path, ref, commit, run id and run attempt (certificate), and the triggering actor and its organization-owner status (live run). The job and each invocation identifier come from the signed predicate and are checked against the live run (`ci_collector.rs`); the certificate carries no job. Content facts come from the signed predicate, trusted because the signature binds them to the certificate identity: the selected targets (exact `CriterionIdentity`) and method; each sub-invocation's tool and version, argument vector, features, non-secret environment, effective-configuration source, exit code and result, in execution order; and, for a doctest, each example's name, mode and outcome. The certificate commit must equal the performed revision.
 
 **Manual producer.** An Inspection (and a permitted manual Analysis) is attested
 by the maintainer's SSH signature, made with the hardware FIDO key that also
 signs release tags. The signature on the commit that introduced the
 `quoin.inspection-attestation/v1` file is checked against
-the repository's allowed-signers file (the file the tag attestation names by `ALLOWED_SIGNERS_PATH`). The signer is the attester and the
+the trusted signers file. The signer is the attester and the
 authentication method is `ssh-signature`.
 
 **Selected targets.** The inventory is the FR-078 `SelectedInventory` that the
@@ -336,8 +325,7 @@ caller supplies. `quoin_quire::evidence` resolves the requested target against
 it: no match is `invalid-target`, several rows with the same rendered ID and no
 exact identity match is `ambiguous-target`, and a different identity is
 `selection-mismatch`. Each keeps the requested ID and original locator. No second
-inventory or resolver exists. The workspace members that a doctest or gate
-invocation covers come from `cargo metadata` at the observed commit.
+inventory or resolver exists. The workspace members that a doctest or gate invocation covers come from `cargo metadata` at the observed commit (FR-116-AC-26).
 
 **Refusal.** An observation that is missing, unverifiable, from another ref,
 run, attempt, job, commit or actor, or that contradicts another observation of
@@ -351,10 +339,10 @@ observation is invented for a run that did not occur.
 | FR-116-AC-2 | Signer of the introducing commit; per-target findings (`pass`/`fail`); CI-not-applicable reason (`requires-human-judgement`, `external-material`, `physical-environment`) | A recorded actor name with no allowed-signers signature, a transcribed pass, a missing reason or one outside the three values is not qualified |
 | FR-116-AC-3 | The ordered sub-invocations of the lint job: each `cargo clippy` lane's arguments, features, exit code and result, and the job it ran in | One lane, a missing feature or argument, an unexecuted lane or a failed lane is not qualified |
 | FR-116-AC-4 | One journalled sub-invocation per required step with its own exit code, result and configuration source | A zero aggregate exit with a failing or missing sub-invocation is not qualified |
-| FR-116-AC-5 | Per selected example: name and outcome (`ok`, `failed`, `ignored`, `compile_fail` code) in the predicate | A discovery-only, `--no-run`, ignored, skipped, failed or errored example keeps its own distinct outcome |
-| FR-116-AC-9 | Certificate run id, attempt, workflow path and job, and the invocation identifier, equal to the required ones | A different run, attempt, job, workflow or invocation is refused; a manual record never replaces a required CI observation |
-| FR-116-AC-13 | Cause code with requested ID and original locator | A target absent from the selection is `invalid-target`; same-ID rows without an exact identity match are `ambiguous-target`; neither collapses into a generic gap |
-| FR-116-AC-17 | `quoin.waiver/v1` record and its introducing commit | A waiver-shaped input yields no positive qualification and stays `waived` or `unevaluated`; no fixture or report claims the final strict policy, which waits on quire-rs FR-078 |
+| FR-116-AC-5 | Per selected example: `mode` (`run`, `compile_fail`, `no_run`, `ignored`, `discovered`) and `outcome` (`ok`, `failed`, `ignored`, `error`, `not_run`) in the predicate | A `discovered` or `no_run` example, an `ignored` outcome, a skipped example, a `failed` or `error` outcome each keeps its own value and does not qualify; a `compile_fail` example that compiled, or was refused with a different error code, is `failed` |
+| FR-116-AC-9 | Certificate run id, run attempt, workflow path and ref; predicate job and invocation identifier checked against the live run | A different run, attempt, job, workflow or invocation is refused; a manual record never replaces a required CI observation |
+| FR-116-AC-13 | Result cause (`failed`, `errored`, `skipped`, `absent`, `unevaluated`, `wrong-revision`, `selection-mismatch`, `stale`, `invalid-target`, `ambiguous-target`, `record-conflict`, `qualification-rejected`) with requested ID and original locator, in owner selection order, then record/entry locus and cause category | A target absent from the selection is `invalid-target`; same-ID rows without an exact identity match are `ambiguous-target`; each other cause stays its own value, and no cause collapses into a generic gap or reorders between runs |
+| FR-116-AC-17 | The qualification status and cause for a `quoin.waiver/v1` record: `waived` when the introducing commit admits a signer, `unevaluated` when it does not (quire-rs FR-078-AC-8) | A waiver-shaped input has no positive qualification status and no claim, and its status is never Pass, Skip, Fail or absent |
 
 ### Consumer and waiver boundary
 
@@ -410,13 +398,14 @@ qualification and no current downstream discharge.
 | FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
 | FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
 | FR-116-AC-22 | A replacement ref, graft file or repository signature program changes neither the commit that introduced a record nor an Inspection's material comparison. A filesystem monitor, clean filter, trusted stat cache, ignored file mode or staged change does not make edited material current. An assume-unchanged or skip-worktree index entry, a subdirectory or a work tree moved by `core.worktree` leaves currency unevaluated. An untracked material file is stale unless a committed, unedited `.gitignore` ignores it. A converted line ending makes Inspection material stale, and is no change to a manual record, measurement collection, source state or campaign source. | Test |
-| FR-116-AC-23 | A CI observation qualifies only when its certificate names the `evidence-observation.yml` workflow of this repository at a `v*` tag ref (or an owner's `workflow_dispatch`) and the run, attempt, job, commit and triggering owner match the live run; the same workflow at a branch or pull request ref, another workflow, or an observation with no verified certificate qualifies nothing. | Test |
-| FR-116-AC-24 | An Inspection qualifies only when the introducing commit's SSH signature verifies against the repository's allowed-signers file; an unsigned commit, an unlisted key or a signature from a commit that is not the file's introducing commit does not. | Test |
+| FR-116-AC-23 | Pending engineering-assurance EA-192, which adds a `source_ref_prefix` form for `execution_observer`; until it lands and the policy entry moves to `refs/tags/v`, the criterion is not satisfiable. A CI observation then qualifies only when its certificate names the `evidence-observation.yml` workflow of this repository at a `refs/tags/v*` ref (a tag push, or an owner's dispatch run on a tag ref) and the run, attempt, job, commit and triggering owner match the live run; the same workflow at a branch ref including `main`, a pull request ref, another workflow, or an observation with no verified certificate qualifies nothing. | Test |
+| FR-116-AC-24 | An Inspection qualifies only when the introducing commit's SSH signature verifies against `.engineering-assurance/allowed_signers` read from the protected default branch; an unsigned commit, an unlisted key, a key added only on a pull request branch or the observed commit, or a signature from a commit that is not the file's introducing commit does not. | Test |
 | FR-116-AC-25 | A contradictory pair of observations for one selection is `record-conflict`, and a missing sub-invocation, example or run is `unevaluated`; neither is replaced by an aggregate pass. | Test |
+| FR-116-AC-26 | The workspace members a doctest or gate observation covers are those of `cargo metadata` at the observed commit; an observed package outside that set, or a member of the set with no observation, does not qualify. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) for original canonical records and locators; [FR-032](./FR-032-evidence-auditor.md) for the existing shared audit; [FR-093](./FR-093-evidence-producer-trust.md) for bounded owner reliance and invalidation; the original method catalog and the caller's admitted CI/manual/source observations.
 - **Downstream**: quire-rs [FR-078](ix://agent-ix/quire-rs/FR-078) / PLAT-1160's planned bridge and neutral backing projection; IR-1006 method-consumer qualification; the affected IR/RT Inspection and Analysis rows. [FR-115](./FR-115-evidence-backed-test-matrix.md)'s existing join is not itself this opt-in owner qualification.
 - **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract. The strict waiver policy is decided by quire-rs FR-078-AC-8 (`waived` cause, no claim, rejected under `WaiverPolicy::Reject`, the default).
-- **Producer**: engineering-assurance [FR-064](ix://agent-ix/engineering-assurance/FR-064) and [FR-092](ix://agent-ix/engineering-assurance/FR-092) own the workflow-identity policy and `execution-observation-verify`. Quoin owns `.github/workflows/evidence-observation.yml` and its consumer.
+- **Producer**: engineering-assurance [FR-064](ix://agent-ix/engineering-assurance/FR-064) and [FR-092](ix://agent-ix/engineering-assurance/FR-092) own the workflow-identity policy and `execution-observation-verify`. FR-116-AC-23 is pending engineering-assurance EA-192 (a `source_ref_prefix` form for `execution_observer`). Quoin owns `.github/workflows/evidence-observation.yml` (not yet in the repository) and its consumer.
