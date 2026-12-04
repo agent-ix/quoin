@@ -14,7 +14,7 @@ use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_pa
 use quoin_evidence::qualify::manual::Signer;
 use quoin_evidence::qualify::{
     ActorAdmission, Cause, ExecutionAssociation, HostObservations, POSITIVE_USE_DECISION,
-    RetainedRun, RunObservation, USE_DECISIONS,
+    RetainedRun, RunObservation, USE_DECISIONS, WorkspaceMembers,
 };
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{list_recorded_suites, list_runs, validate_run_record};
@@ -1017,10 +1017,10 @@ fn materialize_manifests(repo: &str, commit: &str, target: &Path) -> Option<()> 
     child.wait().ok()?.success().then_some(())
 }
 
-/// The workspace members `cargo metadata` lists for the tree `commit` holds,
+/// The workspace members and default members `cargo metadata` lists for the tree `commit` holds,
 /// not for the checkout, which may differ from it.
 #[implements("FR-116-AC-26")]
-fn workspace_members_at(repo: &str, commit: &str) -> Option<std::collections::BTreeSet<String>> {
+fn workspace_members_at(repo: &str, commit: &str) -> Option<WorkspaceMembers> {
     let directory = tempfile::tempdir().ok()?;
     materialize_manifests(repo, commit, directory.path())?;
     let manifest = ["Cargo.toml", "rust/Cargo.toml"]
@@ -1040,15 +1040,20 @@ fn workspace_members_at(repo: &str, commit: &str) -> Option<std::collections::BT
         .output()
         .ok()?;
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    let members = metadata.get("workspace_members")?.as_array()?;
-    let listed = metadata
-        .get("packages")?
-        .as_array()?
-        .iter()
-        .filter(|package| package.get("id").is_some_and(|id| members.contains(id)))
-        .filter_map(|package| package.get("name")?.as_str().map(ToOwned::to_owned))
-        .collect::<std::collections::BTreeSet<_>>();
-    (!listed.is_empty()).then_some(listed)
+    let packages = metadata.get("packages")?.as_array()?;
+    let names = |key: &str| -> Option<std::collections::BTreeSet<String>> {
+        let ids = metadata.get(key)?.as_array()?;
+        Some(
+            packages
+                .iter()
+                .filter(|package| package.get("id").is_some_and(|id| ids.contains(id)))
+                .filter_map(|package| package.get("name")?.as_str().map(ToOwned::to_owned))
+                .collect(),
+        )
+    };
+    let all = names("workspace_members")?;
+    let default = names("workspace_default_members")?;
+    (!all.is_empty()).then_some(WorkspaceMembers { all, default })
 }
 
 fn actor_observation(
@@ -2535,6 +2540,60 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         let head = git(path, &["rev-parse", "HEAD"]);
         let members =
             super::workspace_members_at(path.to_str().expect("UTF-8"), &head).expect("members");
-        assert_eq!(members.into_iter().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(members.all.into_iter().collect::<Vec<_>>(), ["a", "b"]);
+    }
+
+    /// Commit a workspace whose root manifest is `root` with members `a` and `b`
+    /// under `crates/`, and read its members at that commit.
+    fn members_of(root: &str) -> super::WorkspaceMembers {
+        let repo = tempfile::tempdir().expect("repo");
+        let path = repo.path();
+        git(path, &["init", "--quiet", "--initial-branch=main"]);
+        git(path, &["config", "user.email", "t@example.test"]);
+        git(path, &["config", "user.name", "t"]);
+        git(path, &["config", "commit.gpgsign", "false"]);
+        fs::write(path.join("Cargo.toml"), root).expect("manifest");
+        fs::create_dir_all(path.join("src")).expect("root source");
+        fs::write(path.join("src/lib.rs"), "").expect("source");
+        for name in ["a", "b"] {
+            let member = path.join("crates").join(name);
+            fs::create_dir_all(member.join("src")).expect("member");
+            fs::write(
+                member.join("Cargo.toml"),
+                format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            )
+            .expect("manifest");
+            fs::write(member.join("src/lib.rs"), "").expect("source");
+        }
+        git(path, &["add", "."]);
+        git(path, &["commit", "--quiet", "-m", "workspace"]);
+        let head = git(path, &["rev-parse", "HEAD"]);
+        super::workspace_members_at(path.to_str().expect("UTF-8"), &head).expect("members")
+    }
+
+    #[trace("FR-116-AC-26")]
+    #[test]
+    fn the_default_members_follow_cargos_rules() {
+        fn names(set: &std::collections::BTreeSet<String>) -> Vec<&str> {
+            set.iter().map(String::as_str).collect()
+        }
+        let package = "[package]\nname = \"root\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        let workspace = "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n";
+
+        let virtual_workspace = members_of(workspace);
+        assert_eq!(names(&virtual_workspace.default), ["a", "b"]);
+
+        let with_defaults = members_of(&format!("{workspace}default-members = [\"crates/a\"]\n"));
+        assert_eq!(names(&with_defaults.all), ["a", "b"]);
+        assert_eq!(names(&with_defaults.default), ["a"]);
+
+        let root_package = members_of(&format!("{package}\n{workspace}"));
+        assert_eq!(names(&root_package.all), ["a", "b", "root"]);
+        assert_eq!(names(&root_package.default), ["root"]);
+
+        let root_with_defaults = members_of(&format!(
+            "{package}\n{workspace}default-members = [\".\", \"crates/b\"]\n"
+        ));
+        assert_eq!(names(&root_with_defaults.default), ["b", "root"]);
     }
 }

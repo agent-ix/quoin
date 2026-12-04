@@ -240,6 +240,17 @@ pub enum ExecutionAssociation {
     },
 }
 
+/// The workspace packages `cargo metadata` lists at the observed commit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceMembers {
+    /// Every workspace member.
+    pub all: std::collections::BTreeSet<String>,
+    /// The members a `cargo` invocation with no package selection covers: the
+    /// `default-members` when set, else every member of a virtual workspace and
+    /// only the root package of a workspace whose root manifest has `[package]`.
+    pub default: std::collections::BTreeSet<String>,
+}
+
 /// The observations that are not tied to one record (FR-116 Inputs).
 #[derive(Debug, Clone, Default)]
 pub struct HostObservations {
@@ -259,7 +270,7 @@ pub struct HostObservations {
     pub waivers: Vec<manual::AdmittedWaiver>,
     /// The workspace members `cargo metadata` lists at the observed commit; a
     /// gate or doctest is unevaluated without them.
-    pub workspace_members: Option<std::collections::BTreeSet<String>>,
+    pub workspace_members: Option<WorkspaceMembers>,
 }
 
 impl HostObservations {
