@@ -261,7 +261,7 @@ fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
                 && step["with"]["name"].as_str() == Some("release-artifacts")
         })
         .expect("native release build publishes the archive artifact");
-    assert_eq!(uploaded["with"]["path"].as_str(), Some("release/"));
+    assert_eq!(uploaded["with"]["path"].as_str(), Some("dist/"));
     let checkout = steps(&build, "package")
         .iter()
         .find(|step| step["uses"].as_str() == Some("actions/checkout@v7"))
@@ -354,7 +354,7 @@ fn tc_fr112_selftest_gates_linux_assets_and_marks_other_targets_not_run() {
         .expect("Linux self-test invocation exists");
     assert_eq!(
         invocation.trim(),
-        "\"$BINARY\" selftest --run --out \"$RUNNER_TEMP/quoin-selftest-$TARGET.json\""
+        "unshare -rn -- \"$BINARY\" selftest --run --out \"$RUNNER_TEMP/quoin-selftest-$TARGET.json\""
     );
     assert!(
         !invocation.contains("||"),

@@ -120,6 +120,27 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         "application/vnd.agent-ix.execution-provenance.v2+json"
     );
     assert_eq!(signer["with"]["subject-path"], "release-artifacts/**");
+    // actions/checkout empties a workspace without .git, so the signed
+    // artifacts must be downloaded after the workspace checkout.
+    let position = |found: &dyn Fn(&Value) -> bool| steps.iter().position(found);
+    let workspace_checkout = position(&|step| {
+        step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("actions/checkout@"))
+            && step["with"]["path"].is_null()
+    })
+    .expect("workspace checkout step exists");
+    let download = position(&|step| {
+        step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("actions/download-artifact@"))
+            && step["with"]["name"].as_str() == Some("release-artifacts")
+    })
+    .expect("release-artifacts download step exists");
+    let signing =
+        position(&|step| step["name"].as_str() == Some("Sign release execution provenance"))
+            .expect("signing step exists");
+    assert!(workspace_checkout < download && download < signing);
     let retain_bundle = steps
         .iter()
         .find(|step| step["name"].as_str() == Some("Retain signed provenance bundle"))

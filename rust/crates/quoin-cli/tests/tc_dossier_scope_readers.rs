@@ -45,13 +45,14 @@ fn generate(work: &Path, doc: &str) -> (Output, String) {
         .current_dir(work)
         .output()
         .expect("quoin starts");
-    let text = fs::read_dir(work.join("dossier"))
-        .map(|entries| {
+    let text = fs::read_dir(work.join("dossier")).map_or_else(
+        |_| String::new(),
+        |entries| {
             entries
                 .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap_or_default())
                 .collect::<String>()
-        })
-        .unwrap_or_default();
+        },
+    );
     (output, text)
 }
 

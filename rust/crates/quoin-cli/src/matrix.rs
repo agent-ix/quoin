@@ -10,7 +10,6 @@
 //! `quoin evidence audit --strict`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
@@ -391,14 +390,17 @@ mod tests {
             return;
         };
         keep_spec_documents(map);
-        assert_eq!(request["coverage"], json!([{"document": "spec/FR-001.md"}]));
         assert_eq!(
-            request["design_coverage"],
-            json!([{"document": "spec/FR-001.md"}])
+            request.get("coverage"),
+            Some(&json!([{"document": "spec/FR-001.md"}]))
         );
         assert_eq!(
-            request["parented_target_groups"],
-            json!([{"parent_document": "spec/a.md"}])
+            request.get("design_coverage"),
+            Some(&json!([{"document": "spec/FR-001.md"}]))
+        );
+        assert_eq!(
+            request.get("parented_target_groups"),
+            Some(&json!([{"parent_document": "spec/a.md"}]))
         );
     }
 
