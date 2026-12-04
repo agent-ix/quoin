@@ -93,13 +93,13 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#v}"
           NAME="quoin-v${VERSION}-${TARGET}.${EXTENSION}"
-          mkdir release
+          mkdir dist
           if [ "$EXTENSION" = tar.gz ]; then
-            tar -C rust/target/release -czf "release/$NAME" "$BINARY"
+            tar -C rust/target/release -czf "dist/$NAME" "$BINARY"
           else
-            (cd rust/target/release && 7z a -tzip -bso0 "../../../release/$NAME" "$BINARY")
+            (cd rust/target/release && 7z a -tzip -bso0 "../../../dist/$NAME" "$BINARY")
           fi
-          test -f "release/$NAME"
+          test -f "dist/$NAME"
       - name: Package the configured Linux self-test runner
         if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-unknown-linux-gnu'
         shell: bash
@@ -117,15 +117,15 @@ jobs:
           (cd rust && cargo test --locked -j 4 --release -p quoin-cli "${TEST_ARGS[@]}" --no-run --message-format=json) \
             > "$RUNNER_TEMP/selftest-runner-build.json"
           PACKAGE_DIR="$RUNNER_TEMP/quoin-selftest-package"
-          mkdir -p "$PACKAGE_DIR" "$GITHUB_WORKSPACE/release"
+          mkdir -p "$PACKAGE_DIR" "$GITHUB_WORKSPACE/dist"
           for TEST_TARGET in "${TEST_TARGETS[@]}"; do
             RUNNER="$(jq -r --arg name "$TEST_TARGET" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable != null) | .executable' "$RUNNER_TEMP/selftest-runner-build.json" | tail -n 1)"
             test -x "$RUNNER"
             install -m 0755 "$RUNNER" "$PACKAGE_DIR/$TEST_TARGET"
           done
           NAME="quoin-selftest-runner-v${VERSION}-${TARGET}.tar.gz"
-          tar -C "$PACKAGE_DIR" -czf "$GITHUB_WORKSPACE/release/$NAME" "${TEST_TARGETS[@]}"
-          test "$(tar -tzf "$GITHUB_WORKSPACE/release/$NAME" | LC_ALL=C sort)" = "$(printf '%s\n' "${TEST_TARGETS[@]}" | LC_ALL=C sort)"
+          tar -C "$PACKAGE_DIR" -czf "$GITHUB_WORKSPACE/dist/$NAME" "${TEST_TARGETS[@]}"
+          test "$(tar -tzf "$GITHUB_WORKSPACE/dist/$NAME" | LC_ALL=C sort)" = "$(printf '%s\n' "${TEST_TARGETS[@]}" | LC_ALL=C sort)"
           # A shipped test must use only the binary `selftest` names: remove the
           # one Cargo built beside the runners so a baked-in path cannot work.
           rm rust/target/release/quoin
@@ -142,9 +142,9 @@ jobs:
           NAME="quoin-v${VERSION}-${TARGET}.${EXTENSION}"
           mkdir release-smoke
           if [ "$EXTENSION" = tar.gz ]; then
-            tar -C release-smoke -xzf "release/$NAME"
+            tar -C release-smoke -xzf "dist/$NAME"
           else
-            7z x -bso0 -orelease-smoke "release/$NAME"
+            7z x -bso0 -orelease-smoke "dist/$NAME"
           fi
           test "$(find release-smoke -type f | wc -l | tr -d ' ')" = 1
           test -f "release-smoke/$BINARY"
@@ -164,7 +164,7 @@ jobs:
             x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu)
               VERSION="${TAG#v}"
               RUNNER_NAME="quoin-selftest-runner-v${VERSION}-${TARGET}.tar.gz"
-              RUNNER_ASSET="$GITHUB_WORKSPACE/release/$RUNNER_NAME"
+              RUNNER_ASSET="$GITHUB_WORKSPACE/dist/$RUNNER_NAME"
               CACHE_ROOT="$RUNNER_TEMP/selftest-cache"
               RUNNER_CACHE="$CACHE_ROOT/quoin/selftest/v${VERSION}/$TARGET"
               mkdir -p "$RUNNER_CACHE" "$RUNNER_TEMP/customer-home"
@@ -251,7 +251,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: quoin-${{ matrix.target }}
-          path: release/
+          path: dist/
           if-no-files-found: error
 
   assemble:
@@ -264,7 +264,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: quoin-*
-          path: release
+          path: dist
           merge-multiple: true
       - name: Build the stable release manifest
         shell: bash
@@ -277,15 +277,15 @@ jobs:
           asset() {
             target="$1"; suffix="$2"; format="$3"
             name="quoin-v${VERSION}-${target}.${suffix}"
-            size=$(wc -c < "release/$name" | tr -d ' ')
+            size=$(wc -c < "dist/$name" | tr -d ' ')
             jq -n --arg target "$target" --arg asset "$name" --arg archive "$format" --argjson size "$size" --arg url "https://github.com/${REPOSITORY}/releases/download/${TAG}/${name}" '{target:$target,asset:$asset,archive:$archive,size:$size,url:$url}'
           }
-          jq -n --arg version "$VERSION" --slurpfile artifacts <(asset x86_64-unknown-linux-gnu tar.gz tar-gz; asset aarch64-unknown-linux-gnu tar.gz tar-gz; asset aarch64-apple-darwin tar.gz tar-gz; asset x86_64-pc-windows-msvc zip zip) '{schema_version:2,version:$version,artifacts:$artifacts}' > release/quoin-update-manifest.json
-          jq -e '.schema_version == 2 and (.artifacts | length == 4)' release/quoin-update-manifest.json
+          jq -n --arg version "$VERSION" --slurpfile artifacts <(asset x86_64-unknown-linux-gnu tar.gz tar-gz; asset aarch64-unknown-linux-gnu tar.gz tar-gz; asset aarch64-apple-darwin tar.gz tar-gz; asset x86_64-pc-windows-msvc zip zip) '{schema_version:2,version:$version,artifacts:$artifacts}' > dist/quoin-update-manifest.json
+          jq -e '.schema_version == 2 and (.artifacts | length == 4)' dist/quoin-update-manifest.json
       - uses: actions/upload-artifact@v7
         with:
           name: release-artifacts
-          path: release/
+          path: dist/
           if-no-files-found: error
 
   evidence:
