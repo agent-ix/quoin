@@ -181,7 +181,9 @@ jobs:
               cd "$RUNNER_TEMP"
               # NFR-044: run the packaged self-test with the network denied, in a
               # new user and network namespace with no interfaces.
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+                sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              fi
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
                 unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
               jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
