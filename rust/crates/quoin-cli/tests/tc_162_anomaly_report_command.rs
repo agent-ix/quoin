@@ -444,3 +444,20 @@ fn check_prints_a_fixing_change_line_for_each_document() {
         "{text}"
     );
 }
+
+#[trace("FR-162-AC-15")]
+#[test]
+fn a_scope_without_a_spec_directory_fails_naming_the_document_root() {
+    let scope = tempfile::tempdir().unwrap();
+    std::fs::create_dir(scope.path().join("docs")).unwrap();
+    for subcommand in ["report", "check"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_quoin"))
+            .args(["anomaly", subcommand])
+            .arg(scope.path())
+            .output()
+            .unwrap();
+        assert_ne!(out.status.code(), Some(0), "{subcommand}: {out:?}");
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        assert!(text.contains("spec"), "{subcommand}: {text}");
+    }
+}
