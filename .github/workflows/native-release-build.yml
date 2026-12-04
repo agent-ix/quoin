@@ -298,10 +298,6 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-artifacts
-          path: release-artifacts
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
@@ -313,6 +309,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+      # After the workspace checkout: actions/checkout empties a workspace
+      # that has no .git, which would delete an earlier download.
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-artifacts
+          path: release-artifacts
       - name: Check out safety object types used by Rust integration tests
         uses: actions/checkout@v7
         with:
