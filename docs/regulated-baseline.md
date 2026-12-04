@@ -142,7 +142,7 @@ print its schema with `engineering-assurance <command> --schema request` and
 build the request from it. For a worked release-history request and the release
 snapshot, see [Capture release evidence](how-to-capture-release-evidence.md).
 For the release decision, signed release tag and verification, see
-[Release a baseline](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-release-a-baseline.md)
+[How to release](https://github.com/agent-ix/engineering-assurance/tree/main/docs)
 in Engineering Assurance.
 
 ## Step 8: Generate and check the dossier

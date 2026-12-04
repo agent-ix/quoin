@@ -57,8 +57,7 @@ quire validate --scope "$PWD" \
   --module "$QUIRE_MODULES/spec-artifacts-iso" \
   'spec/functional/**/*.md' \
   'spec/validation/**/*.md' \
-  'spec/anomalies/**/*.md' \
-  'spec/baselines/**/*.md'
+  'spec/anomalies/**/*.md'
 ```
 
 This command validates the product records. The next command reads `AA-001`.
