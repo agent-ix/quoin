@@ -18,7 +18,7 @@ You need:
 - Quoin on the CI runner and on your machine.
 - To use the observation in the matrix, Engineering Assurance 0.12.1 or later, which has `execution-observation-verify`.
 - `gh`, signed in to an account that can read the run and organization membership.
-- `.engineering-assurance/allowed_signers` on the default branch, listing the organization owners.
+- `.engineering-assurance/allowed_signers` on the default branch, listing the organization owners. The file must be added (by `engineering-assurance release-setup`, merged through a PR) before Inspections verify.
 - A [trust decision](how-to-record-inspections-and-waivers.md#decide-what-to-rely-on) for the use `qualify-doctest-act`, committed with an owner's signature before the CI run. Its `name` is `cargo` and its `version` is the line `cargo --version` prints on the runner.
 
 Follow these steps:

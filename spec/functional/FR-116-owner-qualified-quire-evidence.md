@@ -71,7 +71,7 @@ input establishes nothing.
 | Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the trusted signers file below. |
 | Waiver | `quoin.waiver/v1` JSON in the repository: obligation, exact target, approval reference and reason. | As for an Inspection attestation. |
 
-**Trusted signers file.** One file is the trust root for every signature the host checks: `.engineering-assurance/allowed_signers`, read from the protected default branch at verification time, the file engineering-assurance release verification also uses. A file on a pull request branch or at the observed commit is never read, so a committer cannot admit their own key.
+**Trusted signers file.** One file is the trust root for every signature the host checks: `.engineering-assurance/allowed_signers`, read from the protected default branch at verification time, the file is created by `engineering-assurance release-setup` (EA-192) and is the default `ALLOWED_SIGNERS_PATH` that quoin's tag-attestation workflow passes to release verification (PLAT-2010). A file on a pull request branch or at the observed commit is never read, so a committer cannot admit their own key.
 
 **Authority rule.** The principals of the trusted signers file are the
 organization owners. The actor of a manual record is the mapped signer of its
