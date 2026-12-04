@@ -516,7 +516,7 @@ fn ci_correlation(
 }
 
 /// The accepted FR-093 context of the analysis producer (FR-184): workflow,
-/// manual dispatch by an organization owner, runner, and the run-package
+/// tag push by an organization owner, runner, and the run-package
 /// invocation. No tool or workflow version is prescribed.
 #[implements("FR-184-AC-20", "FR-184-AC-24")]
 fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut Vec<Refusal>) {
@@ -530,14 +530,18 @@ fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut V
     if execution.workflow_path != ANALYSIS_WORKFLOW {
         refuse(association, rejected, "another workflow produced the run");
     }
-    if execution.event != "workflow_dispatch" {
-        refuse(association, rejected, "the run was not manually dispatched");
+    if execution.event != "push" {
+        refuse(
+            association,
+            rejected,
+            "the run was not started by a tag push",
+        );
     }
     if !execution.dispatcher_is_owner {
         refuse(
             association,
             rejected,
-            "the dispatching principal is not an organization owner",
+            "the principal that pushed the tag is not an organization owner",
         );
     }
     if execution.runner_labels.is_empty() {

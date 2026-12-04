@@ -37,17 +37,29 @@
 //!
 //! ```
 //! # // trace: FR-068-AC-9
+//! use quoin_change_assurance::error::Subject;
+//! use quoin_change_assurance::ids::{AttestationId, RecordId, Revision};
 //! use quoin_change_assurance::intake::{EvidenceStore, RetainedPair, memory::MemoryEvidenceStore};
 //!
 //! let mut store = MemoryEvidenceStore::new();
-//! // Nothing interrupted: nothing is removed.
-//! assert_eq!(store.recover_staging().unwrap(), 0);
-//! // An interrupted publish leaves a staged pair; recovery removes it and
-//! // reports the count.
-//! store.strand("interrupted", RetainedPair { attestation: vec![1], output: vec![2] });
+//! let record = RecordId::parse("rec-1", Subject::Record, "record_id").unwrap();
+//! let revision = Revision::new(1, Subject::Record, "revision").unwrap();
+//! let attestation = AttestationId::parse("att-1", Subject::Attestation, "attestation_id").unwrap();
+//! let retained = RetainedPair { attestation: vec![1], output: vec![2] };
+//! store.publish_record(&record, revision, b"record").unwrap();
+//! store.publish_attestation(&attestation, &retained).unwrap();
+//!
+//! // An interrupted publish leaves a second pair staged.
+//! store.strand("interrupted", RetainedPair { attestation: vec![3], output: vec![4] });
 //! assert_eq!(store.staged(), 1);
+//!
+//! // Recovery removes only that pair, reports the count, and touches nothing
+//! // retained.
 //! assert_eq!(store.recover_staging().unwrap(), 1);
 //! assert_eq!(store.staged(), 0);
+//! assert_eq!(store.record(&record, revision).unwrap().as_deref(), Some(&b"record"[..]));
+//! assert_eq!(store.attestation(&attestation).unwrap(), Some(retained));
+//! assert_eq!(store.recover_staging().unwrap(), 0);
 //! ```
 
 pub mod attestations;
