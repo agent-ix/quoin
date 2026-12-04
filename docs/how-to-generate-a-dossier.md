@@ -95,7 +95,7 @@ quoin dossier generate --scope . "${modules[@]}" \
 
 A release record reads a [release snapshot](how-to-capture-release-evidence.md)
 and the output of
-[`engineering-assurance release-verify`](https://github.com/agent-ix/engineering-assurance/tree/main/docs).
+[`engineering-assurance release-verify`](https://github.com/agent-ix/engineering-assurance/blob/main/docs/how-to-release.md).
 The snapshot must be the file `quoin release snapshot` wrote, here
 `build/release-snapshot.json`; any other JSON is refused. Save the `release-verify`
 output to a file:

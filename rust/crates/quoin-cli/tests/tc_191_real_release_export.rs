@@ -182,7 +182,7 @@ fn commit_release(repo: &Path, quoin_version: &str) -> (String, String) {
     )
     .unwrap();
     let record = format!(
-        "---\nid: REL-1\ntitle: Release one\ntype: Release\nname: Release one\nsnapshot_path: {SNAPSHOT_PATH}\ndecision_owner: ada@example.invalid\n---\n\nRelease record.\n"
+        "---\nid: REL-1\ntitle: Release one\ntype: Release\nname: Release one\nbaseline_commit: {parent}\nsnapshot_path: {SNAPSHOT_PATH}\ndecision_owner: ada@example.invalid\n---\n\nRelease record.\n"
     );
     fs::write(repo.join(RECORD_PATH), record).unwrap();
     let release = commit(repo, &[RECORD_PATH, SNAPSHOT_PATH], "release");
