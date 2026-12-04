@@ -2371,6 +2371,27 @@ fn the_unusable_file_is_named_relative_to_repo_whatever_the_repo_spelling() {
     );
 }
 
+#[trace("FR-166-AC-14", "FR-162-AC-15", "FR-191-AC-42")]
+#[test]
+fn files_outside_the_document_root_are_not_read_as_vulnerability_records() {
+    let repo = Repo::bare();
+    for (path, bytes) in [
+        (
+            "skills/example/broken.md",
+            "---\nkey: [unclosed\n---\n# Broken\n",
+        ),
+        (
+            "tests/fixtures/missing-id.md",
+            "---\ntitle: MissingId\ntype: vulnerability\nobject: vulnerability\nseverity: high\n---\n# Missing ID\n",
+        ),
+    ] {
+        repo.write(path, bytes);
+    }
+
+    let snapshot = repo.snapshot(&repo.run());
+    assert_eq!(snapshot["vulnerabilities"], json!([]));
+}
+
 #[trace("FR-166-AC-14")]
 #[test]
 fn a_valid_typeless_skill_document_is_not_a_vulnerability_record() {

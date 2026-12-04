@@ -1449,3 +1449,22 @@ fn check_and_report_read_only_the_spec_directory() {
     let error = quoin_anomaly::anomaly_documents(empty.path()).unwrap_err();
     assert!(error.message.contains("spec"), "{}", error.message);
 }
+
+#[trace("FR-162-AC-15")]
+#[test]
+fn corpus_ids_resolve_only_documents_below_the_spec_directory() {
+    let root = tempfile::tempdir().expect("temporary repository");
+    for (path, id) in [
+        ("spec/FR-001.md", "FR-001"),
+        ("skills/example/FR-002.md", "FR-002"),
+        ("tests/fixtures/FR-003.md", "FR-003"),
+    ] {
+        let file = root.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, format!("---\nid: {id}\ntype: FR\n---\n")).unwrap();
+    }
+    let ids = quoin_anomaly::corpus_ids(root.path()).unwrap();
+    assert!(ids.contains("FR-001"));
+    assert!(!ids.contains("FR-002"));
+    assert!(!ids.contains("FR-003"));
+}
