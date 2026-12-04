@@ -185,8 +185,9 @@ The `observe` job of `.github/workflows/evidence-observation.yml` runs the act o
   record and its FR-151 projection are subjects of the same signed observation as the other run records.
 - The observation's selected targets include `FR-184-AC-27`, so the seal accepts more than one `--results` file and
   selects the targets of all of them.
-- The job installs the tools it observes: `filament-analyze` built from its `v0.2.0` tag (the repository publishes no
-  binary), the official Linux x86_64 release archives of Z3 4.13.3 and cvc5 1.4.2 verified by SHA-256, and
+- The job installs the tools it observes: `filament-analyze` built from its `v0.1.0` tag (the repository publishes no
+  binary; `v0.1.0` is the version Quoin's own `filament-analyze` dependency validates reports against, and a `v0.2.0`
+  report omits the `pgm01Envelope` member the closed v2 report schema requires), the official Linux x86_64 release archives of Z3 4.13.3 and cvc5 1.4.2 verified by SHA-256, and
   `engineering-assurance` built from its `v0.13.0` tag with `--features full`. These installs fix what the job
   runs. They do not change the rule below: the qualifier compares the observed versions with the owner-approved
   FR-093 context and prescribes none.
@@ -295,6 +296,9 @@ Missing reliance or execution evidence keeps the result `unevaluated`, naming th
 
 - **Report stating several obligations.** Rule stated by the lead from answer 8, owner may amend: a report whose
   `--discharges` states more than one obligation qualifies none of them.
+- **Analyzer version query.** `filament-analyze` v0.1.0 and v0.2.0 answer `--version` with a usage error, so the act is
+  journalled with an empty tool version and stays `unevaluated` until the analyzer reports one. That is a
+  filament-analyze change.
 - **Producer-execute marker.** The report carries no field that names `producer-execute` directly; the qualifier
   reads the engine fields listed above. A dedicated marker would be a filament-analyze change and is not required here.
 

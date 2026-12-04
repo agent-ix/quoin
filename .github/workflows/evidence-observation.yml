@@ -98,7 +98,7 @@ jobs:
           }
           trap cleanup EXIT
           git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
-          cargo install --locked --root "$ANALYSIS_TOOLS" --git https://github.com/agent-ix/filament-analyze --tag v0.2.0 --bin filament-analyze filament-analyze
+          cargo install --locked --root "$ANALYSIS_TOOLS" --git https://github.com/agent-ix/filament-analyze --tag v0.1.0 --bin filament-analyze filament-analyze
           cargo install --locked --root "$ANALYSIS_TOOLS" --git https://github.com/agent-ix/engineering-assurance --tag v0.13.0 --features full --bin engineering-assurance engineering-assurance
       # Every observed step runs even when an earlier one failed, so that the
       # signed record states each outcome; the last step fails the job.
@@ -134,7 +134,7 @@ jobs:
           test -s "$ANALYSIS_REPORT" || { echo "::warning::run-package wrote no report"; exit 0; }
           started_at=$(date +%s)
           version=$(jq -er '.producer.version' "$ANALYSIS_REPORT")
-          if ! quoin evidence record --suite SUITE-007 --kind Analysis --adapter differential-report --tool "filament-analyze $version" --results "$ANALYSIS_REPORT" --discharges FR-184-AC-27; then
+          if ! quoin evidence record --suite SUITE-007 --kind Analysis --adapter differential-report --run-kind analysis --tool "filament-analyze $version" --results "$ANALYSIS_REPORT" --discharges FR-184-AC-27; then
             echo "OBSERVED_FAILED=1" >> "$GITHUB_ENV"
             exit 0
           fi
