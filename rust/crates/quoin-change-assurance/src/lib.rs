@@ -36,10 +36,18 @@
 //! second one has appeared.
 //!
 //! ```
-//! use quoin_change_assurance::intake::{EvidenceStore, memory::MemoryEvidenceStore};
+//! # // trace: FR-068-AC-9
+//! use quoin_change_assurance::intake::{EvidenceStore, RetainedPair, memory::MemoryEvidenceStore};
 //!
 //! let mut store = MemoryEvidenceStore::new();
+//! // Nothing interrupted: nothing is removed.
 //! assert_eq!(store.recover_staging().unwrap(), 0);
+//! // An interrupted publish leaves a staged pair; recovery removes it and
+//! // reports the count.
+//! store.strand("interrupted", RetainedPair { attestation: vec![1], output: vec![2] });
+//! assert_eq!(store.staged(), 1);
+//! assert_eq!(store.recover_staging().unwrap(), 1);
+//! assert_eq!(store.staged(), 0);
 //! ```
 
 pub mod attestations;
