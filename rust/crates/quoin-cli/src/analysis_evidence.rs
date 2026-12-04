@@ -314,6 +314,12 @@ pub(crate) struct SignatureVerifier {
     pub(crate) allowed_signers: PathBuf,
     /// Optional Sigstore identity expectations.
     pub(crate) gitsign: Option<serde_json::Value>,
+    /// The staged copy of the protected branch signers, removed with the verifier.
+    #[allow(
+        dead_code,
+        reason = "held so the staged copy lives as long as the verifier"
+    )]
+    pub(crate) staged: Option<tempfile::TempDir>,
 }
 
 /// Read the configured signature verifier and its trust inputs from the host CLI.
@@ -343,16 +349,20 @@ pub(crate) fn signature_verifier(
                 "--allowed-signers and --allowed-signers-from-base-branch are exclusive".to_owned(),
             );
         }
-        Some(
-            protected_allowed_signers(repo, branch)?
-                .to_string_lossy()
-                .into_owned(),
-        )
+        let github_repository = arguments
+            .try_get_one::<String>("github-repository")
+            .ok()
+            .flatten()
+            .ok_or("--allowed-signers-from-base-branch needs --github-repository")?;
+        let (directory, file) =
+            protected_allowed_signers(repo, github_repository, branch, "gh".as_ref())?;
+        Some((directory, file.to_string_lossy().into_owned()))
     } else {
         None
     };
     let allowed_signers = protected
         .as_ref()
+        .map(|(_, file)| file)
         .or_else(|| arguments.get_one::<String>("allowed-signers"));
     let (Some(executable), Some(allowed_signers)) = (executable, allowed_signers) else {
         if executable.is_none() && allowed_signers.is_none() {
@@ -380,6 +390,7 @@ pub(crate) fn signature_verifier(
         executable,
         allowed_signers,
         gitsign,
+        staged: protected.map(|(directory, _)| directory),
     }))
 }
 
@@ -388,43 +399,76 @@ const FROM_BASE_BRANCH: &str = "allowed-signers-from-base-branch";
 /// Where the repository keeps the signers its Inspections are verified against.
 const SIGNERS_PATH: &str = ".engineering-assurance/allowed_signers";
 
-/// The trusted signers file as the protected default branch holds it, copied to
-/// a file the verifier can read. Neither the checkout, a pull request branch nor
-/// the observed commit can add a key to it: only the branch tip is read, from
-/// the remote-tracking ref when there is one.
+/// The trusted signers file as the protected default branch holds it, copied
+/// to a file the verifier can read. The commit comes from the GitHub API (the
+/// repository's default branch, which must be protected), never from a local or
+/// remote-tracking ref, so a stale ref, a fork `origin` or an unpushed commit
+/// supplies no key. The commit must be present locally; it is not fetched.
+/// The returned directory removes the copy when dropped.
 #[implements("FR-116-AC-24")]
-pub(crate) fn protected_allowed_signers(repo: &str, branch: &str) -> Result<PathBuf, String> {
-    if branch.is_empty() || branch.starts_with('-') || branch.contains([':', '\0', '\n']) {
-        return Err(format!("{branch:?} is not a branch name"));
+pub(crate) fn protected_allowed_signers(
+    repo: &str,
+    github_repository: &str,
+    branch: &str,
+    gh: &std::ffi::OsStr,
+) -> Result<(tempfile::TempDir, PathBuf), String> {
+    let api = |path: String| -> Result<serde_json::Value, String> {
+        let output = std::process::Command::new(gh)
+            .args(["api", &path])
+            .output()
+            .map_err(|error| format!("gh is unavailable: {error}"))?;
+        if !output.status.success() {
+            return Err(format!("gh api {path} failed"));
+        }
+        serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("gh api {path} returned invalid JSON: {error}"))
+    };
+    let named = |value: &str| {
+        !value.is_empty()
+            && !value.starts_with('-')
+            && value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/')
+            })
+    };
+    if !named(branch) || !named(github_repository) {
+        return Err("the repository or branch name is not usable".to_owned());
     }
-    let object = [
-        format!("refs/remotes/origin/{branch}"),
-        format!("refs/heads/{branch}"),
-    ]
-    .into_iter()
-    .find_map(|reference| {
-        let output = git(
-            repo,
-            &[
-                "show",
-                "--end-of-options",
-                &format!("{reference}:{SIGNERS_PATH}"),
-            ],
-        )
-        .ok()
-        .filter(|output| output.status.success())?;
-        Some(output.stdout)
-    })
-    .ok_or_else(|| format!("the protected branch {branch} holds no {SIGNERS_PATH}"))?;
+    let repository = api(format!("repos/{github_repository}"))?;
+    if repository
+        .get("default_branch")
+        .and_then(serde_json::Value::as_str)
+        != Some(branch)
+    {
+        return Err(format!(
+            "{branch} is not the default branch of {github_repository}"
+        ));
+    }
+    let tip = api(format!("repos/{github_repository}/branches/{branch}"))?;
+    if tip.get("protected").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(format!("the default branch {branch} is not protected"));
+    }
+    let commit = tip
+        .pointer("/commit/sha")
+        .and_then(serde_json::Value::as_str)
+        .filter(|sha| valid_object_id(sha))
+        .ok_or("the protected branch reports no commit")?;
+    let present = git(repo, &["cat-file", "-e", &format!("{commit}^{{commit}}")])
+        .is_ok_and(|output| output.status.success());
+    if !present {
+        return Err(format!(
+            "the protected branch commit {commit} is not in this checkout; fetch it first"
+        ));
+    }
+    let bytes = git_show(repo, commit, SIGNERS_PATH)
+        .ok_or_else(|| format!("the protected branch commit {commit} holds no {SIGNERS_PATH}"))?;
     let directory = tempfile::Builder::new()
         .prefix("quoin-protected-signers")
         .tempdir()
-        .map_err(|error| format!("cannot stage the protected signers: {error}"))?
-        .keep();
-    let file = directory.join("allowed_signers");
-    std::fs::write(&file, object)
         .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
-    Ok(file)
+    let file = directory.path().join("allowed_signers");
+    std::fs::write(&file, bytes)
+        .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
+    Ok((directory, file))
 }
 
 fn absolute_existing_file(value: &str, flag: &str) -> Result<PathBuf, String> {
@@ -900,30 +944,85 @@ fn host_observations(
         ..HostObservations::default()
     })
 }
+/// Write the Rust sources and manifests of the tree `commit` holds into
+/// `target`, read as raw blobs with `git ls-tree` and `git cat-file`. Unlike
+/// `git archive`, no `.gitattributes` export rule can leave a member out.
+fn materialize_manifests(repo: &str, commit: &str, target: &Path) -> Option<()> {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let listing = git(
+        repo,
+        &[
+            "ls-tree",
+            "-r",
+            "-z",
+            "--full-tree",
+            "--end-of-options",
+            commit,
+        ],
+    )
+    .ok()?;
+    if !listing.status.success() {
+        return None;
+    }
+    let mut wanted = Vec::new();
+    for entry in listing
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let text = std::str::from_utf8(entry).ok()?;
+        let (meta, path) = text.split_once('\t')?;
+        let mut fields = meta.split(' ');
+        let (mode, kind, object) = (fields.next()?, fields.next()?, fields.next()?);
+        let extension = Path::new(path)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str);
+        let source = matches!(extension, Some("rs" | "toml")) || path.ends_with("Cargo.lock");
+        if kind == "blob" && mode != "120000" && source && valid_object_id(object) {
+            let relative = Path::new(path);
+            if relative
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+            {
+                wanted.push((object.to_owned(), relative.to_path_buf()));
+            }
+        }
+    }
+    let mut child = quoin_store::trusted_git::command(repo, &["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take()?;
+    let objects = wanted.iter().fold(String::new(), |mut all, (object, _)| {
+        all.push_str(object);
+        all.push('\n');
+        all
+    });
+    let writer = std::thread::spawn(move || input.write_all(objects.as_bytes()));
+    let mut output = std::io::BufReader::new(child.stdout.take()?);
+    for (_, relative) in &wanted {
+        let mut header = String::new();
+        output.read_line(&mut header).ok()?;
+        let size = header.split(' ').nth(2)?.trim().parse::<usize>().ok()?;
+        let mut bytes = vec![0; size + 1];
+        output.read_exact(&mut bytes).ok()?;
+        bytes.pop();
+        let file = target.join(relative);
+        std::fs::create_dir_all(file.parent()?).ok()?;
+        std::fs::write(file, bytes).ok()?;
+    }
+    writer.join().ok()?.ok()?;
+    child.wait().ok()?.success().then_some(())
+}
 
 /// The workspace members `cargo metadata` lists for the tree `commit` holds,
 /// not for the checkout, which may differ from it.
 #[implements("FR-116-AC-26")]
 fn workspace_members_at(repo: &str, commit: &str) -> Option<std::collections::BTreeSet<String>> {
     let directory = tempfile::tempdir().ok()?;
-    let archive = git(
-        repo,
-        &["archive", "--format=tar", "--end-of-options", commit],
-    )
-    .ok()?;
-    if !archive.status.success() {
-        return None;
-    }
-    let mut unpack = std::process::Command::new("tar")
-        .args(["-x", "-C"])
-        .arg(directory.path())
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .ok()?;
-    std::io::Write::write_all(&mut unpack.stdin.take()?, &archive.stdout).ok()?;
-    if !unpack.wait().ok()?.success() {
-        return None;
-    }
+    materialize_manifests(repo, commit, directory.path())?;
     let manifest = ["Cargo.toml", "rust/Cargo.toml"]
         .into_iter()
         .map(|path| directory.path().join(path))
@@ -942,8 +1041,9 @@ fn workspace_members_at(repo: &str, commit: &str) -> Option<std::collections::BT
         .ok()?;
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
     let members = metadata.get("workspace_members")?.as_array()?;
-    let names = metadata.get("packages")?.as_array()?;
-    let listed = names
+    let listed = metadata
+        .get("packages")?
+        .as_array()?
         .iter()
         .filter(|package| package.get("id").is_some_and(|id| members.contains(id)))
         .filter_map(|package| package.get("name")?.as_str().map(ToOwned::to_owned))
@@ -1325,6 +1425,7 @@ mod tests {
             executable: verifier,
             allowed_signers: allowed_signers.clone(),
             gitsign: None,
+            staged: None,
         };
         let obligation = Obligation {
             id: "FR-001-AC-1".to_owned(),
@@ -1359,6 +1460,7 @@ mod tests {
                 executable: verifier.executable.clone(),
                 allowed_signers: verifier.allowed_signers.clone(),
                 gitsign: None,
+                staged: None,
             }),
             ..super::HostInputs::default()
         }
@@ -1439,6 +1541,7 @@ mod tests {
             executable: executable(fixture.repo.path(), "unavailable-ea", "exit 9"),
             allowed_signers: fixture.verifier.allowed_signers.clone(),
             gitsign: None,
+            staged: None,
         };
         let unavailable_request = request(
             repo_path,
@@ -1571,6 +1674,7 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
                 executable: executable(tools.path(), "engineering-assurance", &body),
                 allowed_signers,
                 gitsign: None,
+                staged: None,
             }),
             github_repository: Some("agent-ix/quoin".to_owned()),
             ..super::HostInputs::default()
@@ -1797,6 +1901,7 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
             executable,
             allowed_signers,
             gitsign: None,
+            staged: None,
         };
         (repo, commit, key_dir, verifier)
     }
@@ -1843,6 +1948,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
             ),
             allowed_signers,
             gitsign: None,
+            staged: None,
         };
         let observe = |signature: &serde_json::Value| {
             observe_actor(repo.path(), &observation(signature), Some(&verifier))
@@ -2003,6 +2109,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
             obligation: "FR-001-AC-1",
             declared_method: Some("Analysis"),
             runs: &[current],
+            target: None,
             audit: None,
             host: &HostObservations::default(),
         });
@@ -2144,6 +2251,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
                 executable: "engineering-assurance".into(),
                 allowed_signers: "allowed_signers".into(),
                 gitsign: None,
+                staged: None,
             }),
             github_repository: Some("agent-ix/quoin".to_owned()),
             ..super::HostInputs::default()
@@ -2252,6 +2360,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
                 ),
                 allowed_signers,
                 gitsign: None,
+                staged: None,
             }
         };
         let signed = verifier("signed_valid");
@@ -2299,49 +2408,133 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         assert!(error.contains("missing or edited"), "{error}");
     }
 
-    #[trace("FR-116-AC-24")]
-    #[test]
-    fn the_trusted_signers_are_the_protected_branch_tip_never_a_pr_branch_or_the_observed_commit() {
-        let repo = tempfile::tempdir().expect("repo");
-        let path = repo.path();
+    /// A `gh` that reports `default_branch`, its protection and tip commit.
+    #[cfg(unix)]
+    fn stub_gh(
+        directory: &std::path::Path,
+        default_branch: &str,
+        protected: bool,
+        tip: &str,
+    ) -> std::path::PathBuf {
+        let path = directory.join("gh");
+        let repository = format!(r#"{{"default_branch":"{default_branch}"}}"#);
+        let branch = format!(r#"{{"protected":{protected},"commit":{{"sha":"{tip}"}}}}"#);
+        quoin_test_support::write_script(
+            &path,
+            format!("#!/bin/sh\ncase \"$2\" in\n*/branches/*) echo '{branch}';;\n*) echo '{repository}';;\nesac\n").as_bytes(),
+        )
+        .expect("gh stand-in");
+        path
+    }
+
+    fn signers_repo(path: &std::path::Path) -> std::path::PathBuf {
         let file = path.join(".engineering-assurance/allowed_signers");
         git(path, &["init", "--quiet", "--initial-branch=main"]);
         git(path, &["config", "user.email", "t@example.test"]);
         git(path, &["config", "user.name", "t"]);
         git(path, &["config", "commit.gpgsign", "false"]);
         fs::create_dir_all(file.parent().expect("parent")).expect("directory");
-        let read = |branch: &str| {
-            let staged = super::protected_allowed_signers(path.to_str().expect("UTF-8"), branch)?;
-            Ok::<_, String>(fs::read_to_string(staged).expect("staged"))
+        file
+    }
+
+    #[cfg(unix)]
+    #[trace("FR-116-AC-24")]
+    #[test]
+    fn the_trusted_signers_are_the_api_reported_protected_commit_never_a_ref_or_the_checkout() {
+        let repo = tempfile::tempdir().expect("repo");
+        let tools = tempfile::tempdir().expect("tools");
+        let path = repo.path();
+        let file = signers_repo(path);
+        let dir = |name: &str| {
+            let directory = tools.path().join(name);
+            fs::create_dir_all(&directory).expect("directory");
+            directory
         };
-        assert!(read("main").is_err(), "no signers on the branch");
+        let read = |gh: &std::path::Path, branch: &str| {
+            let (directory, staged) = super::protected_allowed_signers(
+                path.to_str().expect("UTF-8"),
+                "agent-ix/quoin",
+                branch,
+                gh.as_os_str(),
+            )?;
+            let text = fs::read_to_string(&staged).expect("staged");
+            drop(directory);
+            assert!(!staged.exists(), "the staged copy is removed");
+            Ok::<_, String>(text)
+        };
 
         fs::write(&file, "owner ssh-ed25519 AAAA-owner\n").expect("signers");
         git(path, &["add", "."]);
         git(path, &["commit", "--quiet", "-m", "signers"]);
+        let protected = git(path, &["rev-parse", "HEAD"]);
+        let gh = stub_gh(tools.path(), "main", true, &protected);
 
-        // A key added only on a pull request branch, and checked out as the
-        // observed commit, is not read.
+        // A key added on a pull request branch, an uncommitted edit and an
+        // unpushed local commit on main are not read.
         git(path, &["checkout", "--quiet", "-b", "pr"]);
         fs::write(
             &file,
             "owner ssh-ed25519 AAAA-owner\nmallory ssh-ed25519 AAAA-mallory\n",
         )
         .expect("signers");
-        git(path, &["commit", "--quiet", "-am", "add a key"]);
-        assert_eq!(
-            read("main").expect("main"),
-            "owner ssh-ed25519 AAAA-owner\n"
-        );
-        assert!(!read("main").expect("main").contains("mallory"));
-        // An uncommitted edit of the checkout is not read either.
+        git(path, &["commit", "--quiet", "-am", "add a key on the pr"]);
+        git(path, &["checkout", "--quiet", "main"]);
+        fs::write(&file, "mallory ssh-ed25519 AAAA-mallory\n").expect("signers");
+        git(path, &["commit", "--quiet", "-am", "unpushed local commit"]);
         fs::write(&file, "mallory ssh-ed25519 AAAA-mallory\n").expect("edit");
         assert_eq!(
-            read("main").expect("main"),
+            read(&gh, "main").expect("protected commit"),
             "owner ssh-ed25519 AAAA-owner\n"
         );
-        // A branch name that is an option or a path is not a branch.
-        assert!(read("--output=x").is_err());
-        assert!(read("main:other").is_err());
+
+        // A stale tracking ref or a fork `origin` leaves the reported commit
+        // absent locally: refused, never read from a ref.
+        let stale = git(path, &["rev-parse", "HEAD"]);
+        git(path, &["update-ref", "refs/remotes/origin/main", &stale]);
+        let upstream = stub_gh(&dir("x"), "main", true, &"1".repeat(40));
+        assert!(
+            read(&upstream, "main")
+                .expect_err("absent")
+                .contains("not in this checkout")
+        );
+
+        // Not the default branch, not protected, no usable name, no tip.
+        assert!(read(&stub_gh(&dir("y"), "trunk", true, &protected), "main").is_err());
+        assert!(read(&stub_gh(&dir("z"), "main", false, &protected), "main").is_err());
+        assert!(read(&gh, "--output=x").is_err());
+        assert!(read(&stub_gh(&dir("w"), "main", true, "main"), "main").is_err());
+    }
+
+    #[trace("FR-116-AC-26")]
+    #[test]
+    fn the_members_are_read_from_the_commit_tree_whatever_export_rules_say() {
+        let repo = tempfile::tempdir().expect("repo");
+        let path = repo.path();
+        git(path, &["init", "--quiet", "--initial-branch=main"]);
+        git(path, &["config", "user.email", "t@example.test"]);
+        git(path, &["config", "user.name", "t"]);
+        git(path, &["config", "commit.gpgsign", "false"]);
+        fs::write(
+            path.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+        )
+        .expect("manifest");
+        for name in ["a", "b"] {
+            let member = path.join("crates").join(name);
+            fs::create_dir_all(member.join("src")).expect("member");
+            fs::write(
+                member.join("Cargo.toml"),
+                format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            )
+            .expect("manifest");
+            fs::write(member.join("src/lib.rs"), "").expect("source");
+        }
+        fs::write(path.join(".gitattributes"), "crates/b export-ignore\n").expect("attributes");
+        git(path, &["add", "."]);
+        git(path, &["commit", "--quiet", "-m", "workspace"]);
+        let head = git(path, &["rev-parse", "HEAD"]);
+        let members =
+            super::workspace_members_at(path.to_str().expect("UTF-8"), &head).expect("members");
+        assert_eq!(members.into_iter().collect::<Vec<_>>(), ["a", "b"]);
     }
 }

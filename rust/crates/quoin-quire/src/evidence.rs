@@ -417,6 +417,7 @@ fn resolve_request(
         runs: &request.runs,
         audit: Some(&about),
         host: &request.host,
+        target: identity,
     });
     match answer {
         Qualification::Qualified(decisions) => (
@@ -727,4 +728,74 @@ impl Outcome {
             },
         )
     }
+}
+
+/// A requested criterion id that names no single selected target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnresolvedTarget {
+    /// The requested id.
+    pub id: String,
+    /// `invalid-target` or `ambiguous-target`.
+    pub cause: &'static str,
+    /// Why.
+    pub detail: String,
+}
+
+/// Resolve each id against the FR-078 `SelectedInventory` the strict
+/// evidence computation reads: an id that one selected row states yields that
+/// row's exact identity, an id no row states is `invalid-target` and an id
+/// several rows state is `ambiguous-target`. A repeated id is resolved once.
+///
+/// # Errors
+///
+/// The repository's model or corpus cannot be walked.
+#[implements("FR-116-AC-13", "FR-116-AC-14")]
+pub fn select_targets(
+    scope: &ScopeRequest,
+    ids: &[String],
+) -> Result<(Vec<quoin_quire_types::TargetLocus>, Vec<UnresolvedTarget>)> {
+    let Walked { registry, .. } = coverage::walk(scope)?;
+    crate::modules::require_complete_model(&registry)?;
+    let model = registry
+        .traceability()
+        .ok_or(Error::TraceabilityModelUndeclared)?;
+    let sources: Vec<&str> = model
+        .obligations
+        .iter()
+        .map(|source| source.name.as_str())
+        .collect();
+    let selected = inventory(
+        scope.scope.as_path(),
+        model,
+        &sources,
+        InventoryOptions {
+            model_policy: quire_rs::obligation::inventory::InventoryModelPolicy::Strict,
+            ..InventoryOptions::default()
+        },
+    );
+    let entries: Vec<CriterionEntry<'_>> = selected.entries().collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut targets = Vec::new();
+    let mut unresolved = Vec::new();
+    for id in ids.iter().filter(|id| seen.insert(id.as_str())) {
+        match select_requested_entry(&entries, id, None) {
+            Ok((ordinal, _)) => {
+                targets.extend(
+                    entries
+                        .get(ordinal)
+                        .map(|entry| target_locus(entry.identity())),
+                );
+            }
+            Err(pending) => unresolved.push(UnresolvedTarget {
+                id: id.clone(),
+                cause: if pending.cause == CauseCode::AmbiguousTarget {
+                    "ambiguous-target"
+                } else {
+                    "invalid-target"
+                },
+                detail: pending.detail,
+            }),
+        }
+    }
+    Ok((targets, unresolved))
 }

@@ -51,6 +51,7 @@ const ENGINES: [&str; 2] = ["z3", "cvc5"];
 /// the run's own, so none can belong to another record (FR-116).
 pub(super) struct Probe<'a> {
     pub(super) obligation: &'a str,
+    pub(super) target: Option<&'a quoin_quire_types::TargetLocus>,
     pub(super) host: &'a HostObservations,
     pub(super) run: &'a RetainedRun,
     pub(super) locator: &'a RunLocator,
@@ -439,7 +440,16 @@ fn ci_correlation(
         ));
     };
     let targets = &execution.observation.selection.targets;
-    if !targets.iter().any(|target| target.id == probe.obligation) {
+    let selected = |target: &quoin_quire_types::TargetLocus| {
+        target.id == probe.obligation
+            && probe.target.is_none_or(|asked| {
+                target.source == asked.source
+                    && target.document == asked.document
+                    && target.origin == asked.origin
+                    && target.row == asked.row
+            })
+    };
+    if !targets.iter().any(selected) {
         if targets.is_empty() {
             refuse(Cause::Unevaluated, "the observation selects no target");
         } else {
@@ -497,10 +507,10 @@ fn ci_correlation(
             "another workflow produced the run",
         );
     }
-    if !matches!(execution.event.as_str(), "workflow_dispatch" | "push") {
+    if execution.event != "push" {
         refuse(
             Cause::QualificationRejected,
-            "the run was started by neither a manual dispatch nor a push",
+            "the run was not started by a tag push",
         );
     }
 }

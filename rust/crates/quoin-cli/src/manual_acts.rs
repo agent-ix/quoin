@@ -528,6 +528,7 @@ mod tests {
             executable,
             allowed_signers,
             gitsign: None,
+            staged: None,
         }
     }
 
@@ -557,6 +558,7 @@ mod tests {
             executable,
             allowed_signers,
             gitsign: None,
+            staged: None,
         }
     }
 

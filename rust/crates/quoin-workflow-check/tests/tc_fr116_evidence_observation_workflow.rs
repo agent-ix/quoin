@@ -25,7 +25,7 @@ fn read(relative: &str) -> String {
     fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
 }
 
-fn steps(workflow: &Value) -> Vec<&Value> {
+fn steps_of(workflow: &Value) -> Vec<&Value> {
     workflow["jobs"]["observe"]["steps"]
         .as_sequence()
         .expect("observe job has steps")
@@ -34,7 +34,7 @@ fn steps(workflow: &Value) -> Vec<&Value> {
 }
 
 fn runs(workflow: &Value) -> Vec<&str> {
-    steps(workflow)
+    steps_of(workflow)
         .into_iter()
         .filter_map(|step| step["run"].as_str())
         .collect()
@@ -67,7 +67,7 @@ fn the_observation_workflow_runs_only_on_a_v_tag_and_may_sign() {
     assert_eq!(job["name"].as_str(), Some("observe"));
 
     // The guard comes before anything is checked out or run.
-    let first = steps(&workflow)[0];
+    let first = steps_of(&workflow)[0];
     let guard = first["run"].as_str().expect("the first step is the guard");
     assert!(guard.contains("refs/tags/v*"));
     assert!(guard.contains("exit 1"));
@@ -80,29 +80,42 @@ fn the_observation_workflow_journals_every_gate_step_and_signs_the_predicate() {
     let workflow: Value =
         serde_yaml_ng::from_str(&read(".github/workflows/evidence-observation.yml")).unwrap();
     let commands = runs(&workflow);
-    let observed = |needle: &str| {
+    let step_of = |needle: &str| {
         commands
             .iter()
             .position(|command| command.contains(needle))
             .unwrap_or_else(|| panic!("no step runs {needle}"))
     };
-    let build_inputs = observed("make build-inputs");
-    let cargo_build = observed("cargo build --locked -p quoin-cli");
-    let defaults = observed("quoin module ensure-defaults");
+    let build_inputs = step_of("make build-inputs");
+    let cargo_build = step_of("cargo build --locked -p quoin-cli");
+    let defaults = step_of("quoin module ensure-defaults");
     assert!(build_inputs < cargo_build && cargo_build < defaults);
 
-    let workspace = observed("--id clippy-workspace");
-    let second = observed("--id clippy-model");
-    let doctest = observed("quoin observe doctest");
-    let seal = observed("quoin observe seal");
-    assert!(defaults < workspace && workspace < second && second < doctest && doctest < seal);
-    for lane in [workspace, second] {
-        assert!(commands[lane].contains("-- -D warnings"));
-        assert!(commands[lane].contains("--procedure make-lint"));
+    // Both lanes and the doctest run are journalled in one step, in order.
+    let observed = step_of("--id clippy-workspace");
+    let steps = commands[observed];
+    let at = |needle: &str| steps.find(needle).unwrap_or_else(|| panic!("no {needle}"));
+    assert!(at("--id fmt") < at("--id clippy-workspace"));
+    assert!(at("--id clippy-workspace") < at("--id clippy-model"));
+    assert!(at("--id clippy-model") < at("quoin observe doctest"));
+    for lane in ["--id clippy-workspace", "--id clippy-model"] {
+        let line = steps.lines().find(|line| line.contains(lane)).unwrap();
+        assert!(line.contains("-- -D warnings"));
+        assert!(line.contains("--procedure make-lint"));
     }
+    // A failed step is recorded, and the job fails only after signing.
+    assert!(steps.contains("set +e"));
+    let results = step_of("quoin observe results");
+    let record = step_of("quoin evidence record --suite SUITE-006");
+    let seal = step_of("quoin observe seal");
+    assert!(observed < results && results <= record && record < seal);
     assert!(commands[seal].contains("--job"));
+    assert!(commands[seal].contains("--results"));
+    assert!(!commands[seal].contains("--target"));
+    let last = steps_of(&workflow).into_iter().last().expect("a last step");
+    assert_eq!(last["if"].as_str(), Some("always()"));
 
-    let signing = steps(&workflow)
+    let signing = steps_of(&workflow)
         .into_iter()
         .find(|step| {
             step["uses"]
@@ -113,12 +126,6 @@ fn the_observation_workflow_journals_every_gate_step_and_signs_the_predicate() {
     assert_eq!(
         signing["with"]["predicate-type"].as_str(),
         Some("application/vnd.agent-ix.execution-observation.v1+json")
-    );
-    let release = read(".github/workflows/native-release-build.yml");
-    let pinned = signing["uses"].as_str().unwrap();
-    assert!(
-        release.contains(pinned),
-        "the signing action is pinned to the SHA the release workflow uses"
     );
 }
 

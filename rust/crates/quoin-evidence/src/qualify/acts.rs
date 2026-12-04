@@ -545,37 +545,71 @@ pub(super) fn doctest_premises<'a>(
     Some(&invocation.tool)
 }
 
-/// The packages one `cargo` invocation covers, read from the arguments before
-/// `--`: `--workspace` or no selection means every member, `-p` names one, and
-/// `--exclude` removes one.
-fn covered_packages(argv: &[String], members: &BTreeSet<String>) -> BTreeSet<String> {
-    let mut named = BTreeSet::new();
-    let mut excluded = BTreeSet::new();
-    let mut everything = false;
+/// The package selection the arguments before `--` state.
+#[derive(Default)]
+struct Selection {
+    named: BTreeSet<String>,
+    excluded: BTreeSet<String>,
+    workspace: bool,
+    /// A `--manifest-path`, which selects whichever package that manifest
+    /// belongs to.
+    manifest: bool,
+}
+
+fn selection(argv: &[String]) -> Selection {
+    let mut found = Selection::default();
     let mut arguments = argv
         .iter()
         .map(String::as_str)
         .take_while(|argument| *argument != "--");
     while let Some(argument) = arguments.next() {
         match argument {
-            "--workspace" | "--all" => everything = true,
-            "-p" | "--package" => named.extend(arguments.next().map(ToOwned::to_owned)),
-            "--exclude" => excluded.extend(arguments.next().map(ToOwned::to_owned)),
+            "--workspace" | "--all" => found.workspace = true,
+            "-p" | "--package" => found.named.extend(arguments.next().map(ToOwned::to_owned)),
+            "--exclude" => found
+                .excluded
+                .extend(arguments.next().map(ToOwned::to_owned)),
+            "--manifest-path" => {
+                found.manifest = true;
+                arguments.next();
+            }
             other => {
-                if let Some(name) = other.strip_prefix("--package=") {
-                    named.insert(name.to_owned());
+                if other.starts_with("--manifest-path=") {
+                    found.manifest = true;
+                } else if let Some(name) = other
+                    .strip_prefix("--package=")
+                    .or_else(|| other.strip_prefix("-p="))
+                    .or_else(|| {
+                        other
+                            .strip_prefix("-p")
+                            .filter(|name| !name.starts_with('-'))
+                    })
+                {
+                    found.named.insert(name.to_owned());
                 } else if let Some(name) = other.strip_prefix("--exclude=") {
-                    excluded.insert(name.to_owned());
+                    found.excluded.insert(name.to_owned());
                 }
             }
         }
     }
-    let selected = if everything || named.is_empty() {
+    found
+}
+
+/// The members one `cargo` invocation covers: `--workspace`, or no selection at
+/// all, means every member; `-p` names one; `--exclude` removes one. A
+/// `--manifest-path` selects a package this reader cannot attribute, so it
+/// covers none.
+fn covered_packages(argv: &[String], members: &BTreeSet<String>) -> BTreeSet<String> {
+    let found = selection(argv);
+    if found.manifest && !found.workspace {
+        return BTreeSet::new();
+    }
+    let selected = if found.workspace || found.named.is_empty() {
         members.clone()
     } else {
-        named
+        found.named
     };
-    selected.difference(&excluded).cloned().collect()
+    selected.difference(&found.excluded).cloned().collect()
 }
 
 /// The invocations observed exactly the workspace members of the observed
@@ -600,24 +634,18 @@ fn workspace_covered(
     let mut observed = BTreeSet::new();
     for invocation in invocations {
         observed.extend(covered_packages(&invocation.argv, members));
-        let mut arguments = invocation.argv.iter().map(String::as_str);
-        while let Some(argument) = arguments.next() {
-            if argument == "--" {
-                break;
-            }
-            let name = match argument {
-                "-p" | "--package" => arguments.next(),
-                other => other.strip_prefix("--package="),
-            };
-            if let Some(name) = name.filter(|name| !members.contains(*name)) {
-                refusals.push(refusal(
-                    Cause::QualificationRejected,
-                    premise,
-                    locator,
-                    &format!("package {name} is not a workspace member at the observed commit"),
-                ));
-                return false;
-            }
+        if let Some(name) = selection(&invocation.argv)
+            .named
+            .iter()
+            .find(|name| !members.contains(*name))
+        {
+            refusals.push(refusal(
+                Cause::QualificationRejected,
+                premise,
+                locator,
+                &format!("package {name} is not a workspace member at the observed commit"),
+            ));
+            return false;
         }
     }
     let unobserved = members.difference(&observed).cloned().collect::<Vec<_>>();
