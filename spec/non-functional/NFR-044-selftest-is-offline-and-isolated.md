@@ -38,3 +38,5 @@ external corpus, and each repository remains the source of its own test assets.
 
 Run a self-test with network access disabled and `HOME` set to an empty
 directory.
+
+The release build runs the packaged self-test with the network denied on the Linux targets: `unshare -rn` gives it a user and network namespace with no interfaces, and every case must pass.
