@@ -23,7 +23,7 @@ jobs:
 
   attest:
     name: Verify and attest release
-    needs: build
+    needs: [build]
     permissions:
       contents: read
       id-token: write
