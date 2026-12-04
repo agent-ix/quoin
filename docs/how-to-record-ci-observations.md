@@ -8,7 +8,7 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
-Quoin verifies observations with `engineering-assurance execution-observation-verify` and an engineering-assurance release that supports the `source_ref_prefix` form of the `execution_observer` entry (0.13.0 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
+Quoin verifies observations with `engineering-assurance execution-observation-verify` and an engineering-assurance release that supports the `source_ref_prefix` form of the `execution_observer` entry (0.13.0 and later). The Quoin commands on this page are in Quoin 0.40.0 and later.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ You need:
 
 - A Rust repository in a GitHub organization, with requirements under `spec/` and a suite registry in `spec/evidence/suites.md`.
 - Quoin on the CI runner and on your machine.
-- To use the observation in the matrix, Engineering Assurance 0.12.1 or later, which has `execution-observation-verify`.
+- To use the observation in the matrix, Engineering Assurance 0.13.0 or later, which has `execution-observation-verify` and the `source_ref_prefix` form of the `execution_observer` entry.
 - `gh`, signed in to an account that can read the run and organization membership.
 - `.engineering-assurance/allowed_signers` on the default branch, listing the organization owners. The file must be added (by `engineering-assurance release-setup`, merged through a PR) before Inspections verify.
 - A [trust decision](how-to-record-inspections-and-waivers.md#decide-what-to-rely-on) for the use `qualify-doctest-act`, committed with an owner's signature before the CI run. Its `name` is `cargo` and its `version` is the line `cargo --version` prints on the runner.
