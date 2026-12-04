@@ -52,26 +52,17 @@ fn markdown_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), AnomalyErro
 
 /// Every `Anomaly` document under `<scope>/spec`, sorted by path, with its text.
 ///
-/// This is what `quoin anomaly check` verifies: every record in the scope's
-/// document root. A worked example project is checked by naming it as the scope.
-///
-/// # Errors
-///
-/// Returns an error when `scope` cannot be read.
-pub fn anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
-    documents(scope)
-}
-
-/// The `Anomaly` documents of the product in `scope`: those below `<scope>/spec`.
-/// The worked examples under `docs/examples/` and any `skills/` or fixture
-/// directory lie outside it, so they describe no anomaly of this product; an
-/// example project given as the scope is read in full.
+/// This is what `quoin anomaly check` verifies and what the report and the
+/// carried fields read: the records in the scope's document root. The worked
+/// examples under `docs/examples/` and any `skills/` or fixture directory lie
+/// outside it, so they describe no anomaly of this product; an example project
+/// given as the scope is read in full.
 ///
 /// # Errors
 ///
 /// Returns an error when `scope` cannot be read.
 #[implements("FR-162-AC-1", "FR-162-AC-15")]
-pub fn product_anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
+pub fn anomaly_documents(scope: &Path) -> Result<Vec<(PathBuf, String)>, AnomalyError> {
     documents(scope)
 }
 

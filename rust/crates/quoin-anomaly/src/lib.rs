@@ -37,7 +37,7 @@ pub use record::{
 };
 pub use refs::{
     CorpusIds, RefEntry, acceptance_criteria, anomaly_documents, corpus_ids, is_hazard,
-    product_anomaly_documents, references_to, test_case_ids,
+    references_to, test_case_ids,
 };
 pub use report::{Failure, Gate, GateMode, Report, build_report, gate_carried};
 pub use status::Status;
