@@ -322,7 +322,7 @@ fn a_verification_of_any_type_counts_as_the_edge() {
     assert!(!tokens(&row).contains(&"control-without-verification".to_owned()));
 }
 
-#[trace("FR-169-AC-22")]
+#[trace("FR-169-AC-36")]
 #[test]
 fn implementation_and_effectiveness_verifications_count_in_summary() {
     for relation in ["verifies_implementation", "verifies_effectiveness"] {

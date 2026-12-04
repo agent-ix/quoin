@@ -189,6 +189,7 @@ These rules bind this command itself. NFR-031 binds `quoin risk advise` only and
 | FR-169-AC-33 | The Markdown holds the rows table, then a `benefit_risks` table and an `overall_evaluations` table, each with its header row and one line per entry, and only its header row when empty. | Test |
 | FR-169-AC-34 | An `overall_residual_risk_evaluation` that breaks the contract of its type exits 2 naming the record, prints no report, and uses the diagnostic code of the same failure in `quoin risk advise`. | Test |
 | FR-169-AC-35 | A hazard whose `## Condition` text spans three lines, with a blank line between two of them, renders in the Markdown with each line break written as `<br>`, the row stays on one line with exactly one cell per column, and the `--format json` `hazard_text` holds the text with its line breaks unchanged. | Test |
+| FR-169-AC-36 | A control verified by a `TC` through `verifies_implementation` or `verifies_effectiveness` lists that test case in `verifications` and carries no `control-without-verification`. | Test |
 
 ## Dependencies
 
