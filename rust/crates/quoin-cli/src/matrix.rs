@@ -10,7 +10,6 @@
 //! `quoin evidence audit --strict`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
