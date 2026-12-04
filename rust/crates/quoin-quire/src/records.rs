@@ -213,25 +213,6 @@ fn read_below(
     })
 }
 
-/// The ids of the documents below `<scope>/spec`, the repository scope's document
-/// root, and of nothing else.
-///
-/// # Errors
-/// [`Error::ScopeNotADirectory`] when `scope` is not a directory and
-/// [`Error::DocumentRootMissing`] when `<scope>/spec` is not a directory.
-#[implements("FR-191-AC-42", "FR-115-AC-29")]
-pub fn document_ids(scope: &Path) -> Result<std::collections::BTreeSet<String>> {
-    let root = ScopeRoot::open(scope)?;
-    let document_root = root.document_root()?;
-    let loaded = load_repo_with(&document_root, &WalkOptions::default());
-    Ok(loaded
-        .documents
-        .into_iter()
-        .map(|document| document.id)
-        .filter(|id| !id.is_empty())
-        .collect())
-}
-
 /// A small, process-local pool bounds CPU use and avoids creating workers for
 /// the many small scopes. If the host cannot create the pool, the caller keeps
 /// the same deterministic serial path.

@@ -204,10 +204,10 @@ fn build_with_limit(
         serde_json::to_value(quoin_assurance::matrix::bounded_runs(&bindings, &retained))
             .map_err(|error| format!("the retained runs are malformed: {error}"))?,
     );
+    keep_spec_documents(&mut request);
     let request = serde_json::Value::Object(request);
     ensure_request_size(&request, request_limit, has_limit_flag)?;
-    let mut response = invoke("matrix.build", &request)?;
-    keep_spec_requirements(&mut response.payload, repo)?;
+    let response = invoke("matrix.build", &request)?;
     let mut diagnostics = audited.response.diagnostics;
     diagnostics.extend(design_errors.into_iter().map(|error| Diagnostic {
         code: "design-matrix-partial".to_owned(),
@@ -223,78 +223,30 @@ fn build_with_limit(
     }))
 }
 
-/// Keep only the requirements whose document lies below `<repo>/spec`. The
-/// engine's coverage walk can also report an id it finds in a file outside the
-/// document root, such as a requirement-shaped file under `skills/` or
-/// `tests/fixtures/`; that file is not a record (FR-030, FR-191-AC-42).
+/// Keep only the documents below `<repo>/spec` in what `matrix.build` is
+/// given. The engine groups criteria by requirement id across every document it
+/// reads, so a requirement-shaped file outside the document root, such as one
+/// under `skills/` or `tests/fixtures/`, would add its criteria to a record's
+/// requirement or list a requirement of its own; that file is not a record
+/// (FR-030, FR-191-AC-42). Filtering the input leaves every figure the engine
+/// derives (`unclassified`, `reason`, the requirement list) derived from the
+/// records only.
 #[implements("FR-191-AC-42", "FR-115-AC-29")]
-fn keep_spec_requirements(payload: &mut serde_json::Value, repo: &str) -> Result<(), String> {
-    let declared = quoin_quire::records::document_ids(Path::new(repo))
-        .map_err(|error| format!("the document ids of {repo}/spec are unreadable: {error}"))?;
-    if let Some(requirements) = payload
-        .get_mut("requirements")
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        requirements.retain(|requirement| {
-            requirement
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|id| declared.contains(id))
-        });
+fn keep_spec_documents(request: &mut serde_json::Map<String, serde_json::Value>) {
+    fn below_spec(path: Option<&serde_json::Value>) -> bool {
+        path.and_then(serde_json::Value::as_str)
+            .is_none_or(|document| document.starts_with("spec/"))
     }
-    rederive_figures(payload);
-    Ok(())
-}
-
-/// Derive again, from the kept requirements only, every figure the engine
-/// derived from all of them: the unclassified count, the empty-matrix reason and
-/// the parent groups, each of which names the document it came from.
-fn rederive_figures(payload: &mut serde_json::Value) {
-    let kept = payload
-        .get("requirements")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let criteria: Vec<&serde_json::Value> = kept
-        .iter()
-        .filter_map(|requirement| {
-            requirement
-                .get("criteria")
-                .and_then(serde_json::Value::as_array)
-        })
-        .flatten()
-        .collect();
-    if let Some(object) = payload.as_object_mut() {
-        if object.contains_key("unclassified") {
-            let unclassified = criteria
-                .iter()
-                .filter(|criterion| criterion.get("class").is_none())
-                .count();
-            object.insert("unclassified".to_owned(), serde_json::json!(unclassified));
-        }
-        if criteria.is_empty() {
-            object.insert(
-                "reason".to_owned(),
-                serde_json::json!(quoin_assurance::matrix::EMPTY_REASON),
-            );
-        }
-        if let Some(groups) = object
-            .get_mut("parented_target_groups")
+    for (key, field) in [
+        ("coverage", "document"),
+        ("design_coverage", "document"),
+        ("parented_target_groups", "parent_document"),
+    ] {
+        if let Some(entries) = request
+            .get_mut(key)
             .and_then(serde_json::Value::as_array_mut)
         {
-            groups.retain(|group| {
-                group
-                    .get("parent_document")
-                    .and_then(serde_json::Value::as_str)
-                    .is_none_or(|document| document.starts_with("spec/"))
-            });
-        }
-        if object
-            .get("parented_target_groups")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(Vec::is_empty)
-        {
-            object.remove("parented_target_groups");
+            entries.retain(|entry| below_spec(entry.get(field)));
         }
     }
 }
@@ -415,8 +367,8 @@ fn request_size_error(observed: usize, limit: usize, has_limit_flag: bool) -> St
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_MAX_REQUEST_BYTES, HARD_MAX_REQUEST_BYTES, ensure_request_size, rederive_figures,
-        request_size_error, select_request_limit,
+        DEFAULT_MAX_REQUEST_BYTES, HARD_MAX_REQUEST_BYTES, ensure_request_size,
+        keep_spec_documents, request_size_error, select_request_limit,
     };
     use ix_trace_rs::trace;
     use serde_json::json;
@@ -425,29 +377,29 @@ mod tests {
 
     #[trace("FR-191-AC-42")]
     #[test]
-    fn figures_are_derived_from_the_kept_requirements_only() {
-        let mut payload = json!({
-            "requirements": [{"id": "FR-001", "criteria": [{"id": "FR-001-AC-1", "class": "class-2"}]}],
-            "unclassified": 5,
+    fn only_documents_below_spec_reach_the_matrix_build() {
+        let mut request = json!({
+            "coverage": [{"document": "spec/FR-001.md"}, {"document": "skills/x/FR-001.md"}],
+            "design_coverage": [{"document": "spec/FR-001.md"}, {"document": "tests/fixtures/FR-001.md"}],
             "parented_target_groups": [
-                {"parent_document": "spec/a.md", "parent_id": "A"},
-                {"parent_document": "skills/b.md", "parent_id": "B"}
+                {"parent_document": "spec/a.md"},
+                {"parent_document": "skills/b.md"}
             ],
+            "runs": [],
         });
-        rederive_figures(&mut payload);
-        assert_eq!(payload["unclassified"], 0);
+        let Some(map) = request.as_object_mut() else {
+            return;
+        };
+        keep_spec_documents(map);
+        assert_eq!(request["coverage"], json!([{"document": "spec/FR-001.md"}]));
         assert_eq!(
-            payload["parented_target_groups"].as_array().map(Vec::len),
-            Some(1)
+            request["design_coverage"],
+            json!([{"document": "spec/FR-001.md"}])
         );
-        assert!(payload.get("reason").is_none());
-
-        payload["requirements"] = json!([]);
-        payload["parented_target_groups"] = json!([{"parent_document": "skills/b.md"}]);
-        rederive_figures(&mut payload);
-        assert_eq!(payload["unclassified"], 0);
-        assert!(payload.get("parented_target_groups").is_none());
-        assert_eq!(payload["reason"], quoin_assurance::matrix::EMPTY_REASON);
+        assert_eq!(
+            request["parented_target_groups"],
+            json!([{"parent_document": "spec/a.md"}])
+        );
     }
 
     #[trace("FR-115-AC-27")]

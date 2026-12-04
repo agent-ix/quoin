@@ -228,6 +228,17 @@ fn only_documents_below_spec_are_requirements() {
         fs::create_dir_all(&path).unwrap();
         fs::write(path.join(format!("{id}.md")), decoy).unwrap();
     }
+    // A requirement-shaped file outside spec/ whose id collides with a record:
+    // its extra criterion must not join the record's criteria.
+    for directory in ["skills/example", "tests/fixtures"] {
+        let colliding = REQUIREMENT.replace(
+            "| FR-001-AC-2 |",
+            "| FR-001-AC-9 | A decoy criterion. | Test |\n| FR-001-AC-2 |",
+        );
+        let path = work.path().join("repo").join(directory);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("FR-001.md"), colliding).unwrap();
+    }
     for (id, args) in [
         ("DOS-SRS", ["--doc", "srs"]),
         ("DOS-TRACE", ["--doc", "trace-matrix"]),
@@ -238,11 +249,23 @@ fn only_documents_below_spec_are_requirements() {
         for (_, decoy) in decoys {
             assert!(!body.contains(decoy), "{id} read {decoy}: {body}");
         }
+        assert!(
+            !body.contains("FR-001-AC-9"),
+            "{id} read a colliding id: {body}"
+        );
+        for criterion in ["FR-001-AC-1 ", "FR-001-AC-2 "] {
+            assert_eq!(
+                body.matches(criterion).count(),
+                1,
+                "{id} {criterion}: {body}"
+            );
+        }
     }
     let matrix = quoin(&work, &["matrix", "--repo", ".", "--json"]);
     assert!(matrix.status.success(), "{matrix:?}");
     let matrix = String::from_utf8_lossy(&matrix.stdout);
     assert!(matrix.contains("FR-001"), "{matrix}");
+    assert!(!matrix.contains("FR-001-AC-9"), "{matrix}");
     for (_, decoy) in decoys {
         assert!(
             !matrix.contains(decoy),
@@ -268,12 +291,15 @@ fn only_documents_below_spec_are_requirements() {
 fn a_scope_without_a_spec_directory_fails_naming_the_document_root() {
     let work = scope();
     fs::remove_dir_all(work.path().join("repo/spec")).unwrap();
-    let output = quoin(
-        &work,
-        &["dossier", "generate", "--version", "1.0", "--doc", "srs"],
-    );
-    assert_eq!(output.status.code(), Some(3), "{output:?}");
-    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("spec"), "{text}");
-    assert!(!work.path().join("repo/dossier/DOS-SRS.md").exists());
+    for (id, document) in [("DOS-SRS", "srs"), ("DOS-TRACE", "trace-matrix")] {
+        let output = quoin(
+            &work,
+            &["dossier", "generate", "--version", "1.0", "--doc", document],
+        );
+        assert_eq!(output.status.code(), Some(3), "{output:?}");
+        let text =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains("spec"), "{text}");
+        assert!(!work.path().join(format!("repo/dossier/{id}.md")).exists());
+    }
 }
