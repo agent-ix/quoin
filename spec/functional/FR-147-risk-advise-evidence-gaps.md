@@ -90,7 +90,7 @@ Every key is present, `null` or `[]` when empty.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-147-AC-1 | A post-control estimate assuming one control with no `satisfies` edge yields `control-without-requirement` on that control; adding the edge removes it. | Test |
-| FR-147-AC-2 | A control with no incoming `verifies` edge yields `control-without-verification`; adding a `verifies` edge from a test document removes it. | Test |
+| FR-147-AC-2 | A control with no incoming `verifies`, `verifies_implementation`, or `verifies_effectiveness` edge yields `control-without-verification`; adding any of these edges from a test document removes it. | Test |
 | FR-147-AC-3 | A control whose only verifying test document is recorded as failing is not flagged `control-without-verification`, and the entry carries no key or wording about the outcome. | Test |
 | FR-147-AC-4 | Over a fixture, the tokens of each control and estimate equal those that the FR-302, FR-204, FR-203 and FR-301 rules yield over the same fixture records. | Test |
 | FR-147-AC-5 | A hazard named by one open and one `closed` anomaly lists only the open one, as `{ anomaly, kind, impact, names }` with `names` the hazard id. | Test |

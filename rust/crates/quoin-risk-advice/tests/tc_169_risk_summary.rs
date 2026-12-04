@@ -322,6 +322,24 @@ fn a_verification_of_any_type_counts_as_the_edge() {
     assert!(!tokens(&row).contains(&"control-without-verification".to_owned()));
 }
 
+#[trace("FR-169-AC-36")]
+#[test]
+fn implementation_and_effectiveness_verifications_count_in_summary() {
+    for relation in ["verifies_implementation", "verifies_effectiveness"] {
+        let c = corpus();
+        complete(&c);
+        c.put(
+            "TC-9",
+            "TC",
+            &rels(&[("CTRL-1", relation)]),
+            "result: failed\n",
+        );
+        let row = c.row(Some("HAZ-1"), Some("SIT-1"));
+        assert_eq!(row["controls"][0]["verifications"], json!(["TC-9"]));
+        assert!(!tokens(&row).contains(&"control-without-verification".to_owned()));
+    }
+}
+
 #[trace(
     "FR-169-AC-3",
     "FR-169-AC-8",

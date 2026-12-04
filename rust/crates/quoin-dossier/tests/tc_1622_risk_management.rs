@@ -167,7 +167,11 @@ impl Fixture {
         self.put(
             "TC-9",
             "TC",
-            &format!("relationships:\n{}", Self::link("CTRL-1", "verifies")),
+            &format!(
+                "relationships:\n{}{}",
+                Self::link("CTRL-1", "verifies_implementation"),
+                Self::link("CTRL-1", "verifies_effectiveness")
+            ),
             "result: passed\n",
         );
         let policy_front = "";
@@ -257,7 +261,13 @@ fn kinds(report: &quoin_dossier::DocumentReport) -> Vec<&'static str> {
         .collect()
 }
 
-#[trace("FR-199-AC-1", "FR-199-AC-9", "FR-199-AC-10", "FR-199-AC-12")]
+#[trace(
+    "FR-147-AC-2",
+    "FR-199-AC-1",
+    "FR-199-AC-9",
+    "FR-199-AC-10",
+    "FR-199-AC-12"
+)]
 #[test]
 fn a_complete_corpus_renders_authored_texts_verbatim_and_has_no_gap() {
     let fixture = Fixture::new();
