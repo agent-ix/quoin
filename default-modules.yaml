@@ -57,14 +57,6 @@ entries:
       path: spec_objects_architecture
       ref: v0.15.0
 
-  - name: spec-objects-enterprise
-    defaultEnabled: false
-    source:
-      type: git-subdir
-      url: agent-ix/spec-objects-enterprise
-      path: spec_objects_enterprise
-      ref: v0.9.0
-
   - name: spec-objects-operational
     defaultEnabled: true
     source:
