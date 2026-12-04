@@ -8,7 +8,7 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
-**Tag-triggered CI observations do not verify yet.** They need engineering-assurance EA-192, which lets the `execution_observer` entry name a tag ref; until it lands, Engineering Assurance 0.12.x trusts only the base-branch ref and refuses a tag run as `untrusted_signer`. The workflow `.github/workflows/evidence-observation.yml` is not yet in this repository. Quoin verifies observations with `engineering-assurance execution-observation-verify` (0.12.1 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
+Quoin verifies observations with `engineering-assurance execution-observation-verify` and an engineering-assurance release that supports the `source_ref_prefix` form of the `execution_observer` entry (0.13.0 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
 
 ## Before you start
 
@@ -32,13 +32,13 @@ Follow these steps:
 
 The trusted workflow is named in `.engineering-assurance/workflow-identities.json` with the role `execution_observer`. A release older than 0.12.1 refuses the whole file when it contains the role, including the identities your release and receipt workflows use.
 
-The entry names your repository, the workflow `.github/workflows/evidence-observation.yml` and the ref `refs/tags/v` form that EA-192 defines (today `refs/heads/main`, which a tag run does not match):
+The entry names your repository, the workflow `.github/workflows/evidence-observation.yml` and the tag form: the event `push` and the ref prefix `refs/tags/v`:
 
 ```json
-{"role": "execution_observer", "issuer": "https://token.actions.githubusercontent.com", "repository": "example/sensor", "workflow_path": ".github/workflows/evidence-observation.yml", "ref": "refs/heads/main"}
+{"role": "execution_observer", "issuer": "https://token.actions.githubusercontent.com", "repository": "example/sensor", "workflow_path": ".github/workflows/evidence-observation.yml", "event": "push", "source_ref_prefix": "refs/tags/v"}
 ```
 
-Run the workflow on a `v*` tag push, or dispatch it on a tag ref (`gh workflow run evidence-observation.yml --ref vX.Y.Z`). The person who started the run must be an active organization owner.
+The workflow runs on a `v*` tag push only. The person who pushed the tag must be an active organization owner.
 
 ## Observe the run
 
@@ -85,17 +85,30 @@ quoin evidence record --suite SUITE-001 --kind Unit \
   --results build/results.json
 ```
 
-Then write the observation and the checksums of the files it covers. `--subject` is relative to `spec/evidence`:
+`quoin observe results` writes the results from the journal. An example names the criteria it covers in a hidden line inside its code block, which rustdoc compiles as a comment:
+
+```rust
+/// ```
+/// # // trace: FR-001-AC-1, FR-001-AC-2
+/// assert!(true);
+/// ```
+```
+
+```sh
+quoin observe results --journal build/journal.json --root . --out build/results.json
+```
+
+Then write the observation and the checksums of the files it covers. `seal` resolves the criteria in `build/results.json` against the repository's selected targets; an id that no row states, or that several rows state, refuses the seal, and so do results that name no criterion. `--subject` is relative to `spec/evidence`:
 
 ```sh
 quoin observe seal --journal build/journal.json --job evidence \
-  --target '{"source":"acceptance-criterion","document":"spec/functional/FR-001-alarm.md","id":"FR-001-AC-1","origin":"authored-row"}' \
+  --results build/results.json --repo . \
   --subject "runs/SUITE-001/<run file>.json" \
   --out build/observation.json \
   --checksums build/subjects.sha256
 ```
 
-Repeat `--target` for each criterion the job is asked to cover. `--job` must be the name of the CI job.
+`--job` must be the name of the CI job.
 
 ## Sign the observation
 
@@ -120,7 +133,7 @@ Give the job `id-token: write` and `attestations: write`, attest the files, and 
 
 Check out the commit the job ran on. Copy the run record from the artifact to the same path under `spec/evidence/` and the bundle to `build/bundle.json`. Do not commit them first: the matrix compares the signed commit with the checked-out one.
 
-Export the default branch's `.engineering-assurance/allowed_signers` (not the PR branch's) and set `DEFAULT_BRANCH_SIGNERS` to its path.
+Inspections and waivers are verified against `.engineering-assurance/allowed_signers` as the protected default branch holds it. Pass `--allowed-signers-from-base-branch` (not `--allowed-signers`): Quoin asks GitHub for the protected default branch's commit, which must be present in the checkout, and reads the file from that commit. The checkout, a pull request branch and the observed commit cannot add a key.
 
 Save this as `build/run-observation.json`. `record` is the run's path under `spec/evidence`:
 
@@ -136,7 +149,7 @@ Save this as `build/run-observation.json`. `record` is the run's path under `spe
 quoin matrix --repo . \
   --run-observation build/run-observation.json \
   --engineering-assurance "$(command -v engineering-assurance)" \
-  --allowed-signers "$DEFAULT_BRANCH_SIGNERS" \
+  --allowed-signers-from-base-branch \
   --github-repository example/sensor \
   --json |
   jq '.requirements[].criteria[] | {id, evidence: .analysis_evidence}'

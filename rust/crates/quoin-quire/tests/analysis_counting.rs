@@ -227,8 +227,8 @@ fn analysis_execution(invocation: &str) -> CiExecution {
             invocation: invocation.to_owned(),
         },
         workflow_path: ".github/workflows/evidence-observation.yml".to_owned(),
-        reference: "refs/heads/main".to_owned(),
-        event: "workflow_dispatch".to_owned(),
+        reference: "refs/tags/v1.0.0".to_owned(),
+        event: "push".to_owned(),
         dispatcher: "owner-1".to_owned(),
         dispatcher_is_owner: true,
         runner_labels: vec!["ubuntu-24.04".to_owned()],
@@ -1209,10 +1209,11 @@ fn count_with_execution(store: &Recorded, tweak: impl Fn(&mut CiExecution)) -> C
 fn a_differing_or_absent_context_value_gives_no_positive_decision() {
     let store = satisfied_store(&[AC1]);
     assert_eq!(counted(&count_with_execution(&store, |_| {})), 1);
-    let association: [fn(&mut CiExecution); 4] = [
+    let association: [fn(&mut CiExecution); 5] = [
         |ci| ci.workflow_path = ".github/workflows/other.yml".to_owned(),
         |ci| ci.reference = "refs/heads/branch".to_owned(),
-        |ci| ci.event = "push".to_owned(),
+        |ci| ci.reference = "refs/heads/main".to_owned(),
+        |ci| ci.event = "workflow_dispatch".to_owned(),
         |ci| ci.dispatcher_is_owner = false,
     ];
     for tweak in association {

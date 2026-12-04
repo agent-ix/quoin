@@ -104,8 +104,7 @@ reports for the checkout. A caller value that differs refuses the read.
 arguments and features the definition states, `--locked` optionally, and exactly
 `-- -D warnings`; a `RUSTFLAGS`-style variable may only deny warnings, and a
 replaced compiler, a compiler wrapper or `CLIPPY_CONF_DIR` is refused. A gate or
-doctest run comes from the declared workflow, started by `workflow_dispatch` or
-`push`. A doctest invocation is `cargo test --doc` with package, feature, target
+doctest run comes from the declared workflow, started by a `push` of a `v*` tag. A doctest invocation is `cargo test --doc` with package, feature, target
 directory and build-mode options only: no `--` arguments, no `--no-run` and no
 configuration override. No environment variable may change what its harness
 prints or runs. This holds for every doctest invocation, and every one passes.
@@ -138,8 +137,13 @@ attributes or `core.autocrlf` convert line endings, and run no filter program.
 A committed manual record is attributed and parsed as its committed bytes.
 
 `quoin observe exec` and `quoin observe doctest` run one sub-invocation and
-journal what was observed. `quoin observe seal` writes the predicate and the
-SHA-256 checksum file the workflow attests. They authenticate nothing. A tool is
+journal what was observed. `quoin observe results` writes the run results of the observed examples,
+each with its own outcome and the criteria its hidden `# // trace:` line names.
+`quoin observe seal` selects its targets from the criteria that results name,
+resolved through the FR-078 `SelectedInventory` (an id no selected row states is
+`invalid-target`, one several rows state is `ambiguous-target`, and either, or no
+criterion at all, refuses the seal), and writes the predicate and the SHA-256
+checksum file the workflow attests. They authenticate nothing. A tool is
 identified after its invocation. Only a known tool is asked for `--version`,
 `filament-analyze` among them; a report never identifies the program that wrote
 it. A `filament-analyze` that answers no version keeps its result with an empty
@@ -299,7 +303,7 @@ pass.
 **CI producer.** CI is not always on. The only trusted producer of a CI
 execution observation is the GitHub Actions workflow
 `.github/workflows/evidence-observation.yml` of this repository, started by a
-push of a `v*` tag or by a `workflow_dispatch` of an active organization owner that runs on a `v*` tag ref (`gh workflow run evidence-observation.yml --ref vX.Y.Z`).
+push of a `v*` tag.
 It runs `quoin observe exec`, `quoin observe doctest` and `quoin observe seal`,
 and signs the predicate with `actions/attest` (GitHub OIDC and Sigstore keyless
 signing). Authentication is the signing certificate's workflow identity: the
@@ -309,7 +313,7 @@ certificate, never a field of the predicate. Engineering-assurance owns that
 verifier. Quoin owns the workflow and the consumer
 (`quoin-cli`'s CI collector).
 
-The observed ref is always a tag ref: every qualifying run's certificate ref is `refs/tags/v*`, for a push and for a dispatch alike. Any branch ref, including `main`, and any pull request ref qualifies nothing. Today `.engineering-assurance/workflow-identities.json` lists the `execution_observer` entry at `refs/heads/main`, engineering-assurance FR-092 trusts only that base-branch form, and the host (`qualify/premises.rs`) accepts any `push` or `workflow_dispatch`. The tag rule becomes true when engineering-assurance EA-192 adds a `source_ref_prefix` form for `execution_observer` and the entry moves to `refs/tags/v`. Until then a tag-triggered observation is refused as `untrusted_signer`.
+The observed ref is always a tag ref: every qualifying run's certificate ref is `refs/tags/v*`. Any branch ref, including `main`, and any pull request ref qualifies nothing. `.engineering-assurance/workflow-identities.json` lists the `execution_observer` entry with `event` `push` and `source_ref_prefix` `refs/tags/v` (engineering-assurance FR-064), and the host (`qualify/premises.rs`) accepts only a `refs/tags/v` ref.
 
 **Binding.** Identity facts come from the signing certificate and the live run read, never from the predicate: repository, workflow path, ref, commit, run id and run attempt (certificate), and the triggering actor and its organization-owner status (live run). The job and each invocation identifier come from the signed predicate and are checked against the live run (`ci_collector.rs`); the certificate carries no job. Content facts come from the signed predicate, trusted because the signature binds them to the certificate identity: the selected targets (exact `CriterionIdentity`) and method; each sub-invocation's tool and version, argument vector, features, non-secret environment, effective-configuration source, exit code and result, in execution order; and, for a doctest, each example's name, mode and outcome. The certificate commit must equal the performed revision.
 
@@ -395,17 +399,17 @@ qualification and no current downstream discharge.
 | FR-116-AC-17 | A waiver produces no positive qualification and no claim, and remains distinct from Pass, Skip, Fail and absence. A waiver admitted through its signed introducing commit is the `waived` cause (quire-rs FR-078-AC-8, rejected under `WaiverPolicy::Reject`, the default); one that admits no signer is `unevaluated`. | Test |
 | FR-116-AC-18 | The result exposes the host-admission and bounded authority basis for every positive decision; an unadmitted self-asserted context cannot obtain a positive decision merely by copying the expected field values. | Test |
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
-| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. | Test |
+| FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. `observe results` keeps each example's own outcome, and `seal` takes its targets only from the criteria the results name, refusing an unselected id or no id. | Test |
 | FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
 | FR-116-AC-22 | A replacement ref, graft file or repository signature program changes neither the commit that introduced a record nor an Inspection's material comparison. A filesystem monitor, clean filter, trusted stat cache, ignored file mode or staged change does not make edited material current. An assume-unchanged or skip-worktree index entry, a subdirectory or a work tree moved by `core.worktree` leaves currency unevaluated. An untracked material file is stale unless a committed, unedited `.gitignore` ignores it. A converted line ending makes Inspection material stale, and is no change to a manual record, measurement collection, source state or campaign source. | Test |
-| FR-116-AC-23 | Pending engineering-assurance EA-192, which adds a `source_ref_prefix` form for `execution_observer`; until it lands and the policy entry moves to `refs/tags/v`, the criterion is not satisfiable. A CI observation then qualifies only when its certificate names the `evidence-observation.yml` workflow of this repository at a `refs/tags/v*` ref (a tag push, or an owner's dispatch run on a tag ref) and the run, attempt, job, commit and triggering owner match the live run; the same workflow at a branch ref including `main`, a pull request ref, another workflow, or an observation with no verified certificate qualifies nothing. | Test |
-| FR-116-AC-24 | An Inspection qualifies only when the introducing commit's SSH signature verifies against `.engineering-assurance/allowed_signers` read from the protected default branch; an unsigned commit, an unlisted key, a key added only on a pull request branch or the observed commit, or a signature from a commit that is not the file's introducing commit does not. | Test |
-| FR-116-AC-25 | A contradictory pair of observations for one selection is `record-conflict`, and a missing sub-invocation, example or run is `unevaluated`; neither is replaced by an aggregate pass. | Test |
-| FR-116-AC-26 | The workspace members a doctest or gate observation covers are those of `cargo metadata` at the observed commit; an observed package outside that set, or a member of the set with no observation, does not qualify. | Test |
+| FR-116-AC-23 | A CI observation qualifies only when its certificate names the `evidence-observation.yml` workflow of this repository at a `refs/tags/v*` ref (a tag push; a dispatch run qualifies nothing) and the run, attempt, job, commit and triggering owner match the live run; the same workflow at a branch ref including `main`, a pull request ref, another workflow, or an observation with no verified certificate qualifies nothing. | Test |
+| FR-116-AC-24 | An Inspection qualifies only when the introducing commit's SSH signature verifies against `.engineering-assurance/allowed_signers` read from the commit the GitHub API reports for the protected default branch (present in the checkout; never a local or remote-tracking ref); an unsigned commit, an unlisted key, a key added only on a pull request branch or the observed commit, or a signature from a commit that is not the file's introducing commit does not. | Test |
+| FR-116-AC-25 | A contradictory pair of observations for one selection is `record-conflict`, and a missing run or doctest invocation is `unevaluated`, while a missing lane or example stays `absent` with an `unevaluated` reliance refusal beside it; neither is replaced by an aggregate pass. | Test |
+| FR-116-AC-26 | The workspace members a doctest or gate observation covers are those of `cargo metadata` at the observed commit; an observed package outside that set, or a member of the set with no observation, does not qualify. A cargo invocation with no package selection covers every workspace member. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) for original canonical records and locators; [FR-032](./FR-032-evidence-auditor.md) for the existing shared audit; [FR-093](./FR-093-evidence-producer-trust.md) for bounded owner reliance and invalidation; the original method catalog and the caller's admitted CI/manual/source observations.
 - **Downstream**: quire-rs [FR-078](ix://agent-ix/quire-rs/FR-078) / PLAT-1160's planned bridge and neutral backing projection; IR-1006 method-consumer qualification; the affected IR/RT Inspection and Analysis rows. [FR-115](./FR-115-evidence-backed-test-matrix.md)'s existing join is not itself this opt-in owner qualification.
 - **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract. The strict waiver policy is decided by quire-rs FR-078-AC-8 (`waived` cause, no claim, rejected under `WaiverPolicy::Reject`, the default).
-- **Producer**: engineering-assurance [FR-064](ix://agent-ix/engineering-assurance/FR-064) and [FR-092](ix://agent-ix/engineering-assurance/FR-092) own the workflow-identity policy and `execution-observation-verify`. FR-116-AC-23 is pending engineering-assurance EA-192 (a `source_ref_prefix` form for `execution_observer`). Quoin owns `.github/workflows/evidence-observation.yml` (not yet in the repository) and its consumer.
+- **Producer**: engineering-assurance [FR-064](ix://agent-ix/engineering-assurance/FR-064) and [FR-092](ix://agent-ix/engineering-assurance/FR-092) own the workflow-identity policy and `execution-observation-verify`. The policy entry for `execution_observer` uses the `source_ref_prefix` form `refs/tags/v`. Quoin owns `.github/workflows/evidence-observation.yml` and its consumer.

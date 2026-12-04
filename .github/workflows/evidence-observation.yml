@@ -1,0 +1,134 @@
+name: Evidence observation
+
+# The only trusted producer of an execution observation (FR-116). It runs on a
+# `v*` tag push and refuses every other ref.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    name: observe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      JOURNAL: ${{ runner.temp }}/observation-journal.json
+      PREDICATE: ${{ runner.temp }}/observation-predicate.json
+      CHECKSUMS: ${{ runner.temp }}/observation-checksums.txt
+      RESULTS: ${{ runner.temp }}/observation-results.json
+    steps:
+      - name: Refuse any ref that is not a v* tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/tags/v*) ;;
+            *) echo "::error::evidence observation runs only on a refs/tags/v* ref, not $REF"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - name: Install Rust toolchain
+        shell: bash
+        working-directory: rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Fetch private Cargo inputs
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY_TOKEN" || { echo "::error::REGISTRY_TOKEN must read private Rust build dependencies" >&2; exit 1; }
+          cleanup() {
+            git config --global --unset-all "url.https://x-access-token:${REGISTRY_TOKEN}@github.com/.insteadOf" || true
+          }
+          trap cleanup EXIT
+          git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
+          (cd rust && cargo fetch --locked)
+      - name: Install frozen dependency graph
+        run: make build-inputs
+      - name: Build the quoin binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd rust && cargo build --locked -p quoin-cli --bin quoin)
+          echo "$GITHUB_WORKSPACE/rust/target/debug" >> "$GITHUB_PATH"
+      - name: Install default spec modules
+        run: quoin module ensure-defaults
+      # Every observed step runs even when an earlier one failed, so that the
+      # signed record states each outcome; the last step fails the job.
+      - name: Observe the gate steps and the documentation examples
+        shell: bash
+        working-directory: rust
+        run: |
+          set +e
+          failed=0
+          quoin observe exec --journal "$JOURNAL" --id fmt --procedure make-lint --config-source rust/rustfmt.toml -- cargo fmt --all --check || failed=1
+          quoin observe exec --journal "$JOURNAL" --id clippy-workspace --procedure make-lint --config-source rust/clippy.toml -- cargo clippy --locked --workspace --all-targets --all-features -- -D warnings || failed=1
+          quoin observe exec --journal "$JOURNAL" --id clippy-model --procedure make-lint --config-source rust/clippy.toml -- cargo clippy --locked -p quoin-evidence -- -D warnings || failed=1
+          quoin observe doctest --journal "$JOURNAL" -- cargo test --doc --workspace --locked || failed=1
+          echo "OBSERVED_FAILED=$failed" >> "$GITHUB_ENV"
+      - name: Record the documentation example results
+        shell: bash
+        run: |
+          set -euo pipefail
+          started_at=$(date +%s)
+          quoin observe results --journal "$JOURNAL" --root rust --out "$RESULTS"
+          quoin evidence record --suite SUITE-006 --kind Unit --tool "cargo $(cargo --version | cut -d' ' -f2)" --results "$RESULTS"
+          mapfile -t records < <(find spec/evidence/runs/SUITE-006 -type f -name '*.json' -newermt "@$started_at" -print | sort)
+          test "${#records[@]}" -eq 1 || { echo "::error::expected one SUITE-006 run record, found ${#records[@]}" >&2; exit 1; }
+          echo "RECORD=${records[0]#spec/evidence/}" >> "$GITHUB_ENV"
+      - name: Seal the observation
+        env:
+          JOB: ${{ github.job }}
+        run: |
+          quoin observe seal \
+            --journal "$JOURNAL" \
+            --job "$JOB" \
+            --results "$RESULTS" \
+            --repo . \
+            --evidence spec/evidence \
+            --subject "$RECORD" \
+            --out "$PREDICATE" \
+            --checksums "$CHECKSUMS"
+      - name: Sign the execution observation
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/observation-checksums.txt
+          predicate-type: application/vnd.agent-ix.execution-observation.v1+json
+          predicate-path: ${{ runner.temp }}/observation-predicate.json
+          create-storage-record: false
+      - name: Gather the signed observation
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          test -s "$BUNDLE_PATH"
+          mkdir -p "$RUNNER_TEMP/observation"
+          cp -- "$BUNDLE_PATH" "$RUNNER_TEMP/observation/observation.sigstore.json"
+          cp -- "$PREDICATE" "$CHECKSUMS" "$RUNNER_TEMP/observation/"
+          cp -- "spec/evidence/$RECORD" "$RUNNER_TEMP/observation/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: evidence-observation
+          path: ${{ runner.temp }}/observation/
+          if-no-files-found: error
+      - name: Fail the job when an observed step failed
+        if: always()
+        run: test "${OBSERVED_FAILED:-1}" = 0

@@ -25,6 +25,7 @@ FR-006).
 | SUITE-003 | Agent evals | `make evals` | cli-agent-evals | Eval |
 | SUITE-004 | Real-tool integration checks | Caller-selected ignored Rust tests | real-tool-test lane | Integration |
 | SUITE-005 | Behavioral mutation checks | Caller-selected `cargo mutants` kernels | cargo-mutants | Integration |
+| SUITE-006 | Documentation examples of a tag run | `cargo test --doc` observed by `quoin observe` | cargo | Unit |
 
 For the Quoin tag-attestation release-verification result, `SUITE-001` is the
 declared suite. Every active FR-186 criterion verified by Test is a required

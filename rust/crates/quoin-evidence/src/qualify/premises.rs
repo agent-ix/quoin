@@ -27,8 +27,8 @@ use crate::types::{TrustDecision, TrustStatus};
 const ANALYSIS_REPOSITORY: &str = "agent-ix/quoin";
 /// The analysis producer's workflow (FR-184).
 const ANALYSIS_WORKFLOW: &str = ".github/workflows/evidence-observation.yml";
-/// The only ref whose workflow definition is trusted.
-const TRUSTED_REF: &str = "refs/heads/main";
+/// The only refs whose workflow definition is trusted: a `v*` tag.
+const TRUSTED_REF_PREFIX: &str = "refs/tags/v";
 /// The runner label of the accepted analysis environment (FR-184).
 const ANALYSIS_RUNNER_LABEL: &str = "ubuntu-24.04";
 /// The invocation procedure of the analysis act.
@@ -51,6 +51,7 @@ const ENGINES: [&str; 2] = ["z3", "cvc5"];
 /// the run's own, so none can belong to another record (FR-116).
 pub(super) struct Probe<'a> {
     pub(super) obligation: &'a str,
+    pub(super) target: Option<&'a quoin_quire_types::TargetLocus>,
     pub(super) host: &'a HostObservations,
     pub(super) run: &'a RetainedRun,
     pub(super) locator: &'a RunLocator,
@@ -88,12 +89,23 @@ pub(super) fn evaluate(
     };
     let producer = match act {
         ActKind::Analysis => report_premises(probe, provenance, refusals),
-        ActKind::Gate(definition) => {
-            acts::gate_premises(definition, ci, probe.locator, provenance, refusals)
-                .map(|tool| (tool.name.as_str(), tool.version.as_str()))
-        }
-        ActKind::Doctest => acts::doctest_premises(ci, probe.locator, provenance, refusals)
-            .map(|tool| (tool.name.as_str(), tool.version.as_str())),
+        ActKind::Gate(definition) => acts::gate_premises(
+            definition,
+            ci,
+            probe.host.workspace_members.as_ref(),
+            probe.locator,
+            provenance,
+            refusals,
+        )
+        .map(|tool| (tool.name.as_str(), tool.version.as_str())),
+        ActKind::Doctest => acts::doctest_premises(
+            ci,
+            probe.host.workspace_members.as_ref(),
+            probe.locator,
+            provenance,
+            refusals,
+        )
+        .map(|tool| (tool.name.as_str(), tool.version.as_str())),
     };
     reliance(
         probe.host.reliance_for(act.use_decision()),
@@ -428,7 +440,16 @@ fn ci_correlation(
         ));
     };
     let targets = &execution.observation.selection.targets;
-    if !targets.iter().any(|target| target.id == probe.obligation) {
+    let selected = |target: &quoin_quire_types::TargetLocus| {
+        target.id == probe.obligation
+            && probe.target.is_none_or(|asked| {
+                target.source == asked.source
+                    && target.document == asked.document
+                    && target.origin == asked.origin
+                    && target.row == asked.row
+            })
+    };
+    if !targets.iter().any(selected) {
         if targets.is_empty() {
             refuse(Cause::Unevaluated, "the observation selects no target");
         } else {
@@ -455,10 +476,10 @@ fn ci_correlation(
             "the associated invocation is not in the observation",
         );
     }
-    if ci.system != "github" || execution.reference != TRUSTED_REF {
+    if ci.system != "github" || !execution.reference.starts_with(TRUSTED_REF_PREFIX) {
         refuse(
             Cause::QualificationRejected,
-            "the workflow is not a GitHub workflow at refs/heads/main",
+            "the workflow is not a GitHub workflow at a refs/tags/v* ref",
         );
     }
     let repository = match act {
@@ -486,16 +507,16 @@ fn ci_correlation(
             "another workflow produced the run",
         );
     }
-    if !matches!(execution.event.as_str(), "workflow_dispatch" | "push") {
+    if execution.event != "push" {
         refuse(
             Cause::QualificationRejected,
-            "the run was started by neither a manual dispatch nor a push",
+            "the run was not started by a tag push",
         );
     }
 }
 
 /// The accepted FR-093 context of the analysis producer (FR-184): workflow,
-/// manual dispatch by an organization owner, runner, and the run-package
+/// tag push by an organization owner, runner, and the run-package
 /// invocation. No tool or workflow version is prescribed.
 #[implements("FR-184-AC-20", "FR-184-AC-24")]
 fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut Vec<Refusal>) {
@@ -509,14 +530,18 @@ fn analysis_context(probe: &Probe<'_>, execution: &CiExecution, refusals: &mut V
     if execution.workflow_path != ANALYSIS_WORKFLOW {
         refuse(association, rejected, "another workflow produced the run");
     }
-    if execution.event != "workflow_dispatch" {
-        refuse(association, rejected, "the run was not manually dispatched");
+    if execution.event != "push" {
+        refuse(
+            association,
+            rejected,
+            "the run was not started by a tag push",
+        );
     }
     if !execution.dispatcher_is_owner {
         refuse(
             association,
             rejected,
-            "the dispatching principal is not an organization owner",
+            "the principal that pushed the tag is not an organization owner",
         );
     }
     if execution.runner_labels.is_empty() {

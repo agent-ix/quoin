@@ -257,6 +257,9 @@ pub struct HostObservations {
     pub inspections: Vec<manual::AdmittedInspection>,
     /// The admitted waivers.
     pub waivers: Vec<manual::AdmittedWaiver>,
+    /// The workspace members `cargo metadata` lists at the observed commit; a
+    /// gate or doctest is unevaluated without them.
+    pub workspace_members: Option<std::collections::BTreeSet<String>>,
 }
 
 impl HostObservations {
@@ -303,6 +306,9 @@ pub struct Request<'a> {
     /// The shared FR-032 audit about this obligation, run by the bridge over
     /// the same latest runs; absent when no audit ran.
     pub audit: Option<&'a AuditOutcome>,
+    /// The requested FR-078 target identity, when the caller supplied one; a
+    /// signed observation must have selected exactly it.
+    pub target: Option<&'a quoin_quire_types::TargetLocus>,
     /// The host's admitted observations.
     pub host: &'a HostObservations,
 }
@@ -425,6 +431,7 @@ pub fn qualify(request: &Request<'_>) -> Qualification {
         let actor = premises::evaluate(
             &premises::Probe {
                 obligation: request.obligation,
+                target: request.target,
                 host: request.host,
                 run: candidate.run,
                 locator: &candidate.locator,

@@ -135,6 +135,16 @@ pub(crate) fn command() -> Command {
                 .arg(argv_argument()),
         )
         .subcommand(
+            Command::new("results")
+                .about("Write the run results of the observed documentation examples")
+                .arg(journal_argument())
+                .arg(
+                    option("root", "DIR", "Directory the example paths are relative to")
+                        .default_value("."),
+                )
+                .arg(option("out", "FILE", "Results output").required(true)),
+        )
+        .subcommand(
             Command::new("seal")
                 .about("Write the predicate and the checksum file to attest")
                 .arg(journal_argument())
@@ -144,9 +154,20 @@ pub(crate) fn command() -> Command {
                     "Producing job id; GITHUB_JOB by default",
                 ))
                 .arg(
-                    option("target", "JSON", "A requested FR-078 target")
-                        .action(ArgAction::Append)
-                        .required(true),
+                    option(
+                        "results",
+                        "FILE",
+                        "The run results whose trace ids select the targets",
+                    )
+                    .required(true),
+                )
+                .arg(
+                    option(
+                        "repo",
+                        "DIR",
+                        "Repository whose FR-078 selection resolves the ids",
+                    )
+                    .default_value("."),
                 )
                 .arg(option("evidence", "DIR", "Evidence store").default_value("spec/evidence"))
                 .arg(
@@ -166,8 +187,9 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             record(arguments, &procedure, false)
         }
         Some(("doctest", arguments)) => record(arguments, DOCTEST_PROCEDURE, true),
+        Some(("results", arguments)) => results(arguments),
         Some(("seal", arguments)) => seal(arguments),
-        _ => Err("observe needs exec, doctest or seal".to_owned()),
+        _ => Err("observe needs exec, doctest, results or seal".to_owned()),
     }
 }
 
@@ -452,13 +474,7 @@ fn seal(arguments: &ArgMatches) -> Result<Response, String> {
         .or_else(|| std::env::var("GITHUB_JOB").ok())
         .filter(|job| !job.is_empty())
         .ok_or("--job or GITHUB_JOB is required")?;
-    let targets = values(arguments, "target")
-        .iter()
-        .map(|target| {
-            serde_json::from_str::<TargetLocus>(target)
-                .map_err(|error| format!("--target is not an FR-078 target: {error}"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let targets = selected_targets(arguments)?;
     let evidence = required(arguments, "evidence")?;
     let mut checksums = String::new();
     for subject in values(arguments, "subject") {
@@ -491,4 +507,134 @@ fn seal(arguments: &ArgMatches) -> Result<Response, String> {
     let out = required(arguments, "checksums")?;
     std::fs::write(&out, checksums).map_err(|error| format!("cannot write {out}: {error}"))?;
     Ok(Response::ok(serde_json::json!({ "rendered": "" })))
+}
+
+/// Hidden example line that names the criteria an example covers:
+/// `# // trace: FR-001-AC-1, FR-001-AC-2`.
+const TRACE_MARKER: &str = "# // trace:";
+
+/// The criteria an example names, read from the source lines of its code block.
+/// The harness names an example `<path> - <item> (line <n>)`, with `<n>` the
+/// opening fence.
+fn example_trace_ids(root: &Path, example: &str) -> Vec<String> {
+    let Some((path, rest)) = example.split_once(" - ") else {
+        return Vec::new();
+    };
+    let Some(line) = rest
+        .rsplit_once("(line ")
+        .and_then(|(_, number)| number.strip_suffix(')'))
+        .and_then(|number| number.parse::<usize>().ok())
+        .filter(|line| *line > 0)
+    else {
+        return Vec::new();
+    };
+    let relative = Path::new(path);
+    if !relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Vec::new();
+    }
+    let Ok(source) = std::fs::read_to_string(root.join(relative)) else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for text in source.lines().skip(line).map(str::trim_start) {
+        let text = ["///", "//!", "*"]
+            .iter()
+            .find_map(|prefix| text.strip_prefix(prefix))
+            .unwrap_or(text)
+            .trim();
+        if text.starts_with("```") {
+            break;
+        }
+        if let Some(named) = text.strip_prefix(TRACE_MARKER) {
+            ids.extend(
+                named
+                    .split(|character: char| character == ',' || character.is_whitespace())
+                    .filter(|id| !id.is_empty())
+                    .map(ToOwned::to_owned),
+            );
+        }
+    }
+    ids
+}
+
+/// The run results of the examples the journal observed, in the normalized
+/// shape `quoin evidence record --results` takes: every example keeps its own
+/// outcome, so a failing run is recorded as failing.
+#[implements("FR-116-AC-5", "FR-116-AC-20")]
+fn results(arguments: &ArgMatches) -> Result<Response, String> {
+    let journal = read_journal(&required(arguments, "journal")?)?;
+    let root = required(arguments, "root")?;
+    if journal.doctests.is_empty() {
+        return Err("the journal records no documentation example".to_owned());
+    }
+    let entries = journal
+        .doctests
+        .iter()
+        .map(|case| {
+            let outcome = match case.outcome {
+                DoctestOutcome::Ok => "pass",
+                DoctestOutcome::Failed => "fail",
+                DoctestOutcome::Error => "error",
+                DoctestOutcome::Ignored | DoctestOutcome::NotRun => "skip",
+            };
+            serde_json::json!({
+                "symbol": case.example,
+                "outcome": outcome,
+                "traceIds": example_trace_ids(Path::new(&root), &case.example),
+            })
+        })
+        .collect::<Vec<_>>();
+    write_json(
+        &required(arguments, "out")?,
+        &serde_json::json!({ "entries": entries }),
+    )?;
+    Ok(Response::ok(serde_json::json!({ "rendered": "" })))
+}
+
+/// The targets of the trace ids a results file states, resolved through the
+/// FR-078 selection. An id that names no single selected target, or no id at
+/// all, refuses the seal.
+#[implements("FR-116-AC-13", "FR-116-AC-14")]
+fn selected_targets(arguments: &ArgMatches) -> Result<Vec<TargetLocus>, String> {
+    #[derive(Deserialize)]
+    struct Entry {
+        #[serde(default, rename = "traceIds")]
+        trace_ids: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    struct Results {
+        entries: Vec<Entry>,
+    }
+    let path = required(arguments, "results")?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    let parsed: Results = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("results {path} are malformed: {error}"))?;
+    let ids = parsed
+        .entries
+        .into_iter()
+        .flat_map(|entry| entry.trace_ids)
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Err(format!(
+            "results {path} name no criterion; nothing to observe"
+        ));
+    }
+    let repo = required(arguments, "repo")?;
+    let scope = quoin_quire::coverage::Request {
+        scope: quoin_quire::ids::ScopeRoot::open(&repo).map_err(|error| error.to_string())?,
+        modules: quoin_quire::modules::ModuleSelection::ScopeOrAmbient,
+    };
+    let (targets, unresolved) =
+        quoin_quire::evidence::select_targets(&scope, &ids).map_err(|error| error.to_string())?;
+    if !unresolved.is_empty() {
+        return Err(unresolved
+            .iter()
+            .map(|item| format!("{}: {} ({})", item.id, item.cause, item.detail))
+            .collect::<Vec<_>>()
+            .join("; "));
+    }
+    Ok(targets)
 }

@@ -335,6 +335,7 @@ const fn result_cause(result: InvocationResult) -> Option<Cause> {
 pub(super) fn gate_premises<'a>(
     definition: &GateDefinition,
     ci: Option<&'a CiExecution>,
+    members: Option<&BTreeSet<String>>,
     locator: &RunLocator,
     provenance: &mut Vec<String>,
     refusals: &mut Vec<Refusal>,
@@ -426,6 +427,9 @@ pub(super) fn gate_premises<'a>(
         tool = Some(&matched.tool);
         provenance.push(format!("lane:{}:{}", lane.id, matched.argv.join(" ")));
     }
+    if sound && !workspace_covered(members, &invocations, locator, refusals) {
+        sound = false;
+    }
     if !sound {
         return None;
     }
@@ -437,6 +441,7 @@ pub(super) fn gate_premises<'a>(
 #[implements("FR-116-AC-5")]
 pub(super) fn doctest_premises<'a>(
     ci: Option<&'a CiExecution>,
+    members: Option<&BTreeSet<String>>,
     locator: &RunLocator,
     provenance: &mut Vec<String>,
     refusals: &mut Vec<Refusal>,
@@ -533,6 +538,128 @@ pub(super) fn doctest_premises<'a>(
         );
         return None;
     }
+    if !workspace_covered(members, &runs, locator, refusals) {
+        return None;
+    }
     provenance.push(format!("doctest:{example}"));
     Some(&invocation.tool)
+}
+
+/// The package selection the arguments before `--` state.
+#[derive(Default)]
+struct Selection {
+    named: BTreeSet<String>,
+    excluded: BTreeSet<String>,
+    workspace: bool,
+    /// A `--manifest-path`, which selects whichever package that manifest
+    /// belongs to.
+    manifest: bool,
+}
+
+fn selection(argv: &[String]) -> Selection {
+    let mut found = Selection::default();
+    let mut arguments = argv
+        .iter()
+        .map(String::as_str)
+        .take_while(|argument| *argument != "--");
+    while let Some(argument) = arguments.next() {
+        match argument {
+            "--workspace" | "--all" => found.workspace = true,
+            "-p" | "--package" => found.named.extend(arguments.next().map(ToOwned::to_owned)),
+            "--exclude" => found
+                .excluded
+                .extend(arguments.next().map(ToOwned::to_owned)),
+            "--manifest-path" => {
+                found.manifest = true;
+                arguments.next();
+            }
+            other => {
+                if other.starts_with("--manifest-path=") {
+                    found.manifest = true;
+                } else if let Some(name) = other
+                    .strip_prefix("--package=")
+                    .or_else(|| other.strip_prefix("-p="))
+                    .or_else(|| {
+                        other
+                            .strip_prefix("-p")
+                            .filter(|name| !name.starts_with('-'))
+                    })
+                {
+                    found.named.insert(name.to_owned());
+                } else if let Some(name) = other.strip_prefix("--exclude=") {
+                    found.excluded.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The members one `cargo` invocation covers: `--workspace`, or no selection at
+/// all, means every member; `-p` names one; `--exclude` removes one. A
+/// `--manifest-path` selects a package this reader cannot attribute, so it
+/// covers none.
+fn covered_packages(argv: &[String], members: &BTreeSet<String>) -> BTreeSet<String> {
+    let found = selection(argv);
+    if found.manifest && !found.workspace {
+        return BTreeSet::new();
+    }
+    let selected = if found.workspace || found.named.is_empty() {
+        members.clone()
+    } else {
+        found.named
+    };
+    selected.difference(&found.excluded).cloned().collect()
+}
+
+/// The invocations observed exactly the workspace members of the observed
+/// commit: no package outside them, and none of them left unobserved.
+#[implements("FR-116-AC-26")]
+fn workspace_covered(
+    members: Option<&BTreeSet<String>>,
+    invocations: &[&Invocation],
+    locator: &RunLocator,
+    refusals: &mut Vec<Refusal>,
+) -> bool {
+    let premise = Premise::ToolAndConfiguration;
+    let Some(members) = members else {
+        refusals.push(refusal(
+            Cause::Unevaluated,
+            premise,
+            locator,
+            "the workspace members at the observed commit were not read",
+        ));
+        return false;
+    };
+    let mut observed = BTreeSet::new();
+    for invocation in invocations {
+        observed.extend(covered_packages(&invocation.argv, members));
+        if let Some(name) = selection(&invocation.argv)
+            .named
+            .iter()
+            .find(|name| !members.contains(*name))
+        {
+            refusals.push(refusal(
+                Cause::QualificationRejected,
+                premise,
+                locator,
+                &format!("package {name} is not a workspace member at the observed commit"),
+            ));
+            return false;
+        }
+    }
+    let unobserved = members.difference(&observed).cloned().collect::<Vec<_>>();
+    if unobserved.is_empty() {
+        return true;
+    }
+    refusals.push(refusal(
+        Cause::Unevaluated,
+        premise,
+        locator,
+        &format!(
+            "workspace members with no observation: {}",
+            unobserved.join(", ")
+        ),
+    ));
+    false
 }
