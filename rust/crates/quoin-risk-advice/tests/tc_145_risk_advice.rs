@@ -1181,3 +1181,15 @@ fn every_fr145_through_fr148_fixture_is_read_only() {
     one_residual_risk_naming_two_policies_is_ambiguous_in_both_sections();
     a_file_the_reader_cannot_load_is_listed_not_dropped();
 }
+
+#[trace("FR-145-AC-1", "FR-162-AC-15")]
+#[test]
+fn a_record_outside_the_document_root_is_not_listed() {
+    let c = corpus();
+    chain(&c);
+    let before = c.json();
+    c.copy_outside_spec("skills/example", "EST-A", "EST-DECOY");
+    c.copy_outside_spec("tests/fixtures", "EST-B", "EST-DECOY2");
+    assert_eq!(c.json(), before);
+    assert!(!c.markdown().contains("EST-DECOY"));
+}

@@ -47,6 +47,17 @@ impl Corpus {
         self.put_titled(id, id, kind, front, body);
     }
 
+    /// A copy of the in-spec record `from` under a new id in `directory` outside
+    /// the document root: no reader may list it (FR-030, FR-162-AC-15).
+    pub(crate) fn copy_outside_spec(&self, directory: &str, from: &str, id: &str) {
+        let text = std::fs::read_to_string(self.dir.path().join("spec").join(format!("{from}.md")))
+            .unwrap()
+            .replace(from, id);
+        let path = self.dir.path().join(directory);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join(format!("{id}.md")), text).unwrap();
+    }
+
     pub(crate) fn put_titled(&self, id: &str, title: &str, kind: &str, front: &str, body: &str) {
         // The safety types require the `## Properties` identity table every
         // authored record carries.

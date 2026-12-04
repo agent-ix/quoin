@@ -1484,3 +1484,15 @@ fn a_pipe_a_line_break_or_html_in_any_copied_title_or_text_cannot_split_the_row(
         "{line}"
     );
 }
+
+#[trace("FR-169-AC-1", "FR-162-AC-15")]
+#[test]
+fn a_record_outside_the_document_root_is_not_summarised() {
+    let c = corpus();
+    complete(&c);
+    let before = c.json();
+    c.copy_outside_spec("skills/example", "HAZ-1", "HAZ-DECOY");
+    c.copy_outside_spec("tests/fixtures", "SIT-1", "SIT-DECOY");
+    assert_eq!(c.json(), before);
+    assert!(!c.markdown().contains("DECOY"));
+}

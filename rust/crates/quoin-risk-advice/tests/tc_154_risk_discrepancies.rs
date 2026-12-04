@@ -549,3 +549,14 @@ fn records_the_command_does_not_read_cannot_stop_it() {
     c.put("ANOM-1", "Anomaly", "status: bogus\n", "");
     assert_eq!(c.tokens(), ["accepted-outside-acceptable-region"]);
 }
+
+#[trace("FR-155-AC-1", "FR-162-AC-15")]
+#[test]
+fn a_record_outside_the_document_root_is_not_reported() {
+    let c = outside("accepted");
+    let before = c.report();
+    c.copy_outside_spec("skills/example", "RR-1", "RR-DECOY");
+    c.copy_outside_spec("tests/fixtures", "EST-1", "EST-DECOY");
+    assert_eq!(c.report(), before);
+    assert!(!c.markdown().contains("DECOY"));
+}
