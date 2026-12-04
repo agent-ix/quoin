@@ -172,6 +172,25 @@ has not executed and SHALL NOT be reported as passing. This test adds no
 report, run-record or projection field and changes no Filament or
 Engineering-assurance contract.
 
+### Act of the tag workflow
+
+The `observe` job of `.github/workflows/evidence-observation.yml` runs the act once, journalled under the id
+`run-package` and the procedure `run-package`, after the gate steps and before the seal:
+
+- The package is the `filament.contract-package/v1` document committed at
+  `.github/evidence-observation/contract-package.json`. The act analyses the one consistency request the runner
+  builds over its clauses.
+- The report is recorded with `quoin evidence record --adapter differential-report --suite SUITE-007
+  --discharges FR-184-AC-27`, tool `filament-analyze` at the version the binary's own `--version` reports. The run
+  record and its FR-151 projection are subjects of the same signed observation as the other run records.
+- The observation's selected targets include `FR-184-AC-27`, so the seal accepts more than one `--results` file and
+  selects the targets of all of them.
+- The job installs the tools it observes: `filament-analyze` built from its `v0.2.0` tag (the repository publishes no
+  binary), the official Linux x86_64 release archives of Z3 4.13.3 and cvc5 1.4.2 verified by SHA-256, and
+  `engineering-assurance` built from its `v0.13.0` tag with `--features full`. These installs fix what the job
+  runs. They do not change the rule below: the qualifier compares the observed versions with the owner-approved
+  FR-093 context and prescribes none.
+
 ### Tool and configuration
 
 The supported environment is the GitHub-hosted runner labelled `ubuntu-24.04`, which the collector reads from the
@@ -361,6 +380,8 @@ The criteria describe the approved definition; none claims a live positive quali
 | FR-184-AC-24 | An observed environment or producer/tool/configuration value that is absent from or differs from the owner-approved FR-093 context cannot produce a positive decision. The requirement names no fixed runner, language toolchain or executable version. | Test |
 | FR-184-AC-25 | A formal-rule projection whose mapping says `approved` from preparation time yields no positive decision when a fresh FR-188 verification at qualification reports the selected symbol `draft` with reason `changed_since_approval`; missing verifier/result remains `unevaluated`, and a current approved result is the positive control. | Test |
 | FR-184-AC-26 | One composition test executes the real binary named by `FILAMENT_ANALYZE_BIN`, records its actual report through Quoin's production differential-report path, and invokes the production `qualified-record` path, asserting the per-target result from the observed report; the test cannot pass its positive partition without the real executable and all FR-116 premises admitted. | Test |
+| FR-184-AC-27 | The contract package committed at `.github/evidence-observation/contract-package.json` is consistent: one `run-package` invocation with Z3 and cvc5 started through `producer-execute` yields a report whose disposition is `agreement` and whose `agreedStatus` is `satisfied`. | Analysis |
+| FR-184-AC-28 | The `observe` job of the tag workflow installs `filament-analyze`, Z3, cvc5 and `engineering-assurance` before the act, runs `quoin observe exec --procedure run-package` with `--z3`, `--cvc5`, `--producer-execute` and `--output` over the committed package, records the report with `--discharges FR-184-AC-27`, and seals the run record and its projection with the other subjects, in that order. | Test |
 
 ## Dependencies
 
