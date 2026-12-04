@@ -304,13 +304,19 @@ FR-116 owner (Peter) approved that definition with these answers:
    The strict waiver policy is decided by quire-rs FR-078-AC-8: the `waived` cause adds no claim, and strict rejects it
    under `WaiverPolicy::Reject`, the default. A signed waiver record is admitted as FR-116 states.
 
-The owner accepted recording bounded FR-093 reliance for a workflow that runs only on a `v*` tag push. That acceptance does not assert a completed
+On 2026-11-22, the owner authorized a `workflow_dispatch`-only workflow job, with no automatic triggers and no live
+run during this effort, and accepted recording bounded FR-093 reliance. That acceptance does not assert a completed
 assessment or real validation evidence.
 
 On 2026-11-29 the context values were decided as stated under Execution association and Tool and configuration:
-workflow `.github/workflows/evidence-observation.yml` at a `refs/tags/v*` ref, the certificate's commit as the performed
-revision, an organization owner as the tag's pusher, runner label `ubuntu-24.04` and observed, unpinned tool
+workflow `.github/workflows/evidence-observation.yml` at `refs/heads/main`, the certificate's commit as the performed
+revision, an organization owner as the dispatching principal, runner label `ubuntu-24.04` and observed, unpinned tool
 versions. No validation-corpus identity, completed FR-093 assessment or actual qualifying run is supplied here.
+
+On 2026-12-03 the owner (Peter) decided that CI runs at most on a `v*` tag push. The act therefore runs at
+`refs/tags/v*` through the `push` of that tag, with an organization owner as the tag's pusher, superseding the
+`workflow_dispatch` context at `refs/heads/main` above.
+
 Until an admitted owner’s governing FR-093 decision is accepted with explicit matching accepted and observed
 context, and every other FR-116 premise is admitted, no analysis obligation qualifies.
 

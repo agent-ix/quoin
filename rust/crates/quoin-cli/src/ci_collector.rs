@@ -348,7 +348,7 @@ mod tests {
                 "commit": COMMIT,
                 "run_id": 100,
                 "run_attempt": 2,
-                "event": "workflow_dispatch",
+                "event": "push",
                 "predicate": {
                     "version": 1, "job": "analysis",
                     "selection": {"targets": []}, "invocations": [],
