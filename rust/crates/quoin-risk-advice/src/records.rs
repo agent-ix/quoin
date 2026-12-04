@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use ix_trace_rs::implements;
 use quoin_anomaly::{Record as Anomaly, acceptance_criteria, is_hazard, parse_record};
 use quoin_quire::records::{Contract, Document, Table};
 
@@ -293,13 +294,28 @@ fn plain(doc: &Document) -> Plain {
         hazard: is_hazard(&doc.frontmatter),
         arises_from: edges(doc, "arises_from"),
         satisfies: edges(doc, "satisfies"),
-        verifies: edges(doc, "verifies"),
+        verifies: verification_edges(doc),
         criteria: if is_requirement {
             acceptance_criteria(&doc.raw, &doc.id)
         } else {
             Vec::new()
         },
     }
+}
+
+#[implements("FR-147-AC-2")]
+fn verification_edges(doc: &Document) -> Vec<String> {
+    let mut targets = [
+        "verifies",
+        "verifies_implementation",
+        "verifies_effectiveness",
+    ]
+    .into_iter()
+    .flat_map(|verb| edges(doc, verb))
+    .collect::<Vec<_>>();
+    targets.sort();
+    targets.dedup();
+    targets
 }
 
 #[cfg(test)]
@@ -380,5 +396,18 @@ mod tests {
             section(&doc, "Description").as_deref(),
             Some("line one\n\nline two")
         );
+    }
+
+    #[trace("FR-147-AC-2")]
+    #[test]
+    fn implementation_and_effectiveness_links_are_verification_edges() {
+        let mut doc = document("TC", &["result"], &["failed"]);
+        doc.edges = vec![
+            ("CTRL-1".to_owned(), "verifies_implementation".to_owned()),
+            ("CTRL-2".to_owned(), "verifies_effectiveness".to_owned()),
+            ("CTRL-3".to_owned(), "verifies".to_owned()),
+            ("CTRL-3".to_owned(), "verifies_implementation".to_owned()),
+        ];
+        assert_eq!(verification_edges(&doc), ["CTRL-1", "CTRL-2", "CTRL-3"]);
     }
 }
