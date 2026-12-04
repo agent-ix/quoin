@@ -1090,6 +1090,7 @@ fn a_run_with_no_selection_covers_the_default_members_cargo_would_build() {
     let root_package = || workspace(both, ["filament-contract-ir"]);
     assert!(doctest_in(root_package(), &[]).contains(&Cause::Unevaluated));
     assert_eq!(doctest_in(root_package(), &["--workspace"]), []);
+    assert_eq!(doctest_in(root_package(), &["--all"]), []);
 
     // `default-members` narrow a bare run the same way.
     let narrowed = || workspace(both, ["filament-contract-model"]);

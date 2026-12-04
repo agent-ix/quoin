@@ -45,7 +45,8 @@ const REPLACED_COMPILER: [&str; 6] = [
     "RUSTC_WRAPPER",
 ];
 /// `cargo test --doc` flags that select what is built and print nothing more.
-const DOCTEST_SWITCHES: [&str; 9] = [
+const DOCTEST_SWITCHES: [&str; 10] = [
+    "--all",
     "--all-features",
     "--doc",
     "--frozen",
