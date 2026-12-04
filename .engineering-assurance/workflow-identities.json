@@ -6,7 +6,8 @@
       "issuer": "https://token.actions.githubusercontent.com",
       "repository": "agent-ix/quoin",
       "workflow_path": ".github/workflows/evidence-observation.yml",
-      "ref": "refs/heads/main"
+      "event": "push",
+      "source_ref_prefix": "refs/tags/v"
     },
     {
       "role": "release_attester",

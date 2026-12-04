@@ -27,8 +27,8 @@ use crate::types::{TrustDecision, TrustStatus};
 const ANALYSIS_REPOSITORY: &str = "agent-ix/quoin";
 /// The analysis producer's workflow (FR-184).
 const ANALYSIS_WORKFLOW: &str = ".github/workflows/evidence-observation.yml";
-/// The only ref whose workflow definition is trusted.
-const TRUSTED_REF: &str = "refs/heads/main";
+/// The only refs whose workflow definition is trusted: a `v*` tag.
+const TRUSTED_REF_PREFIX: &str = "refs/tags/v";
 /// The runner label of the accepted analysis environment (FR-184).
 const ANALYSIS_RUNNER_LABEL: &str = "ubuntu-24.04";
 /// The invocation procedure of the analysis act.
@@ -88,12 +88,23 @@ pub(super) fn evaluate(
     };
     let producer = match act {
         ActKind::Analysis => report_premises(probe, provenance, refusals),
-        ActKind::Gate(definition) => {
-            acts::gate_premises(definition, ci, probe.locator, provenance, refusals)
-                .map(|tool| (tool.name.as_str(), tool.version.as_str()))
-        }
-        ActKind::Doctest => acts::doctest_premises(ci, probe.locator, provenance, refusals)
-            .map(|tool| (tool.name.as_str(), tool.version.as_str())),
+        ActKind::Gate(definition) => acts::gate_premises(
+            definition,
+            ci,
+            probe.host.workspace_members.as_ref(),
+            probe.locator,
+            provenance,
+            refusals,
+        )
+        .map(|tool| (tool.name.as_str(), tool.version.as_str())),
+        ActKind::Doctest => acts::doctest_premises(
+            ci,
+            probe.host.workspace_members.as_ref(),
+            probe.locator,
+            provenance,
+            refusals,
+        )
+        .map(|tool| (tool.name.as_str(), tool.version.as_str())),
     };
     reliance(
         probe.host.reliance_for(act.use_decision()),
@@ -455,10 +466,10 @@ fn ci_correlation(
             "the associated invocation is not in the observation",
         );
     }
-    if ci.system != "github" || execution.reference != TRUSTED_REF {
+    if ci.system != "github" || !execution.reference.starts_with(TRUSTED_REF_PREFIX) {
         refuse(
             Cause::QualificationRejected,
-            "the workflow is not a GitHub workflow at refs/heads/main",
+            "the workflow is not a GitHub workflow at a refs/tags/v* ref",
         );
     }
     let repository = match act {

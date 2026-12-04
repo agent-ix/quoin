@@ -257,6 +257,9 @@ pub struct HostObservations {
     pub inspections: Vec<manual::AdmittedInspection>,
     /// The admitted waivers.
     pub waivers: Vec<manual::AdmittedWaiver>,
+    /// The workspace members `cargo metadata` lists at the observed commit; a
+    /// gate or doctest is unevaluated without them.
+    pub workspace_members: Option<std::collections::BTreeSet<String>>,
 }
 
 impl HostObservations {

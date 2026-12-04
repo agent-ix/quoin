@@ -171,7 +171,7 @@ fn analysis_execution(file: &str) -> ExecutionAssociation {
             invocation,
         },
         workflow_path: ".github/workflows/evidence-observation.yml".to_owned(),
-        reference: "refs/heads/main".to_owned(),
+        reference: "refs/tags/v1.0.0".to_owned(),
         event: "workflow_dispatch".to_owned(),
         dispatcher: "owner-1".to_owned(),
         dispatcher_is_owner: true,

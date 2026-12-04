@@ -137,7 +137,7 @@ impl HostInputs {
 }
 
 /// The host options of the evidence read commands, beside the trust inputs.
-pub(crate) fn host_arguments() -> [clap::Arg; 2] {
+pub(crate) fn host_arguments() -> [clap::Arg; 3] {
     let value = |name: &'static str, value_name: &'static str, help: &'static str| {
         clap::Arg::new(name)
             .long(name)
@@ -156,6 +156,10 @@ pub(crate) fn host_arguments() -> [clap::Arg; 2] {
             "BRANCH",
             "Protected branch holding the signer policy (default main).",
         ),
+        clap::Arg::new(FROM_BASE_BRANCH)
+            .long(FROM_BASE_BRANCH)
+            .action(clap::ArgAction::SetTrue)
+            .help("Read the trusted signers from the protected branch, not a supplied file."),
     ]
 }
 
@@ -317,7 +321,39 @@ pub(crate) fn signature_verifier(
     arguments: &ArgMatches,
 ) -> Result<Option<SignatureVerifier>, String> {
     let executable = arguments.get_one::<String>("engineering-assurance");
-    let allowed_signers = arguments.get_one::<String>("allowed-signers");
+    let from_branch = arguments
+        .try_get_one::<bool>(FROM_BASE_BRANCH)
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(false);
+    let protected = if from_branch {
+        let repo = arguments
+            .try_get_one::<String>("repo")
+            .ok()
+            .flatten()
+            .ok_or("--allowed-signers-from-base-branch needs --repo")?;
+        let branch = arguments
+            .try_get_one::<String>("base-branch")
+            .ok()
+            .flatten()
+            .map_or("main", String::as_str);
+        if arguments.get_one::<String>("allowed-signers").is_some() {
+            return Err(
+                "--allowed-signers and --allowed-signers-from-base-branch are exclusive".to_owned(),
+            );
+        }
+        Some(
+            protected_allowed_signers(repo, branch)?
+                .to_string_lossy()
+                .into_owned(),
+        )
+    } else {
+        None
+    };
+    let allowed_signers = protected
+        .as_ref()
+        .or_else(|| arguments.get_one::<String>("allowed-signers"));
     let (Some(executable), Some(allowed_signers)) = (executable, allowed_signers) else {
         if executable.is_none() && allowed_signers.is_none() {
             return Ok(None);
@@ -345,6 +381,50 @@ pub(crate) fn signature_verifier(
         allowed_signers,
         gitsign,
     }))
+}
+
+/// The flag that reads the trusted signers from the protected default branch.
+const FROM_BASE_BRANCH: &str = "allowed-signers-from-base-branch";
+/// Where the repository keeps the signers its Inspections are verified against.
+const SIGNERS_PATH: &str = ".engineering-assurance/allowed_signers";
+
+/// The trusted signers file as the protected default branch holds it, copied to
+/// a file the verifier can read. Neither the checkout, a pull request branch nor
+/// the observed commit can add a key to it: only the branch tip is read, from
+/// the remote-tracking ref when there is one.
+#[implements("FR-116-AC-24")]
+pub(crate) fn protected_allowed_signers(repo: &str, branch: &str) -> Result<PathBuf, String> {
+    if branch.is_empty() || branch.starts_with('-') || branch.contains([':', '\0', '\n']) {
+        return Err(format!("{branch:?} is not a branch name"));
+    }
+    let object = [
+        format!("refs/remotes/origin/{branch}"),
+        format!("refs/heads/{branch}"),
+    ]
+    .into_iter()
+    .find_map(|reference| {
+        let output = git(
+            repo,
+            &[
+                "show",
+                "--end-of-options",
+                &format!("{reference}:{SIGNERS_PATH}"),
+            ],
+        )
+        .ok()
+        .filter(|output| output.status.success())?;
+        Some(output.stdout)
+    })
+    .ok_or_else(|| format!("the protected branch {branch} holds no {SIGNERS_PATH}"))?;
+    let directory = tempfile::Builder::new()
+        .prefix("quoin-protected-signers")
+        .tempdir()
+        .map_err(|error| format!("cannot stage the protected signers: {error}"))?
+        .keep();
+    let file = directory.join("allowed_signers");
+    std::fs::write(&file, object)
+        .map_err(|error| format!("cannot stage the protected signers: {error}"))?;
+    Ok(file)
 }
 
 fn absolute_existing_file(value: &str, flag: &str) -> Result<PathBuf, String> {
@@ -798,6 +878,14 @@ fn host_observations(
             .is_some_and(|previous| previous.decided_at == latest.decided_at);
         (!tied).then(|| latest.clone())
     };
+    let workspace_members = selected_head
+        .as_deref()
+        .filter(|_| {
+            observations
+                .iter()
+                .any(|observation| observation.ci_observation.is_some())
+        })
+        .and_then(|head| workspace_members_at(repo, head));
     let reliance = governing(POSITIVE_USE_DECISION);
     let act_reliance = USE_DECISIONS
         .iter()
@@ -808,8 +896,59 @@ fn host_observations(
         reliance,
         act_reliance,
         selected_head,
+        workspace_members,
         ..HostObservations::default()
     })
+}
+
+/// The workspace members `cargo metadata` lists for the tree `commit` holds,
+/// not for the checkout, which may differ from it.
+#[implements("FR-116-AC-26")]
+fn workspace_members_at(repo: &str, commit: &str) -> Option<std::collections::BTreeSet<String>> {
+    let directory = tempfile::tempdir().ok()?;
+    let archive = git(
+        repo,
+        &["archive", "--format=tar", "--end-of-options", commit],
+    )
+    .ok()?;
+    if !archive.status.success() {
+        return None;
+    }
+    let mut unpack = std::process::Command::new("tar")
+        .args(["-x", "-C"])
+        .arg(directory.path())
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .ok()?;
+    std::io::Write::write_all(&mut unpack.stdin.take()?, &archive.stdout).ok()?;
+    if !unpack.wait().ok()?.success() {
+        return None;
+    }
+    let manifest = ["Cargo.toml", "rust/Cargo.toml"]
+        .into_iter()
+        .map(|path| directory.path().join(path))
+        .find(|path| path.is_file())?;
+    let output = std::process::Command::new("cargo")
+        .args([
+            "metadata",
+            "--no-deps",
+            "--offline",
+            "--format-version",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(&manifest)
+        .output()
+        .ok()?;
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    let members = metadata.get("workspace_members")?.as_array()?;
+    let names = metadata.get("packages")?.as_array()?;
+    let listed = names
+        .iter()
+        .filter(|package| package.get("id").is_some_and(|id| members.contains(id)))
+        .filter_map(|package| package.get("name")?.as_str().map(ToOwned::to_owned))
+        .collect::<std::collections::BTreeSet<_>>();
+    (!listed.is_empty()).then_some(listed)
 }
 
 fn actor_observation(
@@ -2158,5 +2297,51 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         fs::remove_file(repo.path().join("spec/evidence/trust/ETD-3.json")).expect("remove");
         let error = host_observations(path, &[], Some(&signed)).expect_err("removed");
         assert!(error.contains("missing or edited"), "{error}");
+    }
+
+    #[trace("FR-116-AC-24")]
+    #[test]
+    fn the_trusted_signers_are_the_protected_branch_tip_never_a_pr_branch_or_the_observed_commit() {
+        let repo = tempfile::tempdir().expect("repo");
+        let path = repo.path();
+        let file = path.join(".engineering-assurance/allowed_signers");
+        git(path, &["init", "--quiet", "--initial-branch=main"]);
+        git(path, &["config", "user.email", "t@example.test"]);
+        git(path, &["config", "user.name", "t"]);
+        git(path, &["config", "commit.gpgsign", "false"]);
+        fs::create_dir_all(file.parent().expect("parent")).expect("directory");
+        let read = |branch: &str| {
+            let staged = super::protected_allowed_signers(path.to_str().expect("UTF-8"), branch)?;
+            Ok::<_, String>(fs::read_to_string(staged).expect("staged"))
+        };
+        assert!(read("main").is_err(), "no signers on the branch");
+
+        fs::write(&file, "owner ssh-ed25519 AAAA-owner\n").expect("signers");
+        git(path, &["add", "."]);
+        git(path, &["commit", "--quiet", "-m", "signers"]);
+
+        // A key added only on a pull request branch, and checked out as the
+        // observed commit, is not read.
+        git(path, &["checkout", "--quiet", "-b", "pr"]);
+        fs::write(
+            &file,
+            "owner ssh-ed25519 AAAA-owner\nmallory ssh-ed25519 AAAA-mallory\n",
+        )
+        .expect("signers");
+        git(path, &["commit", "--quiet", "-am", "add a key"]);
+        assert_eq!(
+            read("main").expect("main"),
+            "owner ssh-ed25519 AAAA-owner\n"
+        );
+        assert!(!read("main").expect("main").contains("mallory"));
+        // An uncommitted edit of the checkout is not read either.
+        fs::write(&file, "mallory ssh-ed25519 AAAA-mallory\n").expect("edit");
+        assert_eq!(
+            read("main").expect("main"),
+            "owner ssh-ed25519 AAAA-owner\n"
+        );
+        // A branch name that is an option or a path is not a branch.
+        assert!(read("--output=x").is_err());
+        assert!(read("main:other").is_err());
     }
 }

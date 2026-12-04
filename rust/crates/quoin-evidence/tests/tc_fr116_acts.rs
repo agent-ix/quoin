@@ -128,7 +128,7 @@ fn execution(
                 .to_owned(),
         },
         workflow_path: ".github/workflows/evidence-observation.yml".to_owned(),
-        reference: "refs/heads/main".to_owned(),
+        reference: "refs/tags/v1.0.0".to_owned(),
         event: "workflow_dispatch".to_owned(),
         dispatcher: "owner1".to_owned(),
         dispatcher_is_owner: true,
@@ -182,11 +182,16 @@ fn causes(answer: &Qualification) -> Vec<Cause> {
     }
 }
 
+fn members<const N: usize>(names: [&str; N]) -> std::collections::BTreeSet<String> {
+    names.into_iter().map(ToOwned::to_owned).collect()
+}
+
 fn host(repository: &str, use_decision: &str, tool: (&str, &str)) -> HostObservations {
     HostObservations {
         selected_head: Some(HEAD.to_owned()),
         repository: Some(repository.to_owned()),
         act_reliance: vec![decision(use_decision, tool)],
+        workspace_members: Some(members(["filament-contract-ir", "filament-contract-model"])),
         ..HostObservations::default()
     }
 }
@@ -515,8 +520,7 @@ fn a_doctest_invocation_that_can_forge_or_skip_results_is_rejected() {
         "test",
         "--doc",
         "--locked",
-        "-p",
-        "x",
+        "--workspace",
         "--features=a"
     ]);
     let answer = observed_example(&[plain], EXAMPLE, case());
@@ -823,4 +827,172 @@ fn an_admitted_waiver_is_waived_and_never_a_pass() {
         waiver_result(&waiver(Signer::Rejected("unmapped".to_owned()))).cause,
         Cause::Unevaluated
     );
+}
+
+fn gate_at(tweak: &dyn Fn(&mut CiExecution), members: Option<&[&str]>) -> Vec<Cause> {
+    let mut ci = execution(IR, GATE, &[workspace_lane("pass"), model_lane("pass")], &[]);
+    tweak(&mut ci);
+    let mut host = host(IR, "qualify-gate-act", ("cargo-clippy", "1.0"));
+    host.workspace_members =
+        members.map(|names| names.iter().map(|name| (*name).to_owned()).collect());
+    causes(&answer(
+        GATE,
+        "Analysis",
+        run(
+            GATE,
+            "make-lint",
+            Some(ExecutionAssociation::Ci(Box::new(ci))),
+        ),
+        &host,
+    ))
+}
+
+#[trace("FR-116-AC-23")]
+#[test]
+fn only_a_v_tag_ref_of_the_observation_workflow_is_trusted() {
+    let ref_is = |reference: &'static str| {
+        gate_at(
+            &move |ci| ci.reference = reference.to_owned(),
+            Some(&["filament-contract-ir", "filament-contract-model"]),
+        )
+    };
+    // A tag push and an owner's dispatch run on a tag ref.
+    assert_eq!(ref_is("refs/tags/v0.40.0"), []);
+    assert_eq!(
+        gate_at(
+            &|ci| {
+                ci.reference = "refs/tags/v0.40.0".to_owned();
+                ci.event = "push".to_owned();
+            },
+            Some(&["filament-contract-ir", "filament-contract-model"]),
+        ),
+        []
+    );
+    for reference in [
+        "refs/heads/main",
+        "refs/heads/feature",
+        "refs/pull/12/merge",
+        "refs/tags/release-1",
+        "refs/tags/",
+    ] {
+        assert!(
+            ref_is(reference).contains(&Cause::QualificationRejected),
+            "{reference} must qualify nothing"
+        );
+    }
+    assert!(
+        gate_at(
+            &|ci| ci.workflow_path = ".github/workflows/build-test.yml".to_owned(),
+            Some(&["filament-contract-ir", "filament-contract-model"]),
+        )
+        .contains(&Cause::QualificationRejected)
+    );
+}
+
+#[trace("FR-116-AC-25")]
+#[test]
+fn a_contradiction_is_a_record_conflict_and_a_missing_observation_is_unevaluated() {
+    let example = json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"});
+    let ci = execution(
+        "agent-ix/quoin",
+        "FR-1-AC-1",
+        &[doctest_invocation("pass"), error_code_check()],
+        &[example.clone(), example],
+    );
+    let conflicting = answer(
+        "FR-1-AC-1",
+        "Test",
+        run(
+            "FR-1-AC-1",
+            EXAMPLE,
+            Some(ExecutionAssociation::Ci(Box::new(ci))),
+        ),
+        &host(
+            "agent-ix/quoin",
+            "qualify-doctest-act",
+            ("cargo-clippy", "1.0"),
+        ),
+    );
+    assert!(causes(&conflicting).contains(&Cause::RecordConflict));
+
+    // No run, no doctest invocation, and a lane that never ran each leave the
+    // act unevaluated, never an aggregate pass.
+    let no_run = answer(
+        GATE,
+        "Analysis",
+        run(GATE, "make-lint", None),
+        &host(IR, "qualify-gate-act", ("cargo-clippy", "1.0")),
+    );
+    assert!(causes(&no_run).contains(&Cause::Unevaluated));
+    let no_invocation = observed_example(
+        &[],
+        EXAMPLE,
+        json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"}),
+    );
+    assert!(causes(&no_invocation).contains(&Cause::Unevaluated));
+    let one_lane = gate(&[workspace_lane("pass")]);
+    assert!(causes(&one_lane).contains(&Cause::Unevaluated));
+    assert!(!matches!(one_lane, Qualification::Qualified(_)));
+}
+
+#[trace("FR-116-AC-26")]
+#[test]
+fn the_observed_packages_are_exactly_the_workspace_members_of_the_observed_commit() {
+    let both = ["filament-contract-ir", "filament-contract-model"];
+    assert_eq!(gate_at(&|_| {}, Some(&both)), []);
+    // The workspace lane covers a member added at the observed commit.
+    assert_eq!(
+        gate_at(
+            &|_| {},
+            Some(&["filament-contract-ir", "filament-contract-model", "extra"])
+        )
+        .len(),
+        0
+    );
+    // No members read: unevaluated.
+    assert!(gate_at(&|_| {}, None).contains(&Cause::Unevaluated));
+    // The model lane names a package the commit does not have.
+    assert!(
+        gate_at(&|_| {}, Some(&["filament-contract-ir"])).contains(&Cause::QualificationRejected)
+    );
+
+    // Two `-p` lanes that leave a member unobserved do not qualify.
+    let mut ir_only = workspace_lane("pass");
+    ir_only["argv"] = json!([
+        "cargo",
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--exclude",
+        "filament-contract-model",
+        "--all-targets",
+        "--features",
+        "conformance-cli",
+        "--",
+        "-D",
+        "warnings"
+    ]);
+    let mut ci = execution(IR, GATE, &[ir_only, model_lane("pass")], &[]);
+    ci.reference = "refs/tags/v1.0.0".to_owned();
+    let partial = answer(
+        GATE,
+        "Analysis",
+        run(
+            GATE,
+            "make-lint",
+            Some(ExecutionAssociation::Ci(Box::new(ci))),
+        ),
+        &host(IR, "qualify-gate-act", ("cargo-clippy", "1.0")),
+    );
+    assert!(!matches!(partial, Qualification::Qualified(_)));
+
+    // A doctest run limited to one package leaves the other member unobserved.
+    let mut one_package = doctest_invocation("pass");
+    one_package["argv"] = json!(["cargo", "test", "--doc", "-p", "filament-contract-ir"]);
+    let limited = observed_example(
+        &[one_package, error_code_check()],
+        EXAMPLE,
+        json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"}),
+    );
+    assert!(causes(&limited).contains(&Cause::Unevaluated));
 }

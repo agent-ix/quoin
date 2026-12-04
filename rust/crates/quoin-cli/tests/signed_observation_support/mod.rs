@@ -41,7 +41,7 @@ pub(crate) fn hosts(directory: &Path, revision: &str) -> Hosts {
         "status": "verified",
         "repository": "agent-ix/quoin",
         "workflow_path": ".github/workflows/evidence-observation.yml",
-        "ref": "refs/heads/main",
+        "ref": "refs/tags/v1.0.0",
         "commit": revision,
         "run_id": 100,
         "run_attempt": 1,

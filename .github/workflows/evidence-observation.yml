@@ -1,0 +1,188 @@
+name: Evidence observation
+
+# The only trusted producer of an execution observation (FR-116). It runs on a
+# `v*` tag push, or on an owner's dispatch run on a tag ref, and refuses every
+# other ref.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    name: observe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      JOURNAL: ${{ runner.temp }}/observation-journal.json
+      PREDICATE: ${{ runner.temp }}/observation-predicate.json
+      CHECKSUMS: ${{ runner.temp }}/observation-checksums.txt
+    steps:
+      - name: Refuse any ref that is not a v* tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/tags/v*) ;;
+            *) echo "::error::evidence observation runs only on a refs/tags/v* ref, not $REF"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out safety object types used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-safety
+          ref: main
+          path: .ci-deps/spec-objects-safety
+          persist-credentials: false
+      - name: Check out artifact process fixtures used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-artifacts-process
+          ref: main
+          path: .ci-deps/spec-artifacts-process
+          persist-credentials: false
+      - name: Check out security object types used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-security
+          ref: main
+          path: .ci-deps/spec-objects-security
+          persist-credentials: false
+      - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/engineering-assurance
+          ref: v0.12.1
+          path: .ci-deps/engineering-assurance
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - name: Install Rust toolchain and nextest
+        shell: bash
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain || rustup toolchain install
+          cargo install cargo-nextest --locked
+      - name: Fetch private Cargo inputs
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY_TOKEN" || { echo "::error::REGISTRY_TOKEN must read private Rust build dependencies" >&2; exit 1; }
+          cleanup() {
+            git config --global --unset-all "url.https://x-access-token:${REGISTRY_TOKEN}@github.com/.insteadOf" || true
+          }
+          trap cleanup EXIT
+          git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
+          (cd rust && cargo fetch --locked)
+          (cd .ci-deps/engineering-assurance && cargo fetch --locked)
+      - name: Install frozen dependency graph
+        run: make build-inputs
+      - name: Build the quoin binary and the pinned signature verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd rust && cargo build --locked -p quoin-cli --bin quoin)
+          (cd .ci-deps/engineering-assurance && cargo build --locked --release --features full --bin engineering-assurance)
+          echo "$GITHUB_WORKSPACE/rust/target/debug" >> "$GITHUB_PATH"
+      - name: Install default spec modules
+        run: quoin module ensure-defaults
+      - name: Install Quire for dossier PDF and DOCX integration tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/quoin-quire" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/quire-cli@0.54.2
+          echo "$RUNNER_TEMP/quoin-quire/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install Pandoc for dossier PDF and DOCX integration tests
+        uses: pandoc/actions/setup@v1
+        with:
+          version: 3.14
+      - name: Install Typst for dossier PDF integration tests
+        uses: typst-community/setup-typst@v5
+        with:
+          typst-version: 0.15.1
+      - name: Install pdftotext and strace for integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils strace
+      - name: Observe the format check
+        working-directory: rust
+        run: quoin observe exec --journal "$JOURNAL" --id fmt --procedure make-lint --config-source rust/rustfmt.toml -- cargo fmt --all --check
+      - name: Observe the workspace Clippy lane
+        working-directory: rust
+        run: quoin observe exec --journal "$JOURNAL" --id clippy-workspace --procedure make-lint --config-source rust/clippy.toml -- cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Observe the evidence crate Clippy lane
+        working-directory: rust
+        run: quoin observe exec --journal "$JOURNAL" --id clippy-model --procedure make-lint --config-source rust/clippy.toml -- cargo clippy --locked -p quoin-evidence -- -D warnings
+      - name: Observe the documentation examples
+        working-directory: rust
+        env:
+          SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
+          SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
+        run: quoin observe doctest --journal "$JOURNAL" -- cargo test --doc --workspace --locked
+      - name: Produce the retained evidence the observation covers
+        env:
+          SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
+          SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
+          QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ github.workspace }}/.ci-deps/engineering-assurance/target/release/engineering-assurance
+        shell: bash
+        run: |
+          set -euo pipefail
+          started_at=$(date +%s)
+          make evidence
+          mapfile -t records < <(find spec/evidence/runs/SUITE-001 -type f -name '*.json' -newermt "@$started_at" -print | sort)
+          test "${#records[@]}" -eq 1 || { echo "::error::expected one SUITE-001 run record, found ${#records[@]}" >&2; exit 1; }
+          echo "RECORD=${records[0]#spec/evidence/}" >> "$GITHUB_ENV"
+      - name: Seal the observation
+        env:
+          TARGET: '{"source":"quoin","document":"spec/functional/FR-116-owner-qualified-quire-evidence.md","id":"FR-116-AC-5","origin":"criterion"}'
+          JOB: ${{ github.job }}
+        run: |
+          quoin observe seal \
+            --journal "$JOURNAL" \
+            --job "$JOB" \
+            --target "$TARGET" \
+            --evidence spec/evidence \
+            --subject "$RECORD" \
+            --out "$PREDICATE" \
+            --checksums "$CHECKSUMS"
+      - name: Sign the execution observation
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/observation-checksums.txt
+          predicate-type: application/vnd.agent-ix.execution-observation.v1+json
+          predicate-path: ${{ runner.temp }}/observation-predicate.json
+          create-storage-record: false
+      - name: Gather the signed observation
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          test -s "$BUNDLE_PATH"
+          mkdir -p "$RUNNER_TEMP/observation"
+          cp -- "$BUNDLE_PATH" "$RUNNER_TEMP/observation/observation.sigstore.json"
+          cp -- "$PREDICATE" "$CHECKSUMS" "$RUNNER_TEMP/observation/"
+          cp -- "spec/evidence/$RECORD" "$RUNNER_TEMP/observation/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: evidence-observation
+          path: ${{ runner.temp }}/observation/
+          if-no-files-found: error
