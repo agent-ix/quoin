@@ -365,6 +365,8 @@ jobs:
           cargo fetch --locked
           cd ../.ci-deps/engineering-assurance
           cargo fetch --locked
+      - name: Install frozen dependency graph
+        run: make build-inputs
       - name: Build the quoin binary and the pinned signature verifier
         shell: bash
         run: |
@@ -389,7 +391,7 @@ jobs:
       - name: Install pdftotext for dossier PDF integration tests
         run: |
           sudo apt-get update
-          sudo apt-get install --yes poppler-utils=24.02.0-1ubuntu9.11
+          sudo apt-get install --yes poppler-utils
       - name: Fetch pinned VEX export schemas for integration tests
         run: |
           curl --fail --location --silent --show-error \
