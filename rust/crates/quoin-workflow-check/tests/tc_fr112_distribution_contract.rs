@@ -354,7 +354,7 @@ fn tc_fr112_selftest_gates_linux_assets_and_marks_other_targets_not_run() {
         .expect("Linux self-test invocation exists");
     assert_eq!(
         invocation.trim(),
-        "\"$BINARY\" selftest --run --out \"$RUNNER_TEMP/quoin-selftest-$TARGET.json\""
+        "unshare -rn -- \"$BINARY\" selftest --run --out \"$RUNNER_TEMP/quoin-selftest-$TARGET.json\""
     );
     assert!(
         !invocation.contains("||"),
