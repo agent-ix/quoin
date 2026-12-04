@@ -1069,7 +1069,8 @@ fn embedded_anomaly_report(documents: &[DocumentSource]) -> Result<quoin_anomaly
         std::fs::write(&path, document.raw.as_bytes())
             .map_err(|error| format!("materialize embedded anomaly {}: {error}", document.path))?;
     }
-    let mut report = quoin_anomaly::build_report(&scope, &[]).map_err(|error| error.to_string())?;
+    let mut report =
+        quoin_anomaly::build_report(temp.path(), &[]).map_err(|error| error.to_string())?;
     for row in &mut report.anomalies {
         row.path = Path::new(&row.path)
             .strip_prefix(&scope)

@@ -665,7 +665,7 @@ fn render_sds(
             modules: selection,
         };
         let systems = quoin_quire::systems::load(&request).map_err(|e| fail(scope, e))?;
-        let adrs = quoin_quire::records::read(scope, &request.modules, &["ADR"])
+        let adrs = quoin_quire::records::read_documents(scope, &request.modules, &["ADR"])
             .map_err(|e| fail(scope, e))?;
         (systems, adrs.documents)
     };

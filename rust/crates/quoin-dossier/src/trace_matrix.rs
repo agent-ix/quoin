@@ -44,11 +44,12 @@ impl Generator for TraceMatrixGenerator {
                 detail: error.to_string(),
             })?;
         let selection = quoin_quire::ModuleSelection::Closed(modules);
-        let corpus = quoin_quire::records::read(&inputs.scope, &selection, &["FR", "NFR", "StR"])
-            .map_err(|error| SourceFailure {
-            source: "requirements".to_owned(),
-            detail: error.to_string(),
-        })?;
+        let corpus =
+            quoin_quire::records::read_documents(&inputs.scope, &selection, &["FR", "NFR", "StR"])
+                .map_err(|error| SourceFailure {
+                    source: "requirements".to_owned(),
+                    detail: error.to_string(),
+                })?;
         if let Some(failure) = unusable_input("requirements", &corpus) {
             return Err(failure);
         }

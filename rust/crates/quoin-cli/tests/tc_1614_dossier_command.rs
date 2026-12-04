@@ -1159,7 +1159,7 @@ fn prepare_release_approval_inputs(work: &Path) -> (PathBuf, PathBuf, PathBuf) {
     let verify = work.join("release-verify.json");
     fs::write(
         &verify,
-        r#"{"protocol":"engineering-assurance.release-verify-result/v1","status":"released","tag":"v1","reasons":[],"approval":{"protocol":"engineering-assurance.approval-verify-result/v1","status":"approved","tag":"v1","record_id":"REC-1","trust":{"allowed_signers":"/trust/allowed_signers"},"approver":"Ada Example","meaning":["NestedReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signature":{"status":"signed_valid","kind":"tag"}},"release":{"id":"REL-1","name":"Release one","snapshot_path":"release/snapshot.json"},"baseline":{"name":"Baseline one","commit":"baseline-commit","items":[]},"approver":"Ada Example","meaning":["ReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signed_at_source":"tagger_date","accepted_anomalies":[]}"#,
+        r#"{"protocol":"engineering-assurance.release-verify-result/v1","status":"released","tag":"v1","reasons":[],"approval":{"protocol":"engineering-assurance.approval-verify-result/v1","status":"approved","tag":"v1","record_id":"REC-1","trust":{"allowed_signers":"/trust/allowed_signers"},"approver":"Ada Example","meaning":["NestedReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signature":{"status":"signed_valid","kind":"tag"}},"release":{"id":"REL-1","name":"Release one","snapshot_path":"release/snapshot.json"},"baseline_commit":"baseline-commit","approver":"Ada Example","meaning":["ReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signed_at_source":"tagger_date","accepted_anomalies":[]}"#,
     )
     .unwrap();
     for (file, principal, meaning) in [
@@ -1365,7 +1365,7 @@ fn prepare_release_record_export_inputs(work: &Path) -> (PathBuf, PathBuf) {
     let verify = work.join("release-verify.json");
     fs::write(
         &verify,
-        r#"{"protocol":"engineering-assurance.release-verify-result/v1","status":"released","tag":"v1","reasons":[],"approval":{"protocol":"engineering-assurance.approval-verify-result/v1","status":"approved","tag":"v1","record_id":"REC-1","trust":{"allowed_signers":"/trust/allowed_signers"},"approver":"Ada Example","meaning":["NestedReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signature":{"status":"signed_valid","kind":"tag"}},"release":{"id":"REL-1","name":"Release one","snapshot_path":"release/snapshot.json"},"baseline":{"name":"Baseline one","commit":"baseline-commit","items":[]},"approver":"Ada Example","meaning":["ReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signed_at_source":"tagger_date","accepted_anomalies":[]}"#,
+        r#"{"protocol":"engineering-assurance.release-verify-result/v1","status":"released","tag":"v1","reasons":[],"approval":{"protocol":"engineering-assurance.approval-verify-result/v1","status":"approved","tag":"v1","record_id":"REC-1","trust":{"allowed_signers":"/trust/allowed_signers"},"approver":"Ada Example","meaning":["NestedReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signature":{"status":"signed_valid","kind":"tag"}},"release":{"id":"REL-1","name":"Release one","snapshot_path":"release/snapshot.json"},"baseline_commit":"baseline-commit","approver":"Ada Example","meaning":["ReleaseMeaning"],"signed_at":"2026-11-02T03:04:05Z","signed_at_source":"tagger_date","accepted_anomalies":[]}"#,
     )
     .unwrap();
     for (file, principal, meaning) in [
@@ -1832,6 +1832,7 @@ fn generated_frontmatter_validates_and_an_unknown_document_kind_does_not() {
 /// The software design specification reads modules; the scope holds its own, so
 /// the run does not depend on what this host has installed.
 fn write_scope_module(work: &Path) {
+    fs::create_dir_all(work.join("spec")).unwrap();
     fs::write(
         work.join("manifest.yaml"),
         "name: m3-scope-fixture\nversion: 0.1.0\nartifact_types:\n  - name: ADR\n",

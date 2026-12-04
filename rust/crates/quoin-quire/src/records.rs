@@ -126,11 +126,38 @@ pub struct Corpus {
 /// [`Error::ModuleLoad`] or [`Error::ModuleSetEmpty`] when the modules do not
 /// load, and [`Error::ArchetypeUnknown`] when a checked type has no registered
 /// archetype.
-#[implements("NFR-100-AC-3")]
 pub fn read(scope: &Path, selection: &ModuleSelection, checked_types: &[&str]) -> Result<Corpus> {
     let root = ScopeRoot::open(scope)?;
-    let registry = selection.resolve(&root, &mut Vec::new())?;
-    let loaded = load_repo_with(root.as_path(), &WalkOptions::default());
+    read_below(&root, root.as_path(), selection, checked_types)
+}
+
+/// The records of a repository scope: every document below its document root
+/// `<scope>/spec` ([`ScopeRoot::document_root`]) and nothing else, so a
+/// requirement-shaped file under `skills/`, `docs/` or `tests/fixtures/` is
+/// not a record. [`read`] keeps the directory form for a records directory.
+///
+/// # Errors
+/// [`Error::DocumentRootMissing`] when `<scope>/spec` is not a directory, and
+/// the errors of [`read`].
+#[implements("FR-191-AC-41")]
+pub fn read_documents(
+    scope: &Path,
+    selection: &ModuleSelection,
+    checked_types: &[&str],
+) -> Result<Corpus> {
+    let root = ScopeRoot::open(scope)?;
+    let document_root = root.document_root()?;
+    read_below(&root, &document_root, selection, checked_types)
+}
+
+fn read_below(
+    root: &ScopeRoot,
+    walk_root: &Path,
+    selection: &ModuleSelection,
+    checked_types: &[&str],
+) -> Result<Corpus> {
+    let registry = selection.resolve(root, &mut Vec::new())?;
+    let loaded = load_repo_with(walk_root, &WalkOptions::default());
     let mut unreadable: Vec<Unreadable> = loaded
         .diagnostics
         .iter()

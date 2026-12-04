@@ -20,8 +20,10 @@ Follow these steps:
 
 ## Check recorded changes
 
+The anomaly commands read the `Anomaly` documents under `<scope>/spec`; the scope defaults to the current directory, which must be the repository root.
+
 ```sh
-quoin anomaly check spec
+quoin anomaly check
 ```
 
 Quoin prints one diagnostic for each history mismatch. A successful check has no error diagnostics.
@@ -29,7 +31,7 @@ Quoin prints one diagnostic for each history mismatch. A successful check has no
 ## Review the release report
 
 ```sh
-quoin anomaly report spec
+quoin anomaly report
 ```
 
 The report groups carried anomalies by affected hazard and requirement. It includes the status and release rationale recorded in each anomaly document.
@@ -39,7 +41,7 @@ The report groups carried anomalies by affected hazard and requirement. It inclu
 To fail when an anomaly remains unassessed or an impacting anomaly has no release rationale, run:
 
 ```sh
-quoin anomaly report spec --fail-on unassessed --fail-on unjustified-impacting
+quoin anomaly report --fail-on unassessed --fail-on unjustified-impacting
 ```
 
 The command returns a nonzero status when either condition is present. Review the report before changing an anomaly's authored state.

@@ -94,8 +94,8 @@ quoin soup promote sample-sbom.json
 quoin matrix --repo .
 quoin evidence audit --repo .
 quoin soup report --binding binding.json --as-of 2026-11-25T00:00:00Z
-quoin anomaly check spec
-quoin anomaly report spec
+quoin anomaly check
+quoin anomaly report
 ```
 
 The anomaly report leaves `AN-001` unassessed. The output does not make a safety decision.

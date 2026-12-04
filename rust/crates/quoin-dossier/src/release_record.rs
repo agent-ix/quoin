@@ -307,10 +307,6 @@ fn field(body: &mut String, label: &str, value: Option<&Value>) {
     let _ = writeln!(body, "{label}: {}", line(&value));
 }
 
-fn text_field(body: &mut String, label: &str, value: Option<&str>) {
-    let _ = writeln!(body, "{label}: {}", line(value.unwrap_or("not stated")));
-}
-
 fn scalar(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),

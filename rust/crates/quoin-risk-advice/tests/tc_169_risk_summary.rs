@@ -315,7 +315,7 @@ fn a_complete_chain_is_one_row_with_exact_keys_and_no_findings() {
 fn a_verification_of_any_type_counts_as_the_edge() {
     let c = corpus();
     complete(&c);
-    std::fs::remove_file(c.dir.path().join("TC-9.md")).unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("TC-9.md")).unwrap();
     verification(&c, "EV-1", "retained_evidence", "CTRL-1");
     let row = c.row(Some("HAZ-1"), Some("SIT-1"));
     assert_eq!(row["controls"][0]["verifications"], json!(["EV-1"]));
@@ -437,7 +437,7 @@ fn an_undecided_record_is_shown_undecided_and_a_hazard_status_decides_nothing() 
     assert_eq!(tokens(&row), ["residual-risk-undecided"]);
     assert!(!c.json().to_string().contains("\"accepted\""));
 
-    std::fs::remove_file(c.dir.path().join("RR-1.md")).unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("RR-1.md")).unwrap();
     let row = c.row(Some("HAZ-1"), Some("SIT-1"));
     assert_eq!(row["residual_risks"], json!([]));
     assert_eq!(
@@ -1021,11 +1021,11 @@ fn a_record_that_breaks_its_contract_stops_the_report_with_the_advise_code() {
     let error = summarize(c.dir.path(), &modules()).err().unwrap();
     assert_eq!(error.code, ErrorCode::Record);
     assert!(error.message.contains("BR-1"));
-    std::fs::remove_file(c.dir.path().join("BR-1.md")).unwrap();
+    std::fs::remove_file(c.dir.path().join("spec").join("BR-1.md")).unwrap();
 
-    let text = std::fs::read_to_string(c.dir.path().join("POL-1.md")).unwrap();
+    let text = std::fs::read_to_string(c.dir.path().join("spec").join("POL-1.md")).unwrap();
     std::fs::write(
-        c.dir.path().join("POL-1.md"),
+        c.dir.path().join("spec").join("POL-1.md"),
         text.replace("| Minor |\n| Serious |", "| <level> |\n| Serious |"),
     )
     .unwrap();
@@ -1099,7 +1099,11 @@ fn a_pipe_in_a_copied_value_is_escaped_so_the_row_keeps_thirteen_cells() {
 fn an_unreadable_file_is_listed_and_the_report_still_renders() {
     let c = corpus();
     complete(&c);
-    std::fs::write(c.dir.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::write(
+        c.dir.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     let summary = summarize(c.dir.path(), &modules()).unwrap();
     assert_eq!(summary.unreadable.len(), 1);
     assert!(summary.unreadable[0].contains("RR-9.md"));

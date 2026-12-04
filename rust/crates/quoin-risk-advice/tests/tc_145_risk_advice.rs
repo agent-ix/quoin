@@ -257,7 +257,7 @@ fn a_malformed_decision_record_stops_the_report_and_names_the_record() {
         assert_eq!(snapshot(c.dir.path()), before, "{id}");
         assert_eq!(error.code, ErrorCode::Record, "{id}");
         assert!(error.message.contains(id), "{}", error.message);
-        std::fs::remove_file(c.dir.path().join(format!("{id}.md"))).ok();
+        std::fs::remove_file(c.dir.path().join("spec").join(format!("{id}.md"))).ok();
         if id == "RR-1" {
             residual(&c, "RR-1", "EST-B", "POL-1", "undecided");
         }
@@ -271,9 +271,9 @@ fn a_malformed_decision_record_stops_the_report_and_names_the_record() {
 fn a_policy_with_a_placeholder_level_stops_the_report() {
     let c = corpus();
     chain(&c);
-    let text = std::fs::read_to_string(c.dir.path().join("POL-1.md")).unwrap();
+    let text = std::fs::read_to_string(c.dir.path().join("spec").join("POL-1.md")).unwrap();
     std::fs::write(
-        c.dir.path().join("POL-1.md"),
+        c.dir.path().join("spec").join("POL-1.md"),
         text.replace("| Minor |\n| Serious |", "| <level> |\n| Serious |"),
     )
     .unwrap();
@@ -440,9 +440,9 @@ fn an_undeclared_level_or_a_marker_gives_a_finding_and_no_region() {
 fn a_policy_listing_no_region_for_a_pair_stops_the_report() {
     let c = corpus();
     chain(&c);
-    let text = std::fs::read_to_string(c.dir.path().join("POL-1.md")).unwrap();
+    let text = std::fs::read_to_string(c.dir.path().join("spec").join("POL-1.md")).unwrap();
     std::fs::write(
-        c.dir.path().join("POL-1.md"),
+        c.dir.path().join("spec").join("POL-1.md"),
         text.replace("| Minor | Rare | Low |\n", ""),
     )
     .unwrap();
@@ -1130,7 +1130,11 @@ fn one_residual_risk_naming_two_policies_is_ambiguous_in_both_sections() {
 fn a_file_the_reader_cannot_load_is_listed_not_dropped() {
     let c = corpus();
     chain(&c);
-    std::fs::write(c.dir.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::write(
+        c.dir.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     let before = snapshot(c.dir.path());
     let advice = advise(c.dir.path(), &modules()).unwrap();
     assert_eq!(snapshot(c.dir.path()), before);

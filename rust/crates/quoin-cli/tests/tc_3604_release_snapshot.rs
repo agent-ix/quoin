@@ -2321,11 +2321,11 @@ fn only_an_unreadable_or_non_mapping_file_below_repo_refuses_and_a_typeless_one_
 
     for (path, bytes) in [
         (
-            "docs/broken.md",
+            "spec/broken.md",
             b"---\nkey: [unclosed\n---\n# Broken\n".to_vec(),
         ),
-        ("docs/list.md", b"---\n- a\n- b\n---\n# List\n".to_vec()),
-        ("docs/binary.md", vec![0xff, 0xfe, 0x00, 0x80]),
+        ("spec/list.md", b"---\n- a\n- b\n---\n# List\n".to_vec()),
+        ("spec/binary.md", vec![0xff, 0xfe, 0x00, 0x80]),
         (
             "spec/risk/HAZ-9.md",
             b"---\nid: HAZ-9\ntype: hazard\nobject: [unclosed\n---\n# Hazard\n".to_vec(),
@@ -2349,7 +2349,7 @@ fn only_an_unreadable_or_non_mapping_file_below_repo_refuses_and_a_typeless_one_
 #[test]
 fn the_unusable_file_is_named_relative_to_repo_whatever_the_repo_spelling() {
     let repo = Repo::bare();
-    repo.write("docs/broken.md", "---\nkey: [unclosed\n---\n# Broken\n");
+    repo.write("spec/broken.md", "---\nkey: [unclosed\n---\n# Broken\n");
     let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
     command.args(["release", "snapshot"]);
     for (flag, value) in &repo.run().set("--repo", ".").flags {
@@ -2363,7 +2363,7 @@ fn the_unusable_file_is_named_relative_to_repo_whatever_the_repo_spelling() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
     let refused: Value = serde_json::from_slice(&output.stderr).unwrap();
-    assert_eq!(refused[0]["context"]["path"], "docs/broken.md");
+    assert_eq!(refused[0]["context"]["path"], "spec/broken.md");
     let message = refused[0]["message"].as_str().unwrap();
     assert!(
         !message.contains(repo.path().to_str().unwrap()),
@@ -2391,7 +2391,7 @@ fn a_valid_typeless_skill_document_is_not_a_vulnerability_record() {
 fn a_vulnerability_without_an_id_is_not_silently_dropped_outside_its_usual_directory() {
     let repo = Repo::bare();
     repo.write(
-        "docs/missing-id.md",
+        "spec/missing-id.md",
         "---\ntitle: MissingId\ntype: vulnerability\nobject: vulnerability\nseverity: high\n---\n# Missing ID\n",
     );
     let security = security_module();
@@ -2402,7 +2402,7 @@ fn a_vulnerability_without_an_id_is_not_silently_dropped_outside_its_usual_direc
     let refused: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(refused[0]["code"], "release_snapshot_input_invalid");
     assert!(
-        text(&output.stderr).contains("docs/missing-id.md"),
+        text(&output.stderr).contains("spec/missing-id.md"),
         "{}",
         text(&output.stderr)
     );

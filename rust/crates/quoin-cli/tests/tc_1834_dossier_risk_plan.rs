@@ -75,7 +75,7 @@ fn generate(plan: Option<&str>) -> (tempfile::TempDir, Output) {
     }
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["dossier", "generate", "--version", "1.0", "--json"])
-        .args(["--doc", "risk-management-plan", "--scope", "spec"])
+        .args(["--doc", "risk-management-plan", "--scope", "."])
         .arg("--module")
         .arg(module_root())
         .current_dir(work.path())

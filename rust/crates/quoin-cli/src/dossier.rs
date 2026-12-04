@@ -295,7 +295,7 @@ fn policy_source(
             detail: format!("failed to open module: {error}"),
         })?;
     let selection = quoin_quire::ModuleSelection::Closed(modules);
-    quoin_quire::records::read(
+    quoin_quire::records::read_documents(
         &inputs.scope,
         &selection,
         &["acceptability_policy", "risk_management_plan"],
@@ -350,7 +350,7 @@ fn threat_model_source(
             detail: format!("failed to open module: {error}"),
         })?;
     let selection = quoin_quire::ModuleSelection::Closed(modules);
-    let records = quoin_quire::records::read(
+    let records = quoin_quire::records::read_documents(
         &inputs.scope,
         &selection,
         &[
@@ -385,7 +385,7 @@ fn records_of_processing_source(
             detail: format!("failed to open module: {error}"),
         })?;
     let selection = quoin_quire::ModuleSelection::Closed(modules);
-    let records = quoin_quire::records::read(
+    let records = quoin_quire::records::read_documents(
         &inputs.scope,
         &selection,
         &[

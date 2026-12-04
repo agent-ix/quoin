@@ -212,3 +212,40 @@ As of: 2026-08-15T00:00:00Z
 "
     );
 }
+
+#[trace("FR-191-AC-41")]
+#[test]
+fn only_documents_below_spec_are_requirements() {
+    let work = scope();
+    let decoys = [
+        ("skills/example", "FR-097"),
+        ("docs/examples/project/spec", "FR-098"),
+        ("tests/fixtures", "FR-099"),
+    ];
+    for (directory, id) in decoys {
+        let decoy = REQUIREMENT.replace("FR-001", id).replace("Search", "Decoy");
+        let path = work.path().join("repo").join(directory);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join(format!("{id}.md")), decoy).unwrap();
+    }
+    let body = generate(&work, "DOS-SRS", &["--doc", "srs"]);
+    assert!(body.contains("FR-001"), "{body}");
+    for (_, decoy) in decoys {
+        assert!(!body.contains(decoy), "the SRS read {decoy}: {body}");
+    }
+}
+
+#[trace("FR-191-AC-41")]
+#[test]
+fn a_scope_without_a_spec_directory_fails_naming_the_document_root() {
+    let work = scope();
+    fs::remove_dir_all(work.path().join("repo/spec")).unwrap();
+    let output = quoin(
+        &work,
+        &["dossier", "generate", "--version", "1.0", "--doc", "srs"],
+    );
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("spec"), "{text}");
+    assert!(!work.path().join("repo/dossier/DOS-SRS.md").exists());
+}

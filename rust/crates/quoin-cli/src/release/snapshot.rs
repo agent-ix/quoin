@@ -180,7 +180,7 @@ pub(super) fn vulnerabilities(
     } else {
         ModuleSelection::Closed(roots.clone())
     };
-    let corpus = quoin_quire::records::read(repo, &selection, &["vulnerability"])
+    let corpus = quoin_quire::records::read_documents(repo, &selection, &["vulnerability"])
         .map_err(|error| vulnerability_records_refusal(modules, &roots, &error))?;
     if let Some(unreadable) = corpus.unreadable.first() {
         let root = repo.canonicalize().unwrap_or_else(|_| repo.to_path_buf());

@@ -261,6 +261,7 @@ fn an_unreadable_document_exits_non_zero_and_an_empty_scope_exits_zero() {
         serde_json::json!([{ "path": "spec/anomalies/AN-014.md", "code": "missing" }])
     );
     let empty = tempfile::tempdir().unwrap();
+    std::fs::create_dir(empty.path().join("spec")).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["anomaly", "report"])
         .arg(empty.path())

@@ -48,7 +48,7 @@ impl Generator for SrsGenerator {
                 detail: format!("failed to open module: {error}"),
             })?;
 
-        let corpus = quoin_quire::records::read(
+        let corpus = quoin_quire::records::read_documents(
             &inputs.scope,
             &quoin_quire::ModuleSelection::Closed(modules),
             &REQUIREMENT_TYPES,

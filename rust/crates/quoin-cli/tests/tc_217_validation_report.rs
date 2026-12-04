@@ -462,13 +462,14 @@ fn retain_suite_command_produces_report_input_from_the_evidence_store_and_matrix
             .expect("detail")
             .contains("producer-result.json")
     );
-    assert_ne!(
-        report["knownAnomalies"]["anomalies"]
-            .as_array()
-            .expect("anomalies")
-            .as_slice(),
-        &[] as &[Value]
+    // The release embeds `spec/anomalies`, which holds no open anomaly record:
+    // the set is provided and empty, not missing.
+    assert_eq!(
+        report["knownAnomalies"]["provided"],
+        json!(true),
+        "{report}"
     );
+    assert_eq!(report["knownAnomalies"]["anomalies"], json!([]), "{report}");
 }
 
 fn capture_suite_context(directory: &Path, run: &Path) -> std::path::PathBuf {

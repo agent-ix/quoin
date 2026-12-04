@@ -65,7 +65,7 @@ impl Corpus {
         let text = format!(
             "---\nid: {id}\ntitle: \"{title}\"\ntype: {kind}\nobject: {kind}\n{front}---\n# [{id}] {id}\n\n{body}{properties}"
         );
-        std::fs::write(self.dir.path().join(format!("{id}.md")), text).unwrap();
+        std::fs::write(self.dir.path().join("spec").join(format!("{id}.md")), text).unwrap();
     }
 }
 
@@ -162,8 +162,10 @@ pub(crate) fn keys(value: &Value) -> Vec<&str> {
     keys
 }
 
+/// A scope whose records live under its document root `<scope>/spec`, the only
+/// directory the readers walk (FR-030).
 pub(crate) fn corpus() -> Corpus {
-    Corpus {
-        dir: tempfile::tempdir().unwrap(),
-    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("spec")).unwrap();
+    Corpus { dir }
 }

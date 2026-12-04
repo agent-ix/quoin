@@ -103,9 +103,9 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        Self {
-            root: tempfile::tempdir().unwrap(),
-        }
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("spec")).unwrap();
+        Self { root }
     }
 
     fn put(&self, id: &str, kind: &str, front: &str, body: &str) {
@@ -128,7 +128,7 @@ impl Fixture {
         let text = format!(
             "---\nid: {id}\ntitle: \"{title}\"\ntype: {kind}\nobject: {kind}\n{front}---\n# [{id}] {id}\n\n{body}{properties}"
         );
-        std::fs::write(self.root.path().join(format!("{id}.md")), text).unwrap();
+        std::fs::write(self.root.path().join("spec").join(format!("{id}.md")), text).unwrap();
     }
 
     fn link(target: &str, relationship: &str) -> String {
@@ -318,7 +318,7 @@ fn a_record_with_no_authored_text_reads_not_stated() {
 fn no_overall_evaluation_is_one_document_level_gap() {
     let fixture = Fixture::new();
     fixture.complete_chain();
-    std::fs::remove_file(fixture.root.path().join("ORE-1.md")).unwrap();
+    std::fs::remove_file(fixture.root.path().join("spec").join("ORE-1.md")).unwrap();
     fixture.put("HAZ-0", "hazard", "", "");
     let (report, markdown) = fixture.generate();
     assert_eq!(report.status, quoin_dossier::Status::Incomplete);
@@ -541,7 +541,8 @@ fn rendered_policy_regions_match_both_source_reports_for_each_estimate() {
     fixture.complete_chain();
     let selection = modules();
     let corpus =
-        quoin_quire::records::read(fixture.root.path(), &selection, &["risk_estimate"]).unwrap();
+        quoin_quire::records::read_documents(fixture.root.path(), &selection, &["risk_estimate"])
+            .unwrap();
     let estimates = corpus
         .documents
         .iter()
@@ -598,7 +599,12 @@ fn rendered_policy_regions_match_both_source_reports_for_each_estimate() {
 #[test]
 fn unreadable_safety_record_fails_generation_without_writing_selected_document() {
     let scope = tempfile::tempdir().unwrap();
-    std::fs::write(scope.path().join("RR-9.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::create_dir(scope.path().join("spec")).unwrap();
+    std::fs::write(
+        scope.path().join("spec").join("RR-9.md"),
+        [0xff, 0xfe, 0x00, 0x41],
+    )
+    .unwrap();
     let out = scope.path().join("dossier");
     let error = quoin_dossier::generate(
         &registry(),

@@ -59,15 +59,20 @@ fn quoin(args: &[&str]) -> Output {
 
 fn scope() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("spec")).unwrap();
     let corpus = fixtures().join("corpus/spec");
     for sub in ["functional", "hazard"] {
-        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+        std::fs::create_dir_all(dir.path().join("spec").join(sub)).unwrap();
         for entry in std::fs::read_dir(corpus.join(sub)).unwrap().flatten() {
-            std::fs::copy(entry.path(), dir.path().join(sub).join(entry.file_name())).unwrap();
+            std::fs::copy(
+                entry.path(),
+                dir.path().join("spec").join(sub).join(entry.file_name()),
+            )
+            .unwrap();
         }
     }
     let text = std::fs::read_to_string(fixtures().join("valid/two-hazards.md")).unwrap();
-    std::fs::write(dir.path().join("AN-001.md"), text).unwrap();
+    std::fs::write(dir.path().join("spec").join("AN-001.md"), text).unwrap();
     dir
 }
 
@@ -218,16 +223,17 @@ fn written_anomaly(id: &str, rows: &[(&str, &str, &str)]) -> String {
 #[test]
 fn refs_names_the_anomaly_that_assesses_a_target_over_test_written_records() {
     let scope = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(scope.path().join("spec")).unwrap();
     for id in ["HAZ-001", "HAZ-002", "HAZ-003"] {
         std::fs::write(
-            scope.path().join(format!("{id}.md")),
+            scope.path().join("spec").join(format!("{id}.md")),
             format!("---\nid: {id}\ntype: hazard\nobject: hazard\n---\n# {id}\n"),
         )
         .unwrap();
     }
     for (id, target) in [("AN-001", "HAZ-001"), ("AN-002", "HAZ-002")] {
         std::fs::write(
-            scope.path().join(format!("{id}.md")),
+            scope.path().join("spec").join(format!("{id}.md")),
             written_anomaly(id, &[("Hazard", target, "Violates")]),
         )
         .unwrap();
