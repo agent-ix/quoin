@@ -13,9 +13,10 @@
       "issuer": "https://token.actions.githubusercontent.com",
       "repository": "agent-ix/engineering-assurance",
       "workflow_path": ".github/workflows/release-attestation.yml",
-      "ref": "refs/tags/v0.12.1",
+      "ref": "refs/tags/v0.13.0",
       "source_repository": "agent-ix/quoin",
-      "source_workflow_path": ".github/workflows/native-release-build.yml",
+      "source_workflow_path": ".github/workflows/tag-attestation.yml",
+      "provenance_workflow_path": ".github/workflows/native-release-build.yml",
       "event": "push",
       "source_ref_prefix": "refs/tags/v"
     }
