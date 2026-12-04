@@ -267,3 +267,60 @@ impl quoin_dossier::MatrixSource for NoMatrix {
         })
     }
 }
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// An ADR and a malformed file outside `<scope>/spec` are not read: the
+/// architecture is the one the fixture's `spec/` gives, and the malformed
+/// file does not fail the source.
+#[trace("FR-191-AC-41", "FR-193-AC-3")]
+#[test]
+fn architecture_reads_only_documents_below_the_spec_directory() {
+    let scope = tempfile::tempdir().unwrap();
+    copy_tree(&fixture(), scope.path());
+    let decoys = scope.path().join("skills").join("example");
+    fs::create_dir_all(&decoys).unwrap();
+    fs::write(
+        decoys.join("ADR-099.md"),
+        "---\nid: ADR-099\ntype: ADR\ntitle: Decoy decision\n---\n\n# Decoy decision\n",
+    )
+    .unwrap();
+    fs::write(decoys.join("bad.md"), "---\ntitle: no type here\n---\n\nbody\n").unwrap();
+    let out = tempfile::tempdir().unwrap();
+
+    let report = generate(
+        &registry(),
+        &["architecture".to_owned()],
+        out.path(),
+        &Inputs {
+            modules: vec![fixture()],
+            ..inputs(scope.path())
+        },
+    )
+    .unwrap();
+
+    let gaps: Vec<_> = report.documents[0]
+        .gaps
+        .iter()
+        .map(|gap| gap.gap_kind.as_str())
+        .collect();
+    assert_eq!(gaps, ["design_relations_unavailable"]);
+    for entry in fs::read_dir(out.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let body = fs::read_to_string(&path).unwrap_or_default();
+            assert!(!body.contains("ADR-099"), "{}", path.display());
+        }
+    }
+}
