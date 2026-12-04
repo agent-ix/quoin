@@ -44,7 +44,8 @@ const REPLACED_COMPILER: [&str; 6] = [
     "RUSTC_WRAPPER",
 ];
 /// `cargo test --doc` flags that select what is built and print nothing more.
-const DOCTEST_SWITCHES: [&str; 9] = [
+const DOCTEST_SWITCHES: [&str; 10] = [
+    "--all",
     "--all-features",
     "--doc",
     "--frozen",
@@ -595,8 +596,10 @@ fn selection(argv: &[String]) -> Selection {
     found
 }
 
-/// The members one `cargo` invocation covers: `--workspace`, or no selection at
-/// all, means every member; `-p` names one; `--exclude` removes one. A
+/// The members one `cargo` invocation covers: `--workspace` or `--all` means
+/// every member, `-p` names one, `--exclude` removes one, and no selection
+/// covers none, because the working directory the run started in is not
+/// recorded and `cargo` selects by it. A
 /// `--manifest-path` selects a package this reader cannot attribute, so it
 /// covers none.
 fn covered_packages(argv: &[String], members: &BTreeSet<String>) -> BTreeSet<String> {
@@ -604,7 +607,7 @@ fn covered_packages(argv: &[String], members: &BTreeSet<String>) -> BTreeSet<Str
     if found.manifest && !found.workspace {
         return BTreeSet::new();
     }
-    let selected = if found.workspace || found.named.is_empty() {
+    let selected = if found.workspace {
         members.clone()
     } else {
         found.named

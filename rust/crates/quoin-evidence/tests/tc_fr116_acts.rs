@@ -295,7 +295,7 @@ fn doctest_invocation(result: &str) -> Value {
     invocation(
         "doctest",
         "doctest",
-        &["cargo", "test", "--doc"],
+        &["cargo", "test", "--doc", "--workspace"],
         "1.0",
         result,
     )
@@ -306,7 +306,7 @@ fn error_code_check() -> Value {
     let mut check = invocation(
         "doctest-error-codes",
         "doctest-error-codes",
-        &["cargo", "test", "--doc"],
+        &["cargo", "test", "--doc", "--workspace"],
         "1.0",
         "fail",
     );
@@ -971,7 +971,9 @@ fn the_observed_packages_are_exactly_the_workspace_members_of_the_observed_commi
             json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"}),
         ))
     };
-    assert_eq!(doctest_with(&[]), []);
+    // No selection covers nothing: the run's working directory is unknown.
+    assert!(doctest_with(&[]).contains(&Cause::Unevaluated));
+    assert_eq!(doctest_with(&["--all"]), []);
     assert_eq!(doctest_with(&["--workspace"]), []);
     assert_eq!(
         doctest_with(&[
