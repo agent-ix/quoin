@@ -182,7 +182,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     );
     write_script(
         &bin.join("quoin"),
-        "#!/bin/sh\nset -eu\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"static_status\":\"tagged\",\"method\":\"Test\"}]}]}'\n",
+        "#!/bin/sh\nset -eu\nif [ \"${1-}\" = evidence ]; then exec \"$REAL_QUOIN\" \"$@\"; fi\ntest \"${1-}\" = matrix\nprintf '%s\\n' '{\"requirements\":[{\"id\":\"FR-186\",\"criteria\":[{\"id\":\"FR-186-AC-4\",\"static_status\":\"tagged\",\"method\":\"Test\"}]}]}'\n",
     );
     let runner_temp = temp.path().join("runner-temp");
     fs::create_dir_all(&runner_temp).expect("create runner temp directory");
@@ -200,6 +200,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         .env("WORKFLOW_RUN_ID", "1234")
         .env("WORKFLOW_RUN_ATTEMPT", "1")
         .env("WORKFLOW_NAME", "native-release-build")
+        .env("REAL_QUOIN", real_quoin())
         .output()
         .expect("run the workflow's retained-evidence step");
     assert!(
@@ -341,6 +342,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         .env("WORKFLOW_RUN_ID", "1234")
         .env("WORKFLOW_RUN_ATTEMPT", "1")
         .env("WORKFLOW_NAME", "native-release-build")
+        .env("REAL_QUOIN", real_quoin())
         .output()
         .expect("run workflow after a missing suite record");
     assert!(
@@ -407,4 +409,21 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
             .expect("failure bundle is included in uploaded artifact"),
         b"signed failure bundle bytes"
     );
+}
+
+/// The `quoin` binary built in the profile directory above this test
+/// executable, which the workflow step runs for `quoin evidence release-provenance`.
+fn real_quoin() -> PathBuf {
+    let executable = env::current_exe().expect("test executable path");
+    executable
+        .ancestors()
+        .skip(1)
+        .map(|directory| directory.join("quoin"))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "build the quoin binary first: no quoin above {}",
+                executable.display()
+            )
+        })
 }

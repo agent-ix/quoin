@@ -308,6 +308,34 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+      - name: Check out safety object types used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-safety
+          ref: main
+          path: .ci-deps/spec-objects-safety
+          persist-credentials: false
+      - name: Check out artifact process fixtures used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-artifacts-process
+          ref: main
+          path: .ci-deps/spec-artifacts-process
+          persist-credentials: false
+      - name: Check out security object types used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-security
+          ref: main
+          path: .ci-deps/spec-objects-security
+          persist-credentials: false
+      - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/engineering-assurance
+          ref: v0.12.1
+          path: .ci-deps/engineering-assurance
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           version: 11.20.0
@@ -335,9 +363,65 @@ jobs:
           git config --global url."https://x-access-token:${REGISTRY_TOKEN}@github.com/".insteadOf "https://github.com/"
           cd rust
           cargo fetch --locked
+          cd ../.ci-deps/engineering-assurance
+          cargo fetch --locked
+      - name: Install frozen dependency graph
+        run: make build-inputs
+      - name: Build the quoin binary and the pinned signature verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd rust && cargo build --locked -p quoin-cli --bin quoin)
+          (cd .ci-deps/engineering-assurance && cargo build --locked --release --features full --bin engineering-assurance)
+          echo "$GITHUB_WORKSPACE/rust/target/debug" >> "$GITHUB_PATH"
+      - name: Install default spec modules for Rust integration tests
+        run: quoin module ensure-defaults
+      - name: Install Quire for dossier PDF and DOCX integration tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/quoin-quire" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/quire-cli@0.54.2
+          echo "$RUNNER_TEMP/quoin-quire/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install Pandoc for dossier PDF and DOCX integration tests
+        uses: pandoc/actions/setup@v1
+        with:
+          version: 3.14
+      - name: Install Typst for dossier PDF integration tests
+        uses: typst-community/setup-typst@v5
+        with:
+          typst-version: 0.15.1
+      - name: Install pdftotext for dossier PDF integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils
+      - name: Fetch pinned VEX export schemas for integration tests
+        run: |
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/openvex/spec/a68ccd19b15a9604d28ef66ebf33f27a772ba4ec/openvex_json_schema.json \
+            --output "$RUNNER_TEMP/openvex_json_schema_0.2.0.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/bom-1.7.schema.json \
+            --output "$RUNNER_TEMP/cyclonedx_bom_1.7.schema.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/cryptography-defs.schema.json \
+            --output "$RUNNER_TEMP/cryptography-defs.schema.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/jsf-0.82.schema.json \
+            --output "$RUNNER_TEMP/jsf-0.82.schema.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/spdx.schema.json \
+            --output "$RUNNER_TEMP/spdx.schema.json"
+      - name: Install strace for syscall isolation tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes strace
       - name: Run and validate retained release evidence
         env:
           npm_config_registry: https://registry.npmjs.org
+          SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
+          SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
+          OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
+          CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json
+          QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ github.workspace }}/.ci-deps/engineering-assurance/target/release/engineering-assurance
           EXPECTED_TAG: ${{ inputs.tag }}
           TAG_NAME: ${{ inputs.tag }}
           SOURCE_REVISION: ${{ github.sha }}
@@ -408,65 +492,25 @@ jobs:
           done
           current_runs="$RUNNER_TEMP/quoin-evidence-current-runs.json"
           if [ "${#records[@]}" -eq 1 ]; then jq -s . "${records[@]}" > "$current_runs"; else printf '[]\n' > "$current_runs"; fi
-          printf '%s\n' "${records[@]}" > "$RUNNER_TEMP/quoin-evidence-current-records.txt"
           if [ "$evidence_status" -eq 0 ] && [ "${#records[@]}" -eq 1 ] && ! validate_binding_traces "$bindings" "$current_runs"; then
             echo "::error::no_retained_evidence_store: a bound obligation lacks a passing symbol with that trace in the current run records" >&2
             exit 1
           fi
 
-          matrix_file=spec/evidence/test-matrix.json
           quoin matrix --repo . --json > "$RUNNER_TEMP/quoin-test-matrix.json"
-          export EVIDENCE_STATUS="$evidence_status"
-          python3 - "$RUNNER_TEMP/quoin-test-matrix.json" "$matrix_file" "$RUNNER_TEMP/execution-provenance-predicate.json" "$RUNNER_TEMP/quoin-evidence-current-records.txt" <<'PY'
-          import hashlib
-          import json
-          import os
-          import sys
-          from pathlib import Path
-
-          raw = json.loads(Path(sys.argv[1]).read_bytes())
-          matrix = raw.get("requirements") if isinstance(raw, dict) else None
-          if not isinstance(matrix, list) or not matrix:
-              raise SystemExit("release_provenance_matrix_invalid")
-          active = []
-          for row in matrix:
-              if not isinstance(row, dict) or not isinstance(row.get("criteria"), list):
-                  raise SystemExit("release_provenance_matrix_invalid")
-              active.extend(c for c in row["criteria"] if isinstance(c, dict) and c.get("status") != "retired")
-          if not active:
-              raise SystemExit("release_provenance_matrix_empty")
-          matrix_bytes = json.dumps(matrix, separators=(",", ":"), ensure_ascii=False).encode()
-          Path(sys.argv[2]).write_bytes(matrix_bytes + b"\n")
-          evidence = Path("spec/evidence")
-          records = [Path(item) for item in Path(sys.argv[4]).read_text().splitlines() if item]
-          if len(records) > 1:
-              raise SystemExit("release_provenance_run_population_invalid")
-          if records:
-              record = records[0]
-              record_path = record.relative_to(evidence).as_posix()
-              digest = hashlib.sha256(record.read_bytes()).hexdigest()
-          else:
-              record_path = "runs/SUITE-001/absent.json"
-              digest = None
-          suites = (evidence / "suites.md").read_bytes()
-          predicate = {
-              "version": 2,
-              "sourceRevision": os.environ["SOURCE_REVISION"],
-              "suiteDeclarationsSha256": hashlib.sha256(suites).hexdigest(),
-              "testMatrix": matrix,
-              "runs": [{"suite": "SUITE-001", "recordPath": record_path, "sha256": digest}],
-          }
-          Path(sys.argv[3]).write_text(json.dumps(predicate, separators=(",", ":")), encoding="utf-8")
-          metadata = {
-              "tag": os.environ["TAG_NAME"],
-              "sourceRevision": os.environ["SOURCE_REVISION"],
-              "workflowRunId": os.environ["WORKFLOW_RUN_ID"],
-              "workflowRunAttempt": os.environ["WORKFLOW_RUN_ATTEMPT"],
-              "workflowName": os.environ["WORKFLOW_NAME"],
-              "evidenceExitCode": int(os.environ.get("EVIDENCE_STATUS", "0")),
-          }
-          (evidence / "release-provenance.json").write_text(json.dumps(metadata, separators=(",", ":")), encoding="utf-8")
-          PY
+          record_args=()
+          for record in "${records[@]}"; do record_args+=(--record "$record"); done
+          quoin evidence release-provenance \
+            --matrix "$RUNNER_TEMP/quoin-test-matrix.json" \
+            "${record_args[@]}" \
+            --evidence-dir spec/evidence \
+            --source-revision "$SOURCE_REVISION" \
+            --tag "$TAG_NAME" \
+            --workflow-run-id "$WORKFLOW_RUN_ID" \
+            --workflow-run-attempt "$WORKFLOW_RUN_ATTEMPT" \
+            --workflow-name "$WORKFLOW_NAME" \
+            --evidence-exit-code "$evidence_status" \
+            --predicate-out "$RUNNER_TEMP/execution-provenance-predicate.json"
           test "$evidence_status" -eq 0 || echo "::warning::release_evidence_suite_failed: signed provenance records incomplete evidence for the shared consumer" >&2
       - name: Sign release execution provenance
         id: attest-execution-provenance
