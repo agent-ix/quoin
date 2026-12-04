@@ -221,6 +221,7 @@ index; the files are authoritative.
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.
 - [FR-236](./functional/FR-236-selftest-run-record.md) — retain versioned self-test run records.
 - [FR-237](./functional/FR-237-independent-validation-kit-verification.md) — independently verify each released tool validation kit (deferred: planned, not available).
+- [FR-238](./functional/FR-238-one-review-location-and-file-name.md) — write every review to `reviews/` under one file-name pattern.
 
 **Dossier documents**
 
