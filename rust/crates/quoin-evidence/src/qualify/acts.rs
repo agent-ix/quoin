@@ -15,7 +15,6 @@ use ix_trace_rs::implements;
 use super::premises::refusal;
 use super::{
     Cause, CiExecution, ExecutionAssociation, Premise, Refusal, RunLocator, RunObservation,
-    WorkspaceMembers,
 };
 use crate::observation::{
     DoctestMode, DoctestOutcome, Invocation, InvocationResult, Tool, cargo_features,
@@ -337,7 +336,7 @@ const fn result_cause(result: InvocationResult) -> Option<Cause> {
 pub(super) fn gate_premises<'a>(
     definition: &GateDefinition,
     ci: Option<&'a CiExecution>,
-    members: Option<&WorkspaceMembers>,
+    members: Option<&BTreeSet<String>>,
     locator: &RunLocator,
     provenance: &mut Vec<String>,
     refusals: &mut Vec<Refusal>,
@@ -443,7 +442,7 @@ pub(super) fn gate_premises<'a>(
 #[implements("FR-116-AC-5")]
 pub(super) fn doctest_premises<'a>(
     ci: Option<&'a CiExecution>,
-    members: Option<&WorkspaceMembers>,
+    members: Option<&BTreeSet<String>>,
     locator: &RunLocator,
     provenance: &mut Vec<String>,
     refusals: &mut Vec<Refusal>,
@@ -597,21 +596,19 @@ fn selection(argv: &[String]) -> Selection {
     found
 }
 
-/// The members one `cargo` invocation covers: `--workspace` means every member;
-/// no selection means the default members; `-p` names one; `--exclude` removes
-/// one. A `--manifest-path` selects a package this reader cannot attribute, so it
+/// The members one `cargo` invocation covers: `--workspace` or `--all` means
+/// every member, `-p` names one, `--exclude` removes one, and no selection
+/// covers none, because the working directory the run started in is not
+/// recorded and `cargo` selects by it. A
+/// `--manifest-path` selects a package this reader cannot attribute, so it
 /// covers none.
-fn covered_packages(argv: &[String], members: &WorkspaceMembers) -> BTreeSet<String> {
+fn covered_packages(argv: &[String], members: &BTreeSet<String>) -> BTreeSet<String> {
     let found = selection(argv);
     if found.manifest && !found.workspace {
         return BTreeSet::new();
     }
-    let selected = if found.workspace || found.named.is_empty() {
-        if found.workspace {
-            members.all.clone()
-        } else {
-            members.default.clone()
-        }
+    let selected = if found.workspace {
+        members.clone()
     } else {
         found.named
     };
@@ -622,7 +619,7 @@ fn covered_packages(argv: &[String], members: &WorkspaceMembers) -> BTreeSet<Str
 /// commit: no package outside them, and none of them left unobserved.
 #[implements("FR-116-AC-26")]
 fn workspace_covered(
-    members: Option<&WorkspaceMembers>,
+    members: Option<&BTreeSet<String>>,
     invocations: &[&Invocation],
     locator: &RunLocator,
     refusals: &mut Vec<Refusal>,
@@ -643,7 +640,7 @@ fn workspace_covered(
         if let Some(name) = selection(&invocation.argv)
             .named
             .iter()
-            .find(|name| !members.all.contains(*name))
+            .find(|name| !members.contains(*name))
         {
             refusals.push(refusal(
                 Cause::QualificationRejected,
@@ -654,11 +651,7 @@ fn workspace_covered(
             return false;
         }
     }
-    let unobserved = members
-        .all
-        .difference(&observed)
-        .cloned()
-        .collect::<Vec<_>>();
+    let unobserved = members.difference(&observed).cloned().collect::<Vec<_>>();
     if unobserved.is_empty() {
         return true;
     }

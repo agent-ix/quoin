@@ -18,7 +18,7 @@ use quoin_evidence::qualify::manual::{
 };
 use quoin_evidence::qualify::{
     AuditOutcome, Cause, CiAssociation, CiExecution, ExecutionAssociation, HostObservations,
-    Qualification, Request, RetainedRun, RunObservation, WorkspaceMembers, qualify,
+    Qualification, Request, RetainedRun, RunObservation, qualify,
 };
 use quoin_evidence::types::TrustDecision;
 use serde_json::{Value, json};
@@ -187,25 +187,12 @@ fn members<const N: usize>(names: [&str; N]) -> std::collections::BTreeSet<Strin
     names.into_iter().map(ToOwned::to_owned).collect()
 }
 
-fn workspace<const A: usize, const D: usize>(
-    all: [&str; A],
-    default: [&str; D],
-) -> WorkspaceMembers {
-    WorkspaceMembers {
-        all: members(all),
-        default: members(default),
-    }
-}
-
 fn host(repository: &str, use_decision: &str, tool: (&str, &str)) -> HostObservations {
     HostObservations {
         selected_head: Some(HEAD.to_owned()),
         repository: Some(repository.to_owned()),
         act_reliance: vec![decision(use_decision, tool)],
-        workspace_members: Some(workspace(
-            ["filament-contract-ir", "filament-contract-model"],
-            ["filament-contract-ir", "filament-contract-model"],
-        )),
+        workspace_members: Some(members(["filament-contract-ir", "filament-contract-model"])),
         ..HostObservations::default()
     }
 }
@@ -308,7 +295,7 @@ fn doctest_invocation(result: &str) -> Value {
     invocation(
         "doctest",
         "doctest",
-        &["cargo", "test", "--doc"],
+        &["cargo", "test", "--doc", "--workspace"],
         "1.0",
         result,
     )
@@ -319,7 +306,7 @@ fn error_code_check() -> Value {
     let mut check = invocation(
         "doctest-error-codes",
         "doctest-error-codes",
-        &["cargo", "test", "--doc"],
+        &["cargo", "test", "--doc", "--workspace"],
         "1.0",
         "fail",
     );
@@ -327,28 +314,7 @@ fn error_code_check() -> Value {
     check
 }
 
-fn host_in(workspace: Option<WorkspaceMembers>) -> HostObservations {
-    let mut observed = host(
-        "agent-ix/quoin",
-        "qualify-doctest-act",
-        ("cargo-clippy", "1.0"),
-    );
-    if workspace.is_some() {
-        observed.workspace_members = workspace;
-    }
-    observed
-}
-
 fn observed_example(invocations: &[Value], example: &str, case: Value) -> Qualification {
-    observed_example_in(None, invocations, example, case)
-}
-
-fn observed_example_in(
-    workspace: Option<WorkspaceMembers>,
-    invocations: &[Value],
-    example: &str,
-    case: Value,
-) -> Qualification {
     let ci = execution("agent-ix/quoin", "FR-1-AC-1", invocations, &[case]);
     answer(
         "FR-1-AC-1",
@@ -358,7 +324,11 @@ fn observed_example_in(
             example,
             Some(ExecutionAssociation::Ci(Box::new(ci))),
         ),
-        &host_in(workspace),
+        &host(
+            "agent-ix/quoin",
+            "qualify-doctest-act",
+            ("cargo-clippy", "1.0"),
+        ),
     )
 }
 
@@ -864,10 +834,8 @@ fn gate_at(tweak: &dyn Fn(&mut CiExecution), members: Option<&[&str]>) -> Vec<Ca
     let mut ci = execution(IR, GATE, &[workspace_lane("pass"), model_lane("pass")], &[]);
     tweak(&mut ci);
     let mut host = host(IR, "qualify-gate-act", ("cargo-clippy", "1.0"));
-    host.workspace_members = members.map(|names| WorkspaceMembers {
-        all: names.iter().map(|name| (*name).to_owned()).collect(),
-        default: names.iter().map(|name| (*name).to_owned()).collect(),
-    });
+    host.workspace_members =
+        members.map(|names| names.iter().map(|name| (*name).to_owned()).collect());
     causes(&answer(
         GATE,
         "Analysis",
@@ -1003,7 +971,9 @@ fn the_observed_packages_are_exactly_the_workspace_members_of_the_observed_commi
             json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"}),
         ))
     };
-    assert_eq!(doctest_with(&[]), []);
+    // No selection covers nothing: the run's working directory is unknown.
+    assert!(doctest_with(&[]).contains(&Cause::Unevaluated));
+    assert_eq!(doctest_with(&["--all"]), []);
     assert_eq!(doctest_with(&["--workspace"]), []);
     assert_eq!(
         doctest_with(&[
@@ -1066,49 +1036,4 @@ fn a_signed_observation_must_have_selected_the_exact_requested_target() {
     };
     assert_eq!(at(Some(locus("d"))), []);
     assert!(at(Some(locus("other.md"))).contains(&Cause::SelectionMismatch));
-}
-
-#[trace("FR-116-AC-26")]
-#[test]
-fn a_run_with_no_selection_covers_the_default_members_cargo_would_build() {
-    let both = ["filament-contract-ir", "filament-contract-model"];
-    let doctest_in = |workspace: WorkspaceMembers, extra: &[&str]| {
-        let mut run = doctest_invocation("pass");
-        let mut argv = vec!["cargo", "test", "--doc"];
-        argv.extend_from_slice(extra);
-        run["argv"] = json!(argv);
-        causes(&observed_example_in(
-            Some(workspace),
-            &[run, error_code_check()],
-            EXAMPLE,
-            json!({"example": EXAMPLE, "mode": "run", "outcome": "ok"}),
-        ))
-    };
-
-    // A root package: a bare run covers only the root, so the other member is
-    // unobserved; `--workspace` covers both.
-    let root_package = || workspace(both, ["filament-contract-ir"]);
-    assert!(doctest_in(root_package(), &[]).contains(&Cause::Unevaluated));
-    assert_eq!(doctest_in(root_package(), &["--workspace"]), []);
-    assert_eq!(doctest_in(root_package(), &["--all"]), []);
-
-    // `default-members` narrow a bare run the same way.
-    let narrowed = || workspace(both, ["filament-contract-model"]);
-    assert!(doctest_in(narrowed(), &[]).contains(&Cause::Unevaluated));
-    assert_eq!(doctest_in(narrowed(), &["--workspace"]), []);
-    assert_eq!(
-        doctest_in(
-            narrowed(),
-            &[
-                "-p",
-                "filament-contract-ir",
-                "-p",
-                "filament-contract-model"
-            ]
-        ),
-        []
-    );
-
-    // Default members that are every member leave a bare run sufficient.
-    assert_eq!(doctest_in(workspace(both, both), &[]), []);
 }
