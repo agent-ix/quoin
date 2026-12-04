@@ -296,7 +296,11 @@ fn architecture_reads_only_documents_below_the_spec_directory() {
         "---\nid: ADR-099\ntype: ADR\ntitle: Decoy decision\n---\n\n# Decoy decision\n",
     )
     .unwrap();
-    fs::write(decoys.join("bad.md"), "---\ntitle: no type here\n---\n\nbody\n").unwrap();
+    fs::write(
+        decoys.join("bad.md"),
+        "---\ntitle: no type here\n---\n\nbody\n",
+    )
+    .unwrap();
     let out = tempfile::tempdir().unwrap();
 
     let report = generate(
