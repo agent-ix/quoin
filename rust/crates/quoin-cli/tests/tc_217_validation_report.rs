@@ -531,3 +531,27 @@ fn capture_suite_context(directory: &Path, run: &Path) -> std::path::PathBuf {
         .expect("retained run");
     context
 }
+
+#[trace("FR-217-AC-1")]
+#[test]
+fn report_markdown_starts_with_the_id_and_title_frontmatter_the_exporter_requires() {
+    let temp = tempfile::tempdir().expect("temporary fixture directory");
+    let result = write_run(temp.path(), "pass", false);
+    let output_directory = temp.path().join("report");
+    let output = invoke(&result, &output_directory);
+    assert!(output.status.success());
+    let markdown = std::fs::read_to_string(output_directory.join("validation-report.md"))
+        .expect("Markdown report is written");
+    let body = markdown
+        .strip_prefix("---\n")
+        .expect("report starts with a frontmatter fence");
+    let (frontmatter, rest) = body
+        .split_once("\n---")
+        .expect("frontmatter is closed by a fence");
+    let lines = frontmatter.lines().collect::<Vec<_>>();
+    assert_eq!(
+        lines,
+        ["id: validation-report", "title: Tool validation report"]
+    );
+    assert!(rest.trim_start().starts_with("# Tool validation report"));
+}
