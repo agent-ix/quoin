@@ -206,6 +206,7 @@ continues to allow committed, current incomplete documents.
 | FR-191-AC-39 | `generate` of `threat-model` and of `records-of-processing` over a module whose load reports only an advisory (an `allowed_links` verb no vocabulary declares) writes the document | Test |
 | FR-191-AC-40 | `generate` of `threat-model` and of `records-of-processing` over a module with an archetype that does not load exits 3, names the archetype in `source_failure` and writes nothing | Test |
 | FR-191-AC-41 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `generate` of `srs` and of `trace-matrix` lists only the documents under `spec/`; over a scope with no `spec/` directory each exits 3 naming the missing document root. | Test |
+| FR-191-AC-42 | Over the same repository, `generate` of `trace-matrix` and of `verification-report` lists only the requirements of the documents under `spec/`. | Test |
 
 ## Dependencies
 
