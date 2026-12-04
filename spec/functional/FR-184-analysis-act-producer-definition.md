@@ -172,6 +172,13 @@ has not executed and SHALL NOT be reported as passing. This test adds no
 report, run-record or projection field and changes no Filament or
 Engineering-assurance contract.
 
+### Which repositories run the act
+
+Quoin declares no obligation that a `filament-analyze` package run discharges: its Analysis-method criteria are
+static or golden-text analyses. Its `.github/workflows/evidence-observation.yml` therefore runs no analysis act. A repository
+that does declare such an obligation adds the `run-package` step to its own evidence-observation workflow, under the
+same tag-push identity this definition requires.
+
 ### Tool and configuration
 
 The supported environment is the GitHub-hosted runner labelled `ubuntu-24.04`, which the collector reads from the
@@ -276,6 +283,8 @@ Missing reliance or execution evidence keeps the result `unevaluated`, naming th
 
 - **Report stating several obligations.** Rule stated by the lead from answer 8, owner may amend: a report whose
   `--discharges` states more than one obligation qualifies none of them.
+- **Analyzer version query.** `filament-analyze` answers `--version` with a usage error, so a `run-package` invocation is
+  journalled with an empty tool version and stays `unevaluated` until the analyzer reports one (PLAT-2132).
 - **Producer-execute marker.** The report carries no field that names `producer-execute` directly; the qualifier
   reads the engine fields listed above. A dedicated marker would be a filament-analyze change and is not required here.
 
