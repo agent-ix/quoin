@@ -19,11 +19,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    env:
-      JOURNAL: ${{ runner.temp }}/observation-journal.json
-      PREDICATE: ${{ runner.temp }}/observation-predicate.json
-      CHECKSUMS: ${{ runner.temp }}/observation-checksums.txt
-      RESULTS: ${{ runner.temp }}/observation-results.json
     steps:
       - name: Refuse any ref that is not a v* tag
         env:
@@ -33,6 +28,18 @@ jobs:
             refs/tags/v*) ;;
             *) echo "::error::evidence observation runs only on a refs/tags/v* ref, not $REF"; exit 1 ;;
           esac
+      # The runner context is not available at job level, so the paths are
+      # derived from RUNNER_TEMP in this step and exported to every later one.
+      - name: Name the observation files
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "JOURNAL=$RUNNER_TEMP/observation-journal.json"
+            echo "PREDICATE=$RUNNER_TEMP/observation-predicate.json"
+            echo "CHECKSUMS=$RUNNER_TEMP/observation-checksums.txt"
+            echo "RESULTS=$RUNNER_TEMP/observation-results.json"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -89,7 +96,7 @@ jobs:
           set -euo pipefail
           started_at=$(date +%s)
           quoin observe results --journal "$JOURNAL" --root rust --out "$RESULTS"
-          quoin evidence record --suite SUITE-006 --kind Unit --tool "cargo $(cargo --version | cut -d' ' -f2)" --results "$RESULTS"
+          quoin evidence record --suite SUITE-006 --kind Unit --tool "cargo $(cd rust && cargo --version | cut -d' ' -f2)" --results "$RESULTS"
           mapfile -t records < <(find spec/evidence/runs/SUITE-006 -type f -name '*.json' -newermt "@$started_at" -print | sort)
           test "${#records[@]}" -eq 1 || { echo "::error::expected one SUITE-006 run record, found ${#records[@]}" >&2; exit 1; }
           echo "RECORD=${records[0]#spec/evidence/}" >> "$GITHUB_ENV"
