@@ -8,7 +8,7 @@ description: Observe documentation examples in CI, sign the observation and use 
 
 Have a CI job record the documentation examples it ran, sign that record, and use it as evidence for criteria with the verification method `Test`.
 
-Quoin verifies observations with `engineering-assurance execution-observation-verify` and an engineering-assurance release that supports the `source_ref_prefix` form of the `execution_observer` entry (0.13.0 and later). These commands are in no Quoin release yet: use Quoin built from main, or the next release.
+Quoin verifies observations with `engineering-assurance execution-observation-verify` and an engineering-assurance release that supports the `source_ref_prefix` form of the `execution_observer` entry (0.13.0 and later). These commands are in Quoin 0.40.0 and later.
 
 ## Before you start
 
