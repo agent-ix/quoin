@@ -242,7 +242,61 @@ fn keep_spec_requirements(payload: &mut serde_json::Value, repo: &str) -> Result
                 .is_some_and(|id| declared.contains(id))
         });
     }
+    rederive_figures(payload);
     Ok(())
+}
+
+/// Derive again, from the kept requirements only, every figure the engine
+/// derived from all of them: the unclassified count, the empty-matrix reason and
+/// the parent groups, each of which names the document it came from.
+fn rederive_figures(payload: &mut serde_json::Value) {
+    let kept = payload
+        .get("requirements")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let criteria: Vec<&serde_json::Value> = kept
+        .iter()
+        .filter_map(|requirement| {
+            requirement
+                .get("criteria")
+                .and_then(serde_json::Value::as_array)
+        })
+        .flatten()
+        .collect();
+    if let Some(object) = payload.as_object_mut() {
+        if object.contains_key("unclassified") {
+            let unclassified = criteria
+                .iter()
+                .filter(|criterion| criterion.get("class").is_none())
+                .count();
+            object.insert("unclassified".to_owned(), serde_json::json!(unclassified));
+        }
+        if criteria.is_empty() {
+            object.insert(
+                "reason".to_owned(),
+                serde_json::json!(quoin_assurance::matrix::EMPTY_REASON),
+            );
+        }
+        if let Some(groups) = object
+            .get_mut("parented_target_groups")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            groups.retain(|group| {
+                group
+                    .get("parent_document")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(|document| document.starts_with("spec/"))
+            });
+        }
+        if object
+            .get("parented_target_groups")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            object.remove("parented_target_groups");
+        }
+    }
 }
 
 /// Why each supplied run observation, or its actor, was not admitted. The
@@ -361,13 +415,40 @@ fn request_size_error(observed: usize, limit: usize, has_limit_flag: bool) -> St
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_MAX_REQUEST_BYTES, HARD_MAX_REQUEST_BYTES, ensure_request_size, request_size_error,
-        select_request_limit,
+        DEFAULT_MAX_REQUEST_BYTES, HARD_MAX_REQUEST_BYTES, ensure_request_size, rederive_figures,
+        request_size_error, select_request_limit,
     };
     use ix_trace_rs::trace;
     use serde_json::json;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[trace("FR-191-AC-42")]
+    #[test]
+    fn figures_are_derived_from_the_kept_requirements_only() {
+        let mut payload = json!({
+            "requirements": [{"id": "FR-001", "criteria": [{"id": "FR-001-AC-1", "class": "class-2"}]}],
+            "unclassified": 5,
+            "parented_target_groups": [
+                {"parent_document": "spec/a.md", "parent_id": "A"},
+                {"parent_document": "skills/b.md", "parent_id": "B"}
+            ],
+        });
+        rederive_figures(&mut payload);
+        assert_eq!(payload["unclassified"], 0);
+        assert_eq!(
+            payload["parented_target_groups"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert!(payload.get("reason").is_none());
+
+        payload["requirements"] = json!([]);
+        payload["parented_target_groups"] = json!([{"parent_document": "skills/b.md"}]);
+        rederive_figures(&mut payload);
+        assert_eq!(payload["unclassified"], 0);
+        assert!(payload.get("parented_target_groups").is_none());
+        assert_eq!(payload["reason"], quoin_assurance::matrix::EMPTY_REASON);
+    }
 
     #[trace("FR-115-AC-27")]
     #[test]

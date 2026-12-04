@@ -249,6 +249,18 @@ fn only_documents_below_spec_are_requirements() {
             "quoin matrix listed {decoy}: {matrix}"
         );
     }
+    // Every figure of the matrix is derived from the kept requirements: the
+    // whole payload, with its reason and parent groups, equals the one over the same
+    // repository without the decoys.
+    let clean = scope();
+    let mut payloads = Vec::new();
+    for repository in [&work, &clean] {
+        let output = quoin(repository, &["matrix", "--repo", ".", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        payloads.push(value);
+    }
+    assert_eq!(payloads[0], payloads[1]);
 }
 
 #[trace("FR-191-AC-41")]
