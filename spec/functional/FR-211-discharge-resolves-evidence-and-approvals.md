@@ -87,9 +87,6 @@ people accept risk, and the tool assigns no score, class or acceptability.
   Quoin reads the retained record's existence and kind only: it does not open the
   artifact the record's `location` names, computes no content identity or digest
   of the artifact, and does not judge that the artifact is adequate (people accept risk).
-- Until the catalog schema carries `producers` (quire-rs FR-073), no catalog
-  entry has any, so a direct fact on a clause with non-empty `expectedOutputs`
-  has reason `no-producer` and does not discharge.
 
 ### Approval verification
 
