@@ -152,6 +152,7 @@ jobs:
         run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/nextest.time" cargo install cargo-nextest --version 0.9.152 --locked
       - name: Test without Jev for the resource trial
         id: tests
+        shell: bash
         working-directory: rust
         env:
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
