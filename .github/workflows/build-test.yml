@@ -76,6 +76,8 @@ jobs:
       - name: Build the pinned signature verifier for signed-evidence tests
         working-directory: .ci-deps/engineering-assurance
         run: cargo build --locked --release --features full --bin engineering-assurance
+      - name: Expose the verifier to document converters
+        run: echo "$GITHUB_WORKSPACE/.ci-deps/engineering-assurance/target/release" >> "$GITHUB_PATH"
       - name: Install default spec modules for Rust integration tests
         run: rust/target/debug/quoin module ensure-defaults
       - name: Install Quire for dossier PDF and DOCX integration tests
