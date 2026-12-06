@@ -562,6 +562,15 @@ fn control_links_are_tested_by_their_edges_alone() {
     );
     assert_eq!(tokens(gaps(&json)), Vec::<String>::new());
     assert_eq!(gaps(&json)["hazards"], serde_json::json!(["HAZ-1"]));
+    for verb in ["verifies_implementation", "verifies_effectiveness"] {
+        c.put("TC-9", "TC", &rels(&[("CTRL-1", verb)]), "result: failed\n");
+        let json = c.json();
+        assert_eq!(tokens(&gaps(&json)["controls"][0]), Vec::<String>::new());
+        assert_eq!(
+            gaps(&json)["controls"][0]["verifications"],
+            serde_json::json!(["TC-9"])
+        );
+    }
     let md = c.markdown();
     assert!(
         !md.contains("sound")

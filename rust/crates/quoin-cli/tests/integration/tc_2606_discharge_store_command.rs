@@ -42,6 +42,10 @@ const TEMPORARY_EXCEPTION_FACTS: &str = r#"[{
     "attestedAt": "2026-08-01T00:00:00Z", "expiresAt": "2026-09-01T00:00:00Z"}
 }]"#;
 
+const US_21_CFR_11_BINDING: &str = r#"{"schemaVersion":"clause-binding-v1","clauseSet":{"authority":"us-fda","id":"21-cfr-11","version":"2026-11-12"},"context":{"system_type":"closed","electronic_signatures":"not_used"},"clauses":[{"clauseId":"11.10(b)","force":"mandatory","outcome":"binding","reasons":[],"expectedOutputs":["verification-records"]}]}"#;
+
+const US_21_CFR_11_FACTS: &str = r#"[{"kind":"direct","clauseId":"11.10(b)","evidenceRefs":["evidence://runs/SUITE-1/one"],"attestation":{"attestedBy":"qa@example.com","authority":"quality-lead","attestedAt":"2026-08-01T00:00:00Z","expiresAt":"2026-09-01T00:00:00Z"}}]"#;
+
 /// Retain the run record the facts cite.
 fn retain_run(repo: &Path) {
     let run = repo.join("spec/evidence/runs/SUITE-1");
@@ -397,6 +401,61 @@ fn tc_211_facts_beside_repo_resolve_against_the_store_and_alone_are_no_store() {
         ignored["binding"]["direct"].as_array().unwrap().as_slice(),
         [] as [serde_json::Value; 0]
     );
+}
+
+/// A direct `run` record discharges the shipped clause because its output
+/// catalog declares `run` as a producer of `verification-records` (FR-211-AC-1).
+#[trace("FR-211-AC-1")]
+#[test]
+fn tc_2142_us_fda_11_10_b_run_evidence_discharges_from_catalog_producers() {
+    let dir = tempfile::tempdir().unwrap();
+    retain_run(dir.path());
+    let home = tempfile::tempdir().unwrap();
+    let module = dir.path().join("spec_clauses_us_health");
+    let clauses = module.join("clauses");
+    std::fs::create_dir_all(&clauses).unwrap();
+    std::fs::write(
+        module.join("manifest.yaml"),
+        "manifest_version: 1.0.0\nname: spec_clauses_us_health\nversion: 0.1.0\nclause_sets:\n  - clauses/us-fda-21-cfr-11-2026-11-12.json\n",
+    )
+    .unwrap();
+    std::fs::write(
+        clauses.join("us-fda-21-cfr-11-2026-11-12.json"),
+        include_str!("fixtures/us-fda-21-cfr-11-2026-11-12.json"),
+    )
+    .unwrap();
+    let installed = Command::new(pack_support::installed_binary::quoin_binary())
+        .args(["module", "install", &format!("path:{}", module.display())])
+        .env("IX_HOME", home.path())
+        .output()
+        .unwrap();
+    assert!(installed.status.success(), "{}", text(&installed));
+
+    let binding = dir.path().join("binding.json");
+    let facts = dir.path().join("facts.json");
+    std::fs::write(&binding, US_21_CFR_11_BINDING).unwrap();
+    std::fs::write(&facts, US_21_CFR_11_FACTS).unwrap();
+    let (binding, facts, repo) = (
+        binding.to_str().unwrap(),
+        facts.to_str().unwrap(),
+        dir.path().to_str().unwrap(),
+    );
+
+    let recorded = quoin(
+        home.path(),
+        &[
+            "evidence",
+            "record-discharge",
+            "--repo",
+            repo,
+            "--binding",
+            binding,
+            "--facts",
+            facts,
+        ],
+    );
+    assert!(recorded.status.success(), "{recorded:?}");
+    assert!(text(&recorded).contains("11.10(b)"), "{}", text(&recorded));
 }
 
 /// After `quoin evidence gc` removes a record a stored fact cites, the next
