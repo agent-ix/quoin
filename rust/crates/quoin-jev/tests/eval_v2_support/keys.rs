@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::gap_semantic_support::{DIVERGENCE_KINDS, SEVERITY_RUBRIC};
+use super::super::gap_semantic_support::{DIVERGENCE_KINDS, SEVERITY_RUBRIC};
 
 /// A binary key's positive label. Truth written as JSON `true` reads as this.
 pub(crate) const YES: &str = "yes";

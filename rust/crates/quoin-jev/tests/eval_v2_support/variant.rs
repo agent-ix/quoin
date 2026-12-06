@@ -67,15 +67,15 @@ use typesafe_sdk_questions::{Entry, Question, Questions};
 
 use quoin_jev::{AcRow, ContextPolicy, FrContext, QuestionSet};
 
+use super::super::gap_semantic_support::{
+    Variant as BatteryShape, nearest_rubric_label, question_set as battery_questions,
+};
 use super::corpus::Row;
 use super::keys::{Mode, NO, YES};
 use super::units::{Unit, split_units};
 use super::variants::battery::Battery;
 use super::variants::intent::{T0_RT, T1, T2, T3, T4, TC_RC, TC_RT, TC_RTC};
 use super::variants::{exceeds, refusal, severity, soundness, statement};
-use crate::gap_semantic_support::{
-    Variant as BatteryShape, nearest_rubric_label, question_set as battery_questions,
-};
 
 /// One answer, reduced to what grading reads.
 #[derive(Debug, Clone, PartialEq)]

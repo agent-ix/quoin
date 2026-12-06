@@ -53,10 +53,10 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use typesafe_sdk_questions::{Entry, NoulCriteria, Question, Questions, noul_with};
 
-use crate::eval_v2_support::corpus::{Row, Truth, TruthAnswer, TruthKind};
-use crate::eval_v2_support::criterion_defects::CRITERION_DEFECTS;
-use crate::eval_v2_support::keys::{Mode, NO, YES};
-use crate::eval_v2_support::variant::{
+use super::super::super::eval_v2_support::corpus::{Row, Truth, TruthAnswer, TruthKind};
+use super::super::super::eval_v2_support::criterion_defects::CRITERION_DEFECTS;
+use super::super::super::eval_v2_support::keys::{Mode, NO, YES};
+use super::super::super::eval_v2_support::variant::{
     Answered, Ask, Prediction, Predictions, RawAnswer, RawAnswers, RunOutput, Variant, criterion,
     request, whole_row,
 };
@@ -116,7 +116,7 @@ macro_rules! judge {
     };
 }
 
-/// The five named defects, in [`crate::eval_v2_support::keys::KEYS`] order.
+/// The five named defects, in [`super::super::super::eval_v2_support::keys::KEYS`] order.
 /// Each check's `defect` and `clear` text is the canonical definition the
 /// corpus labels to (MP-243). PLAT-1025's shared definitions module holds
 /// the same text word for word; once it is on `main`, this table reads its

@@ -48,8 +48,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::gap_battery_support::BatteryAnswers;
-use crate::gap_semantic_support::{
+use super::gap_battery_support::BatteryAnswers;
+use super::gap_semantic_support::{
     DIVERGENCE_KINDS, SEVERITY_RUBRIC, nearest_rubric_label, severity_verdict,
 };
 use grading::{Graded, Tier, Verdict};
