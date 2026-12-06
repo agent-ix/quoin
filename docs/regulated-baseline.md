@@ -62,6 +62,14 @@ directories, so keep the selected configuration root at a stable path after
 installing modules. `IX_CONFIG_ROOT` is not the native CLI's environment
 variable; use `IX_HOME` or `--config-root`.
 
+The native CLI loads module manifests with its embedded Quire parser. Upgrade
+Quoin before installing modules that use newer manifest fields. For example,
+`spec-objects-safety` 0.4.1 uses `Locator.key_product`: Quoin 0.38.4 embeds
+Quire 0.63.5 and rejects that field, while Quoin 0.39.1 and 0.40.1 embed
+Quire 0.64.1 and accept it. If `quoin matrix` reports `CORE_REFUSED` at
+`yield_pattern.match`, update Quoin to 0.39.1 or newer, then rerun
+`quoin catalog validate` and the matrix command.
+
 ## Step 2: Author the requirements and risk chain
 
 Use `quoin write` to discover the available artifact and object templates, then
