@@ -11,6 +11,14 @@ relationships:
     type: "requires"
   - target: "ix://agent-ix/quoin/FR-153"
     type: "references"
+  - target: "ix://agent-ix/filament-spec-language/FR-1061"
+    type: "requires"
+  - target: "ix://agent-ix/filament-spec-language/FR-530"
+    type: "requires"
+  - target: "ix://agent-ix/filament-spec-language/FR-259"
+    type: "requires"
+  - target: "ix://agent-ix/filament-specification/FR-492"
+    type: "requires"
 ---
 
 # FR-040: Assurance case as a read-only view over the store
@@ -67,6 +75,40 @@ Analysis solution nodes even when no binding exists, so a missing observation
 does not disappear with an absent `LeafEvidence`; it is absent on non-Analysis
 nodes. JSON and text render the same result items. It does not change the
 legacy audit verdict or make the assurance claim supported on its own.
+
+### Native composed-proof evidence
+
+The case consumes the paired planner request/result retained under FR-030 and
+the wire contract in FSL [FR-1061](ix://agent-ix/filament-spec-language/FR-1061)
+and [FR-530](ix://agent-ix/filament-spec-language/FR-530), using RFC 8785
+canonical request bytes as specified by FSL
+[FR-259](ix://agent-ix/filament-spec-language/FR-259) and guarantee admission
+rules in FSpec [FR-492](ix://agent-ix/filament-specification/FR-492).
+Quoin validates the pair and projects it to typed `NativeCompositionEvidence`;
+it does not rerun settlement or the theorem. The projection preserves the
+producer's component subjects, implementation correspondence, premise links,
+assumptions, fairness, extent, trust and certification facts, and the result's
+proved, refuted, failed, unsupported, incomplete, inconclusive and bounded
+states. Failed-premise details remain visible. These facts do not flatten into
+the FR-032 auditor verdict or by themselves support a claim.
+
+For freshness, the caller supplies the current complete planner request for
+the same source claim. Quoin compares its canonical bytes with the retained
+complete request bytes. A changed request marks the retained result stale or
+invalidated; it never changes that result to refuted. If the current request is
+unavailable, currentness remains unavailable; Quoin does not infer staleness
+from absence. This pair-currentness classification is independent of the
+FR-032 auditor verdict and existing suite freshness.
+
+Quoin's explicit source claim ID is mapped to exactly one `Obligation.id`.
+`CaseInput` carries that mapping and the projection into the single derived
+`AssuranceCase`. Exactly one matching obligation attaches the evidence to that
+solution. Zero or multiple matches remain in the top-level
+`AssuranceCase.unmatched_native_evidence` collection, with source identity,
+original result and trust facts, and the unmatched or ambiguous reason. Sibling
+compositions use the same path. Markdown and JSON render this same case so
+matched and unmatched evidence and their distinct result/currentness states
+remain visible in both.
 
 ### Gaps are nodes, not omissions
 
@@ -165,6 +207,11 @@ does not expose. `agent-ix/quire-rs#179` is where this stops being necessary.
 | FR-040-AC-19 | "Newest" run or scan is the later instant: fractional seconds and zone offsets order by the instant they name, not by string. | Test |
 | FR-040-AC-20 | A derived Analysis solution node carries the FR-153/FR-078 result items for its exact target, including `qualified-record` claims and every non-qualified cause with its category, locator and unmet-premise detail. The field is present even without a binding; JSON and text show identical items; non-Analysis nodes omit it, and these results do not override the auditor's verdict or alone support a claim. | Test |
 | FR-040-AC-21 | In derived-case mode, `--gsn` exports the case according to [FR-234](./FR-234-gsn-model-export.md) and `--sacm` exports the same case as SACM XMI according to [FR-226](./FR-226-sacm-export.md); without either flag the existing Markdown, Mermaid, and JSON output is unchanged. | Test |
+| FR-040-AC-22 | A paired planner result is projected as typed native composition evidence, preserving component subjects, implementation correspondence, premise links, assumptions, fairness, extent, trust, certification, distinct result states and failed-premise details without replacing the FR-032 verdict or supporting a claim by itself. | Test |
+| FR-040-AC-23 | Freshness compares retained and current complete request values by FSL FR-259 canonical bytes; a changed request makes the retained result stale or invalidated, while an unavailable current request remains unavailable, and neither changes the original result to refuted. | Test |
+| FR-040-AC-24 | Quoin's explicit source claim ID maps to exactly one `Obligation.id` to attach; zero or multiple matches remain visible with their reason in top-level `AssuranceCase.unmatched_native_evidence`, including for sibling compositions. | Test |
+| FR-040-AC-25 | Markdown and JSON render the same `AssuranceCase` and preserve matched and unmatched evidence plus distinct original result and currentness states. | Test |
+| FR-040-AC-26 | A shared contract fixture and a real cross-repository reference result demonstrate the paired request/result path, guarantee links and visible trust and assumption facts. | Test |
 
 ## Constraints
 
@@ -177,5 +224,5 @@ does not expose. `agent-ix/quire-rs#179` is where this stops being necessary.
 
 ## Dependencies
 
-- **Upstream**: [FR-032](./FR-032-evidence-auditor.md) (the verdict on each leaf), [FR-030](./FR-030-evidence-store.md) (bindings and runs), [FR-037](./FR-037-declared-vocabulary-completeness.md) (the shared bundle reader)
+- **Upstream**: [FR-032](./FR-032-evidence-auditor.md) (the verdict on each leaf), [FR-030](./FR-030-evidence-store.md) (bindings and runs), [FR-037](./FR-037-declared-vocabulary-completeness.md) (the shared bundle reader), FSL [FR-1061](ix://agent-ix/filament-spec-language/FR-1061), [FR-530](ix://agent-ix/filament-spec-language/FR-530), [FR-259](ix://agent-ix/filament-spec-language/FR-259), and FSpec [FR-492](ix://agent-ix/filament-specification/FR-492)
 - **Downstream**: `agent-ix/quoin#136` (the requirements no claim reaches), `agent-ix/quire-rs#179` (a bundle graph surface, which retires the frontmatter reader)

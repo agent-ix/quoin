@@ -9,6 +9,14 @@ relationships:
     type: "traces_to"
   - target: "ix://agent-ix/quoin/FR-029"
     type: "requires"
+  - target: "ix://agent-ix/filament-spec-language/FR-1061"
+    type: "requires"
+  - target: "ix://agent-ix/filament-spec-language/FR-530"
+    type: "requires"
+  - target: "ix://agent-ix/filament-spec-language/FR-259"
+    type: "requires"
+  - target: "ix://agent-ix/filament-specification/FR-492"
+    type: "requires"
 ---
 
 # FR-030: The evidence store as the artifact of record
@@ -90,6 +98,9 @@ people to click through it.
 - `spec/evidence/bindings.json` — obligation → evidence
 - `spec/evidence/customer-artifacts/<artifact-id>.json` — one customer-supplied
   record or document, retained as a description and a locator, never as content
+- `spec/evidence/composed-proofs/<record-id>.json` — one typed
+  `ComposedProofEvidenceRecord` retaining a QSL-owned paired planner request and
+  result with its producer and source identity
 
 ## Behavior
 
@@ -150,6 +161,25 @@ people to click through it.
   leave all existing bytes unchanged (FR-030-AC-26, FR-030-AC-27).
 - The store SHALL preserve submitted values without trimming, normalizing or
   repairing them (FR-030-AC-26).
+- A `ComposedProofEvidenceRecord` SHALL retain the complete paired request and
+  result from the QSL-owned `quire.planner-result/v1` envelope without changing
+  either value or adding fields to that envelope. Quoin SHALL retain the
+  producer and source identity needed to trace the record back to its source.
+- When Quoin accepts a composed-proof record, it SHALL validate the envelope
+  against [FSL FR-1061](ix://agent-ix/filament-spec-language/FR-1061), compare
+  the complete request according to [FSL FR-259](ix://agent-ix/filament-spec-language/FR-259),
+  and validate every result-side guarantee reference against the paired request
+  and its originating slot as required by [FSL FR-530](ix://agent-ix/filament-spec-language/FR-530)
+  and [FSpec FR-492](ix://agent-ix/filament-specification/FR-492).
+- When a result-side guarantee reference is missing, out of range, duplicated
+  for a slot, or mismatched with its slot, Quoin SHALL reject the record before
+  publishing it.
+- Quoin SHALL NOT settle the request or re-run the composition theorem.
+- A composed-proof record SHALL be append-only at its assigned record identity.
+- When Quoin receives an identical record again at its assigned identity, Quoin SHALL leave the existing record unchanged.
+- When different content is submitted at an existing composed-proof identity,
+  the store SHALL refuse it without changing existing bytes.
+- `gc` SHALL retain composed-proof records.
 - The store SHALL retain the version of each real tool and each result-
   affecting run input on the corresponding `SUITE-004` entry. An OSV-Scanner
   entry SHALL retain the exact OSV mirror date used as
@@ -244,7 +274,7 @@ customer artifact, and the clause cites the customer artifact like any other ret
 | ID | Constraint | Type | Validation |
 |----|------------|------|------------|
 | FR-030-CON-1 | quoin SHALL NOT execute a consumer's suite. It transcribes; the consumer's CI runs (ADR-0011 invariant 1). | Architecture | Inspection |
-| FR-030-CON-2 | The store SHALL NOT persist an obligation's statement, document or method — only its id. Anything re-derivable is re-derived, so the store cannot disagree with the spec. | Architecture | Test |
+| FR-030-CON-2 | The store SHALL NOT copy a Quoin specification obligation's statement, source document or verification method into a run binding. | Architecture | Test |
 | FR-030-CON-3 | The store SHALL NOT contain a database or a derived index. Files only. | Architecture | Inspection |
 | FR-030-CON-4 | The store SHALL NOT compute or persist a content identity, digest or size of a customer artifact. | Architecture | Test |
 | FR-030-CON-5 | The store SHALL NOT read the artifact a customer artifact's `location` names. | Architecture | Test |
@@ -287,7 +317,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-7 | A trace id no obligation states is reported as unmatched rather than silently dropped. | Test |
 | FR-030-AC-8 | `gc` deletes only runs that are not the latest for their suite, and `--dry-run` deletes nothing. The command declares no `--module` — gc never invokes quire and never loads a catalog — and its help says why. | Test |
 | FR-030-AC-9 | An absent store reads as an empty binding graph, an empty run list and an empty collection. | Test |
-| FR-030-AC-10 | No obligation statement, document or method appears anywhere in the written store — only the id (CON-2). | Test |
+| FR-030-AC-10 | No Quoin specification obligation's statement, source document or verification method is copied into a run binding; a `ComposedProofEvidenceRecord` retains the producer-owned request and result only under its distinct family (CON-2). | Test |
 | FR-030-AC-11 | A binding is keyed on `(obligation, suite)`: a second suite discharging the same obligation **appends** a binding rather than replacing the first, and re-discharging the same suite merges into its own binding. `bindings.json` contains both suite bindings for the obligation. | Test |
 | FR-030-AC-12 | The **latest** run of a suite is the newest by parsed UTC instant, never by filename or bytewise timestamp order. When two timestamps denote the same instant, the record path breaks the tie deterministically. `gc` retains the latest run, and the auditor reads it. A shared timestamp key is immutable under AC-22. | Test |
 | FR-030-AC-13 | A store file that exists and is not readable JSON raises a diagnostic naming the file and cause, never a bare `SyntaxError`. An unreadable run file is reported and omitted from list output; when any listed run is unreadable or missing, the store's `latest` operation returns no run for that suite rather than an older one. The binding graph is not skipped, because reading an empty graph would report every obligation as undischarged. | Test |
@@ -320,6 +350,17 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-40 | `quoin evidence gc` leaves every customer artifact in place, `--dry-run` or not, and its retirement log names none. | Test |
 | FR-030-AC-41 | A stored customer artifact file that is not valid JSON, holds an `artifactId` that, lowercased, differs from its file name (a mixed-case `artifactId` in a lowercase file name is valid), or breaks AC-37 is an error naming the file, and is never read as an absent record. | Test |
 | FR-030-AC-42 | A retained `SUITE-004` record preserves each real tool's version and result-affecting inputs on its corresponding entry; an OSV-Scanner entry carries the exact `osv_mirror_date`. An unavailable required tool is recorded with `outcome: error` and `config.execution_state: not-executed`, never `pass`. | Test |
+| FR-030-AC-43 | One valid `quire.planner-result/v1` envelope is retained as a typed `ComposedProofEvidenceRecord` at `composed-proofs/<record-id>.json` with its producer and source identity; the complete request and unchanged result remain together in that record and the store creates no second evidence database. | Test |
+| FR-030-AC-44 | Intake requires exactly the envelope declared by FSL FR-1061, compares the complete request by FSL FR-259 canonical bytes, and rejects a result whose guarantee index does not resolve to the exact admitted guarantee for its originating slot under FSL FR-530 and FSpec FR-492. A changed result reference paired with the original request, a missing or out-of-range reference, and a duplicate-for-slot or slot-mismatched reference publish no record; intake never settles the request or re-runs the composition theorem. | Test |
+| FR-030-AC-45 | The retained record preserves the complete paired request and original result values, including their subjects, correspondence, premise links, assumptions, fairness, extent, trust, certification and distinct outcome facts; it adds no digest, hash, score, verdict or field to the QSL envelope. | Test |
+| FR-030-AC-46 | An identical replay at one record identity is a no-op; a different pair or producer/source identity at that identity is refused and leaves the stored bytes unchanged; reopening the store reads the same pair and identity. | Test |
+| FR-030-AC-47 | `gc` retains every composed-proof record, including a record it cannot read; it does not retire or delete this family. A shared QSL contract fixture and the real two-repository Producer/Consumer reference result both pass pair intake. | Integration |
+
+> **CR note (PLAT-1250, 2026-12-06):** The existing evidence store gains the
+> `composed-proofs` record family for exact QSL planner request/result pairs.
+> FR-030-AC-43 through FR-030-AC-47 specify typed retention, pair admission,
+> no-overwrite behavior and retention. `ProofAttestation` remains a distinct
+> single-proof record under FR-064; no digest or second store is introduced.
 
 > **CR note (PLAT-1853, 2026-11-23):** The store gains the `customer-artifacts`
 > family for records and documents the customer supplies, so a pack can list the
@@ -357,4 +398,5 @@ undischarged with the evidence sitting right there.
 ## Dependencies
 
 - **Upstream**: [FR-029](./FR-029-consume-the-quire-json-contract.md) (the validated payload the obligations arrive on), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligation records), `spec-artifacts-process` FR-006 (the authored registries) and FR-007-AC-8 (the declared obligation sources, without which the machinery is inert)
+- **Composed proof evidence**: FSL [FR-1061](ix://agent-ix/filament-spec-language/FR-1061) (the paired envelope), [FR-530](ix://agent-ix/filament-spec-language/FR-530) (planner-result references and freshness), [FR-259](ix://agent-ix/filament-spec-language/FR-259) (canonical request comparison), and FSpec [FR-492](ix://agent-ix/filament-specification/FR-492) (the planner request and result contract)
 - **Downstream**: the freshness / vacuous-evidence auditor (agent-ix/quoin#80), which reads this store and runs nothing; the evidence adapters (agent-ix/quoin#91), which normalize tool output into the run entries this verb accepts
