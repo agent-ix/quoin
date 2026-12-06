@@ -1,0 +1,256 @@
+name: Linux resource trial
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [peter/quoin-linux-resource-trial]
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  linux:
+    name: Linux resource trial (no Jev)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      NEXTEST_TEST_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Record trial machine resources
+        run: |
+          mkdir -p "$RUNNER_TEMP/resource-trial"
+          free -b > "$RUNNER_TEMP/resource-trial/memory-before.txt"
+          df -B1 > "$RUNNER_TEMP/resource-trial/disk-before.txt"
+          cat /proc/self/cgroup > "$RUNNER_TEMP/resource-trial/cgroup.txt"
+          uname -a > "$RUNNER_TEMP/resource-trial/kernel.txt"
+          lscpu > "$RUNNER_TEMP/resource-trial/cpu.txt"
+      - name: Check out safety object types used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-safety
+          ref: main
+          path: .ci-deps/spec-objects-safety
+          persist-credentials: false
+      - name: Check out artifact process fixtures used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-artifacts-process
+          ref: main
+          path: .ci-deps/spec-artifacts-process
+          persist-credentials: false
+      - name: Check out security object types used by Rust integration tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/spec-objects-security
+          ref: main
+          path: .ci-deps/spec-objects-security
+          persist-credentials: false
+      - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
+        uses: actions/checkout@v7
+        with:
+          repository: agent-ix/engineering-assurance
+          ref: v0.12.1
+          path: .ci-deps/engineering-assurance
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - name: Install Rust toolchain
+        shell: bash
+        working-directory: rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Record compiler and fixture identities
+        working-directory: rust
+        run: |
+          rustc -Vv > "$RUNNER_TEMP/resource-trial/rustc.txt"
+          cargo -V > "$RUNNER_TEMP/resource-trial/cargo.txt"
+          git -C ../.ci-deps/spec-objects-safety rev-parse HEAD > "$RUNNER_TEMP/resource-trial/safety-commit.txt"
+          git -C ../.ci-deps/spec-objects-security rev-parse HEAD > "$RUNNER_TEMP/resource-trial/security-commit.txt"
+          git -C ../.ci-deps/spec-artifacts-process rev-parse HEAD > "$RUNNER_TEMP/resource-trial/process-commit.txt"
+          git -C ../.ci-deps/engineering-assurance rev-parse HEAD > "$RUNNER_TEMP/resource-trial/verifier-commit.txt"
+      - name: Require private transitive dependency token
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: test -n "$REGISTRY_TOKEN" || { echo "::error::REGISTRY_TOKEN must read private Rust dependencies"; exit 1; }
+      - name: Authenticate private Cargo sources
+        run: git config --global url."https://x-access-token:${{ secrets.REGISTRY_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: Fetch locked Cargo dependencies
+        working-directory: rust
+        run: cargo fetch --locked
+      # rust/crates/quoin-semantic/build.rs embeds the semantic contract out of
+      # node_modules/@agent-ix/* (PLAT-887's de-vendoring); `make rust-lint`,
+      # `make rust-build` and `make rust-test` all depend on `build-inputs`,
+      # but installing it as its own step here keeps it visible and cacheable
+      # rather than hidden inside the first Make target that happens to need it.
+      - name: Install frozen dependency graph
+        run: make build-inputs
+      - name: Build without Jev for the resource trial
+        id: workspace
+        working-directory: rust
+        run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/workspace.time" cargo build --locked --workspace --exclude quoin-jev
+      - name: Build the verifier for the resource trial
+        id: verifier
+        working-directory: .ci-deps/engineering-assurance
+        run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/verifier.time" cargo build --locked --release --features full --bin engineering-assurance
+      - name: Expose the verifier to document converters
+        run: echo "$GITHUB_WORKSPACE/.ci-deps/engineering-assurance/target/release" >> "$GITHUB_PATH"
+      - name: Install default spec modules for Rust integration tests
+        run: rust/target/debug/quoin module ensure-defaults
+      - name: Install Quire for dossier PDF and DOCX integration tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/quoin-quire" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/quire-cli@0.54.2
+          echo "$RUNNER_TEMP/quoin-quire/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install Pandoc for dossier PDF and DOCX integration tests
+        uses: pandoc/actions/setup@v1
+        with:
+          version: 3.14
+      - name: Install Typst for dossier PDF integration tests
+        uses: typst-community/setup-typst@v5
+        with:
+          typst-version: 0.15.1
+      - name: Install pdftotext for the resource trial
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils
+      - name: Fetch pinned VEX export schemas for integration tests
+        run: |
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/openvex/spec/a68ccd19b15a9604d28ef66ebf33f27a772ba4ec/openvex_json_schema.json \
+            --output "$RUNNER_TEMP/openvex_json_schema_0.2.0.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/bom-1.7.schema.json \
+            --output "$RUNNER_TEMP/cyclonedx_bom_1.7.schema.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/cryptography-defs.schema.json \
+            --output "$RUNNER_TEMP/cryptography-defs.schema.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/jsf-0.82.schema.json \
+            --output "$RUNNER_TEMP/jsf-0.82.schema.json"
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/CycloneDX/specification/349314a9d7671d7d2ca5b711a725f49a73979da6/schema/spdx.schema.json \
+            --output "$RUNNER_TEMP/spdx.schema.json"
+      - name: Install strace for syscall isolation tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes strace
+      - name: Install nextest for the resource trial
+        id: nextest
+        working-directory: rust
+        run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/nextest.time" cargo install cargo-nextest --version 0.9.152 --locked
+      - name: Test without Jev for the resource trial
+        id: tests
+        working-directory: rust
+        env:
+          SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
+          SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
+          OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
+          CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json
+          QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ github.workspace }}/.ci-deps/engineering-assurance/target/release/engineering-assurance
+        run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/tests.time" cargo nextest run --locked --workspace --exclude quoin-jev --profile evidence --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/resource-trial/tests.log"
+      - name: Record final trial resources
+        if: ${{ always() }}
+        run: |
+          free -b > "$RUNNER_TEMP/resource-trial/memory-after.txt"
+          df -B1 > "$RUNNER_TEMP/resource-trial/disk-after.txt"
+      - name: Render resource trial report
+        if: ${{ always() && !cancelled() }}
+        uses: actions/github-script@v9
+        env:
+          TRIAL_STEPS: ${{ toJSON(steps) }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const dir = path.join(process.env.RUNNER_TEMP, 'resource-trial');
+            fs.mkdirSync(dir, {recursive: true});
+            const read = name => fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8') : null;
+            const steps = JSON.parse(process.env.TRIAL_STEPS);
+            const runUrl = process.env.GITHUB_SERVER_URL + '/' + process.env.GITHUB_REPOSITORY + '/actions/runs/' + process.env.GITHUB_RUN_ID;
+            const phases = [['workspace', 'Workspace build'], ['verifier', 'Verifier release build'], ['nextest', 'Nextest installation'], ['tests', 'Test compilation and execution']].map(([id, name]) => {
+              const raw = read(id + '.time');
+              const value = label => raw?.split('\n').find(line => line.trim().startsWith(label + ':'))?.trim().slice(label.length + 1).trim() ?? null;
+              const rss = value('Maximum resident set size (kbytes)');
+              const exit = value('Exit status');
+              return {id, name, outcome: steps[id]?.outcome ?? 'not run', elapsed: value('Elapsed (wall clock) time (h:mm:ss or m:ss)'), maxChildRssKiB: rss === null ? null : Number(rss), exitCode: exit === null ? null : Number(exit)};
+            });
+            const log = read('tests.log');
+            const summaryLine = log?.split('\n').find(line => /Summary.*tests run:/.test(line)) ?? null;
+            const failedTests = log?.split('\n').filter(line => /^\s+(FAIL|TIMEOUT|ABORT|LEAK FAIL)\s/.test(line)) ?? [];
+            const snapshots = ['before', 'after'].map(stage => {
+              const mem = read('memory-' + stage + '.txt')?.split('\n').find(line => line.startsWith('Mem:'))?.trim().split(/\s+/);
+              const disk = read('disk-' + stage + '.txt')?.split('\n').find(line => line.trim().endsWith(' /'))?.trim().split(/\s+/);
+              return {stage, memoryTotalBytes: mem ? Number(mem[1]) : null, memoryAvailableBytes: mem ? Number(mem[6]) : null, rootDiskTotalBytes: disk ? Number(disk[1]) : null, rootDiskAvailableBytes: disk ? Number(disk[3]) : null};
+            });
+            const junit = path.join(process.env.GITHUB_WORKSPACE, 'rust/target/nextest/evidence/junit.xml');
+            const hasJunit = fs.existsSync(junit);
+            if (hasJunit) fs.copyFileSync(junit, path.join(dir, 'junit.xml'));
+            const limitations = [
+              'Jev is excluded from compilation and execution; cargo fetch may download its locked dependencies.',
+              'GNU time reports maximum child RSS, not simultaneous command-tree or whole-machine peak memory.',
+              'This is an unconstrained standard public Ubuntu runner trial, not an 8 GB memory-limit test.',
+              'Before/after snapshots do not measure minimum free disk or peak whole-machine memory.',
+              'Nextest omits doctests. Missing timings or JUnit mean the phase did not complete or reporting was unavailable.',
+              'The Sigstore attestation authenticates workflow origin and package contents, not test success or human approval.'
+            ];
+            const report = {schemaVersion: 1, generatedAt: new Date().toISOString(), repository: process.env.GITHUB_REPOSITORY, sourceCommit: process.env.GITHUB_SHA, runUrl, runAttempt: process.env.GITHUB_RUN_ATTEMPT, runner: {os: process.env.RUNNER_OS, architecture: process.env.RUNNER_ARCH, image: process.env.ImageOS, imageVersion: process.env.ImageVersion}, settings: {compilerJobs: 2, testWorkers: 2, debugInfo: false, incremental: false, excludedPackages: ['quoin-jev']}, phases, testSummary: summaryLine, failedTests, junitAvailable: hasJunit, snapshots, limitations};
+            fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+            const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+            const gib = n => n == null ? 'unavailable' : (n / 1024 ** 3).toFixed(2) + ' GiB';
+            const rows = phases.map(p => [p.name, p.outcome, p.elapsed ?? 'unavailable', p.maxChildRssKiB == null ? 'unavailable' : gib(p.maxChildRssKiB * 1024)]);
+            const verification = 'gh attestation verify resource-trial.tar.gz --repo ' + process.env.GITHUB_REPOSITORY + ' --signer-workflow ' + process.env.GITHUB_REPOSITORY + '/.github/workflows/linux-resource-trial.yml --source-digest ' + report.sourceCommit + ' --deny-self-hosted-runners';
+            const overall = phases.every(p => p.outcome === 'success') ? 'All measured phases passed' : 'Incomplete or failed phases — inspect results';
+            const markdown = ['# Quoin Linux resource trial', '', '**' + overall + '**', '', '[Workflow run](' + runUrl + ') · commit \u0060' + report.sourceCommit + '\u0060 · attempt ' + report.runAttempt, '', 'Jev excluded · 2 compiler jobs · 2 test workers · debug information off · incremental off', '', '| Phase | Outcome | Wall time | Max-child RSS |', '| --- | --- | --- | --- |', ...rows.map(r => '| ' + r.join(' | ') + ' |'), '', '## Machine snapshots', '', ...snapshots.map(s => '- ' + s.stage + ': total RAM ' + gib(s.memoryTotalBytes) + '; available RAM ' + gib(s.memoryAvailableBytes) + '; root disk available ' + gib(s.rootDiskAvailableBytes) + ' / ' + gib(s.rootDiskTotalBytes)), '', '## Tests', '', summaryLine ?? 'No nextest summary available. Inspect phase outcome and logs.', '', 'The downloadable package contains report.html, report.json, tests.log, raw measurements, and JUnit when produced.', '', '## Scope and limits', '', ...limitations.map(s => '- ' + s), '', '## Verify the signed package', '', '\u0060\u0060\u0060sh', verification, '\u0060\u0060\u0060', '', 'Signing and download links are published by the following workflow steps. Artifacts are retained for 90 days; download for permanent retention.', ''].join('\n');
+            fs.writeFileSync(path.join(dir, 'report.md'), markdown);
+            const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quoin Linux resource trial</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#17233b;background:#f4f6fa;max-width:1080px;margin:40px auto;padding:0 24px}main{background:white;border:1px solid #dbe1eb;border-radius:16px;padding:32px}h1{line-height:1.2}h2{margin-top:32px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:12px;border-bottom:1px solid #dbe1eb}th{background:#edf2f9}pre{overflow:auto;background:#edf2f9;padding:16px;border-radius:8px}code{overflow-wrap:anywhere}.status{background:#edf2f9;border-left:4px solid #526d9d;padding:16px}a{color:#2457a7}.table{overflow:auto}</style><main><h1>Quoin Linux resource trial</h1><p class="status">' + esc(overall) + '</p><p><a href="' + esc(runUrl) + '">Open workflow run</a> · attempt ' + esc(report.runAttempt) + '</p><p>Source <code>' + esc(report.sourceCommit) + '</code></p><p>Jev excluded · 2 compiler jobs · 2 test workers · debug information off · incremental off</p><div class="table"><table><tr><th>Phase</th><th>Outcome</th><th>Wall time</th><th>Max-child RSS</th></tr>' + rows.map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</table></div><h2>Machine snapshots</h2><ul>' + snapshots.map(s => '<li>' + esc(s.stage + ': RAM ' + gib(s.memoryTotalBytes) + ', available ' + gib(s.memoryAvailableBytes) + '; root disk available ' + gib(s.rootDiskAvailableBytes) + ' / ' + gib(s.rootDiskTotalBytes)) + '</li>').join('') + '</ul><h2>Tests</h2><pre>' + esc(summaryLine ?? 'Summary unavailable') + '</pre><pre>' + esc(failedTests.join('\n') || 'No failed-test lines recorded; consult phase outcome and JUnit.') + '</pre><p><a href="report.json">JSON report</a> · <a href="tests.log">Test log</a>' + (hasJunit ? ' · <a href="junit.xml">JUnit</a>' : '') + '</p><h2>Scope and limits</h2><ul>' + limitations.map(s => '<li>' + esc(s) + '</li>').join('') + '</ul><h2>Verify provenance</h2><pre>' + esc(verification) + '</pre><p>Keep the signed tar.gz intact for verification. The separately downloadable Sigstore bundle supports later verification. Workflow artifacts expire after 90 days.</p></main></html>';
+            fs.writeFileSync(path.join(dir, 'report.html'), html);
+            await core.summary.addRaw(markdown).write();
+      - name: Package resource trial evidence
+        if: ${{ always() && !cancelled() }}
+        run: tar -czf "$RUNNER_TEMP/resource-trial.tar.gz" -C "$RUNNER_TEMP/resource-trial" .
+      - name: Sign resource trial package
+        if: ${{ always() && !cancelled() }}
+        id: attestation
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/resource-trial.tar.gz
+      - name: Upload viewable report and signed evidence
+        if: ${{ always() && !cancelled() }}
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-resource-trial-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 90
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/resource-trial/
+            ${{ runner.temp }}/resource-trial.tar.gz
+            ${{ steps.attestation.outputs.bundle-path }}
+      - name: Link report download and signature
+        if: ${{ always() && !cancelled() }}
+        uses: actions/github-script@v9
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          ATTESTATION_URL: ${{ steps.attestation.outputs.attestation-url }}
+          SIGNING_OUTCOME: ${{ steps.attestation.outcome }}
+        with:
+          script: |
+            await core.summary.addHeading('Report downloads and signature', 2)
+              .addRaw('Signing outcome: **' + process.env.SIGNING_OUTCOME + '**\n\n')
+              .addLink('Download HTML report and evidence package', process.env.ARTIFACT_URL || context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId)
+              .addRaw('\n\n')
+              .addLink('View attestation', process.env.ATTESTATION_URL || context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/attestations')
+              .write();
