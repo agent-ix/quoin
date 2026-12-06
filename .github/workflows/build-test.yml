@@ -2,15 +2,27 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      memory_trial:
+        description: Run the bounded Linux resource trial without Jev
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   rust:
-    name: Rust
+    name: ${{ inputs.memory_trial && 'Linux resource trial (no Jev)' || 'Rust' }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Record trial machine resources
+        if: inputs.memory_trial
+        run: |
+          free -b
+          df -h
+          cat /proc/self/cgroup
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -60,6 +72,7 @@ jobs:
       - name: Authenticate private Cargo sources
         run: git config --global url."https://x-access-token:${{ secrets.REGISTRY_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - name: Fetch locked Cargo dependencies
+        if: ${{ !inputs.memory_trial }}
         working-directory: rust
         run: cargo fetch --locked
       # rust/crates/quoin-semantic/build.rs embeds the semantic contract out of
@@ -70,12 +83,33 @@ jobs:
       - name: Install frozen dependency graph
         run: make build-inputs
       - name: Format and lint
+        if: ${{ !inputs.memory_trial }}
         run: make rust-lint
       - name: Build
+        if: ${{ !inputs.memory_trial }}
         run: make rust-build
+      - name: Build without Jev for the resource trial
+        if: inputs.memory_trial
+        working-directory: rust
+        env:
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: /usr/bin/time -v cargo build --locked --workspace --exclude quoin-jev
       - name: Build the pinned signature verifier for signed-evidence tests
+        if: ${{ !inputs.memory_trial }}
         working-directory: .ci-deps/engineering-assurance
         run: cargo build --locked --release --features full --bin engineering-assurance
+      - name: Build the verifier for the resource trial
+        if: inputs.memory_trial
+        working-directory: .ci-deps/engineering-assurance
+        env:
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: /usr/bin/time -v cargo build --locked --release --features full --bin engineering-assurance
       - name: Install default spec modules for Rust integration tests
         run: rust/target/debug/quoin module ensure-defaults
       - name: Install Quire for dossier PDF and DOCX integration tests
@@ -91,9 +125,15 @@ jobs:
         with:
           typst-version: 0.15.1
       - name: Install pdftotext for dossier PDF integration tests
+        if: ${{ !inputs.memory_trial }}
         run: |
           sudo apt-get update
           sudo apt-get install --yes poppler-utils=24.02.0-1ubuntu9.11
+      - name: Install pdftotext for the resource trial
+        if: inputs.memory_trial
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes poppler-utils
       - name: Fetch pinned VEX export schemas for integration tests
         run: |
           curl --fail --location --silent --show-error \
@@ -116,6 +156,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes strace
       - name: Test
+        if: ${{ !inputs.memory_trial }}
         env:
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
           SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
@@ -124,10 +165,42 @@ jobs:
           CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json
           QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ github.workspace }}/.ci-deps/engineering-assurance/target/release/engineering-assurance
         run: make rust-test
+      - name: Install nextest for the resource trial
+        if: inputs.memory_trial
+        working-directory: rust
+        env:
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: /usr/bin/time -v cargo install cargo-nextest --version 0.9.152 --locked
+      - name: Test without Jev for the resource trial
+        if: inputs.memory_trial
+        working-directory: rust
+        env:
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          NEXTEST_TEST_THREADS: "2"
+          SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
+          SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
+          SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
+          OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
+          CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json
+          QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ github.workspace }}/.ci-deps/engineering-assurance/target/release/engineering-assurance
+        run: /usr/bin/time -v cargo nextest run --locked --workspace --exclude quoin-jev --no-fail-fast
       - name: Installed workflow behavior
+        if: ${{ !inputs.memory_trial }}
         run: make workflow-test
+      - name: Record final trial resources
+        if: ${{ always() && inputs.memory_trial }}
+        run: |
+          free -b
+          df -h
 
   rust-deny:
+    if: ${{ !inputs.memory_trial }}
     name: Rust supply chain
     runs-on: ubuntu-24.04
     steps:
@@ -140,6 +213,7 @@ jobs:
           command: check
 
   workflow-lint:
+    if: ${{ !inputs.memory_trial }}
     name: Workflow syntax
     runs-on: ubuntu-24.04
     steps:
@@ -153,6 +227,7 @@ jobs:
         run: '"$RUNNER_TEMP/actionlint" -color'
 
   windows-workflows:
+    if: ${{ !inputs.memory_trial }}
     name: Windows workflow behavior
     runs-on: windows-2025
     timeout-minutes: 35
