@@ -7,7 +7,7 @@
 //! E0 (`variant::E0`) asks the question about a whole code body. In PLAT-1014
 //! (MP-234) it tied the constant predictor, with every probability between
 //! 0.50 and 0.73: a coin flip. The variants here ask about one code unit at a
-//! time ([`crate::eval_v2_support::units`]) and decide the row in code.
+//! time ([`super::super::super::eval_v2_support::units`]) and decide the row in code.
 //!
 //! | id | asks, per non-trivial unit | row answer |
 //! | --- | --- | --- |
@@ -71,7 +71,7 @@
 //! # Trivial units
 //!
 //! The pre-filter, applied before any call: a unit is trivial when, with
-//! comments and literals blanked ([`crate::eval_v2_support::units::mask`]), it is empty, or
+//! comments and literals blanked ([`super::super::super::eval_v2_support::units::mask`]), it is empty, or
 //! when it is a `match` arm or `if`/`else` block ([`UnitKind::Branch`]) whose
 //! body is a pass-through: at most one of `return`/`break`/`continue`, at most
 //! one of `Ok`/`Err`/`Some`, and a bare path, `()` or a blanked literal, with
@@ -86,20 +86,22 @@ use std::sync::LazyLock;
 use regex::Regex;
 use typesafe_sdk_questions::{NoulCriteria, Questions, choice, noul_with, questions, score};
 
-use crate::eval_v2_support::corpus::{KindGroup, Row};
-use crate::eval_v2_support::keys::{Mode, NO, YES, spec};
-use crate::eval_v2_support::metrics::{
+use super::super::super::eval_v2_support::corpus::{KindGroup, Row};
+use super::super::super::eval_v2_support::keys::{Mode, NO, YES, spec};
+use super::super::super::eval_v2_support::metrics::{
     self, ContrastSpec, Direction, PairedContrast, Scored, graded, paired_contrast, scored,
     slice_name, summarize,
 };
-use crate::eval_v2_support::units::{
+use super::super::super::eval_v2_support::units::{
     Language, Unit, UnitKind, mask, mask_for, split_rust_units, split_units,
 };
-use crate::eval_v2_support::variant::{
+use super::super::super::eval_v2_support::variant::{
     Answered, Artifact, Ask, E0, Prediction, Predictions, RawAnswer, RunOutput, Variant,
     code_units, noul_prediction, per_unit_asks, request, state,
 };
-use crate::gap_semantic_support::{Variant as BatteryShape, question_set as battery_questions};
+use super::super::super::gap_semantic_support::{
+    Variant as BatteryShape, question_set as battery_questions,
+};
 
 /// The key every variant here is graded on.
 pub(crate) const KEY: &str = "code_exceeds_requirement";
@@ -1655,12 +1657,15 @@ pub(crate) struct GatePoint {
 impl GatePoint {
     /// `kept / total`, as a percentage.
     pub(crate) fn coverage(&self) -> Option<f64> {
-        (self.total > 0).then(|| crate::eval_v2_support::grading::percent(self.kept, self.total))
+        (self.total > 0)
+            .then(|| super::super::super::eval_v2_support::grading::percent(self.kept, self.total))
     }
 
     /// `correct / kept`, as a percentage: abstentions are not in it.
     pub(crate) fn accuracy(&self) -> Option<f64> {
-        (self.kept > 0).then(|| crate::eval_v2_support::grading::percent(self.correct, self.kept))
+        (self.kept > 0).then(|| {
+            super::super::super::eval_v2_support::grading::percent(self.correct, self.kept)
+        })
     }
 }
 

@@ -47,14 +47,16 @@ use std::fmt::Write as _;
 
 use typesafe_sdk_questions::{Questions, noul, questions, score};
 
-use crate::eval_v2_support::corpus::Row;
-use crate::eval_v2_support::keys::Mode;
-use crate::eval_v2_support::metrics::{ContrastSpec, Direction, PairedContrast, paired_contrast};
-use crate::eval_v2_support::variant::{
+use super::super::super::eval_v2_support::corpus::Row;
+use super::super::super::eval_v2_support::keys::Mode;
+use super::super::super::eval_v2_support::metrics::{
+    ContrastSpec, Direction, PairedContrast, paired_contrast,
+};
+use super::super::super::eval_v2_support::variant::{
     Answered, Artifact, Ask, Prediction, Predictions, RawAnswer, RawAnswers, RunOutput, Variant,
     request, state,
 };
-use crate::eval_v2_support::variants::exceeds;
+use super::super::super::eval_v2_support::variants::exceeds;
 
 /// The key every variant here is graded on.
 pub(crate) const SEVERITY: &str = "severity";

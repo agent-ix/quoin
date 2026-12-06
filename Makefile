@@ -49,6 +49,7 @@ rust-deny:
 	cd $(RUST_DIR) && cargo deny check
 
 rust-test: build-inputs
+	cd $(RUST_DIR) && cargo run --locked $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- inventory "$(CURDIR)"
 	cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked $(CARGO_TARGET_FLAG)
 	# Alone: other crates enable serde_json/arbitrary_precision, which changes
 	# how quoin-jev reads numbers.
@@ -124,7 +125,7 @@ evidence: build-inputs
 # failure, never a skipped acceptance check.
 test-real:
 	@test -n "$(QUOIN_TEST_MMDR)" || { echo "test-real: QUOIN_TEST_MMDR=<path> is required"; exit 1; }
-	cd $(RUST_DIR) && QUOIN_TEST_MMDR="$(QUOIN_TEST_MMDR)" cargo test --locked -p quoin-assurance --test gsn_mmdr -- --ignored
+	cd $(RUST_DIR) && QUOIN_TEST_MMDR="$(QUOIN_TEST_MMDR)" cargo test --locked -p quoin-assurance --test integration gsn_mmdr:: -- --ignored
 
 .PHONY: test-sacm-metamodel
 test-sacm-metamodel:
@@ -138,7 +139,7 @@ test-sacm-interop:
 	@set -e; export_file="$(CARGO_TARGET)/sacm-interop/full-case.xmi"; \
 	  import_file="$(CARGO_TARGET)/sacm-interop/full-case.sacm.xml"; \
 	  rm -f "$$export_file" "$$import_file"; \
-	  cd "$(RUST_DIR)" && QUOIN_SACM_INTEROP_FIXTURE="$$export_file" cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-assurance --features e2e-sacm-interop --test tc_sacm_export export_external_interop_fixture -- --exact; \
+	  cd "$(RUST_DIR)" && QUOIN_SACM_INTEROP_FIXTURE="$$export_file" cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-assurance --features e2e-sacm-interop --test integration tc_sacm_export::export_external_interop_fixture -- --exact; \
 	  cp "$$export_file" "$$import_file"; \
 	  cd "$(CURDIR)" && QUOIN_SACM_TOOL="$(QUOIN_SACM_TOOL)" QUOIN_SACM_INTEROP_FIXTURE="$$import_file" python3 tests/scripts/test_sacm_interop.py
 
@@ -170,7 +171,7 @@ workflow-test: rust-build workflow-test-runtime
 .PHONY: e2e-signing
 e2e-signing:
 	@test -n "$$QUOIN_TEST_ENGINEERING_ASSURANCE" || { echo "e2e-signing: set QUOIN_TEST_ENGINEERING_ASSURANCE to an engineering-assurance executable" >&2; exit 1; }
-	cd $(RUST_DIR) && cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-cli --test tc_plat_1789_signed_approval_chain -- --ignored
+	cd $(RUST_DIR) && cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-cli --test integration tc_plat_1789_signed_approval_chain:: -- --ignored
 
 .PHONY: skill-test
 skill-test:

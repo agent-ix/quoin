@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Integration tests for quoin-workflow-check.
+
+mod tc_013_tag_attestation_preserves_manual_release_paths;
+mod tc_fr095_ordinary_authoring;
+mod tc_fr112_distribution_contract;
+mod tc_fr116_evidence_observation_workflow;
+mod tc_fr186_release_evidence_artifact;

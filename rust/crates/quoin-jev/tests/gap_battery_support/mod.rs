@@ -69,7 +69,7 @@ use std::fmt::Write as _;
 use serde::Deserialize;
 use typesafe_sdk_answers::{Answer, SystemOneResponse};
 
-use crate::gap_semantic_support::{BinaryStats, GapTriple, corpus, percent};
+use super::gap_semantic_support::{BinaryStats, GapTriple, corpus, percent};
 
 /// The targeted-mutation log, compiled in so the fixture and this grader
 /// cannot drift.

@@ -196,6 +196,19 @@ mod tests {
         );
         assert_eq!(suite.module_path("r/crates/p/tests/common/mod.rs"), None);
         assert_eq!(suite.module_path("r/crates/p/tests/other.rs"), None);
+        let consolidated = target(
+            "pkg::integration",
+            "r/crates/p/tests/integration/main.rs",
+            Kind::Test,
+        );
+        assert_eq!(
+            consolidated.module_path("r/crates/p/tests/integration/tc_boundary.rs"),
+            Some(vec!["tc_boundary".to_owned()])
+        );
+        assert_eq!(
+            consolidated.module_path("r/crates/p/tests/common/mod.rs"),
+            None
+        );
     }
 
     #[trace("FR-033-AC-15")]

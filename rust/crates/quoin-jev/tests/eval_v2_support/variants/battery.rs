@@ -24,10 +24,12 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
-use crate::eval_v2_support::corpus::{Row, Truth, TruthKind};
-use crate::eval_v2_support::keys::{NO, YES};
-use crate::eval_v2_support::variant::{Answered, Prediction, Predictions, RunOutput};
-use crate::eval_v2_support::variants::soundness::{BarD, PairOutcome, TAU, credit, pair_outcome};
+use super::super::super::eval_v2_support::corpus::{Row, Truth, TruthKind};
+use super::super::super::eval_v2_support::keys::{NO, YES};
+use super::super::super::eval_v2_support::variant::{Answered, Prediction, Predictions, RunOutput};
+use super::super::super::eval_v2_support::variants::soundness::{
+    BarD, PairOutcome, TAU, credit, pair_outcome,
+};
 
 /// Whether a defect score flags its row at `tau`: at or above it.
 pub(crate) fn flags(score: f64, tau: f64) -> bool {
@@ -597,7 +599,7 @@ impl Battery {
                             key.as_str(),
                             json!({
                                 "answer": truth.answer.label(),
-                                "alternatives": truth.alternatives.iter().map(crate::eval_v2_support::corpus::TruthAnswer::label).collect::<Vec<_>>(),
+                                "alternatives": truth.alternatives.iter().map(super::super::super::eval_v2_support::corpus::TruthAnswer::label).collect::<Vec<_>>(),
                                 "rationale": truth.rationale,
                             }),
                         )

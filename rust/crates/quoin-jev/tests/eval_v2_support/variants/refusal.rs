@@ -44,15 +44,17 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use typesafe_sdk_questions::{Entry, NoulCriteria, Question, Questions, noul_with};
 
-use crate::eval_v2_support::corpus::Row;
-use crate::eval_v2_support::keys::Mode;
-use crate::eval_v2_support::variant::{
+use super::super::super::eval_v2_support::corpus::Row;
+use super::super::super::eval_v2_support::keys::Mode;
+use super::super::super::eval_v2_support::variant::{
     Answered, Ask, Predictions, RunOutput, Variant, request, whole_row,
 };
-use crate::eval_v2_support::variants::battery::{
+use super::super::super::eval_v2_support::variants::battery::{
     Battery, Check, Combiner, RuleLine, holistic_predictions, holistic_scores, probability_table,
 };
-use crate::eval_v2_support::variants::soundness::{TAU, defect_prediction, required_noul};
+use super::super::super::eval_v2_support::variants::soundness::{
+    TAU, defect_prediction, required_noul,
+};
 
 /// The aggregate key: `yes` when no refusal reason applies.
 pub(crate) const SOUND: &str = "criterion_groundable";

@@ -87,15 +87,19 @@ use typesafe_sdk_questions::{
     NoulCriteria, Question, Questions, choice, noul, noul_with, questions,
 };
 
-use crate::eval_v2_support::corpus::{KindGroup, Row, TruthAnswer, TruthKind};
-use crate::eval_v2_support::keys::{KEYS, Mode, NO, YES};
-use crate::eval_v2_support::metrics::{Scored, render, scored};
-use crate::eval_v2_support::units::{Language, is_script_path, mask_for, mask_script};
-use crate::eval_v2_support::variant::{
+use super::super::super::eval_v2_support::corpus::{KindGroup, Row, TruthAnswer, TruthKind};
+use super::super::super::eval_v2_support::keys::{KEYS, Mode, NO, YES};
+use super::super::super::eval_v2_support::metrics::{Scored, render, scored};
+use super::super::super::eval_v2_support::units::{
+    Language, is_script_path, mask_for, mask_script,
+};
+use super::super::super::eval_v2_support::variant::{
     Answered, Artifact, Ask, Prediction, Predictions, RawAnswer, RawAnswers, RowResult, RunOutput,
     T0, Variant, noul_prediction, request, state, whole_row,
 };
-use crate::gap_semantic_support::{Variant as BatteryShape, question_set as battery_questions};
+use super::super::super::gap_semantic_support::{
+    Variant as BatteryShape, question_set as battery_questions,
+};
 
 // ---------------------------------------------------------------------------
 // Question keys and labels
