@@ -2,8 +2,6 @@ name: Linux resource trial
 
 on:
   workflow_dispatch:
-  push:
-    branches: [peter/quoin-linux-resource-trial]
 
 permissions:
   contents: read
