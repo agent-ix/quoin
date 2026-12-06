@@ -421,7 +421,7 @@ fn tc_2142_us_fda_11_10_b_run_evidence_discharges_from_catalog_producers() {
     .unwrap();
     std::fs::write(
         clauses.join("us-fda-21-cfr-11-2026-11-12.json"),
-        include_str!("fixtures/us-fda-21-cfr-11-2026-11-12.json"),
+        include_str!("../fixtures/us-fda-21-cfr-11-2026-11-12.json"),
     )
     .unwrap();
     let installed = Command::new(pack_support::installed_binary::quoin_binary())
