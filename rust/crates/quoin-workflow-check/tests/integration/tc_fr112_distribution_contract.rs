@@ -649,9 +649,9 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
             "checkId": check_id,
             "code": match *check_id {
                 "package_inventory" => "package_integrity_verified",
-                "frozen_evidence_set" | "subject_identity" => "subject_mismatch",
-                "report_consistency" => "evidence_incomplete",
-                "factual_outcomes" => "facts_failed",
+                "frozen_evidence_set" | "report_consistency" => "evidence_complete",
+                "subject_identity" => "subject_verified",
+                "factual_outcomes" => "facts_passed",
                 "producer_attestations" | "package_signature" => "trust_established",
                 "trust_policy" => "trust_policy_loaded",
                 _ => unreachable!("all required check ids are listed above"),
@@ -939,6 +939,37 @@ fn tc_fr112_release_run_checker_rejects_trust_policy_code_mismatch() {
     assert!(
         !output.status.success(),
         "accepted trust establishment as the trust-policy-loaded check"
+    );
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_rejects_check_code_state_mismatch() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let receipt_path = artifacts
+        .join("sealed-assurance-package")
+        .join("verification-receipt.json");
+    let mut receipt: JsonValue =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+            .expect("decode receipt");
+    let factual_check = receipt["checks"]
+        .as_array_mut()
+        .and_then(|checks| {
+            checks
+                .iter_mut()
+                .find(|check| check["checkId"] == "factual_outcomes")
+        })
+        .expect("factual-outcomes check");
+    factual_check["code"] = json!("facts_failed");
+    fs::write(
+        &receipt_path,
+        serde_json::to_vec(&receipt).expect("encode contradictory receipt"),
+    )
+    .expect("write contradictory receipt");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted a failed factual check with a satisfied state"
     );
 }
 

@@ -117,13 +117,16 @@ enum VerificationCheckState {
     Invalid,
 }
 
-#[derive(Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 enum VerificationCheckCode {
+    EvidenceComplete,
     EvidenceIncomplete,
+    FactsPassed,
     FactsFailed,
     PolicyRejected,
     DecisionInvalid,
+    SubjectVerified,
     SubjectMismatch,
     PackageIntegrityVerified,
     PackageIntegrityFailure,
@@ -448,6 +451,18 @@ fn validate_verification_receipt(bytes: &[u8], context: &ReleaseContext) -> Resu
             || check.message.is_empty()
             || checks.insert(check.check_id.as_str(), check).is_some()
         {
+            return Err("release_run_invalid:verification_receipt".to_owned());
+        }
+        let code_reports_success = matches!(
+            check.code,
+            VerificationCheckCode::EvidenceComplete
+                | VerificationCheckCode::FactsPassed
+                | VerificationCheckCode::SubjectVerified
+                | VerificationCheckCode::PackageIntegrityVerified
+                | VerificationCheckCode::TrustPolicyLoaded
+                | VerificationCheckCode::TrustEstablished
+        );
+        if code_reports_success != (check.state == VerificationCheckState::Satisfied) {
             return Err("release_run_invalid:verification_receipt".to_owned());
         }
     }
