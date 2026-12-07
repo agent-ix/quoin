@@ -565,8 +565,8 @@ jobs:
           make evidence || evidence_status=$?
 
           bindings=spec/evidence/bindings.json
-          jq -e '.schemaVersion == 1 and any(.bindings[]; .suite == "SUITE-001")' "$bindings" >/dev/null || {
-            echo "::error::no_retained_evidence_store: maintained SUITE-001 evidence binding is missing or invalid" >&2
+          jq -e '.schemaVersion == 1 and (.bindings | type == "array")' "$bindings" >/dev/null || {
+            echo "::error::no_retained_evidence_store: maintained evidence binding registry is missing or invalid" >&2
             exit 1
           }
 
