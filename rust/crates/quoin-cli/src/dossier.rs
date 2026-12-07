@@ -132,6 +132,18 @@ pub(crate) fn command() -> Command {
     Command::new("dossier")
         .about(ABOUT)
         .subcommand_required(true)
+        .subcommand(
+            Command::new("assurance-report")
+                .about("Generate or compare offline reports from frozen assurance evidence")
+                .arg(
+                    one(
+                        "request",
+                        "FILE",
+                        "Versioned frozen-input assurance-report request",
+                    )
+                    .required(true),
+                ),
+        )
         .subcommand(selectors(Command::new("generate").about(
             "Write the selected dossier documents; never calls quire export",
         )))
@@ -167,6 +179,9 @@ pub(crate) fn command() -> Command {
 }
 
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+    if let Some(("assurance-report", selected)) = arguments.subcommand() {
+        return run_assurance_report(selected);
+    }
     let registry = builtin_registry(quoin_dossier::Sources {
         matrix: Arc::new(CliMatrix),
         rmm: rmm_source,
@@ -185,6 +200,29 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         return Ok(refusal);
     }
     run_with(registry, arguments, modules)
+}
+
+#[implements("FR-239-AC-1")]
+fn run_assurance_report(arguments: &ArgMatches) -> Result<Response, String> {
+    let request = PathBuf::from(
+        arguments
+            .get_one::<String>("request")
+            .ok_or_else(|| "assurance-report requires --request".to_owned())?,
+    );
+    match quoin_dossier::generate_assurance_report(&request) {
+        Ok(result) => Ok(Response {
+            payload: serde_json::json!({
+                "rendered": canonical_json(&result).map_err(|error| error.to_string())?
+            }),
+            diagnostics: Vec::new(),
+            outcome: Outcome::Ok,
+        }),
+        Err(error) => Ok(Response {
+            diagnostics: vec![diagnostic(&error)],
+            payload: serde_json::Value::Null,
+            outcome: error.outcome(),
+        }),
+    }
 }
 
 /// The module list for the selected documents. Only a selection holding a

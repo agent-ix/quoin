@@ -185,7 +185,8 @@ fn command_reports_each_external_tool_version_with_its_configuration_index_refer
     "FR-217-AC-3",
     "FR-217-AC-4",
     "FR-218-AC-1",
-    "FR-218-AC-6"
+    "FR-218-AC-6",
+    "FR-239-AC-14"
 )]
 #[test]
 fn command_writes_deterministic_markdown_and_json_for_complete_validation() {

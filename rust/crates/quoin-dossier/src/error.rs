@@ -41,6 +41,12 @@ pub enum DossierErrorCode {
     /// `export` found a selected file missing or stale and did not start
     /// `quire export`. Exit 1.
     ExportStale,
+    /// An assurance-report request is malformed or unsupported. Exit 2.
+    AssuranceReportRequestInvalid,
+    /// A frozen assurance-report input is missing or has the wrong digest. Exit 3.
+    AssuranceReportInputInvalid,
+    /// Assurance-report output could not be published. Exit 2.
+    AssuranceReportOutputFailed,
 }
 
 impl DossierErrorCode {
@@ -59,6 +65,9 @@ impl DossierErrorCode {
             Self::RegistryConflict => "DOSSIER_REGISTRY_CONFLICT",
             Self::NoDocuments => "DOSSIER_NO_DOCUMENTS",
             Self::ExportStale => "DOSSIER_EXPORT_STALE",
+            Self::AssuranceReportRequestInvalid => "DOSSIER_ASSURANCE_REPORT_REQUEST_INVALID",
+            Self::AssuranceReportInputInvalid => "DOSSIER_ASSURANCE_REPORT_INPUT_INVALID",
+            Self::AssuranceReportOutputFailed => "DOSSIER_ASSURANCE_REPORT_OUTPUT_FAILED",
         }
     }
 
@@ -77,6 +86,9 @@ impl DossierErrorCode {
             Self::RegistryConflict,
             Self::NoDocuments,
             Self::ExportStale,
+            Self::AssuranceReportRequestInvalid,
+            Self::AssuranceReportInputInvalid,
+            Self::AssuranceReportOutputFailed,
         ]
     }
 
@@ -98,7 +110,10 @@ impl DossierErrorCode {
             | Self::WriteFailed
             | Self::RegistryConflict
             | Self::NoDocuments => Outcome::Refused,
-            Self::SourceFailed => Outcome::Invalid,
+            Self::AssuranceReportRequestInvalid | Self::AssuranceReportOutputFailed => {
+                Outcome::Refused
+            }
+            Self::AssuranceReportInputInvalid | Self::SourceFailed => Outcome::Invalid,
             Self::QuireFailed => Outcome::Internal,
             Self::ExportStale => Outcome::Partial,
         }
@@ -244,7 +259,13 @@ mod tests {
         assert_eq!(DossierErrorCode::from_code("DOSSIER_NOPE"), None);
     }
 
-    #[trace("FR-191-AC-3", "FR-191-AC-6", "FR-191-AC-11", "FR-191-AC-12")]
+    #[trace(
+        "FR-191-AC-3",
+        "FR-191-AC-6",
+        "FR-191-AC-11",
+        "FR-191-AC-12",
+        "FR-239-AC-1"
+    )]
     #[test]
     fn codes_map_to_the_exit_table() {
         assert_eq!(DossierErrorCode::UnknownKind.outcome().code(), 2);
@@ -255,5 +276,23 @@ mod tests {
         // Exit 4 is quire export's alone (FR-191).
         assert_eq!(DossierErrorCode::RegistryConflict.outcome().code(), 2);
         assert_eq!(DossierErrorCode::NoDocuments.outcome().code(), 2);
+        assert_eq!(
+            DossierErrorCode::AssuranceReportRequestInvalid
+                .outcome()
+                .code(),
+            2
+        );
+        assert_eq!(
+            DossierErrorCode::AssuranceReportInputInvalid
+                .outcome()
+                .code(),
+            3
+        );
+        assert_eq!(
+            DossierErrorCode::AssuranceReportOutputFailed
+                .outcome()
+                .code(),
+            2
+        );
     }
 }

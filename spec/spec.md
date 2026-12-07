@@ -231,6 +231,7 @@ index; the files are authoritative.
 - [FR-232](./functional/FR-232-dossier-device-description.md) — identify the device from its authored records.
 - [FR-233](./functional/FR-233-dossier-product-source-record-contract.md) — define the JSON input contract for software, device, and documentation-level decision records.
 - [FR-238](./functional/FR-238-profile-aware-assurance-claims.md) — keep evidence completeness, factual outcomes, criterion backing, policy evaluation, supplier authorization, and customer acceptance separate.
+- [FR-239](./functional/FR-239-frozen-evidence-assurance-report.md) — generate offline assurance report views from explicitly selected, content-identified frozen evidence.
 
 **Semantic-module architecture**
 

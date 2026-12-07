@@ -15,6 +15,7 @@
 
 mod anomalies;
 mod architecture;
+mod assurance_report;
 mod engine;
 mod error;
 mod export;
@@ -43,6 +44,7 @@ mod verification_report;
 mod vulnerability_management_plan;
 mod writer;
 
+pub use assurance_report::{AssuranceReportResult, generate_assurance_report};
 pub use engine::{check, generate};
 pub use error::{DossierError, DossierErrorCode, QuireFailure, SourceFailure};
 pub use export::{ExportOptions, export};

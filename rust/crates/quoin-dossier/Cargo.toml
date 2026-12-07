@@ -27,11 +27,13 @@ quoin-anomaly = { workspace = true }
 ix-cli-kit = { workspace = true }
 ix-trace-rs = { workspace = true }
 quoin-assurance = { workspace = true }
+quoin-evidence = { workspace = true }
 quoin-quire = { workspace = true }
 quoin-quire-types = { workspace = true }
 quoin-risk-advice = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-store = { workspace = true }
+rustix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
