@@ -849,6 +849,33 @@ fn tc_fr112_release_run_checker_binds_receipt_signature_and_bounded_inputs() {
     );
 
     let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let receipt_path = artifacts
+        .join("sealed-assurance-package")
+        .join("verification-receipt.json");
+    let mut receipt: JsonValue =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+            .expect("decode receipt");
+    let signature_check = receipt["checks"]
+        .as_array_mut()
+        .and_then(|checks| {
+            checks
+                .iter_mut()
+                .find(|check| check["checkId"] == "package_signature")
+        })
+        .expect("package-signature check");
+    signature_check["code"] = json!("unrecognized_code");
+    fs::write(
+        &receipt_path,
+        serde_json::to_vec(&receipt).expect("encode bad receipt"),
+    )
+    .expect("write bad receipt");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted an unknown receipt check code"
+    );
+
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
     fs::write(
         artifacts
             .join("sealed-assurance-package")

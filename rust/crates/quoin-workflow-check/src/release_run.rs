@@ -81,8 +81,9 @@ struct VerificationReceipt {
     version: u32,
     package_id: String,
     manifest_digest: String,
-    historical: Option<String>,
-    current: String,
+    #[serde(rename = "historical")]
+    _historical: Option<VerificationOutcome>,
+    current: VerificationOutcome,
     checks: Vec<VerificationCheck>,
     required_check_ids: Vec<String>,
     verified_at: String,
@@ -92,10 +93,42 @@ struct VerificationReceipt {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct VerificationCheck {
     check_id: String,
-    code: String,
-    state: String,
+    code: VerificationCheckCode,
+    state: VerificationCheckState,
     message: String,
     paths: Vec<String>,
+}
+
+#[derive(Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum VerificationOutcome {
+    Satisfied,
+    NegativeOrIncomplete,
+    InvalidOrUnavailable,
+}
+
+#[derive(Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum VerificationCheckState {
+    Satisfied,
+    Failed,
+    Incomplete,
+    Unavailable,
+    Invalid,
+}
+
+#[derive(Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum VerificationCheckCode {
+    EvidenceIncomplete,
+    FactsFailed,
+    PolicyRejected,
+    DecisionInvalid,
+    SubjectMismatch,
+    PackageIntegrityVerified,
+    PackageIntegrityFailure,
+    TrustUntrusted,
+    VerificationUnavailable,
 }
 
 struct ExpectedBinding<'a> {
@@ -279,9 +312,9 @@ fn validate_referenced_workflows(
     }
 }
 
-/// Bind the Sigstore envelope's DSSE statement to the exact manifest. The
-/// cryptographic result comes from the typed receipt produced by the pinned EA
-/// workflow, whose executed identity is checked before this artifact validation.
+/// Bind the Sigstore envelope's DSSE statement to the exact manifest. This is
+/// structural validation only; the signature bytes still need independent
+/// verification under the publisher's configured trust policy.
 #[implements("FR-112-AC-7")]
 fn validate_package_signature(
     bytes: &[u8],
@@ -344,7 +377,13 @@ fn validate_package_signature(
     let subject = statement
         .get("subject")
         .and_then(Value::as_array)
-        .and_then(|subjects| (subjects.len() == 1).then(|| &subjects[0]))
+        .and_then(|subjects| {
+            if subjects.len() == 1 {
+                subjects.first()
+            } else {
+                None
+            }
+        })
         .ok_or_else(|| "release_run_invalid:package_signature".to_owned())?;
     let manifest_sha256 = &context.manifest_sha256;
     if subject.get("name").and_then(Value::as_str) != Some("manifest.json")
@@ -377,14 +416,8 @@ fn validate_verification_receipt(bytes: &[u8], context: &ReleaseContext) -> Resu
         || receipt.version != 1
         || receipt.package_id != context.package_id
         || receipt.manifest_digest != context.manifest_sha256
-        || receipt.current != "satisfied"
+        || receipt.current != VerificationOutcome::Satisfied
         || receipt.verified_at.is_empty()
-        || receipt.historical.as_deref().is_some_and(|outcome| {
-            !matches!(
-                outcome,
-                "satisfied" | "negative_or_incomplete" | "invalid_or_unavailable"
-            )
-        })
         || receipt.required_check_ids.is_empty()
     {
         return Err("release_run_invalid:verification_receipt".to_owned());
@@ -410,7 +443,6 @@ fn validate_verification_receipt(bytes: &[u8], context: &ReleaseContext) -> Resu
     let mut checks = BTreeMap::new();
     for check in &receipt.checks {
         if check.check_id.is_empty()
-            || check.code.is_empty()
             || check.message.is_empty()
             || checks.insert(check.check_id.as_str(), check).is_some()
         {
@@ -421,14 +453,15 @@ fn validate_verification_receipt(bytes: &[u8], context: &ReleaseContext) -> Resu
         let check = checks
             .get(required.as_str())
             .ok_or_else(|| "release_run_invalid:verification_receipt".to_owned())?;
-        if check.state != "satisfied" {
+        if check.state != VerificationCheckState::Satisfied {
             return Err("release_run_invalid:verification_receipt".to_owned());
         }
         if required == "package_signature"
-            && !check
-                .paths
-                .iter()
-                .any(|path| path == "attestations/package-manifest.sigstore.json")
+            && (check.code != VerificationCheckCode::TrustUntrusted
+                || !check
+                    .paths
+                    .iter()
+                    .any(|path| path == "attestations/package-manifest.sigstore.json"))
         {
             return Err("release_run_invalid:verification_receipt".to_owned());
         }
