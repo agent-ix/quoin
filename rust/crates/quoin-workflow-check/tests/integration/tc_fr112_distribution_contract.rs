@@ -336,11 +336,46 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(validate.contains("tag-attestation.yml\" --jq .id"));
     assert!(validate.contains("gh api \"repos/$GITHUB_REPOSITORY/commits/$TAG\""));
     assert!(validate.contains("release-run \"$RUNNER_TEMP/tag-attestation-run.json\""));
+    assert_eq!(
+        step(
+            &native,
+            "verify-run",
+            "Validate the successful tag-attestation run and tag commit",
+        )["id"]
+            .as_str(),
+        Some("validate-attestation-run")
+    );
     assert!(validate.contains("gh run download \"$RUN_ID\""));
     assert!(validate.contains("--name release-artifacts"));
     assert!(validate.contains("--name sealed-assurance-package"));
     assert!(validate.contains("$RUNNER_TEMP/tag-run-artifacts"));
     assert!(validate.contains("$RUNNER_TEMP/report/index.html"));
+    let package_signature = run(step(
+        &native,
+        "verify-run",
+        "Verify the package signature with GitHub CLI",
+    ));
+    assert!(package_signature.contains("gh attestation trusted-root"));
+    assert!(package_signature.contains("gh attestation verify"));
+    assert!(package_signature.contains("--bundle"));
+    assert!(package_signature.contains("--custom-trusted-root"));
+    assert!(package_signature.contains("--repo \"$GITHUB_REPOSITORY\""));
+    assert!(package_signature.contains("--signer-repo agent-ix/engineering-assurance"));
+    assert!(package_signature.contains("--signer-workflow \"$EA_SIGNER_WORKFLOW\""));
+    assert!(package_signature.contains("--signer-digest \"$EA_WORKFLOW_DIGEST\""));
+    assert_eq!(
+        step(
+            &native,
+            "verify-run",
+            "Verify the package signature with GitHub CLI",
+        )["env"]["EA_WORKFLOW_DIGEST"]
+            .as_str(),
+        Some("${{ steps.validate-attestation-run.outputs.ea_workflow_digest }}")
+    );
+    assert!(package_signature.contains("--source-ref \"refs/tags/$TAG\""));
+    assert!(package_signature.contains("--predicate-type \"$PACKAGE_PREDICATE_TYPE\""));
+    assert!(package_signature.contains("package-signature-verification.json"));
+    assert!(package_signature.contains("github-sigstore-trusted-root.jsonl"));
     let stage = run(step(
         &native,
         "verify-run",
@@ -348,6 +383,8 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     ));
     assert!(stage.contains("tag-run-artifacts/release-artifacts/."));
     assert!(stage.contains("tag-run-artifacts/sealed-assurance-package/."));
+    assert!(stage.contains("package-verification/package-signature-verification.json"));
+    assert!(stage.contains("package-verification/github-sigstore-trusted-root.jsonl"));
     assert!(stage.contains("report/release-assurance-report.html"));
     assert!(steps(&native, "verify-run").iter().any(|step| {
         step["uses"].as_str() == Some("actions/upload-artifact@v7")
@@ -404,6 +441,8 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(release.contains("gh release create \"$TAG\""));
     assert!(release.contains("release-run-artifacts/release-artifacts"));
     assert!(release.contains("release-run-artifacts/sealed-assurance-package"));
+    assert!(release.contains("package-signature-verification.json"));
+    assert!(release.contains("github-sigstore-trusted-root.jsonl"));
     assert!(release.contains("release-assurance-report.html"));
     assert!(release.contains("gh release edit \"$TAG\""));
     assert!(release.contains("release-assurance-report.html)"));
@@ -448,6 +487,9 @@ fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() 
     ));
     assert!(restore.contains("gh release download \"$TAG\""));
     assert!(restore.contains("--pattern release-assurance-package.tar.gz"));
+    assert!(restore.contains("--pattern package-signature-verification.json"));
+    assert!(restore.contains("--pattern github-sigstore-trusted-root.jsonl"));
+    assert!(restore.contains("restored-release/package-verification"));
     assert!(restore.contains("diff -r --no-dereference"));
     assert!(restore.contains(
         "cmp -- \"$RUNNER_TEMP/release-run-artifacts/report/release-assurance-report.html\""

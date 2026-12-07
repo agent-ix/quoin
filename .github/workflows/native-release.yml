@@ -36,6 +36,7 @@ jobs:
         working-directory: rust
         run: rustup show active-toolchain || rustup toolchain install
       - name: Validate the successful tag-attestation run and tag commit
+        id: validate-attestation-run
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,14 +84,52 @@ jobs:
             "$RUNNER_TEMP/tag-commit.sha" "$TAG" "$RUN_ID" "$RUN_ATTEMPT" \
             "$GITHUB_REPOSITORY" "$RUNNER_TEMP/tag-run-artifacts" \
             "$RUNNER_TEMP/report/index.html" "$RUNNER_TEMP/tag-attestation-workflow-id"
+          ea_workflow_digest="$(jq -er '
+            [.referenced_workflows[] | select(.path | startswith("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@")) | .sha]
+            | if length == 1 then .[0] else error("EA reusable workflow identity is missing or ambiguous") end
+          ' "$RUNNER_TEMP/tag-attestation-run.json")"
+          printf 'ea_workflow_digest=%s\n' "$ea_workflow_digest" >> "$GITHUB_OUTPUT"
+      - name: Verify the package signature with GitHub CLI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          EA_WORKFLOW_DIGEST: ${{ steps.validate-attestation-run.outputs.ea_workflow_digest }}
+          EA_SIGNER_WORKFLOW: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml
+          PACKAGE_PREDICATE_TYPE: https://schemas.agent-ix.ai/attestation/release-assurance-package/v1
+        run: |
+          set -euo pipefail
+          test -n "$EA_WORKFLOW_DIGEST" || {
+            echo "::error::validated EA workflow digest is missing" >&2
+            exit 1
+          }
+          gh attestation trusted-root > "$RUNNER_TEMP/github-sigstore-trusted-root.jsonl"
+          gh attestation verify \
+            "$RUNNER_TEMP/tag-run-artifacts/sealed-assurance-package/manifest.json" \
+            --bundle "$RUNNER_TEMP/tag-run-artifacts/sealed-assurance-package/package-manifest.sigstore.json" \
+            --custom-trusted-root "$RUNNER_TEMP/github-sigstore-trusted-root.jsonl" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-repo agent-ix/engineering-assurance \
+            --signer-workflow "$EA_SIGNER_WORKFLOW" \
+            --signer-digest "$EA_WORKFLOW_DIGEST" \
+            --source-ref "refs/tags/$TAG" \
+            --predicate-type "$PACKAGE_PREDICATE_TYPE" \
+            --format json > "$RUNNER_TEMP/package-signature-verification.json"
+          printf 'GitHub CLI independently verified the EA package signature for %s under the pinned workflow and predicate policy.\n' \
+            "$TAG" >> "$GITHUB_STEP_SUMMARY"
       - name: Stage the exact validated release inputs for publication
         shell: bash
         run: |
           set -euo pipefail
           stage="$RUNNER_TEMP/verified-release-inputs"
-          mkdir -p "$stage/release-artifacts" "$stage/sealed-assurance-package" "$stage/report"
+          mkdir -p "$stage/release-artifacts" "$stage/sealed-assurance-package" \
+            "$stage/package-verification" "$stage/report"
           cp -R -- "$RUNNER_TEMP/tag-run-artifacts/release-artifacts/." "$stage/release-artifacts/"
           cp -R -- "$RUNNER_TEMP/tag-run-artifacts/sealed-assurance-package/." "$stage/sealed-assurance-package/"
+          install -m 0644 -- "$RUNNER_TEMP/package-signature-verification.json" \
+            "$stage/package-verification/package-signature-verification.json"
+          install -m 0644 -- "$RUNNER_TEMP/github-sigstore-trusted-root.jsonl" \
+            "$stage/package-verification/github-sigstore-trusted-root.jsonl"
           install -m 0644 -- "$RUNNER_TEMP/report/index.html" "$stage/report/release-assurance-report.html"
       - uses: actions/upload-artifact@v7
         with:
@@ -151,10 +190,13 @@ jobs:
             --generate-notes --title "Quoin $TAG" \
             "$RUNNER_TEMP/release-run-artifacts/release-artifacts"/* \
             "$RUNNER_TEMP/release-run-artifacts/sealed-assurance-package"/* \
+            "$RUNNER_TEMP/release-run-artifacts/package-verification/package-signature-verification.json#package-signature-verification.json" \
+            "$RUNNER_TEMP/release-run-artifacts/package-verification/github-sigstore-trusted-root.jsonl#github-sigstore-trusted-root.jsonl" \
             "$RUNNER_TEMP/release-run-artifacts/report/release-assurance-report.html#release-assurance-report.html"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
             > "$RUNNER_TEMP/release-notes.md"
-          printf '\n## Assurance evidence\n\n- [Standalone assurance report](https://github.com/%s/releases/download/%s/release-assurance-report.html)\n- [Complete signed assurance package](https://github.com/%s/releases/download/%s/release-assurance-package.tar.gz)\n' \
+          printf '\n## Assurance evidence\n\n- [Standalone assurance report](https://github.com/%s/releases/download/%s/release-assurance-report.html)\n- [Complete signed assurance package](https://github.com/%s/releases/download/%s/release-assurance-package.tar.gz)\n- [Independent package-signature verification](https://github.com/%s/releases/download/%s/package-signature-verification.json)\n- [GitHub Sigstore trusted root](https://github.com/%s/releases/download/%s/github-sigstore-trusted-root.jsonl)\n' \
+            "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" \
             "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" \
             >> "$RUNNER_TEMP/release-notes.md"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
@@ -168,6 +210,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/restored-release/release-artifacts" \
             "$RUNNER_TEMP/restored-release/sealed-assurance-package" \
+            "$RUNNER_TEMP/restored-release/package-verification" \
             "$RUNNER_TEMP/restored-release/report"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern 'quoin-*' --pattern quoin-update-manifest.json \
@@ -182,12 +225,19 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern release-assurance-report.html \
             --dir "$RUNNER_TEMP/restored-release/report"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern package-signature-verification.json \
+            --pattern github-sigstore-trusted-root.jsonl \
+            --dir "$RUNNER_TEMP/restored-release/package-verification"
           diff -r --no-dereference \
             "$RUNNER_TEMP/release-run-artifacts/release-artifacts" \
             "$RUNNER_TEMP/restored-release/release-artifacts"
           diff -r --no-dereference \
             "$RUNNER_TEMP/release-run-artifacts/sealed-assurance-package" \
             "$RUNNER_TEMP/restored-release/sealed-assurance-package"
+          diff -r --no-dereference \
+            "$RUNNER_TEMP/release-run-artifacts/package-verification" \
+            "$RUNNER_TEMP/restored-release/package-verification"
           cmp -- "$RUNNER_TEMP/release-run-artifacts/report/release-assurance-report.html" \
             "$RUNNER_TEMP/restored-release/report/release-assurance-report.html"
           printf 'Restored and byte-compared the native artifacts, signed package, and standalone report from GitHub Release %s.\n' \
