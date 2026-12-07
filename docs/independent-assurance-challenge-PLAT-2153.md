@@ -4,10 +4,10 @@
 
 - Challenge: `PLAT-2153-KA-01`, retained by this file and the test source below.
 - Repository: `agent-ix/quoin`.
-- Challenge source revision: `d5f229f1f04939f255b1a858b5ff7813bbc93554` (`peter/plat-2153-independent-assurance-challenge`).
+- Challenge source revision: `c41c2d058e6e0feadc65b31846b45d226c3774fb` (`peter/plat-2153-independent-assurance-challenge`).
 - Product identity used in synthetic inputs: subject `quoin`, version `0.40.1`, source revision `challenge-rev-01`; these are fixture values and do not assert a built artifact identity.
-- Requirements under challenge: FR-239-AC-15 (population membership/completeness) and FR-239-AC-18 (distinct source-library and packaged test attempts).
-- Scope: synthetic frozen inputs to the `quoin dossier assurance-report` executable. This challenges report population joins and preservation; it does not qualify a release or authenticate input claims.
+- Requirements under challenge: FR-239-AC-15 (population membership/completeness), FR-239-AC-18 (distinct source-library and packaged test attempts), and FR-022-AC-1 (single executable archive member before replacement).
+- Scope: synthetic frozen inputs to `quoin dossier assurance-report`, synthetic tar/zip member fixtures through the native updater's extraction path, and a structural inventory of the published release archive. External signature verification remains unsupported; this does not qualify a release or authenticate input claims.
 
 ## Executor, reviewer, and independence facts
 
@@ -25,6 +25,12 @@ The challenge is implemented in `rust/crates/quoin-cli/tests/integration/tc_239_
 cargo test -p quoin-cli --test integration tc_239_assurance_report -- --nocapture
 ```
 
+The archive member challenge is `rust/crates/quoin-delivery/src/lib.rs::tc_2153_archive_member_known_answer_and_extra_member_controls`, run as:
+
+```text
+cargo test -p quoin-delivery tc_2153_archive_member_known_answer_and_extra_member_controls -- --nocapture
+```
+
 The retained known answer declares exactly `KA-ITEM-01` and `KA-ITEM-02` for subject `quoin`. Four typed source records include a failed source-library attempt, a passing retry linked to that attempt, a replayed passing attempt, and a passing packaged-executable attempt. The expected report has state `complete`, expected count 2, satisfied count 2, the two declared IDs in order, no missing IDs, and four distinct activity records preserving their outcomes, retry relationship, replay identity, and packaged activity kind. The retry and replay do not inflate the declared population count.
 
 Fault controls produced these expected results:
@@ -35,8 +41,10 @@ Fault controls produced these expected results:
 | Point the relation at an undeclared item | Incomplete; expected 1, satisfied 0; `KA-ITEM-01` missing | Passed |
 | Supply malformed JSON with a matching digest | Refuse report publication with input-invalid error | Passed |
 | Change source bytes after recording their digest | Refuse report publication with input-invalid error | Passed |
+| Extract one expected executable member from tar.gz | Return the exact known-answer payload | Passed |
+| Add a second member to tar.gz or zip | Reject the archive | Passed |
 
-The test process used the local Cargo-built Quoin binary from this source checkout. ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3651` succeeded (exit 0); all three tests in the focused integration target passed. The first attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. Focused clippy request `72de9916676f7bd794db05c8ba9fa9ba:r3650` succeeded (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. `cargo fmt --check` passed. The first clippy request (`r3633`) found the two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
+The test processes used the local Cargo-built Quoin CLI and delivery library from this source checkout. The trace-tagged report run used ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3653` (exit 0); all three selected report tests passed. Archive test request `72de9916676f7bd794db05c8ba9fa9ba:r3666` succeeded (exit 0; 1 selected test passed). The first report attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. The focused report clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3655` (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. The archive-test clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3671` (exit 0). `cargo fmt --check` passed. The first clippy request (`r3633`) found two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
 
 ## External artifact verification attempt
 
@@ -45,13 +53,16 @@ The published macOS arm64 release archive was downloaded from GitHub Release `v0
 - Release tag object: `b0fce376d4dfb68a1096b7b2678e8864dd94d578` (peeled commit `a016d3b7ebbd7b2ca4db879bb44b5e2eb23445cd`).
 - Asset: `quoin-v0.40.1-aarch64-apple-darwin.tar.gz`.
 - Release metadata SHA-256 and locally computed SHA-256: `bf6f98b8327eead231b565dd608185da341824155e1daa2591eb0128cbf358e4`.
+- Independent host `tar` inventory (`tar -tzf` and `tar -tvzf`) listed exactly one regular executable member, `quoin`, size `47,656,128` bytes. The synthetic negative member fixtures reject an extra member in both tar.gz and zip.
 - External consumer: GitHub CLI `gh version 2.92.0 (2026-04-28)`.
 - Attempt: `gh attestation download quoin-v0.40.1-aarch64-apple-darwin.tar.gz --repo agent-ix/quoin`.
-- Outcome: GitHub returned HTTP 404 for the attestation lookup at this digest. No bundle was available for `gh attestation verify`; therefore signer identity, source ref, predicate, trusted-root policy, and wrong-signer/wrong-policy negative controls are unsupported and unverified. This is not a verification pass.
+- Outcome: GitHub returned HTTP 404 for the attestation lookup at this digest. Direct `gh attestation verify /private/tmp/plat2153-evidence/quoin-v0.40.1-aarch64-apple-darwin.tar.gz --repo agent-ix/quoin` exited 1 before verification with `error creating Sigstore verifier: no valid Sigstore verifiers could be initialized`. No bundle was available and the external verifier was not initialized. Signer identity, source ref, predicate, caller trusted-root policy, and wrong-signer/wrong-policy negative controls are unsupported and unverified. This is not a verification pass.
 
 ## Limitations
 
 - No released validation-kit binary was independently exercised; see PLAT-1849.
+- The archive member tests exercise Quoin's local extractor against synthetic tar.gz/zip fixtures. The external `tar` inventory confirms only the member structure of the fetched archive; it does not verify signatures or archive semantics under an independent update consumer.
 - The challenge uses synthetic records and does not verify real population extraction, source/test joins supplied by an external producer, test-run authenticity, retry provenance beyond preserved relation data, or truth of result claims.
-- No external attestation bundle was available, so signer and policy controls were not run.
+- No external attestation bundle was available and the Sigstore verifier did not initialize, so external signer and policy controls were not run. Required follow-up evidence is a standard attestation bundle for the exact release digest and a working trusted verifier invocation with caller-selected policy.
+- The 404 and verifier initialization failure are recorded limitations, not accepted passing evidence for that acceptance criterion. PLAT-2153 remains incomplete for external standard-attestation verification, and PLAT-1849 remains open for its own independent validation-kit evidence.
 - This record makes no human identity, approval, regulatory qualification, or blanket assurance claim.
