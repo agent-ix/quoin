@@ -1574,10 +1574,11 @@ fn render_html_discharge(
                 let attestation = &fact.attestation;
                 let _ = write!(
                     html,
-                    "<li>Claim {} for subject {} · clause {} · evidence {} · attested by {} under {} · attested {} · expires {}{}</li>",
+                    "<li>Claim {} for subject {} · clause {} · state {} · evidence {} · attested by {} under {} · attested {} · expires {}{}</li>",
                     escape_html(&argument.top_claim.id),
                     escape_html(&argument.top_claim.subject),
                     escape_html(&fact.clause_id),
+                    clause.state.as_str(),
                     fact.evidence_refs
                         .iter()
                         .map(|reference| escape_html(reference))
@@ -1597,10 +1598,11 @@ fn render_html_discharge(
                 let attestation = &fact.attestation;
                 let _ = write!(
                     html,
-                    "<li>Claim {} for subject {} · clause {} · decision {} · owner {} · rationale {} · attested by {} under {} · attested {} · expires {} · approval {}</li>",
+                    "<li>Claim {} for subject {} · clause {} · state {} · decision {} · owner {} · rationale {} · attested by {} under {} · attested {} · expires {} · approval {}</li>",
                     escape_html(&argument.top_claim.id),
                     escape_html(&argument.top_claim.subject),
                     escape_html(&fact.clause_id),
+                    clause.state.as_str(),
                     fact.decision.as_str(),
                     escape_html(&fact.owner),
                     escape_html(&fact.rationale),
@@ -1775,10 +1777,11 @@ fn render_markdown_argument_details(
                     let attestation = &fact.attestation;
                     let _ = writeln!(
                         out,
-                        "- Attestation for claim `{}` and subject `{}` · clause `{}` · evidence {} · attested by `{}` under {} · attested {} · expires {}{}",
+                        "- Attestation for claim `{}` and subject `{}` · clause `{}` · state {} · evidence {} · attested by `{}` under {} · attested {} · expires {}{}",
                         md_code(&argument.top_claim.id),
                         md_code(&argument.top_claim.subject),
                         md_code(&fact.clause_id),
+                        clause.state.as_str(),
                         fact.evidence_refs
                             .iter()
                             .map(|reference| format!("`{}`", md_code(reference)))
@@ -1798,10 +1801,11 @@ fn render_markdown_argument_details(
                     let attestation = &fact.attestation;
                     let _ = writeln!(
                         out,
-                        "- Attestation for claim `{}` and subject `{}` · clause `{}` · decision {} · owner `{}` · rationale {} · attested by `{}` under {} · attested {} · expires {} · approval `{}`",
+                        "- Attestation for claim `{}` and subject `{}` · clause `{}` · state {} · decision {} · owner `{}` · rationale {} · attested by `{}` under {} · attested {} · expires {} · approval `{}`",
                         md_code(&argument.top_claim.id),
                         md_code(&argument.top_claim.subject),
                         md_code(&fact.clause_id),
+                        clause.state.as_str(),
                         fact.decision.as_str(),
                         md_code(&fact.owner),
                         md_cell(&fact.rationale),
@@ -2711,11 +2715,11 @@ mod tests {
                 "status":"active",
                 "owner":"release-owner",
                 "profile":"ix://example.invalid/quoin/AP-1",
-                "top_claim":{"id":"CLAIM-900","statement":"The supplied pilot evidence supports this bounded claim.","subject":"quoin 0.40.1","status":"open"},
+                "top_claim":{"id":"CLAIM-900","statement":"The supplied pilot evidence supports this bounded claim.","subject":"quoin 0.40.1","status":"open","evidence_refs":["evidence://app/release-record"]},
                 "reasoning":[{"id":"ARG-900","statement":"The typed evidence is bounded to this subject.","supports":"CLAIM-900","sufficiency_criteria":["The retained evidence identifies the exact subject."]}],
                 "assumptions":[{"id":"ASM-900","statement":"The synthetic environment represents the target.","owner":"release-owner","status":"confirmed","review_by":"2026-12-31T00:00:00Z"}],
                 "participants":[{"id":"reviewer","role":"reviewer","authority":"may review the bounded claim","independence":"did not produce the evidence"}],
-                "challenges":[],
+                "challenges":[{"id":"CH-900","target":"CLAIM-900","statement":"The recovery path needs checking.","owner":"release-owner","status":"open"}],
                 "relationships":[]
             }),
             decisions: vec![serde_json::json!({
@@ -2729,7 +2733,21 @@ mod tests {
                 "expiresAt":"2027-01-01T00:00:00Z"
             })],
             as_of: "2026-12-06T00:00:00Z".to_owned(),
-            discharge: None,
+            discharge: Some(
+                serde_json::from_value(serde_json::json!({
+                    "schemaVersion":"clause-discharge-v1",
+                    "clauseSet":{"authority":"example.invalid","id":"pilot-clauses","version":"1.0.0"},
+                    "context":{"product":"quoin"},
+                    "asOf":"2026-12-05T00:00:00Z",
+                    "binding":{"direct":[{
+                        "clauseId":"SYN-001","force":"mandatory","state":"direct",
+                        "expectedOutputs":["release-record"],
+                        "fact":{"kind":"direct","clauseId":"SYN-001","evidenceRefs":["evidence://app/signed-build"],"approvalRef":"approval://pilot/1","attestation":{"attestedBy":"release-reviewer","authority":"may attest to this pilot evidence","attestedAt":"2026-12-05T00:00:00Z","expiresAt":"2027-01-05T00:00:00Z"}}
+                    }],"dispositions":[],"open":[]},
+                    "unresolved":[],"notBinding":[],"unusedFacts":[]
+                }))
+                .unwrap(),
+            ),
             evidence: Vec::new(),
         };
         let argument = quoin_assurance::build_authored_argument_view(&argument_request).unwrap();
@@ -2790,8 +2808,30 @@ mod tests {
         assert!(html.contains("The synthetic environment represents the target."));
         assert!(html.contains("Decision on The retained evidence identifies the exact subject."));
         assert!(html.contains("reviewer"));
+        assert!(html.contains("Claim CLAIM-900 for subject quoin 0.40.1 · clause SYN-001"));
+        assert!(
+            html.contains("attested by release-reviewer under may attest to this pilot evidence")
+        );
+        assert!(html.contains("evidence://app/signed-build"));
+        assert!(html.contains("attested 2026-12-05T00:00:00Z · expires 2027-01-05T00:00:00Z"));
+        assert!(html.contains("approval://pilot/1"));
+        assert!(html.contains("state direct"));
+        assert!(html.contains("CH-900 targets CLAIM-900: The recovery path needs checking."));
+        assert!(
+            html.contains("Claim evidence reference: <code>evidence://app/release-record</code>")
+        );
         assert!(markdown.contains("Assumption `ASM-900`"));
         assert!(markdown.contains("Decision: satisfied by `reviewer`"));
+        assert!(markdown.contains("Attestation for claim `CLAIM-900` and subject `quoin 0.40.1`"));
+        assert!(markdown.contains("release-reviewer"));
+        assert!(markdown.contains("`evidence://app/signed-build`"));
+        assert!(
+            markdown
+                .contains("attested 2026\\-12\\-05T00:00:00Z · expires 2027\\-01\\-05T00:00:00Z")
+        );
+        assert!(markdown.contains("state direct"));
+        assert!(markdown.contains("Challenge `CH-900` targets `CLAIM-900`"));
+        assert!(markdown.contains("Claim evidence reference: `evidence://app/release-record`"));
     }
 
     #[trace("FR-239-AC-19")]
