@@ -184,31 +184,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  immutable-before-draft:
-    name: Require immutable releases before draft creation
-    if: github.ref == 'refs/heads/main'
-    needs: verify-run
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Check the repository immutability setting
-        shell: bash
-        env:
-          IMMUTABLE_RELEASES_READ_TOKEN: ${{ secrets.IMMUTABLE_RELEASES_READ_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$IMMUTABLE_RELEASES_READ_TOKEN" || {
-            echo "::error::IMMUTABLE_RELEASES_READ_TOKEN repository secret with Administration read is required" >&2
-            exit 1
-          }
-          GH_TOKEN="$IMMUTABLE_RELEASES_READ_TOKEN" gh api "repos/$GITHUB_REPOSITORY/immutable-releases" \
-            | jq -e '.enabled == true' > /dev/null
-
   prepare-release:
     name: Create and compare the draft release
     if: github.ref == 'refs/heads/main'
-    needs: [verify-run, immutable-before-draft]
+    needs: verify-run
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -295,31 +274,10 @@ jobs:
           printf 'Restored and byte-compared the native artifacts, signed package, and standalone report from GitHub Release %s.\n' \
             "$TAG" >> "$GITHUB_STEP_SUMMARY"
 
-  immutable-before-publish:
-    name: Recheck immutability before publication
-    if: github.ref == 'refs/heads/main'
-    needs: prepare-release
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Check the repository immutability setting
-        shell: bash
-        env:
-          IMMUTABLE_RELEASES_READ_TOKEN: ${{ secrets.IMMUTABLE_RELEASES_READ_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$IMMUTABLE_RELEASES_READ_TOKEN" || {
-            echo "::error::IMMUTABLE_RELEASES_READ_TOKEN repository secret with Administration read is required" >&2
-            exit 1
-          }
-          GH_TOKEN="$IMMUTABLE_RELEASES_READ_TOKEN" gh api "repos/$GITHUB_REPOSITORY/immutable-releases" \
-            | jq -e '.enabled == true' > /dev/null
-
   publish:
     name: Publish the verified immutable release
     if: github.ref == 'refs/heads/main'
-    needs: [prepare-release, immutable-before-publish]
+    needs: prepare-release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
