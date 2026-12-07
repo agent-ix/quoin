@@ -298,7 +298,7 @@ fn validate_referenced_workflows(
             }
             local = true;
         } else if workflow.path == external_path {
-            // This immutable commit is the reviewed v0.15.0 reusable workflow.
+            // This immutable annotated-tag object identifies the reviewed v0.15.0 reusable workflow.
             if workflow.r#ref != "refs/tags/v0.15.0"
                 || workflow.sha != "301ec3e03d03262bed9f0873dc4c79c56044f7d7"
                 || external
