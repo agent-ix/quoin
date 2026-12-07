@@ -166,8 +166,7 @@ fn write_activity(
     })
 }
 
-/// Trace: FR-239-AC-15, FR-239-AC-18
-/// Provenance: PLAT-2153
+#[trace("FR-239-AC-15", "FR-239-AC-18")]
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -296,8 +295,7 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
     );
 }
 
-/// Trace: FR-239-AC-15, FR-239-AC-18
-/// Provenance: PLAT-2153
+#[trace("FR-239-AC-15", "FR-239-AC-18")]
 #[test]
 fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_inputs() {
     for (case, target, malformed, tamper, expected_code, expected_missing) in [
