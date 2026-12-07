@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Exercise the frozen assurance package handoff producer with release fixtures.
+
+#![cfg(target_os = "linux")]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "fixture assertions intentionally fail the focused integration test"
+)]
+
+use base64::Engine as _;
+use ix_trace_rs::trace;
+use serde_json::{Value, json};
+use serde_yaml_ng::Value as YamlValue;
+use sha2::{Digest, Sha256};
+use std::{fs, path::PathBuf, process::Command};
+use tempfile::tempdir;
+
+fn digest(bytes: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(bytes);
+    format!("{:x}", hash.finalize())
+}
+
+fn source_path(relative: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .join(relative)
+}
+
+fn write(path: &std::path::Path, bytes: &[u8]) {
+    fs::create_dir_all(path.parent().expect("fixture parent")).expect("create fixture parent");
+    fs::write(path, bytes).expect("write fixture file");
+}
+
+fn package_files(root: &std::path::Path, relative: &std::path::Path, output: &mut Vec<String>) {
+    for entry in fs::read_dir(root.join(relative)).expect("read package directory") {
+        let entry = entry.expect("read package entry");
+        let path = relative.join(entry.file_name());
+        if entry.file_type().expect("package entry type").is_dir() {
+            package_files(root, &path, output);
+        } else {
+            output.push(path.to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+#[trace("FR-186-AC-9")]
+#[test]
+fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
+    let temp = tempdir().expect("temporary fixture root");
+    let root = temp.path();
+    let checkout = root.join("release-checkout");
+    let protected = root.join("protected-base");
+    let artifacts = root.join("release-artifacts");
+    let evidence = root.join("evidence");
+    let normal_suite = root.join("missing-normal-suite");
+    let output = root.join("assurance-package-handoff");
+    let report_path = root.join("report-request.json");
+    let prepare_path = root.join("prepare-request.json");
+    let renderer = root.join("renderer/quoin");
+    fs::create_dir_all(&checkout).expect("release checkout");
+    fs::create_dir_all(&artifacts).expect("release artifacts");
+    fs::create_dir_all(&evidence).expect("release evidence");
+    fs::create_dir_all(&protected.join(".engineering-assurance"))
+        .expect("protected assurance inputs");
+    fs::copy(
+        source_path(".engineering-assurance/assurance-package-verify-request-v2.json"),
+        protected.join(".engineering-assurance/assurance-package-verify-request-v2.json"),
+    )
+    .expect("copy package verify policy");
+    fs::copy(
+        source_path(".engineering-assurance/trusted-root.json"),
+        protected.join(".engineering-assurance/trusted-root.json"),
+    )
+    .expect("copy trust root");
+    write(&renderer, b"test renderer executable bytes");
+
+    let targets = [
+        ("x86_64-unknown-linux-gnu", "quoin-linux-x86_64", "tar.gz"),
+        ("aarch64-unknown-linux-gnu", "quoin-linux-aarch64", "tar.gz"),
+        ("aarch64-apple-darwin", "quoin-macos-aarch64", "tar.gz"),
+        ("x86_64-pc-windows-msvc", "quoin-windows-x86_64", "zip"),
+    ];
+    let mut manifest_rows = Vec::new();
+    let mut expected_subjects = Vec::new();
+    let mut archives = Vec::new();
+    for (target, subject_id, extension) in targets {
+        let name = format!("quoin-v0.40.2-{target}.{extension}");
+        let bytes = format!("fixture archive for {target}").into_bytes();
+        write(&artifacts.join(&name), &bytes);
+        manifest_rows.push(json!({"target":target,"asset":name,"archive":extension}));
+        expected_subjects.push(json!({
+            "subjectId":subject_id,
+            "name":"Quoin",
+            "version":"0.40.2",
+            "sourceRevision":null,
+            "artifactName":name,
+            "digest":""
+        }));
+        archives.push((name, bytes));
+    }
+    for (target, subject_id) in [
+        ("x86_64-unknown-linux-gnu", "quoin-selftest-linux-x86_64"),
+        ("aarch64-unknown-linux-gnu", "quoin-selftest-linux-aarch64"),
+    ] {
+        let name = format!("quoin-selftest-runner-v0.40.2-{target}.tar.gz");
+        let bytes = format!("fixture self test archive for {target}").into_bytes();
+        write(&artifacts.join(&name), &bytes);
+        expected_subjects.push(json!({
+            "subjectId":subject_id,
+            "name":"Quoin self-test runner",
+            "version":"0.40.2",
+            "sourceRevision":null,
+            "artifactName":name,
+            "digest":""
+        }));
+        archives.push((name, bytes));
+    }
+    write(
+        &artifacts.join("quoin-update-manifest.json"),
+        serde_json::to_vec(
+            &json!({"schema_version":2,"version":"0.40.2","artifacts":manifest_rows}),
+        )
+        .expect("serialize release manifest")
+        .as_slice(),
+    );
+    let policy_path =
+        protected.join(".engineering-assurance/assurance-package-verify-request-v2.json");
+    let mut policy: Value = serde_json::from_slice(&fs::read(&policy_path).expect("read policy"))
+        .expect("parse policy");
+    policy["verify"]["expected_subjects"] = json!(expected_subjects);
+    write(
+        &policy_path,
+        &serde_json::to_vec_pretty(&policy).expect("serialize fixture policy"),
+    );
+
+    let statement = json!({
+        "_type":"https://in-toto.io/Statement/v1",
+        "predicateType":"application/vnd.agent-ix.execution-provenance.v2+json",
+        "predicate":{"schemaVersion":2,"sourceRevision":"0123456789abcdef0123456789abcdef01234567"}
+    });
+    let statement_bytes = serde_json::to_vec(&statement).expect("serialize statement");
+    let bundle = json!({"dsseEnvelope":{"payload":base64::engine::general_purpose::STANDARD.encode(&statement_bytes)}});
+    write(
+        &evidence.join("execution-provenance.dsse.json"),
+        &serde_json::to_vec(&bundle).expect("serialize bundle"),
+    );
+    write(&evidence.join("suites.md"), b"# SUITE-001\n");
+    write(
+        &evidence.join("bindings.json"),
+        br#"{"schemaVersion":1,"bindings":[]}"#,
+    );
+    write(
+        &evidence.join("criterion-matrix.json"),
+        br#"{"schemaVersion":1,"criteria":[]}"#,
+    );
+    let failed_run = br#"{"schemaVersion":1,"suite":"SUITE-001","tool":"cargo-nextest 0.9","evidenceKind":"Unit","timestamp":"2026-12-07T12:00:00Z","entries":[{"symbol":"tests::retained_failure","outcome":"fail","traceIds":["FR-186-AC-9"]}]}"#;
+    write(&evidence.join("runs/SUITE-001/failed-run.json"), failed_run);
+
+    let mut request = json!({
+        "protocol":"quoin.release-assurance-handoff-request/v1",
+        "version":1,
+        "tag":"v0.40.2",
+        "sourceRevision":"0123456789abcdef0123456789abcdef01234567",
+        "workflowRunId":"123456789",
+        "workflowRunAttempt":"1",
+        "releaseCheckout":checkout,
+        "releaseArtifacts":artifacts,
+        "evidenceDir":evidence,
+        "normalSuiteEvidenceDir":normal_suite,
+        "protectedBase":protected,
+        "outputDirectory":output,
+        "reportRequestPath":report_path,
+        "prepareRequestPath":prepare_path,
+        "rendererExecutable":renderer,
+        "verifyPolicyPath":".engineering-assurance/assurance-package-verify-request-v2.json",
+        "trustedRootPath":".engineering-assurance/trusted-root.json"
+    });
+    let request_path = root.join("request.json");
+    write(
+        &request_path,
+        &serde_json::to_vec_pretty(&request).expect("serialize handoff request"),
+    );
+    let result = Command::new(env!("CARGO_BIN_EXE_quoin-workflow-check"))
+        .arg("assurance-handoff")
+        .arg(&request_path)
+        .output()
+        .expect("run handoff producer");
+    assert!(
+        result.status.success(),
+        "handoff producer failed: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let package = output.join("package");
+    let software = fs::read_dir(package.join("software"))
+        .expect("software members")
+        .map(|entry| {
+            entry
+                .expect("software member")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    let expected_archive_names = archives
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(software, expected_archive_names);
+    for (name, bytes) in &archives {
+        assert_eq!(
+            fs::read(package.join("software").join(name)).expect("copied archive"),
+            *bytes
+        );
+    }
+
+    let set_bytes = fs::read(package.join("evidence/evidence-set.json")).expect("evidence set");
+    let set: Value = serde_json::from_slice(&set_bytes).expect("parse evidence set");
+    assert_eq!(set["subjects"].as_array().expect("subjects").len(), 6);
+    let scope = set["scope"].as_str().expect("evidence-set scope");
+    assert!(scope.contains("initial pilot excludes Jev from its claim and qualification scope"));
+    assert!(scope.contains("retained Jev records are evidence only"));
+    assert!(scope.contains("no Jev qualification is claimed"));
+    for member in set["evidence"].as_array().expect("evidence members") {
+        let path = member["location"].as_str().expect("evidence location");
+        let bytes = fs::read(package.join(path)).expect("retained evidence bytes");
+        assert_eq!(member["digest"], digest(&bytes), "digest for {path}");
+    }
+    let retained_payload = fs::read(package.join("attestations/execution-provenance.json"))
+        .expect("decoded exact DSSE payload");
+    assert_eq!(retained_payload, statement_bytes);
+    assert_eq!(
+        fs::read(package.join("attestations/execution-provenance.sigstore.json"))
+            .expect("original bundle bytes"),
+        serde_json::to_vec(&bundle).expect("bundle bytes")
+    );
+    let absent =
+        fs::read(package.join("evidence/normal-suite/status.json")).expect("absent suite marker");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&absent).unwrap()["status"],
+        "absent"
+    );
+
+    let report: Value = serde_json::from_slice(&fs::read(report_path).expect("report request"))
+        .expect("parse report request");
+    assert_eq!(report["operation"], "generate");
+    assert!(
+        report["inputs"]
+            .as_array()
+            .expect("frozen inputs")
+            .iter()
+            .all(|input| {
+                let path = input["path"].as_str().unwrap_or_default();
+                package.join("evidence").join(path).is_file()
+            })
+    );
+    let failed_input = report["inputs"]
+        .as_array()
+        .expect("report inputs")
+        .iter()
+        .find(|input| input["path"] == "normal-suite/report-inputs/failed-run.json")
+        .expect("failed suite run remains an explicit report input");
+    assert_eq!(failed_input["role"], "test_activity");
+    assert_eq!(
+        failed_input["sha256"],
+        digest(
+            &fs::read(package.join("evidence/normal-suite/report-inputs/failed-run.json"),)
+                .unwrap()
+        )
+    );
+    let prepare: Value = serde_json::from_slice(&fs::read(prepare_path).expect("prepare request"))
+        .expect("parse prepare request");
+    assert_eq!(
+        prepare["prepare"]["signedStatements"][0]["signer"]["workflow_path"],
+        ".github/workflows/native-release-build.yml"
+    );
+    let expected_members = prepare["prepare"]["expectedMembers"]
+        .as_array()
+        .expect("expected members");
+    assert_eq!(
+        expected_members.len(),
+        set["evidence"].as_array().expect("evidence rows").len() + 16
+    );
+    for (path, kind) in [
+        ("evidence/evidence-set.json", "evidence"),
+        ("attestations/execution-provenance.json", "attestation"),
+        (
+            "attestations/execution-provenance.sigstore.json",
+            "original_bundle",
+        ),
+        ("policy/assurance-package-verify-request-v2.json", "policy"),
+        ("policy/trusted-root.json", "policy"),
+        ("report/index.html", "html_report"),
+        ("report/assurance-report.json", "json_report"),
+        ("report/assurance-report.md", "markdown_report"),
+        ("report/workflow-summary.md", "workflow_summary"),
+        ("report/manifest.json", "evidence"),
+    ] {
+        assert!(
+            expected_members
+                .iter()
+                .any(|member| { member["path"] == path && member["kind"] == kind }),
+            "expected member {path} with kind {kind}"
+        );
+    }
+    for evidence_member in set["evidence"].as_array().expect("evidence rows") {
+        let path = evidence_member["location"]
+            .as_str()
+            .expect("evidence location");
+        assert!(
+            expected_members
+                .iter()
+                .any(|member| { member["path"] == path && member["kind"] == "evidence" }),
+            "evidence item {path} is declared as a package member"
+        );
+    }
+    let mut actual_paths = Vec::new();
+    package_files(&package, std::path::Path::new(""), &mut actual_paths);
+    let mut actual_paths = actual_paths
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    actual_paths.extend([
+        "report/index.html".to_owned(),
+        "report/assurance-report.json".to_owned(),
+        "report/assurance-report.md".to_owned(),
+        "report/workflow-summary.md".to_owned(),
+        "report/manifest.json".to_owned(),
+    ]);
+    let declared_paths = expected_members
+        .iter()
+        .map(|member| member["path"].as_str().expect("member path").to_owned())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(declared_paths, actual_paths);
+
+    let no_run_evidence = root.join("no-run-evidence");
+    fs::create_dir_all(&no_run_evidence).expect("no-run evidence root");
+    for name in [
+        "execution-provenance.dsse.json",
+        "suites.md",
+        "bindings.json",
+        "criterion-matrix.json",
+    ] {
+        fs::copy(evidence.join(name), no_run_evidence.join(name)).expect("copy no-run evidence");
+    }
+    request["evidenceDir"] = json!(no_run_evidence);
+    request["outputDirectory"] = json!(root.join("absent-assurance-package-handoff"));
+    request["reportRequestPath"] = json!(root.join("absent-report-request.json"));
+    request["prepareRequestPath"] = json!(root.join("absent-prepare-request.json"));
+    write(
+        &request_path,
+        &serde_json::to_vec_pretty(&request).expect("serialize absent-evidence request"),
+    );
+    let absent_result = Command::new(env!("CARGO_BIN_EXE_quoin-workflow-check"))
+        .arg("assurance-handoff")
+        .arg(&request_path)
+        .output()
+        .expect("run producer for absent suite evidence");
+    assert!(
+        absent_result.status.success(),
+        "absent-evidence handoff failed: {}",
+        String::from_utf8_lossy(&absent_result.stderr)
+    );
+    let absent_report: Value = serde_json::from_slice(
+        &fs::read(root.join("absent-report-request.json")).expect("absent report request"),
+    )
+    .expect("parse absent report request");
+    assert!(absent_report["expectedPopulation"].is_null());
+    assert!(
+        root.join("absent-assurance-package-handoff/package/evidence/normal-suite/status.json")
+            .is_file()
+    );
+}
+
+#[trace("FR-186-AC-9")]
+#[test]
+fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
+    let source = fs::read_to_string(source_path(".github/workflows/native-release-build.yml"))
+        .expect("read native release workflow");
+    let native: YamlValue = serde_yaml_ng::from_str(&source).expect("parse native workflow");
+    let steps = native["jobs"]["evidence"]["steps"]
+        .as_sequence()
+        .expect("evidence job steps");
+    let producer = steps
+        .iter()
+        .position(|step| {
+            step["name"].as_str() == Some("Produce the frozen assurance package handoff")
+        })
+        .expect("handoff producer step");
+    let provenance = steps
+        .iter()
+        .position(|step| step["name"].as_str() == Some("Retain signed provenance bundle"))
+        .expect("provenance bundle retention step");
+    let upload = steps
+        .iter()
+        .position(|step| {
+            step["uses"].as_str() == Some("actions/upload-artifact@v7")
+                && step["with"]["name"].as_str() == Some("assurance-package-handoff")
+        })
+        .expect("handoff upload step");
+    assert!(provenance < producer && producer < upload);
+    assert!(
+        steps[producer]["run"]
+            .as_str()
+            .expect("producer command")
+            .contains("quoin-workflow-check assurance-handoff")
+    );
+    let upload_step = &steps[upload];
+    assert_eq!(upload_step["with"]["if-no-files-found"], "error");
+    assert_eq!(
+        steps[producer]["env"]["SOURCE_REVISION"],
+        "${{ github.sha }}"
+    );
+
+    let source = fs::read_to_string(source_path(".github/workflows/tag-attestation.yml"))
+        .expect("read tag attestation workflow");
+    let tag: YamlValue = serde_yaml_ng::from_str(&source).expect("parse tag workflow");
+    let attest = &tag["jobs"]["attest"];
+    assert_eq!(
+        attest["uses"],
+        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.0"
+    );
+    assert_eq!(attest["with"]["ea_tooling_tag"], "v0.17.0");
+    assert_eq!(attest["with"]["quoin_tooling_tag"], "0.40.2");
+    assert_eq!(
+        attest["with"]["assurance_package_artifact"],
+        "assurance-package-handoff"
+    );
+    assert_eq!(
+        attest["with"]["assurance_package_policy_path"],
+        ".engineering-assurance/assurance-package-verify-request-v2.json"
+    );
+}

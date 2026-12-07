@@ -28,12 +28,14 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.14.0
+    uses: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.0
     with:
       tag: ${{ github.ref_name }}
-      ea_tooling_tag: v0.14.0
-      quoin_tooling_tag: '0.39.4'
+      ea_tooling_tag: v0.17.0
+      quoin_tooling_tag: '0.40.2'
       record_path: ${{ vars.RELEASE_RECORD_PATH || format('release/{0}.md', github.ref_name) }}
       allowed_signers_path: ${{ vars.ALLOWED_SIGNERS_PATH || '.engineering-assurance/allowed_signers' }}
       artifact_name: release-artifacts
       evidence_artifact: release-evidence
+      assurance_package_artifact: assurance-package-handoff
+      assurance_package_policy_path: .engineering-assurance/assurance-package-verify-request-v2.json

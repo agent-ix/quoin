@@ -7,4 +7,5 @@ mod tc_013_tag_attestation_preserves_manual_release_paths;
 mod tc_fr095_ordinary_authoring;
 mod tc_fr112_distribution_contract;
 mod tc_fr116_evidence_observation_workflow;
+mod tc_fr186_assurance_handoff;
 mod tc_fr186_release_evidence_artifact;

@@ -155,7 +155,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         "# SUITE-001\n\nMaintained release-verification suite.\n",
     )
     .expect("write maintained suite declaration");
-    let maintained_bindings = br#"{"schemaVersion":1,"bindings":[{"obligation":"FR-186-AC-4","suite":"SUITE-001","symbols":["tests::maintained"]}]}"#;
+    let maintained_bindings = br#"{"schemaVersion":1,"bindings":[]}"#;
     fs::write(evidence.join("bindings.json"), maintained_bindings)
         .expect("write maintained binding registry");
 
@@ -348,6 +348,8 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
 
     fs::remove_file(evidence.join("runs/SUITE-001/current.json"))
         .expect("simulate a source workflow with no run record");
+    fs::write(evidence.join("bindings.json"), maintained_bindings)
+        .expect("start the failed attempt from the committed empty binding registry");
     write_script(
         &bin.join("make"),
         "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nexit 1\n",
