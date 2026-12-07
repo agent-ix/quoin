@@ -42,6 +42,21 @@ struct WorkflowRun {
     workflow_name: String,
     attempt: u32,
     workflow_database_id: u64,
+    path: String,
+    #[serde(rename = "api_head_sha")]
+    api_head_sha: String,
+    #[serde(rename = "api_attempt")]
+    api_attempt: u32,
+    #[serde(rename = "referenced_workflows")]
+    referenced_workflows: Vec<ReferencedWorkflow>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReferencedWorkflow {
+    path: String,
+    r#ref: String,
+    sha: String,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +72,30 @@ struct ReleaseContext {
     manifest_sha256: String,
     archive_sha256: String,
     policy_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct VerificationReceipt {
+    protocol: String,
+    version: u32,
+    package_id: String,
+    manifest_digest: String,
+    historical: Option<String>,
+    current: String,
+    checks: Vec<VerificationCheck>,
+    required_check_ids: Vec<String>,
+    verified_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct VerificationCheck {
+    check_id: String,
+    code: String,
+    state: String,
+    message: String,
+    paths: Vec<String>,
 }
 
 struct ExpectedBinding<'a> {
@@ -110,12 +149,16 @@ pub(crate) fn run(arguments: &RunArguments<'_>) -> Result<()> {
         || run.conclusion != "success"
         || run.workflow_name != "Tag attestation"
         || run.workflow_database_id != expected_workflow_id
+        || run.path != ".github/workflows/tag-attestation.yml"
+        || run.api_head_sha != run.head_sha
+        || run.api_attempt != run.attempt
         || run.head_branch != tag
         || !is_sha256_git_commit(&run.head_sha)
         || run.head_sha != tag_commit
     {
         return Err("release_run_invalid:identity".to_owned());
     }
+    validate_referenced_workflows(&run.referenced_workflows, tag, &run.head_sha)?;
     validate_artifacts(
         Path::new(artifact_root),
         &ExpectedBinding {
@@ -155,8 +198,7 @@ fn validate_artifacts(
     }
 
     let context_path = required_file(&package_files, "release-context.json")?;
-    let context_bytes =
-        fs::read(context_path).map_err(|_| "release_run_invalid:artifacts".to_owned())?;
+    let context_bytes = read_bounded_file(context_path, 64 * 1024)?;
     let context: ReleaseContext = serde_json::from_slice(&context_bytes)
         .map_err(|_| "release_run_invalid:release_context".to_owned())?;
     if context.protocol != "engineering-assurance.release-package-binding/v1"
@@ -171,8 +213,7 @@ fn validate_artifacts(
         return Err("release_run_invalid:release_context".to_owned());
     }
     let manifest_path = required_file(&package_files, "manifest.json")?;
-    let manifest_bytes =
-        fs::read(manifest_path).map_err(|_| "release_run_invalid:artifacts".to_owned())?;
+    let manifest_bytes = read_bounded_file(manifest_path, 1024 * 1024)?;
     let archive_path = required_file(&package_files, "release-assurance-package.tar.gz")?;
     if sha256_hex(&manifest_bytes) != context.manifest_sha256
         || digest_file(archive_path)? != context.archive_sha256
@@ -188,11 +229,218 @@ fn validate_artifacts(
     {
         return Err("release_run_invalid:manifest".to_owned());
     }
+    let signature_path = required_file(&package_files, "package-manifest.sigstore.json")?;
+    let signature_bytes = read_bounded_file(signature_path, 16 * 1024 * 1024)?;
+    validate_package_signature(&signature_bytes, &manifest, &context)?;
+    let receipt_path = required_file(&package_files, "verification-receipt.json")?;
+    let receipt_bytes = read_bounded_file(receipt_path, 1024 * 1024)?;
+    validate_verification_receipt(&receipt_bytes, &context)?;
     let members = manifest
         .get("members")
         .ok_or_else(|| "release_run_invalid:manifest".to_owned())?;
     validate_release_members(&release_files, members)?;
     extract_report_html(archive_path, report_html_path, members)
+}
+
+#[implements("FR-112-AC-7")]
+fn validate_referenced_workflows(
+    workflows: &[ReferencedWorkflow],
+    tag: &str,
+    commit: &str,
+) -> Result<()> {
+    let local_path = format!("agent-ix/quoin/.github/workflows/native-release-build.yml@{commit}");
+    let external_path =
+        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.14.0";
+    let mut local = false;
+    let mut external = false;
+    for workflow in workflows {
+        if workflow.path == local_path {
+            if workflow.r#ref != format!("refs/tags/{tag}") || workflow.sha != commit || local {
+                return Err("release_run_invalid:workflow_source".to_owned());
+            }
+            local = true;
+        } else if workflow.path == external_path {
+            // This immutable commit is the reviewed v0.14.0 reusable workflow.
+            if workflow.r#ref != "refs/tags/v0.14.0"
+                || workflow.sha != "0c74dddead8d2775ab0f7aa952d9de5bbedccd70"
+                || external
+            {
+                return Err("release_run_invalid:workflow_source".to_owned());
+            }
+            external = true;
+        } else {
+            return Err("release_run_invalid:workflow_source".to_owned());
+        }
+    }
+    if local && external {
+        Ok(())
+    } else {
+        Err("release_run_invalid:workflow_source".to_owned())
+    }
+}
+
+/// Bind the Sigstore envelope's DSSE statement to the exact manifest. The
+/// cryptographic result comes from the typed receipt produced by the pinned EA
+/// workflow, whose executed identity is checked before this artifact validation.
+#[implements("FR-112-AC-7")]
+fn validate_package_signature(
+    bytes: &[u8],
+    manifest: &Value,
+    context: &ReleaseContext,
+) -> Result<()> {
+    let bundle: Value = serde_json::from_slice(bytes)
+        .map_err(|_| "release_run_invalid:package_signature".to_owned())?;
+    if bundle.get("mediaType").and_then(Value::as_str)
+        != Some("application/vnd.dev.sigstore.bundle.v0.3+json")
+    {
+        return Err("release_run_invalid:package_signature".to_owned());
+    }
+    let envelope = bundle
+        .get("dsseEnvelope")
+        .ok_or_else(|| "release_run_invalid:package_signature".to_owned())?;
+    let signatures = envelope
+        .get("signatures")
+        .and_then(Value::as_array)
+        .filter(|signatures| !signatures.is_empty())
+        .ok_or_else(|| "release_run_invalid:package_signature".to_owned())?;
+    if envelope.get("payloadType").and_then(Value::as_str) != Some("application/vnd.in-toto+json")
+        || signatures.iter().any(|signature| {
+            signature
+                .get("sig")
+                .and_then(Value::as_str)
+                .and_then(|encoded| {
+                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).ok()
+                })
+                .is_none_or(|decoded| decoded.is_empty())
+        })
+    {
+        return Err("release_run_invalid:package_signature".to_owned());
+    }
+    let verification_material = bundle
+        .get("verificationMaterial")
+        .ok_or_else(|| "release_run_invalid:package_signature".to_owned())?;
+    let has_certificate = verification_material
+        .pointer("/certificate/rawBytes")
+        .and_then(Value::as_str)
+        .and_then(|encoded| {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).ok()
+        })
+        .is_some_and(|decoded| !decoded.is_empty());
+    let has_transparency_entry = verification_material
+        .get("tlogEntries")
+        .and_then(Value::as_array)
+        .is_some_and(|entries| !entries.is_empty());
+    if !has_certificate && !has_transparency_entry {
+        return Err("release_run_invalid:package_signature".to_owned());
+    }
+    let payload = envelope
+        .get("payload")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "release_run_invalid:package_signature".to_owned())?;
+    let payload = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, payload)
+        .map_err(|_| "release_run_invalid:package_signature".to_owned())?;
+    let statement: Value = serde_json::from_slice(&payload)
+        .map_err(|_| "release_run_invalid:package_signature".to_owned())?;
+    let subject = statement
+        .get("subject")
+        .and_then(Value::as_array)
+        .and_then(|subjects| (subjects.len() == 1).then(|| &subjects[0]))
+        .ok_or_else(|| "release_run_invalid:package_signature".to_owned())?;
+    let manifest_sha256 = &context.manifest_sha256;
+    if subject.get("name").and_then(Value::as_str) != Some("manifest.json")
+        || subject.pointer("/digest/sha256").and_then(Value::as_str)
+            != Some(manifest_sha256.as_str())
+        || statement
+            .pointer("/predicate/protocol")
+            .and_then(Value::as_str)
+            != Some("engineering-assurance.package-predicate/v1")
+        || statement
+            .pointer("/predicate/packageId")
+            .and_then(Value::as_str)
+            != Some(context.package_id.as_str())
+        || statement
+            .pointer("/predicate/manifestSha256")
+            .and_then(Value::as_str)
+            != Some(manifest_sha256.as_str())
+        || manifest.get("packageId").and_then(Value::as_str) != Some(context.package_id.as_str())
+    {
+        return Err("release_run_invalid:package_signature".to_owned());
+    }
+    Ok(())
+}
+
+#[implements("FR-112-AC-7")]
+fn validate_verification_receipt(bytes: &[u8], context: &ReleaseContext) -> Result<()> {
+    let receipt: VerificationReceipt = serde_json::from_slice(bytes)
+        .map_err(|_| "release_run_invalid:verification_receipt".to_owned())?;
+    if receipt.protocol != "engineering-assurance.verification-receipt/v1"
+        || receipt.version != 1
+        || receipt.package_id != context.package_id
+        || receipt.manifest_digest != context.manifest_sha256
+        || receipt.current != "satisfied"
+        || receipt.verified_at.is_empty()
+        || receipt.historical.as_deref().is_some_and(|outcome| {
+            !matches!(
+                outcome,
+                "satisfied" | "negative_or_incomplete" | "invalid_or_unavailable"
+            )
+        })
+        || receipt.required_check_ids.is_empty()
+    {
+        return Err("release_run_invalid:verification_receipt".to_owned());
+    }
+    let expected_required_checks = BTreeSet::from([
+        "package_inventory",
+        "frozen_evidence_set",
+        "report_consistency",
+        "factual_outcomes",
+        "subject_identity",
+        "producer_attestations",
+        "trust_policy",
+        "package_signature",
+    ]);
+    let actual_required_checks = receipt
+        .required_check_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    if actual_required_checks != expected_required_checks {
+        return Err("release_run_invalid:verification_receipt".to_owned());
+    }
+    let mut checks = BTreeMap::new();
+    for check in &receipt.checks {
+        if check.check_id.is_empty()
+            || check.code.is_empty()
+            || check.message.is_empty()
+            || checks.insert(check.check_id.as_str(), check).is_some()
+        {
+            return Err("release_run_invalid:verification_receipt".to_owned());
+        }
+    }
+    for required in &receipt.required_check_ids {
+        let check = checks
+            .get(required.as_str())
+            .ok_or_else(|| "release_run_invalid:verification_receipt".to_owned())?;
+        if check.state != "satisfied" {
+            return Err("release_run_invalid:verification_receipt".to_owned());
+        }
+        if required == "package_signature"
+            && !check
+                .paths
+                .iter()
+                .any(|path| path == "attestations/package-manifest.sigstore.json")
+        {
+            return Err("release_run_invalid:verification_receipt".to_owned());
+        }
+    }
+    if !receipt
+        .required_check_ids
+        .iter()
+        .any(|id| id == "package_signature")
+    {
+        return Err("release_run_invalid:verification_receipt".to_owned());
+    }
+    Ok(())
 }
 
 #[implements("FR-112-AC-7")]
@@ -403,6 +651,15 @@ fn read_bounded(path: &str, max_bytes: u64) -> Result<Vec<u8>> {
         return Err("release_run_invalid:input_size".to_owned());
     }
     fs::read(path).map_err(|_| "release_run_invalid:input_unavailable".to_owned())
+}
+
+#[implements("FR-112-AC-7")]
+fn read_bounded_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
+    let metadata = fs::metadata(path).map_err(|_| "release_run_invalid:artifacts".to_owned())?;
+    if !metadata.is_file() || metadata.len() > max_bytes {
+        return Err("release_run_invalid:artifact_size".to_owned());
+    }
+    fs::read(path).map_err(|_| "release_run_invalid:artifacts".to_owned())
 }
 
 #[implements("FR-112-AC-7")]

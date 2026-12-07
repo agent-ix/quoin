@@ -18,6 +18,7 @@ workflow-test = []
 workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 flate2 = { workspace = true }
 ix-trace-rs = { workspace = true }
 serde = { workspace = true }

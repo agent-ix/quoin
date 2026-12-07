@@ -44,6 +44,18 @@ jobs:
           RUN_ATTEMPT: ${{ inputs.attestation_run_attempt }}
         run: |
           set -euo pipefail
+          # Bind both source-controlled workflows to the protected workflow
+          # revision running this publisher. A tag commit can otherwise alter
+          # a same-ID workflow and self-assert successful artifacts.
+          for workflow in tag-attestation.yml native-release-build.yml; do
+            file=".github/workflows/$workflow"
+            protected_blob="$(git rev-parse "$GITHUB_SHA:$file")"
+            tag_blob="$(gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$TAG" --jq .sha)"
+            test "$tag_blob" = "$protected_blob" || {
+              echo "::error::tag workflow source differs from protected main: $file" >&2
+              exit 1
+            }
+          done
           gh run download "$RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --name release-artifacts \
@@ -53,6 +65,13 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --attempt "$RUN_ATTEMPT" \
             --json databaseId,event,conclusion,status,headBranch,headSha,workflowName,workflowDatabaseId,attempt \
+            > "$RUNNER_TEMP/tag-attestation-run-gh.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT" \
+            --jq '{path, referenced_workflows, api_head_sha: .head_sha, api_attempt: .run_attempt}' \
+            > "$RUNNER_TEMP/tag-attestation-run-api.json"
+          jq -s '.[0] + .[1]' \
+            "$RUNNER_TEMP/tag-attestation-run-gh.json" \
+            "$RUNNER_TEMP/tag-attestation-run-api.json" \
             > "$RUNNER_TEMP/tag-attestation-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tag-attestation.yml" --jq .id \
             > "$RUNNER_TEMP/tag-attestation-workflow-id"

@@ -3659,6 +3659,7 @@ dependencies = [
 name = "quoin-workflow-check"
 version = "0.40.1"
 dependencies = [
+ "base64",
  "flate2",
  "ix-trace-rs",
  "quoin-test-support",

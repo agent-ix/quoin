@@ -10,6 +10,7 @@
     reason = "workflow contract assertions panic to report the violated release obligation"
 )]
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use flate2::{Compression, write::GzEncoder};
 use ix_trace_rs::trace;
 use serde_json::{Value as JsonValue, json};
@@ -328,6 +329,9 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
         "Validate the successful tag-attestation run and tag commit",
     ));
     assert!(validate.contains("gh run view \"$RUN_ID\""));
+    assert!(validate.contains("git rev-parse \"$GITHUB_SHA:$file\""));
+    assert!(validate.contains("actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT"));
+    assert!(validate.contains("referenced_workflows"));
     assert!(validate.contains("workflowDatabaseId"));
     assert!(validate.contains("tag-attestation.yml\" --jq .id"));
     assert!(validate.contains("gh api \"repos/$GITHUB_REPOSITORY/commits/$TAG\""));
@@ -519,7 +523,22 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
         "headSha": "a".repeat(40),
         "workflowName": "Tag attestation",
         "workflowDatabaseId": 9001,
-        "attempt": 2
+        "attempt": 2,
+        "path": ".github/workflows/tag-attestation.yml",
+        "api_head_sha": "a".repeat(40),
+        "api_attempt": 2,
+        "referenced_workflows": [
+            {
+                "path": format!("agent-ix/quoin/.github/workflows/native-release-build.yml@{}", "a".repeat(40)),
+                "ref": "refs/tags/v0.40.2",
+                "sha": "a".repeat(40)
+            },
+            {
+                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.14.0",
+                "ref": "refs/tags/v0.14.0",
+                "sha": "0c74dddead8d2775ab0f7aa952d9de5bbedccd70"
+            }
+        ]
     });
     fs::write(
         &metadata_path,
@@ -580,9 +599,28 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
         .finish()
         .expect("finish gzip archive");
     fs::write(package_artifacts.join("manifest.json"), &manifest_bytes).expect("package manifest");
+    let manifest_sha256 = sha256_hex(&manifest_bytes);
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": "manifest.json", "digest": {"sha256": manifest_sha256}}],
+        "predicate": {
+            "protocol": "engineering-assurance.package-predicate/v1",
+            "packageId": "quoin-v0.40.2-run-1234-attempt-2",
+            "manifestSha256": manifest_sha256
+        }
+    });
+    let bundle = json!({
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "verificationMaterial": {"certificate": {"rawBytes": "dGVzdA=="}},
+        "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": STANDARD.encode(serde_json::to_vec(&statement).expect("encode statement")),
+            "signatures": [{"sig": "dGVzdA=="}]
+        }
+    });
     fs::write(
         package_artifacts.join("package-manifest.sigstore.json"),
-        b"detached signature",
+        serde_json::to_vec(&bundle).expect("encode signature bundle"),
     )
     .expect("detached package signature");
     fs::write(
@@ -590,8 +628,38 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
         &archive_bytes,
     )
     .expect("sealed package archive");
-    fs::write(package_artifacts.join("verification-receipt.json"), b"{}")
-        .expect("verification receipt");
+    let required_check_ids = [
+        "package_inventory",
+        "frozen_evidence_set",
+        "report_consistency",
+        "factual_outcomes",
+        "subject_identity",
+        "producer_attestations",
+        "trust_policy",
+        "package_signature",
+    ];
+    let receipt = json!({
+        "protocol": "engineering-assurance.verification-receipt/v1",
+        "version": 1,
+        "packageId": "quoin-v0.40.2-run-1234-attempt-2",
+        "manifestDigest": manifest_sha256,
+        "historical": null,
+        "current": "satisfied",
+        "checks": required_check_ids.iter().map(|check_id| json!({
+            "checkId": check_id,
+            "code": "trust_untrusted",
+            "state": "satisfied",
+            "message": "fixture check",
+            "paths": if *check_id == "package_signature" { vec!["attestations/package-manifest.sigstore.json"] } else { Vec::<&str>::new() }
+        })).collect::<Vec<_>>(),
+        "requiredCheckIds": required_check_ids,
+        "verifiedAt": "2026-12-07T00:00:00Z"
+    });
+    fs::write(
+        package_artifacts.join("verification-receipt.json"),
+        serde_json::to_vec(&receipt).expect("encode verification receipt"),
+    )
+    .expect("verification receipt");
     let context = json!({
         "protocol": "engineering-assurance.release-package-binding/v1",
         "repository": "agent-ix/quoin",
@@ -600,7 +668,7 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
         "run_id": "1234",
         "run_attempt": "2",
         "package_id": "quoin-v0.40.2-run-1234-attempt-2",
-        "manifest_sha256": sha256_hex(&manifest_bytes),
+        "manifest_sha256": manifest_sha256,
         "archive_sha256": sha256_hex(&archive_bytes),
         "policy_sha256": "c".repeat(64)
     });
@@ -674,6 +742,9 @@ fn tc_fr112_release_run_checker_refuses_mismatched_attempt_or_swapped_assets() {
         ("workflowName", json!("Native release")),
         ("workflowDatabaseId", json!(9002)),
         ("headBranch", json!("v0.40.3")),
+        ("path", json!(".github/workflows/other.yml")),
+        ("api_head_sha", json!("b".repeat(40))),
+        ("api_attempt", json!(3)),
     ] {
         let mut run: JsonValue = serde_json::from_slice(&valid_run).expect("decode run metadata");
         run[field] = value;
@@ -685,6 +756,19 @@ fn tc_fr112_release_run_checker_refuses_mismatched_attempt_or_swapped_assets() {
         let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
         assert!(!output.status.success(), "accepted mismatched {field}");
     }
+    fs::write(&metadata, &valid_run).expect("restore valid run metadata");
+    let mut changed_workflow: JsonValue = serde_json::from_slice(&valid_run).expect("decode run");
+    changed_workflow["referenced_workflows"][1]["sha"] = json!("d".repeat(40));
+    fs::write(
+        &metadata,
+        serde_json::to_vec(&changed_workflow).expect("encode changed source"),
+    )
+    .expect("write changed source");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted an unpinned reusable workflow"
+    );
     fs::write(&metadata, &valid_run).expect("restore valid run metadata");
     let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "9999", "2", &artifacts);
     assert!(!output.status.success(), "accepted a different run id");
@@ -721,6 +805,76 @@ fn tc_fr112_release_run_checker_refuses_mismatched_attempt_or_swapped_assets() {
     .expect("replace package archive fixture");
     let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
     assert!(!output.status.success());
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_binds_receipt_signature_and_bounded_inputs() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let signature_path = artifacts
+        .join("sealed-assurance-package")
+        .join("package-manifest.sigstore.json");
+    let valid_signature = fs::read(&signature_path).expect("read signature fixture");
+    let mut signature: JsonValue =
+        serde_json::from_slice(&valid_signature).expect("decode signature");
+    signature["dsseEnvelope"]["payload"] = json!(STANDARD.encode(b"{}"));
+    fs::write(
+        &signature_path,
+        serde_json::to_vec(&signature).expect("encode bad signature"),
+    )
+    .expect("write bad signature");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted a signature for another subject"
+    );
+
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let receipt_path = artifacts
+        .join("sealed-assurance-package")
+        .join("verification-receipt.json");
+    let mut receipt: JsonValue =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+            .expect("decode receipt");
+    receipt["current"] = json!("invalid_or_unavailable");
+    fs::write(
+        &receipt_path,
+        serde_json::to_vec(&receipt).expect("encode bad receipt"),
+    )
+    .expect("write bad receipt");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted a non-satisfied verification receipt"
+    );
+
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    fs::write(
+        artifacts
+            .join("sealed-assurance-package")
+            .join("release-context.json"),
+        vec![b'x'; 64 * 1024 + 1],
+    )
+    .expect("write oversized context");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted an oversized release context"
+    );
+
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    fs::write(
+        artifacts
+            .join("sealed-assurance-package")
+            .join("manifest.json"),
+        vec![b'x'; 1024 * 1024 + 1],
+    )
+    .expect("write oversized manifest");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted an oversized package manifest"
+    );
 }
 
 #[trace("FR-112-AC-4")]
