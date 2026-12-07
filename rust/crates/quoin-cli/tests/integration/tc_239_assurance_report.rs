@@ -127,6 +127,7 @@ fn write_activity(
     id: &str,
     run_identity: &str,
     kind: &str,
+    platform: &str,
     outcome: &str,
     target: Option<&str>,
     retry_of: Option<&str>,
@@ -161,7 +162,7 @@ fn write_activity(
         "runIdentity": run_identity,
         "subjectId": "quoin",
         "activityKind": kind,
-        "platform": "macOS arm64",
+        "platform": platform,
         "relationships": relationships
     })
 }
@@ -203,6 +204,7 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
         "attempt-fail",
         "run-fail",
         "source_library",
+        "Linux x86_64",
         "fail",
         Some("KA-ITEM-01"),
         None,
@@ -212,6 +214,7 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
         "attempt-retry",
         "run-retry",
         "source_library",
+        "Linux x86_64",
         "pass",
         Some("KA-ITEM-01"),
         Some("attempt-fail"),
@@ -221,6 +224,7 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
         "attempt-replay",
         "run-replay",
         "source_library",
+        "macOS arm64",
         "pass",
         Some("KA-ITEM-01"),
         None,
@@ -230,6 +234,7 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
         "package-attempt",
         "run-package",
         "packaged_executable",
+        "macOS arm64",
         "pass",
         Some("KA-ITEM-02"),
         None,
@@ -250,10 +255,17 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let report: Value = serde_json::from_slice(
-        &fs::read(work.path().join("report/assurance-report.json")).unwrap(),
-    )
-    .unwrap();
+    let report_bytes = fs::read(work.path().join("report/assurance-report.json")).unwrap();
+    let report: Value = serde_json::from_slice(&report_bytes).unwrap();
+    let known_answer_report = include_str!("../fixtures/assurance-report/PLAT-2153-KA-01.json");
+    assert_eq!(
+        quoin_store::attachment::sha256_hex(known_answer_report.as_bytes()),
+        "1c4af49fc6060834ead4c403852372ceed8c2020acc39a5ab3ec969462dba119"
+    );
+    assert_eq!(
+        report,
+        serde_json::from_str::<Value>(known_answer_report).unwrap()
+    );
 
     // Literal expected values are authored here; no production population helper is called.
     assert_eq!(
@@ -271,31 +283,62 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
         report["populationCompleteness"]["missingItemIds"],
         json!([])
     );
+    let expected_activities = [
+        (
+            "attempt-fail",
+            "source_library",
+            "run-fail",
+            "Linux x86_64",
+            "fail",
+            json!([{"relation":"satisfies_expected","targetId":"KA-ITEM-01"}]),
+        ),
+        (
+            "attempt-replay",
+            "source_library",
+            "run-replay",
+            "macOS arm64",
+            "pass",
+            json!([{"relation":"satisfies_expected","targetId":"KA-ITEM-01"}]),
+        ),
+        (
+            "attempt-retry",
+            "source_library",
+            "run-retry",
+            "Linux x86_64",
+            "pass",
+            json!([
+                {"relation":"satisfies_expected","targetId":"KA-ITEM-01"},
+                {"relation":"retry_of","targetId":"attempt-fail"}
+            ]),
+        ),
+        (
+            "package-attempt",
+            "packaged_executable",
+            "run-package",
+            "macOS arm64",
+            "pass",
+            json!([{"relation":"satisfies_expected","targetId":"KA-ITEM-02"}]),
+        ),
+    ];
     assert_eq!(report["testActivities"].as_array().unwrap().len(), 4);
-    assert_eq!(
-        report["testActivities"][0]["record"]["entries"][0]["outcome"],
-        "fail"
-    );
-    assert_eq!(report["testActivities"][1]["runIdentity"], "run-replay");
-    assert_eq!(
-        report["testActivities"][1]["record"]["entries"][0]["outcome"],
-        "pass"
-    );
-    assert_eq!(
-        report["testActivities"][2]["record"]["entries"][0]["outcome"],
-        "pass"
-    );
-    assert_eq!(
-        report["testActivities"][2]["relationships"][1]["relation"],
-        "retry_of"
-    );
-    assert_eq!(
-        report["testActivities"][3]["activityKind"],
-        "packaged_executable"
-    );
+    for (activity, (id, kind, run, platform, outcome, relationships)) in report["testActivities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(expected_activities)
+    {
+        assert_eq!(activity["sourceId"], id);
+        assert_eq!(activity["subjectId"], "quoin");
+        assert_eq!(activity["sourceRevision"], "challenge-rev-01");
+        assert_eq!(activity["activityKind"], kind);
+        assert_eq!(activity["runIdentity"], run);
+        assert_eq!(activity["platform"], platform);
+        assert_eq!(activity["record"]["entries"][0]["outcome"], outcome);
+        assert_eq!(activity["relationships"], relationships);
+    }
 }
 
-#[trace("FR-239-AC-15", "FR-239-AC-18")]
+#[trace("FR-239-AC-15")]
 #[test]
 fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_inputs() {
     for (case, target, malformed, tamper, expected_code, expected_missing) in [
@@ -325,6 +368,7 @@ fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_i
             "activity-01",
             "run-01",
             "source_library",
+            "Linux x86_64",
             "pass",
             if case == "omission" { None } else { target },
             None,

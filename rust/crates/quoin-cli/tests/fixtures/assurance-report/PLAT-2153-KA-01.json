@@ -1,0 +1,292 @@
+{
+  "protocol": "quoin.assurance-report/v1",
+  "schemaVersion": 1,
+  "evidenceSetId": "PLAT-2153-KA-01",
+  "scope": "independent known-answer challenge; synthetic evidence only",
+  "populationCompleteness": {
+    "state": "complete",
+    "declarationId": "KA-POP-01",
+    "expectedCount": 2,
+    "satisfiedCount": 2,
+    "expectedItemIds": [
+      "KA-ITEM-01",
+      "KA-ITEM-02"
+    ],
+    "missingItemIds": []
+  },
+  "testActivities": [
+    {
+      "sourceId": "attempt-fail",
+      "subjectId": "quoin",
+      "activityKind": "source_library",
+      "platform": "Linux x86_64",
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-fail",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-01"
+        }
+      ],
+      "record": {
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "tool": "challenge fixture producer",
+        "evidenceKind": "test",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "entries": [
+          {
+            "symbol": "TC-KA-01",
+            "outcome": "fail"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "attempt-replay",
+      "subjectId": "quoin",
+      "activityKind": "source_library",
+      "platform": "macOS arm64",
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-replay",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-01"
+        }
+      ],
+      "record": {
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "tool": "challenge fixture producer",
+        "evidenceKind": "test",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "entries": [
+          {
+            "symbol": "TC-KA-01",
+            "outcome": "pass"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "attempt-retry",
+      "subjectId": "quoin",
+      "activityKind": "source_library",
+      "platform": "Linux x86_64",
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-retry",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-01"
+        },
+        {
+          "relation": "retry_of",
+          "targetId": "attempt-fail"
+        }
+      ],
+      "record": {
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "tool": "challenge fixture producer",
+        "evidenceKind": "test",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "entries": [
+          {
+            "symbol": "TC-KA-01",
+            "outcome": "pass"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "package-attempt",
+      "subjectId": "quoin",
+      "activityKind": "packaged_executable",
+      "platform": "macOS arm64",
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-package",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-02"
+        }
+      ],
+      "record": {
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "tool": "challenge fixture producer",
+        "evidenceKind": "test",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "entries": [
+          {
+            "symbol": "TC-KA-01",
+            "outcome": "pass"
+          }
+        ]
+      }
+    }
+  ],
+  "subjects": [
+    {
+      "subjectId": "quoin",
+      "name": "Quoin",
+      "version": "0.40.1",
+      "artifactName": "quoin",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sourceRevision": "challenge-rev-01"
+    }
+  ],
+  "sources": [
+    {
+      "id": "attempt-fail",
+      "role": "test_activity",
+      "path": "attempt-fail.json",
+      "sha256": "2e00ba2f348a4de0790f9f3da904adec91a26c222624e754903d7e675e1200ec",
+      "byteLength": 185,
+      "format": "json",
+      "visibility": "public",
+      "withheldReason": null,
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-fail",
+      "subjectId": "quoin",
+      "activityKind": "source_library",
+      "platform": "Linux x86_64",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-01"
+        }
+      ],
+      "content": {
+        "entries": [
+          {
+            "outcome": "fail",
+            "symbol": "TC-KA-01"
+          }
+        ],
+        "evidenceKind": "test",
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "tool": "challenge fixture producer"
+      },
+      "text": null
+    },
+    {
+      "id": "attempt-replay",
+      "role": "test_activity",
+      "path": "attempt-replay.json",
+      "sha256": "d386a4b570f3bb5bd5f2cfadecd6371978a7e4517f147d1871de11abc2a98156",
+      "byteLength": 185,
+      "format": "json",
+      "visibility": "public",
+      "withheldReason": null,
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-replay",
+      "subjectId": "quoin",
+      "activityKind": "source_library",
+      "platform": "macOS arm64",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-01"
+        }
+      ],
+      "content": {
+        "entries": [
+          {
+            "outcome": "pass",
+            "symbol": "TC-KA-01"
+          }
+        ],
+        "evidenceKind": "test",
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "tool": "challenge fixture producer"
+      },
+      "text": null
+    },
+    {
+      "id": "attempt-retry",
+      "role": "test_activity",
+      "path": "attempt-retry.json",
+      "sha256": "d386a4b570f3bb5bd5f2cfadecd6371978a7e4517f147d1871de11abc2a98156",
+      "byteLength": 185,
+      "format": "json",
+      "visibility": "public",
+      "withheldReason": null,
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-retry",
+      "subjectId": "quoin",
+      "activityKind": "source_library",
+      "platform": "Linux x86_64",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-01"
+        },
+        {
+          "relation": "retry_of",
+          "targetId": "attempt-fail"
+        }
+      ],
+      "content": {
+        "entries": [
+          {
+            "outcome": "pass",
+            "symbol": "TC-KA-01"
+          }
+        ],
+        "evidenceKind": "test",
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "tool": "challenge fixture producer"
+      },
+      "text": null
+    },
+    {
+      "id": "package-attempt",
+      "role": "test_activity",
+      "path": "package-attempt.json",
+      "sha256": "d386a4b570f3bb5bd5f2cfadecd6371978a7e4517f147d1871de11abc2a98156",
+      "byteLength": 185,
+      "format": "json",
+      "visibility": "public",
+      "withheldReason": null,
+      "sourceRevision": "challenge-rev-01",
+      "runIdentity": "run-package",
+      "subjectId": "quoin",
+      "activityKind": "packaged_executable",
+      "platform": "macOS arm64",
+      "relationships": [
+        {
+          "relation": "satisfies_expected",
+          "targetId": "KA-ITEM-02"
+        }
+      ],
+      "content": {
+        "entries": [
+          {
+            "outcome": "pass",
+            "symbol": "TC-KA-01"
+          }
+        ],
+        "evidenceKind": "test",
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "tool": "challenge fixture producer"
+      },
+      "text": null
+    }
+  ],
+  "limitations": [
+    "This report renders only the selected frozen inputs.",
+    "Report generation does not rerun tools or independently verify source claims.",
+    "The report does not make release authorization, customer acceptance, or compliance decisions."
+  ]
+}
