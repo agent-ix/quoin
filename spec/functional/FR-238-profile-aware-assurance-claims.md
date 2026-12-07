@@ -55,6 +55,8 @@ not customer acceptance.
   supplied by the release evidence.
 - Declared expected suites, test inventory, platforms, and other required
   evidence population.
+- The presence, source identity, and exact contents of the expected-population
+  declaration, including an explicitly empty declaration.
 - Quoin matrix results and the retained activity records selected for the
   report.
 - Person-supplied intended use, risk assessment, verification objectives,
@@ -86,6 +88,11 @@ not customer acceptance.
   version, source revision when known, artifact name, and exact digest.
 - The report SHALL calculate evidence completeness only against the supplied
   declared required population and SHALL identify that population's source.
+- When no expected-population declaration is supplied, the report SHALL state
+  that completeness was not computed and SHALL NOT infer a zero-item population.
+- When the supplied expected population is explicitly empty, the report SHALL
+  identify it as empty and SHALL NOT present that fact as evidence of meaningful
+  execution or coverage.
 - The report SHALL preserve the supplied FR-115 matrix status and rationale
   separately from report-level evidence-population completeness; it SHALL NOT
   recalculate or overwrite matrix semantics.
@@ -152,8 +159,8 @@ not customer acceptance.
 - When supplier authorization is missing or stale, the report SHALL state that
   condition.
 - The report SHALL report customer intended-use acceptance only from an
-  explicit authenticated customer decision bound to the intended use and exact
-  software subjects.
+  explicit authenticated customer decision bound to the intended use, exact
+  evidence-set digest, and exact software subjects.
 - The report generator SHALL NOT make the customer acceptance decision.
 - The report SHALL state organizational controls that remain outside Quoin's
   product boundary, including access administration, record-retention
@@ -182,10 +189,11 @@ not customer acceptance.
 | FR-238-AC-6 | Given no selected profile, the report states that no profile was selected and does not infer one from repository or product content; given an explicitly selected profile, its source kind and version are named. | Test |
 | FR-238-AC-7 | Given an authorized deviation for a failed activity, the report retains the failed fact and separately states the deviation authority, rationale, scope, and policy result. An unsigned manual record remains unadmitted. | Test |
 | FR-238-AC-8 | Given no anomaly inventory and a version-matched empty inventory in separate fixtures, the report says not provided for the first and none known for the second. | Test |
-| FR-238-AC-9 | Given a valid supplier authorization without customer acceptance, the report identifies supplier authorization and leaves customer acceptance unasserted; a missing, stale, or wrong-subject decision is not accepted. | Test |
+| FR-238-AC-9 | Given a valid supplier authorization without customer acceptance, the report identifies supplier authorization and leaves customer acceptance unasserted; a missing, stale, evidence-set-digest-mismatched, or wrong-subject customer decision is not accepted. | Test |
 | FR-238-AC-10 | Given a human-authored intended use and risk assessment with verification objectives, criteria, procedures, expected behavior, observations, and conclusions, the report links each supplied item while leaving any missing link explicit. | Test |
 | FR-238-AC-11 | The report identifies organizational controls outside Quoin, its tested qualification scope, deferred capabilities, and the initial pilot's Jev exclusion; it emits no universal compliance badge or aggregate assurance score. | Inspection |
 | FR-238-AC-12 | Given one criterion linked to multiple cases, a missing raw evidence object, and an ambiguous unsupported link, the report preserves all supplied one-to-many relationships, exposes the missing and unsupported links, and does not infer a replacement join. | Test |
+| FR-238-AC-13 | Given no expected-population declaration and, separately, an explicitly empty declaration, the report says completeness was not computed for the first, identifies the empty declaration for the second, and claims neither a zero-item denominator nor meaningful execution from absence. | Test |
 
 ## Dependencies
 
