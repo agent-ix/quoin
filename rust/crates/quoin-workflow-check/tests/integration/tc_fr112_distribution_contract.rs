@@ -308,9 +308,9 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     let attest = &tag_attestation["jobs"]["attest"];
     assert_eq!(
         attest["uses"].as_str(),
-        Some("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.15.0")
+        Some("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.16.0")
     );
-    assert_eq!(attest["with"]["ea_tooling_tag"].as_str(), Some("v0.15.0"));
+    assert_eq!(attest["with"]["ea_tooling_tag"].as_str(), Some("v0.16.0"));
     assert_eq!(
         native["on"]["workflow_dispatch"]["inputs"]["tag"]["required"],
         Value::Bool(true)
@@ -382,6 +382,9 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(package_signature.contains("--source-ref \"refs/tags/$TAG\""));
     assert!(package_signature.contains("--predicate-type \"$PACKAGE_PREDICATE_TYPE\""));
     assert!(package_signature.contains("package-signature-verification.json"));
+    assert!(package_signature.contains("release-context.sigstore.json"));
+    assert!(package_signature.contains("CONTEXT_PREDICATE_TYPE"));
+    assert!(package_signature.contains("context-signature-verification.json"));
     assert!(package_signature.contains("github-sigstore-trusted-root.jsonl"));
     assert!(package_signature.contains("sourceRepositoryIdentifier"));
     assert!(package_signature.contains("package-signature-verification-policy.json"));
@@ -393,6 +396,7 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(stage.contains("tag-run-artifacts/release-artifacts/."));
     assert!(stage.contains("tag-run-artifacts/sealed-assurance-package/."));
     assert!(stage.contains("package-verification/package-signature-verification.json"));
+    assert!(stage.contains("package-verification/context-signature-verification.json"));
     assert!(stage.contains("package-verification/github-sigstore-trusted-root.jsonl"));
     assert!(stage.contains("package-verification/package-signature-verification-policy.json"));
     assert!(stage.contains("report/release-assurance-report.html"));
@@ -452,11 +456,13 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(release.contains("release-run-artifacts/release-artifacts"));
     assert!(release.contains("release-run-artifacts/sealed-assurance-package"));
     assert!(release.contains("package-signature-verification.json"));
+    assert!(release.contains("context-signature-verification.json"));
     assert!(release.contains("github-sigstore-trusted-root.jsonl"));
     assert!(release.contains("release-assurance-report.html"));
     assert!(release.contains("gh release edit \"$TAG\""));
     assert!(release.contains("release-assurance-report.html)"));
     assert!(release.contains("release-assurance-package.tar.gz)"));
+    assert!(release.contains("context-signature-verification.json)"));
     assert!(!release.contains("cargo build"));
 
     let before_publish = &native["jobs"]["immutable-before-publish"];
@@ -497,7 +503,9 @@ fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() 
     ));
     assert!(restore.contains("gh release download \"$TAG\""));
     assert!(restore.contains("--pattern release-assurance-package.tar.gz"));
+    assert!(restore.contains("--pattern release-context.sigstore.json"));
     assert!(restore.contains("--pattern package-signature-verification.json"));
+    assert!(restore.contains("--pattern context-signature-verification.json"));
     assert!(restore.contains("--pattern github-sigstore-trusted-root.jsonl"));
     assert!(restore.contains("--pattern package-signature-verification-policy.json"));
     assert!(restore.contains("restored-release/package-verification"));
@@ -587,9 +595,9 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
                 "sha": "a".repeat(40)
             },
             {
-                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.15.0",
-                "ref": "refs/tags/v0.15.0",
-                "sha": "301ec3e03d03262bed9f0873dc4c79c56044f7d7"
+                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.16.0",
+                "ref": "refs/tags/v0.16.0",
+                "sha": "5d7b662281268fbd284b5e91bfad501bde93afe8"
             }
         ]
     });
@@ -722,22 +730,57 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
     )
     .expect("verification receipt");
     let context = json!({
-        "protocol": "engineering-assurance.release-package-binding/v1",
+        "protocol": "engineering-assurance.release-package-binding/v2",
         "repository": "agent-ix/quoin",
         "tag": "v0.40.2",
         "commit": "a".repeat(40),
         "run_id": "1234",
         "run_attempt": "2",
+        "tooling_tag": "v0.16.0",
         "package_id": "quoin-v0.40.2-run-1234-attempt-2",
         "manifest_sha256": manifest_sha256,
+        "manifest_signature_sha256": sha256_hex(
+            &fs::read(package_artifacts.join("package-manifest.sigstore.json"))
+                .expect("read manifest signature bytes"),
+        ),
+        "receipt_sha256": sha256_hex(
+            &fs::read(package_artifacts.join("verification-receipt.json"))
+                .expect("read verification receipt bytes"),
+        ),
         "archive_sha256": sha256_hex(&archive_bytes),
         "policy_sha256": "c".repeat(64)
     });
+    let context_bytes = serde_json::to_vec(&context).expect("encode release context");
     fs::write(
         package_artifacts.join("release-context.json"),
-        serde_json::to_vec(&context).expect("encode release context"),
+        &context_bytes,
     )
     .expect("release context");
+    let context_statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": "release-context.json",
+            "digest": {"sha256": sha256_hex(&context_bytes)}
+        }],
+        "predicateType": "https://schemas.agent-ix.ai/attestation/release-assurance-context/v1",
+        "predicate": {"protocol": "engineering-assurance.release-context-predicate/v1"}
+    });
+    let context_bundle = json!({
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "verificationMaterial": {"certificate": {"rawBytes": "dGVzdA=="}},
+        "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": STANDARD.encode(
+                serde_json::to_vec(&context_statement).expect("encode context statement")
+            ),
+            "signatures": [{"sig": "dGVzdA=="}]
+        }
+    });
+    fs::write(
+        package_artifacts.join("release-context.sigstore.json"),
+        serde_json::to_vec(&context_bundle).expect("encode context signature bundle"),
+    )
+    .expect("release context signature");
     (temporary, metadata_path, tag_sha_path, artifacts)
 }
 
@@ -961,6 +1004,55 @@ fn tc_fr112_release_run_checker_binds_receipt_signature_and_bounded_inputs() {
     assert!(
         !output.status.success(),
         "accepted untrusted package signature with satisfied state"
+    );
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_rejects_a_wellformed_receipt_changed_after_context_signing() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let receipt_path = artifacts
+        .join("sealed-assurance-package")
+        .join("verification-receipt.json");
+    let mut receipt: JsonValue =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+            .expect("decode receipt");
+    receipt["verifiedAt"] = json!("2026-12-07T00:01:00Z");
+    fs::write(
+        &receipt_path,
+        serde_json::to_vec(&receipt).expect("encode changed receipt"),
+    )
+    .expect("write changed receipt");
+
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("release_run_invalid:release_context_digest")
+    );
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_rejects_a_context_signature_for_different_bytes() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let signature_path = artifacts
+        .join("sealed-assurance-package")
+        .join("release-context.sigstore.json");
+    let mut signature: JsonValue =
+        serde_json::from_slice(&fs::read(&signature_path).expect("read context signature"))
+            .expect("decode context signature");
+    signature["dsseEnvelope"]["payload"] = json!(STANDARD.encode(b"{}"));
+    fs::write(
+        &signature_path,
+        serde_json::to_vec(&signature).expect("encode changed context signature"),
+    )
+    .expect("write changed context signature");
+
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("release_run_invalid:context_signature")
     );
 }
 

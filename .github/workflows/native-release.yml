@@ -97,6 +97,7 @@ jobs:
           EA_WORKFLOW_DIGEST: ${{ steps.validate-attestation-run.outputs.ea_workflow_digest }}
           EA_SIGNER_WORKFLOW: agent-ix/engineering-assurance/.github/workflows/release-attestation.yml
           PACKAGE_PREDICATE_TYPE: https://schemas.agent-ix.ai/attestation/release-assurance-package/v1
+          CONTEXT_PREDICATE_TYPE: https://schemas.agent-ix.ai/attestation/release-assurance-context/v1
         run: |
           set -euo pipefail
           test -n "$EA_WORKFLOW_DIGEST" || {
@@ -124,6 +125,25 @@ jobs:
             echo "::error::verified package signer repository ID differs from the current repository ID" >&2
             exit 1
           }
+          gh attestation verify \
+            "$RUNNER_TEMP/tag-run-artifacts/sealed-assurance-package/release-context.json" \
+            --bundle "$RUNNER_TEMP/tag-run-artifacts/sealed-assurance-package/release-context.sigstore.json" \
+            --custom-trusted-root "$RUNNER_TEMP/github-sigstore-trusted-root.jsonl" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-repo agent-ix/engineering-assurance \
+            --signer-workflow "$EA_SIGNER_WORKFLOW" \
+            --signer-digest "$EA_WORKFLOW_DIGEST" \
+            --source-ref "refs/tags/$TAG" \
+            --predicate-type "$CONTEXT_PREDICATE_TYPE" \
+            --format json > "$RUNNER_TEMP/context-signature-verification.json"
+          jq -e --arg expected "$expected_source_repo_id" '
+            length > 0 and all(.[];
+              (.verificationResult.signature.certificate.sourceRepositoryIdentifier | tostring) == $expected
+            )
+          ' "$RUNNER_TEMP/context-signature-verification.json" > /dev/null || {
+            echo "::error::verified release-context signer repository ID differs from the current repository ID" >&2
+            exit 1
+          }
           jq -n \
             --arg sourceRepository "$GITHUB_REPOSITORY" \
             --arg sourceRepositoryId "$expected_source_repo_id" \
@@ -132,9 +152,10 @@ jobs:
             --arg signerWorkflow "$EA_SIGNER_WORKFLOW" \
             --arg signerDigest "$EA_WORKFLOW_DIGEST" \
             --arg predicateType "$PACKAGE_PREDICATE_TYPE" \
-            '{protocol:"quoin.package-signature-verification-policy/v1",sourceRepository:$sourceRepository,sourceRepositoryId:$sourceRepositoryId,sourceRef:$sourceRef,signerRepository:$signerRepository,signerWorkflow:$signerWorkflow,signerDigest:$signerDigest,predicateType:$predicateType}' \
+            --arg contextPredicateType "$CONTEXT_PREDICATE_TYPE" \
+            '{protocol:"quoin.package-signature-verification-policy/v1",sourceRepository:$sourceRepository,sourceRepositoryId:$sourceRepositoryId,sourceRef:$sourceRef,signerRepository:$signerRepository,signerWorkflow:$signerWorkflow,signerDigest:$signerDigest,predicateType:$predicateType,contextPredicateType:$contextPredicateType}' \
             > "$RUNNER_TEMP/package-signature-verification-policy.json"
-          printf 'GitHub CLI independently verified the EA package signature for %s under the pinned workflow and predicate policy.\n' \
+          printf 'GitHub CLI independently verified the EA package and release-context signatures for %s under the pinned workflow and predicate policy.\n' \
             "$TAG" >> "$GITHUB_STEP_SUMMARY"
           printf 'Verified certificate repository ID: %s (policy retained with release assets).\n' \
             "$expected_source_repo_id" >> "$GITHUB_STEP_SUMMARY"
@@ -149,6 +170,8 @@ jobs:
           cp -R -- "$RUNNER_TEMP/tag-run-artifacts/sealed-assurance-package/." "$stage/sealed-assurance-package/"
           install -m 0644 -- "$RUNNER_TEMP/package-signature-verification.json" \
             "$stage/package-verification/package-signature-verification.json"
+          install -m 0644 -- "$RUNNER_TEMP/context-signature-verification.json" \
+            "$stage/package-verification/context-signature-verification.json"
           install -m 0644 -- "$RUNNER_TEMP/github-sigstore-trusted-root.jsonl" \
             "$stage/package-verification/github-sigstore-trusted-root.jsonl"
           install -m 0644 -- "$RUNNER_TEMP/package-signature-verification-policy.json" \
@@ -214,15 +237,16 @@ jobs:
             "$RUNNER_TEMP/release-run-artifacts/release-artifacts"/* \
             "$RUNNER_TEMP/release-run-artifacts/sealed-assurance-package"/* \
             "$RUNNER_TEMP/release-run-artifacts/package-verification/package-signature-verification.json#package-signature-verification.json" \
+            "$RUNNER_TEMP/release-run-artifacts/package-verification/context-signature-verification.json#context-signature-verification.json" \
             "$RUNNER_TEMP/release-run-artifacts/package-verification/github-sigstore-trusted-root.jsonl#github-sigstore-trusted-root.jsonl" \
             "$RUNNER_TEMP/release-run-artifacts/package-verification/package-signature-verification-policy.json#package-signature-verification-policy.json" \
             "$RUNNER_TEMP/release-run-artifacts/report/release-assurance-report.html#release-assurance-report.html"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
             > "$RUNNER_TEMP/release-notes.md"
-          printf '\n## Assurance evidence\n\n- [Standalone assurance report](https://github.com/%s/releases/download/%s/release-assurance-report.html)\n- [Complete signed assurance package](https://github.com/%s/releases/download/%s/release-assurance-package.tar.gz)\n- [Independent package-signature verification](https://github.com/%s/releases/download/%s/package-signature-verification.json)\n- [Package-signature verification policy](https://github.com/%s/releases/download/%s/package-signature-verification-policy.json)\n- [GitHub Sigstore trusted root](https://github.com/%s/releases/download/%s/github-sigstore-trusted-root.jsonl)\n' \
+          printf '\n## Assurance evidence\n\n- [Standalone assurance report](https://github.com/%s/releases/download/%s/release-assurance-report.html)\n- [Complete signed assurance package](https://github.com/%s/releases/download/%s/release-assurance-package.tar.gz)\n- [Independent package-signature verification](https://github.com/%s/releases/download/%s/package-signature-verification.json)\n- [Independent release-context verification](https://github.com/%s/releases/download/%s/context-signature-verification.json)\n- [Package-signature verification policy](https://github.com/%s/releases/download/%s/package-signature-verification-policy.json)\n- [GitHub Sigstore trusted root](https://github.com/%s/releases/download/%s/github-sigstore-trusted-root.jsonl)\n' \
             "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" \
             "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" \
-            "$GITHUB_REPOSITORY" "$TAG" \
+            "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" \
             >> "$RUNNER_TEMP/release-notes.md"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
@@ -245,6 +269,7 @@ jobs:
             --pattern package-manifest.sigstore.json \
             --pattern release-assurance-package.tar.gz \
             --pattern release-context.json \
+            --pattern release-context.sigstore.json \
             --pattern verification-receipt.json \
             --dir "$RUNNER_TEMP/restored-release/sealed-assurance-package"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
@@ -252,6 +277,7 @@ jobs:
             --dir "$RUNNER_TEMP/restored-release/report"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern package-signature-verification.json \
+            --pattern context-signature-verification.json \
             --pattern github-sigstore-trusted-root.jsonl \
             --pattern package-signature-verification-policy.json \
             --dir "$RUNNER_TEMP/restored-release/package-verification"

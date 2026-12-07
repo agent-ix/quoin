@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, String>;
 
+const EA_TOOLING_TAG: &str = "v0.16.0";
+
 #[derive(Clone, Copy)]
 pub(crate) struct RunArguments<'a> {
     pub(crate) run_json_path: &'a str,
@@ -68,8 +70,11 @@ struct ReleaseContext {
     commit: String,
     run_id: String,
     run_attempt: String,
+    tooling_tag: String,
     package_id: String,
     manifest_sha256: String,
+    manifest_signature_sha256: String,
+    receipt_sha256: String,
     archive_sha256: String,
     policy_sha256: String,
 }
@@ -227,6 +232,7 @@ fn validate_artifacts(
         "package-manifest.sigstore.json".to_owned(),
         "release-assurance-package.tar.gz".to_owned(),
         "release-context.json".to_owned(),
+        "release-context.sigstore.json".to_owned(),
         "verification-receipt.json".to_owned(),
     ]);
     if release_files.keys().cloned().collect::<BTreeSet<_>>() != expected_release_files
@@ -239,12 +245,13 @@ fn validate_artifacts(
     let context_bytes = read_bounded_file(context_path, 64 * 1024)?;
     let context: ReleaseContext = serde_json::from_slice(&context_bytes)
         .map_err(|_| "release_run_invalid:release_context".to_owned())?;
-    if context.protocol != "engineering-assurance.release-package-binding/v1"
+    if context.protocol != "engineering-assurance.release-package-binding/v2"
         || context.repository != expected.repository
         || context.tag != expected.tag
         || context.commit != expected.commit
         || context.run_id != expected.run_id
         || context.run_attempt != expected.attempt
+        || context.tooling_tag != EA_TOOLING_TAG
         || context.package_id.is_empty()
         || !is_sha256_digest(&context.policy_sha256)
     {
@@ -269,9 +276,17 @@ fn validate_artifacts(
     }
     let signature_path = required_file(&package_files, "package-manifest.sigstore.json")?;
     let signature_bytes = read_bounded_file(signature_path, 16 * 1024 * 1024)?;
-    validate_package_signature(&signature_bytes, &manifest, &context)?;
+    let context_signature_path = required_file(&package_files, "release-context.sigstore.json")?;
+    let context_signature_bytes = read_bounded_file(context_signature_path, 16 * 1024 * 1024)?;
     let receipt_path = required_file(&package_files, "verification-receipt.json")?;
     let receipt_bytes = read_bounded_file(receipt_path, 1024 * 1024)?;
+    if sha256_hex(&signature_bytes) != context.manifest_signature_sha256
+        || sha256_hex(&receipt_bytes) != context.receipt_sha256
+    {
+        return Err("release_run_invalid:release_context_digest".to_owned());
+    }
+    validate_package_signature(&signature_bytes, &manifest, &context)?;
+    validate_context_signature(&context_signature_bytes, &context_bytes, &context)?;
     validate_verification_receipt(&receipt_bytes, &context)?;
     let members = manifest
         .get("members")
@@ -281,14 +296,97 @@ fn validate_artifacts(
 }
 
 #[implements("FR-112-AC-7")]
+/// Check that the context bundle names the exact context bytes and protocol.
+/// The publisher separately verifies its Sigstore signature with GitHub CLI.
+fn validate_context_signature(
+    bytes: &[u8],
+    context_bytes: &[u8],
+    context: &ReleaseContext,
+) -> Result<()> {
+    let bundle: Value = serde_json::from_slice(bytes)
+        .map_err(|_| "release_run_invalid:context_signature".to_owned())?;
+    if bundle.get("mediaType").and_then(Value::as_str)
+        != Some("application/vnd.dev.sigstore.bundle.v0.3+json")
+    {
+        return Err("release_run_invalid:context_signature".to_owned());
+    }
+    let envelope = bundle
+        .get("dsseEnvelope")
+        .ok_or_else(|| "release_run_invalid:context_signature".to_owned())?;
+    let signatures = envelope
+        .get("signatures")
+        .and_then(Value::as_array)
+        .filter(|signatures| !signatures.is_empty())
+        .ok_or_else(|| "release_run_invalid:context_signature".to_owned())?;
+    if envelope.get("payloadType").and_then(Value::as_str) != Some("application/vnd.in-toto+json")
+        || signatures.iter().any(|signature| {
+            signature
+                .get("sig")
+                .and_then(Value::as_str)
+                .and_then(|encoded| {
+                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).ok()
+                })
+                .is_none_or(|decoded| decoded.is_empty())
+        })
+    {
+        return Err("release_run_invalid:context_signature".to_owned());
+    }
+    let verification_material = bundle
+        .get("verificationMaterial")
+        .ok_or_else(|| "release_run_invalid:context_signature".to_owned())?;
+    let has_certificate = verification_material
+        .pointer("/certificate/rawBytes")
+        .and_then(Value::as_str)
+        .and_then(|encoded| {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).ok()
+        })
+        .is_some_and(|decoded| !decoded.is_empty());
+    let has_transparency_entry = verification_material
+        .get("tlogEntries")
+        .and_then(Value::as_array)
+        .is_some_and(|entries| !entries.is_empty());
+    if !has_certificate && !has_transparency_entry {
+        return Err("release_run_invalid:context_signature".to_owned());
+    }
+    let payload = envelope
+        .get("payload")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "release_run_invalid:context_signature".to_owned())?;
+    let payload = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, payload)
+        .map_err(|_| "release_run_invalid:context_signature".to_owned())?;
+    let statement: Value = serde_json::from_slice(&payload)
+        .map_err(|_| "release_run_invalid:context_signature".to_owned())?;
+    let subject = statement
+        .get("subject")
+        .and_then(Value::as_array)
+        .and_then(|subjects| (subjects.len() == 1).then(|| subjects.first()).flatten())
+        .ok_or_else(|| "release_run_invalid:context_signature".to_owned())?;
+    if subject.get("name").and_then(Value::as_str) != Some("release-context.json")
+        || subject.pointer("/digest/sha256").and_then(Value::as_str)
+            != Some(sha256_hex(context_bytes).as_str())
+        || statement.get("predicateType").and_then(Value::as_str)
+            != Some("https://schemas.agent-ix.ai/attestation/release-assurance-context/v1")
+        || statement
+            .pointer("/predicate/protocol")
+            .and_then(Value::as_str)
+            != Some("engineering-assurance.release-context-predicate/v1")
+        || context.protocol != "engineering-assurance.release-package-binding/v2"
+    {
+        return Err("release_run_invalid:context_signature".to_owned());
+    }
+    Ok(())
+}
+
+#[implements("FR-112-AC-7")]
 fn validate_referenced_workflows(
     workflows: &[ReferencedWorkflow],
     tag: &str,
     commit: &str,
 ) -> Result<()> {
     let local_path = format!("agent-ix/quoin/.github/workflows/native-release-build.yml@{commit}");
-    let external_path =
-        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.15.0";
+    let external_path = format!(
+        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@{EA_TOOLING_TAG}"
+    );
     let mut local = false;
     let mut external = false;
     for workflow in workflows {
@@ -298,9 +396,9 @@ fn validate_referenced_workflows(
             }
             local = true;
         } else if workflow.path == external_path {
-            // This immutable annotated-tag object identifies the reviewed v0.15.0 reusable workflow.
-            if workflow.r#ref != "refs/tags/v0.15.0"
-                || workflow.sha != "301ec3e03d03262bed9f0873dc4c79c56044f7d7"
+            // This immutable annotated-tag object identifies the reviewed v0.16.0 reusable workflow.
+            if workflow.r#ref != format!("refs/tags/{EA_TOOLING_TAG}")
+                || workflow.sha != "5d7b662281268fbd284b5e91bfad501bde93afe8"
                 || external
             {
                 return Err("release_run_invalid:workflow_source".to_owned());
