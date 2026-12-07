@@ -1039,10 +1039,32 @@ fn tc_fr112_release_run_checker_rejects_a_context_signature_for_different_bytes(
     let signature_path = artifacts
         .join("sealed-assurance-package")
         .join("release-context.sigstore.json");
+    let context_bytes = fs::read(
+        artifacts
+            .join("sealed-assurance-package")
+            .join("release-context.json"),
+    )
+    .expect("read release context");
+    let actual_digest = format!("{:x}", Sha256::digest(&context_bytes));
+    let mut wrong_digest = "f".repeat(64);
+    if actual_digest == wrong_digest {
+        wrong_digest.replace_range(..1, "e");
+    }
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": "release-context.json",
+            "digest": {"sha256": wrong_digest}
+        }],
+        "predicateType": "https://schemas.agent-ix.ai/attestation/release-assurance-context/v1",
+        "predicate": {"protocol": "engineering-assurance.release-context-predicate/v1"}
+    });
     let mut signature: JsonValue =
         serde_json::from_slice(&fs::read(&signature_path).expect("read context signature"))
             .expect("decode context signature");
-    signature["dsseEnvelope"]["payload"] = json!(STANDARD.encode(b"{}"));
+    signature["dsseEnvelope"]["payload"] = json!(STANDARD.encode(
+        serde_json::to_vec(&statement).expect("encode context statement with wrong digest")
+    ));
     fs::write(
         &signature_path,
         serde_json::to_vec(&signature).expect("encode changed context signature"),
