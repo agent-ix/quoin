@@ -127,6 +127,7 @@ enum VerificationCheckCode {
     SubjectMismatch,
     PackageIntegrityVerified,
     PackageIntegrityFailure,
+    TrustEstablished,
     TrustUntrusted,
     VerificationUnavailable,
 }
@@ -456,12 +457,16 @@ fn validate_verification_receipt(bytes: &[u8], context: &ReleaseContext) -> Resu
         if check.state != VerificationCheckState::Satisfied {
             return Err("release_run_invalid:verification_receipt".to_owned());
         }
+        if matches!(required.as_str(), "package_signature" | "trust_policy")
+            && check.code != VerificationCheckCode::TrustEstablished
+        {
+            return Err("release_run_invalid:verification_receipt".to_owned());
+        }
         if required == "package_signature"
-            && (check.code != VerificationCheckCode::TrustUntrusted
-                || !check
-                    .paths
-                    .iter()
-                    .any(|path| path == "attestations/package-manifest.sigstore.json"))
+            && !check
+                .paths
+                .iter()
+                .any(|path| path == "attestations/package-manifest.sigstore.json")
         {
             return Err("release_run_invalid:verification_receipt".to_owned());
         }

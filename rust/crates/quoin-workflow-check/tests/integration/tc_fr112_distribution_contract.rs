@@ -647,7 +647,14 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
         "current": "satisfied",
         "checks": required_check_ids.iter().map(|check_id| json!({
             "checkId": check_id,
-            "code": "trust_untrusted",
+            "code": match *check_id {
+                "package_inventory" => "package_integrity_verified",
+                "frozen_evidence_set" | "subject_identity" => "subject_mismatch",
+                "report_consistency" => "evidence_incomplete",
+                "factual_outcomes" => "facts_failed",
+                "producer_attestations" | "trust_policy" | "package_signature" => "trust_established",
+                _ => unreachable!("all required check ids are listed above"),
+            },
             "state": "satisfied",
             "message": "fixture check",
             "paths": if *check_id == "package_signature" { vec!["attestations/package-manifest.sigstore.json"] } else { Vec::<&str>::new() }
@@ -875,6 +882,37 @@ fn tc_fr112_release_run_checker_binds_receipt_signature_and_bounded_inputs() {
         "accepted an unknown receipt check code"
     );
 
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let receipt_path = artifacts
+        .join("sealed-assurance-package")
+        .join("verification-receipt.json");
+    let mut receipt: JsonValue =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+            .expect("decode receipt");
+    let signature_check = receipt["checks"]
+        .as_array_mut()
+        .and_then(|checks| {
+            checks
+                .iter_mut()
+                .find(|check| check["checkId"] == "package_signature")
+        })
+        .expect("package-signature check");
+    signature_check["code"] = json!("trust_untrusted");
+    fs::write(
+        &receipt_path,
+        serde_json::to_vec(&receipt).expect("encode bad receipt"),
+    )
+    .expect("write bad receipt");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted untrusted package signature with satisfied state"
+    );
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_bounds_context_and_manifest_reads() {
     let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
     fs::write(
         artifacts
