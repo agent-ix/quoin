@@ -15,6 +15,7 @@
 
 mod assurance;
 mod binding;
+mod composed_proof;
 mod independence;
 mod mock;
 mod run;
@@ -28,6 +29,9 @@ pub use assurance::{
     StoredAssuranceRecord,
 };
 pub use binding::{Binding, BindingsFile, EvidenceLineage};
+pub use composed_proof::{
+    ComposedProofEvidenceRecord, CompositionCurrentness, NativeCompositionEvidence,
+};
 pub use independence::{
     IndependenceAssessment, IndependenceDimension, IndependenceDimensionAssessment,
     IndependencePolicy, IndependenceRequirement, IndependenceStatus,

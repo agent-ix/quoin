@@ -21,6 +21,7 @@
 //! this module, and a reader asking which applies gets the answer from the
 //! signature.
 
+use ix_trace_rs::implements;
 use quoin_evidence_types::{IndependenceAssessment, TrustAssessment};
 
 use crate::case::{AssuranceCase, CaseNode, LeafEvidence, NodeKind, NodeStatus};
@@ -42,6 +43,7 @@ fn mark(status: NodeStatus) -> &'static str {
 
 /// Render the case as markdown.
 #[must_use]
+#[implements("FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24", "FR-040-AC-25")]
 pub fn render_case(assurance: &RenderableCase) -> String {
     let mut lines: Vec<String> = vec!["# Assurance case".to_owned(), String::new()];
 
@@ -119,7 +121,70 @@ pub fn render_case(assurance: &RenderableCase) -> String {
         assurance.evidence_independence.as_deref().unwrap_or(&[]),
     ));
     lines.extend(formalization_section(&assurance.formalization_records));
+    lines.extend(unmatched_native_evidence_section(
+        &assurance.unmatched_native_evidence,
+    ));
     lines.join("\n")
+}
+
+fn unmatched_native_evidence_section(
+    evidence: &[crate::case::UnmatchedNativeEvidence],
+) -> Vec<String> {
+    if evidence.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![
+        "## Unmatched native composition evidence".to_owned(),
+        String::new(),
+    ];
+    for item in evidence {
+        let reason = match item.reason {
+            crate::case::UnmatchedNativeEvidenceReason::NoMatchingObligation => {
+                "no obligation has this source claim id"
+            }
+            crate::case::UnmatchedNativeEvidenceReason::MultipleMatchingObligations => {
+                "multiple obligations have this source claim id"
+            }
+            crate::case::UnmatchedNativeEvidenceReason::ObligationNotRendered => {
+                "the unique obligation is not rendered in a claim tree"
+            }
+        };
+        lines.push(format!(
+            "- record `{}` from producer `{}` for source claim `{}`: {reason}",
+            item.evidence.record.record_id,
+            item.evidence.record.producer_identity,
+            item.evidence.record.source_claim_id
+        ));
+        lines.extend(render_native_pair(&item.evidence, "  "));
+    }
+    lines.push(String::new());
+    lines
+}
+
+fn render_native_pair(
+    evidence: &quoin_evidence::types::NativeCompositionEvidence,
+    indent: &str,
+) -> Vec<String> {
+    let currentness = match evidence.currentness {
+        quoin_evidence::types::CompositionCurrentness::Current => "current",
+        quoin_evidence::types::CompositionCurrentness::Stale => "stale",
+        quoin_evidence::types::CompositionCurrentness::Unavailable => "unavailable",
+    };
+    let mut lines = vec![format!("{indent}- request currentness: {currentness}")];
+    match serde_json::to_string_pretty(&evidence.record) {
+        Ok(json) => {
+            lines.push(format!(
+                "{indent}- retained record (complete request/result):"
+            ));
+            lines.push(format!("{indent}  ```json"));
+            lines.extend(json.lines().map(|line| format!("{indent}  {line}")));
+            lines.push(format!("{indent}  ```"));
+        }
+        Err(error) => lines.push(format!(
+            "{indent}- retained record could not render: {error}"
+        )),
+    }
+    lines
 }
 
 /// The producer-reliance section, or nothing when there is no reliance.
@@ -229,6 +294,9 @@ fn render_node(node: &CaseNode, depth: usize) -> Vec<String> {
         for item in analysis_evidence {
             out.push(format!("{indent}  - analysis evidence: {item}"));
         }
+    }
+    for evidence in &node.native_composition_evidence {
+        out.extend(render_native_pair(evidence, &format!("{indent}  ")));
     }
     for child in &node.children {
         out.extend(render_node(child, depth + 1));
@@ -511,5 +579,78 @@ mod formalization_tests {
         assert!(rendered.contains("formalization evidence:"));
         assert!(rendered.contains("\"state\":\"rejected\""));
         assert!(rendered.contains("type check failed"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "test fixtures may panic")]
+mod composition_tests {
+    use super::{RenderableCase, render_case};
+    use crate::case::{
+        AssuranceCase, CaseNode, NodeKind, NodeStatus, UnmatchedNativeEvidence,
+        UnmatchedNativeEvidenceReason,
+    };
+    use ix_trace_rs::trace;
+    use quoin_evidence::types::{CompositionCurrentness, NativeCompositionEvidence};
+
+    #[trace("FR-040-AC-22", "FR-040-AC-25")]
+    #[test]
+    fn matched_and_unmatched_pairs_render_from_the_same_case_facts() {
+        let evidence = NativeCompositionEvidence {
+            record: quoin_evidence::types::ComposedProofEvidenceRecord {
+                record_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                producer_identity: "planner-producer".to_owned(),
+                source_claim_id: "FR-1-AC-1".to_owned(),
+                pair: serde_json::json!({
+                    "format":"quire.planner-result/v1",
+                    "request":{"assumptions":["A1"],"fairness":"weak"},
+                    "result":{"value":"unsupported","trust":"untrusted","certification":"uncertified"}
+                }),
+            },
+            currentness: CompositionCurrentness::Stale,
+        };
+        let case = AssuranceCase {
+            claims: vec![CaseNode {
+                id: "FR-1-AC-1".to_owned(),
+                kind: NodeKind::Solution,
+                statement: "composition obligation".to_owned(),
+                status: NodeStatus::Open,
+                because: Some("auditor result remains open".to_owned()),
+                evidence: None,
+                analysis_evidence: None,
+                native_composition_evidence: vec![evidence.clone()],
+                children: Vec::new(),
+                context: Vec::new(),
+            }],
+            reason: None,
+            unreachable: Vec::new(),
+            unreadable: Vec::new(),
+            producer_trust: Vec::new(),
+            evidence_independence: None,
+            formalization_records: Vec::new(),
+            unmatched_native_evidence: vec![UnmatchedNativeEvidence {
+                evidence,
+                reason: UnmatchedNativeEvidenceReason::MultipleMatchingObligations,
+            }],
+        };
+        let json = serde_json::to_value(&case).expect("case serializes");
+        let typed: RenderableCase =
+            serde_json::from_value(json.clone()).expect("case is renderable");
+        let markdown = render_case(&typed);
+        for fact in [
+            "unsupported",
+            "assumptions",
+            "A1",
+            "fairness",
+            "weak",
+            "untrusted",
+            "uncertified",
+            "stale",
+        ] {
+            assert!(json.to_string().contains(fact), "JSON is missing {fact}");
+            assert!(markdown.contains(fact), "Markdown is missing {fact}");
+        }
+        assert!(markdown.contains("Unmatched native composition evidence"));
+        assert!(markdown.contains("multiple obligations have this source claim id"));
     }
 }

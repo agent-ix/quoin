@@ -29,6 +29,7 @@ workspace = true
 [dependencies]
 ix-trace-rs = { workspace = true }
 filament-analyze = { workspace = true }
+fsl-replay = { workspace = true }
 quoin-quire-types = { workspace = true }
 base64 = { workspace = true }
 quoin-store = { workspace = true }

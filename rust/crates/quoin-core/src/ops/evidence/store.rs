@@ -11,6 +11,7 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::SuiteId;
+use quoin_evidence::composed_proof::read_composed_proof_records;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::mock_inspection::mock_inspection_input;
 use quoin_evidence::store::{
@@ -118,7 +119,7 @@ pub fn trust_assessments(
 /// - [`CoreErrorCode::Refused`] when the request exceeds
 ///   [`MAX_AUDIT_INPUTS_BYTES`], or when the store cannot be read.
 /// - [`CoreErrorCode::Io`] when no evidence host was granted.
-#[implements("FR-065-CON-4")]
+#[implements("FR-065-CON-4", "FR-030-AC-43", "FR-030-AC-45")]
 pub fn audit_inputs(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,
@@ -131,6 +132,7 @@ pub fn audit_inputs(
     let host = host(capabilities, op)?;
     let payload = host.with_store(Path::new(&request.repo), &mut |source| {
         let mut skipped = Vec::new();
+        let mut unreadable_composed_proofs = Vec::new();
         let bindings = read_bindings(source)
             .map_err(|e| map_error(&e, op))?
             .bindings;
@@ -138,6 +140,8 @@ pub fn audit_inputs(
         let scans = latest_scans(source, &mut skipped).map_err(|e| map_error(&e, op))?;
         let (mock_inspection_suites, injections) =
             mock_inspection_input(source).map_err(|e| map_error(&e, op))?;
+        let composed_proofs = read_composed_proof_records(source, &mut unreadable_composed_proofs)
+            .map_err(|e| map_error(&e, op))?;
 
         // `None` — the tool reported no rule count — stays out of this list.
         // The check is silent for it rather than guessing, which is the same
@@ -176,6 +180,8 @@ pub fn audit_inputs(
             mock_inspection_suites,
             vacuous_scan_suites,
             independence,
+            composed_proofs,
+            unreadable_composed_proofs,
             skipped,
         })
     })?;

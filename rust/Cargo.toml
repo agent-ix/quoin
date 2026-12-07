@@ -81,6 +81,7 @@ packageurl = "=0.7.1"
 quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.64.1" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", branch = "main" }
 filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", tag = "v0.1.0" }
+fsl-replay = { git = "https://github.com/agent-ix/filament-spec-language", rev = "38107e77a2ab8eddbea324d40dca29ae1af0e1c7" }
 filament-contract-model = { git = "https://github.com/agent-ix/filament-contract-ir", branch = "main", version = "=0.1.0" }
 quire-canonical = { git = "https://github.com/agent-ix/quire-canonical", branch = "main", features = ["serde_json"] }
 ix-cli-kit = { git = "https://github.com/agent-ix/ix-cli-kit", branch = "main" }

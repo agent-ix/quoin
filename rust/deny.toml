@@ -337,6 +337,7 @@ allow-git = [
     # VER-80: the report validator quoin-evidence links, and its transitive
     # agent-ix git crates.
     "https://github.com/agent-ix/filament-analyze",
+    "https://github.com/agent-ix/filament-spec-language",
     "https://github.com/agent-ix/filament-contract-ir",
     "https://github.com/agent-ix/filament-verification-contracts",
     "https://github.com/agent-ix/filament-exact",

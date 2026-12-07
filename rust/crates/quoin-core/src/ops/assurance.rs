@@ -87,7 +87,7 @@ pub const MAX_BUILD_CASE_BYTES: usize = 16 * 1024 * 1024;
 /// - [`CoreErrorCode::Refused`] when the request exceeds [`MAX_BUILD_CASE_BYTES`].
 ///
 /// [`CaseInput`]: quoin_assurance::CaseInput
-#[implements("FR-065-CON-4")]
+#[implements("FR-065-CON-4", "FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24")]
 pub fn build_case(request: &serde_json::Value) -> Result<Response, CoreError> {
     // Measured on the parsed value rather than on raw stdin: the dispatcher
     // has already read and parsed the stream, so this is the honest place to

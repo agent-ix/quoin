@@ -55,6 +55,7 @@ pub const OPERATIONS: &[&str] = &[
     "evidence.parse_policy",
     "evidence.parse_results",
     "evidence.record",
+    "evidence.record_composed_proof",
     "evidence.discharge_report",
     "evidence.inward_completeness",
     "evidence.record_customer_artifact",
@@ -182,6 +183,9 @@ pub fn dispatch(
         "evidence.inspect_mocks" => crate::ops::evidence::inspect_mocks(request, capabilities),
         "evidence.record_experiment" => {
             crate::ops::evidence::record_experiment(request, capabilities)
+        }
+        "evidence.record_composed_proof" => {
+            crate::ops::evidence::record_composed_proof(request, capabilities)
         }
         "evidence.approval_subject" => evidence::approval_subject(request),
         "evidence.record_discharge" => evidence::record_discharge(request, capabilities),

@@ -34,7 +34,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use quoin_evidence::types::Binding;
+use ix_trace_rs::implements;
+use quoin_evidence::types::{Binding, CompositionCurrentness, NativeCompositionEvidence};
 use quoin_finding_types::{Finding, UnevaluatedCheck};
 use quoin_quire_types::Obligation;
 use serde::{Deserialize, Serialize};
@@ -86,7 +87,7 @@ pub enum NodeStatus {
 }
 
 /// One node of the case tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaseNode {
     /// The document or obligation id.
@@ -107,6 +108,9 @@ pub struct CaseNode {
     /// FR-153/FR-078 items for an Analysis solution's exact target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis_evidence: Option<Vec<serde_json::Value>>,
+    /// Native composed-proof records joined to this exact obligation id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_composition_evidence: Vec<NativeCompositionEvidence>,
     /// Sub-claims first, then evidence.
     pub children: Vec<CaseNode>,
     /// Descriptive context and dialectic nodes attached to this node.
@@ -143,6 +147,28 @@ pub struct Unreadable {
     pub reason: String,
 }
 
+/// Why native evidence could not attach to an assurance-case solution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnmatchedNativeEvidenceReason {
+    /// No Quire obligation has this exact id.
+    NoMatchingObligation,
+    /// More than one Quire obligation has this exact id.
+    MultipleMatchingObligations,
+    /// The unique obligation is not represented in the rendered claim trees.
+    ObligationNotRendered,
+}
+
+/// Native evidence retained at case level when it cannot attach to one solution.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct UnmatchedNativeEvidence {
+    /// The full original result, producer metadata, and currentness state.
+    pub evidence: NativeCompositionEvidence,
+    /// The exact reason no solution node received it.
+    pub reason: UnmatchedNativeEvidenceReason,
+}
+
 /// The built case.
 ///
 /// # The payload is `camelCase`, the request is `snake_case`
@@ -170,7 +196,7 @@ pub struct Unreadable {
 /// Stating that as two structs would work and would drift. Stating it as two
 /// parameters means the compiler carries the distinction, and a reader asking
 /// "is this field read here?" gets the answer from the signature.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AssuranceCase<Trust = serde_json::Value, Independence = serde_json::Value> {
     /// Top-level claims, one tree each.
@@ -214,6 +240,9 @@ pub struct AssuranceCase<Trust = serde_json::Value, Independence = serde_json::V
     /// Validated FR-071 records, preserving their full source-authored tuples.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub formalization_records: Vec<FormalizationRecordView>,
+    /// Native proof evidence with no exact single obligation target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmatched_native_evidence: Vec<UnmatchedNativeEvidence>,
 }
 
 /// What the view is given to read.
@@ -270,6 +299,9 @@ pub struct CaseInput {
     /// Validated FR-071 records joined to Quire rows by the CLI.
     #[serde(default)]
     pub formalization_records: Option<Vec<FormalizationRecordView>>,
+    /// QSL pairs adapted against caller-supplied current requests.
+    #[serde(default)]
+    pub native_composition_evidence: Option<Vec<NativeCompositionEvidence>>,
 }
 
 /// The edge verbs that mean "this document elaborates that one".
@@ -288,6 +320,7 @@ const DOWNWARD_FROM_CHILD: [&str; 6] = [
 /// child→parent direction the corpus actually authors: an FR says it
 /// `traces_to` an `StR`, not the other way round.
 #[must_use]
+#[implements("FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24", "FR-040-AC-25")]
 pub fn build_case(input: &CaseInput) -> AssuranceCase {
     // Case-insensitive: `--claim-type str`, `STR` or `Hazard` used to match by
     // `===` against the authored `type:` and silently produce an empty case —
@@ -411,6 +444,54 @@ pub fn build_case(input: &CaseInput) -> AssuranceCase {
         None
     };
 
+    let mut unmatched_native_evidence = Vec::new();
+    for evidence in input
+        .native_composition_evidence
+        .as_deref()
+        .unwrap_or_default()
+    {
+        let target = evidence.record.source_claim_id.as_str();
+        let mut matches = input
+            .obligations
+            .iter()
+            .filter(|obligation| obligation.id == target);
+        if matches.next().is_none() {
+            unmatched_native_evidence.push(UnmatchedNativeEvidence {
+                evidence: evidence.clone(),
+                reason: UnmatchedNativeEvidenceReason::NoMatchingObligation,
+            });
+            continue;
+        }
+        if matches.next().is_some() {
+            unmatched_native_evidence.push(UnmatchedNativeEvidence {
+                evidence: evidence.clone(),
+                reason: UnmatchedNativeEvidenceReason::MultipleMatchingObligations,
+            });
+            continue;
+        }
+        if !attach_native_evidence(&mut claims, target, evidence) {
+            unmatched_native_evidence.push(UnmatchedNativeEvidence {
+                evidence: evidence.clone(),
+                reason: UnmatchedNativeEvidenceReason::ObligationNotRendered,
+            });
+        }
+    }
+    for claim in &mut claims {
+        sort_native_evidence(claim);
+    }
+    unmatched_native_evidence.sort_by(|left, right| {
+        left.evidence
+            .record
+            .source_claim_id
+            .cmp(&right.evidence.record.source_claim_id)
+            .then_with(|| {
+                left.evidence
+                    .record
+                    .record_id
+                    .cmp(&right.evidence.record.record_id)
+            })
+    });
+
     AssuranceCase {
         claims,
         reason,
@@ -422,6 +503,35 @@ pub fn build_case(input: &CaseInput) -> AssuranceCase {
             .as_deref()
             .map(|values| sorted_by_key(values, "obligation")),
         formalization_records: input.formalization_records.clone().unwrap_or_default(),
+        unmatched_native_evidence,
+    }
+}
+
+fn attach_native_evidence(
+    nodes: &mut [CaseNode],
+    obligation_id: &str,
+    evidence: &NativeCompositionEvidence,
+) -> bool {
+    let mut attached = false;
+    for node in nodes {
+        if node.kind == NodeKind::Solution && node.id == obligation_id {
+            node.native_composition_evidence.push(evidence.clone());
+            attached = true;
+        }
+        attached |= attach_native_evidence(&mut node.children, obligation_id, evidence);
+        attached |= attach_native_evidence(&mut node.context, obligation_id, evidence);
+    }
+    attached
+}
+
+fn sort_native_evidence(node: &mut CaseNode) {
+    node.native_composition_evidence
+        .sort_by(|left, right| left.record.record_id.cmp(&right.record.record_id));
+    for child in &mut node.children {
+        sort_native_evidence(child);
+    }
+    for context in &mut node.context {
+        sort_native_evidence(context);
     }
 }
 
@@ -555,6 +665,7 @@ fn node_for(
         because,
         evidence: None,
         analysis_evidence: None,
+        native_composition_evidence: Vec::new(),
         children: parts,
         context: context_for(id, by_id),
     }
@@ -629,6 +740,7 @@ fn context_for(id: &str, by_id: &BTreeMap<String, &serde_json::Value>) -> Vec<Ca
                 because: (!valid).then(|| format!("mitigates target {target} not found")),
                 evidence: None,
                 analysis_evidence: None,
+                native_composition_evidence: Vec::new(),
                 children: Vec::new(),
                 context: Vec::new(),
             })
@@ -710,7 +822,8 @@ fn string_of(value: &serde_json::Value) -> String {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::AssuranceCase;
+    use super::{AssuranceCase, CompositionCurrentness, UnmatchedNativeEvidenceReason, build_case};
+    use ix_trace_rs::trace;
 
     /// A complete case payload, in the shape [`AssuranceCase`] serialises.
     fn case() -> serde_json::Value {
@@ -768,5 +881,87 @@ mod tests {
                 "an unknown field at {pointer} must be refused"
             );
         }
+    }
+
+    #[trace("FR-040-AC-22", "FR-040-AC-23", "FR-040-AC-24")]
+    #[test]
+    fn composition_evidence_joins_exactly_once_and_keeps_unmatched_visible() {
+        let obligation = || {
+            serde_json::json!({
+                "id":"FR-1-AC-1",
+                "statement":"The composition holds."
+            })
+        };
+        let record = |record_id: &str, source_claim_id: &str, currentness: &str| {
+            serde_json::json!({
+                "record": {
+                    "recordId":record_id,
+                    "producerIdentity":"qsl-producer",
+                    "sourceClaimId":source_claim_id,
+                    "pair": {
+                        "format":"quire.planner-result/v1",
+                        "request":{"complete":"original"},
+                        "result":{"value":"unsupported"}
+                    }
+                },
+                "currentness":currentness
+            })
+        };
+        let input = serde_json::json!({
+            "documents":[
+                {"frontmatter":{"id":"StR-1","type":"StR","title":"Claim"}},
+                {"frontmatter":{"id":"FR-1","type":"FR","title":"Requirement","relationships":[{"type":"traces_to","target":"spec/StR-1"}]}}
+            ],
+            "obligations":[obligation(), obligation()],
+            "findings":[],
+            "native_composition_evidence":[
+                record("one","FR-1-AC-1","stale"),
+                record("two","FR-999-AC-1","unavailable")
+            ]
+        });
+        let input: super::CaseInput = serde_json::from_value(input).expect("case input is typed");
+        let case = build_case(&input);
+        assert!(
+            case.claims[0].children[0].children[0]
+                .children
+                .iter()
+                .all(|node| { node.native_composition_evidence.is_empty() })
+        );
+        assert_eq!(case.unmatched_native_evidence.len(), 2);
+        assert_eq!(
+            case.unmatched_native_evidence[0].reason,
+            UnmatchedNativeEvidenceReason::MultipleMatchingObligations
+        );
+        assert_eq!(
+            case.unmatched_native_evidence[1].reason,
+            UnmatchedNativeEvidenceReason::NoMatchingObligation
+        );
+        assert_eq!(
+            case.unmatched_native_evidence[0].evidence.currentness,
+            CompositionCurrentness::Stale
+        );
+        assert_eq!(
+            case.unmatched_native_evidence[1].evidence.currentness,
+            CompositionCurrentness::Unavailable
+        );
+
+        let unique: super::CaseInput = serde_json::from_value(serde_json::json!({
+            "documents":[
+                {"frontmatter":{"id":"StR-1","type":"StR","title":"Claim"}},
+                {"frontmatter":{"id":"FR-1","type":"FR","title":"Requirement","relationships":[{"type":"traces_to","target":"spec/StR-1"}]}}
+            ],
+            "obligations":[obligation()],
+            "findings":[],
+            "native_composition_evidence":[record("one","FR-1-AC-1","current")]
+        })).expect("unique case input is typed");
+        let case = build_case(&unique);
+        let solution = &case.claims[0].children[0].children[0].children[0];
+        assert_eq!(solution.status, super::NodeStatus::Open);
+        assert_eq!(solution.native_composition_evidence.len(), 1);
+        assert_eq!(
+            solution.native_composition_evidence[0].record.pair["result"]["value"],
+            "unsupported"
+        );
+        assert!(case.unmatched_native_evidence.is_empty());
     }
 }
