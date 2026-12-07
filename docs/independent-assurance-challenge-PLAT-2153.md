@@ -4,7 +4,7 @@
 
 - Challenge: `PLAT-2153-KA-01`, retained by this file and the test source below.
 - Repository: `agent-ix/quoin`.
-- Challenge source revision: `c41c2d058e6e0feadc65b31846b45d226c3774fb` (`peter/plat-2153-independent-assurance-challenge`).
+- Challenge source revision: `fdf27fb89851eeb2b6a936d1d12c6b1a668c5d22` (`peter/plat-2153-independent-assurance-challenge`).
 - Product identity used in synthetic inputs: subject `quoin`, version `0.40.1`, source revision `challenge-rev-01`; these are fixture values and do not assert a built artifact identity.
 - Requirements under challenge: FR-239-AC-15 (population membership/completeness), FR-239-AC-18 (distinct source-library and packaged test attempts), and FR-022-AC-1 (single executable archive member before replacement).
 - Scope: synthetic frozen inputs to `quoin dossier assurance-report`, synthetic tar/zip member fixtures through the native updater's extraction path, and a structural inventory of the published release archive. External signature verification remains unsupported; this does not qualify a release or authenticate input claims.
@@ -41,10 +41,11 @@ Fault controls produced these expected results:
 | Point the relation at an undeclared item | Incomplete; expected 1, satisfied 0; `KA-ITEM-01` missing | Passed |
 | Supply malformed JSON with a matching digest | Refuse report publication with input-invalid error | Passed |
 | Change source bytes after recording their digest | Refuse report publication with input-invalid error | Passed |
-| Extract one expected executable member from tar.gz | Return the exact known-answer payload | Passed |
+| Extract one expected executable member from tar.gz or zip | Return the exact known-answer payload | Passed |
+| Use an unexpected tar member name or a traversal zip path | Reject the archive | Passed |
 | Add a second member to tar.gz or zip | Reject the archive | Passed |
 
-The test processes used the local Cargo-built Quoin CLI and delivery library from this source checkout. The trace-tagged report run used ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3653` (exit 0); all three selected report tests passed. Archive test request `72de9916676f7bd794db05c8ba9fa9ba:r3666` succeeded (exit 0; 1 selected test passed). The first report attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. The focused report clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3655` (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. The archive-test clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3671` (exit 0). `cargo fmt --check` passed. The first clippy request (`r3633`) found two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
+The test processes used the local Cargo-built Quoin CLI and delivery library from this source checkout. The trace-tagged report run used ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3653` (exit 0); all three selected report tests passed. The final archive test request `72de9916676f7bd794db05c8ba9fa9ba:r3677` succeeded (exit 0; 1 selected test passed). The first report attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. The focused report clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3655` (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. The final archive-test clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3678` (exit 0). `cargo fmt --check` passed. The first clippy request (`r3633`) found two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
 
 ## External artifact verification attempt
 
