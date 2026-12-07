@@ -6,6 +6,7 @@
 //! Release checks exercise the actual packaged binary and published ix-flow.
 //! Audit inventories receipts without validating or rewriting historical evidence.
 
+mod assurance_handoff;
 mod audit;
 mod inventory;
 mod platform_evidence;
@@ -22,6 +23,7 @@ fn main() -> ExitCode {
         [operation, repo] if operation == "inventory" => inventory::run(repo),
         [operation, binary, runner, plugin] if operation == "smoke" => smoke::run(binary, runner, plugin),
         [operation, state, repos @ ..] if operation == "audit" => audit::run(state, repos),
+        [operation, request] if operation == "assurance-handoff" => assurance_handoff::run(request),
         [operation, run, tag_commit, tag, run_id, attempt, repository, artifacts, report_html, workflow_id]
             if operation == "release-run" =>
         {
@@ -55,7 +57,7 @@ fn main() -> ExitCode {
                 output,
             })
         }
-        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output>".to_owned()),
+        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output> | assurance-handoff <request.json>".to_owned()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

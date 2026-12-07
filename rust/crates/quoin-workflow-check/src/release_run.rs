@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, String>;
 
-const EA_TOOLING_TAG: &str = "v0.16.0";
+const EA_TOOLING_TAG: &str = "v0.17.0";
 
 #[derive(Clone, Copy)]
 pub(crate) struct RunArguments<'a> {
@@ -396,9 +396,9 @@ fn validate_referenced_workflows(
             }
             local = true;
         } else if workflow.path == external_path {
-            // This immutable annotated-tag object identifies the reviewed v0.16.0 reusable workflow.
+            // This immutable annotated-tag object identifies the reviewed v0.17.0 reusable workflow.
             if workflow.r#ref != format!("refs/tags/{EA_TOOLING_TAG}")
-                || workflow.sha != "5d7b662281268fbd284b5e91bfad501bde93afe8"
+                || workflow.sha != "62595665aba426efde8ea52bf2bf668fd99a9c08"
                 || external
             {
                 return Err("release_run_invalid:workflow_source".to_owned());

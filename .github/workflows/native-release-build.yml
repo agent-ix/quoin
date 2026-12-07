@@ -388,6 +388,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+      - name: Check out the protected assurance policy
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .ci-deps/quoin-protected-base
+          persist-credentials: false
       # After the workspace checkout: actions/checkout empties a workspace
       # that has no .git, which would delete an earlier download.
       - uses: actions/download-artifact@v8
@@ -624,6 +631,62 @@ jobs:
           set -euo pipefail
           test -s "$BUNDLE_PATH"
           cp -- "$BUNDLE_PATH" spec/evidence/execution-provenance.dsse.json
+      - name: Install the pinned Engineering Assurance package preparer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/engineering-assurance-v0.17.0"
+          gh release download v0.17.0 \
+            --repo agent-ix/engineering-assurance \
+            --pattern engineering-assurance \
+            --dir "$RUNNER_TEMP/engineering-assurance-v0.17.0"
+          chmod 0755 "$RUNNER_TEMP/engineering-assurance-v0.17.0/engineering-assurance"
+          test "$("$RUNNER_TEMP/engineering-assurance-v0.17.0/engineering-assurance" --version)" = "engineering-assurance 0.17.0"
+      - name: Build the assurance handoff producer
+        shell: bash
+        run: cargo build --locked -p quoin-workflow-check --bin quoin-workflow-check --manifest-path rust/Cargo.toml
+      - name: Produce the frozen assurance package handoff
+        shell: bash
+        env:
+          TAG_NAME: ${{ inputs.tag }}
+          SOURCE_REVISION: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          install -D -m 0755 rust/target/debug/quoin "$RUNNER_TEMP/quoin-renderer/quoin"
+          REQUEST="$RUNNER_TEMP/assurance-handoff-request.json"
+          HANDOFF="$RUNNER_TEMP/assurance-package-handoff"
+          PREPARE_REQUEST="$RUNNER_TEMP/assurance-package-prepare-request.json"
+          REPORT_REQUEST="$RUNNER_TEMP/assurance-report-request.json"
+          jq -n \
+            --arg tag "$TAG_NAME" \
+            --arg revision "$SOURCE_REVISION" \
+            --arg runId "$WORKFLOW_RUN_ID" \
+            --arg attempt "$WORKFLOW_RUN_ATTEMPT" \
+            --arg checkout "$GITHUB_WORKSPACE" \
+            --arg artifacts "$GITHUB_WORKSPACE/release-artifacts" \
+            --arg evidence "$GITHUB_WORKSPACE/spec/evidence" \
+            --arg normalSuite "$GITHUB_WORKSPACE/rust/target/nextest/evidence" \
+            --arg protected "$GITHUB_WORKSPACE/.ci-deps/quoin-protected-base" \
+            --arg output "$HANDOFF" \
+            --arg reportRequest "$REPORT_REQUEST" \
+            --arg prepareRequest "$PREPARE_REQUEST" \
+            --arg renderer "$RUNNER_TEMP/quoin-renderer/quoin" \
+            '{protocol:"quoin.release-assurance-handoff-request/v1",version:1,tag:$tag,sourceRevision:$revision,workflowRunId:$runId,workflowRunAttempt:$attempt,releaseCheckout:$checkout,releaseArtifacts:$artifacts,evidenceDir:$evidence,normalSuiteEvidenceDir:$normalSuite,protectedBase:$protected,outputDirectory:$output,reportRequestPath:$reportRequest,prepareRequestPath:$prepareRequest,rendererExecutable:$renderer,verifyPolicyPath:".engineering-assurance/assurance-package-verify-request-v2.json",trustedRootPath:".engineering-assurance/trusted-root.json"}' \
+            > "$REQUEST"
+          rust/target/debug/quoin-workflow-check assurance-handoff "$REQUEST"
+          "$RUNNER_TEMP/engineering-assurance-v0.17.0/engineering-assurance" \
+            assurance-package prepare --request "$PREPARE_REQUEST" \
+            > "$HANDOFF/prepare-result.json"
+          test -s "$HANDOFF/prepare-result.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: assurance-package-handoff
+          path: ${{ runner.temp }}/assurance-package-handoff/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: release-evidence

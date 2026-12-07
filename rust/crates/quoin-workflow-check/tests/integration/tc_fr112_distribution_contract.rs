@@ -308,9 +308,9 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     let attest = &tag_attestation["jobs"]["attest"];
     assert_eq!(
         attest["uses"].as_str(),
-        Some("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.16.0")
+        Some("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.0")
     );
-    assert_eq!(attest["with"]["ea_tooling_tag"].as_str(), Some("v0.16.0"));
+    assert_eq!(attest["with"]["ea_tooling_tag"].as_str(), Some("v0.17.0"));
     assert_eq!(
         native["on"]["workflow_dispatch"]["inputs"]["tag"]["required"],
         Value::Bool(true)
@@ -595,9 +595,9 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
                 "sha": "a".repeat(40)
             },
             {
-                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.16.0",
-                "ref": "refs/tags/v0.16.0",
-                "sha": "5d7b662281268fbd284b5e91bfad501bde93afe8"
+                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.0",
+                "ref": "refs/tags/v0.17.0",
+                "sha": "62595665aba426efde8ea52bf2bf668fd99a9c08"
             }
         ]
     });
@@ -736,7 +736,7 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
         "commit": "a".repeat(40),
         "run_id": "1234",
         "run_attempt": "2",
-        "tooling_tag": "v0.16.0",
+        "tooling_tag": "v0.17.0",
         "package_id": "quoin-v0.40.2-run-1234-attempt-2",
         "manifest_sha256": manifest_sha256,
         "manifest_signature_sha256": sha256_hex(

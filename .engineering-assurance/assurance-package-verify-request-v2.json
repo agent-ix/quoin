@@ -1,0 +1,98 @@
+{
+  "protocol": "engineering-assurance.assurance-package-verify-request/v2",
+  "version": 2,
+  "operation": "verify",
+  "package_root": "/replaced/by/release-seal",
+  "verify": {
+    "expected_package_id": "",
+    "expected_manifest_sha256": "",
+    "expected_evidence_set_sha256": "",
+    "evidence_set_path": "evidence/evidence-set.json",
+    "trusted_root_path": ".engineering-assurance/trusted-root.json",
+    "signer": {
+      "repository": "agent-ix/engineering-assurance",
+      "workflow_path": ".github/workflows/release-attestation.yml",
+      "references": ["refs/tags/v0.17.0"],
+      "issuer": "https://token.actions.githubusercontent.com",
+      "transparency": "timestamp_only"
+    },
+    "expected_subjects": [
+      {
+        "subjectId": "quoin-linux-x86_64",
+        "name": "Quoin",
+        "version": "0.40.2",
+        "sourceRevision": null,
+        "artifactName": "quoin-v0.40.2-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": ""
+      },
+      {
+        "subjectId": "quoin-linux-aarch64",
+        "name": "Quoin",
+        "version": "0.40.2",
+        "sourceRevision": null,
+        "artifactName": "quoin-v0.40.2-aarch64-unknown-linux-gnu.tar.gz",
+        "digest": ""
+      },
+      {
+        "subjectId": "quoin-macos-aarch64",
+        "name": "Quoin",
+        "version": "0.40.2",
+        "sourceRevision": null,
+        "artifactName": "quoin-v0.40.2-aarch64-apple-darwin.tar.gz",
+        "digest": ""
+      },
+      {
+        "subjectId": "quoin-windows-x86_64",
+        "name": "Quoin",
+        "version": "0.40.2",
+        "sourceRevision": null,
+        "artifactName": "quoin-v0.40.2-x86_64-pc-windows-msvc.zip",
+        "digest": ""
+      },
+      {
+        "subjectId": "quoin-selftest-linux-x86_64",
+        "name": "Quoin self-test runner",
+        "version": "0.40.2",
+        "sourceRevision": null,
+        "artifactName": "quoin-selftest-runner-v0.40.2-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": ""
+      },
+      {
+        "subjectId": "quoin-selftest-linux-aarch64",
+        "name": "Quoin self-test runner",
+        "version": "0.40.2",
+        "sourceRevision": null,
+        "artifactName": "quoin-selftest-runner-v0.40.2-aarch64-unknown-linux-gnu.tar.gz",
+        "digest": ""
+      }
+    ],
+    "signed_statements": [
+      {
+        "id": "execution-provenance",
+        "payloadPath": "attestations/execution-provenance.json",
+        "bundlePath": "attestations/execution-provenance.sigstore.json",
+        "predicateType": "application/vnd.agent-ix.execution-provenance.v2+json",
+        "subject": {
+          "softwareSubjects": [
+            "quoin-linux-x86_64",
+            "quoin-linux-aarch64",
+            "quoin-macos-aarch64",
+            "quoin-windows-x86_64",
+            "quoin-selftest-linux-x86_64",
+            "quoin-selftest-linux-aarch64"
+          ]
+        },
+        "expectedSourceRevision": null,
+        "expectedRunInvocationUri": null,
+        "signer": {
+          "repository": "agent-ix/quoin",
+          "workflow_path": ".github/workflows/native-release-build.yml",
+          "references": ["refs/tags/v0.40.2"],
+          "issuer": "https://token.actions.githubusercontent.com",
+          "transparency": "public_log"
+        }
+      }
+    ],
+    "required_statement_ids": ["execution-provenance"]
+  }
+}
