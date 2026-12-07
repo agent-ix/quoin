@@ -652,7 +652,8 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
                 "frozen_evidence_set" | "subject_identity" => "subject_mismatch",
                 "report_consistency" => "evidence_incomplete",
                 "factual_outcomes" => "facts_failed",
-                "producer_attestations" | "trust_policy" | "package_signature" => "trust_established",
+                "producer_attestations" | "package_signature" => "trust_established",
+                "trust_policy" => "trust_policy_loaded",
                 _ => unreachable!("all required check ids are listed above"),
             },
             "state": "satisfied",
@@ -907,6 +908,37 @@ fn tc_fr112_release_run_checker_binds_receipt_signature_and_bounded_inputs() {
     assert!(
         !output.status.success(),
         "accepted untrusted package signature with satisfied state"
+    );
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_rejects_trust_policy_code_mismatch() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let receipt_path = artifacts
+        .join("sealed-assurance-package")
+        .join("verification-receipt.json");
+    let mut receipt: JsonValue =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+            .expect("decode receipt");
+    let trust_policy_check = receipt["checks"]
+        .as_array_mut()
+        .and_then(|checks| {
+            checks
+                .iter_mut()
+                .find(|check| check["checkId"] == "trust_policy")
+        })
+        .expect("trust-policy check");
+    trust_policy_check["code"] = json!("trust_established");
+    fs::write(
+        &receipt_path,
+        serde_json::to_vec(&receipt).expect("encode bad receipt"),
+    )
+    .expect("write bad receipt");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted trust establishment as the trust-policy-loaded check"
     );
 }
 
