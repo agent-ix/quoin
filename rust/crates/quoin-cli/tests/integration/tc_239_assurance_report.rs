@@ -118,6 +118,10 @@ fn command_writes_offline_views_and_refuses_a_digest_mismatch() {
     );
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "challenge fixture fields are explicit to make source identity and fault target reviewable"
+)]
 fn write_activity(
     work: &Path,
     id: &str,
@@ -165,6 +169,10 @@ fn write_activity(
 /// Trace: FR-239-AC-15, FR-239-AC-18
 /// Provenance: PLAT-2153
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "this known-answer case keeps its input and literal expected output in one reviewable oracle"
+)]
 fn independent_known_answer_population_preserves_retries_replay_and_exact_counts() {
     let work = tempfile::tempdir().unwrap();
     fs::create_dir_all(work.path().join("frozen")).unwrap();
