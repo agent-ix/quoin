@@ -945,6 +945,48 @@ fn tc_fr112_release_run_checker_rejects_trust_policy_code_mismatch() {
 #[trace("FR-112-AC-7")]
 #[test]
 fn tc_fr112_release_run_checker_rejects_check_code_state_mismatch() {
+    for code in [
+        "evidence_incomplete",
+        "facts_failed",
+        "policy_rejected",
+        "decision_invalid",
+        "subject_mismatch",
+        "package_integrity_failure",
+        "trust_untrusted",
+        "verification_unavailable",
+    ] {
+        let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+        let receipt_path = artifacts
+            .join("sealed-assurance-package")
+            .join("verification-receipt.json");
+        let mut receipt: JsonValue =
+            serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
+                .expect("decode receipt");
+        let factual_check = receipt["checks"]
+            .as_array_mut()
+            .and_then(|checks| {
+                checks
+                    .iter_mut()
+                    .find(|check| check["checkId"] == "factual_outcomes")
+            })
+            .expect("factual-outcomes check");
+        factual_check["code"] = json!(code);
+        fs::write(
+            &receipt_path,
+            serde_json::to_vec(&receipt).expect("encode contradictory receipt"),
+        )
+        .expect("write contradictory receipt");
+        let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+        assert!(
+            !output.status.success(),
+            "accepted {code} with a satisfied state"
+        );
+    }
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_rejects_success_code_without_satisfied_state() {
     let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
     let receipt_path = artifacts
         .join("sealed-assurance-package")
@@ -952,15 +994,16 @@ fn tc_fr112_release_run_checker_rejects_check_code_state_mismatch() {
     let mut receipt: JsonValue =
         serde_json::from_slice(&fs::read(&receipt_path).expect("read receipt"))
             .expect("decode receipt");
-    let factual_check = receipt["checks"]
+    receipt["checks"]
         .as_array_mut()
-        .and_then(|checks| {
-            checks
-                .iter_mut()
-                .find(|check| check["checkId"] == "factual_outcomes")
-        })
-        .expect("factual-outcomes check");
-    factual_check["code"] = json!("facts_failed");
+        .expect("checks array")
+        .push(json!({
+            "checkId": "optional_factual_outcomes",
+            "code": "facts_passed",
+            "state": "incomplete",
+            "message": "contradictory optional check",
+            "paths": []
+        }));
     fs::write(
         &receipt_path,
         serde_json::to_vec(&receipt).expect("encode contradictory receipt"),
@@ -969,7 +1012,7 @@ fn tc_fr112_release_run_checker_rejects_check_code_state_mismatch() {
     let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
     assert!(
         !output.status.success(),
-        "accepted a failed factual check with a satisfied state"
+        "accepted a success code without a satisfied state"
     );
 }
 
