@@ -1307,6 +1307,7 @@ fn render_html_population(html: &mut String, completeness: &PopulationCompletene
 
 #[implements("FR-239-AC-17")]
 #[implements("FR-239-AC-21")]
+#[implements("FR-239-AC-22")]
 #[implements("FR-239-AC-19")]
 #[allow(
     clippy::too_many_lines,
@@ -1400,6 +1401,7 @@ fn render_html_domain_summaries(html: &mut String, model: &AssuranceReportModel)
             }
             html.push_str("</ul>");
         }
+        render_html_argument_details(html, argument);
         html.push_str("</section>");
     }
     html.push_str("<section><h2>Anomaly inventory</h2>");
@@ -1429,6 +1431,390 @@ fn render_html_domain_summaries(html: &mut String, model: &AssuranceReportModel)
         }
     }
     html.push_str("</section>");
+}
+
+#[implements("FR-239-AC-22")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "keeps typed argument evidence and assurance context in one readable section"
+)]
+fn render_html_argument_details(
+    html: &mut String,
+    argument: &quoin_assurance::AuthoredArgumentView,
+) {
+    html.push_str("<h3>Assumptions, decisions, and participants</h3><ul>");
+    for assumption in &argument.assumptions {
+        let _ = write!(
+            html,
+            "<li>Assumption {}: {} · declared {} · view {} · owner {} · review by {}{}</li>",
+            escape_html(&assumption.id),
+            escape_html(&assumption.statement),
+            assumption_status(assumption.declared_status),
+            view_status(assumption.status),
+            escape_html(&assumption.owner),
+            escape_html(&assumption.review_by),
+            assumption
+                .reason
+                .as_ref()
+                .map(|reason| format!(" · {}", escape_html(reason)))
+                .unwrap_or_default()
+        );
+    }
+    for participant in &argument.participants {
+        let _ = write!(
+            html,
+            "<li>Participant {}: {} · authority {} · independence {}</li>",
+            escape_html(&participant.id),
+            escape_html(&participant.role),
+            escape_html(&participant.authority),
+            escape_html(&participant.independence)
+        );
+    }
+    for reasoning in &argument.reasoning {
+        for criterion in &reasoning.criteria {
+            if let Some(decision) = &criterion.decision {
+                let _ = write!(
+                    html,
+                    "<li>Decision on {}: {} by {} · authority {} · decided {} · expires {} · evidence {}{}</li>",
+                    escape_html(&criterion.criterion),
+                    decision_state(decision.state),
+                    escape_html(&decision.decided_by),
+                    escape_html(&decision.authority),
+                    escape_html(&decision.decided_at),
+                    escape_html(&decision.expires_at),
+                    decision
+                        .evidence_refs
+                        .iter()
+                        .map(|reference| escape_html(reference))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    decision
+                        .rationale
+                        .as_ref()
+                        .map(|reason| format!(" · {}", escape_html(reason)))
+                        .unwrap_or_default()
+                );
+            }
+        }
+    }
+    html.push_str("</ul>");
+    if !argument.challenges.is_empty() {
+        html.push_str("<h3>Challenges</h3><ul>");
+        for challenge in &argument.challenges {
+            let _ = write!(
+                html,
+                "<li>{} targets {}: {} · declared {} · view {} · owner {}{}{}</li>",
+                escape_html(&challenge.id),
+                escape_html(&challenge.target),
+                escape_html(&challenge.statement),
+                authored_challenge_status(challenge.declared_status),
+                challenge_status(challenge.status),
+                escape_html(&challenge.owner),
+                challenge
+                    .resolution_ref
+                    .as_ref()
+                    .map(|reference| format!(" · resolution {}", escape_html(reference)))
+                    .unwrap_or_default(),
+                challenge
+                    .reason
+                    .as_ref()
+                    .map(|reason| format!(" · {}", escape_html(reason)))
+                    .unwrap_or_default()
+            );
+        }
+        html.push_str("</ul>");
+    }
+    for reference in &argument.top_claim.evidence_refs {
+        let _ = write!(
+            html,
+            "<p>Claim evidence reference: <code>{}</code></p>",
+            escape_html(&reference.reference)
+        );
+    }
+    for relationship in &argument.relationships {
+        let _ = write!(
+            html,
+            "<p>Argument relationship {} → {}</p>",
+            relationship_type(relationship.kind),
+            escape_html(&relationship.target)
+        );
+    }
+    for unused in &argument.unused_decisions {
+        let _ = write!(
+            html,
+            "<p>Unmatched decision: reasoning {} · criterion {}</p>",
+            escape_html(&unused.reasoning_id),
+            escape_html(&unused.criterion)
+        );
+    }
+    if let Some(discharge) = &argument.discharge {
+        render_html_discharge(html, argument, discharge);
+    }
+}
+
+#[implements("FR-239-AC-22")]
+fn render_html_discharge(
+    html: &mut String,
+    argument: &quoin_assurance::AuthoredArgumentView,
+    discharge: &quoin_assurance::DischargeReport,
+) {
+    html.push_str("<h3>Clause attestations</h3><ul>");
+    for clause in discharge
+        .binding
+        .direct
+        .iter()
+        .chain(&discharge.binding.dispositions)
+        .chain(&discharge.binding.open)
+        .chain(&discharge.unresolved)
+        .chain(&discharge.not_binding)
+    {
+        let Some(fact) = &clause.fact else { continue };
+        match fact {
+            quoin_assurance::DischargeFact::Direct(fact) => {
+                let attestation = &fact.attestation;
+                let _ = write!(
+                    html,
+                    "<li>Claim {} for subject {} · clause {} · evidence {} · attested by {} under {} · attested {} · expires {}{}</li>",
+                    escape_html(&argument.top_claim.id),
+                    escape_html(&argument.top_claim.subject),
+                    escape_html(&fact.clause_id),
+                    fact.evidence_refs
+                        .iter()
+                        .map(|reference| escape_html(reference))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    escape_html(&attestation.attested_by),
+                    escape_html(&attestation.authority),
+                    escape_html(&attestation.attested_at),
+                    escape_html(&attestation.expires_at),
+                    fact.approval_ref
+                        .as_ref()
+                        .map(|reference| format!(" · approval {}", escape_html(reference)))
+                        .unwrap_or_default()
+                );
+            }
+            quoin_assurance::DischargeFact::Disposition(fact) => {
+                let attestation = &fact.attestation;
+                let _ = write!(
+                    html,
+                    "<li>Claim {} for subject {} · clause {} · decision {} · owner {} · rationale {} · attested by {} under {} · attested {} · expires {} · approval {}</li>",
+                    escape_html(&argument.top_claim.id),
+                    escape_html(&argument.top_claim.subject),
+                    escape_html(&fact.clause_id),
+                    fact.decision.as_str(),
+                    escape_html(&fact.owner),
+                    escape_html(&fact.rationale),
+                    escape_html(&attestation.attested_by),
+                    escape_html(&attestation.authority),
+                    escape_html(&attestation.attested_at),
+                    escape_html(&attestation.expires_at),
+                    escape_html(&fact.approval_ref)
+                );
+            }
+        }
+    }
+    for unused in &discharge.unused_facts {
+        let _ = write!(
+            html,
+            "<li>Unused attestation fact for clause {}: {} · {}</li>",
+            escape_html(&unused.clause_id),
+            unused.kind.as_str(),
+            unused.reason.as_str()
+        );
+    }
+    html.push_str("</ul>");
+}
+
+fn view_status(status: quoin_assurance::authored::ViewStatus) -> &'static str {
+    match status {
+        quoin_assurance::authored::ViewStatus::Supported => "supported",
+        quoin_assurance::authored::ViewStatus::Open => "open",
+    }
+}
+
+fn assumption_status(status: quoin_assurance::argument::AssumptionStatus) -> &'static str {
+    match status {
+        quoin_assurance::argument::AssumptionStatus::Open => "open",
+        quoin_assurance::argument::AssumptionStatus::Confirmed => "confirmed",
+        quoin_assurance::argument::AssumptionStatus::Invalid => "invalid",
+    }
+}
+
+fn authored_challenge_status(status: quoin_assurance::argument::ChallengeStatus) -> &'static str {
+    match status {
+        quoin_assurance::argument::ChallengeStatus::Open => "open",
+        quoin_assurance::argument::ChallengeStatus::Resolved => "resolved",
+        quoin_assurance::argument::ChallengeStatus::Accepted => "accepted",
+    }
+}
+
+fn relationship_type(kind: quoin_assurance::argument::RelationshipType) -> &'static str {
+    match kind {
+        quoin_assurance::argument::RelationshipType::Supports => "supports",
+        quoin_assurance::argument::RelationshipType::References => "references",
+    }
+}
+
+fn decision_state(state: quoin_assurance::authored::DecisionState) -> &'static str {
+    match state {
+        quoin_assurance::authored::DecisionState::Satisfied => "satisfied",
+        quoin_assurance::authored::DecisionState::Open => "open",
+    }
+}
+
+fn challenge_status(status: quoin_assurance::authored::ChallengeViewStatus) -> &'static str {
+    match status {
+        quoin_assurance::authored::ChallengeViewStatus::Resolved => "resolved",
+        quoin_assurance::authored::ChallengeViewStatus::Open => "open",
+    }
+}
+
+#[implements("FR-239-AC-22")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "keeps typed argument evidence and assurance context in one readable section"
+)]
+fn render_markdown_argument_details(
+    out: &mut String,
+    argument: &quoin_assurance::AuthoredArgumentView,
+) {
+    for assumption in &argument.assumptions {
+        let _ = writeln!(
+            out,
+            "- Assumption `{}`: {} · declared {} · view {} · owner `{}` · review by {}{}",
+            md_code(&assumption.id),
+            md_cell(&assumption.statement),
+            assumption_status(assumption.declared_status),
+            view_status(assumption.status),
+            md_code(&assumption.owner),
+            md_cell(&assumption.review_by),
+            assumption
+                .reason
+                .as_ref()
+                .map(|reason| format!(" · {}", md_cell(reason)))
+                .unwrap_or_default()
+        );
+    }
+    for participant in &argument.participants {
+        let _ = writeln!(
+            out,
+            "- Participant `{}`: {} · authority {} · independence {}",
+            md_code(&participant.id),
+            md_cell(&participant.role),
+            md_cell(&participant.authority),
+            md_cell(&participant.independence)
+        );
+    }
+    for challenge in &argument.challenges {
+        let _ = writeln!(
+            out,
+            "- Challenge `{}` targets `{}`: {} · declared {} · view {} · owner `{}`{}{}",
+            md_code(&challenge.id),
+            md_code(&challenge.target),
+            md_cell(&challenge.statement),
+            authored_challenge_status(challenge.declared_status),
+            challenge_status(challenge.status),
+            md_code(&challenge.owner),
+            challenge
+                .resolution_ref
+                .as_ref()
+                .map(|reference| format!(" · resolution `{}`", md_code(reference)))
+                .unwrap_or_default(),
+            challenge
+                .reason
+                .as_ref()
+                .map(|reason| format!(" · {}", md_cell(reason)))
+                .unwrap_or_default()
+        );
+    }
+    for reference in &argument.top_claim.evidence_refs {
+        let _ = writeln!(
+            out,
+            "- Claim evidence reference: `{}` · state {}{}",
+            md_code(&reference.reference),
+            reference
+                .state
+                .map_or("unresolved".to_owned(), |state| format!("{state:?}")
+                    .to_lowercase()),
+            reference
+                .reason
+                .as_ref()
+                .map(|reason| format!(" · {}", md_cell(reason)))
+                .unwrap_or_default()
+        );
+    }
+    for relationship in &argument.relationships {
+        let _ = writeln!(
+            out,
+            "- Argument relationship {} → `{}`",
+            relationship_type(relationship.kind),
+            md_code(&relationship.target)
+        );
+    }
+    for unused in &argument.unused_decisions {
+        let _ = writeln!(
+            out,
+            "- Unmatched decision: reasoning `{}` · criterion {}",
+            md_code(&unused.reasoning_id),
+            md_cell(&unused.criterion)
+        );
+    }
+    if let Some(discharge) = &argument.discharge {
+        for clause in discharge
+            .binding
+            .direct
+            .iter()
+            .chain(&discharge.binding.dispositions)
+            .chain(&discharge.binding.open)
+            .chain(&discharge.unresolved)
+            .chain(&discharge.not_binding)
+        {
+            let Some(fact) = &clause.fact else { continue };
+            match fact {
+                quoin_assurance::DischargeFact::Direct(fact) => {
+                    let attestation = &fact.attestation;
+                    let _ = writeln!(
+                        out,
+                        "- Attestation for claim `{}` and subject `{}` · clause `{}` · evidence {} · attested by `{}` under {} · attested {} · expires {}{}",
+                        md_code(&argument.top_claim.id),
+                        md_code(&argument.top_claim.subject),
+                        md_code(&fact.clause_id),
+                        fact.evidence_refs
+                            .iter()
+                            .map(|reference| format!("`{}`", md_code(reference)))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        md_code(&attestation.attested_by),
+                        md_cell(&attestation.authority),
+                        md_cell(&attestation.attested_at),
+                        md_cell(&attestation.expires_at),
+                        fact.approval_ref
+                            .as_ref()
+                            .map(|reference| format!(" · approval `{}`", md_code(reference)))
+                            .unwrap_or_default()
+                    );
+                }
+                quoin_assurance::DischargeFact::Disposition(fact) => {
+                    let attestation = &fact.attestation;
+                    let _ = writeln!(
+                        out,
+                        "- Attestation for claim `{}` and subject `{}` · clause `{}` · decision {} · owner `{}` · rationale {} · attested by `{}` under {} · attested {} · expires {} · approval `{}`",
+                        md_code(&argument.top_claim.id),
+                        md_code(&argument.top_claim.subject),
+                        md_code(&fact.clause_id),
+                        fact.decision.as_str(),
+                        md_code(&fact.owner),
+                        md_cell(&fact.rationale),
+                        md_code(&attestation.attested_by),
+                        md_cell(&attestation.authority),
+                        md_cell(&attestation.attested_at),
+                        md_cell(&attestation.expires_at),
+                        md_code(&fact.approval_ref)
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[implements("FR-239-AC-18")]
@@ -1728,6 +2114,7 @@ fn render_markdown_sources(
 
 #[implements("FR-239-AC-17")]
 #[implements("FR-239-AC-21")]
+#[implements("FR-239-AC-22")]
 #[implements("FR-239-AC-19")]
 #[allow(
     clippy::too_many_lines,
@@ -1822,7 +2209,49 @@ fn render_markdown_domain_summaries(out: &mut String, model: &AssuranceReportMod
                 },
                 md_cell(&reasoning.statement)
             );
+            for criterion in &reasoning.criteria {
+                let _ = writeln!(
+                    out,
+                    "  - Criterion: {} ({}){}",
+                    md_cell(&criterion.criterion),
+                    match criterion.status {
+                        quoin_assurance::authored::ViewStatus::Supported => "supported",
+                        quoin_assurance::authored::ViewStatus::Open => "open",
+                    },
+                    criterion
+                        .reason
+                        .as_ref()
+                        .map(|reason| format!(" · {}", md_cell(reason)))
+                        .unwrap_or_default()
+                );
+                if let Some(decision) = &criterion.decision {
+                    let _ = writeln!(
+                        out,
+                        "    - Decision: {} by `{}` under {} · decided {} · expires {} · evidence {}{}",
+                        match decision.state {
+                            quoin_assurance::authored::DecisionState::Satisfied => "satisfied",
+                            quoin_assurance::authored::DecisionState::Open => "open",
+                        },
+                        md_code(&decision.decided_by),
+                        md_cell(&decision.authority),
+                        md_cell(&decision.decided_at),
+                        md_cell(&decision.expires_at),
+                        decision
+                            .evidence_refs
+                            .iter()
+                            .map(|reference| format!("`{}`", md_code(reference)))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        decision
+                            .rationale
+                            .as_ref()
+                            .map(|reason| format!(" · {}", md_cell(reason)))
+                            .unwrap_or_default()
+                    );
+                }
+            }
         }
+        render_markdown_argument_details(out, argument);
     }
     out.push_str("\n## Anomaly inventory\n\n");
     match &model.anomalies {
@@ -2252,7 +2681,11 @@ mod tests {
         assert!(generate_assurance_report(&request).is_err());
     }
 
-    #[trace("FR-239-AC-17", "FR-239-AC-21")]
+    #[trace("FR-239-AC-17", "FR-239-AC-21", "FR-239-AC-22")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "checks the typed matrix and argument summary output end to end"
+    )]
     #[test]
     fn renders_library_owned_matrix_and_assurance_argument_views() {
         let (work, request) = fixture();
@@ -2280,12 +2713,21 @@ mod tests {
                 "profile":"ix://example.invalid/quoin/AP-1",
                 "top_claim":{"id":"CLAIM-900","statement":"The supplied pilot evidence supports this bounded claim.","subject":"quoin 0.40.1","status":"open"},
                 "reasoning":[{"id":"ARG-900","statement":"The typed evidence is bounded to this subject.","supports":"CLAIM-900","sufficiency_criteria":["The retained evidence identifies the exact subject."]}],
-                "assumptions":[],
+                "assumptions":[{"id":"ASM-900","statement":"The synthetic environment represents the target.","owner":"release-owner","status":"confirmed","review_by":"2026-12-31T00:00:00Z"}],
                 "participants":[{"id":"reviewer","role":"reviewer","authority":"may review the bounded claim","independence":"did not produce the evidence"}],
                 "challenges":[],
                 "relationships":[]
             }),
-            decisions: Vec::new(),
+            decisions: vec![serde_json::json!({
+                "reasoningId":"ARG-900",
+                "criterion":"The retained evidence identifies the exact subject.",
+                "state":"satisfied",
+                "evidenceRefs":["evidence://app/build-900"],
+                "decidedBy":"reviewer",
+                "authority":"may review the bounded claim",
+                "decidedAt":"2026-12-05T00:00:00Z",
+                "expiresAt":"2027-01-01T00:00:00Z"
+            })],
             as_of: "2026-12-06T00:00:00Z".to_owned(),
             discharge: None,
             evidence: Vec::new(),
@@ -2345,6 +2787,11 @@ mod tests {
         assert!(markdown.contains("rev-900"));
         assert!(html.contains("no run evidence"));
         assert!(html.contains("The supplied pilot evidence supports this bounded claim."));
+        assert!(html.contains("The synthetic environment represents the target."));
+        assert!(html.contains("Decision on The retained evidence identifies the exact subject."));
+        assert!(html.contains("reviewer"));
+        assert!(markdown.contains("Assumption `ASM-900`"));
+        assert!(markdown.contains("Decision: satisfied by `reviewer`"));
     }
 
     #[trace("FR-239-AC-19")]

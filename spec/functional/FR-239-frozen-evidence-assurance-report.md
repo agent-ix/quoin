@@ -174,6 +174,7 @@ independence, acceptance, compliance, or approval.
 | FR-239-AC-19 | Given no anomaly-set input and, separately, a selected empty anomaly set, the report distinguishes `not provided` from `none known`. | Test |
 | FR-239-AC-20 | Given an output destination that appears after report staging begins, publication refuses to replace it and preserves its contents. | Test |
 | FR-239-AC-21 | Given a library-owned criterion matrix, the readable views preserve each binding's suite, run identity, timestamp, tool, revision, recorded outcome counts, findings, and unevaluated checks without inferring a verdict or a source join. | Test |
+| FR-239-AC-22 | Given a library-owned assurance argument, the readable views show its assumptions, participant authority and independence, criterion decisions, challenges, and claim evidence references; given typed clause attestations, the view names the exact claim and subject alongside the attested clause, evidence, actor, authority, and validity interval. | Test |
 
 ## Dependencies
 
