@@ -739,6 +739,22 @@ mod tests {
             extract(&valid_tar, ArchiveFormat::TarGz, executable).unwrap(),
             expected
         );
+        let valid_zip = zip(expected, executable);
+        assert_eq!(
+            extract(&valid_zip, ArchiveFormat::Zip, executable).unwrap(),
+            expected
+        );
+
+        let wrong_name_tar = tar(expected, "README.txt");
+        assert!(matches!(
+            extract(&wrong_name_tar, ArchiveFormat::TarGz, executable),
+            Err(DeliveryError::Archive(_))
+        ));
+        let traversal_zip = zip(expected, "../quoin");
+        assert!(matches!(
+            extract(&traversal_zip, ArchiveFormat::Zip, executable),
+            Err(DeliveryError::Archive(_))
+        ));
 
         let extra_tar = tar_with_members(&[
             (expected, executable),
