@@ -376,6 +376,8 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(package_signature.contains("--predicate-type \"$PACKAGE_PREDICATE_TYPE\""));
     assert!(package_signature.contains("package-signature-verification.json"));
     assert!(package_signature.contains("github-sigstore-trusted-root.jsonl"));
+    assert!(package_signature.contains("sourceRepositoryIdentifier"));
+    assert!(package_signature.contains("package-signature-verification-policy.json"));
     let stage = run(step(
         &native,
         "verify-run",
@@ -385,6 +387,7 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(stage.contains("tag-run-artifacts/sealed-assurance-package/."));
     assert!(stage.contains("package-verification/package-signature-verification.json"));
     assert!(stage.contains("package-verification/github-sigstore-trusted-root.jsonl"));
+    assert!(stage.contains("package-verification/package-signature-verification-policy.json"));
     assert!(stage.contains("report/release-assurance-report.html"));
     assert!(steps(&native, "verify-run").iter().any(|step| {
         step["uses"].as_str() == Some("actions/upload-artifact@v7")
@@ -489,6 +492,7 @@ fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() 
     assert!(restore.contains("--pattern release-assurance-package.tar.gz"));
     assert!(restore.contains("--pattern package-signature-verification.json"));
     assert!(restore.contains("--pattern github-sigstore-trusted-root.jsonl"));
+    assert!(restore.contains("--pattern package-signature-verification-policy.json"));
     assert!(restore.contains("restored-release/package-verification"));
     assert!(restore.contains("diff -r --no-dereference"));
     assert!(restore.contains(
