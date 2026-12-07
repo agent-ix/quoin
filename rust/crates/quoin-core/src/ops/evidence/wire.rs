@@ -71,6 +71,9 @@ pub const MAX_PARSE_POLICY_BYTES: usize = 8 * 1024 * 1024;
 /// One assurance record as its producer published it.
 pub const MAX_ASSURANCE_RECORD_BYTES: usize = 4 * 1024 * 1024;
 
+/// The largest `evidence.record_composed_proof` request, in bytes.
+pub const MAX_COMPOSED_PROOF_BYTES: usize = MAX_RECORD_BYTES;
+
 /// The largest `evidence.record_customer_artifact` request, in bytes.
 ///
 /// One document of five bounded strings (the longest is 2 KiB) plus the repo path.
@@ -510,6 +513,36 @@ pub struct AssuranceRecordPayload {
     pub record: serde_json::Value,
 }
 
+/// The request accepted by `evidence.record_composed_proof`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofRecordRequest {
+    /// The repository whose existing evidence store receives the pair.
+    pub repo: String,
+    /// The producer identity recorded as provenance, not authenticated by Quoin.
+    pub producer_identity: String,
+    /// The explicit source claim identity used by the assurance case join.
+    pub source_claim_id: String,
+    /// The unchanged three-member QSL planner-result envelope.
+    pub pair: serde_json::Value,
+    /// An optional record UUID used to make a retry idempotent.
+    #[serde(default)]
+    pub record_id: Option<String>,
+}
+
+/// The result of accepting a composed-proof pair.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposedProofRecordPayload {
+    /// The absolute path to the retained record.
+    pub path: String,
+    /// Whether this call created the file.
+    pub created: bool,
+    /// The stored typed record.
+    pub record: quoin_evidence::types::ComposedProofEvidenceRecord,
+}
+
 /// The request accepted by `evidence.record_scenario`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -604,6 +637,10 @@ pub struct AuditInputsPayload {
     /// One assessment per policy requirement, over that requirement's
     /// obligation's bindings. Empty when no policy was given.
     pub independence: Vec<IndependenceAssessment>,
+    /// Retained and validated QSL planner request/result pairs.
+    pub composed_proofs: Vec<quoin_evidence::types::ComposedProofEvidenceRecord>,
+    /// Store-relative paths of composed-proof records that could not be read.
+    pub unreadable_composed_proofs: Vec<String>,
     /// Store paths that would not parse, named rather than counted.
     pub skipped: Vec<String>,
 }

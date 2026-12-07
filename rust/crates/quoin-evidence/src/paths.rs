@@ -46,6 +46,9 @@ pub const SCENARIOS_DIR: &str = "scenarios";
 /// Where retained customer artifacts live (FR-030).
 pub const CUSTOMER_ARTIFACTS_DIR: &str = "customer-artifacts";
 
+/// Where immutable QSL planner request/result pairs live (FR-030).
+pub const COMPOSED_PROOFS_DIR: &str = "composed-proofs";
+
 /// One customer artifact, `customer-artifacts/<artifact-id>.json`.
 ///
 /// The id is validated to `[A-Za-z0-9-]` before a path is formed. The file name

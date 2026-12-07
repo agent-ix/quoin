@@ -22,6 +22,11 @@ version = "0.3.0"
 source = "git+https://github.com/agent-ix/filament-core-data?tag=semantic-schema-v0.6.0#327a49ca9d7ab2c12269a8db65b75f1331e165bd"
 
 [[package]]
+name = "agent-ix-semantic-schema"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=850129fa6b8499de5d61e6cf916c00838df18953#850129fa6b8499de5d61e6cf916c00838df18953"
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -644,7 +649,7 @@ version = "0.1.0"
 source = "git+https://github.com/agent-ix/filament-analyze?tag=v0.1.0#059b01544bbf92e63af8c705b6d0ad9b13a8bdd0"
 dependencies = [
  "filament-analyze-method-contract",
- "filament-contract-model",
+ "filament-contract-model 0.1.0",
  "ix-cli-kit",
  "jsonschema 0.17.1",
  "libc",
@@ -659,15 +664,50 @@ version = "0.1.0"
 source = "git+https://github.com/agent-ix/filament-analyze?tag=v0.1.0#059b01544bbf92e63af8c705b6d0ad9b13a8bdd0"
 
 [[package]]
+name = "filament-canonical"
+version = "0.3.3"
+source = "git+https://github.com/agent-ix/filament-canonical?tag=filament-canonical-v0.3.3#e30d9c2ae1f1168940bb25f731b8ee55bb1e896d"
+dependencies = [
+ "filament-canonical-derive",
+ "ryu-js",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "filament-canonical-derive"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-canonical?tag=filament-canonical-v0.3.3#e30d9c2ae1f1168940bb25f731b8ee55bb1e896d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
+]
+
+[[package]]
+name = "filament-checked"
+version = "0.1.6"
+source = "git+https://github.com/agent-ix/filament-eval?rev=be061573c726ef3da385549ebf7501fc2f4adc38#be061573c726ef3da385549ebf7501fc2f4adc38"
+dependencies = [
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "filament-contract-model"
 version = "0.1.0"
 source = "git+https://github.com/agent-ix/filament-contract-ir?branch=main#58fb1d86acc04bd2962e8ce34a032a42248f7a55"
 dependencies = [
- "filament-exact",
- "filament-semantic-value",
- "filament-verification-contracts",
- "filament-walk",
- "ix-trace-rs",
+ "filament-exact 0.1.0",
+ "filament-semantic-value 0.1.0",
+ "filament-verification-contracts 0.1.0",
+ "filament-walk 0.1.0",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "jsonschema 0.17.1",
  "num-bigint",
  "num-integer",
@@ -682,6 +722,45 @@ dependencies = [
  "thiserror",
  "unicode-ident",
  "unicode-normalization",
+]
+
+[[package]]
+name = "filament-contract-model"
+version = "0.1.2"
+source = "git+https://github.com/agent-ix/filament-contract-ir?rev=a8d96c79be8f4f35d985e6e6e586e87a4e626a79#a8d96c79be8f4f35d985e6e6e586e87a4e626a79"
+dependencies = [
+ "filament-canonical",
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "filament-verification-contracts 0.2.1",
+ "filament-walk 0.1.1",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "jsonschema 0.17.1",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "serde_stacker",
+ "sha2",
+ "stacker",
+ "thiserror",
+ "unicode-ident",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "filament-eval"
+version = "0.1.6"
+source = "git+https://github.com/agent-ix/filament-eval?rev=be061573c726ef3da385549ebf7501fc2f4adc38#be061573c726ef3da385549ebf7501fc2f4adc38"
+dependencies = [
+ "filament-canonical",
+ "filament-checked",
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "thiserror",
 ]
 
 [[package]]
@@ -702,13 +781,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "filament-exact"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-exact?rev=d4d9096c732b1e6c374c502eb9f53f9a98b148f6#d4d9096c732b1e6c374c502eb9f53f9a98b148f6"
+dependencies = [
+ "allocator-api2",
+ "arrayvec",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "once_cell",
+ "ryu-js",
+ "serde",
+ "serde_json",
+ "spin",
+ "thiserror",
+ "triomphe",
+ "trybox",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "filament-observation"
+version = "0.1.1"
+source = "git+https://github.com/agent-ix/filament-observation?rev=802cb0601eb36323111d00d49659f2c4a5529c99#802cb0601eb36323111d00d49659f2c4a5529c99"
+dependencies = [
+ "filament-canonical",
+ "filament-exact 0.3.0",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "filament-semantic-value"
 version = "0.1.0"
 source = "git+https://github.com/agent-ix/filament-semantic-value?branch=main#c943d9560f1c614ad6b8512bfe8b8f2963f8122d"
 dependencies = [
- "filament-exact",
+ "filament-exact 0.1.0",
  "quire-canonical",
  "thiserror",
+]
+
+[[package]]
+name = "filament-semantic-value"
+version = "0.1.5"
+source = "git+https://github.com/agent-ix/filament-semantic-value?rev=0004f6e311f308066d0fe15ac20993b49df89418#0004f6e311f308066d0fe15ac20993b49df89418"
+dependencies = [
+ "filament-canonical",
+ "filament-exact 0.3.0",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "thiserror",
+ "triomphe",
+ "trybox",
+]
+
+[[package]]
+name = "filament-specification-qualification"
+version = "0.1.1"
+source = "git+https://github.com/agent-ix/filament-specification?rev=976a9b02296e0d70ee90b0193c7198674a93916c#976a9b02296e0d70ee90b0193c7198674a93916c"
+dependencies = [
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "serde_json",
 ]
 
 [[package]]
@@ -729,9 +865,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "filament-verification-contracts"
+version = "0.2.1"
+source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=ed348066f72daa4ab05582b7ee71fafa4c59fb77#ed348066f72daa4ab05582b7ee71fafa4c59fb77"
+dependencies = [
+ "filament-canonical",
+ "jsonschema 0.55.1",
+ "regress",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+ "typify",
+]
+
+[[package]]
 name = "filament-walk"
 version = "0.1.0"
 source = "git+https://github.com/agent-ix/filament-walk?branch=main#ab0c37a0a88cf5bf4b45a32fc12a01992abea00d"
+
+[[package]]
+name = "filament-walk"
+version = "0.1.1"
+source = "git+https://github.com/agent-ix/filament-walk?tag=v0.1.1#6b37f032708dd0a3be9fd82f595641f9574af4fe"
 
 [[package]]
 name = "filetime"
@@ -817,6 +975,159 @@ name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
+
+[[package]]
+name = "fsl-cst"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "fsl-foundation",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "logos",
+ "serde_json",
+]
+
+[[package]]
+name = "fsl-eval"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-canonical",
+ "filament-checked",
+ "filament-eval",
+ "filament-exact 0.3.0",
+ "filament-observation",
+ "filament-semantic-value 0.1.5",
+ "fsl-foundation",
+ "fsl-package",
+ "fsl-semantics",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "fsl-forms"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "filament-walk 0.1.1",
+ "fsl-cst",
+ "fsl-foundation",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+]
+
+[[package]]
+name = "fsl-foundation"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-canonical",
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "filament-walk 0.1.1",
+ "hashbrown 0.17.1",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "fsl-package"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-canonical",
+ "filament-checked",
+ "filament-contract-model 0.1.2",
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "fsl-foundation",
+ "fsl-semantics",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "fsl-replay"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "base64 0.22.1",
+ "filament-canonical",
+ "filament-checked",
+ "filament-contract-model 0.1.2",
+ "filament-eval",
+ "filament-exact 0.3.0",
+ "filament-observation",
+ "filament-semantic-value 0.1.5",
+ "filament-specification-qualification",
+ "filament-walk 0.1.1",
+ "fsl-cst",
+ "fsl-eval",
+ "fsl-forms",
+ "fsl-foundation",
+ "fsl-package",
+ "fsl-route",
+ "fsl-semantics",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "jsonschema 0.17.1",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "quire-rs 0.64.1 (git+https://github.com/agent-ix/quire-rs?rev=1ee3800e7c5fab09aa6de2c0a54d645bf7478099)",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "fsl-route"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-checked",
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "fsl-foundation",
+ "fsl-semantics",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "thiserror",
+]
+
+[[package]]
+name = "fsl-semantics"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/filament-spec-language?rev=38107e77a2ab8eddbea324d40dca29ae1af0e1c7#38107e77a2ab8eddbea324d40dca29ae1af0e1c7"
+dependencies = [
+ "filament-canonical",
+ "filament-checked",
+ "filament-contract-model 0.1.2",
+ "filament-exact 0.3.0",
+ "filament-semantic-value 0.1.5",
+ "filament-walk 0.1.1",
+ "fsl-forms",
+ "fsl-foundation",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2)",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror",
+ "unicode-ident",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "futures-channel"
@@ -2302,6 +2613,11 @@ dependencies = [
 [[package]]
 name = "ix-trace-rs"
 version = "0.1.2"
+source = "git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2#e29cc07f70394ff018884d12406c1e150bded5f4"
+
+[[package]]
+name = "ix-trace-rs"
+version = "0.1.2"
 source = "git+https://github.com/agent-ix/ix-trace-rs?branch=main#3cd3285055e32e4c08fb124d76e489b9dd412b6b"
 
 [[package]]
@@ -2606,6 +2922,38 @@ name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+
+[[package]]
+name = "logos"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43aa7fd33c3475f72ae40d32be4e4b317123328ccd0d82bc6e5d201255b43a2b"
+dependencies = [
+ "logos-derive",
+]
+
+[[package]]
+name = "logos-codegen"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b90b35c1a21797fd0906d863686fb868f7320207e4181c0806ed35492a8524a"
+dependencies = [
+ "fnv",
+ "proc-macro2",
+ "quote",
+ "regex-automata",
+ "regex-syntax",
+ "syn 3.0.5",
+]
+
+[[package]]
+name = "logos-derive"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b915f4c80ef3d8d1108ceb52f698129f02f7d9c1b30b82b2c57b7aa391b4735"
+dependencies = [
+ "logos-codegen",
+]
 
 [[package]]
 name = "loom"
@@ -3127,11 +3475,11 @@ name = "quire-rs"
 version = "0.64.1"
 source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.1#67adafff42bc82278ea5d2546631520fe8ceb159"
 dependencies = [
- "agent-ix-semantic-schema",
+ "agent-ix-semantic-schema 0.3.0 (git+https://github.com/agent-ix/filament-core-data?tag=semantic-schema-v0.6.0)",
  "globset",
  "ignore",
  "indexmap",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "jsonschema 0.56.0",
  "loom",
  "num-bigint",
@@ -3146,10 +3494,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "quire-rs"
+version = "0.64.1"
+source = "git+https://github.com/agent-ix/quire-rs?rev=1ee3800e7c5fab09aa6de2c0a54d645bf7478099#1ee3800e7c5fab09aa6de2c0a54d645bf7478099"
+dependencies = [
+ "agent-ix-semantic-schema 0.3.0 (git+https://github.com/agent-ix/filament-core-data?rev=850129fa6b8499de5d61e6cf916c00838df18953)",
+ "globset",
+ "ignore",
+ "indexmap",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
+ "jsonschema 0.56.0",
+ "loom",
+ "num-bigint",
+ "rayon",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+ "yaml_serde",
+]
+
+[[package]]
 name = "quoin-anomaly"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-evidence",
  "quoin-yaml",
  "serde",
@@ -3163,7 +3533,7 @@ name = "quoin-assurance"
 version = "0.40.1"
 dependencies = [
  "engineering-assurance",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quick-xml",
  "quoin-evidence",
  "quoin-evidence-types",
@@ -3181,7 +3551,7 @@ dependencies = [
 name = "quoin-auditor"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "proptest",
  "quoin-combinatorial",
  "quoin-evidence",
@@ -3202,7 +3572,7 @@ dependencies = [
 name = "quoin-catalog"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-semantic",
  "quoin-yaml",
  "schemars 1.2.2",
@@ -3216,7 +3586,7 @@ name = "quoin-change-assurance"
 version = "0.40.1"
 dependencies = [
  "engineering-assurance",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-jsonschema",
  "quoin-store",
  "serde_json",
@@ -3232,9 +3602,9 @@ dependencies = [
  "clap",
  "engineering-assurance",
  "filament-analyze",
- "filament-contract-model",
+ "filament-contract-model 0.1.0",
  "ix-cli-kit",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quire-canonical",
  "quire-fixtures",
  "quoin-anomaly",
@@ -3276,7 +3646,7 @@ dependencies = [
 name = "quoin-combinatorial"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "proptest",
  "regex",
  "serde",
@@ -3288,7 +3658,7 @@ dependencies = [
 name = "quoin-completeness"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-yaml",
  "schemars 1.2.2",
  "serde",
@@ -3302,7 +3672,7 @@ name = "quoin-config"
 version = "0.40.1"
 dependencies = [
  "engineering-assurance",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "schemars 1.2.2",
  "serde",
  "serde_json",
@@ -3317,7 +3687,7 @@ version = "0.40.1"
 dependencies = [
  "engineering-assurance",
  "ix-cli-kit",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quire-canonical",
  "quire-fixtures",
  "quoin-assurance",
@@ -3350,7 +3720,7 @@ name = "quoin-delivery"
 version = "0.40.1"
 dependencies = [
  "flate2",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "reqwest 0.13.5",
  "semver",
  "serde",
@@ -3367,8 +3737,8 @@ name = "quoin-dossier"
 version = "0.40.1"
 dependencies = [
  "ix-cli-kit",
- "ix-trace-rs",
- "quire-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
+ "quire-rs 0.64.1 (git+https://github.com/agent-ix/quire-rs?tag=v0.64.1)",
  "quoin-anomaly",
  "quoin-assurance",
  "quoin-core",
@@ -3393,7 +3763,8 @@ version = "0.40.1"
 dependencies = [
  "base64 0.22.1",
  "filament-analyze",
- "ix-trace-rs",
+ "fsl-replay",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-quire-types",
  "quoin-store",
  "quoin-yaml",
@@ -3428,7 +3799,7 @@ dependencies = [
 name = "quoin-graph-analysis"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-evidence",
  "quoin-finding-types",
  "quoin-quire",
@@ -3444,7 +3815,7 @@ version = "0.40.1"
 dependencies = [
  "async-trait",
  "engineering-assurance",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-measurement",
  "quoin-modules",
  "quoin-store",
@@ -3468,7 +3839,7 @@ dependencies = [
 name = "quoin-jsonschema"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "jsonschema 0.56.0",
  "quoin-measurement",
  "serde_json",
@@ -3480,7 +3851,7 @@ name = "quoin-measurement"
 version = "0.40.1"
 dependencies = [
  "engineering-assurance",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "proptest",
  "quoin-evidence",
  "quoin-jsonschema",
@@ -3496,7 +3867,7 @@ dependencies = [
 name = "quoin-measurement-graph"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-graph-analysis",
  "quoin-measurement",
  "quoin-quire",
@@ -3513,7 +3884,7 @@ version = "0.40.1"
 dependencies = [
  "flate2",
  "gix",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quire-fixtures",
  "quoin-catalog",
  "quoin-semantic",
@@ -3533,9 +3904,9 @@ dependencies = [
 name = "quoin-quire"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quire-fixtures",
- "quire-rs",
+ "quire-rs 0.64.1 (git+https://github.com/agent-ix/quire-rs?tag=v0.64.1)",
  "quoin-auditor",
  "quoin-evidence",
  "quoin-finding-types",
@@ -3562,7 +3933,7 @@ dependencies = [
 name = "quoin-risk-advice"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-anomaly",
  "quoin-quire",
  "serde",
@@ -3575,7 +3946,7 @@ dependencies = [
 name = "quoin-semantic"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quire-fixtures",
  "quoin-jsonschema",
  "quoin-yaml",
@@ -3592,7 +3963,7 @@ version = "0.40.1"
 dependencies = [
  "clap",
  "ix-cli-kit",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "packageurl",
  "quoin-assurance",
  "quoin-core",
@@ -3613,7 +3984,7 @@ name = "quoin-store"
 version = "0.40.1"
 dependencies = [
  "engineering-assurance",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "libc",
  "quire-canonical",
  "serde",
@@ -3628,7 +3999,7 @@ name = "quoin-suite-trace"
 version = "0.40.1"
 dependencies = [
  "ix-cli-kit",
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-evidence",
  "quoin-quire",
  "regex",
@@ -3645,7 +4016,7 @@ version = "0.40.1"
 name = "quoin-validators"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "regex",
  "schemars 1.2.2",
  "serde",
@@ -3658,7 +4029,7 @@ dependencies = [
 name = "quoin-workflow-check"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "quoin-test-support",
  "serde_json",
  "tempfile",
@@ -3669,7 +4040,7 @@ dependencies = [
 name = "quoin-yaml"
 version = "0.40.1"
 dependencies = [
- "ix-trace-rs",
+ "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "saphyr",
  "saphyr-parser",
  "serde_json",
@@ -4889,6 +5260,12 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "trybox"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff79c0d8cb778aeae16f06b64e7f7844c6fe653e61a912563e56276729ba1af0"
 
 [[package]]
 name = "typed-path"

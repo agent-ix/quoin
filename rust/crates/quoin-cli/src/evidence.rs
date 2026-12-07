@@ -75,6 +75,21 @@ pub(crate) fn command() -> Command {
             "operational-evidence-record-v1 JSON path",
         ))
         .subcommand(
+            Command::new("record-composed-proof")
+                .about("Retain one exact QSL planner request/result pair")
+                .arg(
+                    Arg::new("input")
+                        .long("input")
+                        .required(true)
+                        .help("quire.planner-result/v1 JSON path, or - for stdin"),
+                )
+                .arg(Arg::new("producer-id").long("producer-id").required(true))
+                .arg(Arg::new("source-claim-id").long("source-claim-id").required(true))
+                .arg(Arg::new("record-id").long("record-id").help("Existing record UUID for an idempotent retry."))
+                .arg(repo_arg())
+                .arg(json_arg()),
+        )
+        .subcommand(
             Command::new("record-customer-artifact")
                 .about("Retain one record or document the customer supplied, as a description and a locator; the artifact itself is never read")
                 .arg(
@@ -159,6 +174,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "trust" => trust(arguments),
         "record-experiment" => record(arguments, "evidence.record_experiment"),
         "record-operational" => record(arguments, "evidence.record_operational"),
+        "record-composed-proof" => record_composed_proof(arguments),
         "record-customer-artifact" => record_customer_artifact(arguments),
         "inspect-mocks" => inspect_mocks(arguments),
         "record" => record_run(arguments),
@@ -170,6 +186,53 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "audit" => audit::run(arguments),
         _ => Err("an unknown evidence command reached dispatch".to_owned()),
     }
+}
+
+#[implements("FR-030-AC-43", "FR-030-AC-44", "FR-030-AC-46")]
+fn record_composed_proof(arguments: &ArgMatches) -> Result<Response, String> {
+    let path = required(arguments, "input")?;
+    let bytes = bounded_input(
+        &path,
+        quoin_core::ops::evidence::MAX_COMPOSED_PROOF_BYTES as u64,
+    )?;
+    let parsed = quoin_store::parse_strict_json(&bytes).map_err(|error| error.to_string())?;
+    let normalized = quoin_store::canonical_json(&parsed).map_err(|error| error.to_string())?;
+    let pair: serde_json::Value = serde_json::from_str(&normalized)
+        .map_err(|error| format!("{path} is not a planner-result envelope: {error}"))?;
+    let response = invoke(
+        "evidence.record_composed_proof",
+        &serde_json::json!({
+            "repo": required(arguments, "repo")?,
+            "producer_identity": required(arguments, "producer-id")?,
+            "source_claim_id": required(arguments, "source-claim-id")?,
+            "record_id": arguments.get_one::<String>("record-id"),
+            "pair": pair,
+        }),
+    )?;
+    render(response, |payload| {
+        if arguments.get_flag("json") {
+            return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());
+        }
+        let record = payload
+            .get("record")
+            .ok_or_else(|| "evidence.record_composed_proof did not return record".to_owned())?;
+        let record_id = record
+            .get("recordId")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "composed-proof record omitted record id".to_owned())?;
+        Ok(format!(
+            "{} composed-proof record {record_id} -> {}",
+            if payload.get("created").and_then(serde_json::Value::as_bool) == Some(true) {
+                "recorded"
+            } else {
+                "reused"
+            },
+            payload
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("<unknown>")
+        ))
+    })
 }
 
 #[implements("FR-030-AC-28")]

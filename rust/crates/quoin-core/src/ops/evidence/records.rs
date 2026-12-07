@@ -17,6 +17,7 @@ use quoin_evidence::adapters::{
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
 };
+use quoin_evidence::composed_proof::write_composed_proof_record;
 use quoin_evidence::customer_artifact::write_customer_artifact;
 use quoin_evidence::mock_inspection::inspect_mock_injections;
 use quoin_evidence::record::{
@@ -41,8 +42,9 @@ use crate::protocol::Response;
 use super::documents::{tool_name, unrepresented_views};
 use super::taxonomy::map_error;
 use super::wire::{
-    AssuranceRecordPayload, AssuranceRecordRequest, CustomerArtifactPayload,
-    CustomerArtifactRequest, InspectMocksPayload, InspectMocksRequest, MAX_ASSURANCE_RECORD_BYTES,
+    AssuranceRecordPayload, AssuranceRecordRequest, ComposedProofRecordPayload,
+    ComposedProofRecordRequest, CustomerArtifactPayload, CustomerArtifactRequest,
+    InspectMocksPayload, InspectMocksRequest, MAX_ASSURANCE_RECORD_BYTES, MAX_COMPOSED_PROOF_BYTES,
     MAX_CUSTOMER_ARTIFACT_BYTES, MAX_INSPECT_MOCKS_BYTES, MAX_RECORD_BYTES,
     MAX_SCENARIO_RECORD_BYTES, MAX_TRUST_DECISION_BYTES, RecordPayload, RecordRequest,
     ScenarioRecordPayload, ScenarioRecordRequest, TrustDecisionPayload, TrustDecisionRequest,
@@ -560,6 +562,50 @@ pub fn record_scenario(
         value(&ScenarioRecordPayload {
             contract: INTAKE_CONTRACT.to_owned(),
             owner: INTAKE_OWNER.to_owned(),
+            path: absolute(&root, &stored.path),
+            created: stored.created,
+            record: stored.record,
+        })
+    })?;
+    Ok(Response::ok(payload))
+}
+
+/// Answer an `evidence.record_composed_proof` using the QSL-owned pair reader.
+///
+/// # Errors
+///
+/// `Refused` when the request exceeds its bound or the existing record id has
+/// different content, `BadRequest` when metadata or the pair is invalid, and
+/// `Io` when no evidence host was granted.
+#[implements("FR-030-AC-43", "FR-030-AC-44", "FR-030-AC-45", "FR-030-AC-46")]
+pub fn record_composed_proof(
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
+    let op = "evidence.record_composed_proof";
+    bound(request, op, MAX_COMPOSED_PROOF_BYTES)?;
+    let request: ComposedProofRecordRequest = parse(request, op)?;
+    for (field, text) in [
+        ("repo", request.repo.as_str()),
+        ("producer_identity", request.producer_identity.as_str()),
+        ("source_claim_id", request.source_claim_id.as_str()),
+    ] {
+        check_scalar(op, field, text)?;
+    }
+    let mut document = serde_json::json!({
+        "producerIdentity": request.producer_identity,
+        "sourceClaimId": request.source_claim_id,
+        "pair": request.pair,
+    });
+    if let Some(record_id) = request.record_id {
+        document["recordId"] = serde_json::Value::String(record_id);
+    }
+    let host = host(capabilities, op)?;
+    let root = host.store_root(Path::new(&request.repo));
+    let payload = host.with_store(Path::new(&request.repo), &mut |source| {
+        let stored = write_composed_proof_record(source, &document)
+            .map_err(|error| map_error(&error, op))?;
+        value(&ComposedProofRecordPayload {
             path: absolute(&root, &stored.path),
             created: stored.created,
             record: stored.record,

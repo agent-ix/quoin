@@ -8,6 +8,7 @@ mod case_approval;
 use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 
 use crate::completeness::read_frontmatter;
@@ -60,6 +61,12 @@ pub(crate) fn command() -> Command {
                 .long("formalization-records")
                 .value_name("FILE")
                 .help("Consume a top-level array of Contract IR FR-071 records"),
+        )
+        .arg(
+            Arg::new("current-composition-requests")
+                .long("current-composition-requests")
+                .value_name("FILE")
+                .help("JSON array of current {sourceClaimId, request} pairs for freshness comparison."),
         )
         .arg(
             Arg::new("run-observation")
@@ -142,6 +149,14 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             .is_some()
         {
             return Err("--formalization-records applies only to derived assurance".to_owned());
+        }
+        if arguments
+            .get_one::<String>("current-composition-requests")
+            .is_some()
+        {
+            return Err(
+                "--current-composition-requests applies only to derived assurance".to_owned(),
+            );
         }
         return authored(arguments);
     }
@@ -234,6 +249,9 @@ fn derived(arguments: &ArgMatches) -> Result<Response, String> {
     let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
     let modules = values(arguments, "module");
     let formalization_path = arguments.get_one::<String>("formalization-records");
+    let current_requests = read_current_composition_requests(
+        arguments.get_one::<String>("current-composition-requests"),
+    )?;
     let mut coverage_request = serde_json::json!({ "scope": repo, "modules": modules });
     if formalization_path.is_some() {
         coverage_request
@@ -267,6 +285,11 @@ fn derived(arguments: &ArgMatches) -> Result<Response, String> {
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
+    let composition_evidence = match project_composition_evidence(&store.payload, &current_requests)
+    {
+        Ok(evidence) => evidence,
+        Err(failure) => return failure.settle(),
+    };
     let catalog = invoke(
         "catalog.methods",
         &if modules.is_empty() {
@@ -304,6 +327,7 @@ fn derived(arguments: &ArgMatches) -> Result<Response, String> {
         audit: &audit.payload,
         frontmatter: &frontmatter.payload,
         trust: &trust.payload,
+        composition_evidence: &composition_evidence,
     }) {
         Ok(request) => request,
         Err(failure) => return failure.settle(),
@@ -629,6 +653,7 @@ struct CaseRequestInputs<'a> {
     audit: &'a serde_json::Value,
     frontmatter: &'a serde_json::Value,
     trust: &'a serde_json::Value,
+    composition_evidence: &'a [quoin_evidence::types::NativeCompositionEvidence],
 }
 
 fn build_case_request(input: &CaseRequestInputs<'_>) -> Result<serde_json::Value, Failure> {
@@ -643,12 +668,14 @@ fn build_case_request(input: &CaseRequestInputs<'_>) -> Result<serde_json::Value
         audit,
         frontmatter,
         trust,
+        composition_evidence,
     } = input;
     let mut unreadable = field(frontmatter, "unreadable")?
         .as_array()
         .cloned()
         .unwrap_or_default();
     unreadable.extend(field(trust, "unreadable")?.as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).map(|path| serde_json::json!({ "path": path, "reason": "trust decision is unreadable or invalid" })));
+    unreadable.extend(field(store, "unreadable_composed_proofs")?.as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).map(|path| serde_json::json!({ "path": path, "reason": "composed proof record is unreadable or invalid" })));
     let observations: Vec<serde_json::Value> = ["runs", "scans"]
         .iter()
         .filter_map(|key| store.get(*key)?.as_array())
@@ -670,7 +697,8 @@ fn build_case_request(input: &CaseRequestInputs<'_>) -> Result<serde_json::Value
         "findings": field(&field(audit, "report")?, "findings")?,
         "unreadable": unreadable, "producer_trust": field(trust, "assessments")?,
         "evidence_independence": audit.get("independence"),
-        "formalization_records": formalization_records
+        "formalization_records": formalization_records,
+        "native_composition_evidence": composition_evidence
     });
     let object = case_request
         .as_object_mut()
@@ -703,6 +731,69 @@ fn read_formalization_records(
         &identities,
         &rules,
     )?)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CurrentCompositionRequest {
+    source_claim_id: String,
+    request: serde_json::Value,
+}
+
+#[implements("FR-040-AC-23")]
+fn read_current_composition_requests(
+    path: Option<&String>,
+) -> Result<std::collections::BTreeMap<String, serde_json::Value>, String> {
+    let Some(path) = path else {
+        return Ok(std::collections::BTreeMap::new());
+    };
+    let content = std::fs::read_to_string(path)
+        .map_err(|error| format!("could not read current composition requests {path}: {error}"))?;
+    let parsed = quoin_store::parse_strict_json(content.as_bytes())
+        .map_err(|error| format!("current composition requests {path}: {error}"))?;
+    let entries: Vec<CurrentCompositionRequest> = serde_json::from_value(parsed)
+        .map_err(|error| format!("current composition requests {path}: {error}"))?;
+    let mut requests = std::collections::BTreeMap::new();
+    for entry in entries {
+        if entry.source_claim_id.is_empty() {
+            return Err(format!(
+                "current composition requests {path}: sourceClaimId must be non-empty"
+            ));
+        }
+        if !entry.request.is_object() {
+            return Err(format!(
+                "current composition requests {path}: request must be an object"
+            ));
+        }
+        if requests
+            .insert(entry.source_claim_id.clone(), entry.request)
+            .is_some()
+        {
+            return Err(format!(
+                "current composition requests {path}: duplicate sourceClaimId {}",
+                entry.source_claim_id
+            ));
+        }
+    }
+    Ok(requests)
+}
+
+#[implements("FR-040-AC-23", "FR-040-AC-24")]
+fn project_composition_evidence(
+    store: &serde_json::Value,
+    current_requests: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Result<Vec<quoin_evidence::types::NativeCompositionEvidence>, Failure> {
+    let records: Vec<quoin_evidence::types::ComposedProofEvidenceRecord> =
+        serde_json::from_value(field(store, "composed_proofs")?.clone())
+            .map_err(|error| format!("retained composed proof records are malformed: {error}"))?;
+    records
+        .into_iter()
+        .map(|record| {
+            let current = current_requests.get(&record.source_claim_id);
+            quoin_evidence::composed_proof::project_native_composition_evidence(record, current)
+                .map_err(|error| error.to_string().into())
+        })
+        .collect()
 }
 
 fn run_audit(
@@ -820,8 +911,9 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "test fixtures may panic")]
 mod tests {
-    use super::command;
+    use super::{command, project_composition_evidence};
     use ix_trace_rs::trace;
+    use quoin_evidence::types::CompositionCurrentness;
 
     #[trace("FR-040", "FR-062", "FR-153-AC-12")]
     #[test]
@@ -899,6 +991,62 @@ mod tests {
         assert_eq!(
             matches.get_one::<String>("as-of").map(String::as_str),
             Some("2026-09-14T00:00:00Z")
+        );
+    }
+
+    #[trace("FR-040-AC-23")]
+    #[test]
+    fn composition_currentness_compares_the_complete_request_and_keeps_unavailable_distinct() {
+        let request = serde_json::json!({
+            "format":"filament.planner-settlement/v1",
+            "package":"producer@1",
+            "item":{"role":"unit","node":{}},
+            "slots":[]
+        });
+        let store = serde_json::json!({
+            "composed_proofs":[{
+                "recordId":"123e4567-e89b-12d3-a456-426614174000",
+                "producerIdentity":"qsl-producer",
+                "sourceClaimId":"FR-1-AC-1",
+                "pair":{
+                    "format":"quire.planner-result/v1",
+                    "request":request.clone(),
+                    "result":{
+                        "format":"filament.planner-result/v1",
+                        "item":{"role":"unit","node":{}},
+                        "value":"inconclusive",
+                        "basis":"unsettled",
+                        "cause":{"type":"undecided-successor"},
+                        "slots":[]
+                    }
+                }
+            }]
+        });
+        let same = std::collections::BTreeMap::from([("FR-1-AC-1".to_owned(), request.clone())]);
+        let changed = std::collections::BTreeMap::from([(
+            "FR-1-AC-1".to_owned(),
+            serde_json::json!({
+                "format":"filament.planner-settlement/v1",
+                "package":"producer@2",
+                "item":{"role":"unit","node":{}},
+                "slots":[]
+            }),
+        )]);
+        assert_eq!(
+            project_composition_evidence(&store, &same).expect("same request projects")[0]
+                .currentness,
+            CompositionCurrentness::Current
+        );
+        assert_eq!(
+            project_composition_evidence(&store, &changed).expect("changed request projects")[0]
+                .currentness,
+            CompositionCurrentness::Stale
+        );
+        assert_eq!(
+            project_composition_evidence(&store, &std::collections::BTreeMap::new())
+                .expect("missing current request projects")[0]
+                .currentness,
+            CompositionCurrentness::Unavailable
         );
     }
 }

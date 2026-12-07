@@ -147,6 +147,7 @@ pub(super) fn strategy_for(
         because: None,
         evidence: None,
         analysis_evidence: None,
+        native_composition_evidence: Vec::new(),
         children: sub_nodes,
         context: Vec::new(),
     }
@@ -202,6 +203,7 @@ pub(super) fn solution_for(
         because,
         evidence: evidence_for(id, findings, healthy, store),
         analysis_evidence,
+        native_composition_evidence: Vec::new(),
         children: Vec::new(),
         context: Vec::new(),
     }

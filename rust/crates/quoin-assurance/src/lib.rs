@@ -57,8 +57,8 @@ pub use authored::{
     ViewSchemaVersion, ViewStatus, build_authored_argument_view, render_authored_argument,
 };
 pub use case::{
-    AssuranceCase, CaseInput, CaseNode, FormalizationRecordView, NodeKind, NodeStatus, Unreadable,
-    build_case,
+    AssuranceCase, CaseInput, CaseNode, FormalizationRecordView, NodeKind, NodeStatus,
+    UnmatchedNativeEvidence, UnmatchedNativeEvidenceReason, Unreadable, build_case,
 };
 pub use discharge::{
     ApprovalRefusal, ApprovalRequest, ApprovalSubject, ApprovalVerdict, ApprovalVerifier,

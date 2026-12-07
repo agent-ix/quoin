@@ -47,6 +47,7 @@ fn assurance_context_renders_under_its_owning_claim() {
             because: None,
             evidence: None,
             analysis_evidence: None,
+            native_composition_evidence: Vec::new(),
             children: Vec::new(),
             context: Vec::new(),
         });
