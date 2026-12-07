@@ -222,6 +222,10 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     let set_bytes = fs::read(package.join("evidence/evidence-set.json")).expect("evidence set");
     let set: Value = serde_json::from_slice(&set_bytes).expect("parse evidence set");
     assert_eq!(set["subjects"].as_array().expect("subjects").len(), 6);
+    let scope = set["scope"].as_str().expect("evidence-set scope");
+    assert!(scope.contains("initial pilot excludes Jev from its claim and qualification scope"));
+    assert!(scope.contains("retained Jev records are evidence only"));
+    assert!(scope.contains("no Jev qualification is claimed"));
     for member in set["evidence"].as_array().expect("evidence members") {
         let path = member["location"].as_str().expect("evidence location");
         let bytes = fs::read(package.join(path)).expect("retained evidence bytes");

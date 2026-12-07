@@ -607,7 +607,7 @@ fn evidence_set(
         "evidenceSetId": format!("quoin-{tag}-run-{run_id}-attempt-{attempt}"),
         "subjects": subject_values,
         "intendedUse": null,
-        "scope": format!("Quoin {tag} release archives; retained SUITE-001 source execution, per-target packaged executable smoke and self-test observations, and signed source provenance. Jev is included only where the retained SUITE-001 run records it."),
+        "scope": format!("Quoin {tag} release archives; retained SUITE-001 source execution, per-target packaged executable smoke and self-test observations, and signed source provenance. The initial pilot excludes Jev from its claim and qualification scope; retained Jev records are evidence only, and no Jev qualification is claimed."),
         "requiredPopulation": ["SUITE-001", "platform-executable-smoke", "linux-packaged-self-test"],
         "evidence": evidence,
         "producers": producers.iter().map(|(id, name)| json!({"producerId":id,"name":name,"version":tag.trim_start_matches('v'),"invocationId":format!("{}:{}", run_id, attempt)})).collect::<Vec<_>>(),
