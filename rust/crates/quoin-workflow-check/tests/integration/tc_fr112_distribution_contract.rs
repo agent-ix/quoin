@@ -304,6 +304,13 @@ fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
 )]
 fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     let native = workflow("native-release.yml");
+    let tag_attestation = workflow("tag-attestation.yml");
+    let attest = &tag_attestation["jobs"]["attest"];
+    assert_eq!(
+        attest["uses"].as_str(),
+        Some("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.15.0")
+    );
+    assert_eq!(attest["with"]["ea_tooling_tag"].as_str(), Some("v0.15.0"));
     assert_eq!(
         native["on"]["workflow_dispatch"]["inputs"]["tag"]["required"],
         Value::Bool(true)
@@ -580,9 +587,9 @@ fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
                 "sha": "a".repeat(40)
             },
             {
-                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.14.0",
-                "ref": "refs/tags/v0.14.0",
-                "sha": "0c74dddead8d2775ab0f7aa952d9de5bbedccd70"
+                "path": "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.15.0",
+                "ref": "refs/tags/v0.15.0",
+                "sha": "301ec3e03d03262bed9f0873dc4c79c56044f7d7"
             }
         ]
     });

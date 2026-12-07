@@ -288,7 +288,7 @@ fn validate_referenced_workflows(
 ) -> Result<()> {
     let local_path = format!("agent-ix/quoin/.github/workflows/native-release-build.yml@{commit}");
     let external_path =
-        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.14.0";
+        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.15.0";
     let mut local = false;
     let mut external = false;
     for workflow in workflows {
@@ -298,9 +298,9 @@ fn validate_referenced_workflows(
             }
             local = true;
         } else if workflow.path == external_path {
-            // This immutable commit is the reviewed v0.14.0 reusable workflow.
-            if workflow.r#ref != "refs/tags/v0.14.0"
-                || workflow.sha != "0c74dddead8d2775ab0f7aa952d9de5bbedccd70"
+            // This immutable commit is the reviewed v0.15.0 reusable workflow.
+            if workflow.r#ref != "refs/tags/v0.15.0"
+                || workflow.sha != "301ec3e03d03262bed9f0873dc4c79c56044f7d7"
                 || external
             {
                 return Err("release_run_invalid:workflow_source".to_owned());
