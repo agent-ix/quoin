@@ -3659,9 +3659,14 @@ dependencies = [
 name = "quoin-workflow-check"
 version = "0.40.1"
 dependencies = [
+ "flate2",
  "ix-trace-rs",
  "quoin-test-support",
+ "semver",
+ "serde",
  "serde_json",
+ "sha2",
+ "tar",
  "tempfile",
  "yaml_serde",
 ]

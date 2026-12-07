@@ -10,10 +10,17 @@
     reason = "workflow contract assertions panic to report the violated release obligation"
 )]
 
+use flate2::{Compression, write::GzEncoder};
 use ix_trace_rs::trace;
+use serde_json::{Value as JsonValue, json};
 use serde_yaml_ng::Value;
-use std::fs;
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+use tempfile::TempDir;
 
 fn workflow(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -177,6 +184,32 @@ fn tc_fr112_npm_repack_requires_the_selected_release_manifest_assets() {
     }
 }
 
+#[trace("FR-112-AC-8")]
+#[test]
+fn tc_fr112_tag_attestation_retains_the_computed_criterion_matrix() {
+    let build = workflow("native-release-build.yml");
+    let evidence = run(step(
+        &build,
+        "evidence",
+        "Run and validate retained release evidence",
+    ));
+    assert!(evidence.contains("quoin matrix --repo . --json"));
+    assert!(evidence.contains(
+        "cp -- \"$RUNNER_TEMP/quoin-test-matrix.json\" spec/evidence/criterion-matrix.json"
+    ));
+
+    let upload = steps(&build, "evidence")
+        .iter()
+        .find(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|reference| reference.starts_with("actions/upload-artifact@"))
+                && step["with"]["name"].as_str() == Some("release-evidence")
+        })
+        .expect("tag evidence artifact is uploaded");
+    assert_eq!(upload["with"]["path"].as_str(), Some("spec/evidence/"));
+}
+
 fn assert_first_party_crates_are_unpublished() {
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let workspace_path = repository.join("rust/Cargo.toml");
@@ -224,35 +257,6 @@ fn assert_first_party_crates_are_unpublished() {
 #[test]
 fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
     assert_first_party_crates_are_unpublished();
-
-    let native = workflow("native-release.yml");
-    assert_eq!(
-        native["on"]["workflow_dispatch"]["inputs"]["tag"]["required"],
-        Value::Bool(true),
-        "native releases take an existing tag"
-    );
-    assert_eq!(
-        native["jobs"]["build"]["uses"].as_str(),
-        Some("./.github/workflows/native-release-build.yml")
-    );
-    assert_eq!(native["jobs"]["publish"]["needs"].as_str(), Some("build"));
-    let downloaded = steps(&native, "publish")
-        .iter()
-        .find(|step| step["uses"].as_str() == Some("actions/download-artifact@v8"))
-        .expect("manual release downloads the native build artifacts");
-    assert_eq!(
-        downloaded["with"]["name"].as_str(),
-        Some("release-artifacts")
-    );
-    assert!(
-        run(step(
-            &native,
-            "publish",
-            "Create and upload the manual GitHub Release"
-        ))
-        .contains("gh release create \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --verify-tag")
-    );
-
     let build = workflow("native-release-build.yml");
     let uploaded = steps(&build, "assemble")
         .iter()
@@ -289,6 +293,434 @@ fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
             "{script}"
         );
     }
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one workflow contract test follows validation through isolated publication gates"
+)]
+fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
+    let native = workflow("native-release.yml");
+    assert_eq!(
+        native["on"]["workflow_dispatch"]["inputs"]["tag"]["required"],
+        Value::Bool(true)
+    );
+    for input in ["attestation_run_id", "attestation_run_attempt"] {
+        assert_eq!(
+            native["on"]["workflow_dispatch"]["inputs"][input]["required"],
+            Value::Bool(true),
+            "manual publication must identify its producing run and attempt"
+        );
+    }
+    assert!(native["jobs"]["build"].is_null());
+    let verify = &native["jobs"]["verify-run"];
+    assert_eq!(
+        verify["if"].as_str(),
+        Some("github.ref == 'refs/heads/main'")
+    );
+    assert_eq!(verify["permissions"]["contents"].as_str(), Some("read"));
+    assert_eq!(verify["permissions"]["actions"].as_str(), Some("read"));
+    let validate = run(step(
+        &native,
+        "verify-run",
+        "Validate the successful tag-attestation run and tag commit",
+    ));
+    assert!(validate.contains("gh run view \"$RUN_ID\""));
+    assert!(validate.contains("workflowDatabaseId"));
+    assert!(validate.contains("tag-attestation.yml\" --jq .id"));
+    assert!(validate.contains("gh api \"repos/$GITHUB_REPOSITORY/commits/$TAG\""));
+    assert!(validate.contains("release-run \"$RUNNER_TEMP/tag-attestation-run.json\""));
+    assert!(validate.contains("gh run download \"$RUN_ID\""));
+    assert!(validate.contains("--name release-artifacts"));
+    assert!(validate.contains("--name sealed-assurance-package"));
+    assert!(validate.contains("$RUNNER_TEMP/tag-run-artifacts"));
+    assert!(validate.contains("$RUNNER_TEMP/report/index.html"));
+    let stage = run(step(
+        &native,
+        "verify-run",
+        "Stage the exact validated release inputs for publication",
+    ));
+    assert!(stage.contains("tag-run-artifacts/release-artifacts/."));
+    assert!(stage.contains("tag-run-artifacts/sealed-assurance-package/."));
+    assert!(stage.contains("report/release-assurance-report.html"));
+    assert!(steps(&native, "verify-run").iter().any(|step| {
+        step["uses"].as_str() == Some("actions/upload-artifact@v7")
+            && step["with"]["name"].as_str() == Some("verified-release-inputs")
+    }));
+
+    let immutable_before_draft = &native["jobs"]["immutable-before-draft"];
+    assert_eq!(immutable_before_draft["needs"].as_str(), Some("verify-run"));
+    assert_eq!(
+        immutable_before_draft["permissions"]["contents"].as_str(),
+        Some("read")
+    );
+    let immutable_check = run(step(
+        &native,
+        "immutable-before-draft",
+        "Check the repository immutability setting",
+    ));
+    assert!(immutable_check.contains("IMMUTABLE_RELEASES_READ_TOKEN"));
+    assert!(immutable_check.contains("GH_TOKEN=\"$IMMUTABLE_RELEASES_READ_TOKEN\""));
+
+    let prepare = &native["jobs"]["prepare-release"];
+    assert_eq!(prepare["needs"][0].as_str(), Some("verify-run"));
+    assert_eq!(prepare["needs"][1].as_str(), Some("immutable-before-draft"));
+    assert_eq!(prepare["permissions"]["contents"].as_str(), Some("write"));
+    assert!(prepare["permissions"]["administration"].is_null());
+    assert!(steps(&native, "prepare-release").iter().all(|step| {
+        step["uses"]
+            .as_str()
+            .is_none_or(|reference| !reference.starts_with("actions/checkout@"))
+    }));
+    let download = step(
+        &native,
+        "prepare-release",
+        "Download the exact inputs validated by verify-run",
+    );
+    assert_eq!(
+        download["uses"].as_str(),
+        Some("actions/download-artifact@v7")
+    );
+    assert_eq!(
+        download["with"]["name"].as_str(),
+        Some("verified-release-inputs")
+    );
+    assert!(steps(&native, "prepare-release").iter().all(|step| {
+        step["run"].as_str().is_none_or(|script| {
+            !script.contains("gh run download") && !script.contains("IMMUTABLE_RELEASES_READ_TOKEN")
+        })
+    }));
+    let release = run(step(
+        &native,
+        "prepare-release",
+        "Create the manual GitHub Release from the verified artifacts",
+    ));
+    assert!(release.contains("gh release create \"$TAG\""));
+    assert!(release.contains("release-run-artifacts/release-artifacts"));
+    assert!(release.contains("release-run-artifacts/sealed-assurance-package"));
+    assert!(release.contains("release-assurance-report.html"));
+    assert!(release.contains("gh release edit \"$TAG\""));
+    assert!(release.contains("release-assurance-report.html)"));
+    assert!(release.contains("release-assurance-package.tar.gz)"));
+    assert!(!release.contains("cargo build"));
+
+    let before_publish = &native["jobs"]["immutable-before-publish"];
+    assert_eq!(before_publish["needs"].as_str(), Some("prepare-release"));
+    assert!(
+        run(step(
+            &native,
+            "immutable-before-publish",
+            "Check the repository immutability setting",
+        ))
+        .contains("IMMUTABLE_RELEASES_READ_TOKEN")
+    );
+    let publish = &native["jobs"]["publish"];
+    assert_eq!(publish["needs"][0].as_str(), Some("prepare-release"));
+    assert_eq!(
+        publish["needs"][1].as_str(),
+        Some("immutable-before-publish")
+    );
+    assert_eq!(publish["permissions"]["contents"].as_str(), Some("write"));
+    assert!(publish["permissions"]["administration"].is_null());
+}
+
+#[trace("FR-112-AC-9")]
+#[test]
+fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() {
+    let native = workflow("native-release.yml");
+    let release = run(step(
+        &native,
+        "prepare-release",
+        "Create the manual GitHub Release from the verified artifacts",
+    ));
+    assert!(!release.contains("IMMUTABLE_RELEASES_READ_TOKEN"));
+    assert!(release.contains("--draft"));
+    let restore = run(step(
+        &native,
+        "prepare-release",
+        "Restore and byte-compare the draft assets",
+    ));
+    assert!(restore.contains("gh release download \"$TAG\""));
+    assert!(restore.contains("--pattern release-assurance-package.tar.gz"));
+    assert!(restore.contains("diff -r --no-dereference"));
+    assert!(restore.contains(
+        "cmp -- \"$RUNNER_TEMP/release-run-artifacts/report/release-assurance-report.html\""
+    ));
+
+    let publish = run(step(
+        &native,
+        "publish",
+        "Publish the verified immutable release",
+    ));
+    assert!(!publish.contains("IMMUTABLE_RELEASES_READ_TOKEN"));
+    assert!(
+        publish.contains("gh release edit \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --draft=false")
+    );
+    assert_eq!(
+        native["jobs"]["publish"]["needs"][1].as_str(),
+        Some("immutable-before-publish")
+    );
+    assert!(
+        run(step(
+            &native,
+            "immutable-before-publish",
+            "Check the repository immutability setting",
+        ))
+        .contains(".enabled == true")
+    );
+
+    let verify_attestation = run(step(
+        &native,
+        "verify-release",
+        "Verify the immutable release attestation with GitHub CLI",
+    ));
+    assert!(verify_attestation.contains("gh release verify \"$TAG\""));
+    assert!(verify_attestation.contains("releases/tags/$TAG\" --jq .immutable | grep -qx true"));
+    assert!(verify_attestation.contains("github-release-attestation.json"));
+    assert_eq!(
+        native["jobs"]["verify-release"]["permissions"]["attestations"].as_str(),
+        Some("read")
+    );
+    let verification_artifact = steps(&native, "verify-release")
+        .iter()
+        .find(|step| {
+            step["uses"].as_str() == Some("actions/upload-artifact@v7")
+                && step["with"]["name"].as_str() == Some("github-release-attestation")
+        })
+        .expect("external release attestation receipt is retained");
+    assert_eq!(
+        verification_artifact["with"]["path"].as_str(),
+        Some("${{ runner.temp }}/github-release-attestation.json")
+    );
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "fixture assembles the complete attestation and package contract"
+)]
+fn release_run_fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
+    let temporary = tempfile::tempdir().expect("temporary release run fixture");
+    let metadata_path = temporary.path().join("run.json");
+    let tag_sha_path = temporary.path().join("tag-commit.sha");
+    let artifacts = temporary.path().join("artifacts");
+    let release_artifacts = artifacts.join("release-artifacts");
+    let package_artifacts = artifacts.join("sealed-assurance-package");
+    fs::create_dir_all(&release_artifacts).expect("release artifacts directory");
+    fs::create_dir_all(&package_artifacts).expect("package artifacts directory");
+    fs::write(&tag_sha_path, format!("{}\n", "a".repeat(40))).expect("tag commit sha");
+    let run = json!({
+        "databaseId": 1234,
+        "event": "push",
+        "conclusion": "success",
+        "status": "completed",
+        "headBranch": "v0.40.2",
+        "headSha": "a".repeat(40),
+        "workflowName": "Tag attestation",
+        "workflowDatabaseId": 9001,
+        "attempt": 2
+    });
+    fs::write(
+        &metadata_path,
+        serde_json::to_vec(&run).expect("encode workflow run"),
+    )
+    .expect("workflow run metadata");
+    fs::write(artifacts.join("workflow-id"), b"9001\n").expect("workflow id");
+
+    let names = [
+        "quoin-v0.40.2-x86_64-unknown-linux-gnu.tar.gz",
+        "quoin-v0.40.2-aarch64-unknown-linux-gnu.tar.gz",
+        "quoin-v0.40.2-aarch64-apple-darwin.tar.gz",
+        "quoin-v0.40.2-x86_64-pc-windows-msvc.zip",
+        "quoin-selftest-runner-v0.40.2-x86_64-unknown-linux-gnu.tar.gz",
+        "quoin-selftest-runner-v0.40.2-aarch64-unknown-linux-gnu.tar.gz",
+        "quoin-update-manifest.json",
+    ];
+    let mut members = Vec::new();
+    for (index, name) in names.iter().enumerate() {
+        let bytes = format!("artifact-{index}").into_bytes();
+        fs::write(release_artifacts.join(name), &bytes).expect("release artifact bytes");
+        members.push(json!({
+            "path": format!("software/{name}"),
+            "kind": "software_archive",
+            "byteLength": bytes.len(),
+            "digest": sha256_hex(&bytes)
+        }));
+    }
+    let report_html = b"<html><body>verified report</body></html>";
+    members.push(json!({
+        "path": "report/index.html",
+        "kind": "html_report",
+        "byteLength": report_html.len(),
+        "digest": sha256_hex(report_html)
+    }));
+    let manifest = json!({
+        "protocol": "engineering-assurance.package-manifest/v1",
+        "version": 1,
+        "packageId": "quoin-v0.40.2-run-1234-attempt-2",
+        "evidenceSetDigest": "b".repeat(64),
+        "members": members,
+        "manifestPath": "manifest.json",
+        "detachedSignaturePath": "attestations/package-manifest.sigstore.json",
+        "attempt": {"protocol":"engineering-assurance.verification-attempt/v1"}
+    });
+    let manifest_bytes = serde_json::to_vec(&manifest).expect("encode package manifest");
+    let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    let mut report_header = tar::Header::new_gnu();
+    report_header.set_size(report_html.len() as u64);
+    report_header.set_mode(0o644);
+    report_header.set_cksum();
+    archive
+        .append_data(&mut report_header, "report/index.html", &report_html[..])
+        .expect("add report to assurance archive");
+    let archive_bytes = archive
+        .into_inner()
+        .expect("finish tar archive")
+        .finish()
+        .expect("finish gzip archive");
+    fs::write(package_artifacts.join("manifest.json"), &manifest_bytes).expect("package manifest");
+    fs::write(
+        package_artifacts.join("package-manifest.sigstore.json"),
+        b"detached signature",
+    )
+    .expect("detached package signature");
+    fs::write(
+        package_artifacts.join("release-assurance-package.tar.gz"),
+        &archive_bytes,
+    )
+    .expect("sealed package archive");
+    fs::write(package_artifacts.join("verification-receipt.json"), b"{}")
+        .expect("verification receipt");
+    let context = json!({
+        "protocol": "engineering-assurance.release-package-binding/v1",
+        "repository": "agent-ix/quoin",
+        "tag": "v0.40.2",
+        "commit": "a".repeat(40),
+        "run_id": "1234",
+        "run_attempt": "2",
+        "package_id": "quoin-v0.40.2-run-1234-attempt-2",
+        "manifest_sha256": sha256_hex(&manifest_bytes),
+        "archive_sha256": sha256_hex(&archive_bytes),
+        "policy_sha256": "c".repeat(64)
+    });
+    fs::write(
+        package_artifacts.join("release-context.json"),
+        serde_json::to_vec(&context).expect("encode release context"),
+    )
+    .expect("release context");
+    (temporary, metadata_path, tag_sha_path, artifacts)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn release_run_command(
+    metadata: &Path,
+    tag_sha: &Path,
+    tag: &str,
+    run_id: &str,
+    attempt: &str,
+    artifacts: &Path,
+) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_quoin-workflow-check"))
+        .args([
+            "release-run",
+            metadata.to_str().expect("metadata path is UTF-8"),
+            tag_sha.to_str().expect("tag SHA path is UTF-8"),
+            tag,
+            run_id,
+            attempt,
+            "agent-ix/quoin",
+            artifacts.to_str().expect("artifact path is UTF-8"),
+            artifacts
+                .join("report/index.html")
+                .to_str()
+                .expect("report path is UTF-8"),
+            artifacts
+                .join("workflow-id")
+                .to_str()
+                .expect("workflow id path is UTF-8"),
+        ])
+        .output()
+        .expect("release-run checker starts")
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_accepts_the_exact_successful_attestation_attempt() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read(artifacts.join("report/index.html")).expect("extracted report"),
+        b"<html><body>verified report</body></html>"
+    );
+}
+
+#[trace("FR-112-AC-7")]
+#[test]
+fn tc_fr112_release_run_checker_refuses_mismatched_attempt_or_swapped_assets() {
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    let valid_run = fs::read(&metadata).expect("read valid run metadata");
+    for (field, value) in [
+        ("event", json!("workflow_dispatch")),
+        ("conclusion", json!("failure")),
+        ("workflowName", json!("Native release")),
+        ("workflowDatabaseId", json!(9002)),
+        ("headBranch", json!("v0.40.3")),
+    ] {
+        let mut run: JsonValue = serde_json::from_slice(&valid_run).expect("decode run metadata");
+        run[field] = value;
+        fs::write(
+            &metadata,
+            serde_json::to_vec(&run).expect("encode mismatched run metadata"),
+        )
+        .expect("write mismatched run metadata");
+        let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+        assert!(!output.status.success(), "accepted mismatched {field}");
+    }
+    fs::write(&metadata, &valid_run).expect("restore valid run metadata");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "9999", "2", &artifacts);
+    assert!(!output.status.success(), "accepted a different run id");
+    fs::write(&tag_sha, format!("{}\n", "b".repeat(40))).expect("replace tag commit");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(!output.status.success(), "accepted a different tag commit");
+    fs::write(&tag_sha, format!("{}\n", "a".repeat(40))).expect("restore tag commit");
+
+    let context_path = artifacts
+        .join("sealed-assurance-package")
+        .join("release-context.json");
+    let mut context: JsonValue =
+        serde_json::from_slice(&fs::read(&context_path).expect("read release context"))
+            .expect("decode release context");
+    context["run_attempt"] = json!("1");
+    fs::write(
+        &context_path,
+        serde_json::to_vec(&context).expect("encode wrong-attempt context"),
+    )
+    .expect("write wrong-attempt context");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(
+        !output.status.success(),
+        "accepted a different package attempt"
+    );
+
+    let (_temporary, metadata, tag_sha, artifacts) = release_run_fixture();
+    fs::write(
+        artifacts
+            .join("sealed-assurance-package")
+            .join("release-assurance-package.tar.gz"),
+        b"swapped package bytes",
+    )
+    .expect("replace package archive fixture");
+    let output = release_run_command(&metadata, &tag_sha, "v0.40.2", "1234", "2", &artifacts);
+    assert!(!output.status.success());
 }
 
 #[trace("FR-112-AC-4")]
@@ -341,6 +773,18 @@ fn tc_fr112_selftest_gates_linux_assets_and_marks_other_targets_not_run() {
         selftest_index < upload_index,
         "self-test runs before artifact upload"
     );
+    assert!(package_steps.iter().any(|step| {
+        step["name"].as_str() == Some("Record target evidence tied to the packaged bytes")
+            && step["if"].as_str() == Some("always()")
+    }));
+    assert!(package_steps.iter().any(|step| {
+        step["uses"].as_str() == Some("actions/upload-artifact@v7")
+            && step["with"]["name"].as_str() == Some("platform-evidence-${{ matrix.target }}")
+            && step["if"].as_str() == Some("always()")
+    }));
+    assert!(package_steps.iter().any(|step| {
+        step["name"].as_str() == Some("Fail the target if smoke or self-test failed")
+    }));
 
     let script = run(&package_steps[selftest_index]);
     assert!(script.contains("set -euo pipefail"), "{script}");
@@ -352,10 +796,7 @@ fn tc_fr112_selftest_gates_linux_assets_and_marks_other_targets_not_run() {
         .lines()
         .find(|line| line.contains("selftest --run --out"))
         .expect("Linux self-test invocation exists");
-    assert_eq!(
-        invocation.trim(),
-        "unshare -rn -- \"$BINARY\" selftest --run --out \"$RUNNER_TEMP/quoin-selftest-$TARGET.json\""
-    );
+    assert!(invocation.contains("unshare -rn -- \"$BINARY\" selftest --run --out"));
     assert!(
         !invocation.contains("||"),
         "Linux self-test failure must propagate through the shell: {invocation}"
@@ -365,4 +806,128 @@ fn tc_fr112_selftest_gates_linux_assets_and_marks_other_targets_not_run() {
         script.contains("tee -a \"$GITHUB_STEP_SUMMARY\""),
         "{script}"
     );
+}
+
+#[trace("FR-112-AC-11")]
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one fixture exercises passed, failed, and explicitly not-run platform evidence"
+)]
+fn tc_fr112_platform_evidence_binds_results_to_exact_target_bytes_and_retains_failures() {
+    let temporary = tempfile::tempdir().expect("platform evidence fixture");
+    let binary = temporary.path().join("quoin");
+    let archive = temporary
+        .path()
+        .join("quoin-v0.40.2-x86_64-unknown-linux-gnu.tar.gz");
+    let apple_archive = temporary
+        .path()
+        .join("quoin-v0.40.2-aarch64-apple-darwin.tar.gz");
+    let smoke = temporary.path().join("smoke.log");
+    let selftest = temporary.path().join("selftest.json");
+    let output = temporary.path().join("evidence.json");
+    fs::write(&binary, b"packaged quoin executable").expect("binary bytes");
+    fs::write(&archive, b"release archive bytes").expect("archive bytes");
+    fs::write(&apple_archive, b"Apple release archive bytes").expect("Apple archive bytes");
+    fs::write(&smoke, b"workflow smoke passed").expect("smoke log");
+    fs::write(
+        &selftest,
+        br#"{"results":[{"status":"pass"},{"status":"pass"}]}"#,
+    )
+    .expect("self-test report");
+    let run = |target: &str,
+               executable: &Path,
+               package: &Path,
+               smoke_status: &str,
+               smoke_log: &str,
+               selftest_status: &str,
+               selftest_result: &str| {
+        Command::new(env!("CARGO_BIN_EXE_quoin-workflow-check"))
+            .args([
+                "platform-evidence",
+                target,
+                "v0.40.2",
+                &"a".repeat(40),
+                "1234",
+                "2",
+                executable.to_str().expect("binary path"),
+                package.to_str().expect("archive path"),
+                smoke_status,
+                smoke_log,
+                selftest_status,
+                selftest_result,
+                output.to_str().expect("output path"),
+            ])
+            .output()
+            .expect("platform evidence command starts")
+    };
+
+    let passed = run(
+        "x86_64-unknown-linux-gnu",
+        &binary,
+        &archive,
+        "passed",
+        smoke.to_str().expect("smoke path"),
+        "passed",
+        selftest.to_str().expect("self-test path"),
+    );
+    assert!(
+        passed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&passed.stderr)
+    );
+    let value: JsonValue = serde_json::from_slice(&fs::read(&output).expect("evidence JSON"))
+        .expect("decode evidence JSON");
+    assert_eq!(value["protocol"], "quoin.platform-release-evidence/v1");
+    assert_eq!(value["runId"], 1234);
+    assert_eq!(value["runAttempt"], 2);
+    assert_eq!(
+        value["software"]["archiveSha256"],
+        sha256_hex(b"release archive bytes")
+    );
+    assert_eq!(
+        value["software"]["executableSha256"],
+        sha256_hex(b"packaged quoin executable")
+    );
+    assert_eq!(value["smoke"]["status"], "passed");
+    assert_eq!(value["selfTest"]["totalCases"], 2);
+
+    let not_run = run(
+        "aarch64-apple-darwin",
+        &binary,
+        &apple_archive,
+        "not_run",
+        "-",
+        "not_run",
+        "-",
+    );
+    assert!(
+        not_run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&not_run.stderr)
+    );
+    let value: JsonValue = serde_json::from_slice(&fs::read(&output).expect("evidence JSON"))
+        .expect("decode evidence JSON");
+    assert_eq!(value["smoke"]["status"], "not_run");
+    assert_eq!(value["selfTest"]["status"], "not_run");
+
+    let failed = run(
+        "x86_64-unknown-linux-gnu",
+        &binary,
+        &archive,
+        "failed",
+        smoke.to_str().expect("smoke path"),
+        "failed",
+        "-",
+    );
+    assert!(
+        failed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&failed.stderr)
+    );
+    let value: JsonValue = serde_json::from_slice(&fs::read(&output).expect("evidence JSON"))
+        .expect("decode evidence JSON");
+    assert_eq!(value["smoke"]["status"], "failed");
+    assert_eq!(value["selfTest"]["status"], "failed");
+    assert!(value["selfTest"]["resultSha256"].is_null());
 }

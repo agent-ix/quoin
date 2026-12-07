@@ -8,6 +8,8 @@
 
 mod audit;
 mod inventory;
+mod platform_evidence;
+mod release_run;
 mod smoke;
 
 use std::process::ExitCode;
@@ -20,7 +22,40 @@ fn main() -> ExitCode {
         [operation, repo] if operation == "inventory" => inventory::run(repo),
         [operation, binary, runner, plugin] if operation == "smoke" => smoke::run(binary, runner, plugin),
         [operation, state, repos @ ..] if operation == "audit" => audit::run(state, repos),
-        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>...".to_owned()),
+        [operation, run, tag_commit, tag, run_id, attempt, repository, artifacts, report_html, workflow_id]
+            if operation == "release-run" =>
+        {
+            release_run::run(&release_run::RunArguments {
+                run_json_path: run,
+                tag_commit_sha_path: tag_commit,
+                tag,
+                expected_run_id: run_id,
+                expected_attempt: attempt,
+                repository,
+                artifact_root: artifacts,
+                report_html_path: report_html,
+                expected_workflow_id_path: workflow_id,
+            })
+        }
+        [operation, target, tag, commit, run_id, attempt, binary, archive, smoke_status, smoke_log, selftest_status, selftest_result, output]
+            if operation == "platform-evidence" =>
+        {
+            platform_evidence::run(&platform_evidence::Arguments {
+                target,
+                tag,
+                commit,
+                run_id,
+                attempt,
+                binary,
+                archive,
+                smoke_status,
+                smoke_log,
+                selftest_status,
+                selftest_result,
+                output,
+            })
+        }
+        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output>".to_owned()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

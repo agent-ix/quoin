@@ -153,6 +153,8 @@ jobs:
           HOME="$CLEAN_HOME" USERPROFILE="$CLEAN_HOME" IX_HOME="$CLEAN_HOME/.ix" "./release-smoke/$BINARY" module ensure-defaults > /dev/null
           HOME="$CLEAN_HOME" USERPROFILE="$CLEAN_HOME" IX_HOME="$CLEAN_HOME/.ix" "./release-smoke/$BINARY" catalog validate
       - name: Run the Linux self-test or record not run
+        id: selftest
+        continue-on-error: true
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -185,7 +187,9 @@ jobs:
                 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
               fi
               QUOIN_SELFTEST_CACHE_DIR="$CACHE_ROOT" HOME="$RUNNER_TEMP/customer-home" \
-                unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+                unshare -rn -- "$BINARY" selftest --run --out "$RUNNER_TEMP/quoin-selftest-$TARGET.json" \
+                  > "$RUNNER_TEMP/quoin-selftest-$TARGET.log" 2>&1
+              cat "$RUNNER_TEMP/quoin-selftest-$TARGET.log"
               jq -e --argjson cases "$CASES" '.results | length == $cases and all(.[]; .status == "pass")' \
                 "$RUNNER_TEMP/quoin-selftest-$TARGET.json"
               cat > "$RUNNER_TEMP/quoin-version-fault" <<'WRAPPER'
@@ -231,6 +235,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/quoin-workflow-runner" --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --ignore-scripts --no-audit --no-fund @agent-ix/ix-flow@0.3.4
           (cd rust && cargo build --locked --target-dir target -p quoin-workflow-check)
       - name: Smoke the packaged native executable through ix-flow
+        id: smoke
+        continue-on-error: true
         shell: bash
         env:
           BINARY: ${{ matrix.binary }}
@@ -248,11 +254,79 @@ jobs:
             exit 0
           fi
           exit "$SMOKE_STATUS"
+      - name: Record target evidence tied to the packaged bytes
+        if: always()
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+          EXTENSION: ${{ matrix.extension }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          COMMIT: ${{ github.sha }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          SELFTEST_OUTCOME: ${{ steps.selftest.outcome }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          ARCHIVE="dist/quoin-v${VERSION}-${TARGET}.${EXTENSION}"
+          mkdir -p "platform-evidence/$TARGET"
+          SMOKE_LOG="$RUNNER_TEMP/quoin-workflow-smoke.log"
+          SELFTEST_RESULT="$RUNNER_TEMP/quoin-selftest-$TARGET.json"
+          SELFTEST_LOG="$RUNNER_TEMP/quoin-selftest-$TARGET.log"
+          if [ -f "$SMOKE_LOG" ]; then cp -- "$SMOKE_LOG" "platform-evidence/$TARGET/smoke.log"; fi
+          if [ -f "$SELFTEST_RESULT" ]; then cp -- "$SELFTEST_RESULT" "platform-evidence/$TARGET/selftest.json"; fi
+          if [ -f "$SELFTEST_LOG" ]; then cp -- "$SELFTEST_LOG" "platform-evidence/$TARGET/selftest.log"; fi
+          if [ -f "$SMOKE_LOG" ]; then
+            if [ "$SMOKE_OUTCOME" = success ]; then SMOKE_STATUS=passed; else SMOKE_STATUS=failed; fi
+            SMOKE_INPUT="$SMOKE_LOG"
+          else
+            SMOKE_STATUS=not_run
+            SMOKE_INPUT=-
+          fi
+          if [[ "$TARGET" == *-linux-gnu ]]; then
+            if [ "$SELFTEST_OUTCOME" = skipped ]; then
+              SELFTEST_STATUS=not_run
+              SELFTEST_INPUT=-
+            else
+              if [ "$SELFTEST_OUTCOME" = success ]; then SELFTEST_STATUS=passed; else SELFTEST_STATUS=failed; fi
+              SELFTEST_INPUT="$SELFTEST_RESULT"
+            fi
+          else
+            SELFTEST_STATUS=not_run
+            SELFTEST_INPUT=-
+          fi
+          CHECKER="rust/target/debug/quoin-workflow-check"
+          if [ "$BINARY" = quoin.exe ]; then CHECKER="${CHECKER}.exe"; fi
+          "$CHECKER" platform-evidence "$TARGET" "$TAG" "$COMMIT" "$RUN_ID" "$RUN_ATTEMPT" \
+            "release-smoke/$BINARY" "$ARCHIVE" "$SMOKE_STATUS" "$SMOKE_INPUT" \
+            "$SELFTEST_STATUS" "$SELFTEST_INPUT" "platform-evidence/$TARGET/evidence.json"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: quoin-${{ matrix.target }}
           path: dist/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: platform-evidence-${{ matrix.target }}
+          path: platform-evidence/
+          if-no-files-found: warn
+      - name: Fail the target if smoke or self-test failed
+        if: always()
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          SELFTEST_OUTCOME: ${{ steps.selftest.outcome }}
+        run: |
+          set -euo pipefail
+          test "$SMOKE_OUTCOME" = success || { echo "packaged executable smoke check failed for $TARGET" >&2; exit 1; }
+          if [[ "$TARGET" == *-linux-gnu ]]; then
+            test "$SELFTEST_OUTCOME" = success || { echo "packaged executable self-test failed for $TARGET" >&2; exit 1; }
+          fi
 
   assemble:
     name: Assemble the native release artifact set
@@ -294,6 +368,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
     if: inputs.include_evidence
     needs: assemble
     runs-on: ubuntu-24.04
@@ -319,6 +394,11 @@ jobs:
         with:
           name: release-artifacts
           path: release-artifacts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: platform-evidence-*
+          path: platform-evidence
+          merge-multiple: true
       - name: Check out safety object types used by Rust integration tests
         uses: actions/checkout@v7
         with:
@@ -509,6 +589,11 @@ jobs:
           fi
 
           quoin matrix --repo . --json > "$RUNNER_TEMP/quoin-test-matrix.json"
+          cp -- "$RUNNER_TEMP/quoin-test-matrix.json" spec/evidence/criterion-matrix.json
+          if [ -d platform-evidence ]; then
+            mkdir -p spec/evidence/platforms
+            cp -R platform-evidence/. spec/evidence/platforms/
+          fi
           record_args=()
           for record in "${records[@]}"; do record_args+=(--record "$record"); done
           quoin evidence release-provenance \
