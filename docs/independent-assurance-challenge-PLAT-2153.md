@@ -4,7 +4,7 @@
 
 - Challenge: `PLAT-2153-KA-01`, retained by this file and the test source below.
 - Repository: `agent-ix/quoin`.
-- Challenge source revision: `fdf27fb89851eeb2b6a936d1d12c6b1a668c5d22` (`peter/plat-2153-independent-assurance-challenge`).
+- Challenge source revision: `703255e22f33b66cea6e12ee30daf4af7b199085` (`peter/plat-2153-independent-assurance-challenge`).
 - Product identity used in synthetic inputs: subject `quoin`, version `0.40.1`, source revision `challenge-rev-01`; these are fixture values and do not assert a built artifact identity.
 - Requirements under challenge: FR-239-AC-15 (population membership/completeness), FR-239-AC-18 (distinct source-library and packaged test attempts), and FR-022-AC-1 (single executable archive member before replacement).
 - Scope: synthetic frozen inputs to `quoin dossier assurance-report`, synthetic tar/zip member fixtures through the native updater's extraction path, and a structural inventory of the published release archive. External signature verification remains unsupported; this does not qualify a release or authenticate input claims.
@@ -31,7 +31,9 @@ The archive member challenge is `rust/crates/quoin-delivery/src/lib.rs::tc_2153_
 cargo test -p quoin-delivery tc_2153_archive_member_known_answer_and_extra_member_controls -- --nocapture
 ```
 
-The retained known answer declares exactly `KA-ITEM-01` and `KA-ITEM-02` for subject `quoin`. Four typed source records include a failed source-library attempt, a passing retry linked to that attempt, a replayed passing attempt, and a passing packaged-executable attempt. The expected report has state `complete`, expected count 2, satisfied count 2, the two declared IDs in order, no missing IDs, and four distinct activity records preserving their outcomes, retry relationship, replay identity, and packaged activity kind. The retry and replay do not inflate the declared population count.
+The retained known answer declares exactly `KA-ITEM-01` and `KA-ITEM-02` for subject `quoin`. Four typed source records include a failed source-library attempt, a passing retry linked to that attempt, a replayed passing attempt, and a passing packaged-executable attempt, with Linux and macOS platform values. The expected report has state `complete`, expected count 2, satisfied count 2, the two declared IDs in order, no missing IDs, and four distinct activity records preserving each activity ID, subject, source revision, kind, platform, run identity, outcome, and relationships. The retry and replay do not inflate the declared population count.
+
+The actual known-answer JSON output is retained as `rust/crates/quoin-cli/tests/fixtures/assurance-report/PLAT-2153-KA-01.json` (7,813 bytes; SHA-256 `1c4af49fc6060834ead4c403852372ceed8c2020acc39a5ab3ec969462dba119`). The known-answer test pins this fixture digest and compares the complete generated JSON to the retained output, in addition to explicit literal assertions for population and every activity field.
 
 Fault controls produced these expected results:
 
@@ -45,7 +47,7 @@ Fault controls produced these expected results:
 | Use an unexpected tar member name or a traversal zip path | Reject the archive | Passed |
 | Add a second member to tar.gz or zip | Reject the archive | Passed |
 
-The test processes used the local Cargo-built Quoin CLI and delivery library from this source checkout. The trace-tagged report run used ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3653` (exit 0); all three selected report tests passed. The final archive test request `72de9916676f7bd794db05c8ba9fa9ba:r3677` succeeded (exit 0; 1 selected test passed). The first report attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. The focused report clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3655` (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. The final archive-test clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3678` (exit 0). `cargo fmt --check` passed. The first clippy request (`r3633`) found two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
+The test processes used the local Cargo-built Quoin CLI and delivery library from this source checkout. The final trace-tagged report run used ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3732` (exit 0); all three selected report tests passed. The final archive test request `72de9916676f7bd794db05c8ba9fa9ba:r3677` succeeded (exit 0; 1 selected test passed). The first report attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. The final focused report clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3733` (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. The final archive-test clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3678` (exit 0). `cargo fmt --check` passed. The first clippy request (`r3633`) found two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
 
 ## External artifact verification attempt
 
