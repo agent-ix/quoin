@@ -98,6 +98,11 @@ fn tc_013_tag_attestation_preserves_manual_release_paths() {
         }
     }
     let attest = &tag_attestation["jobs"]["attest"];
+    assert_eq!(
+        attest["with"]["quoin_tooling_tag"].as_str(),
+        Some("0.40.1"),
+        "the shared consumer installs the exact published Quoin version"
+    );
     assert!(
         attest["uses"]
             .as_str()
