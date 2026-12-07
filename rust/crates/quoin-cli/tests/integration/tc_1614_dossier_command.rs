@@ -1434,7 +1434,7 @@ fn export_looks_where_out_says_and_names_the_document_missing_under_the_default(
     );
 }
 
-#[trace("FR-191-AC-11")]
+#[trace("FR-191-AC-11", "FR-239-AC-14")]
 #[test]
 fn export_of_a_stale_file_exits_1_names_it_and_never_starts_quire() {
     let work = tempfile::tempdir().unwrap();
