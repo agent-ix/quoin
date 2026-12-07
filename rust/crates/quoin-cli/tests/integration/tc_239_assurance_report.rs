@@ -117,3 +117,275 @@ fn command_writes_offline_views_and_refuses_a_digest_mismatch() {
         String::from_utf8_lossy(&refused.stderr).contains("DOSSIER_ASSURANCE_REPORT_INPUT_INVALID")
     );
 }
+
+fn write_activity(
+    work: &Path,
+    id: &str,
+    run_identity: &str,
+    kind: &str,
+    outcome: &str,
+    target: Option<&str>,
+    retry_of: Option<&str>,
+) -> Value {
+    let mut relationships = Vec::new();
+    if let Some(target) = target {
+        relationships.push(json!({"relation":"satisfies_expected","targetId":target}));
+    }
+    if let Some(retry_of) = retry_of {
+        relationships.push(json!({"relation":"retry_of","targetId":retry_of}));
+    }
+    let record = json!({
+        "schemaVersion": 1,
+        "suite": "SUITE-KA-01",
+        "tool": "challenge fixture producer",
+        "evidenceKind": "test",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "entries": [{"symbol":"TC-KA-01","outcome":outcome}]
+    });
+    let bytes = serde_json::to_vec(&record).unwrap();
+    let path = format!("{id}.json");
+    fs::write(work.join("frozen").join(&path), &bytes).unwrap();
+    json!({
+        "id": id,
+        "role": "test_activity",
+        "path": path,
+        "sha256": quoin_store::attachment::sha256_hex(&bytes),
+        "format": "json",
+        "visibility": "public",
+        "withheldReason": null,
+        "sourceRevision": "challenge-rev-01",
+        "runIdentity": run_identity,
+        "subjectId": "quoin",
+        "activityKind": kind,
+        "platform": "macOS arm64",
+        "relationships": relationships
+    })
+}
+
+/// Trace: FR-239-AC-15, FR-239-AC-18
+/// Provenance: PLAT-2153
+#[test]
+fn independent_known_answer_population_preserves_retries_replay_and_exact_counts() {
+    let work = tempfile::tempdir().unwrap();
+    fs::create_dir_all(work.path().join("frozen")).unwrap();
+    let mut request = json!({
+        "protocol": "quoin.assurance-report-request/v1",
+        "schemaVersion": 1,
+        "operation": "generate",
+        "inputRoot": "frozen",
+        "outputDirectory": "report",
+        "evidenceSetId": "PLAT-2153-KA-01",
+        "scope": "independent known-answer challenge; synthetic evidence only",
+        "expectedPopulation": {
+            "declarationId": "KA-POP-01",
+            "items": [
+                {"itemId":"KA-ITEM-01","kind":"test_activity","subjectId":"quoin"},
+                {"itemId":"KA-ITEM-02","kind":"test_activity","subjectId":"quoin"}
+            ]
+        },
+        "subjects": [{
+            "subjectId":"quoin","name":"Quoin","version":"0.40.1",
+            "artifactName":"quoin","sha256":"a".repeat(64),"sourceRevision":"challenge-rev-01"
+        }],
+        "inputs": [],
+        "priorManifest": null
+    });
+    let inputs = request["inputs"].as_array_mut().unwrap();
+    inputs.push(write_activity(
+        work.path(),
+        "attempt-fail",
+        "run-fail",
+        "source_library",
+        "fail",
+        Some("KA-ITEM-01"),
+        None,
+    ));
+    inputs.push(write_activity(
+        work.path(),
+        "attempt-retry",
+        "run-retry",
+        "source_library",
+        "pass",
+        Some("KA-ITEM-01"),
+        Some("attempt-fail"),
+    ));
+    inputs.push(write_activity(
+        work.path(),
+        "attempt-replay",
+        "run-replay",
+        "source_library",
+        "pass",
+        Some("KA-ITEM-01"),
+        None,
+    ));
+    inputs.push(write_activity(
+        work.path(),
+        "package-attempt",
+        "run-package",
+        "packaged_executable",
+        "pass",
+        Some("KA-ITEM-02"),
+        None,
+    ));
+    fs::write(
+        work.path().join("request.json"),
+        serde_json::to_vec(&request).unwrap(),
+    )
+    .unwrap();
+
+    let output = quoin(
+        work.path(),
+        &["assurance-report", "--request", "request.json"],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(
+        &fs::read(work.path().join("report/assurance-report.json")).unwrap(),
+    )
+    .unwrap();
+
+    // Literal expected values are authored here; no production population helper is called.
+    assert_eq!(
+        report["populationCompleteness"]["declarationId"],
+        "KA-POP-01"
+    );
+    assert_eq!(report["populationCompleteness"]["state"], "complete");
+    assert_eq!(report["populationCompleteness"]["expectedCount"], 2);
+    assert_eq!(report["populationCompleteness"]["satisfiedCount"], 2);
+    assert_eq!(
+        report["populationCompleteness"]["expectedItemIds"],
+        json!(["KA-ITEM-01", "KA-ITEM-02"])
+    );
+    assert_eq!(
+        report["populationCompleteness"]["missingItemIds"],
+        json!([])
+    );
+    assert_eq!(report["testActivities"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        report["testActivities"][0]["record"]["entries"][0]["outcome"],
+        "fail"
+    );
+    assert_eq!(report["testActivities"][1]["runIdentity"], "run-replay");
+    assert_eq!(
+        report["testActivities"][1]["record"]["entries"][0]["outcome"],
+        "pass"
+    );
+    assert_eq!(
+        report["testActivities"][2]["record"]["entries"][0]["outcome"],
+        "pass"
+    );
+    assert_eq!(
+        report["testActivities"][2]["relationships"][1]["relation"],
+        "retry_of"
+    );
+    assert_eq!(
+        report["testActivities"][3]["activityKind"],
+        "packaged_executable"
+    );
+}
+
+/// Trace: FR-239-AC-15, FR-239-AC-18
+/// Provenance: PLAT-2153
+#[test]
+fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_inputs() {
+    for (case, target, malformed, tamper, expected_code, expected_missing) in [
+        ("omission", None, false, false, Some(0), Some("KA-ITEM-01")),
+        (
+            "wrong-join",
+            Some("KA-ITEM-OTHER"),
+            false,
+            false,
+            Some(0),
+            Some("KA-ITEM-01"),
+        ),
+        ("malformed", Some("KA-ITEM-01"), true, false, Some(3), None),
+        (
+            "swapped-bytes",
+            Some("KA-ITEM-01"),
+            false,
+            true,
+            Some(3),
+            None,
+        ),
+    ] {
+        let work = tempfile::tempdir().unwrap();
+        fs::create_dir_all(work.path().join("frozen")).unwrap();
+        let mut input = write_activity(
+            work.path(),
+            "activity-01",
+            "run-01",
+            "source_library",
+            "pass",
+            if case == "omission" { None } else { target },
+            None,
+        );
+        if malformed {
+            fs::write(work.path().join("frozen/activity-01.json"), b"{not-json").unwrap();
+            input["sha256"] = json!(quoin_store::attachment::sha256_hex(b"{not-json"));
+        }
+        if tamper {
+            fs::write(work.path().join("frozen/activity-01.json"), b"{}").unwrap();
+        }
+        let request = json!({
+            "protocol":"quoin.assurance-report-request/v1", "schemaVersion":1,
+            "operation":"generate", "inputRoot":"frozen", "outputDirectory":"report",
+            "evidenceSetId":format!("PLAT-2153-{case}"), "scope":"fault-control synthetic evidence",
+            "expectedPopulation":{"declarationId":"KA-POP-01","items":[
+                {"itemId":"KA-ITEM-01","kind":"test_activity","subjectId":"quoin"}
+            ]},
+            "subjects":[{"subjectId":"quoin","name":"Quoin","version":"0.40.1","artifactName":"quoin","sha256":"a".repeat(64),"sourceRevision":"challenge-rev-01"}],
+            "inputs":[input], "priorManifest":null
+        });
+        fs::write(
+            work.path().join("request.json"),
+            serde_json::to_vec(&request).unwrap(),
+        )
+        .unwrap();
+        let output = quoin(
+            work.path(),
+            &["assurance-report", "--request", "request.json"],
+        );
+        assert_eq!(
+            output.status.code(),
+            expected_code,
+            "{case}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if let Some(missing) = expected_missing {
+            let report: Value = serde_json::from_slice(
+                &fs::read(work.path().join("report/assurance-report.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                report["populationCompleteness"]["state"], "incomplete",
+                "{case}"
+            );
+            assert_eq!(
+                report["populationCompleteness"]["expectedCount"], 1,
+                "{case}"
+            );
+            assert_eq!(
+                report["populationCompleteness"]["satisfiedCount"], 0,
+                "{case}"
+            );
+            assert_eq!(
+                report["populationCompleteness"]["missingItemIds"][0], missing,
+                "{case}"
+            );
+        } else {
+            assert!(
+                !work.path().join("report").exists(),
+                "{case} publishes no report"
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("DOSSIER_ASSURANCE_REPORT_INPUT_INVALID"),
+                "{case}"
+            );
+        }
+    }
+}
