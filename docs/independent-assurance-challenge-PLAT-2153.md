@@ -61,6 +61,28 @@ The published macOS arm64 release archive was downloaded from GitHub Release `v0
 - Attempt: `gh attestation download quoin-v0.40.1-aarch64-apple-darwin.tar.gz --repo agent-ix/quoin`.
 - Outcome: GitHub returned HTTP 404 for the attestation lookup at this digest. Direct `gh attestation verify /private/tmp/plat2153-evidence/quoin-v0.40.1-aarch64-apple-darwin.tar.gz --repo agent-ix/quoin` exited 1 before verification with `error creating Sigstore verifier: no valid Sigstore verifiers could be initialized`. No bundle was available and the external verifier was not initialized. Signer identity, source ref, predicate, caller trusted-root policy, and wrong-signer/wrong-policy negative controls are unsupported and unverified. This is not a verification pass.
 
+## Prepared independent consumer procedure
+
+The following procedure is ready for the first successful Quoin candidate run that retains a standard GitHub artifact attestation. It uses the installed GitHub CLI as an external consumer and supplies the acceptance policy at invocation time. It has not passed against a Quoin release because the `v0.40.1` evidence job failed before producing its attestation.
+
+After obtaining the exact archive and source revision from the successful candidate run, download the matching release asset and preserve its observed SHA-256, tag, source revision, and workflow run URL. Then verify the local archive with:
+
+```sh
+gh attestation verify "$ASSET" \
+  --repo agent-ix/quoin \
+  --signer-repo agent-ix/quoin \
+  --signer-workflow agent-ix/quoin/.github/workflows/native-release-build.yml \
+  --predicate-type application/vnd.agent-ix.execution-provenance.v2+json \
+  --source-ref "refs/tags/$TAG" \
+  --source-digest "$SOURCE_REVISION" \
+  --deny-self-hosted-runners \
+  --format json > "$VERIFY_OUTPUT"
+```
+
+This asks GitHub CLI to verify the signature and transparency evidence for the archive digest, while the command-line policy pins the repository, reusable signer workflow, predicate type, signed source tag and source revision, and runner class. Retain the full JSON result, command exit status, CLI version, and the candidate run URL as evidence. The predicate contents are workflow supplied; they are not treated as cryptographically authenticated claims beyond the signed statement.
+
+Run negative controls against the same downloaded bytes. Each invocation must exit nonzero when the signer workflow path is changed, the source ref is changed, or the predicate type is changed. A copy with one archive byte changed must also fail verification. Record the command, exit code, and stderr for each control. A missing attestation, verifier initialization failure, or unavailable transparency/root material is an incomplete run, never a pass. For a historical offline check, first retain the standard bundle and trusted root independently, then pass both with `--bundle` and `--custom-trusted-root`; preserve the online result separately because offline verification does not repeat live GitHub checks.
+
 ## Limitations
 
 - No released validation-kit binary was independently exercised; see PLAT-1849.
