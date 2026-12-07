@@ -37,7 +37,10 @@ in-toto Statement v1. Its predicate binds that commit to the complete computed
 Test Matrix and exact run-record bytes. The shared consumer authenticates this
 bundle under
 [Engineering Assurance FR-069](ix://agent-ix/engineering-assurance/FR-069)
-before passing it to Quoin's export. The consumer produces no Test Result when
+before passing it to Quoin's export. The release producer also prepares an
+immutable assurance-package handoff from the exact release archives and frozen
+evidence. The protected Engineering Assurance workflow seals and verifies that
+handoff without running checked-out Quoin code. The consumer produces no Test Result when
 the artifact or provenance is missing, unreadable, invalid, untrusted, or does
 not match the signed tag's subject revision. When authenticated provenance
 matches the signed tag, incomplete evidence or failed or stale criteria produce
@@ -59,6 +62,10 @@ a signed `FAILED` Test Result for the affected obligations.
   run-record bytes.
 - A call to the shared Engineering Assurance workflow with
   `evidence_artifact` equal to `release-evidence`.
+- A handoff artifact with `package/` and `prepare-result.json`, containing the
+  exact published release archives, frozen evidence, captured protected
+  policy, original provenance bundle and the report generated from those
+  frozen inputs.
 
 ## Behavior
 
@@ -138,6 +145,24 @@ a signed `FAILED` Test Result for the affected obligations.
   affected by incomplete evidence.
 - The tag-attestation workflow SHALL NOT modify the committed suite or binding
   registries and SHALL NOT commit generated run records to the repository.
+- The native release producer SHALL create an assurance-package handoff from
+  the release archives and retained evidence without rebuilding the software
+  archives.
+- The native release producer SHALL retain the complete original execution
+  provenance bundle and its exact decoded DSSE payload as distinct package
+  members.
+- The native release producer SHALL bind every package evidence item to the
+  digest of its exact retained bytes and every software subject to the digest
+  of its exact release archive.
+- The native release producer SHALL derive the assurance report only from
+  explicit, frozen package inputs and SHALL NOT rerun a suite during report
+  generation.
+- The tag-attestation workflow SHALL pass both
+  `assurance_package_artifact` and `assurance_package_policy_path` to the
+  shared Engineering Assurance workflow at the same pinned tooling tag.
+- The release producer SHALL preserve failed or absent test and platform
+  results as evidence; the shared workflow SHALL refuse to seal or publish a
+  package when required assurance conditions are not satisfied.
 
 ## Acceptance Criteria
 
@@ -151,6 +176,7 @@ a signed `FAILED` Test Result for the affected obligations.
 | FR-186-AC-6 | A consumer integration test confirms that absent evidence, invalid or untrusted provenance, a subject or revision mismatch, or evidence stale for the current signed-tag workflow produces no Test Result and no release attestation. With valid authenticated provenance, a missing required Test binding or symbol, an expected run declared absent by signed null digest, or a failed required Test criterion produces a signed `FAILED` Test Result for the affected Test obligations and does not authorize a passing release attestation. Active criteria verified by Inspection, including AC-3, are not Test Result obligations. | Test |
 | FR-186-AC-7 | A workflow test confirms that `release-evidence` contains the signed Sigstore bundle whose DSSE envelope carries an in-toto Statement v1 with the exact execution-provenance predicate type and fields, suite-declaration digest, and complete matrix from the tagged commit; a Quire matrix comparison detects an omitted active Test criterion even with a valid signature. | Test |
 | FR-186-AC-8 | A workflow test confirms that an expected run with no record is represented by a signed null digest, while a non-null digest without its referenced bytes is refused as an integrity failure under Quoin FR-185. Present run records must match their digests. With valid provenance, a signed null digest and absent bindings or symbols produce a signed `FAILED` Test Result for affected Test obligations; invalid provenance produces no Test Result. | Test |
+| FR-186-AC-9 | A focused workflow test confirms the handoff contains the exact native archives, frozen run and platform evidence, evidence-set, decoded provenance payload and unchanged original bundle; each declared digest matches the retained bytes, the report request selects only frozen inputs, and failed or absent evidence remains explicit. | Test |
 
 ## Dependencies
 
