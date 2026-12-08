@@ -52,6 +52,17 @@ fn run(step: &Value) -> &str {
         .expect("workflow step has a shell script")
 }
 
+fn value_contains_string(value: &Value, search: &str) -> bool {
+    match value {
+        Value::String(text) => text.contains(search),
+        Value::Sequence(items) => items.iter().any(|item| value_contains_string(item, search)),
+        Value::Mapping(entries) => entries.iter().any(|(key, value)| {
+            value_contains_string(key, search) || value_contains_string(value, search)
+        }),
+        _ => false,
+    }
+}
+
 #[trace("FR-112-AC-1")]
 #[test]
 fn tc_fr112_npm_release_smokes_the_version_on_every_supported_platform() {
@@ -405,23 +416,23 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
             && step["with"]["name"].as_str() == Some("verified-release-inputs")
     }));
 
-    let immutable_before_draft = &native["jobs"]["immutable-before-draft"];
-    assert_eq!(immutable_before_draft["needs"].as_str(), Some("verify-run"));
+    assert!(native["jobs"]["immutable-before-draft"].is_null());
     assert_eq!(
-        immutable_before_draft["permissions"]["contents"].as_str(),
-        Some("read")
+        step(
+            &native,
+            "verify-run",
+            "Verify the package signature with GitHub CLI",
+        )["env"]["GH_TOKEN"]
+            .as_str(),
+        Some("${{ github.token }}")
     );
-    let immutable_check = run(step(
+    assert!(!value_contains_string(
         &native,
-        "immutable-before-draft",
-        "Check the repository immutability setting",
+        "IMMUTABLE_RELEASES_READ_TOKEN"
     ));
-    assert!(immutable_check.contains("IMMUTABLE_RELEASES_READ_TOKEN"));
-    assert!(immutable_check.contains("GH_TOKEN=\"$IMMUTABLE_RELEASES_READ_TOKEN\""));
 
     let prepare = &native["jobs"]["prepare-release"];
-    assert_eq!(prepare["needs"][0].as_str(), Some("verify-run"));
-    assert_eq!(prepare["needs"][1].as_str(), Some("immutable-before-draft"));
+    assert_eq!(prepare["needs"].as_str(), Some("verify-run"));
     assert_eq!(prepare["permissions"]["contents"].as_str(), Some("write"));
     assert!(prepare["permissions"]["administration"].is_null());
     assert!(steps(&native, "prepare-release").iter().all(|step| {
@@ -465,22 +476,9 @@ fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
     assert!(release.contains("context-signature-verification.json)"));
     assert!(!release.contains("cargo build"));
 
-    let before_publish = &native["jobs"]["immutable-before-publish"];
-    assert_eq!(before_publish["needs"].as_str(), Some("prepare-release"));
-    assert!(
-        run(step(
-            &native,
-            "immutable-before-publish",
-            "Check the repository immutability setting",
-        ))
-        .contains("IMMUTABLE_RELEASES_READ_TOKEN")
-    );
+    assert!(native["jobs"]["immutable-before-publish"].is_null());
     let publish = &native["jobs"]["publish"];
-    assert_eq!(publish["needs"][0].as_str(), Some("prepare-release"));
-    assert_eq!(
-        publish["needs"][1].as_str(),
-        Some("immutable-before-publish")
-    );
+    assert_eq!(publish["needs"].as_str(), Some("prepare-release"));
     assert_eq!(publish["permissions"]["contents"].as_str(), Some("write"));
     assert!(publish["permissions"]["administration"].is_null());
 }
@@ -524,17 +522,10 @@ fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() 
         publish.contains("gh release edit \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --draft=false")
     );
     assert_eq!(
-        native["jobs"]["publish"]["needs"][1].as_str(),
-        Some("immutable-before-publish")
+        native["jobs"]["publish"]["needs"].as_str(),
+        Some("prepare-release")
     );
-    assert!(
-        run(step(
-            &native,
-            "immutable-before-publish",
-            "Check the repository immutability setting",
-        ))
-        .contains(".enabled == true")
-    );
+    assert!(native["jobs"]["immutable-before-publish"].is_null());
 
     let verify_attestation = run(step(
         &native,
