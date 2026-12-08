@@ -32,7 +32,7 @@ jobs:
     with:
       tag: ${{ github.ref_name }}
       ea_tooling_tag: v0.17.0
-      quoin_tooling_tag: '0.40.2'
+      quoin_tooling_tag: '0.40.1'
       record_path: ${{ vars.RELEASE_RECORD_PATH || format('release/{0}.md', github.ref_name) }}
       allowed_signers_path: ${{ vars.ALLOWED_SIGNERS_PATH || '.engineering-assurance/allowed_signers' }}
       artifact_name: release-artifacts
