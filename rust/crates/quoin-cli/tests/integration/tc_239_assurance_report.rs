@@ -340,7 +340,7 @@ fn independent_known_answer_population_preserves_retries_replay_and_exact_counts
 
 #[trace("FR-239-AC-15")]
 #[test]
-fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_inputs() {
+fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_tampered_inputs() {
     for (case, target, malformed, tamper, expected_code, expected_missing) in [
         ("omission", None, false, false, Some(0), Some("KA-ITEM-01")),
         (
@@ -353,7 +353,7 @@ fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_i
         ),
         ("malformed", Some("KA-ITEM-01"), true, false, Some(3), None),
         (
-            "swapped-bytes",
+            "tampered-bytes",
             Some("KA-ITEM-01"),
             false,
             true,
@@ -438,4 +438,138 @@ fn independent_fault_controls_find_omissions_wrong_joins_malformed_and_swapped_i
             );
         }
     }
+}
+
+#[trace("FR-239-AC-15")]
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the control keeps both literal report oracles beside the artifact swap"
+)]
+fn independent_swapped_artifact_files_change_activity_provenance() {
+    let work = tempfile::tempdir().unwrap();
+    fs::create_dir_all(work.path().join("frozen")).unwrap();
+    let mut source_pass = write_activity(
+        work.path(),
+        "activity-pass",
+        "run-pass",
+        "source_library",
+        "Linux x86_64",
+        "pass",
+        Some("KA-ITEM-01"),
+        None,
+    );
+    let mut package_fail = write_activity(
+        work.path(),
+        "activity-fail",
+        "run-fail",
+        "packaged_executable",
+        "macOS arm64",
+        "fail",
+        Some("KA-ITEM-02"),
+        None,
+    );
+    let make_request = |evidence_set_id: &str, inputs: Vec<Value>| {
+        json!({
+            "protocol":"quoin.assurance-report-request/v1", "schemaVersion":1,
+            "operation":"generate", "inputRoot":"frozen", "outputDirectory":"report",
+            "evidenceSetId":evidence_set_id, "scope":"swapped artifact identity challenge",
+            "expectedPopulation":{"declarationId":"KA-POP-01","items":[
+                {"itemId":"KA-ITEM-01","kind":"test_activity","subjectId":"quoin"},
+                {"itemId":"KA-ITEM-02","kind":"test_activity","subjectId":"quoin"}
+            ]},
+            "subjects":[{"subjectId":"quoin","name":"Quoin","version":"0.40.1","artifactName":"quoin","sha256":"a".repeat(64),"sourceRevision":"challenge-rev-01"}],
+            "inputs":inputs, "priorManifest":null
+        })
+    };
+    let write_request = |request: Value| {
+        fs::write(
+            work.path().join("request.json"),
+            serde_json::to_vec(&request).unwrap(),
+        )
+        .unwrap();
+    };
+    let run_report = || {
+        quoin(
+            work.path(),
+            &["assurance-report", "--request", "request.json"],
+        )
+    };
+
+    write_request(make_request(
+        "PLAT-2153-swap-baseline",
+        vec![source_pass.clone(), package_fail.clone()],
+    ));
+    let baseline = run_report();
+    assert_eq!(baseline.status.code(), Some(0));
+    let baseline_report: Value = serde_json::from_slice(
+        &fs::read(work.path().join("report/assurance-report.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        baseline_report["populationCompleteness"]["expectedCount"],
+        2
+    );
+    assert_eq!(
+        baseline_report["populationCompleteness"]["satisfiedCount"], 2,
+        "population completeness follows the relationship claims"
+    );
+    let baseline_pass = baseline_report["testActivities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|activity| activity["sourceId"] == "activity-pass")
+        .unwrap();
+    assert_eq!(baseline_pass["record"]["entries"][0]["outcome"], "pass");
+    let baseline_fail = baseline_report["testActivities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|activity| activity["sourceId"] == "activity-fail")
+        .unwrap();
+    assert_eq!(baseline_fail["record"]["entries"][0]["outcome"], "fail");
+
+    std::mem::swap(&mut source_pass["path"], &mut package_fail["path"]);
+    std::mem::swap(&mut source_pass["sha256"], &mut package_fail["sha256"]);
+    fs::remove_dir_all(work.path().join("report")).unwrap();
+    write_request(make_request(
+        "PLAT-2153-swap-adversarial",
+        vec![source_pass, package_fail],
+    ));
+    let swapped = run_report();
+    assert_eq!(swapped.status.code(), Some(0));
+    let swapped_report: Value = serde_json::from_slice(
+        &fs::read(work.path().join("report/assurance-report.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(swapped_report["populationCompleteness"]["expectedCount"], 2);
+    assert_eq!(
+        swapped_report["populationCompleteness"]["satisfiedCount"], 2,
+        "population completeness still follows the relationship claims"
+    );
+    assert_eq!(
+        swapped_report["populationCompleteness"]["missingItemIds"],
+        json!([])
+    );
+    assert_ne!(swapped_report, baseline_report);
+    let swapped_pass = swapped_report["testActivities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|activity| activity["sourceId"] == "activity-pass")
+        .unwrap();
+    assert_eq!(
+        swapped_pass["record"]["entries"][0]["outcome"], "fail",
+        "the known-answer oracle catches the bytes assigned to activity-pass"
+    );
+    let swapped_fail = swapped_report["testActivities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|activity| activity["sourceId"] == "activity-fail")
+        .unwrap();
+    assert_eq!(
+        swapped_fail["record"]["entries"][0]["outcome"], "pass",
+        "the known-answer oracle catches the bytes assigned to activity-fail"
+    );
 }

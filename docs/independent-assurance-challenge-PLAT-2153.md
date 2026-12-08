@@ -43,51 +43,65 @@ Fault controls produced these expected results:
 | Point the relation at an undeclared item | Incomplete; expected 1, satisfied 0; `KA-ITEM-01` missing | Passed |
 | Supply malformed JSON with a matching digest | Refuse report publication with input-invalid error | Passed |
 | Change source bytes after recording their digest | Refuse report publication with input-invalid error | Passed |
+| Swap paths and matching digests for a passing and failing activity | Report keeps input activity IDs but assigns the opposite record outcomes; literal known-answer oracle detects the swap | Passed |
 | Extract one expected executable member from tar.gz or zip | Return the exact known-answer payload | Passed |
 | Use an unexpected tar member name or a traversal zip path | Reject the archive | Passed |
 | Add a second member to tar.gz or zip | Reject the archive | Passed |
 
 The test processes used the local Cargo-built Quoin CLI and delivery library from this source checkout. The final trace-tagged report run used ix-build request `72de9916676f7bd794db05c8ba9fa9ba:r3732` (exit 0); all three selected report tests passed. The final archive test request `72de9916676f7bd794db05c8ba9fa9ba:r3677` succeeded (exit 0; 1 selected test passed). The first report attempt (`r3596`) exited 101 because the semantic schema package inputs were absent; the documented `make build-inputs` populated them, and the focused rerun passed. The final focused report clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3733` (exit 0) with `clippy::duplicate_mod` allowed because the integration harness has four pre-existing duplicate-module findings. The final archive-test clippy run used request `72de9916676f7bd794db05c8ba9fa9ba:r3678` (exit 0). `cargo fmt --check` passed. The first clippy request (`r3633`) found two test-local style issues, which were corrected, plus those four existing duplicate-module findings.
 
-## External artifact verification attempt
+The swapped-activity control was rerun locally after replacing the digest-mismatch case with a real two-file swap: pinned Rust 1.100.0 `cargo test -p quoin-cli --test integration independent_swapped_artifact_files_change_activity_provenance -- --test-threads=4` passed (1 test). The toolchain emitted a non-fatal `rust-objcopy` warning because its `libLLVM.dylib` is missing; that tooling issue was reported separately.
 
-The published macOS arm64 release archive was downloaded from GitHub Release `v0.40.1`:
+## External candidate-artifact verification
 
-- Release tag object: `b0fce376d4dfb68a1096b7b2678e8864dd94d578` (peeled commit `a016d3b7ebbd7b2ca4db879bb44b5e2eb23445cd`).
-- Asset: `quoin-v0.40.1-aarch64-apple-darwin.tar.gz`.
-- Release metadata SHA-256 and locally computed SHA-256: `bf6f98b8327eead231b565dd608185da341824155e1daa2591eb0128cbf358e4`.
-- Independent host `tar` inventory (`tar -tzf` and `tar -tvzf`) listed exactly one regular executable member, `quoin`, size `47,656,128` bytes. The synthetic negative member fixtures reject an extra member in both tar.gz and zip.
+The signed v0.40.2 tag run produced an attestation for its candidate archive even though the workflow later failed while creating the EA assurance-package handoff:
+
+- Run: `47947974485` ([GitHub Actions run](https://github.com/agent-ix/quoin/actions/runs/47947974485)); source tag `v0.40.2`; source commit `1b3747016018048aeecd154576aae23c032285ef`.
+- Candidate asset: `quoin-v0.40.2-x86_64-unknown-linux-gnu.tar.gz`.
+- SHA-256: `ca03fff1afa9db5b3e72d42f2095c0f9a151abd17bf125d493971dd7be98ff49`.
 - External consumer: GitHub CLI `gh version 2.92.0 (2026-04-28)`.
-- Attempt: `gh attestation download quoin-v0.40.1-aarch64-apple-darwin.tar.gz --repo agent-ix/quoin`.
-- Outcome: GitHub returned HTTP 404 for the attestation lookup at this digest. Direct `gh attestation verify /private/tmp/plat2153-evidence/quoin-v0.40.1-aarch64-apple-darwin.tar.gz --repo agent-ix/quoin` exited 1 before verification with `error creating Sigstore verifier: no valid Sigstore verifiers could be initialized`. No bundle was available and the external verifier was not initialized. Signer identity, source ref, predicate, caller trusted-root policy, and wrong-signer/wrong-policy negative controls are unsupported and unverified. This is not a verification pass.
+- Retained bundle SHA-256: `6f095cdfc35b3d2df617162b1ff92b72c6ab8d5810560d46a9c85502fb392296`.
+- GitHub trusted-root SHA-256: `b751601b8a079b8cbacff365715fa4f4dd769f90aed105cf517debc3903fcd91`.
+- Verification output SHA-256: `5c9be19029961b43fd4f8d6559f31f04fddb0acad9ffe83977a9d5ef48edc76b`.
+- Verified certificate SAN: `https://github.com/agent-ix/quoin/.github/workflows/native-release-build.yml@refs/tags/v0.40.2`; certificate source repository identifier: `1269592442`.
+- Verified predicate type: `application/vnd.agent-ix.execution-provenance.v2+json`; statement source revision matches the tag commit above.
 
-## Prepared independent consumer procedure
-
-The following procedure is ready for the first successful Quoin candidate run that retains a standard GitHub artifact attestation. It uses the installed GitHub CLI as an external consumer and supplies the acceptance policy at invocation time. It has not passed against a Quoin release because the `v0.40.1` evidence job failed before producing its attestation.
-
-After obtaining the exact archive and source revision from the successful candidate run, download the matching release asset and preserve its observed SHA-256, tag, source revision, and workflow run URL. Then verify the local archive with:
+The successful offline verification used the GitHub API bundle for the exact archive digest and GitHub's fetched trusted root:
 
 ```sh
+gh api "repos/agent-ix/quoin/attestations/sha256:$DIGEST" \
+  --jq '.attestations[].bundle|tojson' > "$BUNDLE"
+gh attestation trusted-root > "$TRUSTED_ROOT"
 gh attestation verify "$ASSET" \
+  --bundle "$BUNDLE" \
+  --custom-trusted-root "$TRUSTED_ROOT" \
   --repo agent-ix/quoin \
-  --signer-repo agent-ix/quoin \
   --signer-workflow agent-ix/quoin/.github/workflows/native-release-build.yml \
   --predicate-type application/vnd.agent-ix.execution-provenance.v2+json \
-  --source-ref "refs/tags/$TAG" \
-  --source-digest "$SOURCE_REVISION" \
+  --source-ref refs/tags/v0.40.2 \
+  --source-digest 1b3747016018048aeecd154576aae23c032285ef \
   --deny-self-hosted-runners \
   --format json > "$VERIFY_OUTPUT"
 ```
 
-This asks GitHub CLI to verify the signature and transparency evidence for the archive digest, while the command-line policy pins the repository, reusable signer workflow, predicate type, signed source tag and source revision, and runner class. Retain the full JSON result, command exit status, CLI version, and the candidate run URL as evidence. The predicate contents are workflow supplied; they are not treated as cryptographically authenticated claims beyond the signed statement.
+The retained bundle and trusted root allow an offline signature and policy check. They do not repeat live GitHub checks. The signed predicate is workflow-supplied metadata; only the certificate and verified transparency timestamps are cryptographically authenticated claims.
 
-Run negative controls against the same downloaded bytes. Each invocation must exit nonzero when the signer workflow path is changed, the source ref is changed, or the predicate type is changed. A copy with one archive byte changed must also fail verification. Record the command, exit code, and stderr for each control. A missing attestation, verifier initialization failure, or unavailable transparency/root material is an incomplete run, never a pass. For a historical offline check, first retain the standard bundle and trusted root independently, then pass both with `--bundle` and `--custom-trusted-root`; preserve the online result separately because offline verification does not repeat live GitHub checks.
+Negative controls against the same candidate bytes refused:
+
+| Control | Result |
+| --- | --- |
+| Change signer workflow to `agent-ix/quoin/.github/workflows/untrusted.yml` | Exit 1; verification refused |
+| Change source ref to `refs/tags/v0.40.1` | Exit 1; expected `refs/tags/v0.40.1`, got `refs/tags/v0.40.2` |
+| Change predicate type to `https://slsa.dev/provenance/v1` | Exit 1; no attestations found for that predicate |
+| Change the first byte of a copy of the archive | Exit 1; verification refused |
+
+This verifies the standard GitHub execution-provenance attestation for an unpublished candidate artifact. It does not supply the missing EA-signed package, and the failed workflow run cannot pass the protected publisher's successful-run check.
 
 ## Limitations
 
 - No released validation-kit binary was independently exercised; see PLAT-1849.
 - The archive member tests exercise Quoin's local extractor against synthetic tar.gz/zip fixtures. The external `tar` inventory confirms only the member structure of the fetched archive; it does not verify signatures or archive semantics under an independent update consumer.
 - The challenge uses synthetic records and does not verify real population extraction, source/test joins supplied by an external producer, test-run authenticity, retry provenance beyond preserved relation data, or truth of result claims.
-- No external attestation bundle was available and the Sigstore verifier did not initialize, so external signer and policy controls were not run. Required follow-up evidence is a standard attestation bundle for the exact release digest and a working trusted verifier invocation with caller-selected policy.
-- The 404 and verifier initialization failure are recorded limitations, not accepted passing evidence for that acceptance criterion. PLAT-2153 remains incomplete for external standard-attestation verification, and PLAT-1849 remains open for its own independent validation-kit evidence.
+- The swapped-file control shows that the report reflects the bytes attached to each input while preserving caller-provided activity IDs and relationships. The known-answer oracle detects the changed outcomes; the report generator does not independently authenticate those joins.
+- The external verification covers candidate build provenance only. No EA-signed assurance package was created, and no public release exists for v0.40.2. PLAT-2153 remains incomplete for verification of the released assurance package; PLAT-1849 remains open for its own independent validation-kit evidence.
 - This record makes no human identity, approval, regulatory qualification, or blanket assurance claim.
