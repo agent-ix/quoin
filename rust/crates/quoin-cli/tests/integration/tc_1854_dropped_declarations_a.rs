@@ -310,7 +310,7 @@ fn anomaly_scope(dropped: bool) -> Scope {
         root.join("tests/fixtures/anomaly/valid/closed-fixed-criterion-only.md"),
     )
     .expect("the spec-artifacts-process checkout holds the anomaly fixtures");
-    write(scope.dir.path(), "AN-001.md", &text);
+    write(scope.dir.path(), "spec/anomalies/AN-001.md", &text);
     // The `hazard` object type lives in its own module, as in production; without
     // it `anomaly check` reports a missing-module finding and exits 1.
     write(

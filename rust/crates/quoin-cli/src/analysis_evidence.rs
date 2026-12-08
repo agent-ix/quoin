@@ -354,8 +354,7 @@ pub(crate) fn signature_verifier(
             .ok()
             .flatten()
             .ok_or("--allowed-signers-from-base-branch needs --github-repository")?;
-        let (directory, file) =
-            protected_allowed_signers(repo, github_repository, branch, "gh".as_ref())?;
+        let (directory, file) = protected_allowed_signers(repo, github_repository, branch)?;
         Some((directory, file.to_string_lossy().into_owned()))
     } else {
         None
@@ -410,11 +409,10 @@ pub(crate) fn protected_allowed_signers(
     repo: &str,
     github_repository: &str,
     branch: &str,
-    gh: &std::ffi::OsStr,
 ) -> Result<(tempfile::TempDir, PathBuf), String> {
-    let api = |path: String| -> Result<serde_json::Value, String> {
-        let output = std::process::Command::new(gh)
-            .args(["api", &path])
+    protected_allowed_signers_with_api(repo, github_repository, branch, |path| {
+        let output = std::process::Command::new("gh")
+            .args(["api", path])
             .output()
             .map_err(|error| format!("gh is unavailable: {error}"))?;
         if !output.status.success() {
@@ -422,7 +420,16 @@ pub(crate) fn protected_allowed_signers(
         }
         serde_json::from_slice(&output.stdout)
             .map_err(|error| format!("gh api {path} returned invalid JSON: {error}"))
-    };
+    })
+}
+
+#[implements("FR-116-AC-24")]
+fn protected_allowed_signers_with_api(
+    repo: &str,
+    github_repository: &str,
+    branch: &str,
+    api: impl Fn(&str) -> Result<serde_json::Value, String>,
+) -> Result<(tempfile::TempDir, PathBuf), String> {
     let named = |value: &str| {
         !value.is_empty()
             && !value.starts_with('-')
@@ -433,7 +440,7 @@ pub(crate) fn protected_allowed_signers(
     if !named(branch) || !named(github_repository) {
         return Err("the repository or branch name is not usable".to_owned());
     }
-    let repository = api(format!("repos/{github_repository}"))?;
+    let repository = api(&format!("repos/{github_repository}"))?;
     if repository
         .get("default_branch")
         .and_then(serde_json::Value::as_str)
@@ -443,7 +450,7 @@ pub(crate) fn protected_allowed_signers(
             "{branch} is not the default branch of {github_repository}"
         ));
     }
-    let tip = api(format!("repos/{github_repository}/branches/{branch}"))?;
+    let tip = api(&format!("repos/{github_repository}/branches/{branch}"))?;
     if tip.get("protected").and_then(serde_json::Value::as_bool) != Some(true) {
         return Err(format!("the default branch {branch} is not protected"));
     }
@@ -2408,25 +2415,6 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         assert!(error.contains("missing or edited"), "{error}");
     }
 
-    /// A `gh` that reports `default_branch`, its protection and tip commit.
-    #[cfg(unix)]
-    fn stub_gh(
-        directory: &std::path::Path,
-        default_branch: &str,
-        protected: bool,
-        tip: &str,
-    ) -> std::path::PathBuf {
-        let path = directory.join("gh");
-        let repository = format!(r#"{{"default_branch":"{default_branch}"}}"#);
-        let branch = format!(r#"{{"protected":{protected},"commit":{{"sha":"{tip}"}}}}"#);
-        quoin_test_support::write_script(
-            &path,
-            format!("#!/bin/sh\ncase \"$2\" in\n*/branches/*) echo '{branch}';;\n*) echo '{repository}';;\nesac\n").as_bytes(),
-        )
-        .expect("gh stand-in");
-        path
-    }
-
     fn signers_repo(path: &std::path::Path) -> std::path::PathBuf {
         let file = path.join(".engineering-assurance/allowed_signers");
         git(path, &["init", "--quiet", "--initial-branch=main"]);
@@ -2442,20 +2430,22 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
     #[test]
     fn the_trusted_signers_are_the_api_reported_protected_commit_never_a_ref_or_the_checkout() {
         let repo = tempfile::tempdir().expect("repo");
-        let tools = tempfile::tempdir().expect("tools");
         let path = repo.path();
         let file = signers_repo(path);
-        let dir = |name: &str| {
-            let directory = tools.path().join(name);
-            fs::create_dir_all(&directory).expect("directory");
-            directory
-        };
-        let read = |gh: &std::path::Path, branch: &str| {
-            let (directory, staged) = super::protected_allowed_signers(
+        let read = |default_branch: &str, protected: bool, tip: &str, branch: &str| {
+            let (directory, staged) = super::protected_allowed_signers_with_api(
                 path.to_str().expect("UTF-8"),
                 "agent-ix/quoin",
                 branch,
-                gh.as_os_str(),
+                |endpoint| {
+                    if endpoint == "repos/agent-ix/quoin" {
+                        return Ok(serde_json::json!({"default_branch":default_branch}));
+                    }
+                    Ok(serde_json::json!({
+                        "protected":protected,
+                        "commit":{"sha":tip}
+                    }))
+                },
             )?;
             let text = fs::read_to_string(&staged).expect("staged");
             drop(directory);
@@ -2467,7 +2457,6 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         git(path, &["add", "."]);
         git(path, &["commit", "--quiet", "-m", "signers"]);
         let protected = git(path, &["rev-parse", "HEAD"]);
-        let gh = stub_gh(tools.path(), "main", true, &protected);
 
         // A key added on a pull request branch, an uncommitted edit and an
         // unpushed local commit on main are not read.
@@ -2483,7 +2472,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         git(path, &["commit", "--quiet", "-am", "unpushed local commit"]);
         fs::write(&file, "mallory ssh-ed25519 AAAA-mallory\n").expect("edit");
         assert_eq!(
-            read(&gh, "main").expect("protected commit"),
+            read("main", true, &protected, "main").expect("protected commit"),
             "owner ssh-ed25519 AAAA-owner\n"
         );
 
@@ -2491,18 +2480,17 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
         // absent locally: refused, never read from a ref.
         let stale = git(path, &["rev-parse", "HEAD"]);
         git(path, &["update-ref", "refs/remotes/origin/main", &stale]);
-        let upstream = stub_gh(&dir("x"), "main", true, &"1".repeat(40));
         assert!(
-            read(&upstream, "main")
+            read("main", true, &"1".repeat(40), "main")
                 .expect_err("absent")
                 .contains("not in this checkout")
         );
 
         // Not the default branch, not protected, no usable name, no tip.
-        assert!(read(&stub_gh(&dir("y"), "trunk", true, &protected), "main").is_err());
-        assert!(read(&stub_gh(&dir("z"), "main", false, &protected), "main").is_err());
-        assert!(read(&gh, "--output=x").is_err());
-        assert!(read(&stub_gh(&dir("w"), "main", true, "main"), "main").is_err());
+        assert!(read("trunk", true, &protected, "main").is_err());
+        assert!(read("main", false, &protected, "main").is_err());
+        assert!(read("main", true, &protected, "--output=x").is_err());
+        assert!(read("main", true, "main", "main").is_err());
     }
 
     #[trace("FR-116-AC-26")]

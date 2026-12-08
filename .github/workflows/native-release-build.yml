@@ -417,7 +417,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: agent-ix/spec-artifacts-process
-          ref: main
+          ref: ad78219ba8fdcc9182e41a1cb77f4c92f12dc702
           path: .ci-deps/spec-artifacts-process
           persist-credentials: false
       - name: Check out security object types used by Rust integration tests
@@ -472,6 +472,7 @@ jobs:
           (cd rust && cargo build --locked -p quoin-cli --bin quoin)
           (cd .ci-deps/engineering-assurance && cargo build --locked --release --features full --bin engineering-assurance)
           echo "$GITHUB_WORKSPACE/rust/target/debug" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE/.ci-deps/engineering-assurance/target/release" >> "$GITHUB_PATH"
       - name: Install default spec modules for Rust integration tests
         run: quoin module ensure-defaults
       - name: Install Quire for dossier PDF and DOCX integration tests

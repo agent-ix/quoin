@@ -85,18 +85,19 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         ("aarch64-apple-darwin", "quoin-macos-aarch64", "tar.gz"),
         ("x86_64-pc-windows-msvc", "quoin-windows-x86_64", "zip"),
     ];
+    let version = env!("CARGO_PKG_VERSION");
     let mut manifest_rows = Vec::new();
     let mut expected_subjects = Vec::new();
     let mut archives = Vec::new();
     for (target, subject_id, extension) in targets {
-        let name = format!("quoin-v0.40.2-{target}.{extension}");
+        let name = format!("quoin-v{version}-{target}.{extension}");
         let bytes = format!("fixture archive for {target}").into_bytes();
         write(&artifacts.join(&name), &bytes);
         manifest_rows.push(json!({"target":target,"asset":name,"archive":extension}));
         expected_subjects.push(json!({
             "subjectId":subject_id,
             "name":"Quoin",
-            "version":"0.40.2",
+            "version":version,
             "sourceRevision":null,
             "artifactName":name,
             "digest":""
@@ -107,13 +108,13 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
         ("x86_64-unknown-linux-gnu", "quoin-selftest-linux-x86_64"),
         ("aarch64-unknown-linux-gnu", "quoin-selftest-linux-aarch64"),
     ] {
-        let name = format!("quoin-selftest-runner-v0.40.2-{target}.tar.gz");
+        let name = format!("quoin-selftest-runner-v{version}-{target}.tar.gz");
         let bytes = format!("fixture self test archive for {target}").into_bytes();
         write(&artifacts.join(&name), &bytes);
         expected_subjects.push(json!({
             "subjectId":subject_id,
             "name":"Quoin self-test runner",
-            "version":"0.40.2",
+            "version":version,
             "sourceRevision":null,
             "artifactName":name,
             "digest":""
@@ -123,7 +124,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     write(
         &artifacts.join("quoin-update-manifest.json"),
         serde_json::to_vec(
-            &json!({"schema_version":2,"version":"0.40.2","artifacts":manifest_rows}),
+            &json!({"schema_version":2,"version":version,"artifacts":manifest_rows}),
         )
         .expect("serialize release manifest")
         .as_slice(),
@@ -164,7 +165,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     let mut request = json!({
         "protocol":"quoin.release-assurance-handoff-request/v1",
         "version":1,
-        "tag":"v0.40.2",
+        "tag":format!("v{version}"),
         "sourceRevision":"0123456789abcdef0123456789abcdef01234567",
         "workflowRunId":"123456789",
         "workflowRunAttempt":"1",
