@@ -52,6 +52,8 @@ The test processes used the local Cargo-built Quoin CLI and delivery library fro
 
 The swapped-activity control was rerun locally after replacing the digest-mismatch case with a real two-file swap: pinned Rust 1.100.0 `cargo test -p quoin-cli --test integration independent_swapped_artifact_files_change_activity_provenance -- --test-threads=4` passed (1 test). The toolchain emitted a non-fatal `rust-objcopy` warning because its `libLLVM.dylib` is missing; that tooling issue was reported separately.
 
+The final focused Clippy check passed with `clippy::duplicate_mod` allowed for pre-existing integration-harness duplicates and `clippy::map_unwrap_or` allowed for pre-existing findings in the unchanged `quoin-dossier` dependency: `cargo-clippy clippy -p quoin-cli --test integration -- -D warnings -A clippy::duplicate_mod -A clippy::map_unwrap_or`.
+
 ## External candidate-artifact verification
 
 The signed v0.40.2 tag run produced an attestation for its candidate archive even though the workflow later failed while creating the EA assurance-package handoff:
