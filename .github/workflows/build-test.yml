@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: agent-ix/spec-artifacts-process
-          ref: main
+          ref: ad78219ba8fdcc9182e41a1cb77f4c92f12dc702
           path: .ci-deps/spec-artifacts-process
           persist-credentials: false
       - name: Check out security object types used by Rust integration tests

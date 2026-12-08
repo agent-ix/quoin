@@ -572,6 +572,7 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
     "$EDITOR",
     "$OPERATOR_COMMAND",
     "/bin/sh",
+    "cargo",
     "engineering-assurance",
     "gh",
     "git",
