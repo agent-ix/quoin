@@ -656,7 +656,12 @@ jobs:
           WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          install -D -m 0755 rust/target/debug/quoin "$RUNNER_TEMP/quoin-renderer/quoin"
+          mkdir -p "$RUNNER_TEMP/quoin-renderer"
+          renderer_archive="$GITHUB_WORKSPACE/release-artifacts/quoin-${TAG_NAME}-x86_64-unknown-linux-gnu.tar.gz"
+          tar -xzf "$renderer_archive" -C "$RUNNER_TEMP/quoin-renderer" \
+            --no-same-owner --no-same-permissions quoin
+          chmod 0755 "$RUNNER_TEMP/quoin-renderer/quoin"
+          test -s "$RUNNER_TEMP/quoin-renderer/quoin"
           REQUEST="$RUNNER_TEMP/assurance-handoff-request.json"
           HANDOFF="$RUNNER_TEMP/assurance-package-handoff"
           PREPARE_REQUEST="$RUNNER_TEMP/assurance-package-prepare-request.json"
