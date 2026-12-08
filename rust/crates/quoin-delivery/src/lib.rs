@@ -557,6 +557,20 @@ mod tests {
         archive.into_inner().unwrap().finish().unwrap()
     }
 
+    fn tar_with_members(members: &[(&[u8], &str)]) -> Vec<u8> {
+        let buffer = Vec::new();
+        let encoder = flate2::write::GzEncoder::new(buffer, flate2::Compression::default());
+        let mut archive = tar::Builder::new(encoder);
+        for (bytes, path) in members {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(u64::try_from(bytes.len()).unwrap());
+            header.set_mode(0o755);
+            header.set_cksum();
+            archive.append_data(&mut header, path, *bytes).unwrap();
+        }
+        archive.into_inner().unwrap().finish().unwrap()
+    }
+
     fn zip(bytes: &[u8], path: &str) -> Vec<u8> {
         let cursor = Cursor::new(Vec::new());
         let mut archive = zip::ZipWriter::new(cursor);
@@ -564,6 +578,18 @@ mod tests {
             .start_file(path, zip::write::SimpleFileOptions::default())
             .unwrap();
         archive.write_all(bytes).unwrap();
+        archive.finish().unwrap().into_inner()
+    }
+
+    fn zip_with_members(members: &[(&[u8], &str)]) -> Vec<u8> {
+        let cursor = Cursor::new(Vec::new());
+        let mut archive = zip::ZipWriter::new(cursor);
+        for (bytes, path) in members {
+            archive
+                .start_file(*path, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(bytes).unwrap();
+        }
         archive.finish().unwrap().into_inner()
     }
 
@@ -699,6 +725,52 @@ mod tests {
         let zip = zip(b"malicious", "nested/quoin");
         assert!(matches!(
             extract(&zip, ArchiveFormat::Zip, executable_name()),
+            Err(DeliveryError::Archive(_))
+        ));
+    }
+
+    #[trace("FR-022-AC-1")]
+    #[test]
+    fn tc_2153_archive_member_known_answer_and_extra_member_controls() {
+        let executable = executable_name();
+        let expected = b"known-answer executable payload";
+        let valid_tar = tar(expected, executable);
+        assert_eq!(
+            extract(&valid_tar, ArchiveFormat::TarGz, executable).unwrap(),
+            expected
+        );
+        let valid_zip = zip(expected, executable);
+        assert_eq!(
+            extract(&valid_zip, ArchiveFormat::Zip, executable).unwrap(),
+            expected
+        );
+
+        let wrong_name_tar = tar(expected, "README.txt");
+        assert!(matches!(
+            extract(&wrong_name_tar, ArchiveFormat::TarGz, executable),
+            Err(DeliveryError::Archive(_))
+        ));
+        let traversal_zip = zip(expected, "../quoin");
+        assert!(matches!(
+            extract(&traversal_zip, ArchiveFormat::Zip, executable),
+            Err(DeliveryError::Archive(_))
+        ));
+
+        let extra_tar = tar_with_members(&[
+            (expected, executable),
+            (b"unexpected second member", "README.txt"),
+        ]);
+        assert!(matches!(
+            extract(&extra_tar, ArchiveFormat::TarGz, executable),
+            Err(DeliveryError::Archive(_))
+        ));
+
+        let extra_zip = zip_with_members(&[
+            (expected, executable),
+            (b"unexpected second member", "README.txt"),
+        ]);
+        assert!(matches!(
+            extract(&extra_zip, ArchiveFormat::Zip, executable),
             Err(DeliveryError::Archive(_))
         ));
     }
