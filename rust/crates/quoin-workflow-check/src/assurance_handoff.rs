@@ -64,6 +64,43 @@ struct Software {
     source_revision: String,
 }
 
+struct EvidenceSetInput<'a> {
+    software: &'a [Software],
+    members: &'a [Member],
+    policy_path: &'a str,
+    policy_digest: &'a str,
+    root_path: &'a str,
+    root_digest: &'a str,
+    tag: &'a str,
+    run_id: &'a str,
+    attempt: &'a str,
+}
+
+struct ValidatedHandoff {
+    tag_version: String,
+    release_checkout: PathBuf,
+    release_artifacts: PathBuf,
+    evidence_dir: PathBuf,
+    normal_suite_dir: Option<PathBuf>,
+    renderer: PathBuf,
+    policy: Value,
+    policy_bytes: Vec<u8>,
+    trust_bytes: Vec<u8>,
+    trust_source: PathBuf,
+}
+
+struct RequestContext<'a> {
+    request: &'a HandoffRequest,
+    validated: &'a ValidatedHandoff,
+    package: &'a Path,
+    stage_handoff: &'a Path,
+    software: &'a [Software],
+    members: &'a [Member],
+    set: &'a Value,
+    evidence_set_bytes: &'a [u8],
+    has_suite_report_activity: bool,
+}
+
 fn read(path: &Path) -> Result<Vec<u8>> {
     let metadata = fs::symlink_metadata(path).map_err(|error| {
         format!(
@@ -196,6 +233,7 @@ fn copy_tree(
     Ok(())
 }
 
+#[implements("FR-186-AC-9")]
 fn artifact_subjects(
     release_artifacts: &Path,
     package: &Path,
@@ -266,7 +304,44 @@ fn artifact_subjects(
         return Err("release_handoff_release_manifest_invalid".to_owned());
     }
 
-    let version = tag.trim_start_matches('v');
+    append_self_test_artifacts(
+        tag.trim_start_matches('v'),
+        release_artifacts,
+        package,
+        source_revision,
+        &mut software,
+        members,
+    )?;
+    validate_release_artifact_members(release_artifacts, &software, &allowed_assets)?;
+    let manifest_bytes = read(&manifest_path)?;
+    let manifest_name = "evidence/release/quoin-update-manifest.json";
+    let manifest_destination = package.join(manifest_name);
+    fs::create_dir_all(
+        manifest_destination
+            .parent()
+            .ok_or("release_handoff_output_invalid")?,
+    )
+    .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
+    fs::write(&manifest_destination, &manifest_bytes)
+        .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
+    members.push(Member {
+        path: manifest_name.to_owned(),
+        kind: "evidence",
+        digest: digest(&manifest_bytes),
+        producer: "native-build",
+    });
+    Ok(software)
+}
+
+#[implements("FR-186-AC-9")]
+fn append_self_test_artifacts(
+    version: &str,
+    release_artifacts: &Path,
+    package: &Path,
+    source_revision: &str,
+    software: &mut Vec<Software>,
+    members: &mut Vec<Member>,
+) -> Result<()> {
     for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
         let artifact_name = format!("quoin-selftest-runner-v{version}-{target}.tar.gz");
         let bytes = read(&release_artifacts.join(&artifact_name))?;
@@ -292,8 +367,17 @@ fn artifact_subjects(
             producer: "native-build",
         });
     }
+    Ok(())
+}
+
+#[implements("FR-186-AC-9")]
+fn validate_release_artifact_members(
+    release_artifacts: &Path,
+    software: &[Software],
+    allowed_assets: &BTreeSet<String>,
+) -> Result<()> {
     let mut expected_files = BTreeSet::from(["quoin-update-manifest.json".to_owned()]);
-    expected_files.extend(allowed_assets);
+    expected_files.extend(allowed_assets.iter().cloned());
     expected_files.extend(
         software
             .iter()
@@ -320,24 +404,7 @@ fn artifact_subjects(
     if observed_files != expected_files {
         return Err("release_handoff_release_artifacts_unexpected_members".to_owned());
     }
-    let manifest_bytes = read(&manifest_path)?;
-    let manifest_name = "evidence/release/quoin-update-manifest.json";
-    let manifest_destination = package.join("evidence/release/quoin-update-manifest.json");
-    fs::create_dir_all(
-        manifest_destination
-            .parent()
-            .ok_or("release_handoff_output_invalid")?,
-    )
-    .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::write(&manifest_destination, &manifest_bytes)
-        .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    members.push(Member {
-        path: manifest_name.to_owned(),
-        kind: "evidence",
-        digest: digest(&manifest_bytes),
-        producer: "native-build",
-    });
-    Ok(software)
+    Ok(())
 }
 
 fn decode_bundle(bundle: &[u8]) -> Result<Vec<u8>> {
@@ -353,6 +420,7 @@ fn decode_bundle(bundle: &[u8]) -> Result<Vec<u8>> {
         .map_err(|error| format!("release_handoff_provenance_bundle_invalid:{error}"))
 }
 
+#[implements("FR-186-AC-9")]
 fn report_inputs(
     evidence_root: &Path,
     software: &[Software],
@@ -366,109 +434,158 @@ fn report_inputs(
     for (relative, path) in files {
         let bytes = read(&path)?;
         let relative_text = relative_member(&relative)?;
-        let (role, format, subject, activity, platform, identity, relationships) = if relative_text
-            == "evidence-set.json"
-        {
-            ("evidence_set", "json", None, None, None, None, Vec::new())
-        } else if relative_text == "suites.md" {
-            (
-                "suite_declaration",
-                "text",
-                None,
-                None,
-                None,
-                None,
-                Vec::new(),
-            )
-        } else if relative_text.ends_with(".json")
-            && relative_text.starts_with("normal-suite/report-inputs/")
-        {
-            let record: Value = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("release_handoff_run_record_invalid:{error}"))?;
-            if record.get("schemaVersion").and_then(Value::as_u64) != Some(1)
-                || record.get("suite").and_then(Value::as_str) != Some("SUITE-001")
-                || record.get("evidenceKind").and_then(Value::as_str) != Some("test")
-            {
-                return Err("release_handoff_run_record_invalid".to_owned());
-            }
-            let activity_id = "quoin-source-suite".to_owned();
-            let subject_id = software
-                .iter()
-                .find(|item| item.name == "Quoin")
-                .map(|item| item.id.clone())
-                .ok_or_else(|| "release_handoff_subject_invalid".to_owned())?;
-            (
-                "test_activity",
-                "json",
-                Some(subject_id),
-                Some("source_library"),
-                Some("linux-x86_64"),
-                Some(run_id.to_owned()),
-                vec![json!({"relation":"satisfies_expected","targetId":activity_id})],
-            )
-        } else if relative_text.ends_with("/evidence.json")
-            && relative_text.starts_with("platforms/")
-        {
-            let platform: Value = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("release_handoff_platform_evidence_invalid:{error}"))?;
-            if platform.get("protocol").and_then(Value::as_str)
-                != Some("quoin.platform-release-evidence/v1")
-                || platform.get("tag").and_then(Value::as_str) != Some(tag)
-                || platform.get("commit").and_then(Value::as_str) != Some(revision)
-            {
-                return Err("release_handoff_platform_evidence_invalid".to_owned());
-            }
-            (
-                "platform_evidence",
-                "json",
-                None,
-                None,
-                None,
-                None,
-                Vec::new(),
-            )
-        } else if relative_text.ends_with(".json") || relative_text.ends_with(".jsonl") {
-            (
-                "release_evidence",
-                "json",
-                None,
-                None,
-                None,
-                None,
-                Vec::new(),
-            )
-        } else {
-            (
-                "release_evidence",
-                "text",
-                None,
-                None,
-                None,
-                None,
-                Vec::new(),
-            )
-        };
-        let mut input = json!({
-            "id": format!("input-{}", relative_text.replace('/', "-")),
-            "role": role,
-            "path": relative_text,
-            "sha256": digest(&bytes),
-            "format": format,
-            "visibility": "public",
-            "withheldReason": null,
-            "sourceRevision": revision,
-            "runIdentity": identity,
-            "subjectId": subject,
-            "activityKind": activity,
-            "platform": platform,
-            "relationships": relationships
-        });
-        if let Some(inputs) = input.as_object_mut() {
-            inputs.retain(|_, value| !value.is_null());
-        }
-        inputs.push(input);
+        inputs.push(report_input(
+            &relative_text,
+            &bytes,
+            software,
+            tag,
+            revision,
+            run_id,
+        )?);
     }
     Ok(inputs)
+}
+
+#[implements("FR-186-AC-9")]
+fn report_input(
+    relative: &str,
+    bytes: &[u8],
+    software: &[Software],
+    tag: &str,
+    revision: &str,
+    run_id: &str,
+) -> Result<Value> {
+    let (role, format, subject, activity, platform, identity, relationships) =
+        report_input_classification(relative, bytes, software, tag, revision, run_id)?;
+    let mut input = json!({
+        "id": format!("input-{}", relative.replace('/', "-")),
+        "role": role,
+        "path": relative,
+        "sha256": digest(bytes),
+        "format": format,
+        "visibility": "public",
+        "withheldReason": null,
+        "sourceRevision": revision,
+        "runIdentity": identity,
+        "subjectId": subject,
+        "activityKind": activity,
+        "platform": platform,
+        "relationships": relationships
+    });
+    if let Some(fields) = input.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
+    Ok(input)
+}
+
+type ReportInputClassification = (
+    &'static str,
+    &'static str,
+    Option<String>,
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<String>,
+    Vec<Value>,
+);
+
+#[implements("FR-186-AC-9")]
+fn report_input_classification(
+    relative: &str,
+    bytes: &[u8],
+    software: &[Software],
+    tag: &str,
+    revision: &str,
+    run_id: &str,
+) -> Result<ReportInputClassification> {
+    if relative == "evidence-set.json" {
+        return Ok(("evidence_set", "json", None, None, None, None, Vec::new()));
+    }
+    if relative == "suites.md" {
+        return Ok((
+            "suite_declaration",
+            "text",
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+        ));
+    }
+    if relative.starts_with("normal-suite/report-inputs/") && has_extension(relative, "json") {
+        return classify_run_record(bytes, software, run_id);
+    }
+    if relative.starts_with("platforms/") && relative.ends_with("/evidence.json") {
+        let evidence: Value = serde_json::from_slice(bytes)
+            .map_err(|error| format!("release_handoff_platform_evidence_invalid:{error}"))?;
+        if evidence.get("protocol").and_then(Value::as_str)
+            != Some("quoin.platform-release-evidence/v1")
+            || evidence.get("tag").and_then(Value::as_str) != Some(tag)
+            || evidence.get("commit").and_then(Value::as_str) != Some(revision)
+        {
+            return Err("release_handoff_platform_evidence_invalid".to_owned());
+        }
+        return Ok((
+            "platform_evidence",
+            "json",
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+        ));
+    }
+    let format = if has_extension(relative, "json") || has_extension(relative, "jsonl") {
+        "json"
+    } else {
+        "text"
+    };
+    Ok((
+        "release_evidence",
+        format,
+        None,
+        None,
+        None,
+        None,
+        Vec::new(),
+    ))
+}
+
+#[implements("FR-186-AC-9")]
+fn classify_run_record(
+    bytes: &[u8],
+    software: &[Software],
+    run_id: &str,
+) -> Result<ReportInputClassification> {
+    let record: Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("release_handoff_run_record_invalid:{error}"))?;
+    if record.get("schemaVersion").and_then(Value::as_u64) != Some(1)
+        || record.get("suite").and_then(Value::as_str) != Some("SUITE-001")
+        || record.get("evidenceKind").and_then(Value::as_str) != Some("test")
+    {
+        return Err("release_handoff_run_record_invalid".to_owned());
+    }
+    let subject = software
+        .iter()
+        .find(|item| item.name == "Quoin")
+        .map(|item| item.id.clone())
+        .ok_or_else(|| "release_handoff_subject_invalid".to_owned())?;
+    Ok((
+        "test_activity",
+        "json",
+        Some(subject),
+        Some("source_library"),
+        Some("linux-x86_64"),
+        Some(run_id.to_owned()),
+        vec![json!({"relation":"satisfies_expected","targetId":"quoin-source-suite"})],
+    ))
+}
+
+#[implements("FR-186-AC-9")]
+fn has_extension(path: &str, expected: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(expected))
 }
 
 fn collect_files(root: &Path, relative: &Path, output: &mut Vec<(PathBuf, PathBuf)>) -> Result<()> {
@@ -500,6 +617,7 @@ fn collect_files(root: &Path, relative: &Path, output: &mut Vec<(PathBuf, PathBu
     Ok(())
 }
 
+#[implements("FR-186-AC-9")]
 fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> Result<bool> {
     if !evidence_root.join("runs/SUITE-001").is_dir() {
         return Ok(false);
@@ -526,7 +644,13 @@ fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> R
         {
             continue;
         }
-        record["evidenceKind"] = Value::String("test".to_owned());
+        let Some(evidence_kind) = record
+            .as_object_mut()
+            .and_then(|record| record.get_mut("evidenceKind"))
+        else {
+            continue;
+        };
+        *evidence_kind = Value::String("test".to_owned());
         let bytes = serde_json::to_vec_pretty(&record)
             .map_err(|error| format!("release_handoff_serialize_failed:{error}"))?;
         let relative = relative
@@ -553,17 +677,19 @@ fn normalize_suite_records(evidence_root: &Path, members: &mut Vec<Member>) -> R
     Ok(included)
 }
 
-fn evidence_set(
-    software: &[Software],
-    members: &[Member],
-    policy_path: &str,
-    policy_digest: &str,
-    root_path: &str,
-    root_digest: &str,
-    tag: &str,
-    run_id: &str,
-    attempt: &str,
-) -> Result<Value> {
+#[implements("FR-186-AC-9")]
+fn evidence_set(input: &EvidenceSetInput<'_>) -> Result<Value> {
+    let EvidenceSetInput {
+        software,
+        members,
+        policy_path,
+        policy_digest,
+        root_path,
+        root_digest,
+        tag,
+        run_id,
+        attempt,
+    } = input;
     let producers = [
         ("native-build", "Quoin native release build"),
         ("normal-suite", "Quoin SUITE-001 release test workflow"),
@@ -619,6 +745,7 @@ fn evidence_set(
     }))
 }
 
+#[implements("FR-186-AC-9")]
 fn verify_policy(policy: &Value, software: &[Software], tag: &str) -> Result<()> {
     let verify = policy
         .get("verify")
@@ -631,17 +758,23 @@ fn verify_policy(policy: &Value, software: &[Software], tag: &str) -> Result<()>
     let statement = statements
         .first()
         .ok_or_else(|| "release_handoff_verify_policy_invalid".to_owned())?;
-    let release_signer = &verify["signer"];
-    let package_signer = &statement["signer"];
-    let release_reference = release_signer["references"]
-        .as_array()
+    let release_signer = verify
+        .get("signer")
+        .ok_or_else(|| "release_handoff_verify_policy_invalid".to_owned())?;
+    let package_signer = statement
+        .get("signer")
+        .ok_or_else(|| "release_handoff_verify_policy_invalid".to_owned())?;
+    let release_reference = release_signer
+        .get("references")
+        .and_then(Value::as_array)
         .is_some_and(|references| {
             references
                 .iter()
                 .any(|reference| reference.as_str() == Some("refs/tags/v0.17.0"))
         });
-    let package_reference = package_signer["references"]
-        .as_array()
+    let package_reference = package_signer
+        .get("references")
+        .and_then(Value::as_array)
         .is_some_and(|references| {
             references
                 .iter()
@@ -651,27 +784,44 @@ fn verify_policy(policy: &Value, software: &[Software], tag: &str) -> Result<()>
         != Some("engineering-assurance.assurance-package-verify-request/v2")
         || policy.get("version").and_then(Value::as_u64) != Some(2)
         || policy.get("operation").and_then(Value::as_str) != Some("verify")
-        || verify["trusted_root_path"] != ".engineering-assurance/trusted-root.json"
-        || release_signer["repository"] != "agent-ix/engineering-assurance"
-        || release_signer["workflow_path"] != ".github/workflows/release-attestation.yml"
-        || release_signer["issuer"] != "https://token.actions.githubusercontent.com"
-        || release_signer["transparency"] != "timestamp_only"
+        || verify.get("trusted_root_path").and_then(Value::as_str)
+            != Some(".engineering-assurance/trusted-root.json")
+        || release_signer.get("repository").and_then(Value::as_str)
+            != Some("agent-ix/engineering-assurance")
+        || release_signer.get("workflow_path").and_then(Value::as_str)
+            != Some(".github/workflows/release-attestation.yml")
+        || release_signer.get("issuer").and_then(Value::as_str)
+            != Some("https://token.actions.githubusercontent.com")
+        || release_signer.get("transparency").and_then(Value::as_str) != Some("timestamp_only")
         || !release_reference
         || !package_reference
-        || package_signer["repository"] != "agent-ix/quoin"
-        || package_signer["workflow_path"] != ".github/workflows/native-release-build.yml"
-        || package_signer["issuer"] != "https://token.actions.githubusercontent.com"
-        || package_signer["transparency"] != "public_log"
-        || statement["id"] != "execution-provenance"
-        || statement["predicateType"] != "application/vnd.agent-ix.execution-provenance.v2+json"
-        || statement["subject"]["softwareSubjects"]
-            != Value::Array(software.iter().map(|item| json!(item.id)).collect())
-        || verify["required_statement_ids"] != json!(["execution-provenance"])
+        || package_signer.get("repository").and_then(Value::as_str) != Some("agent-ix/quoin")
+        || package_signer.get("workflow_path").and_then(Value::as_str)
+            != Some(".github/workflows/native-release-build.yml")
+        || package_signer.get("issuer").and_then(Value::as_str)
+            != Some("https://token.actions.githubusercontent.com")
+        || package_signer.get("transparency").and_then(Value::as_str) != Some("public_log")
+        || statement.get("id").and_then(Value::as_str) != Some("execution-provenance")
+        || statement.get("predicateType").and_then(Value::as_str)
+            != Some("application/vnd.agent-ix.execution-provenance.v2+json")
+        || statement
+            .get("subject")
+            .and_then(|subject| subject.get("softwareSubjects"))
+            != Some(&Value::Array(
+                software.iter().map(|item| json!(item.id)).collect(),
+            ))
+        || verify.get("required_statement_ids") != Some(&json!(["execution-provenance"]))
     {
         return Err("release_handoff_verify_policy_invalid".to_owned());
     }
-    let expected = verify["expected_subjects"]
-        .as_array()
+    verify_expected_subjects(verify, software)
+}
+
+#[implements("FR-186-AC-9")]
+fn verify_expected_subjects(verify: &Value, software: &[Software]) -> Result<()> {
+    let expected = verify
+        .get("expected_subjects")
+        .and_then(Value::as_array)
         .ok_or_else(|| "release_handoff_verify_policy_invalid".to_owned())?;
     if expected.len() != software.len() {
         return Err("release_handoff_verify_policy_subjects_mismatch".to_owned());
@@ -713,7 +863,7 @@ fn verify_policy(policy: &Value, software: &[Software], tag: &str) -> Result<()>
 }
 
 #[implements("FR-186-AC-9")]
-fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
+fn validate_handoff(request: &HandoffRequest) -> Result<ValidatedHandoff> {
     let tag_version = request
         .tag
         .strip_prefix('v')
@@ -734,14 +884,14 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
             .workflow_run_id
             .parse::<u64>()
             .ok()
-            .filter(|value| *value > 0)
-            .is_none()
+            .as_ref()
+            .is_none_or(|value| *value == 0)
         || request
             .workflow_run_attempt
             .parse::<u64>()
             .ok()
-            .filter(|value| *value > 0)
-            .is_none()
+            .as_ref()
+            .is_none_or(|value| *value == 0)
     {
         return Err("release_handoff_identity_invalid".to_owned());
     }
@@ -787,29 +937,53 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
     {
         return Err("release_handoff_trusted_root_invalid".to_owned());
     }
-    if policy["verify"]["trusted_root_path"].as_str() != request.trusted_root_path.to_str() {
+    if policy
+        .get("verify")
+        .and_then(|verify| verify.get("trusted_root_path"))
+        .and_then(Value::as_str)
+        != request.trusted_root_path.to_str()
+    {
         return Err("release_handoff_trusted_root_policy_mismatch".to_owned());
     }
 
-    fs::create_dir_all(stage_handoff.join("package/software"))
+    Ok(ValidatedHandoff {
+        tag_version: tag_version.to_owned(),
+        release_checkout,
+        release_artifacts,
+        evidence_dir,
+        normal_suite_dir,
+        renderer,
+        policy,
+        policy_bytes,
+        trust_bytes,
+        trust_source,
+    })
+}
+
+#[implements("FR-186-AC-9")]
+fn stage_evidence_files(
+    request: &HandoffRequest,
+    package: &Path,
+    validated: &ValidatedHandoff,
+) -> Result<(Vec<Software>, Vec<Member>, bool)> {
+    fs::create_dir_all(package.join("software"))
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::create_dir_all(stage_handoff.join("package/evidence"))
+    fs::create_dir_all(package.join("evidence"))
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::create_dir_all(stage_handoff.join("package/attestations"))
+    fs::create_dir_all(package.join("attestations"))
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::create_dir_all(stage_handoff.join("package/policy"))
+    fs::create_dir_all(package.join("policy"))
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    let package = stage_handoff.join("package");
     let mut members = Vec::new();
     let software = artifact_subjects(
-        &release_artifacts,
-        &package,
+        &validated.release_artifacts,
+        package,
         &request.tag,
         &request.source_revision,
         &mut members,
     )?;
     copy_tree(
-        &evidence_dir,
+        &validated.evidence_dir,
         &package.join("evidence"),
         "evidence",
         "release-workflow",
@@ -824,9 +998,9 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
     let normal_suite_destination = package.join("evidence/normal-suite");
     fs::create_dir_all(&normal_suite_destination)
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    if let Some(normal_suite_dir) = normal_suite_dir {
+    if let Some(normal_suite_dir) = &validated.normal_suite_dir {
         copy_tree(
-            &normal_suite_dir,
+            normal_suite_dir,
             &normal_suite_destination,
             "evidence/normal-suite",
             "normal-suite",
@@ -847,8 +1021,22 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
     let has_suite_report_activity =
         normalize_suite_records(&package.join("evidence"), &mut members)?;
 
-    let bundle_source = evidence_dir.join("execution-provenance.dsse.json");
-    let bundle = read(&bundle_source)?;
+    Ok((software, members, has_suite_report_activity))
+}
+
+#[implements("FR-186-AC-9")]
+fn stage_attestations(
+    request: &HandoffRequest,
+    package: &Path,
+    validated: &ValidatedHandoff,
+    software: &[Software],
+    members: &mut Vec<Member>,
+) -> Result<()> {
+    let bundle = read(
+        &validated
+            .evidence_dir
+            .join("execution-provenance.dsse.json"),
+    )?;
     let payload = decode_bundle(&bundle)?;
     let payload_value: Value = serde_json::from_slice(&payload)
         .map_err(|error| format!("release_handoff_provenance_payload_invalid:{error}"))?;
@@ -878,105 +1066,37 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
 
     let policy_member = "policy/assurance-package-verify-request-v2.json";
     let trust_member = "policy/trusted-root.json";
-    fs::write(package.join(policy_member), &policy_bytes)
+    fs::write(package.join(policy_member), &validated.policy_bytes)
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::write(package.join(trust_member), &trust_bytes)
+    fs::write(package.join(trust_member), &validated.trust_bytes)
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
     members.push(Member {
         path: policy_member.to_owned(),
         kind: "policy",
-        digest: digest(&policy_bytes),
+        digest: digest(&validated.policy_bytes),
         producer: "release-workflow",
     });
     members.push(Member {
         path: trust_member.to_owned(),
         kind: "policy",
-        digest: digest(&trust_bytes),
+        digest: digest(&validated.trust_bytes),
         producer: "release-workflow",
     });
-    verify_policy(&policy, &software, &request.tag)?;
+    verify_policy(&validated.policy, software, &request.tag)
+}
 
-    let set = evidence_set(
-        &software,
-        &members,
-        policy_member,
-        &digest(&policy_bytes),
-        trust_member,
-        &digest(&trust_bytes),
-        &request.tag,
-        &request.workflow_run_id,
-        &request.workflow_run_attempt,
-    )?;
-    let evidence_set_bytes = serde_json::to_vec_pretty(&set)
+#[implements("FR-186-AC-9")]
+fn write_evidence_set(package: &Path, input: &EvidenceSetInput<'_>) -> Result<(Value, Vec<u8>)> {
+    let set = evidence_set(input)?;
+    let bytes = serde_json::to_vec_pretty(&set)
         .map_err(|error| format!("release_handoff_serialize_failed:{error}"))?;
-    fs::write(
-        package.join("evidence/evidence-set.json"),
-        &evidence_set_bytes,
-    )
-    .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    members.push(Member {
-        path: "evidence/evidence-set.json".to_owned(),
-        kind: "evidence",
-        digest: digest(&evidence_set_bytes),
-        producer: "release-workflow",
-    });
+    fs::write(package.join("evidence/evidence-set.json"), &bytes)
+        .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
+    Ok((set, bytes))
+}
 
-    let inputs = report_inputs(
-        &package.join("evidence"),
-        &software,
-        &request.tag,
-        &request.source_revision,
-        &request.workflow_run_id,
-    )?;
-    let evidence_set_id = set
-        .get("evidenceSetId")
-        .and_then(Value::as_str)
-        .ok_or("release_handoff_evidence_set_invalid")?;
-    let subject_rows = software
-        .iter()
-        .map(|subject| {
-            json!({
-                "subjectId": subject.id,
-                "name": subject.name,
-                "version": subject.version,
-                "artifactName": subject.artifact_name,
-                "sha256": subject.digest,
-                "sourceRevision": subject.source_revision
-            })
-        })
-        .collect::<Vec<_>>();
-    let first_product = software
-        .iter()
-        .find(|subject| subject.name == "Quoin")
-        .ok_or("release_handoff_subject_invalid")?;
-    let report_root = request
-        .output_directory
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("release_handoff_output_invalid")?;
-    let expected_population = if has_suite_report_activity {
-        json!({
-            "declarationId": format!("quoin-{tag_version}-release"),
-            "items": [{"itemId":"quoin-source-suite","kind":"test_activity","subjectId":first_product.id}]
-        })
-    } else {
-        Value::Null
-    };
-    let report_request = json!({
-        "protocol": REPORT_PROTOCOL,
-        "schemaVersion": 1,
-        "operation": "generate",
-        "inputRoot": format!("{report_root}/package/evidence"),
-        "outputDirectory": format!("{report_root}/package/report"),
-        "evidenceSetId": evidence_set_id,
-        "scope": set["scope"],
-        "subjects": subject_rows,
-        "expectedPopulation": expected_population,
-        "inputs": inputs,
-        "priorManifest": null
-    });
-    let report_bytes = serde_json::to_vec_pretty(&report_request)
-        .map_err(|error| format!("release_handoff_serialize_failed:{error}"))?;
+#[implements("FR-186-AC-9")]
+fn validate_request_paths(request: &HandoffRequest) -> Result<()> {
     let report_parent = request
         .report_request_path
         .parent()
@@ -1003,8 +1123,77 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
     {
         return Err("release_handoff_request_path_invalid".to_owned());
     }
+    Ok(())
+}
 
-    let expected_members = members
+#[implements("FR-186-AC-9")]
+fn report_request(context: &RequestContext<'_>) -> Result<Vec<u8>> {
+    let inputs = report_inputs(
+        &context.package.join("evidence"),
+        context.software,
+        &context.request.tag,
+        &context.request.source_revision,
+        &context.request.workflow_run_id,
+    )?;
+    let evidence_set_id = context
+        .set
+        .get("evidenceSetId")
+        .and_then(Value::as_str)
+        .ok_or("release_handoff_evidence_set_invalid")?;
+    let subject_rows = context
+        .software
+        .iter()
+        .map(|subject| {
+            json!({
+                "subjectId": subject.id,
+                "name": subject.name,
+                "version": subject.version,
+                "artifactName": subject.artifact_name,
+                "sha256": subject.digest,
+                "sourceRevision": subject.source_revision
+            })
+        })
+        .collect::<Vec<_>>();
+    let first_product = context
+        .software
+        .iter()
+        .find(|subject| subject.name == "Quoin")
+        .ok_or("release_handoff_subject_invalid")?;
+    let report_root = context
+        .request
+        .output_directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("release_handoff_output_invalid")?;
+    let expected_population = if context.has_suite_report_activity {
+        json!({
+            "declarationId": format!("quoin-{}-release", context.validated.tag_version),
+            "items": [{"itemId":"quoin-source-suite","kind":"test_activity","subjectId":first_product.id}]
+        })
+    } else {
+        Value::Null
+    };
+    let request = json!({
+        "protocol": REPORT_PROTOCOL,
+        "schemaVersion": 1,
+        "operation": "generate",
+        "inputRoot": format!("{report_root}/package/evidence"),
+        "outputDirectory": format!("{report_root}/package/report"),
+        "evidenceSetId": evidence_set_id,
+        "scope": context.set.get("scope").ok_or("release_handoff_evidence_set_invalid")?,
+        "subjects": subject_rows,
+        "expectedPopulation": expected_population,
+        "inputs": inputs,
+        "priorManifest": null
+    });
+    serde_json::to_vec_pretty(&request)
+        .map_err(|error| format!("release_handoff_serialize_failed:{error}"))
+}
+
+#[implements("FR-186-AC-9")]
+fn prepare_request(context: &RequestContext<'_>, report_bytes: &[u8]) -> Result<Vec<u8>> {
+    let expected_members = context
+        .members
         .iter()
         .map(|member| json!({"path":member.path,"kind":member.kind}))
         .chain([
@@ -1015,27 +1204,29 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
             json!({"path":"report/manifest.json","kind":"evidence"}),
         ])
         .collect::<Vec<_>>();
-    let first_subject = software
+    let first_subject = context
+        .software
         .iter()
         .find(|subject| subject.name == "Quoin")
         .ok_or("release_handoff_subject_invalid")?;
-    let prepare_request = json!({
+    let renderer = &context.validated.renderer;
+    let prepare = json!({
         "protocol": PREPARE_PROTOCOL,
         "version": 1,
         "operation": "prepare",
-        "package_root": request.output_directory.join("package").to_string_lossy(),
+        "package_root": context.request.output_directory.join("package").to_string_lossy(),
         "prepare": {
             "evidenceSetPath": "evidence/evidence-set.json",
-            "reportRequestPath": request.report_request_path,
-            "reportRequestSha256": digest(&report_bytes),
+            "reportRequestPath": context.request.report_request_path,
+            "reportRequestSha256": digest(report_bytes),
             "rendererExecutable": renderer,
-            "rendererSha256": digest(&read(&renderer)?),
-            "releaseCheckout": release_checkout,
-            "trustedRootPath": trust_source,
+            "rendererSha256": digest(&read(renderer)?),
+            "releaseCheckout": context.validated.release_checkout,
+            "trustedRootPath": context.validated.trust_source,
             "signedStatements": [{
                 "id": "execution-provenance",
-                "payloadPath": payload_path,
-                "bundlePath": bundle_path,
+                "payloadPath": "attestations/execution-provenance.json",
+                "bundlePath": "attestations/execution-provenance.sigstore.json",
                 "subjectKind": "sha256",
                 "expectedSubject": first_subject.digest,
                 "expectedSourceRevision": null,
@@ -1043,7 +1234,7 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
                 "signer": {
                     "repository": "agent-ix/quoin",
                     "workflow_path": ".github/workflows/native-release-build.yml",
-                    "references": [format!("refs/tags/{}", request.tag)],
+                    "references": [format!("refs/tags/{}", context.request.tag)],
                     "issuer": "https://token.actions.githubusercontent.com",
                     "transparency": "public_log"
                 }
@@ -1053,8 +1244,8 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
             "attempt": {
                 "protocol":"engineering-assurance.verification-attempt/v1",
                 "version":1,
-                "attemptId":format!("quoin-{tag_version}-{}-attempt-{}", request.workflow_run_id, request.workflow_run_attempt),
-                "packageId":format!("quoin-{tag_version}-{}", request.source_revision),
+                "attemptId":format!("quoin-{}-{}-attempt-{}", context.validated.tag_version, context.request.workflow_run_id, context.request.workflow_run_attempt),
+                "packageId":format!("quoin-{}-{}", context.validated.tag_version, context.request.source_revision),
                 "kind":"initial",
                 "predecessor":null,
                 "reason":null,
@@ -1064,18 +1255,76 @@ fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
             }
         }
     });
-    let prepare_bytes = serde_json::to_vec_pretty(&prepare_request)
-        .map_err(|error| format!("release_handoff_serialize_failed:{error}"))?;
+    serde_json::to_vec_pretty(&prepare)
+        .map_err(|error| format!("release_handoff_serialize_failed:{error}"))
+}
+
+#[implements("FR-186-AC-9")]
+fn write_requests(context: &RequestContext<'_>) -> Result<()> {
+    validate_request_paths(context.request)?;
+    let report_bytes = report_request(context)?;
+    let prepare_bytes = prepare_request(context, &report_bytes)?;
     fs::write(
-        stage_handoff.join("package/evidence/evidence-set.json"),
-        evidence_set_bytes,
+        context
+            .stage_handoff
+            .join("package/evidence/evidence-set.json"),
+        context.evidence_set_bytes,
     )
     .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::write(stage_handoff.join("report-request.json"), report_bytes)
-        .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
-    fs::write(stage_handoff.join("prepare-request.json"), prepare_bytes)
-        .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
+    fs::write(
+        context.stage_handoff.join("report-request.json"),
+        report_bytes,
+    )
+    .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
+    fs::write(
+        context.stage_handoff.join("prepare-request.json"),
+        prepare_bytes,
+    )
+    .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
     Ok(())
+}
+
+#[implements("FR-186-AC-9")]
+fn build(request: &HandoffRequest, stage_handoff: &Path) -> Result<()> {
+    let validated = validate_handoff(request)?;
+    let package = stage_handoff.join("package");
+    let (software, mut members, has_suite_report_activity) =
+        stage_evidence_files(request, &package, &validated)?;
+    stage_attestations(request, &package, &validated, &software, &mut members)?;
+    let policy_member = "policy/assurance-package-verify-request-v2.json";
+    let trust_member = "policy/trusted-root.json";
+    let policy_digest = digest(&validated.policy_bytes);
+    let trust_digest = digest(&validated.trust_bytes);
+    let set_input = EvidenceSetInput {
+        software: &software,
+        members: &members,
+        policy_path: policy_member,
+        policy_digest: &policy_digest,
+        root_path: trust_member,
+        root_digest: &trust_digest,
+        tag: &request.tag,
+        run_id: &request.workflow_run_id,
+        attempt: &request.workflow_run_attempt,
+    };
+    let (set, evidence_set_bytes) = write_evidence_set(&package, &set_input)?;
+    members.push(Member {
+        path: "evidence/evidence-set.json".to_owned(),
+        kind: "evidence",
+        digest: digest(&evidence_set_bytes),
+        producer: "release-workflow",
+    });
+    let context = RequestContext {
+        request,
+        validated: &validated,
+        package: &package,
+        stage_handoff,
+        software: &software,
+        members: &members,
+        set: &set,
+        evidence_set_bytes: &evidence_set_bytes,
+        has_suite_report_activity,
+    };
+    write_requests(&context)
 }
 
 #[implements("FR-186-AC-9")]
@@ -1097,11 +1346,8 @@ pub(crate) fn run(request_path: &str) -> Result<()> {
     let stage = temporary.path().join("handoff");
     fs::create_dir(&stage).map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
     let mut staged_request = request;
-    staged_request.output_directory = output.clone();
-    let build_result = build(&staged_request, &stage);
-    if let Err(error) = build_result {
-        return Err(error);
-    }
+    staged_request.output_directory.clone_from(&output);
+    build(&staged_request, &stage)?;
     fs::rename(&stage, &output)
         .map_err(|error| format!("release_handoff_output_unwritable:{error}"))?;
     let report_stage = output.join("report-request.json");
