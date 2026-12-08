@@ -222,7 +222,7 @@ fn tc_fr112_tag_attestation_retains_the_computed_criterion_matrix() {
     assert_eq!(upload["with"]["path"].as_str(), Some("spec/evidence/"));
 }
 
-#[trace("FR-112-AC-8")]
+#[trace("FR-186-AC-9")]
 #[test]
 fn tc_fr112_assurance_handoff_renders_with_the_packaged_release_binary() {
     let build = workflow("native-release-build.yml");
@@ -234,6 +234,8 @@ fn tc_fr112_assurance_handoff_renders_with_the_packaged_release_binary() {
     assert!(script.contains("release-artifacts/quoin-${TAG_NAME}-x86_64-unknown-linux-gnu.tar.gz"));
     assert!(script.contains("tar -xzf \"$renderer_archive\""));
     assert!(script.contains("--no-same-owner --no-same-permissions quoin"));
+    assert!(script.contains("--arg renderer \"$RUNNER_TEMP/quoin-renderer/quoin\""));
+    assert!(script.contains("rendererExecutable:$renderer"));
     assert!(
         !script.contains("install -D -m 0755 rust/target/debug/quoin "),
         "the renderer must be the exact packaged release binary"
