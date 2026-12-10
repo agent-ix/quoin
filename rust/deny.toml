@@ -127,7 +127,7 @@ allow-wildcard-paths = true
 # `cpufeatures@0.2.17` — quoin#438 / quire-rs#430. It no longer exists: the
 # skip entry is gone and `cargo deny check` passes without it, because
 # `cpufeatures` 0.2.17 is now the only version any built edge reaches (`sha1`
-# under `gix-hash` and `sha2` under `quire-canonical`). Cargo.lock still lists a
+# under `gix-hash` and `sha2` under `filament-canonical`). Cargo.lock still lists a
 # `cpufeatures` 0.3.1 under `chacha20`, but no enabled feature builds it:
 # `cargo tree -i chacha20 --target all` prints nothing. RE-VERIFY with
 # `cargo tree -i cpufeatures --target all --edges normal,build` if a duplicate
@@ -346,7 +346,7 @@ allow-git = [
     # normal dependency of the crates that carry `#[implements]` on production items.
     "https://github.com/agent-ix/ix-trace-rs",
     # PLAT-989: shared RFC 8785 encoding, also used by the core boundary.
-    "https://github.com/agent-ix/quire-canonical",
+    "https://github.com/agent-ix/filament-canonical",
     "https://github.com/agent-ix/ix-cli-kit",
     "https://github.com/agent-ix/quire-rs",
     "https://github.com/agent-ix/engineering-assurance",
