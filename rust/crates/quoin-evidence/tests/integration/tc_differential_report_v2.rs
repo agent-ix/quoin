@@ -134,7 +134,7 @@ fn tc_001_projection_contains_only_the_qualified_allowlist() {
     assert!(projection.get("selection").is_none());
     assert_eq!(
         projection["producer"],
-        json!({"name":"filament-analyze","version":"0.1.0"})
+        json!({"name":"filament-analyze","version":"0.2.1"})
     );
     assert_eq!(projection["engines"][0]["engine"], "z3");
     assert!(projection["engines"][0].get("identity_path").is_some());
@@ -404,6 +404,19 @@ fn schema_and_member_rows() -> Vec<Row> {
             "extra",
         ),
         row(
+            "removed analyzer envelope member",
+            top(|report| {
+                report.insert(
+                    "pgm01Envelope".to_owned(),
+                    json!({
+                        "dependency": "agent-ix/filament-contract-ir#20",
+                        "status": "unavailable",
+                    }),
+                );
+            }),
+            "pgm01Envelope",
+        ),
+        row(
             "undeclared engine member",
             engine(|engine| {
                 engine.insert("extra".to_owned(), json!(1));
@@ -516,9 +529,9 @@ fn refusal_table() -> Vec<Row> {
 #[test]
 fn tc_001_every_refusal_class_is_refused_with_a_reason_and_no_panic() {
     let table = refusal_table();
-    // 24 classes here; non-UTF-8 bytes cannot reach a `&str` adapter and is tested at
+    // 25 classes here; non-UTF-8 bytes cannot reach a `&str` adapter and is tested at
     // the command (tc_ver80_differential_report_command), and MAX+1 bytes has its own test.
-    assert_eq!(table.len(), 25);
+    assert_eq!(table.len(), 26);
     for Row {
         class,
         input,

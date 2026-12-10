@@ -31,7 +31,7 @@ tempfile = { workspace = true }
 # exposes neither flag constant, and `OpenOptionsExt::custom_flags` needs one to
 # pass (PLAT-985, quoin#600 review — the resolver's stat-then-read race).
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.189"
+libc = "=0.2.191"
 
 [dev-dependencies]
 ix-trace-rs = { workspace = true }

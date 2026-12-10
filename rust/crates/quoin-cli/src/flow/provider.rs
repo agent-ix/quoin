@@ -2144,6 +2144,7 @@ fn read_contract_analysis_package(bytes: &[u8]) -> Result<ContractPackageV1, Fai
     ))
 }
 
+#[implements("FR-189-AC-29")]
 fn admit_analysis_package(result: ContractPackageReadResult) -> Result<ContractPackageV1, Failure> {
     match result {
         ContractPackageReadResult::Admitted(package) => Ok(*package),
@@ -2158,6 +2159,13 @@ fn admit_analysis_package(result: ContractPackageReadResult) -> Result<ContractP
         ContractPackageReadResult::CatalogUnavailable(error) => {
             Err(catalog_unavailable_failure(&error))
         }
+        ContractPackageReadResult::HostAllocationFailed(failure) => Err(fail(
+            Code::CatalogUnavailable,
+            format!(
+                "contract package reader allocation failed: stage={:?}, locus={:?}, requested={}, consumed={}",
+                failure.stage, failure.locus, failure.requested, failure.consumed
+            ),
+        )),
     }
 }
 

@@ -18,9 +18,10 @@ use super::{
 };
 #[cfg(unix)]
 use filament_contract_model::{
-    CheckedNodeId, CheckedNodeTag, CheckedPackageEvidence, CheckedPackageReadLimits,
-    CheckedPackageV2, CheckedPackageV2ReadResult, CompleteLoweringProfileV2,
-    CompleteLoweringRecordV2, LoweringProfileRef,
+    CheckedNodeId, CheckedNodeTag, CheckedPackageEvidence, CheckedPackageHostAllocationFailed,
+    CheckedPackageReadLimits, CheckedPackageV2, CheckedPackageV2ReadResult,
+    CompleteLoweringProfileV2, CompleteLoweringRecordV2, LoweringProfileRef, NativeJoinLocus,
+    NativeJoinLocusSource, PackageReadStage,
 };
 use ix_trace_rs::trace;
 #[cfg(unix)]
@@ -1271,6 +1272,34 @@ fn analysis_package_reader_catalog_failure_is_not_a_package_refusal() {
     let failure = admit_analysis_package(result)
         .expect_err("reader catalog failure is an infrastructure failure");
     assert_eq!(failure.code.to_string(), "WORKFLOW_CATALOG_UNAVAILABLE");
+}
+
+#[cfg(unix)]
+#[trace("FR-189-AC-29")]
+#[test]
+fn analysis_package_reader_allocation_failure_is_infrastructure_failure() {
+    let result =
+        ContractPackageReadResult::HostAllocationFailed(CheckedPackageHostAllocationFailed {
+            stage: PackageReadStage::Envelope,
+            locus: NativeJoinLocus {
+                source: NativeJoinLocusSource::Package,
+                form: "contract_package_envelope",
+            },
+            requested: 96,
+            consumed: 192,
+        });
+    let failure = admit_analysis_package(result)
+        .expect_err("host allocation failure is not an invalid user package");
+
+    assert_eq!(failure.code.to_string(), "WORKFLOW_CATALOG_UNAVAILABLE");
+    for detail in [
+        "Envelope",
+        "contract_package_envelope",
+        "requested=96",
+        "consumed=192",
+    ] {
+        assert!(failure.message.contains(detail), "missing {detail}");
+    }
 }
 
 #[cfg(unix)]
