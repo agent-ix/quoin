@@ -61,10 +61,9 @@ fn safe_directories() -> &'static [String] {
     static ENTRIES: OnceLock<Vec<String>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
         let scopes = if std::env::var_os("GIT_CONFIG_NOSYSTEM").is_some_and(|value| {
-            matches!(
-                value.to_string_lossy().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on" | "t" | "y"
-            )
+            let value = value.to_string_lossy().to_ascii_lowercase();
+            matches!(value.as_str(), "true" | "yes" | "on" | "t" | "y")
+                || value.parse::<i64>().is_ok_and(|number| number != 0)
         }) {
             &["--global"][..]
         } else {
