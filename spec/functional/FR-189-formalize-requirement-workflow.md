@@ -137,6 +137,10 @@ owned by their respective interfaces.
   `filament.contract-package/v1` package. Quoin SHALL pass the resulting
   contract package and a selection containing only drafted spans to
   `filament-analyze run-package`; approved-rule spans SHALL remain unselected.
+- If either checked-package reader reports `HostAllocationFailed`, Quoin SHALL
+  classify it as a reader infrastructure failure, not `analysis_package_invalid`,
+  and SHALL preserve the reported stage, locus, requested bytes and consumed
+  bytes in its diagnostic.
 - For either accepted package version, a successful analysis result SHALL
   include `classification`, `reports`, and `report_directory`. Each path in
   `reports` SHALL identify a retained analyzer report file in
@@ -220,6 +224,7 @@ owned by their respective interfaces.
 | FR-189-AC-26 | Given a valid checked package, Quoin lowers the bound draft and approved claims with profile `quoin/formal-rule-analysis/v1`, invokes `filament-analyze run-package` with a non-empty selection containing only drafted spans, and returns `classification`, `reports`, and `report_directory` identifying retained reports with differential results and selected and excluded claim lists | Test |
 | FR-189-AC-27 | Given a checked package refused by admission, any selected claim not fully lowered, or a completed lowering that cannot produce a valid `filament.contract-package/v1` package, Quoin returns a refusal before invoking `filament-analyze run-package` and creates no analyzer report | Test |
 | FR-189-AC-28 | Given an analyzer report without a valid differential or non-empty `selection.selected` and valid `selection.excluded` lists, the invariant fails with `analysis_inconclusive` and does not classify the draft as `consistent` | Test |
+| FR-189-AC-29 | Given either checked-package reader reports `HostAllocationFailed`, Quoin returns `WORKFLOW_CATALOG_UNAVAILABLE` rather than `analysis_package_invalid`, and its diagnostic preserves stage, locus, requested bytes and consumed bytes | Test |
 
 ## Dependencies
 

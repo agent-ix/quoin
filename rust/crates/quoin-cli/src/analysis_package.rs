@@ -10,6 +10,7 @@ use filament_contract_model::{
     CheckedPackageReadLimits, CheckedPackageV2, CheckedPackageV2ReadResult, ClaimForm,
     CompleteLoweringProfileV2, CompleteLoweringRecordV2, LoweringProfileRef,
 };
+use ix_trace_rs::implements;
 
 const LOWERING_WORK_LIMIT: u64 = 1_000_000;
 
@@ -119,7 +120,18 @@ pub(crate) fn lower_selected_claims(
 fn admit_checked_package(bytes: &[u8]) -> Result<CheckedPackageV2, CheckedPackageError> {
     let mut evidence = CheckedPackageEvidence::new();
     evidence.support_feature("filament.value.complete/v1");
-    match CheckedPackageV2::read(bytes, CheckedPackageReadLimits::bounded(), &evidence) {
+    admit_checked_package_result(CheckedPackageV2::read(
+        bytes,
+        CheckedPackageReadLimits::bounded(),
+        &evidence,
+    ))
+}
+
+#[implements("FR-189-AC-29")]
+fn admit_checked_package_result(
+    result: CheckedPackageV2ReadResult,
+) -> Result<CheckedPackageV2, CheckedPackageError> {
+    match result {
         CheckedPackageV2ReadResult::Admitted(package) => Ok(*package),
         CheckedPackageV2ReadResult::Refused(refusal) => Err(CheckedPackageError::Invalid(format!(
             "checked package was refused: {refusal}"
@@ -130,6 +142,12 @@ fn admit_checked_package(bytes: &[u8]) -> Result<CheckedPackageV2, CheckedPackag
         CheckedPackageV2ReadResult::CatalogUnavailable(error) => {
             Err(CheckedPackageError::CatalogUnavailable(format!(
                 "checked-package reader is unavailable: {error}"
+            )))
+        }
+        CheckedPackageV2ReadResult::HostAllocationFailed(failure) => {
+            Err(CheckedPackageError::CatalogUnavailable(format!(
+                "checked-package reader allocation failed: stage={:?}, locus={:?}, requested={}, consumed={}",
+                failure.stage, failure.locus, failure.requested, failure.consumed
             )))
         }
     }
@@ -146,7 +164,9 @@ mod tests {
     use ix_trace_rs::trace;
     use serde_json::{Value, json};
 
-    use super::{CheckedPackageError, claim_spans, lower_selected_claims};
+    use super::{
+        CheckedPackageError, admit_checked_package_result, claim_spans, lower_selected_claims,
+    };
 
     fn fixture_id(path: &str) -> filament_contract_model::CheckedNodeId {
         serde_json::from_value(json!({
@@ -185,6 +205,37 @@ mod tests {
             .filter(|node| node["node_tag"] == "claim")
             .count();
         assert_eq!(claims, 2);
+    }
+
+    #[trace("FR-189-AC-29")]
+    #[test]
+    fn host_allocation_failure_is_reader_infrastructure_failure() {
+        let failure = filament_contract_model::CheckedPackageHostAllocationFailed {
+            stage: filament_contract_model::PackageReadStage::Envelope,
+            locus: filament_contract_model::NativeJoinLocus {
+                source: filament_contract_model::NativeJoinLocusSource::Package,
+                form: "package_envelope",
+            },
+            requested: 64,
+            consumed: 128,
+        };
+        let error = admit_checked_package_result(
+            filament_contract_model::CheckedPackageV2ReadResult::HostAllocationFailed(failure),
+        )
+        .expect_err("host allocation failure is not a user package refusal");
+
+        let CheckedPackageError::CatalogUnavailable(message) = error else {
+            panic!("host allocation failure was classified as an invalid package");
+        };
+        for detail in [
+            "Envelope",
+            "source: Package",
+            "package_envelope",
+            "requested=64",
+            "consumed=128",
+        ] {
+            assert!(message.contains(detail), "missing {detail} from {message}");
+        }
     }
 
     #[trace("FR-189-AC-27")]

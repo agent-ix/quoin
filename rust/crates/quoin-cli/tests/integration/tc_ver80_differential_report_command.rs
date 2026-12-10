@@ -514,14 +514,8 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
         serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
     assert_eq!(actual_report["schema"], "filament.differential-report/v2");
     assert_eq!(actual_report["producer"]["name"], "filament-analyze");
-    assert_eq!(actual_report["producer"]["version"], "0.1.0");
-    assert_eq!(
-        actual_report["pgm01Envelope"],
-        serde_json::json!({
-            "dependency": "agent-ix/filament-contract-ir#20",
-            "status": "unavailable",
-        })
-    );
+    assert_eq!(actual_report["producer"]["version"], "0.2.1");
+    assert!(actual_report.get("pgm01Envelope").is_none());
 
     let recorded = fixture.record(&report_path, &["--discharges", "FR-001-AC-1", "--json"]);
     assert_eq!(recorded.status.code(), Some(0), "{}", stderr(&recorded));
