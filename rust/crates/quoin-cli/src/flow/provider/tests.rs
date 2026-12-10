@@ -1282,7 +1282,7 @@ fn analysis_package_reader_allocation_failure_is_infrastructure_failure() {
         ContractPackageReadResult::HostAllocationFailed(CheckedPackageHostAllocationFailed {
             stage: PackageReadStage::Envelope,
             locus: NativeJoinLocus {
-                source: NativeJoinLocusSource::Package,
+                source: NativeJoinLocusSource::PackageRead(PackageReadStage::Graph, 4),
                 form: "contract_package_envelope",
             },
             requested: 96,
@@ -1294,6 +1294,7 @@ fn analysis_package_reader_allocation_failure_is_infrastructure_failure() {
     assert_eq!(failure.code.to_string(), "WORKFLOW_CATALOG_UNAVAILABLE");
     for detail in [
         "Envelope",
+        "source: PackageRead(Graph, 4)",
         "contract_package_envelope",
         "requested=96",
         "consumed=192",

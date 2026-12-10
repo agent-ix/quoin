@@ -229,6 +229,7 @@ mod tests {
         };
         for detail in [
             "Envelope",
+            "source: Package",
             "package_envelope",
             "requested=64",
             "consumed=128",
