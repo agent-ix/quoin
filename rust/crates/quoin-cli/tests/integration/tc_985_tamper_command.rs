@@ -306,9 +306,12 @@ fn a_checkout_git_refuses_to_read_is_an_error_unless_listed_safe() {
     init_with_plan(repo.path(), "MP-961-gate.md");
     let config = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(config.path(), "[safe]\n\tdirectory = *\n").unwrap();
+    let system_config = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(system_config.path(), "[safe]\n\tdirectory = *\n").unwrap();
     let verify = |global: &Path| {
         Command::new(env!("CARGO_BIN_EXE_quoin"))
             .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+            .env("GIT_CONFIG_SYSTEM", system_config.path())
             .env("GIT_CONFIG_GLOBAL", global)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .args(["measurement", "verify", "--plan", "MP-961", "--repo"])
