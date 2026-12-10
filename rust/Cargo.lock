@@ -3120,29 +3120,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quire-canonical"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/quire-canonical?branch=main#7d2f8389d01fcbf318e658746015b85a31526cc9"
-dependencies = [
- "quire-canonical-derive",
- "ryu-js",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
-]
-
-[[package]]
-name = "quire-canonical-derive"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/quire-canonical?branch=main#7d2f8389d01fcbf318e658746015b85a31526cc9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.5",
-]
-
-[[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
 source = "git+https://github.com/agent-ix/quire-rs?tag=v0.64.1#67adafff42bc82278ea5d2546631520fe8ceb159"
@@ -3282,10 +3259,10 @@ dependencies = [
  "clap",
  "engineering-assurance",
  "filament-analyze",
+ "filament-canonical",
  "filament-contract-model 0.1.3 (git+https://github.com/agent-ix/filament-contract-ir?rev=ac524cd0665b32931998fb0d90b4e16ac70b36c3)",
  "ix-cli-kit",
  "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
- "quire-canonical",
  "quire-fixtures",
  "quoin-anomaly",
  "quoin-assurance",
@@ -3366,9 +3343,9 @@ name = "quoin-core"
 version = "0.40.4"
 dependencies = [
  "engineering-assurance",
+ "filament-canonical",
  "ix-cli-kit",
  "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
- "quire-canonical",
  "quire-fixtures",
  "quoin-assurance",
  "quoin-auditor",
@@ -3664,9 +3641,9 @@ name = "quoin-store"
 version = "0.40.4"
 dependencies = [
  "engineering-assurance",
+ "filament-canonical",
  "ix-trace-rs 0.1.2 (git+https://github.com/agent-ix/ix-trace-rs?branch=main)",
  "libc",
- "quire-canonical",
  "serde",
  "serde_json",
  "sha2",
