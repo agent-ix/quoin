@@ -53,15 +53,25 @@ const SETTINGS: [&str; 14] = [
     "log.showSignature=false",
 ];
 
-/// The `safe.directory` entries of the caller's system and global
+/// The `safe.directory` entries of the caller's enabled system and global
 /// configuration, in order. These are the only files git itself trusts for
 /// them, and without them a checkout owned by another user cannot be read.
 #[implements("FR-116-AC-22")]
 fn safe_directories() -> &'static [String] {
     static ENTRIES: OnceLock<Vec<String>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
-        ["--system", "--global"]
-            .into_iter()
+        let scopes = if std::env::var_os("GIT_CONFIG_NOSYSTEM").is_some_and(|value| {
+            let value = value.to_string_lossy().to_ascii_lowercase();
+            matches!(value.as_str(), "true" | "yes" | "on" | "t" | "y")
+                || value.parse::<i64>().is_ok_and(|number| number != 0)
+        }) {
+            &["--global"][..]
+        } else {
+            &["--system", "--global"][..]
+        };
+        scopes
+            .iter()
+            .copied()
             .filter_map(|scope| {
                 let output = Command::new("git")
                     .args(["config", scope, "--includes", "-z", "--get-all"])

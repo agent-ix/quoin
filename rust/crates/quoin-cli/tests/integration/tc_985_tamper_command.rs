@@ -306,23 +306,28 @@ fn a_checkout_git_refuses_to_read_is_an_error_unless_listed_safe() {
     init_with_plan(repo.path(), "MP-961-gate.md");
     let config = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(config.path(), "[safe]\n\tdirectory = *\n").unwrap();
-    let verify = |global: &Path| {
+    let system_config = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(system_config.path(), "[safe]\n\tdirectory = *\n").unwrap();
+    let verify = |global: &Path, no_system: &str| {
         Command::new(env!("CARGO_BIN_EXE_quoin"))
             .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+            .env("GIT_CONFIG_SYSTEM", system_config.path())
             .env("GIT_CONFIG_GLOBAL", global)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_NOSYSTEM", no_system)
             .args(["measurement", "verify", "--plan", "MP-961", "--repo"])
             .arg(repo.path())
             .output()
             .unwrap()
     };
 
-    let refused = verify(Path::new("/dev/null"));
-    let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(!refused.status.success());
-    assert!(stderr.contains("git cannot read the checkout"), "{stderr}");
+    for no_system in ["1", "2"] {
+        let refused = verify(Path::new("/dev/null"), no_system);
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success());
+        assert!(stderr.contains("git cannot read the checkout"), "{stderr}");
+    }
 
-    let listed = verify(config.path());
+    let listed = verify(config.path(), "1");
     // No collection is recorded: the verdict is inconclusive, not a git failure.
     assert!(
         !listed.stdout.is_empty(),
