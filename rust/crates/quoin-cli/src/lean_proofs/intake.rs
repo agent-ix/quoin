@@ -282,22 +282,15 @@ pub(crate) fn view(arguments: &ArgMatches) -> Result<Response, String> {
     let revision = sealed_head(intake.repo())?;
     let store = DiskEvidence::new(intake.repo());
     let directory = format!("{STORE_DIR}/{revision}");
-    checked_store_path(store.root(), &directory)?;
+    let directory = checked_store_path(store.root(), &directory)?;
     let mut evidence = Vec::new();
-    for name in store
-        .list_files(&directory)
-        .map_err(|error| error.to_string())?
-    {
-        let digest = name
-            .strip_suffix(".json")
-            .filter(|digest| is_sha256_hex(digest))
-            .ok_or("lean-proof-retained: invalid proof record name")?;
-        let path = checked_store_path(store.root(), &record_path(&revision, digest))?;
-        let (retained, report) = read_current(&path, digest, &revision)?;
-        let verified = intake.verify(&retained, digest, &revision)?;
+    for digest in retained_digests(&directory)? {
+        let path = checked_store_path(store.root(), &record_path(&revision, &digest))?;
+        let (retained, report) = read_current(&path, &digest, &revision)?;
+        let verified = intake.verify(&retained, &digest, &revision)?;
         intake.reconcile(&report)?;
         evidence.extend(report.observations.into_iter().map(|entry| EvidenceEntry {
-            digest: digest.to_owned(),
+            digest: digest.clone(),
             selection: entry.selection,
             result: entry.result,
             workflow: verified.workflow_path.clone(),
@@ -320,6 +313,37 @@ pub(crate) fn view(arguments: &ArgMatches) -> Result<Response, String> {
         render(&revision, &evidence)?
     };
     Ok(Response::ok(json!({ "rendered": rendered })))
+}
+
+#[implements("FR-241-AC-4")]
+fn retained_digests(directory: &Path) -> Result<Vec<String>, String> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut digests = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Some(digest) = name.strip_suffix(".json") else {
+            continue;
+        };
+        if is_sha256_hex(digest) {
+            // Include all digest-shaped entries so the bounded, no-follow
+            // receipt read refuses a substituted directory or other file type.
+            digests.push(digest.to_owned());
+        } else if !entry
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_dir()
+        {
+            return Err("lean-proof-retained: invalid proof record name".to_owned());
+        }
+    }
+    digests.sort_unstable();
+    Ok(digests)
 }
 
 fn render(revision: &str, evidence: &[EvidenceEntry]) -> Result<String, String> {
@@ -529,17 +553,24 @@ traceability:
         fs::write(repo.join("spec/FR-001.md"), REQUIREMENT).expect("criterion source");
         fs::write(
             repo.join("Proof.lean"),
-            format!("-- formalizes: {claim}\ntheorem checked : True := trivial\n"),
+            format!(
+                "-- formalizes: {claim}\ntheorem checked : True := trivial\n\
+                 -- formalizes: {claim}\ntheorem rejected : True := by sorry\n"
+            ),
         )
         .expect("committed theorem");
-        let selection = json!({
-            "path": "Proof.lean", "module": "Proof", "qualified_name": "checked",
-            "symbol_id": "lean:Proof.lean::checked",
-            "criterion": {"source":"acceptance-criterion", "document":"spec/FR-001.md", "id":"FR-001-AC-1"}
-        });
+        let selection = |name| {
+            json!({
+                "path": "Proof.lean", "module": "Proof", "qualified_name": name,
+                "symbol_id": format!("lean:Proof.lean::{name}"),
+                "criterion": {"source":"acceptance-criterion", "document":"spec/FR-001.md", "id":"FR-001-AC-1"}
+            })
+        };
+        let checked = selection("checked");
+        let rejected = selection("rejected");
         fs::write(
             repo.join("selection.json"),
-            json!({"selections":[selection]}).to_string(),
+            json!({"selections":[checked, rejected]}).to_string(),
         )
         .expect("committed proof selection");
         git(&repo, &["init", "-q"]);
@@ -548,7 +579,10 @@ traceability:
         let report = json!({
             "schema": PURPOSE, "revision": revision, "selection_path": "selection.json",
             "toolchain": {"version":LEAN_VERSION, "commit":LEAN_COMMIT},
-            "observations": [{"selection":selection, "result":{"outcome":"checked","axioms":[]}}]
+            "observations": [
+                {"selection":checked, "result":{"outcome":"checked","axioms":[]}},
+                {"selection":rejected, "result":{"outcome":"rejected","reason":"forbidden_axiom","axioms":["sorryAx"]}}
+            ]
         });
         let intake = Intake {
             trust: Collector {
@@ -595,6 +629,138 @@ traceability:
         );
         assert!(!intake.repo().join("spec/evidence/bindings.json").exists());
         assert!(!intake.repo().join("spec/evidence/runs").exists());
+    }
+
+    fn cli_args<'a>(repo: &'a Path, verifier: &'a Path) -> [&'a str; 7] {
+        [
+            "lean-proofs",
+            "--repo",
+            repo.to_str().expect("UTF-8 fixture repository"),
+            "--github-repository",
+            "fixture/lean",
+            "--engineering-assurance",
+            verifier.to_str().expect("UTF-8 verifier path"),
+        ]
+    }
+
+    fn rendered(response: Response) -> Value {
+        serde_json::from_str(response.payload["rendered"].as_str().expect("JSON payload"))
+            .expect("rendered command JSON")
+    }
+
+    #[trace("FR-241-AC-1", "FR-241-AC-2", "FR-241-AC-4", "FR-241-AC-5")]
+    #[test]
+    fn verified_intake_and_view_replay_both_outcomes_for_the_current_criterion() {
+        let (_work, intake, retained) = fixture("ix://fixture/lean/FR-001-AC-1");
+        let report = parse_report(retained.report.as_bytes()).expect("valid proof report");
+        let inputs = tempfile::tempdir().expect("verifier and input directory outside checkout");
+        let input = inputs.path().join(SUBJECT);
+        let bundle = inputs.path().join("proof.sigstore.json");
+        let verifier = inputs
+            .path()
+            .join(format!("verifier{}", std::env::consts::EXE_SUFFIX));
+        let verified = inputs.path().join("verified.json");
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let output = Command::new(rustc)
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/lean-proof-verifier.rs"
+            ))
+            .arg("-o")
+            .arg(&verifier)
+            .output()
+            .expect("compile the external verifier double");
+        assert!(output.status.success(), "{output:?}");
+        fs::write(&input, &retained.report).expect("candidate proof observation");
+        fs::write(&bundle, &retained.bundle).expect("candidate bundle fixture");
+        fs::write(
+            &verified,
+            json!({
+                "protocol":"engineering-assurance.execution-observation-verify-result/v1",
+                "status":"verified", "repository":"fixture/lean", "commit":report.revision,
+                "workflow_path":".github/workflows/proofs.yml", "run_id":27, "run_attempt":2,
+                "predicate":{"version":1,"kind":PURPOSE}
+            })
+            .to_string(),
+        )
+        .expect("deterministic verifier result for this report revision");
+        let args = cli_args(intake.repo(), &verifier);
+        let record_args = record_command()
+            .try_get_matches_from(args.into_iter().chain([
+                "--input",
+                input.to_str().expect("UTF-8 report path"),
+                "--bundle",
+                bundle.to_str().expect("UTF-8 bundle path"),
+                "--json",
+            ]))
+            .expect("public intake arguments");
+        let view_args = view_command()
+            .try_get_matches_from(args.into_iter().chain(["--json"]))
+            .expect("public view arguments");
+
+        let first = rendered(record(&record_args).expect("record authenticated proof outcomes"));
+        let replay = rendered(record(&record_args).expect("replay is idempotent"));
+        assert_eq!(first["created"], true);
+        assert_eq!(replay["created"], false);
+        assert_eq!(first["path"], replay["path"]);
+        assert_eq!(first["digest"], sha256_hex(retained.report.as_bytes()));
+
+        let observed = rendered(view(&view_args).expect("current view re-verifies the receipt"));
+        assert_eq!(observed["revision"], report.revision);
+        let entries = observed["evidence"].as_array().expect("outcome list");
+        assert_eq!(entries.len(), report.observations.len());
+        for (entry, expected) in entries.iter().zip(&report.observations) {
+            assert_eq!(entry["selection"], json!(expected.selection));
+            assert_eq!(entry["result"], json!(expected.result));
+            assert_eq!(entry["workflow"], ".github/workflows/proofs.yml");
+            assert_eq!(entry["run"], 27);
+            assert_eq!(entry["attempt"], 2);
+        }
+
+        fs::remove_file(verified).expect("make re-verification fail");
+        assert!(
+            view(&view_args)
+                .expect_err("refuse an unauthenticated current receipt")
+                .contains("lean-proof-provenance")
+        );
+        git(
+            intake.repo(),
+            &["commit", "-qm", "next revision", "--allow-empty"],
+        );
+        let later = rendered(view(&view_args).expect("prior receipt is absent"));
+        assert_eq!(later["evidence"], json!([]));
+        assert_ne!(later["revision"], report.revision);
+
+        let log = fs::read_to_string(inputs.path().join("verification-requests.jsonl"))
+            .expect("verifier request log");
+        assert_eq!(log.lines().count(), 4);
+        for request in log.lines() {
+            let request: Value = serde_json::from_str(request).expect("verification request JSON");
+            assert_eq!(request["github_repository"], "fixture/lean");
+            assert_eq!(request["base_branch"], "main");
+        }
+        assert!(!intake.repo().join("spec/evidence/bindings.json").exists());
+        assert!(!intake.repo().join("spec/evidence/runs").exists());
+    }
+
+    #[trace("FR-241-AC-4")]
+    #[test]
+    fn view_refuses_a_directory_replacing_a_current_receipt() {
+        let (_work, intake, retained) = fixture("ix://fixture/lean/FR-001-AC-1");
+        let report = parse_report(retained.report.as_bytes()).expect("valid proof report");
+        let digest = sha256_hex(retained.report.as_bytes());
+        let receipt = DiskEvidence::new(intake.repo())
+            .root()
+            .join(record_path(&report.revision, &digest));
+        fs::create_dir_all(&receipt).expect("substitute a directory for the receipt");
+        let args = view_command()
+            .try_get_matches_from(cli_args(intake.repo(), &intake.trust.engineering_assurance))
+            .expect("public view arguments");
+        assert!(
+            view(&args)
+                .expect_err("corrupt current receipt must be reported")
+                .contains("directory")
+        );
     }
 
     #[trace("FR-241-AC-3")]
