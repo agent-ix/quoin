@@ -158,6 +158,10 @@ fn checks_exact_bindings_and_retains_transitive_axioms() {
             ("usesImportedInductive", "FR-001-AC-1"),
             forbidden("customPick"),
         ),
+        (
+            ("usesQuotedAxiom", "FR-001-AC-1"),
+            forbidden("Sample.«first\nsecond»"),
+        ),
     ]);
     let scratch = fixture(&["Sample", "Empty"]);
     let toolchain = observed_toolchain();

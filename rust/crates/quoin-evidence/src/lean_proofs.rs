@@ -220,6 +220,8 @@ pub fn parse_report(bytes: &[u8]) -> Result<ProofReport, ProofFormatError> {
 
 #[implements("FR-240-AC-6")]
 fn valid_result(result: &ProofResult) -> bool {
+    // Lean's quoted names can contain controls. Preserve the compiler's
+    // spelling so sorting and the axiom allowlist use the original name.
     match result {
         ProofResult::Unavailable {
             reason: ProofUnavailability::WrongToolchain,
@@ -230,14 +232,14 @@ fn valid_result(result: &ProofResult) -> bool {
             reason: ProofRejection::ForbiddenAxiom,
             axioms: Some(axioms),
         } => {
-            axioms.iter().all(|axiom| label(axiom))
+            !axioms.iter().any(String::is_empty)
                 && ProofResult::from_axioms(axioms.clone(), false) == *result
         }
         ProofResult::Rejected {
             reason: ProofRejection::UntrustedAxiom,
             axioms: Some(axioms),
         } => {
-            axioms.iter().all(|axiom| label(axiom))
+            !axioms.iter().any(String::is_empty)
                 && axioms
                     .iter()
                     .any(|axiom| PERMITTED_AXIOMS.contains(&axiom.as_str()))
@@ -252,10 +254,6 @@ fn valid_result(result: &ProofResult) -> bool {
     }
 }
 
-fn label(value: &str) -> bool {
-    !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
-}
-
 /// Check the relative module list path shared by producer and intake.
 ///
 /// # Errors
@@ -266,7 +264,9 @@ fn label(value: &str) -> bool {
     reason = "the observation format requires the exact lowercase .json suffix"
 )]
 pub fn validate_modules_path(path: &str) -> Result<(), ProofFormatError> {
-    if label(path)
+    if !path.is_empty()
+        && path.trim() == path
+        && !path.chars().any(char::is_control)
         && !path.contains(['\\', ':'])
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
         && path.ends_with(".json")

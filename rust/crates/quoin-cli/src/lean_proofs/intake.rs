@@ -358,6 +358,7 @@ fn retained_digests(directory: &Path) -> Result<Vec<String>, String> {
     Ok(digests)
 }
 
+#[implements("FR-241-AC-4")]
 fn render(revision: &str, evidence: &[EvidenceEntry]) -> Result<String, String> {
     use std::fmt::Write as _;
     let mut rendered = format!("Lean proof evidence for {revision}");
@@ -367,12 +368,23 @@ fn render(revision: &str, evidence: &[EvidenceEntry]) -> Result<String, String> 
     for entry in evidence {
         let criterion = &entry.binding.criterion;
         let result = canonical_json(&entry.result).map_err(|error| error.to_string())?;
-        writeln!(
+        write!(
             rendered,
-            "\n{} {} {} — {} — {result}",
+            "\n{} {} {} — {} — ",
             criterion.source, criterion.document, criterion.id, entry.binding.name
         )
         .map_err(|error| error.to_string())?;
+        for character in result.chars() {
+            // JSON already escapes C0 controls. Escape C1 controls too when
+            // the result is printed in the human-readable view.
+            if character.is_control() {
+                write!(rendered, "\\u{:04x}", u32::from(character))
+                    .map_err(|error| error.to_string())?;
+            } else {
+                rendered.push(character);
+            }
+        }
+        rendered.push('\n');
     }
     Ok(rendered)
 }
@@ -543,6 +555,7 @@ traceability:
 ";
 
     const REQUIREMENT: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | The system SHALL report a fact. | Test |\n";
+    const QUOTED_AXIOM: &str = "«first\n\u{009b}second»";
 
     fn git(root: &Path, args: &[&str]) {
         let result = Command::new("git")
@@ -574,7 +587,7 @@ traceability:
         fs::write(repo.join("spec/FR-001.md"), REQUIREMENT).expect("criterion source");
         fs::write(
             repo.join("Proof.lean"),
-            "theorem checked : True := trivial\ntheorem rejected : True := by sorry\n",
+            format!("axiom {QUOTED_AXIOM} : True\ntheorem checked : True := trivial\ntheorem rejected : True := {QUOTED_AXIOM}\n"),
         )
         .expect("committed proof source");
         fs::write(repo.join("Empty.lean"), "-- module contains no binding\n")
@@ -605,7 +618,7 @@ traceability:
             },
             "results": [
                 {"outcome":"checked","axioms":[]},
-                {"outcome":"rejected","reason":"forbidden_axiom","axioms":["sorryAx"]}
+                {"outcome":"rejected","reason":"forbidden_axiom","axioms":[QUOTED_AXIOM]}
             ]
         });
         let intake = Intake {
@@ -772,6 +785,14 @@ traceability:
             assert_eq!(entry["run"], 27);
             assert_eq!(entry["attempt"], 2);
         }
+        let text_args = view_command()
+            .try_get_matches_from(args)
+            .expect("public text view arguments");
+        let text = view(&text_args).expect("render re-verified proof evidence as text");
+        let displayed = text.payload["rendered"].as_str().expect("rendered text");
+        assert!(displayed.contains(r"«first\n\u009bsecond»"), "{displayed}");
+        assert!(!displayed.contains(QUOTED_AXIOM));
+        assert!(!displayed.contains('\u{009b}'));
 
         fs::remove_file(verified).expect("make re-verification fail");
         assert!(
@@ -789,7 +810,7 @@ traceability:
 
         let log = fs::read_to_string(inputs.path().join("verification-requests.jsonl"))
             .expect("verifier request log");
-        assert_eq!(log.lines().count(), 4);
+        assert_eq!(log.lines().count(), 5);
         assert_eq!(
             fs::read(historical_path).expect("original v1 receipt remains readable"),
             historical_bytes

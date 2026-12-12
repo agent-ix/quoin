@@ -22,5 +22,10 @@ public theorem usesImportedSorry : True := indirectSorry
 public theorem custom : customPick = customPick := rfl
 @[formalizes "FR-001-AC-1"]
 public theorem usesImportedInductive (_ : S9) : True := trivial
+public axiom «first
+second» : True
+@[formalizes "FR-001-AC-1"]
+public theorem usesQuotedAxiom : True := «first
+second»
 public axiom pretend : True
 end Sample
