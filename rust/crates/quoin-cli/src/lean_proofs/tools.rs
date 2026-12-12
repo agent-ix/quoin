@@ -90,7 +90,8 @@ impl Toolchain {
 }
 
 fn tool(root: &Path, name: &str) -> Option<PathBuf> {
-    let path = root.join("bin").join(name).canonicalize().ok()?;
+    let executable = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let path = root.join("bin").join(executable).canonicalize().ok()?;
     (path.starts_with(root) && path.is_file()).then_some(path)
 }
 

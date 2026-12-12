@@ -57,6 +57,8 @@ Save the action's bundle as `observation.sigstore.json` and keep it with the rep
 
 3. Check out the same commit. Set `PROOF_ARTIFACTS` to the directory outside the checkout that contains the report and its bundle. Set `EA` to the absolute path of the Engineering Assurance executable.
 
+Set `GITHUB_REPOSITORY` to the signing repository's `owner/name`.
+
 ```bash
 quoin evidence record-lean-proofs --repo . --module "$ISO_MODULE" --module "$PROCESS_MODULE" \
   --github-repository "$GITHUB_REPOSITORY" --base-branch main \
