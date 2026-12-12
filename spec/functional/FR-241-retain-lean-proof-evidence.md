@@ -37,7 +37,7 @@ changes the Contract IR formalization input.
   authenticated predicate has version `1` and kind
   `quoin.lean-proof-observation/v2`.
 - Intake stores one immutable record containing the exact report and
-  bundle at `spec/evidence/lean-proofs/<revision>/<digest>.json`, where
+  bundle at `spec/evidence/lean-proofs/v2/<revision>/<digest>.json`, where
   `digest` is the SHA-256 of the original report bytes.
 
 ## Behavior
