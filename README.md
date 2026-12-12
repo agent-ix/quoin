@@ -262,6 +262,9 @@ quoin evidence record-operational --repo . --input operational.json
 See [Assurance workflows](./docs/assurance-workflows.md) for the record shapes,
 expiry behavior, and the boundary that leaves existing run records unchanged.
 
+Use the [Lean proof guide](./docs/how-to-record-lean-proofs.md) to trace a
+theorem to a criterion and retain its signed proof check.
+
 Generic measurement campaigns run each authored procedure through Engineering
 Assurance's bounded executor and report a campaign verdict:
 

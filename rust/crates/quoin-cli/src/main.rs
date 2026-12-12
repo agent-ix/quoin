@@ -33,6 +33,7 @@ mod formalization_records;
 mod help;
 mod intake_order;
 mod invocation;
+mod lean_proofs;
 mod manual_acts;
 mod matrix;
 mod measurement;

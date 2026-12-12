@@ -54,7 +54,7 @@ pub(crate) struct Collected {
 pub(crate) type NotAdmitted = (Cause, String);
 
 #[derive(Debug, Deserialize)]
-struct Verified {
+pub(crate) struct Verified {
     protocol: String,
     status: String,
     #[serde(default)]
@@ -62,19 +62,19 @@ struct Verified {
     #[serde(default)]
     repository: String,
     #[serde(default)]
-    workflow_path: String,
+    pub(crate) workflow_path: String,
     #[serde(default, rename = "ref")]
-    reference: String,
+    pub(crate) reference: String,
     #[serde(default)]
-    commit: String,
+    pub(crate) commit: String,
     #[serde(default)]
-    run_id: u64,
+    pub(crate) run_id: u64,
     #[serde(default)]
-    run_attempt: u64,
+    pub(crate) run_attempt: u64,
     #[serde(default)]
-    event: String,
+    pub(crate) event: String,
     #[serde(default)]
-    predicate: Value,
+    pub(crate) predicate: Value,
 }
 
 fn unavailable(reason: impl Into<String>) -> NotAdmitted {
@@ -176,7 +176,11 @@ impl Collector {
         })
     }
 
-    fn verify(&self, bundle: &str, subjects: &[Subject]) -> Result<Verified, NotAdmitted> {
+    pub(crate) fn verify(
+        &self,
+        bundle: &str,
+        subjects: &[Subject],
+    ) -> Result<Verified, NotAdmitted> {
         let directory = tempfile::tempdir().map_err(|error| unavailable(error.to_string()))?;
         let subject_path = directory.path().join("subjects.json");
         let document = subjects
