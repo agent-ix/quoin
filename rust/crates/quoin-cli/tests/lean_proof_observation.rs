@@ -37,7 +37,7 @@ fn git(root: &Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("fixture Git output is UTF-8")
 }
 
-fn fixture() -> tempfile::TempDir {
+fn fixture(selections: &[Value]) -> tempfile::TempDir {
     let scratch = tempfile::tempdir().expect("temp fixture root");
     let repo = scratch.path().join("repo");
     fs::create_dir(&repo).expect("create fixture repo");
@@ -45,6 +45,11 @@ fn fixture() -> tempfile::TempDir {
         let source = source.expect("open fixture entry");
         fs::copy(source.path(), repo.join(source.file_name())).expect("copy fixture source");
     }
+    fs::write(
+        repo.join("proof-selection.json"),
+        json!({"selections": selections}).to_string(),
+    )
+    .expect("write the committed selection input");
     git(&repo, &["init", "-q"]);
     commit(&repo);
     scratch
@@ -66,20 +71,14 @@ fn select(name: &str) -> Value {
     })
 }
 
-fn command(scratch: &Path, toolchain: &Path, selections: &[Value]) -> Output {
-    let selection_path = scratch.join("selection.json");
-    fs::write(
-        &selection_path,
-        json!({"selections": selections}).to_string(),
-    )
-    .expect("write consumer selection");
+fn command(scratch: &Path, toolchain: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["observe", "lean-proofs", "--repo"])
         .arg(scratch.join("repo"))
         .arg("--toolchain-dir")
         .arg(toolchain)
         .arg("--selection")
-        .arg(selection_path)
+        .arg("proof-selection.json")
         .output()
         .expect("execute producer")
 }
@@ -98,12 +97,8 @@ fn observed_toolchain() -> PathBuf {
 #[trace("FR-240-AC-5")]
 #[test]
 fn missing_compiler_produces_an_unavailable_report() {
-    let scratch = fixture();
-    let output = command(
-        scratch.path(),
-        &scratch.path().join("absent"),
-        &[select("Sample.good")],
-    );
+    let scratch = fixture(&[select("Sample.good")]);
+    let output = command(scratch.path(), &scratch.path().join("absent"));
     let result = report(&output, 1);
     assert!(result.toolchain.is_none(), "{result:?}");
     assert_eq!(
@@ -122,7 +117,6 @@ fn missing_compiler_produces_an_unavailable_report() {
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
 fn checks_the_exact_theorem_and_retains_transitive_axioms() {
-    let scratch = fixture();
     let expected = [
         ("Sample.good", ProofResult::Checked { axioms: vec![] }),
         ("Sample.directSorry", forbidden("sorryAx")),
@@ -145,8 +139,10 @@ fn checks_the_exact_theorem_and_retains_transitive_axioms() {
         ),
     ];
     let selections: Vec<_> = expected.iter().map(|(name, _)| select(name)).collect();
-    let output = command(scratch.path(), &observed_toolchain(), &selections);
+    let scratch = fixture(&selections);
+    let output = command(scratch.path(), &observed_toolchain());
     let result = report(&output, 1);
+    assert_eq!(result.selection_path, "proof-selection.json");
     let toolchain = result.toolchain.expect("toolchain identity was measured");
     assert_eq!(toolchain.version, LEAN_VERSION);
     assert_eq!(toolchain.commit, LEAN_COMMIT);
@@ -170,7 +166,7 @@ fn checks_the_exact_theorem_and_retains_transitive_axioms() {
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
 fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
-    let scratch = fixture();
+    let scratch = fixture(&[select("Sample.good")]);
     let repo = scratch.path().join("repo");
     let toolchain = observed_toolchain();
     let old = Command::new(toolchain.join("bin/lake"))
@@ -183,8 +179,7 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
     assert!(old.status.success(), "{old:?}");
     let old_artifact: PathBuf = serde_json::from_slice(&old.stdout).expect("old artifact path");
     assert!(old_artifact.is_file());
-    let selected = [select("Sample.good")];
-    let valid = command(scratch.path(), &toolchain, &selected);
+    let valid = command(scratch.path(), &toolchain);
     assert!(
         report(&valid, 0)
             .observations
@@ -201,7 +196,7 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
         original.replace("good : True := trivial", "good : False := by trivial"),
     )
     .expect("break the selected proof");
-    let dirty = command(scratch.path(), &toolchain, &selected);
+    let dirty = command(scratch.path(), &toolchain);
     assert_eq!(
         report(&dirty, 1)
             .observations
@@ -214,7 +209,7 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
     );
 
     let revision = commit(&repo);
-    let invalid = command(scratch.path(), &toolchain, &selected);
+    let invalid = command(scratch.path(), &toolchain);
     let checked = report(&invalid, 1);
     assert_eq!(checked.revision, revision);
     assert_eq!(

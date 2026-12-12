@@ -70,6 +70,8 @@ pub struct ProofReport {
     pub schema: ProofReportSchema,
     /// Full Git object id for the source snapshot.
     pub revision: String,
+    /// Path of the committed JSON document that selected the theorem pairs.
+    pub selection_path: String,
     /// Observed compiler identity, if the compiler could be identified.
     pub toolchain: Option<LeanToolchain>,
     /// Results in the order the consumer selected them.
@@ -226,6 +228,7 @@ pub fn parse_report(bytes: &[u8]) -> Result<ProofReport, ProofFormatError> {
     if !matches!(report.revision.len(), 40 | 64) || !lower_hex(&report.revision) {
         return Err(ProofFormatError::Revision);
     }
+    validate_selection_path(&report.selection_path)?;
     validate_selections(report.observations.iter().map(|entry| &entry.selection))?;
     if report.toolchain.as_ref().is_some_and(|toolchain| {
         !label(&toolchain.version) || toolchain.commit.len() != 40 || !lower_hex(&toolchain.commit)
@@ -297,6 +300,20 @@ fn lower_hex(value: &str) -> bool {
         .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
+/// Check the relative path spelling shared by producer and intake.
+///
+/// # Errors
+///
+/// Returns a selection refusal unless this is a safe repository-relative JSON path.
+#[implements("FR-240-AC-6")]
+pub fn validate_selection_path(path: &str) -> Result<(), ProofFormatError> {
+    if safe_path(path) && path.ends_with(".json") {
+        Ok(())
+    } else {
+        Err(ProofFormatError::Selection)
+    }
+}
+
 fn safe_path(path: &str) -> bool {
     label(path)
         && !path.contains(['\\', ':'])
@@ -313,6 +330,7 @@ mod tests {
     fn candidate() -> Value {
         json!({
             "schema": "quoin.lean-proof-observation/v1",
+            "selection_path": "spec/lean-proofs.json",
             "revision": "e593d45eb2ff64d851086249094f615aac8d6a58",
             "toolchain": { "version": LEAN_VERSION, "commit": LEAN_COMMIT },
             "observations": [{

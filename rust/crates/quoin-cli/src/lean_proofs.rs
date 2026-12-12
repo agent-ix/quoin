@@ -3,16 +3,12 @@
 
 //! Producer shell for one signed-in-CI Lean observation.
 
-use std::fs::File;
-use std::io::Read as _;
-use std::path::Path;
-
 use clap::{Arg, ArgMatches, Command, value_parser};
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Response, canonical_json};
 use quoin_evidence::lean_proofs::{
-    MAX_REPORT_BYTES, ProofObservation, ProofReport, ProofReportSchema, ProofResult,
-    ProofUnavailability, parse_report, parse_selections,
+    ProofObservation, ProofReport, ProofReportSchema, ProofResult, ProofUnavailability,
+    parse_report, parse_selections, validate_selection_path,
 };
 
 mod snapshot;
@@ -30,6 +26,7 @@ pub(crate) fn command() -> Command {
         .arg(
             Arg::new("selection")
                 .long("selection")
+                .help("Repository-relative path of the committed selection JSON")
                 .value_parser(value_parser!(std::path::PathBuf))
                 .required(true),
         )
@@ -49,13 +46,18 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             .map(std::path::PathBuf::as_path)
             .ok_or_else(|| format!("missing --{id}"))
     };
-    let selections = parse_selections(&read_selection(path("selection")?)?)
-        .map_err(|error| error.to_string())?;
+    let selection_path = path("selection")?
+        .to_str()
+        .ok_or("selection path must be UTF-8")?;
+    validate_selection_path(selection_path).map_err(|error| error.to_string())?;
     let repo = path("repo")?
         .canonicalize()
         .map_err(|error| error.to_string())?;
     let revision =
         snapshot::head(&repo).ok_or("lean proof producer needs a committed Git checkout")?;
+    let selection = snapshot::committed_selection(&repo, &revision, selection_path)
+        .ok_or("Lean proof selection is absent from this revision or exceeds the input ceiling")?;
+    let selections = parse_selections(&selection).map_err(|error| error.to_string())?;
     let toolchain = tools::Toolchain::observe(path("toolchain-dir")?);
     let workspace = snapshot::Snapshot::materialize(&repo, &revision);
     let prepared = toolchain.available().and_then(|tools| {
@@ -79,6 +81,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let report = ProofReport {
         schema: ProofReportSchema::V1,
         revision,
+        selection_path: selection_path.to_owned(),
         toolchain: toolchain.identity,
         observations,
     };
@@ -97,15 +100,4 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         payload: serde_json::json!({"rendered": rendered}),
         diagnostics: Vec::new(),
     })
-}
-
-fn read_selection(path: &Path) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| {
-            file.take(MAX_REPORT_BYTES as u64 + 1)
-                .read_to_end(&mut bytes)
-        })
-        .map_err(|error| format!("cannot read Lean selection: {error}"))?;
-    Ok(bytes)
 }

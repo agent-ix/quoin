@@ -25,6 +25,20 @@ pub(super) fn head(repo: &Path) -> Option<String> {
         .map(|value| value.trim_end().to_owned())
 }
 
+pub(super) fn committed_selection(repo: &Path, revision: &str, path: &str) -> Option<Vec<u8>> {
+    let object = format!("{revision}:{path}");
+    let size = trusted_git::read(repo, &["cat-file", "-s", &object])?;
+    let size = std::str::from_utf8(&size)
+        .ok()?
+        .trim()
+        .parse::<usize>()
+        .ok()?;
+    if size > MAX_REPORT_BYTES {
+        return None;
+    }
+    trusted_git::read(repo, &["cat-file", "blob", &object])
+}
+
 pub(super) struct Snapshot {
     directory: tempfile::TempDir,
     pub(super) root: PathBuf,
