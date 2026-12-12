@@ -21,6 +21,7 @@
 use std::collections::BTreeMap;
 
 use quoin_auditor::advise::PropertyShape;
+pub use quoin_quire_types::FormalizationIdentity;
 use quoin_quire_types::{CoverageDiagnostic, CoverageMatrixRequirement, Obligation};
 use serde::{Deserialize, Serialize};
 
@@ -110,20 +111,6 @@ pub struct DesignMatrixRequest {
     /// Module roots supplying the traceability model, in the order given.
     #[serde(default)]
     pub modules: Vec<String>,
-}
-
-/// Exact authored identity of one Quire coverage row, available only to the
-/// FR-205 assurance consumer when explicitly requested.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct FormalizationIdentity {
-    /// Quire source declaration name.
-    pub source: String,
-    /// Scope-relative document path.
-    pub document: String,
-    /// Quire criterion id.
-    pub id: String,
 }
 
 /// The request accepted by `quire.design_join`.

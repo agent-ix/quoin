@@ -41,6 +41,7 @@ pub mod error;
 pub mod export;
 pub mod ids;
 pub mod independence;
+pub mod lean_proofs;
 pub mod mock_inspection;
 pub mod observation;
 pub mod paths;

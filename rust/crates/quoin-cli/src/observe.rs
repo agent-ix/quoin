@@ -117,6 +117,7 @@ pub(crate) fn command() -> Command {
         .about(ABOUT)
         .subcommand_required(true)
         .arg_required_else_help(true)
+        .subcommand(crate::lean_proofs::command())
         .subcommand(
             Command::new("exec")
                 .about("Run one sub-invocation of a gate and record it")
@@ -189,7 +190,8 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         Some(("doctest", arguments)) => record(arguments, DOCTEST_PROCEDURE, true),
         Some(("results", arguments)) => results(arguments),
         Some(("seal", arguments)) => seal(arguments),
-        _ => Err("observe needs exec, doctest, results or seal".to_owned()),
+        Some(("lean-proofs", arguments)) => crate::lean_proofs::run(arguments),
+        _ => Err("observe needs exec, doctest, results, seal, or lean-proofs".to_owned()),
     }
 }
 

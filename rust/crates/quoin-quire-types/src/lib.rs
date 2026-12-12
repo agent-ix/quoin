@@ -286,6 +286,19 @@ pub struct CoverageMatrixCriterion {
     pub status: String,
 }
 
+/// Exact authored identity of one Quire coverage row.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FormalizationIdentity {
+    /// Quire source declaration name.
+    pub source: String,
+    /// Scope-relative document path.
+    pub document: String,
+    /// Quire criterion id.
+    pub id: String,
+}
+
 /// FR-078 target identity carried through the quire bridge without reduction.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
