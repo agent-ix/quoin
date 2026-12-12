@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
+//! Native producer checks using a committed Lake workspace and the pinned Lean toolchain.
+
 #![allow(
     clippy::expect_used,
     reason = "fixture failures should name the missing input"
