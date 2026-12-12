@@ -21,8 +21,8 @@ trace graph and criterion inventory before treating any result as evidence.
 
 ## Inputs and outputs
 
-- `--repo` names the Git checkout. `--selection` names a JSON object with a
-  nonempty `selections` list. Each selection carries a repo-relative `.lean`
+- `--repo` names the Git checkout. `--selection` is the repo-relative path
+  of a committed JSON file with a nonempty `selections` list. Each selection carries a repo-relative `.lean`
   path, the defining Lake module, a theorem's qualified Lean name and Quire
   symbol id, and the full Quire criterion identity (`source`, `document`, `id`).
 - `--toolchain-dir` names the directory of one Lean 4.36.0 distribution,
@@ -30,8 +30,8 @@ trace graph and criterion inventory before treating any result as evidence.
   The selected checkout has a committed root `lean-toolchain` and
   `lake-manifest.json`.
 - The versioned `quoin.lean-proof-observation/v1` report carries the full
-  revision, observed Lean version and compiler commit when available, and
-  one observation per selection. An observation keeps the selection and a
+  revision, committed selection path, observed Lean version and compiler
+  commit when available, and one observation per selection. An observation keeps the selection and a
   typed result with outcome `checked`, `rejected`, or `unavailable`.
   A completed axiom inspection retains its complete sorted axiom set.
   A rejected or unavailable result includes a reason.
@@ -43,7 +43,8 @@ trace graph and criterion inventory before treating any result as evidence.
 ## Behavior
 
 The producer SHALL verify that the checkout holds its reviewed revision and
-build from a newly materialized copy of that revision. It SHALL use the
+build from a newly materialized copy of that revision. It SHALL read the
+selection from the committed blob at that revision. It SHALL use the
 committed Lake dependency manifest, reject dependency changes and artifacts
 outside the isolated build and pinned installation, and disable access to
 existing project, package, and shared artifact caches.
@@ -66,7 +67,7 @@ structured theorem inspection, without parsing human proof diagnostics.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-240-AC-1 | Given a clean pinned Lake workspace and a selected theorem whose proof passes replay and axiom inspection, the producer emits the full observed revision, toolchain, theorem and criterion identities and a checked result. | Test |
+| FR-240-AC-1 | Given a clean pinned Lake workspace and a selected theorem whose proof passes replay and axiom inspection, the producer emits the full observed revision, committed selection path, toolchain, theorem and criterion identities and a checked result. | Test |
 | FR-240-AC-2 | Given a theorem using direct or imported sorry or a custom axiom, including through an imported inductive type, the producer emits a rejected result with the transitive axiom set. | Test |
 | FR-240-AC-3 | Given an invalid proof, a non-theorem name, or a theorem owned by an unrelated module, the producer emits a rejected result with a reason. | Test |
 | FR-240-AC-4 | Given a previous valid build artifact and a changed committed source with an invalid proof, the producer checks the changed revision and cannot emit checked for it. | Test |
