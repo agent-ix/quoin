@@ -117,6 +117,10 @@ fn missing_compiler_prevents_an_admissible_report() {
 #[trace("FR-240-AC-1", "FR-240-AC-2", "FR-240-AC-3")]
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+#[expect(
+    clippy::panic,
+    reason = "unexpected theorem name shapes must show the compiled components"
+)]
 fn checks_exact_bindings_and_retains_transitive_axioms() {
     let mut expected = BTreeMap::from([
         (
@@ -184,12 +188,14 @@ fn checks_exact_bindings_and_retains_transitive_axioms() {
     assert_eq!(result.modules_path, "proof-modules.json");
     assert_eq!(result.manifest.toolchain().version, LEAN_VERSION);
     assert_eq!(result.manifest.toolchain().commit, LEAN_COMMIT);
-    let [empty, selected] = result.manifest.modules() else {
-        panic!("the selected module list includes an empty module");
-    };
+    let [empty, selected]: &[_; 2] = result
+        .manifest
+        .modules()
+        .try_into()
+        .expect("the inventory should contain the two selected modules");
     assert_eq!(empty.module, "Empty");
     assert_eq!(empty.path, "Empty.lean");
-    assert!(empty.bindings.is_empty());
+    assert_eq!(empty.bindings.as_slice(), &[]);
     assert_eq!(selected.module, "Sample");
     assert_eq!(selected.path, "Sample.lean");
     assert_eq!(result.results.len(), expected.len());
@@ -283,7 +289,11 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
     assert_eq!(checked.results.len(), 2);
     assert!(checked.results.iter().all(ProofResult::is_checked));
     assert!(
-        checked.manifest.modules()[0]
+        checked
+            .manifest
+            .modules()
+            .first()
+            .expect("the selected module")
             .bindings
             .iter()
             .any(|binding| {
@@ -327,7 +337,9 @@ fn refuses_an_empty_inventory_and_an_unreviewed_library() {
     let lock = repo.join("lake-manifest.json");
     let mut manifest: Value = serde_json::from_slice(&fs::read(&lock).expect("fixture lock"))
         .expect("parse committed lake manifest");
-    manifest["packages"][0]["url"] = json!("https://example.invalid/ix-trace-lean");
+    *manifest
+        .pointer_mut("/packages/0/url")
+        .expect("the reviewed package URL") = json!("https://example.invalid/ix-trace-lean");
     fs::write(lock, manifest.to_string()).expect("replace reviewed library origin");
     commit(&repo);
     refused(&command(scratch.path(), &toolchain), "lean-proof-library");
