@@ -1,0 +1,6 @@
+name = "lean_proof_example"
+version = "0.1.0"
+defaultTargets = ["Proof"]
+
+[[lean_lib]]
+name = "Proof"
