@@ -217,3 +217,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-239: Generate an assurance report from frozen evidence](./FR-239-frozen-evidence-assurance-report.md)
 
 - [FR-240: Produce a revision-bound Lean proof observation](./FR-240-lean-proof-observation.md)
+- [FR-241: Retain authenticated Lean proof evidence](./FR-241-retain-lean-proof-evidence.md)
