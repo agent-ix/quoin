@@ -1219,7 +1219,7 @@ fn analysis_invariant_rejects_unreadable_malformed_and_wrong_protocol_packages()
     let analyzer = executable(
         directory.path(),
         "analyzer-must-not-run",
-        &format!("touch '{}'\\nexit 0", marker.display()),
+        &format!("touch '{}'\nexit 0", marker.display()),
     );
     let status = status_for_rules(directory.path(), &[]);
     let z3 = executable(directory.path(), "z3", "exit 0");
@@ -1329,7 +1329,7 @@ fn analysis_invariant_rejects_claims_outside_the_checked_draft_and_approved_set(
     let analyzer = executable(
         directory.path(),
         "analyzer-must-not-run",
-        &format!("touch '{}'\\nexit 0", marker.display()),
+        &format!("touch '{}'\nexit 0", marker.display()),
     );
     let z3 = executable(directory.path(), "z3", "exit 0");
     let cvc5 = executable(directory.path(), "cvc5", "exit 0");
