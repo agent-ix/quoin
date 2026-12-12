@@ -37,6 +37,7 @@ const REPORT: &str = include_str!(
 const AC1: &str = "FR-001-AC-1";
 const AC2: &str = "FR-001-AC-2";
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+const ANALYZER_VERSION: &str = "0.2.1";
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -93,7 +94,7 @@ fn obligations() -> Vec<quoin_quire_types::Obligation> {
 fn decision() -> TrustDecision {
     let context = ProducerContext {
         name: "filament-analyze".to_owned(),
-        version: "0.1.0".to_owned(),
+        version: ANALYZER_VERSION.to_owned(),
         configuration: "run-package".to_owned(),
         validation_corpus: "tc-001-captures".to_owned(),
         input_contract: "filament.differential-report/v2".to_owned(),
@@ -152,7 +153,7 @@ fn analysis_execution(file: &str) -> ExecutionAssociation {
             "procedure": "run-package",
             "argv": ["filament-analyze", "run-package", "--z3", "/z3", "--cvc5", "/cvc5",
                 "--producer-execute", "/producer", "--output", "report.json"],
-            "tool": {"name": "filament-analyze", "version": "0.1.0"},
+            "tool": {"name": "filament-analyze", "version": ANALYZER_VERSION},
             "features": [],
             "env": {},
             "config_sources": [],
@@ -212,7 +213,7 @@ impl Recorded {
             &mut source,
             &RecordRequest {
                 suite: SuiteId::new(suite),
-                tool: "filament-analyze 0.1.0".to_owned(),
+                tool: format!("filament-analyze {ANALYZER_VERSION}"),
                 evidence_kind: None,
                 lineage: None,
                 timestamp: timestamp.to_owned(),
