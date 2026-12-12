@@ -14,7 +14,7 @@ pub const LEAN_COMMIT: &str = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9";
 /// The producer's maximum input and output JSON size in bytes.
 pub const MAX_REPORT_BYTES: usize = 1024 * 1024;
 /// Maximum number of modules or proof results in one invocation.
-const MAX_ENTRIES: usize = 256;
+pub const MAX_ENTRIES: usize = 256;
 
 /// Axiom names that can pass after the producer verifies their pinned origin.
 pub const PERMITTED_AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];

@@ -11,8 +11,8 @@ use std::process::{Command, Output, Stdio};
 
 use ix_trace_rs::implements;
 use quoin_evidence::lean_proofs::{
-    LEAN_VERSION, LeanToolchain, MAX_REPORT_BYTES, PERMITTED_AXIOMS, ProofRejection, ProofResult,
-    ProofUnavailability,
+    LEAN_VERSION, LeanToolchain, MAX_ENTRIES, MAX_REPORT_BYTES, PERMITTED_AXIOMS, ProofRejection,
+    ProofResult, ProofUnavailability,
 };
 use quoin_quire::coverage::{LeanBinding, LeanManifest, LeanModule};
 use serde::Deserialize;
@@ -213,14 +213,20 @@ impl Prepared<'_> {
             bounded_stdout(&mut run).map_err(|error| format!("lean-proof-export: {error}"))?;
         let manifest = LeanManifest::parse(&bytes, revision)
             .map_err(|error| format!("lean-proof-export: {error}"))?;
-        if manifest
+        let binding_count: usize = manifest
             .modules()
             .iter()
-            .all(|module| module.bindings.is_empty())
-        {
+            .map(|module| module.bindings.len())
+            .sum();
+        if binding_count == 0 {
             return Err(
                 "lean-proof-export: selected modules contain no formalizes bindings".to_owned(),
             );
+        }
+        if binding_count > MAX_ENTRIES {
+            return Err(format!(
+                "lean-proof-export: selected modules exceed the limit of {MAX_ENTRIES} bindings"
+            ));
         }
         if !manifest
             .modules()
