@@ -55,8 +55,8 @@ The producer SHALL run the package-qualified exporter from the reviewed
 revision, the observed compiler, and exactly the selected modules. It SHALL
 verify that exported source paths belong to the committed source tree and
 name the exact Lake modules. If the build or export cannot establish a
-complete inventory, or if that inventory has no bindings, the producer
-SHALL fail with a diagnostic and emit no admissible observation.
+complete inventory with at least one binding, the producer SHALL fail
+with a diagnostic and emit no admissible observation.
 
 For each module with exported bindings, the producer SHALL replay the
 freshly built module in a new kernel and inspect each exported theorem
