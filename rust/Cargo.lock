@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.66.1#6452fcd99965e82b6023af913938549fb155603f"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.67.0#22d03c0992ea3248822ae32f76656b5f2d250126"
 
 [[package]]
 name = "bumpalo"
@@ -3122,7 +3122,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.66.1#6452fcd99965e82b6023af913938549fb155603f"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.67.0#22d03c0992ea3248822ae32f76656b5f2d250126"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3136,7 +3136,6 @@ dependencies = [
  "thiserror",
  "tree-sitter",
  "tree-sitter-bash",
- "tree-sitter-lean",
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
@@ -3145,7 +3144,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.66.1#6452fcd99965e82b6023af913938549fb155603f"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.67.0#22d03c0992ea3248822ae32f76656b5f2d250126"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3153,8 +3152,8 @@ dependencies = [
 
 [[package]]
 name = "quire-rs"
-version = "0.66.1"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.66.1#6452fcd99965e82b6023af913938549fb155603f"
+version = "0.67.0"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.67.0#22d03c0992ea3248822ae32f76656b5f2d250126"
 dependencies = [
  "agent-ix-semantic-schema",
  "globset",
@@ -4508,7 +4507,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.66.1#6452fcd99965e82b6023af913938549fb155603f"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.67.0#22d03c0992ea3248822ae32f76656b5f2d250126"
 dependencies = [
  "build-npm-fetch",
 ]
@@ -4885,15 +4884,6 @@ name = "tree-sitter-language"
 version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca0d1bf6fdd806e43ae5198f82f527056d359def39e54e67a0f478ac09dac081"
-
-[[package]]
-name = "tree-sitter-lean"
-version = "0.2.0"
-source = "git+https://github.com/Julian/tree-sitter-lean?rev=eb87b4b1387e7962652075f5d1506119a8dfdea4#eb87b4b1387e7962652075f5d1506119a8dfdea4"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
 
 [[package]]
 name = "tree-sitter-python"
