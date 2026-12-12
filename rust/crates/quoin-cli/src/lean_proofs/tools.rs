@@ -10,8 +10,8 @@ use std::process::{Command, Output, Stdio};
 
 use ix_trace_rs::implements;
 use quoin_evidence::lean_proofs::{
-    LEAN_VERSION, LeanToolchain, MAX_REPORT_BYTES, ProofRejection, ProofResult, ProofSelection,
-    ProofUnavailability,
+    LEAN_VERSION, LeanToolchain, MAX_REPORT_BYTES, PERMITTED_AXIOMS, ProofRejection, ProofResult,
+    ProofSelection, ProofUnavailability,
 };
 use serde::Deserialize;
 
@@ -230,6 +230,7 @@ impl Prepared<'_> {
         // The helper is itself elaborated with the pinned system imports.
         // Introduce the project path only inside the running helper.
         let Ok(observed) = process(&self.tools.compiler, &self.snapshot.root)
+            .env("LEAN_SYSROOT", self.tools.root)
             .arg("--run")
             .arg(&self.helper)
             .args([
@@ -238,6 +239,7 @@ impl Prepared<'_> {
                 &artifact.search_path,
             ])
             .arg(&artifact.path)
+            .args(PERMITTED_AXIOMS)
             .output()
         else {
             return unavailable(ProofUnavailability::InspectionUnavailable);
@@ -249,7 +251,10 @@ impl Prepared<'_> {
             return unavailable(ProofUnavailability::InspectionUnavailable);
         }
         match serde_json::from_slice(&observed.stdout) {
-            Ok(Inspection::Inspected { axioms }) => ProofResult::from_axioms(axioms),
+            Ok(Inspection::Inspected {
+                axioms,
+                untrusted_origin,
+            }) => ProofResult::from_axioms(axioms, untrusted_origin),
             Ok(Inspection::NotTheorem) => rejected(ProofRejection::NotTheorem),
             Ok(Inspection::WrongModule) => rejected(ProofRejection::WrongModule),
             Ok(Inspection::Incomplete) | Err(_) => {
@@ -340,7 +345,10 @@ struct ModuleSetup {
 #[derive(Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 enum Inspection {
-    Inspected { axioms: Vec<String> },
+    Inspected {
+        axioms: Vec<String>,
+        untrusted_origin: bool,
+    },
     NotTheorem,
     WrongModule,
     Incomplete,

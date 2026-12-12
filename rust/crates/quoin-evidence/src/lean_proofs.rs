@@ -18,7 +18,8 @@ pub const MAX_REPORT_BYTES: usize = 1024 * 1024;
 /// The maximum number of selected criterion/theorem pairs per report.
 const MAX_SELECTIONS: usize = 256;
 
-const PERMITTED_AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];
+/// Axiom names that can pass after the producer verifies their pinned origin.
+pub const PERMITTED_AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];
 
 /// The toolchain identity reported by the selected Lean compiler.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +135,8 @@ pub enum ProofRejection {
     WrongModule,
     /// The complete dependency walk found an axiom outside the allowlist.
     ForbiddenAxiom,
+    /// An allowed name resolved to a declaration other than the pinned axiom.
+    UntrustedAxiom,
 }
 
 /// Conditions that prevented a definitive theorem check.
@@ -154,10 +157,15 @@ impl ProofResult {
     /// Classify a complete axiom inspection under the pinned acceptance policy.
     #[must_use]
     #[implements("FR-240-AC-1", "FR-240-AC-2")]
-    pub fn from_axioms(mut axioms: Vec<String>) -> Self {
+    pub fn from_axioms(mut axioms: Vec<String>, untrusted_origin: bool) -> Self {
         axioms.sort_unstable();
         axioms.dedup();
-        if axioms
+        if untrusted_origin {
+            Self::Rejected {
+                reason: ProofRejection::UntrustedAxiom,
+                axioms: Some(axioms),
+            }
+        } else if axioms
             .iter()
             .all(|axiom| PERMITTED_AXIOMS.contains(&axiom.as_str()))
         {
@@ -242,6 +250,7 @@ pub fn parse_report(bytes: &[u8]) -> Result<ProofReport, ProofFormatError> {
     Ok(report)
 }
 
+#[implements("FR-240-AC-6")]
 fn valid_result(result: &ProofResult, toolchain: Option<&LeanToolchain>) -> bool {
     let pinned = toolchain.is_some_and(LeanToolchain::is_pinned);
     match result {
@@ -256,10 +265,26 @@ fn valid_result(result: &ProofResult, toolchain: Option<&LeanToolchain>) -> bool
         } => {
             pinned
                 && axioms.iter().all(|axiom| label(axiom))
-                && ProofResult::from_axioms(axioms.clone()) == *result
+                && ProofResult::from_axioms(axioms.clone(), false) == *result
+        }
+        ProofResult::Rejected {
+            reason: ProofRejection::UntrustedAxiom,
+            axioms: Some(axioms),
+        } => {
+            pinned
+                && axioms.iter().all(|axiom| label(axiom))
+                && axioms
+                    .iter()
+                    .any(|axiom| PERMITTED_AXIOMS.contains(&axiom.as_str()))
+                && ProofResult::from_axioms(axioms.clone(), true) == *result
         }
         ProofResult::Rejected { reason, axioms } => {
-            pinned && *reason != ProofRejection::ForbiddenAxiom && axioms.is_none()
+            pinned
+                && !matches!(
+                    reason,
+                    ProofRejection::ForbiddenAxiom | ProofRejection::UntrustedAxiom
+                )
+                && axioms.is_none()
         }
     }
 }
@@ -350,6 +375,15 @@ mod tests {
     fn rejects_an_inconsistent_proof_report() {
         let valid = candidate();
         assert!(parse_report(valid.to_string().as_bytes()).is_ok());
+        let mut untrusted = valid.clone();
+        untrusted["observations"][0]["result"] =
+            json!({"outcome":"rejected", "reason":"untrusted_axiom", "axioms":["propext"]});
+        assert!(parse_report(untrusted.to_string().as_bytes()).is_ok());
+        untrusted["observations"][0]["result"]["axioms"] = json!(["customPick"]);
+        assert_eq!(
+            parse_report(untrusted.to_string().as_bytes()),
+            Err(ProofFormatError::Outcome)
+        );
         let mut unknown = valid.clone();
         unknown["schema"] = json!("quoin.lean-proof-observation/v2");
         assert_eq!(

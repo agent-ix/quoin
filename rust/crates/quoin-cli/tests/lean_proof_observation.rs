@@ -121,6 +121,18 @@ fn missing_compiler_produces_an_unavailable_report() {
 fn checks_the_exact_theorem_and_retains_transitive_axioms() {
     let expected = [
         ("Sample.good", ProofResult::Checked { axioms: vec![] }),
+        (
+            "Sample.standardAxioms",
+            ProofResult::Checked {
+                axioms: vec!["Classical.choice".to_owned(), "propext".to_owned()],
+            },
+        ),
+        (
+            "Sample.quotientSound",
+            ProofResult::Checked {
+                axioms: vec!["Quot.sound".to_owned()],
+            },
+        ),
         ("Sample.«#x.y»", ProofResult::Checked { axioms: Vec::new() }),
         ("Sample.«foo✝»", ProofResult::Checked { axioms: Vec::new() }),
         ("Sample.directSorry", forbidden("sorryAx")),
@@ -164,6 +176,30 @@ fn checks_the_exact_theorem_and_retains_transitive_axioms() {
         assert_eq!(entry.selection.criterion.id, "FR-001-AC-1");
         assert_eq!(entry.result, expected, "{name}");
     }
+}
+
+#[trace("FR-240-AC-2")]
+#[test]
+#[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+fn rejects_a_repository_axiom_with_a_pinned_name() {
+    let scratch = fixture(&[select("proof")]);
+    let repo = scratch.path().join("repo");
+    fs::write(
+        repo.join("Sample.lean"),
+        "prelude\naxiom propext : ∀ p : Prop, p\ntheorem proof (p : Prop) : p := propext p\n",
+    )
+    .expect("write an axiom with a pinned name");
+    let revision = commit(&repo);
+    let output = command(scratch.path(), &observed_toolchain());
+    let result = report(&output, 1);
+    assert_eq!(result.revision, revision);
+    assert_eq!(
+        result.observations.first().expect("one observation").result,
+        ProofResult::Rejected {
+            reason: ProofRejection::UntrustedAxiom,
+            axioms: Some(vec!["propext".to_owned()]),
+        },
+    );
 }
 
 #[trace("FR-240-AC-3", "FR-240-AC-4", "FR-240-AC-7")]

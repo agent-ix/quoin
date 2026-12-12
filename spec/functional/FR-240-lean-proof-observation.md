@@ -55,7 +55,10 @@ inspect the selected theorem in the full imported environment. The inspected
 declaration must be a theorem defined by the selected module. The axiom
 inspection SHALL walk all transitive dependencies, including imported
 inductive constructors, and must complete before the theorem can be checked.
-Only `Classical.choice`, `Quot.sound`, and `propext` are permitted.
+Only the pinned Lean distribution's declarations of `Classical.choice`,
+`Quot.sound`, and `propext` are permitted. The inspection SHALL match their
+defining modules, resolved artifacts, declaration kinds, types, and universe
+parameters against the pinned installation.
 
 If a module build, kernel replay or theorem check fails, the producer SHALL
 emit a rejected outcome with a diagnostic reason. If a required tool or
@@ -68,7 +71,7 @@ structured theorem inspection, without parsing human proof diagnostics.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-240-AC-1 | Given a clean pinned Lake workspace and a selected theorem whose proof passes replay and axiom inspection, the producer emits the full observed revision, committed selection path, toolchain, theorem and criterion identities and a checked result. | Test |
-| FR-240-AC-2 | Given a theorem using direct or imported sorry or a custom axiom, including through an imported inductive type, the producer emits a rejected result with the transitive axiom set. | Test |
+| FR-240-AC-2 | Given a theorem using direct or imported sorry or a custom axiom, including through an imported inductive type or sharing a permitted axiom's name, the producer emits a rejected result with the transitive axiom set. | Test |
 | FR-240-AC-3 | Given an invalid proof, a non-theorem name, or a theorem owned by an unrelated module, the producer emits a rejected result with a reason. | Test |
 | FR-240-AC-4 | Given a previous valid build artifact and a changed committed source with an invalid proof, the producer checks the changed revision and cannot emit checked for it. | Test |
 | FR-240-AC-5 | Given an unavailable required tool or build environment, the producer emits unavailable with a reason. | Test |

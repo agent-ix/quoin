@@ -38,28 +38,65 @@ private def parseName (env : Environment) (input : String) : Option Name :=
     | .ident _ raw name _ => if raw.toString == input then some name else none
     | _ => none
 
-private def inspect (env : Environment) (expectedModule : Name) (qualifiedName : String) :
-    Json := Id.run do
+private def definingModule (env : Environment) (name : Name) : Option Name :=
+  (env.getModuleIdxFor? name).bind fun index => env.allImportedModuleNames[index.toNat]?
+
+private def matchingArtifact (sysroot : System.FilePath) (moduleName : Name) : IO Bool := do
+  let builtin := modToFilePath (← getLibDir sysroot) moduleName "olean"
+  let observed ← findOLean moduleName
+  for level in [OLeanLevel.exported, .server, .private] do
+    let pinned ← IO.FS.realPath (level.adjustFileName builtin)
+    if !sysroot.components.isPrefixOf pinned.components then
+      throw <| IO.userError "pinned axiom artifact escapes the Lean installation"
+    if (← IO.FS.realPath (level.adjustFileName observed)) != pinned then
+      return false
+  return true
+
+private def matchesPinnedAxiom (env pinned : Environment) (sysroot : System.FilePath)
+    (name : Name) (expectedName : String) : IO Bool := do
+  let canonicalName := expectedName.toName
+  let some (.axiomInfo expected) := pinned.checked.get.find? canonicalName
+    | throw <| IO.userError "pinned axiom declaration unavailable"
+  let some origin := definingModule pinned canonicalName
+    | throw <| IO.userError "pinned axiom defining module unavailable"
+  let some (.axiomInfo actual) := env.checked.get.find? name | return false
+  if name != canonicalName || definingModule env name != some origin ||
+      actual.type != expected.type || actual.levelParams != expected.levelParams ||
+      actual.isUnsafe != expected.isUnsafe then
+    return false
+  matchingArtifact sysroot origin
+
+private def inspect (env pinned : Environment) (sysroot : System.FilePath)
+    (expectedModule : Name) (qualifiedName : String) (permitted : List String) : IO Json := do
   let some name := parseName env qualifiedName | return outcome "not_theorem"
   let some (.thmInfo _) := env.checked.get.find? name | return outcome "not_theorem"
-  if (env.getModuleIdxFor? name).bind (fun index =>
-      env.allImportedModuleNames[index.toNat]?) != some expectedModule then
+  if definingModule env name != some expectedModule then
     return outcome "wrong_module"
   match collectAxioms env {} [name] {} with
   | .error _ => return outcome "incomplete"
   | .ok axioms =>
+    let names := axioms.toArray
+    let mut untrustedOrigin := false
+    for dependency in names do
+      if let some allowed := permitted.find? (· == dependency.toString) then
+        unless ← matchesPinnedAxiom env pinned sysroot dependency allowed do
+          untrustedOrigin := true
     return Json.mkObj [
       ("outcome", toJson "inspected"),
-      ("axioms", toJson (axioms.toArray.map Name.toString))]
+      ("axioms", toJson (names.map Name.toString)),
+      ("untrusted_origin", toJson untrustedOrigin)]
 
 unsafe def main (arguments : List String) : IO UInt32 := do
-  let [moduleName, qualifiedName, searchPath, artifact] := arguments | return 2
+  let moduleName :: qualifiedName :: searchPath :: artifact :: permitted := arguments | return 2
   let moduleName := moduleName.toName
-  initSearchPath (← findSysroot) (System.SearchPath.parse searchPath)
-  let observed ← IO.FS.realPath (← findOLean moduleName)
-  if observed.toString != artifact then
-    IO.println (outcome "incomplete").compress
-    return 0
-  withImportModules #[{ module := moduleName }] {} fun env => do
-    IO.println (inspect env moduleName qualifiedName).compress
-    return 0
+  let sysroot ← IO.FS.realPath (← findSysroot)
+  searchPathRef.set (← getBuiltinSearchPath sysroot)
+  withImportModules #[{ module := `Init }] {} fun pinned => do
+    initSearchPath sysroot (System.SearchPath.parse searchPath)
+    let observed ← IO.FS.realPath (← findOLean moduleName)
+    if observed.toString != artifact then
+      IO.println (outcome "incomplete").compress
+      return 0
+    withImportModules #[{ module := moduleName }] {} fun env => do
+      IO.println (← inspect env pinned sysroot moduleName qualifiedName permitted).compress
+      return 0
