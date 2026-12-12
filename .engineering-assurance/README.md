@@ -3,7 +3,7 @@
 `assurance-package-verify-request-v2.json` is the protected-base policy for the
 Quoin release handoff. It binds the exact four native archives and two
 Linux self-test archives, the producer workflow identity, and the Engineering
-Assurance v0.17.1 signer identity.
+Assurance v0.17.2 signer identity.
 
 `trusted-root.json` is a public Sigstore trusted-root snapshot retrieved with
 `gh attestation trusted-root` on 2026-12-07. It is retained as historical
@@ -14,13 +14,13 @@ producer copies the root from the protected-base checkout into the package, and 
 reusable workflow reads the same protected-base root through the policy. This
 keeps package preparation and package sealing on identical trust bytes.
 
-Before a tag run, confirm that the v0.17.1 verification path still accepts the
+Before a tag run, confirm that the v0.17.2 verification path still accepts the
 committed root for the producer and package signer chains. If Sigstore rotates
 to a chain that requires a newer root, refresh this file on the protected base
 branch before tagging. The tag workflow then uses that same committed root for
 package preparation and EA verification.
 
-EA v0.17.1's generic GitHub-instance TUF fetch does not refresh the
+EA v0.17.2's generic GitHub-instance TUF fetch does not refresh the
 assurance-package signature path. Package preflight copies this protected root,
 and `release-seal` constructs its verifier from that copied JSON file. A root
 refresh must therefore be committed to protected base before the tag run.

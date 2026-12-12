@@ -12,7 +12,7 @@
     "signer": {
       "repository": "agent-ix/engineering-assurance",
       "workflow_path": ".github/workflows/release-attestation.yml",
-      "references": ["refs/tags/v0.17.1"],
+      "references": ["refs/tags/v0.17.2"],
       "issuer": "https://token.actions.githubusercontent.com",
       "transparency": "timestamp_only"
     },
