@@ -72,6 +72,7 @@ The module's other optional keys fall into four groups, each with one owner:
 ### Aggregate membership
 
 - When the `aggregate_root` record schema declares `members` as a read-only projection, Quire SHALL derive it from the accepted FR-104 relationship rows whose registry entries declare `composite: true`, in row order. Each member SHALL retain the corresponding relationship declaration. Quire SHALL apply the construct's `references.members` rule to the member target.
+- If a composite relationship row admitted by FR-104 has a target that fails `references.members`, then Quire SHALL emit `semantic.invalid-model-cell` at that row with reason `aggregate-member-role` and name the target and expected member role in the message. Quire SHALL leave the `members` projection unavailable for that artifact. FR-104 retains its accepted rows and availability verdict.
 - If an `aggregate_root` artifact has a table under `## Members`, then Quire SHALL emit the error `semantic.feature-not-extractable` at the table header with `reason` `aggregate-members-table` and a message directing the author to `## Relationships`. The table SHALL contribute no membership or relationship declaration and SHALL leave FR-104 row admission unchanged.
 - A `population` artifact SHALL continue to author `## Members` as a `Type` table with frontmatter `extent` under quire-rs FR-075. Those rows SHALL carry no relationship multiplicity.
 
@@ -104,6 +105,7 @@ The module's other optional keys fall into four groups, each with one owner:
 | FR-123-AC-8 | Every top-level property of every record schema that `agent-ix/spec-objects-business` ships is owned by exactly one of FR-071, FR-072, FR-104, FR-121, this requirement, or quire-rs FR-075 or quire-rs FR-076, or is one of the four listed unmapped here (`owner`, `ubiquitous_language`, `domain` `members`, `population` `members`); any other property that no owner claims fails the test. | Test |
 | FR-123-AC-9 | An `enumeration` fixture whose `## Values` table has a header and no rows extracts an empty `values` and reports `values` `available`. | Test |
 | FR-123-AC-10 | A population with frontmatter `extent: closed` and a `## Members` table naming two types in its `Type` column extracts those two population members with the single closed extent under quire-rs FR-075, with no relationship declaration from either row and no aggregate `Members` diagnostic. | Test |
+| FR-123-AC-11 | A composite row whose target passes the relationship's `allowed_links` rule and fails the aggregate's `references.members` rule yields `semantic.invalid-model-cell` with reason `aggregate-member-role` at the row, naming the target and required role. The aggregate's `members` projection is unavailable and its FR-104 typed relations remain available with that row. | Test |
 
 ## Dependencies
 
