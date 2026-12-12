@@ -638,13 +638,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/engineering-assurance-v0.17.1"
-          gh release download v0.17.1 \
+          mkdir -p "$RUNNER_TEMP/engineering-assurance-v0.17.2"
+          gh release download v0.17.2 \
             --repo agent-ix/engineering-assurance \
             --pattern engineering-assurance \
-            --dir "$RUNNER_TEMP/engineering-assurance-v0.17.1"
-          chmod 0755 "$RUNNER_TEMP/engineering-assurance-v0.17.1/engineering-assurance"
-          test "$("$RUNNER_TEMP/engineering-assurance-v0.17.1/engineering-assurance" --version)" = "engineering-assurance 0.17.1"
+            --dir "$RUNNER_TEMP/engineering-assurance-v0.17.2"
+          chmod 0755 "$RUNNER_TEMP/engineering-assurance-v0.17.2/engineering-assurance"
+          test "$("$RUNNER_TEMP/engineering-assurance-v0.17.2/engineering-assurance" --version)" = "engineering-assurance 0.17.2"
       - name: Build the assurance handoff producer
         shell: bash
         run: cargo build --locked -p quoin-workflow-check --bin quoin-workflow-check --manifest-path rust/Cargo.toml
@@ -684,7 +684,7 @@ jobs:
             '{protocol:"quoin.release-assurance-handoff-request/v1",version:1,tag:$tag,sourceRevision:$revision,workflowRunId:$runId,workflowRunAttempt:$attempt,releaseCheckout:$checkout,releaseArtifacts:$artifacts,evidenceDir:$evidence,normalSuiteEvidenceDir:$normalSuite,protectedBase:$protected,outputDirectory:$output,reportRequestPath:$reportRequest,prepareRequestPath:$prepareRequest,rendererExecutable:$renderer,verifyPolicyPath:".engineering-assurance/assurance-package-verify-request-v2.json",trustedRootPath:".engineering-assurance/trusted-root.json"}' \
             > "$REQUEST"
           rust/target/debug/quoin-workflow-check assurance-handoff "$REQUEST"
-          "$RUNNER_TEMP/engineering-assurance-v0.17.1/engineering-assurance" \
+          "$RUNNER_TEMP/engineering-assurance-v0.17.2/engineering-assurance" \
             assurance-package prepare --request "$PREPARE_REQUEST" \
             > "$HANDOFF/prepare-result.json"
           test -s "$HANDOFF/prepare-result.json"
