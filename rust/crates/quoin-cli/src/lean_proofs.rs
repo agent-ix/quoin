@@ -63,7 +63,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let prepared = toolchain.available().and_then(|tools| {
         let workspace = workspace
             .as_ref()
-            .map_err(|_| ProofUnavailability::EnvironmentUnavailable)?;
+            .ok_or(ProofUnavailability::EnvironmentUnavailable)?;
         tools.prepare(workspace)
     });
     let observations = selections

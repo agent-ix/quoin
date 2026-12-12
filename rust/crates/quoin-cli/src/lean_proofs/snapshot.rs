@@ -25,6 +25,7 @@ pub(super) fn head(repo: &Path) -> Option<String> {
         .map(|value| value.trim_end().to_owned())
 }
 
+#[implements("FR-240-AC-1", "FR-240-AC-7")]
 pub(super) fn committed_selection(repo: &Path, revision: &str, path: &str) -> Option<Vec<u8>> {
     let object = format!("{revision}:{path}");
     let size = trusted_git::read(repo, &["cat-file", "-s", &object])?;
