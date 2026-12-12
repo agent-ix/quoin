@@ -14,7 +14,9 @@ Copy the [Lake example](examples/lean-proofs/) into a new repository root and co
 
 Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and a Quoin release that supports `observe lean-proofs --modules`. The example's Lake manifest pins `ix-trace-lean` v0.1.0 by commit.
 
-Set `ISO_MODULE` and `PROCESS_MODULE` to the installed ISO and process module directories. Use the process module `v0.40.0` or later.
+Set `ISO_MODULE` and `PROCESS_MODULE` to the directories for the example's criterion model. Use `spec-artifacts-iso` v0.29.0 and `spec-artifacts-process` v0.39.0, the versions in Quoin's default catalog.
+
+Process v0.40.0 declares a legacy Lean comment marker. Quire's native binding engine reports it as a dropped declaration, which blocks proof intake.
 
 ## Trace the theorem
 
