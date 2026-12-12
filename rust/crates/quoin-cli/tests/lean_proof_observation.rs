@@ -156,8 +156,31 @@ fn checks_exact_bindings_and_retains_transitive_axioms() {
         ),
     ]);
     let scratch = fixture(&["Sample", "Empty"]);
-    let output = command(scratch.path(), &observed_toolchain());
+    let toolchain = observed_toolchain();
+    let output = command(scratch.path(), &toolchain);
     let result = report(&output, 1, scratch.path());
+    let published = Command::new(toolchain.join("bin/lake"))
+        .current_dir(scratch.path().join("repo"))
+        .args([
+            "--quiet",
+            "exe",
+            "@ix-trace-lean/ix-trace-lean",
+            "export",
+            "--module",
+            "Empty",
+            "--module",
+            "Sample",
+        ])
+        .env_remove("LEAN_PATH")
+        .env_remove("LEAN_SRC_PATH")
+        .output()
+        .expect("export through the released Lake package");
+    assert!(published.status.success(), "{published:?}");
+    assert_eq!(
+        LeanManifest::parse(&published.stdout, result.manifest.revision())
+            .expect("parse the standalone compiler export"),
+        result.manifest,
+    );
     assert_eq!(result.modules_path, "proof-modules.json");
     assert_eq!(result.manifest.toolchain().version, LEAN_VERSION);
     assert_eq!(result.manifest.toolchain().commit, LEAN_COMMIT);
@@ -237,7 +260,7 @@ fn rejects_a_repository_axiom_with_a_pinned_name() {
     );
 }
 
-#[trace("FR-240-AC-3", "FR-240-AC-4", "FR-240-AC-7")]
+#[trace("FR-240-AC-1", "FR-240-AC-3", "FR-240-AC-4", "FR-240-AC-7")]
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
 fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
@@ -255,7 +278,21 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
     let old_artifact: PathBuf = serde_json::from_slice(&old.stdout).expect("old artifact path");
     assert!(old_artifact.is_file());
     let valid = command(scratch.path(), &toolchain);
-    assert!(report(&valid, 0, scratch.path()).results[0].is_checked());
+    let checked = report(&valid, 0, scratch.path());
+    assert_eq!(checked.results.len(), 2);
+    assert!(checked.results.iter().all(ProofResult::is_checked));
+    assert!(
+        checked.manifest.modules()[0]
+            .bindings
+            .iter()
+            .any(|binding| {
+                matches!(
+                    binding.theorem.as_slice(),
+                    [LeanNameComponent::String(namespace), LeanNameComponent::Number(value)]
+                    if namespace == "Good" && value == "123"
+                )
+            })
+    );
 
     let source = repo.join("Good.lean");
     let original = fs::read_to_string(&source).expect("load previous proof");
