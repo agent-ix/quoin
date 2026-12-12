@@ -423,9 +423,12 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
     let attest = &tag["jobs"]["attest"];
     assert_eq!(
         attest["uses"],
-        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.0"
+        "agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.1"
     );
-    assert_eq!(attest["with"]["ea_tooling_tag"], "v0.17.0");
+    let tooling_tag = attest["with"]["ea_tooling_tag"]
+        .as_str()
+        .expect("pinned Engineering Assurance tag");
+    assert_eq!(tooling_tag, "v0.17.1");
     assert_eq!(attest["with"]["quoin_tooling_tag"], "0.40.1");
     assert_eq!(
         attest["with"]["assurance_package_artifact"],
@@ -435,4 +438,32 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
         attest["with"]["assurance_package_policy_path"],
         ".engineering-assurance/assurance-package-verify-request-v2.json"
     );
+
+    let identities: Value = serde_json::from_slice(
+        &fs::read(source_path(
+            ".engineering-assurance/workflow-identities.json",
+        ))
+        .expect("protected workflow identity policy"),
+    )
+    .expect("parse workflow identity policy");
+    let release_attester_refs: Vec<_> = identities["identities"]
+        .as_array()
+        .expect("workflow identities")
+        .iter()
+        .filter(|identity| identity["role"] == "release_attester")
+        .map(|identity| identity["ref"].as_str().expect("release attester ref"))
+        .collect();
+    assert_eq!(release_attester_refs, [format!("refs/tags/{tooling_tag}")]);
+
+    let preparer = steps
+        .iter()
+        .find(|step| {
+            step["name"].as_str()
+                == Some("Install the pinned Engineering Assurance package preparer")
+        })
+        .expect("package preparer install step");
+    let command = preparer["run"].as_str().expect("preparer install command");
+    let version = tooling_tag.strip_prefix('v').expect("version tag prefix");
+    assert!(command.contains(&format!("gh release download {tooling_tag} ")));
+    assert!(command.contains(&format!("engineering-assurance {version}\"")));
 }
