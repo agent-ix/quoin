@@ -229,6 +229,7 @@ fn rejects_a_repository_axiom_with_a_pinned_name() {
         let mut command = Command::new(toolchain.join("bin/lean"));
         command
             .current_dir(scratch.path())
+            .env("LEAN_SYSROOT", &toolchain)
             .env_remove("LEAN_PATH")
             .env_remove("LEAN_SRC_PATH");
         command
