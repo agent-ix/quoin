@@ -22,6 +22,9 @@ use crate::error::{Error, Result};
 use crate::ids::{DOCUMENT_ROOT_DIR, ScopeRoot};
 use crate::modules::{ModuleSelection, Notice, NoticeKind};
 use ix_trace_rs::implements;
+pub use quire_rs::symbols::lean_bindings::{
+    LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
+};
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +88,7 @@ pub(crate) fn compute_with_spec_loader(
         spec,
         graph,
         notices,
+        ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
@@ -147,6 +151,7 @@ pub(crate) struct Walked {
     pub(crate) spec: quire_rs::Spec,
     pub(crate) graph: quire_rs::symbols::trace::SymbolGraph,
     pub(crate) notices: Vec<Notice>,
+    lean_source_paths: std::collections::BTreeSet<String>,
 }
 
 /// The module, corpus and symbol walks a coverage run reconciles.
@@ -229,6 +234,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
         spec,
         graph,
         notices,
+        lean_source_paths: extraction.lean_source_paths,
     })
 }
 
@@ -245,12 +251,18 @@ pub(crate) fn coverage_error(error: quire_rs::CoverageError) -> Error {
 }
 
 /// A resolved Lean theorem relation and its exact Quire criterion identity.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub struct LeanProofLink {
     /// Defining source file, relative to the repository root.
     pub path: String,
     /// Qualified Lean name.
     pub name: String,
+    /// Exact component identity from Lean's compiled environment.
+    pub theorem: Vec<LeanNameComponent>,
+    /// The Lake module that defined the theorem.
+    pub module: String,
+    /// The criterion spelling published in the native binding.
+    pub authored_id: String,
     /// Stable Quire identity of the theorem.
     pub symbol_id: String,
     /// Resolved authored criterion row.
@@ -266,6 +278,9 @@ pub enum LeanProofLinksError {
     /// Quire could not identify the selected corpus.
     #[error(transparent)]
     Corpus(#[from] quire_rs::corpus::CorpusError),
+    /// The compiler export failed scope or graph validation.
+    #[error(transparent)]
+    Import(#[from] quire_rs::symbols::lean_bindings::LeanBindingError),
 }
 
 /// Resolve the Lean-only proof links in the selected committed scope.
@@ -277,6 +292,7 @@ pub enum LeanProofLinksError {
 pub fn lean_proof_links(
     request: &Request,
     authority: &str,
+    manifest: &LeanManifest,
 ) -> std::result::Result<Vec<LeanProofLink>, LeanProofLinksError> {
     let spec = quire_rs::Spec::from_members(vec![quire_rs::corpus::CorpusMember {
         identity: Some(authority.to_owned()),
@@ -286,20 +302,34 @@ pub fn lean_proof_links(
         registry,
         spec,
         mut graph,
+        lean_source_paths,
         ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, |_| spec)?;
+    manifest.import(
+        &quire_rs::symbols::SymbolExtraction {
+            lean_source_paths,
+            ..Default::default()
+        },
+        &mut graph,
+    )?;
     quire_rs::coverage::resolve_formalizes(&mut graph, &spec, &registry, request.scope.as_path());
     Ok(graph
         .resolved_lean_formalizations()
-        .map(|(relation, criterion)| LeanProofLink {
-            path: relation.path.clone(),
-            name: relation.symbol.clone(),
-            symbol_id: relation.symbol_id.clone(),
-            criterion: quoin_quire_types::FormalizationIdentity {
-                source: criterion.source.clone(),
-                document: criterion.document.clone(),
-                id: criterion.id.clone(),
-            },
+        .filter_map(|(relation, criterion)| {
+            let declaration = graph.lean_declarations.get(&relation.symbol_id)?;
+            Some(LeanProofLink {
+                path: relation.path.clone(),
+                name: relation.symbol.clone(),
+                theorem: declaration.theorem.clone(),
+                module: declaration.module.clone(),
+                authored_id: relation.trace_id.clone(),
+                symbol_id: relation.symbol_id.clone(),
+                criterion: quoin_quire_types::FormalizationIdentity {
+                    source: criterion.source.clone(),
+                    document: criterion.document.clone(),
+                    id: criterion.id.clone(),
+                },
+            })
         })
         .collect())
 }

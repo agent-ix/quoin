@@ -300,6 +300,7 @@ fn compute_with<T>(
         spec,
         graph,
         notices,
+        ..
     } = match purpose {
         CoveragePurpose::Strict => coverage::walk(&request.scope)?,
         CoveragePurpose::DesignMatrix => coverage::walk_for_design_matrix(&request.scope)?,

@@ -1,8 +1,16 @@
-{
-  "version": "1.3.0",
-  "packagesDir": ".lake/packages",
-  "packages": [],
-  "name": "lean_proof_example",
-  "lakeDir": ".lake",
-  "fixedToolchain": false
-}
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/agent-ix/ix-trace-lean",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "cf2d8695020e0cfc5464b02e059352922835ffc3",
+   "name": "«ix-trace-lean»",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "cf2d8695020e0cfc5464b02e059352922835ffc3",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "lean_proof_example",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

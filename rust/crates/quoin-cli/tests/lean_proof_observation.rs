@@ -8,15 +8,17 @@
     reason = "fixture failures should name the missing input"
 )]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
 use quoin_evidence::lean_proofs::{
-    LEAN_COMMIT, LEAN_VERSION, ProofRejection, ProofReport, ProofResult, ProofUnavailability,
+    LEAN_COMMIT, LEAN_VERSION, PERMITTED_AXIOMS, ProofRejection, ProofReport, ProofResult,
     parse_report,
 };
+use quoin_quire::coverage::{LeanManifest, LeanNameComponent};
 use serde_json::{Value, json};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/lean-proofs");
@@ -35,11 +37,11 @@ fn git(root: &Path, arguments: &[&str]) -> String {
         .args(arguments)
         .output()
         .expect("execute git in fixture");
-    assert!(output.status.success(), "{:?}", output);
+    assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).expect("fixture Git output is UTF-8")
 }
 
-fn fixture(selections: &[Value]) -> tempfile::TempDir {
+fn fixture(modules: &[&str]) -> tempfile::TempDir {
     let scratch = tempfile::tempdir().expect("temp fixture root");
     let repo = scratch.path().join("repo");
     fs::create_dir(&repo).expect("create fixture repo");
@@ -48,10 +50,10 @@ fn fixture(selections: &[Value]) -> tempfile::TempDir {
         fs::copy(source.path(), repo.join(source.file_name())).expect("copy fixture source");
     }
     fs::write(
-        repo.join("proof-selection.json"),
-        json!({"selections": selections}).to_string(),
+        repo.join("proof-modules.json"),
+        json!({"modules": modules}).to_string(),
     )
-    .expect("write the committed selection input");
+    .expect("write the committed module list");
     git(&repo, &["init", "-q"]);
     commit(&repo);
     scratch
@@ -63,31 +65,37 @@ fn commit(repo: &Path) -> String {
     git(repo, &["rev-parse", "HEAD"]).trim().to_owned()
 }
 
-fn select(name: &str) -> Value {
-    json!({
-        "path": "Sample.lean",
-        "module": "Sample",
-        "qualified_name": name,
-        "symbol_id": format!("lean:Sample.lean::{name}"),
-        "criterion": {"source":"acceptance-criterion", "document":"spec/FR-001.md", "id":"FR-001-AC-1"}
-    })
-}
-
 fn command(scratch: &Path, toolchain: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["observe", "lean-proofs", "--repo"])
         .arg(scratch.join("repo"))
         .arg("--toolchain-dir")
         .arg(toolchain)
-        .arg("--selection")
-        .arg("proof-selection.json")
+        .args(["--modules", "proof-modules.json"])
         .output()
         .expect("execute producer")
 }
 
-fn report(output: &Output, status: i32) -> ProofReport {
+fn report(output: &Output, status: i32, scratch: &Path) -> ProofReport<LeanManifest> {
     assert_eq!(output.status.code(), Some(status), "{output:?}");
-    parse_report(&output.stdout).expect("producer returned a valid proof report")
+    let report = parse_report(&output.stdout).expect("producer returned a valid proof report");
+    let revision = git(&scratch.join("repo"), &["rev-parse", "HEAD"]);
+    ProofReport {
+        schema: report.schema,
+        modules_path: report.modules_path,
+        manifest: LeanManifest::parse(report.manifest.get().as_bytes(), revision.trim())
+            .expect("producer emitted the compiler bindings for the fixture commit"),
+        results: report.results,
+    }
+}
+
+fn refused(output: &Output, reason: &str) {
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(reason),
+        "{output:?}"
+    );
 }
 
 fn observed_toolchain() -> PathBuf {
@@ -98,107 +106,134 @@ fn observed_toolchain() -> PathBuf {
 
 #[trace("FR-240-AC-5")]
 #[test]
-fn missing_compiler_produces_an_unavailable_report() {
-    let scratch = fixture(&[select("Sample.good")]);
-    let output = command(scratch.path(), &scratch.path().join("absent"));
-    let result = report(&output, 1);
-    assert!(result.toolchain.is_none(), "{result:?}");
-    assert_eq!(
-        result
-            .observations
-            .first()
-            .expect("one unavailable observation")
-            .result,
-        ProofResult::Unavailable {
-            reason: ProofUnavailability::ToolUnavailable
-        }
+fn missing_compiler_prevents_an_admissible_report() {
+    let scratch = fixture(&["Sample"]);
+    refused(
+        &command(scratch.path(), &scratch.path().join("absent")),
+        "lean-proof-toolchain",
     );
 }
 
 #[trace("FR-240-AC-1", "FR-240-AC-2", "FR-240-AC-3")]
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
-fn checks_the_exact_theorem_and_retains_transitive_axioms() {
-    let expected = [
-        ("Sample.good", ProofResult::Checked { axioms: vec![] }),
+fn checks_exact_bindings_and_retains_transitive_axioms() {
+    let mut expected = BTreeMap::from([
         (
-            "Sample.standardAxioms",
+            ("good", "FR-001-AC-1"),
+            ProofResult::Checked { axioms: vec![] },
+        ),
+        (
+            ("good", "FR-001-AC-2"),
+            ProofResult::Checked { axioms: vec![] },
+        ),
+        (
+            ("standardAxioms", "FR-001-AC-1"),
             ProofResult::Checked {
                 axioms: vec!["Classical.choice".to_owned(), "propext".to_owned()],
             },
         ),
         (
-            "Sample.quotientSound",
+            ("quotientSound", "FR-001-AC-1"),
             ProofResult::Checked {
                 axioms: vec!["Quot.sound".to_owned()],
             },
         ),
-        ("Sample.«#x.y»", ProofResult::Checked { axioms: Vec::new() }),
-        ("Sample.«foo✝»", ProofResult::Checked { axioms: Vec::new() }),
-        ("Sample.directSorry", forbidden("sorryAx")),
-        ("Sample.usesImportedSorry", forbidden("sorryAx")),
-        ("Sample.custom", forbidden("customPick")),
-        ("Sample.usesImportedInductive", forbidden("customPick")),
         (
-            "Sample.pretend",
-            ProofResult::Rejected {
-                reason: ProofRejection::NotTheorem,
-                axioms: None,
-            },
+            ("#x.y", "FR-001-AC-1"),
+            ProofResult::Checked { axioms: Vec::new() },
         ),
         (
-            "indirectSorry",
-            ProofResult::Rejected {
-                reason: ProofRejection::WrongModule,
-                axioms: None,
-            },
+            ("foo✝", "FR-001-AC-1"),
+            ProofResult::Checked { axioms: Vec::new() },
         ),
-    ];
-    let selections: Vec<_> = expected.iter().map(|(name, _)| select(name)).collect();
-    let scratch = fixture(&selections);
+        (("directSorry", "FR-001-AC-1"), forbidden("sorryAx")),
+        (("usesImportedSorry", "FR-001-AC-1"), forbidden("sorryAx")),
+        (("custom", "FR-001-AC-1"), forbidden("customPick")),
+        (
+            ("usesImportedInductive", "FR-001-AC-1"),
+            forbidden("customPick"),
+        ),
+    ]);
+    let scratch = fixture(&["Sample", "Empty"]);
     let output = command(scratch.path(), &observed_toolchain());
-    let result = report(&output, 1);
-    assert_eq!(result.selection_path, "proof-selection.json");
-    let toolchain = result.toolchain.expect("toolchain identity was measured");
-    assert_eq!(toolchain.version, LEAN_VERSION);
-    assert_eq!(toolchain.commit, LEAN_COMMIT);
-    assert_eq!(
-        result.revision,
-        git(&scratch.path().join("repo"), &["rev-parse", "HEAD"]).trim()
-    );
-    assert_eq!(result.observations.len(), expected.len());
-    for (entry, (name, expected)) in result.observations.iter().zip(expected) {
-        assert_eq!(entry.selection.qualified_name, name);
+    let result = report(&output, 1, scratch.path());
+    assert_eq!(result.modules_path, "proof-modules.json");
+    assert_eq!(result.manifest.toolchain().version, LEAN_VERSION);
+    assert_eq!(result.manifest.toolchain().commit, LEAN_COMMIT);
+    let [empty, selected] = result.manifest.modules() else {
+        panic!("the selected module list includes an empty module");
+    };
+    assert_eq!(empty.module, "Empty");
+    assert_eq!(empty.path, "Empty.lean");
+    assert!(empty.bindings.is_empty());
+    assert_eq!(selected.module, "Sample");
+    assert_eq!(selected.path, "Sample.lean");
+    assert_eq!(result.results.len(), expected.len());
+    for (binding, result) in selected.bindings.iter().zip(result.results) {
+        let [
+            LeanNameComponent::String(namespace),
+            LeanNameComponent::String(name),
+        ] = binding.theorem.as_slice()
+        else {
+            panic!("unexpected compiled theorem name: {:?}", binding.theorem);
+        };
+        assert_eq!(namespace, "Sample");
+        assert!(binding.line.is_some());
         assert_eq!(
-            entry.selection.symbol_id,
-            format!("lean:Sample.lean::{name}")
+            Some(result),
+            expected.remove(&(name.as_str(), binding.criterion_id.as_str())),
+            "{name}"
         );
-        assert_eq!(entry.selection.criterion.id, "FR-001-AC-1");
-        assert_eq!(entry.result, expected, "{name}");
     }
+    assert!(expected.is_empty());
 }
 
 #[trace("FR-240-AC-2")]
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
 fn rejects_a_repository_axiom_with_a_pinned_name() {
-    let scratch = fixture(&[select("proof")]);
-    let repo = scratch.path().join("repo");
+    let scratch = tempfile::tempdir().expect("forged module directory");
+    let toolchain = observed_toolchain();
+    let source = scratch.path().join("Forged.lean");
+    let artifact = scratch.path().join("Forged.olean");
     fs::write(
-        repo.join("Sample.lean"),
+        source,
         "prelude\naxiom propext : ∀ p : Prop, p\ntheorem proof (p : Prop) : p := propext p\n",
     )
     .expect("write an axiom with a pinned name");
-    let revision = commit(&repo);
-    let output = command(scratch.path(), &observed_toolchain());
-    let result = report(&output, 1);
-    assert_eq!(result.revision, revision);
+    let run = || {
+        let mut command = Command::new(toolchain.join("bin/lean"));
+        command
+            .current_dir(scratch.path())
+            .env_remove("LEAN_PATH")
+            .env_remove("LEAN_SRC_PATH");
+        command
+    };
+    let build = run()
+        .args(["-o", "Forged.olean", "Forged.lean"])
+        .output()
+        .expect("build the isolated fake axiom fixture");
+    assert!(build.status.success(), "{build:?}");
+    let output = run()
+        .arg("--run")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/lean_proofs/check.lean"
+        ))
+        .args(["Forged", r#"[{"kind":"string","value":"proof"}]"#])
+        .arg(scratch.path())
+        .arg(artifact.canonicalize().expect("check the exact artifact"))
+        .args(PERMITTED_AXIOMS)
+        .output()
+        .expect("inspect the forged module");
+    assert!(output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout).expect("inspection result");
     assert_eq!(
-        result.observations.first().expect("one observation").result,
-        ProofResult::Rejected {
-            reason: ProofRejection::UntrustedAxiom,
-            axioms: Some(vec!["propext".to_owned()]),
-        },
+        result,
+        json!({
+            "outcome":"inspected", "untrusted_origin":true, "axioms":["propext"]
+        })
     );
 }
 
@@ -206,12 +241,12 @@ fn rejects_a_repository_axiom_with_a_pinned_name() {
 #[test]
 #[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
 fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
-    let scratch = fixture(&[select("Sample.good")]);
+    let scratch = fixture(&["Good"]);
     let repo = scratch.path().join("repo");
     let toolchain = observed_toolchain();
     let old = Command::new(toolchain.join("bin/lake"))
         .current_dir(&repo)
-        .args(["--no-cache", "-J", "query", "./Sample.lean:olean"])
+        .args(["--quiet", "--no-cache", "-J", "query", "@/+Good:olean"])
         .env_remove("LEAN_PATH")
         .env_remove("LEAN_SRC_PATH")
         .output()
@@ -220,49 +255,44 @@ fn stale_outputs_are_excluded_and_dirty_sources_are_refused() {
     let old_artifact: PathBuf = serde_json::from_slice(&old.stdout).expect("old artifact path");
     assert!(old_artifact.is_file());
     let valid = command(scratch.path(), &toolchain);
-    assert!(
-        report(&valid, 0)
-            .observations
-            .first()
-            .expect("initial result")
-            .result
-            .is_checked()
-    );
+    assert!(report(&valid, 0, scratch.path()).results[0].is_checked());
 
-    let source = repo.join("Sample.lean");
+    let source = repo.join("Good.lean");
     let original = fs::read_to_string(&source).expect("load previous proof");
     fs::write(
         &source,
         original.replace("good : True := trivial", "good : False := by trivial"),
     )
     .expect("break the selected proof");
-    let dirty = command(scratch.path(), &toolchain);
-    assert_eq!(
-        report(&dirty, 1)
-            .observations
-            .first()
-            .expect("dirty result")
-            .result,
-        ProofResult::Unavailable {
-            reason: ProofUnavailability::EnvironmentUnavailable
-        }
-    );
+    refused(&command(scratch.path(), &toolchain), "lean-proof-source");
 
-    let revision = commit(&repo);
-    let invalid = command(scratch.path(), &toolchain);
-    let checked = report(&invalid, 1);
-    assert_eq!(checked.revision, revision);
-    assert_eq!(
-        checked.observations.first().expect("invalid result").result,
-        ProofResult::Rejected {
-            reason: ProofRejection::BuildFailed,
-            axioms: None
-        }
-    );
+    commit(&repo);
+    refused(&command(scratch.path(), &toolchain), "lean-proof-build");
     assert!(
         old_artifact.is_file(),
         "the original valid artifact remains"
     );
+}
+
+#[trace("FR-240-AC-5", "FR-240-AC-7")]
+#[test]
+#[ignore = "requires the official Lean 4.36.0 toolchain in QUOIN_LEAN_4_36_DIR"]
+fn refuses_an_empty_inventory_and_an_unreviewed_library() {
+    let scratch = fixture(&["Empty"]);
+    let toolchain = observed_toolchain();
+    refused(
+        &command(scratch.path(), &toolchain),
+        "no formalizes bindings",
+    );
+
+    let repo = scratch.path().join("repo");
+    let lock = repo.join("lake-manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&lock).expect("fixture lock"))
+        .expect("parse committed lake manifest");
+    manifest["packages"][0]["url"] = json!("https://example.invalid/ix-trace-lean");
+    fs::write(lock, manifest.to_string()).expect("replace reviewed library origin");
+    commit(&repo);
+    refused(&command(scratch.path(), &toolchain), "lean-proof-library");
 }
 
 fn forbidden(axiom: &str) -> ProofResult {

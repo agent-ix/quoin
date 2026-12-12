@@ -27,16 +27,21 @@ private partial def collectAxioms (env : Environment) (seen : NameSet)
 private def outcome (value : String) : Json :=
   Json.mkObj [("outcome", toJson value)]
 
-private def parseName (env : Environment) (input : String) : Option Name :=
-  let context := Parser.mkInputContext input "<proof-name>"
-  let parsed := Parser.rawIdentNoAntiquot.fn.run context
-    { env, options := {} } (Parser.getTokenTable env) (Parser.mkParserState input)
-  if !parsed.allErrors.isEmpty || !context.atEnd parsed.pos then
-    none
-  else
-    match parsed.stxStack.back with
-    | .ident _ raw name _ => if raw.toString == input then some name else none
-    | _ => none
+private def readTheoremName (input : String) : Except String Name := do
+  let components ← (← Json.parse input).getArr?
+  if components.isEmpty then throw "expected a nonempty Lean name"
+  components.foldlM (init := .anonymous) fun parent component => do
+    let kind ← component.getObjValAs? String "kind"
+    let value ← component.getObjValAs? String "value"
+    match kind with
+    | "string" =>
+      if value.isEmpty then throw "expected a nonempty Lean name component"
+      return .str parent value
+    | "number" =>
+      let some number := value.toNat? | throw "expected a natural Lean name component"
+      if toString number != value then throw "expected a canonical Lean name number"
+      return .num parent number
+    | _ => throw "unknown Lean name component"
 
 private def definingModule (env : Environment) (name : Name) : Option Name :=
   (env.getModuleIdxFor? name).bind fun index => env.allImportedModuleNames[index.toNat]?
@@ -67,8 +72,7 @@ private def matchesPinnedAxiom (env pinned : Environment) (sysroot : System.File
   matchingArtifact sysroot origin
 
 private def inspect (env pinned : Environment) (sysroot : System.FilePath)
-    (expectedModule : Name) (qualifiedName : String) (permitted : List String) : IO Json := do
-  let some name := parseName env qualifiedName | return outcome "not_theorem"
+    (expectedModule name : Name) (permitted : List String) : IO Json := do
   let some (.thmInfo _) := env.checked.get.find? name | return outcome "not_theorem"
   if definingModule env name != some expectedModule then
     return outcome "wrong_module"
@@ -87,7 +91,8 @@ private def inspect (env pinned : Environment) (sysroot : System.FilePath)
       ("untrusted_origin", toJson untrustedOrigin)]
 
 unsafe def main (arguments : List String) : IO UInt32 := do
-  let moduleName :: qualifiedName :: searchPath :: artifact :: permitted := arguments | return 2
+  let moduleName :: encodedName :: searchPath :: artifact :: permitted := arguments | return 2
+  let .ok theoremName := readTheoremName encodedName | return 2
   let moduleName := moduleName.toName
   let sysroot ← IO.FS.realPath (← findSysroot)
   searchPathRef.set (← getBuiltinSearchPath sysroot)
@@ -98,5 +103,5 @@ unsafe def main (arguments : List String) : IO UInt32 := do
       IO.println (outcome "incomplete").compress
       return 0
     withImportModules #[{ module := moduleName }] {} fun env => do
-      IO.println (← inspect env pinned sysroot moduleName qualifiedName permitted).compress
+      IO.println (← inspect env pinned sysroot moduleName theoremName permitted).compress
       return 0
