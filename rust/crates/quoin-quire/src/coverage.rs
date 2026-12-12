@@ -244,6 +244,66 @@ pub(crate) fn coverage_error(error: quire_rs::CoverageError) -> Error {
     }
 }
 
+/// A resolved Lean theorem relation and its exact Quire criterion identity.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LeanProofLink {
+    /// Defining source file, relative to the repository root.
+    pub path: String,
+    /// Qualified Lean name.
+    pub name: String,
+    /// Stable Quire identity of the theorem.
+    pub symbol_id: String,
+    /// Resolved authored criterion row.
+    pub criterion: quoin_quire_types::FormalizationIdentity,
+}
+
+/// Why a committed Lean trace graph could not be projected.
+#[derive(Debug, thiserror::Error)]
+pub enum LeanProofLinksError {
+    /// Quire could not walk the selected scope or its trace model.
+    #[error(transparent)]
+    Walk(#[from] Error),
+    /// Quire could not identify the selected corpus.
+    #[error(transparent)]
+    Corpus(#[from] quire_rs::corpus::CorpusError),
+}
+
+/// Resolve the Lean-only proof links in the selected committed scope.
+///
+/// # Errors
+///
+/// Returns the walk or corpus error if the trace model or scope is unavailable.
+#[implements("FR-241-AC-3")]
+pub fn lean_proof_links(
+    request: &Request,
+    authority: &str,
+) -> std::result::Result<Vec<LeanProofLink>, LeanProofLinksError> {
+    let spec = quire_rs::Spec::from_members(vec![quire_rs::corpus::CorpusMember {
+        identity: Some(authority.to_owned()),
+        load: quire_rs::load_repo(&request.scope.document_root()?),
+    }])?;
+    let Walked {
+        registry,
+        spec,
+        mut graph,
+        ..
+    } = walk_with_dropped_relation_policy_and_spec_loader(request, false, |_| spec)?;
+    quire_rs::coverage::resolve_formalizes(&mut graph, &spec, &registry, request.scope.as_path());
+    Ok(graph
+        .resolved_lean_formalizations()
+        .map(|(relation, criterion)| LeanProofLink {
+            path: relation.path.clone(),
+            name: relation.symbol.clone(),
+            symbol_id: relation.symbol_id.clone(),
+            criterion: quoin_quire_types::FormalizationIdentity {
+                source: criterion.source.clone(),
+                document: criterion.document.clone(),
+                id: criterion.id.clone(),
+            },
+        })
+        .collect())
+}
+
 /// One test symbol and one trace id it verifies.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TestTrace {

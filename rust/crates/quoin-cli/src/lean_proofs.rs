@@ -11,6 +11,7 @@ use quoin_evidence::lean_proofs::{
     parse_report, parse_selections, validate_selection_path,
 };
 
+pub(crate) mod intake;
 mod snapshot;
 mod tools;
 

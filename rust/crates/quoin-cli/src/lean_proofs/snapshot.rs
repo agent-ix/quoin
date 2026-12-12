@@ -40,6 +40,32 @@ pub(super) fn committed_selection(repo: &Path, revision: &str, path: &str) -> Op
     trusted_git::read(repo, &["cat-file", "blob", &object])
 }
 
+pub(super) fn materialize_source(repo: &Path, revision: &str, directory: &Path) -> Option<PathBuf> {
+    let root = directory.join("source");
+    let args = [
+        OsStr::new("clone"),
+        OsStr::new("--no-local"),
+        OsStr::new("--no-tags"),
+        OsStr::new("--no-checkout"),
+        OsStr::new("--depth=1"),
+        OsStr::new("--"),
+        repo.as_os_str(),
+        root.as_os_str(),
+    ];
+    if !trusted_git::command(repo, &args)
+        .output()
+        .ok()?
+        .status
+        .success()
+        || head(&root).as_deref() != Some(revision)
+        || !source_tree(&root, revision)
+        || trusted_git::read(&root, &["checkout", "--detach", revision]).is_none()
+    {
+        return None;
+    }
+    root.canonicalize().ok()
+}
+
 pub(super) struct Snapshot {
     directory: tempfile::TempDir,
     pub(super) root: PathBuf,
@@ -57,29 +83,7 @@ impl Snapshot {
             return None;
         }
         let directory = tempfile::tempdir().ok()?;
-        let root = directory.path().join("source");
-        let args = [
-            OsStr::new("clone"),
-            OsStr::new("--no-local"),
-            OsStr::new("--no-tags"),
-            OsStr::new("--no-checkout"),
-            OsStr::new("--depth=1"),
-            OsStr::new("--"),
-            repo.as_os_str(),
-            root.as_os_str(),
-        ];
-        if !trusted_git::command(repo, &args)
-            .output()
-            .ok()?
-            .status
-            .success()
-            || head(&root).as_deref() != Some(revision)
-            || !source_tree(&root, revision)
-            || trusted_git::read(&root, &["checkout", "--detach", revision]).is_none()
-        {
-            return None;
-        }
-        let root = root.canonicalize().ok()?;
+        let root = materialize_source(repo, revision, directory.path())?;
         let toolchain = read_regular_file_bounded(&root.join("lean-toolchain"), 1024).ok()?;
         let toolchain = std::str::from_utf8(&toolchain).ok()?;
         if toolchain.trim() != format!("leanprover/lean4:v{LEAN_VERSION}") {
