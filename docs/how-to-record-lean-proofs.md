@@ -8,13 +8,17 @@ description: Trace a Lean theorem, sign its proof check in CI, and review the re
 
 Record which Lean theorem formalizes a criterion and whether its proof passed. Quire resolves the link. Quoin checks the selected theorem in CI and verifies the signed observation before retaining it.
 
-## Trace the theorem
+## Before you start
 
 Copy the [Lake example](examples/lean-proofs/) into a new repository root and commit its files. Run the commands from that root.
 
-Use Lean 4.36.0 and Engineering Assurance 0.14.1 or later. Install Quire 0.55.0 or later and a Quoin release that exposes `observe lean-proofs`.
+Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and Quire `v0.55.0` or later. Install a Quoin release that exposes `observe lean-proofs`.
 
 Set `ISO_MODULE` and `PROCESS_MODULE` to the installed ISO and process module directories. Use the process module release whose manifest declares the Lean `formalizes` marker.
+
+## Trace the theorem
+
+1. Resolve the criterion's theorem link with Quire.
 
 ```bash
 quire --version
@@ -27,7 +31,7 @@ The `formalizes` result names `Demo.reverse_empty` in `Proof.lean`. The committe
 
 ## Check and sign the proof in CI
 
-In the consumer CI checkout, set `LEAN_DIR` to the extracted Lean 4.36.0 distribution. Write the report to the runner's temporary directory.
+2. Set `LEAN_DIR` to the extracted Lean distribution in CI. Write the report to the runner's temporary directory.
 
 ```bash
 quoin observe lean-proofs --repo . --selection proof-selection.json \
@@ -38,15 +42,20 @@ A report with a rejected or unavailable result still contains complete JSON and 
 
 Use a GitHub Actions workflow enrolled as an `execution_observer` on the protected base branch. Set the signing job's `id-token` and `attestations` permissions to `write`. Sign the report with the following inputs to `actions/attest`.
 
-- Subject name `lean-proof-observation.json` with the SHA-256 of the exact report file.
-- Predicate type `application/vnd.agent-ix.execution-observation.v1+json`.
-- Predicate value `{"version":1,"kind":"quoin.lean-proof-observation/v1"}`.
+```bash
+cd "$RUNNER_TEMP"
+sha256sum lean-proof-observation.json > lean-proof-subjects.sha256
+```
 
-Keep the report and the action's bundle together as CI artifacts. [Enroll an execution observer](how-to-record-ci-observations.md#name-the-trusted-workflow)
+- `subject-checksums` points to the generated checksum file.
+- `predicate-type` is `application/vnd.agent-ix.execution-observation.v1+json`.
+- `predicate` is `{"version":1,"kind":"quoin.lean-proof-observation/v1"}`.
+
+Save the action's bundle as `observation.sigstore.json` and keep it with the report as CI artifacts. [Enroll an execution observer](how-to-record-ci-observations.md#name-the-trusted-workflow)
 
 ## Retain and view the result
 
-Check out the same commit. Set `PROOF_ARTIFACTS` to the directory outside the checkout that contains the report and its bundle. Set `EA` to the absolute path of the Engineering Assurance executable.
+3. Check out the same commit. Set `PROOF_ARTIFACTS` to the directory outside the checkout that contains the report and its bundle. Set `EA` to the absolute path of the Engineering Assurance executable.
 
 ```bash
 quoin evidence record-lean-proofs --repo . --module "$ISO_MODULE" --module "$PROCESS_MODULE" \
@@ -60,4 +69,6 @@ quoin evidence lean-proofs --repo . --module "$ISO_MODULE" --module "$PROCESS_MO
   --engineering-assurance "$EA" --json
 ```
 
-For the example, the view lists `Demo.reverse_empty` as `checked` for `FR-001-AC-1`. It also presents rejected and unavailable checks with their reasons. Proof observations do not change matrix coverage.
+## Result
+
+For the example, the view lists `Demo.reverse_empty` as `checked` for `FR-001-AC-1`. It presents rejected and unavailable checks with their reasons.
