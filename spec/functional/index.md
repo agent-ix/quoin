@@ -215,3 +215,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-232: The dossier device description identifies the device from its authored records](./FR-232-dossier-device-description.md)
 - [FR-233: Define the dossier product-source record contract](./FR-233-dossier-product-source-record-contract.md)
 - [FR-239: Generate an assurance report from frozen evidence](./FR-239-frozen-evidence-assurance-report.md)
+
+- [FR-240: Produce a revision-bound Lean proof observation](./FR-240-lean-proof-observation.md)
