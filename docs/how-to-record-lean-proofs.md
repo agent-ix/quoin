@@ -12,9 +12,9 @@ Record which Lean theorem formalizes a criterion and whether its proof passed. Q
 
 Copy the [Lake example](examples/lean-proofs/) into a new repository root and commit its files. Run the commands from that root.
 
-Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and Quire `v0.55.0` or later. Install a Quoin release that exposes `observe lean-proofs`.
+Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and Quire `v0.55.0` with engine `v0.66.1` or later. Install a Quoin release that exposes `observe lean-proofs`.
 
-Set `ISO_MODULE` and `PROCESS_MODULE` to the installed ISO and process module directories. Use the process module release whose manifest declares the Lean `formalizes` marker.
+Set `ISO_MODULE` and `PROCESS_MODULE` to the installed ISO and process module directories. Use the process module `v0.40.0` or later, which declares the Lean `formalizes` marker.
 
 ## Trace the theorem
 
