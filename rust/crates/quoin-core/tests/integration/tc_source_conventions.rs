@@ -621,6 +621,12 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
         "ea",
         "engineering-assurance",
     ),
+    // The Lean adapter resolves lean, lake and leanchecker within --toolchain-dir.
+    (
+        "quoin-cli/src/lean_proofs/tools.rs",
+        "executable",
+        "$CONFIGURED_TOOL",
+    ),
     (
         "quoin-cli/src/flow/provider.rs",
         "executable",
