@@ -50,8 +50,9 @@ committed Lake dependency manifest, reject dependency changes and artifacts
 outside the isolated build and pinned installation, and disable access to
 existing project, package, and shared artifact caches.
 
-The producer SHALL run the package-qualified exporter from the reviewed
-`ix-trace-lean` revision. It SHALL require the export to name the reviewed
+The producer SHALL read the native bindings using the reviewed
+`ix-trace-lean` library from the same compiled artifacts used for replay and
+proof inspection. It SHALL require the export to name the reviewed
 revision, the observed compiler, and exactly the selected modules. It SHALL
 verify that exported source paths belong to the committed source tree and
 name the exact Lake modules. If the build or export cannot establish a
@@ -85,7 +86,7 @@ structured theorem inspection.
 | FR-240-AC-4 | Given a previous valid build artifact and a changed committed source with an invalid proof, the producer checks the changed revision and cannot emit checked for it. | Test |
 | FR-240-AC-5 | Given an unavailable tool, failed or incomplete module export, or a complete export with no bindings, the producer fails with a reason and emits no admissible observation. An unavailable inspection after a successful export yields an unavailable result. | Test |
 | FR-240-AC-6 | Given an invalid observation version or shape, duplicate binding, missing or extra result, or an incoherent status/axiom combination, the pure validator refuses the report. | Test |
-| FR-240-AC-7 | Given an edited or untracked reviewed input, an escaping project artifact, a shadowing exporter, or a missing, changed, or unsupported dependency lock, the producer cannot emit a checked result from those inputs. | Test |
+| FR-240-AC-7 | Given an edited or untracked reviewed input, an escaping project artifact, a shadowed tracing library, or a missing, changed, or unsupported dependency lock, the producer cannot emit a checked result from those inputs. | Test |
 
 ## Dependencies
 
