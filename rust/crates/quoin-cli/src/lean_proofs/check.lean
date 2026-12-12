@@ -46,9 +46,13 @@ private def inspect (env : Environment) (expectedModule : Name) (qualifiedName :
   | _ => outcome "not_theorem"
 
 unsafe def main (arguments : List String) : IO UInt32 := do
-  let [moduleName, qualifiedName] := arguments | return 2
+  let [moduleName, qualifiedName, searchPath, artifact] := arguments | return 2
   let moduleName := moduleName.toName
-  initSearchPath (← findSysroot)
+  initSearchPath (← findSysroot) (System.SearchPath.parse searchPath)
+  let observed ← IO.FS.realPath (← findOLean moduleName)
+  if observed.toString != artifact then
+    IO.println (outcome "incomplete").compress
+    return 0
   withImportModules #[{ module := moduleName }] {} fun env => do
     IO.println (inspect env moduleName qualifiedName).compress
     return 0

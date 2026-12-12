@@ -117,7 +117,7 @@ impl<'a> Tools<'a> {
         fs::write(&prepared.helper, CHECKER).map_err(|_| unavailable)?;
         let output = prepared.lake(["env"]).map_err(|_| unavailable)?;
         if !output.status.success()
-            || !prepared.isolated_search_path(&output.stdout)
+            || prepared.isolated_search_path(&output.stdout).is_none()
             || !snapshot.source_dependencies()
         {
             return Err(unavailable);
@@ -165,25 +165,37 @@ impl Prepared<'_> {
         if !artifact.is_file() || !self.snapshot.owns(&artifact) || !self.snapshot.matches_lock() {
             return unavailable(ProofUnavailability::EnvironmentUnavailable);
         }
-        let Ok(replay) = self.lake([
-            OsStr::new("env"),
-            self.tools.kernel.as_os_str(),
-            OsStr::new("--fresh"),
-            OsStr::new(&selection.module),
-        ]) else {
+        let Ok(artifact) = artifact.canonicalize() else {
+            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+        };
+        let Ok(environment) = self.lake(["env"]) else {
+            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+        };
+        let Some(search_path) = self.isolated_search_path(&environment.stdout) else {
+            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+        };
+        if !environment.status.success() {
+            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+        }
+        let Ok(replay) = process(&self.tools.kernel, &self.snapshot.root)
+            .env("LEAN_PATH", &search_path)
+            .args(["--fresh", &selection.module])
+            .output()
+        else {
             return unavailable(ProofUnavailability::ToolUnavailable);
         };
         if !replay.status.success() {
             return rejected(ProofRejection::KernelRejected);
         }
-        let Ok(observed) = self.lake([
-            OsStr::new("env"),
-            self.tools.compiler.as_os_str(),
-            OsStr::new("--run"),
-            self.helper.as_os_str(),
-            OsStr::new(&selection.module),
-            OsStr::new(&selection.qualified_name),
-        ]) else {
+        // The helper is itself elaborated with the pinned system imports.
+        // Introduce the project path only inside the running helper.
+        let Ok(observed) = process(&self.tools.compiler, &self.snapshot.root)
+            .arg("--run")
+            .arg(&self.helper)
+            .args([&selection.module, &selection.qualified_name, &search_path])
+            .arg(artifact)
+            .output()
+        else {
             return unavailable(ProofUnavailability::InspectionUnavailable);
         };
         if !self.snapshot.matches_lock() {
@@ -213,18 +225,18 @@ impl Prepared<'_> {
             .output()
     }
 
-    fn isolated_search_path(&self, environment: &[u8]) -> bool {
-        let Ok(environment) = std::str::from_utf8(environment) else {
-            return false;
-        };
-        ["LEAN_PATH=", "LEAN_SRC_PATH="].iter().all(|key| {
-            environment
+    fn isolated_search_path(&self, environment: &[u8]) -> Option<String> {
+        let environment = std::str::from_utf8(environment).ok()?;
+        let setting = |key| {
+            let value = environment
                 .lines()
-                .find_map(|line| line.strip_prefix(key))
-                .is_some_and(|value| {
-                    std::env::split_paths(value).all(|path| self.isolated_path(&path))
-                })
-        })
+                .find_map(|line| line.strip_prefix(key))?;
+            std::env::split_paths(value)
+                .all(|path| self.isolated_path(&path))
+                .then_some(value)
+        };
+        setting("LEAN_SRC_PATH=")?;
+        setting("LEAN_PATH=").map(str::to_owned)
     }
 
     fn isolated_path(&self, path: &Path) -> bool {
@@ -244,6 +256,15 @@ impl Prepared<'_> {
 fn process(executable: &Path, directory: &Path) -> Command {
     let mut command = Command::new(executable);
     command.current_dir(directory).stdin(Stdio::null());
+    if let Some(bin) = executable.parent() {
+        let existing = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(
+            std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&existing)),
+        ) {
+            command.env("PATH", path);
+        }
+    }
+
     for (key, _) in std::env::vars_os() {
         if key.to_str().is_some_and(|key| {
             ["LEAN_", "LAKE_", "ELAN_", "LD_", "DYLD_", "GIT_"]
