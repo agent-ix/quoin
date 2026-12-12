@@ -4,10 +4,10 @@
 //! Materialize only the selected Git revision and lock the Lake source inputs.
 
 use std::ffi::OsStr;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use ix_trace_rs::implements;
+use quoin_store::bounded_read::read_regular_file_bounded;
 use quoin_store::trusted_git::{self, Content, Untracked};
 use serde::Deserialize;
 
@@ -43,6 +43,7 @@ pub(super) fn committed_selection(repo: &Path, revision: &str, path: &str) -> Op
 pub(super) struct Snapshot {
     directory: tempfile::TempDir,
     pub(super) root: PathBuf,
+    revision: String,
     manifest: Vec<u8>,
     lock: LakeManifest,
 }
@@ -79,14 +80,13 @@ impl Snapshot {
             return None;
         }
         let root = root.canonicalize().ok()?;
-        let toolchain = fs::read_to_string(root.join("lean-toolchain")).ok()?;
+        let toolchain = read_regular_file_bounded(&root.join("lean-toolchain"), 1024).ok()?;
+        let toolchain = std::str::from_utf8(&toolchain).ok()?;
         if toolchain.trim() != format!("leanprover/lean4:v{LEAN_VERSION}") {
             return None;
         }
-        let manifest = fs::read(root.join(MANIFEST)).ok()?;
-        if manifest.len() > MAX_REPORT_BYTES {
-            return None;
-        }
+        let manifest =
+            read_regular_file_bounded(&root.join(MANIFEST), MAX_REPORT_BYTES as u64).ok()?;
         let lock: LakeManifest = serde_json::from_slice(&manifest).ok()?;
         if !relative(&lock.packages_dir)
             || !relative(&lock.lake_dir)
@@ -105,6 +105,7 @@ impl Snapshot {
         Some(Self {
             directory,
             root,
+            revision: revision.to_owned(),
             manifest,
             lock,
         })
@@ -115,12 +116,17 @@ impl Snapshot {
     }
 
     pub(super) fn matches_lock(&self) -> bool {
-        fs::read(self.root.join(MANIFEST)).is_ok_and(|current| current == self.manifest)
+        read_regular_file_bounded(&self.root.join(MANIFEST), MAX_REPORT_BYTES as u64)
+            .is_ok_and(|current| current == self.manifest)
     }
 
     #[implements("FR-240-AC-7")]
     pub(super) fn source_dependencies(&self) -> bool {
         self.matches_lock()
+            && head(&self.root).as_deref() == Some(self.revision.as_str())
+            && trusted_git::matches_head(&self.root, &[":/"], Untracked::Ignored, Content::Exact)
+                == Some(true)
+            && no_extra_lean_source(&self.root, self.lock.packages_dir.to_str())
             && self.lock.packages.iter().all(|package| match package {
                 LakePackage::Git { name, rev } => {
                     let path = self.root.join(&self.lock.packages_dir).join(name);
@@ -130,9 +136,10 @@ impl Snapshot {
                         && trusted_git::matches_head(
                             &path,
                             &[":/"],
-                            Untracked::MustBeIgnored,
+                            Untracked::Ignored,
                             Content::Exact,
                         ) == Some(true)
+                        && no_extra_lean_source(&path, None)
                 }
                 LakePackage::Path { dir } => self.owns(&self.root.join(dir)),
             })
@@ -142,6 +149,13 @@ impl Snapshot {
         path.canonicalize()
             .is_ok_and(|path| path.starts_with(&self.root))
     }
+}
+
+fn no_extra_lean_source(root: &Path, package_directory: Option<&str>) -> bool {
+    let mut args = vec!["ls-files", "--others", "-z", "--", ":(top,glob)**/*.lean"];
+    let excluded = package_directory.map(|path| format!(":(exclude,top,literal){path}"));
+    args.extend(excluded.as_deref());
+    trusted_git::read(root, &args).is_some_and(|listed| listed.is_empty())
 }
 
 /// Only these fields matter to the proof boundary. Lake owns the rest of its

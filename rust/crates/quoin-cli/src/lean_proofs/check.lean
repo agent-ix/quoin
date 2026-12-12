@@ -27,23 +27,30 @@ private partial def collectAxioms (env : Environment) (seen : NameSet)
 private def outcome (value : String) : Json :=
   Json.mkObj [("outcome", toJson value)]
 
+private def parseName (env : Environment) (input : String) : Option Name :=
+  let context := Parser.mkInputContext input "<proof-name>"
+  let parsed := Parser.rawIdentNoAntiquot.fn.run context
+    { env, options := {} } (Parser.getTokenTable env) (Parser.mkParserState input)
+  if !parsed.allErrors.isEmpty || !context.atEnd parsed.pos then
+    none
+  else
+    match parsed.stxStack.back with
+    | .ident _ raw name _ => if raw.toString == input then some name else none
+    | _ => none
+
 private def inspect (env : Environment) (expectedModule : Name) (qualifiedName : String) :
-    Json :=
-  let declarations := env.constants.map₁.toList.filter (fun (name, _) =>
-    name.toString == qualifiedName)
-  match declarations with
-  | [(name, .thmInfo _)] =>
-    if (env.getModuleIdxFor? name).bind (fun index =>
-        env.allImportedModuleNames[index.toNat]?) != some expectedModule then
-      outcome "wrong_module"
-    else
-      match collectAxioms env {} [name] {} with
-      | .error _ => outcome "incomplete"
-      | .ok axioms =>
-        Json.mkObj [
-          ("outcome", toJson "inspected"),
-          ("axioms", toJson (axioms.toArray.map Name.toString))]
-  | _ => outcome "not_theorem"
+    Json := Id.run do
+  let some name := parseName env qualifiedName | return outcome "not_theorem"
+  let some (.thmInfo _) := env.checked.get.find? name | return outcome "not_theorem"
+  if (env.getModuleIdxFor? name).bind (fun index =>
+      env.allImportedModuleNames[index.toNat]?) != some expectedModule then
+    return outcome "wrong_module"
+  match collectAxioms env {} [name] {} with
+  | .error _ => return outcome "incomplete"
+  | .ok axioms =>
+    return Json.mkObj [
+      ("outcome", toJson "inspected"),
+      ("axioms", toJson (axioms.toArray.map Name.toString))]
 
 unsafe def main (arguments : List String) : IO UInt32 := do
   let [moduleName, qualifiedName, searchPath, artifact] := arguments | return 2

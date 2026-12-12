@@ -59,14 +59,18 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .ok_or("Lean proof selection is absent from this revision or exceeds the input ceiling")?;
     let selections = parse_selections(&selection).map_err(|error| error.to_string())?;
     let toolchain = tools::Toolchain::observe(path("toolchain-dir")?);
-    let workspace = snapshot::Snapshot::materialize(&repo, &revision);
-    let prepared = toolchain.available().and_then(|tools| {
+    let tools = toolchain.available();
+    let workspace = tools
+        .as_ref()
+        .ok()
+        .and_then(|_| snapshot::Snapshot::materialize(&repo, &revision));
+    let prepared = tools.and_then(|tools| {
         let workspace = workspace
             .as_ref()
             .ok_or(ProofUnavailability::EnvironmentUnavailable)?;
         tools.prepare(workspace)
     });
-    let observations = selections
+    let mut observations: Vec<_> = selections
         .selections
         .into_iter()
         .map(|selection| {
@@ -77,6 +81,17 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             ProofObservation { selection, result }
         })
         .collect();
+    if prepared.is_ok()
+        && workspace
+            .as_ref()
+            .is_some_and(|workspace| !workspace.source_dependencies())
+    {
+        for observation in &mut observations {
+            observation.result = ProofResult::Unavailable {
+                reason: ProofUnavailability::EnvironmentUnavailable,
+            };
+        }
+    }
 
     let report = ProofReport {
         schema: ProofReportSchema::V1,

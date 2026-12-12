@@ -119,6 +119,8 @@ fn missing_compiler_produces_an_unavailable_report() {
 fn checks_the_exact_theorem_and_retains_transitive_axioms() {
     let expected = [
         ("Sample.good", ProofResult::Checked { axioms: vec![] }),
+        ("Sample.«#x.y»", ProofResult::Checked { axioms: Vec::new() }),
+        ("Sample.«foo✝»", ProofResult::Checked { axioms: Vec::new() }),
         ("Sample.directSorry", forbidden("sorryAx")),
         ("Sample.usesImportedSorry", forbidden("sorryAx")),
         ("Sample.custom", forbidden("customPick")),
