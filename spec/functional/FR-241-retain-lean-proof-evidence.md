@@ -35,9 +35,9 @@ changes the Contract IR formalization input.
 - The signed execution observation binds the SHA-256 of the exact report
   bytes under the subject name `lean-proof-observation.json`. Its
   authenticated predicate has version `1` and kind
-  `quoin.lean-proof-observation/v1`.
+  `quoin.lean-proof-observation/v2`.
 - Intake stores one immutable record containing the exact report and
-  bundle at `spec/evidence/lean-proofs/<revision>/<digest>.json`, where
+  bundle at `spec/evidence/lean-proofs/v2/<revision>/<digest>.json`, where
   `digest` is the SHA-256 of the original report bytes.
 
 ## Behavior
@@ -49,12 +49,14 @@ untracked files. Quoin compares tracked source inputs even when they
 share a directory with the evidence output. Files produced by this
 intake and outside the selected inputs do not make replay dirty.
 
-Quoin SHALL read the named selection from the committed tree and require
-the report's observations to match its exact selected tuples. It SHALL
-match the theorem symbol and complete criterion identity against the
-resolved Quire formalization graph of the same committed tree. Quoin
-uses the committed selection for the defining Lake module. The producer
-has independently matched that module against the exact built source.
+Quoin SHALL read the named module list from the committed tree and
+require the signed trace manifest to name exactly those modules. It SHALL
+require the exported paths to be committed Lean files and independently
+resolve every authored criterion ID against the Quire inventory for the
+committed tree and named repository. An unknown or ambiguous criterion
+refuses the report. Each result is associated with its exact structured
+Lean theorem name and resolved criterion. The authenticated producer has
+matched each defining Lake module against the exact built source.
 
 Quoin SHALL authenticate the bundle through Engineering Assurance's
 protected-base workflow identity policy. It SHALL require the certificate's
@@ -71,9 +73,9 @@ no credit or coverage changes.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-241-AC-1 | A report whose signature, revision, selection, exact theorem and criterion all match is stored once. Repeating its intake returns the same record even after the evidence file exists. | Test |
+| FR-241-AC-1 | A report whose signature, revision, module list, exported bindings and criterion resolutions all match is stored once. Repeating its intake returns the same record even after the evidence file exists. | Test |
 | FR-241-AC-2 | An invalid or untrusted bundle, wrong signed commit, changed report, or wrong signed purpose is refused without writing the record. | Test |
-| FR-241-AC-3 | A stale revision, edited tracked input, untracked reviewed input, wrong committed module, or unresolved or mismatched theorem-and-criterion relation is refused without writing the record. | Test |
+| FR-241-AC-3 | A stale revision, edited tracked input, untracked reviewed input, mismatch with the committed modules or source paths, or unknown or ambiguous authored criterion is refused without writing the record. | Test |
 | FR-241-AC-4 | The view groups checked outcomes and failures by exact current criterion and refuses a corrupted retained record. A prior revision is absent from the current view. | Test |
 | FR-241-AC-5 | Recording or viewing Lean evidence does not write suite, matrix, or obligation bindings and leaves FR-205 ingestion unchanged. | Test |
 

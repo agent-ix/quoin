@@ -2,5 +2,10 @@ name = "lean_proof_example"
 version = "0.1.0"
 defaultTargets = ["Proof"]
 
+[[require]]
+name = "ix-trace-lean"
+git = "https://github.com/agent-ix/ix-trace-lean"
+rev = "cf2d8695020e0cfc5464b02e059352922835ffc3"
+
 [[lean_lib]]
 name = "Proof"

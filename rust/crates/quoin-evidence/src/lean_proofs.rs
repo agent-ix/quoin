@@ -3,11 +3,9 @@
 
 //! The versioned Lean proof observation shared by production and intake.
 
-use std::collections::BTreeSet;
-
 use ix_trace_rs::implements;
-use quoin_quire_types::FormalizationIdentity;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 /// The only Lean version the producer accepts as a checking toolchain.
 pub const LEAN_VERSION: &str = "4.36.0";
@@ -15,8 +13,8 @@ pub const LEAN_VERSION: &str = "4.36.0";
 pub const LEAN_COMMIT: &str = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9";
 /// The producer's maximum input and output JSON size in bytes.
 pub const MAX_REPORT_BYTES: usize = 1024 * 1024;
-/// The maximum number of selected criterion/theorem pairs per report.
-const MAX_SELECTIONS: usize = 256;
+/// Maximum number of modules or proof results in one invocation.
+pub const MAX_ENTRIES: usize = 256;
 
 /// Axiom names that can pass after the producer verifies their pinned origin.
 pub const PERMITTED_AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];
@@ -39,62 +37,34 @@ impl LeanToolchain {
     }
 }
 
-/// A consumer-selected theorem and the exact Quire criterion it formalizes.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProofSelection {
-    /// Repository-relative Lean source file, with slash separators.
-    pub path: String,
-    /// The defining Lake module name.
-    pub module: String,
-    /// The canonical spelling of the qualified Lean theorem name.
-    pub qualified_name: String,
-    /// Quire's stable declaration identity.
-    pub symbol_id: String,
-    /// The authored coverage-row identity.
-    pub criterion: FormalizationIdentity,
-}
-
-/// Selection input for the producer. It asserts no check result.
+/// Committed Lake modules selected for export and proof checking.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProofSelections {
-    /// Criterion/theorem pairs in the requested order.
-    pub selections: Vec<ProofSelection>,
+pub struct ProofModules {
+    /// Exact, case-sensitive Lake module names, sorted after parsing.
+    pub modules: Vec<String>,
 }
 
-/// One observation report, selected and checked against a single revision.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One observation report. The Quire boundary validates the embedded compiler export.
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProofReport {
+pub struct ProofReport<M = Box<RawValue>> {
     /// The report schema version.
     pub schema: ProofReportSchema,
-    /// Full Git object id for the source snapshot.
-    pub revision: String,
-    /// Path of the committed JSON document that selected the theorem pairs.
-    pub selection_path: String,
-    /// Observed compiler identity, if the compiler could be identified.
-    pub toolchain: Option<LeanToolchain>,
-    /// Results in the order the consumer selected them.
-    pub observations: Vec<ProofObservation>,
+    /// Path of the committed JSON document that selected the modules.
+    pub modules_path: String,
+    /// Complete compiler export, including the source revision and toolchain.
+    pub manifest: M,
+    /// One result per native binding, in order across the manifest's modules.
+    pub results: Vec<ProofResult>,
 }
 
 /// The closed set of formats understood by this producer and its reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProofReportSchema {
-    /// The first revision-bound theorem observation.
-    #[serde(rename = "quoin.lean-proof-observation/v1")]
-    V1,
-}
-
-/// One selected theorem and observed result.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProofObservation {
-    /// The exact selection, without normalization.
-    pub selection: ProofSelection,
-    /// The outcome from the isolated build and proof inspection.
-    pub result: ProofResult,
+    /// Compiler-authored theorem bindings with results.
+    #[serde(rename = "quoin.lean-proof-observation/v2")]
+    V2,
 }
 
 /// A theorem check outcome. A complete axiom set is present when inspected.
@@ -125,8 +95,6 @@ pub enum ProofResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProofRejection {
-    /// The exact defining module failed to build.
-    BuildFailed,
     /// Fresh kernel replay refused the resulting module.
     KernelRejected,
     /// The selected name did not denote exactly one theorem.
@@ -147,8 +115,6 @@ pub enum ProofUnavailability {
     ToolUnavailable,
     /// The observed compiler identity did not match the pinned release.
     WrongToolchain,
-    /// The reviewed input or isolated build boundary could not be established.
-    EnvironmentUnavailable,
     /// Lean did not produce a complete axiom inspection.
     InspectionUnavailable,
 }
@@ -194,14 +160,11 @@ pub enum ProofFormatError {
     /// Input is not an instance of the closed versioned shape.
     #[error("lean-proof-format: JSON does not match the expected format")]
     Format,
-    /// The selected revision is not a full Git object id.
-    #[error("lean-proof-revision: expected a full lowercase Git object id")]
-    Revision,
-    /// The selected theorem or criterion identities are malformed.
-    #[error("lean-proof-selection: invalid or duplicate theorem selection")]
-    Selection,
-    /// A toolchain or result is inconsistent with the proof policy.
-    #[error("lean-proof-outcome: inconsistent toolchain or proof result")]
+    /// The module list path or selected modules are malformed.
+    #[error("lean-proof-modules: invalid module list path or empty, invalid or duplicate modules")]
+    Modules,
+    /// The results are inconsistent with the proof policy.
+    #[error("lean-proof-outcome: missing, excessive or inconsistent proof results")]
     Outcome,
 }
 
@@ -212,38 +175,43 @@ fn read_json<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, ProofFormatEr
     serde_json::from_slice(bytes).map_err(|_| ProofFormatError::Format)
 }
 
-/// Read and validate the producer's selection input.
+/// Read and validate the producer's committed module list.
 ///
 /// # Errors
-///
-/// Returns the format, size, or selection refusal without touching a checkout.
+/// Returns a format, size, or module list refusal without touching a checkout.
 #[implements("FR-240-AC-6")]
-pub fn parse_selections(bytes: &[u8]) -> Result<ProofSelections, ProofFormatError> {
-    let input: ProofSelections = read_json(bytes)?;
-    validate_selections(input.selections.iter())?;
+pub fn parse_modules(
+    bytes: &[u8],
+    valid_name: impl Fn(&str) -> bool,
+) -> Result<ProofModules, ProofFormatError> {
+    let mut input: ProofModules = read_json(bytes)?;
+    if !(1..=MAX_ENTRIES).contains(&input.modules.len())
+        || input.modules.iter().any(|module| !valid_name(module))
+    {
+        return Err(ProofFormatError::Modules);
+    }
+    input.modules.sort_unstable();
+    if input
+        .modules
+        .windows(2)
+        .any(|pair| matches!(pair, [first, second] if first == second))
+    {
+        return Err(ProofFormatError::Modules);
+    }
     Ok(input)
 }
 
-/// Read and validate a report before producing or admitting its bytes.
+/// Validate a report envelope before handing its compiler export to Quire.
 ///
 /// # Errors
-///
-/// Returns a stable refusal when the shape, revision, selections, or outcomes
-/// are inconsistent. Repository identity and signature are checked by intake.
+/// Returns a refusal for an invalid shape, path or proof result. The receiver
+/// validates the compiler export, result correspondence and Git revision.
 #[implements("FR-240-AC-6")]
 pub fn parse_report(bytes: &[u8]) -> Result<ProofReport, ProofFormatError> {
     let report: ProofReport = read_json(bytes)?;
-    if !matches!(report.revision.len(), 40 | 64) || !lower_hex(&report.revision) {
-        return Err(ProofFormatError::Revision);
-    }
-    validate_selection_path(&report.selection_path)?;
-    validate_selections(report.observations.iter().map(|entry| &entry.selection))?;
-    if report.toolchain.as_ref().is_some_and(|toolchain| {
-        !label(&toolchain.version) || toolchain.commit.len() != 40 || !lower_hex(&toolchain.commit)
-    }) || report
-        .observations
-        .iter()
-        .any(|entry| !valid_result(&entry.result, report.toolchain.as_ref()))
+    validate_modules_path(&report.modules_path)?;
+    if !(1..=MAX_ENTRIES).contains(&report.results.len())
+        || report.results.iter().any(|result| !valid_result(result))
     {
         return Err(ProofFormatError::Outcome);
     }
@@ -251,106 +219,62 @@ pub fn parse_report(bytes: &[u8]) -> Result<ProofReport, ProofFormatError> {
 }
 
 #[implements("FR-240-AC-6")]
-fn valid_result(result: &ProofResult, toolchain: Option<&LeanToolchain>) -> bool {
-    let pinned = toolchain.is_some_and(LeanToolchain::is_pinned);
+fn valid_result(result: &ProofResult) -> bool {
+    // Lean's quoted names can contain controls. Preserve the compiler's
+    // spelling so sorting and the axiom allowlist use the original name.
     match result {
         ProofResult::Unavailable {
             reason: ProofUnavailability::WrongToolchain,
-        } => toolchain.is_some() && !pinned,
-        ProofResult::Unavailable { .. } => toolchain.is_none() || pinned,
+        } => false,
+        ProofResult::Unavailable { .. } => true,
         ProofResult::Checked { axioms }
         | ProofResult::Rejected {
             reason: ProofRejection::ForbiddenAxiom,
             axioms: Some(axioms),
         } => {
-            pinned
-                && axioms.iter().all(|axiom| label(axiom))
+            !axioms.iter().any(String::is_empty)
                 && ProofResult::from_axioms(axioms.clone(), false) == *result
         }
         ProofResult::Rejected {
             reason: ProofRejection::UntrustedAxiom,
             axioms: Some(axioms),
         } => {
-            pinned
-                && axioms.iter().all(|axiom| label(axiom))
+            !axioms.iter().any(String::is_empty)
                 && axioms
                     .iter()
                     .any(|axiom| PERMITTED_AXIOMS.contains(&axiom.as_str()))
                 && ProofResult::from_axioms(axioms.clone(), true) == *result
         }
         ProofResult::Rejected { reason, axioms } => {
-            pinned
-                && !matches!(
-                    reason,
-                    ProofRejection::ForbiddenAxiom | ProofRejection::UntrustedAxiom
-                )
-                && axioms.is_none()
+            !matches!(
+                reason,
+                ProofRejection::ForbiddenAxiom | ProofRejection::UntrustedAxiom
+            ) && axioms.is_none()
         }
     }
 }
 
-#[allow(
-    clippy::case_sensitive_file_extension_comparisons,
-    reason = "the observation format requires the exact lowercase .lean suffix"
-)]
-fn validate_selections<'a>(
-    selections: impl ExactSizeIterator<Item = &'a ProofSelection>,
-) -> Result<(), ProofFormatError> {
-    if !(1..=MAX_SELECTIONS).contains(&selections.len()) {
-        return Err(ProofFormatError::Selection);
-    }
-    let mut unique = BTreeSet::new();
-    for selection in selections {
-        if !safe_path(&selection.path)
-            || !selection.path.ends_with(".lean")
-            || !safe_path(&selection.criterion.document)
-            || !label(&selection.criterion.source)
-            || !label(&selection.criterion.id)
-            || !label(&selection.qualified_name)
-            || !label(&selection.module)
-            || selection.module.starts_with('-')
-            || selection.symbol_id
-                != format!("lean:{}::{}", selection.path, selection.qualified_name)
-            || !unique.insert((&selection.symbol_id, &selection.criterion))
-        {
-            return Err(ProofFormatError::Selection);
-        }
-    }
-    Ok(())
-}
-
-fn label(value: &str) -> bool {
-    !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
-}
-
-fn lower_hex(value: &str) -> bool {
-    value
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-}
-
-/// Check the relative path spelling shared by producer and intake.
+/// Check the relative module list path shared by producer and intake.
 ///
 /// # Errors
-///
-/// Returns a selection refusal unless this is a safe repository-relative JSON path.
+/// Returns a refusal unless this is a safe repository-relative JSON path.
 #[implements("FR-240-AC-6")]
 #[allow(
     clippy::case_sensitive_file_extension_comparisons,
     reason = "the observation format requires the exact lowercase .json suffix"
 )]
-pub fn validate_selection_path(path: &str) -> Result<(), ProofFormatError> {
-    if safe_path(path) && path.ends_with(".json") {
-        Ok(())
-    } else {
-        Err(ProofFormatError::Selection)
-    }
-}
-
-fn safe_path(path: &str) -> bool {
-    label(path)
+pub fn validate_modules_path(path: &str) -> Result<(), ProofFormatError> {
+    if !path.is_empty()
+        && path.trim() == path
+        && !path.chars().any(char::is_control)
         && !path.contains(['\\', ':'])
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+        && path.ends_with(".json")
+    {
+        Ok(())
+    } else {
+        Err(ProofFormatError::Modules)
+    }
 }
 
 #[cfg(test)]
@@ -358,23 +282,31 @@ mod tests {
     use ix_trace_rs::trace;
     use serde_json::{Value, json};
 
-    use super::{LEAN_COMMIT, LEAN_VERSION, ProofFormatError, parse_report};
+    use super::{ProofFormatError, parse_modules, parse_report};
 
     fn candidate() -> Value {
         json!({
-            "schema": "quoin.lean-proof-observation/v1",
-            "selection_path": "spec/lean-proofs.json",
-            "revision": "e593d45eb2ff64d851086249094f615aac8d6a58",
-            "toolchain": { "version": LEAN_VERSION, "commit": LEAN_COMMIT },
-            "observations": [{
-                "selection": {
-                    "path": "Proof.lean", "module": "Proof",
-                    "qualified_name": "Demo.proof", "symbol_id": "lean:Proof.lean::Demo.proof",
-                    "criterion": { "source": "acceptance-criterion", "document": "spec/FR-001.md", "id": "FR-001-AC-1" }
-                },
-                "result": { "outcome": "checked", "axioms": ["propext"] }
-            }]
+            "schema": "quoin.lean-proof-observation/v2",
+            "modules_path": "spec/lean-proofs.json",
+            "manifest": {"schema":"ix-trace-lean.bindings/v1"},
+            "results": [{ "outcome": "checked", "axioms": ["propext"] }]
         })
+    }
+
+    #[trace("FR-240-AC-6")]
+    #[test]
+    fn module_list_is_order_independent_and_rejects_duplicates() {
+        let valid_name = |module: &str| matches!(module, "One" | "Two");
+        let modules = parse_modules(br#"{"modules":["Two","One"]}"#, valid_name);
+        assert!(modules.is_ok_and(|list| list.modules == ["One", "Two"]));
+        for invalid in [
+            br#"{"modules":["One","One"]}"#.as_slice(),
+            br#"{"modules":[]}"#,
+            br#"{"modules":["NoSuchName"]}"#,
+            br#"{"modules":["One"],"unexpected":true}"#,
+        ] {
+            assert!(parse_modules(invalid, valid_name).is_err());
+        }
     }
 
     #[trace("FR-240-AC-6")]
@@ -384,38 +316,37 @@ mod tests {
         let valid = candidate();
         assert!(parse_report(valid.to_string().as_bytes()).is_ok());
         let mut untrusted = valid.clone();
-        untrusted["observations"][0]["result"] =
+        untrusted["results"][0] =
             json!({"outcome":"rejected", "reason":"untrusted_axiom", "axioms":["propext"]});
         assert!(parse_report(untrusted.to_string().as_bytes()).is_ok());
-        untrusted["observations"][0]["result"]["axioms"] = json!(["customPick"]);
-        assert_eq!(
+        untrusted["results"][0]["axioms"] = json!(["customPick"]);
+        assert!(matches!(
             parse_report(untrusted.to_string().as_bytes()),
             Err(ProofFormatError::Outcome)
-        );
-        let mut unknown = valid.clone();
-        unknown["schema"] = json!("quoin.lean-proof-observation/v2");
-        assert_eq!(
-            parse_report(unknown.to_string().as_bytes()),
+        ));
+        let mut old = valid.clone();
+        old["schema"] = json!("quoin.lean-proof-observation/v1");
+        assert!(matches!(
+            parse_report(old.to_string().as_bytes()),
             Err(ProofFormatError::Format)
-        );
-        let mut duplicate = valid.clone();
-        duplicate["observations"] = json!([valid["observations"][0], valid["observations"][0]]);
-        assert_eq!(
-            parse_report(duplicate.to_string().as_bytes()),
-            Err(ProofFormatError::Selection)
-        );
-        let mut wrong_id = valid.clone();
-        wrong_id["observations"][0]["selection"]["symbol_id"] =
-            json!("lean:Wrong.lean::Demo.proof");
-        assert_eq!(
-            parse_report(wrong_id.to_string().as_bytes()),
-            Err(ProofFormatError::Selection)
-        );
+        ));
+        let mut empty = valid.clone();
+        empty["results"] = json!([]);
+        assert!(matches!(
+            parse_report(empty.to_string().as_bytes()),
+            Err(ProofFormatError::Outcome)
+        ));
+        let mut wrong_path = valid.clone();
+        wrong_path["modules_path"] = json!("../elsewhere.json");
+        assert!(matches!(
+            parse_report(wrong_path.to_string().as_bytes()),
+            Err(ProofFormatError::Modules)
+        ));
         let mut contradiction = valid;
-        contradiction["observations"][0]["result"]["axioms"] = json!(["sorryAx"]);
-        assert_eq!(
+        contradiction["results"][0]["axioms"] = json!(["sorryAx"]);
+        assert!(matches!(
             parse_report(contradiction.to_string().as_bytes()),
             Err(ProofFormatError::Outcome)
-        );
+        ));
     }
 }

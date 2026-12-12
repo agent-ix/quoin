@@ -12,33 +12,37 @@ Record which Lean theorem formalizes a criterion and whether its proof passed. Q
 
 Copy the [Lake example](examples/lean-proofs/) into a new repository root and commit its files. Run the commands from that root.
 
-Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and Quire `v0.55.0` with engine `v0.66.1` or later. Install a Quoin release that exposes `observe lean-proofs`.
+Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and a Quoin release that supports `observe lean-proofs --modules`. The example's Lake manifest pins `ix-trace-lean` v0.1.0 by commit.
 
-Set `ISO_MODULE` and `PROCESS_MODULE` to the installed ISO and process module directories. Use the process module `v0.40.0` or later, which declares the Lean `formalizes` marker.
+Set `ISO_MODULE` and `PROCESS_MODULE` to the directories for the example's criterion model. Use `spec-artifacts-iso` v0.29.0 and `spec-artifacts-process` v0.39.0, the versions in Quoin's default catalog.
+
+Process v0.40.0 declares a legacy Lean comment marker. Quire's native binding engine reports it as a dropped declaration, which blocks proof intake.
 
 ## Trace the theorem
 
-1. Resolve the criterion's theorem link with Quire.
+Add the native attribute to the Lean theorem with the authored criterion ID.
 
-```bash
-quire --version
-quoin --version
-quire trace --scope . --module "$ISO_MODULE" --module "$PROCESS_MODULE" \
-  --id FR-001-AC-1 --format json
+```lean
+import IxTraceLean
+
+namespace Demo
+@[formalizes "FR-001-AC-1"]
+theorem reverse_empty : List.reverse ([] : List Nat) = [] := rfl
+end Demo
 ```
 
-The `formalizes` result names `Demo.reverse_empty` in `Proof.lean`. The committed `proof-selection.json` pairs its symbol ID `lean:Proof.lean::Demo.reverse_empty` with the criterion's source, document, and ID.
+The committed `proof-modules.json` selects the Lake module `Proof`. The compiler supplies the bindings from that module, and Quire resolves the authored IDs against the criterion corpus during intake.
 
 ## Check and sign the proof in CI
 
-2. Set `LEAN_DIR` to the extracted Lean distribution in CI. Write the report to the runner's temporary directory.
+Set `LEAN_DIR` to the extracted Lean distribution in CI. Write the report to the runner's temporary directory.
 
 ```bash
-quoin observe lean-proofs --repo . --selection proof-selection.json \
+quoin observe lean-proofs --repo . --modules proof-modules.json \
   --toolchain-dir "$LEAN_DIR" > "$RUNNER_TEMP/lean-proof-observation.json"
 ```
 
-A report with a rejected or unavailable result still contains complete JSON and exits with status 1. Preserve that JSON if you want to retain the diagnostic.
+A complete report with a rejected or unavailable result exits with status 1. You can retain that report and its diagnostics. A failure to build and export the selected modules produces an error and leaves no admissible report to sign.
 
 Use a GitHub Actions workflow enrolled as an `execution_observer` on the protected base branch. Set the signing job's `id-token` and `attestations` permissions to `write`. Sign the report with the following inputs to `actions/attest`.
 
@@ -49,13 +53,13 @@ sha256sum lean-proof-observation.json > lean-proof-subjects.sha256
 
 - `subject-checksums` points to the generated checksum file.
 - `predicate-type` is `application/vnd.agent-ix.execution-observation.v1+json`.
-- `predicate` is `{"version":1,"kind":"quoin.lean-proof-observation/v1"}`.
+- `predicate` is `{"version":1,"kind":"quoin.lean-proof-observation/v2"}`.
 
 Save the action's bundle as `observation.sigstore.json` and keep it with the report as CI artifacts. [Enroll an execution observer](how-to-record-ci-observations.md#name-the-trusted-workflow)
 
 ## Retain and view the result
 
-3. Check out the same commit. Set `PROOF_ARTIFACTS` to the directory outside the checkout that contains the report and its bundle. Set `EA` to the absolute path of the Engineering Assurance executable.
+Check out the same commit. Set `PROOF_ARTIFACTS` to the directory outside the checkout that contains the report and its bundle. Set `EA` to the absolute path of the Engineering Assurance executable.
 
 Set `GITHUB_REPOSITORY` to the signing repository's `owner/name`.
 

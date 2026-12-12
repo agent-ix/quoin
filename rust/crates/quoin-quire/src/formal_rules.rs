@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
+use ix_trace_rs::implements;
+
 use crate::{Error, Result};
 
 /// The engine-declared model used by QSL relation extraction.
@@ -39,16 +41,21 @@ pub struct FormalRule {
 ///
 /// Returns an error if the QSL adapter cannot retain a declaration's source or
 /// reports a source span outside the retained file.
+#[implements("FR-188-AC-21", "FR-188-AC-22")]
 pub fn extract(root: &Path, model: &TraceabilityModel) -> Result<Vec<FormalRule>> {
     let extraction = quire_rs::symbols::extract_tree(root);
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
     let mut by_symbol: BTreeMap<String, (Vec<String>, usize)> = BTreeMap::new();
     for relation in graph.formalizes {
+        let marker_line = relation.line.ok_or_else(|| Error::Io {
+            path: root.join(&relation.path),
+            reason: "QSL adapter did not retain the formalizes marker's line".to_owned(),
+        })?;
         let entry = by_symbol
             .entry(relation.symbol_id)
-            .or_insert_with(|| (Vec::new(), relation.line));
+            .or_insert_with(|| (Vec::new(), marker_line));
         entry.0.push(relation.trace_id);
-        entry.1 = entry.1.min(relation.line);
+        entry.1 = entry.1.min(marker_line);
     }
 
     let mut rules = Vec::with_capacity(by_symbol.len());

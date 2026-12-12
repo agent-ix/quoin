@@ -14,6 +14,8 @@ use serde::Deserialize;
 use quoin_evidence::lean_proofs::{LEAN_VERSION, MAX_REPORT_BYTES};
 
 const MANIFEST: &str = "lake-manifest.json";
+const TRACE_PACKAGE: &str = "ix-trace-lean";
+const TRACE_ORIGIN: &str = "https://github.com/agent-ix/ix-trace-lean";
 
 pub(super) fn head(repo: &Path) -> Option<String> {
     if !trusted_git::is_work_tree_root(repo) {
@@ -26,7 +28,7 @@ pub(super) fn head(repo: &Path) -> Option<String> {
 }
 
 #[implements("FR-240-AC-1", "FR-240-AC-7")]
-pub(super) fn committed_selection(repo: &Path, revision: &str, path: &str) -> Option<Vec<u8>> {
+pub(super) fn committed_configuration(repo: &Path, revision: &str, path: &str) -> Option<Vec<u8>> {
     let object = format!("{revision}:{path}");
     let size = trusted_git::read(repo, &["cat-file", "-s", &object])?;
     let size = std::str::from_utf8(&size)
@@ -38,6 +40,19 @@ pub(super) fn committed_selection(repo: &Path, revision: &str, path: &str) -> Op
         return None;
     }
     trusted_git::read(repo, &["cat-file", "blob", &object])
+}
+
+pub(super) fn committed_lean_source(repo: &Path, revision: &str, path: &str) -> bool {
+    let source = repo.join(path);
+    if !source.is_file()
+        || !source
+            .canonicalize()
+            .is_ok_and(|source| source.starts_with(repo))
+    {
+        return false;
+    }
+    let object = format!("{revision}:{path}");
+    trusted_git::read(repo, &["cat-file", "-t", &object]).is_some_and(|kind| kind == b"blob\n")
 }
 
 pub(super) fn materialize_source(repo: &Path, revision: &str, directory: &Path) -> Option<PathBuf> {
@@ -97,8 +112,8 @@ impl Snapshot {
             || root.join(&lock.lake_dir).exists()
             || root.join(&lock.packages_dir).exists()
             || !lock.packages.iter().all(|package| match package {
-                LakePackage::Git { name, rev } => valid_locked_git(name, rev),
-                LakePackage::Path { dir } => root
+                LakePackage::Git { name, rev, .. } => valid_locked_git(name, rev),
+                LakePackage::Path { dir, .. } => root
                     .join(dir)
                     .canonicalize()
                     .is_ok_and(|path| path.starts_with(&root)),
@@ -124,6 +139,34 @@ impl Snapshot {
             .is_ok_and(|current| current == self.manifest)
     }
 
+    pub(super) fn pins_trace_library(&self, pinned_revision: &str) -> bool {
+        self.lock.pins_trace_library(pinned_revision)
+    }
+
+    #[implements("FR-240-AC-7")]
+    pub(super) fn trace_library_package(&self, pinned_revision: &str) -> Option<PathBuf> {
+        if !self.pins_trace_library(pinned_revision) {
+            return None;
+        }
+        let package = self.root.join(&self.lock.packages_dir).join(TRACE_PACKAGE);
+        if !self.owns(&package) || head(&package).as_deref() != Some(pinned_revision) {
+            return None;
+        }
+        let origin = trusted_git::read(
+            &package,
+            &["config", "--local", "--get", "remote.origin.url"],
+        )?;
+        if !std::str::from_utf8(&origin).is_ok_and(|origin| trace_origin(origin.trim_end())) {
+            return None;
+        }
+        package.canonicalize().ok()
+    }
+
+    #[implements("FR-240-AC-7")]
+    pub(super) fn committed_lean_source(&self, path: &str) -> bool {
+        committed_lean_source(&self.root, &self.revision, path)
+    }
+
     #[implements("FR-240-AC-7")]
     pub(super) fn source_dependencies(&self) -> bool {
         self.matches_lock()
@@ -132,8 +175,11 @@ impl Snapshot {
                 == Some(true)
             && no_extra_lean_source(&self.root, self.lock.packages_dir.to_str())
             && self.lock.packages.iter().all(|package| match package {
-                LakePackage::Git { name, rev } => {
-                    let path = self.root.join(&self.lock.packages_dir).join(name);
+                LakePackage::Git { name, rev, .. } => {
+                    let path = self
+                        .root
+                        .join(&self.lock.packages_dir)
+                        .join(locked_package_name(name));
                     self.owns(&path)
                         && head(&path).as_deref() == Some(rev.as_str())
                         && source_tree(&path, rev)
@@ -145,7 +191,7 @@ impl Snapshot {
                         ) == Some(true)
                         && no_extra_lean_source(&path, None)
                 }
-                LakePackage::Path { dir } => self.owns(&self.root.join(dir)),
+                LakePackage::Path { dir, .. } => self.owns(&self.root.join(dir)),
             })
     }
 
@@ -172,11 +218,44 @@ struct LakeManifest {
     packages: Vec<LakePackage>,
 }
 
+impl LakeManifest {
+    #[implements("FR-240-AC-7")]
+    fn pins_trace_library(&self, revision: &str) -> bool {
+        let mut named = self.packages.iter().filter(|package| match package {
+            LakePackage::Git { name, .. } | LakePackage::Path { name, .. } => {
+                locked_package_name(name) == TRACE_PACKAGE
+            }
+        });
+        let exact = matches!(named.next(), Some(LakePackage::Git { url, rev, .. })
+            if rev == revision && trace_origin(url));
+        exact && named.next().is_none()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum LakePackage {
-    Git { name: String, rev: String },
-    Path { dir: PathBuf },
+    Git {
+        name: String,
+        rev: String,
+        url: String,
+    },
+    Path {
+        name: String,
+        dir: PathBuf,
+    },
+}
+
+fn trace_origin(url: &str) -> bool {
+    url.strip_suffix(".git").unwrap_or(url) == TRACE_ORIGIN
+}
+
+fn locked_package_name(name: &str) -> &str {
+    // Lake quotes names such as «ix-trace-lean» in the manifest and uses the
+    // unquoted package name for the checkout directory.
+    name.strip_prefix('«')
+        .and_then(|name| name.strip_suffix('»'))
+        .unwrap_or(name)
 }
 
 fn relative(path: &Path) -> bool {
@@ -187,7 +266,7 @@ fn relative(path: &Path) -> bool {
 }
 
 fn valid_locked_git(name: &str, rev: &str) -> bool {
-    let name = Path::new(name);
+    let name = Path::new(locked_package_name(name));
     relative(name)
         && name.components().count() == 1
         && matches!(rev.len(), 40 | 64)

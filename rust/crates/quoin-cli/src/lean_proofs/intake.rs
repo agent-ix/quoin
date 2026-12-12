@@ -3,18 +3,16 @@
 
 //! Authenticated admission and read-only presentation of Lean proof reports.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Response, canonical_json};
-use quoin_evidence::lean_proofs::{
-    MAX_REPORT_BYTES, ProofReport, ProofResult, parse_report, parse_selections,
-};
+use quoin_evidence::lean_proofs::{MAX_REPORT_BYTES, ProofReport, ProofResult};
 use quoin_evidence::{DiskEvidence, EvidenceSource};
-use quoin_quire::coverage::{LeanProofLink, Request, lean_proof_links};
+use quoin_quire::coverage::{LeanManifest, LeanProofLink, Request, lean_proof_links};
 use quoin_quire::ids::ScopeRoot;
 use quoin_store::attachment::{is_sha256_hex, sha256_hex};
 use quoin_store::bounded_read::read_regular_file_bounded;
@@ -22,13 +20,13 @@ use quoin_store::trusted_git::{self, Content, Untracked};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::snapshot;
+use super::{committed_modules, parse_observation, snapshot};
 use crate::ci_collector::{Collector, Subject, Verified};
 use crate::evidence::{json_arg, repo_arg, required};
 
 const SUBJECT: &str = "lean-proof-observation.json";
-const PURPOSE: &str = "quoin.lean-proof-observation/v1";
-const STORE_DIR: &str = "lean-proofs";
+const PURPOSE: &str = "quoin.lean-proof-observation/v2";
+const STORE_DIR: &str = "lean-proofs/v2";
 const MAX_BUNDLE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RETAINED_BYTES: u64 = (MAX_BUNDLE_BYTES + MAX_REPORT_BYTES as u64) * 2 + 1024;
 
@@ -157,33 +155,42 @@ impl Intake {
     }
 
     #[implements("FR-241-AC-3")]
-    fn reconcile(&self, report: &ProofReport) -> Result<(), String> {
-        require_revision(&report.revision, &sealed_head(self.repo())?)?;
-        let bytes =
-            snapshot::committed_selection(self.repo(), &report.revision, &report.selection_path)
-                .ok_or("lean-proof-selection: the selected document is absent from the revision")?;
-        let selection = parse_selections(&bytes).map_err(|error| error.to_string())?;
-        if !selection
-            .selections
+    fn reconcile(&self, report: &ProofReport<LeanManifest>) -> Result<Vec<LeanProofLink>, String> {
+        let revision = report.manifest.revision();
+        require_revision(revision, &sealed_head(self.repo())?)?;
+        let modules = committed_modules(self.repo(), revision, &report.modules_path)?;
+        let mut exported_names: Vec<_> = report
+            .manifest
+            .modules()
             .iter()
-            .eq(report.observations.iter().map(|entry| &entry.selection))
-        {
+            .map(|entry| entry.module.as_str())
+            .collect();
+        exported_names.sort_unstable();
+        if !modules.iter().map(String::as_str).eq(exported_names) {
             return Err(
-                "lean-proof-selection: report tuples differ from the committed selection"
+                "lean-proof-modules: exported modules differ from the committed module list"
                     .to_owned(),
             );
         }
         let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let root = snapshot::materialize_source(self.repo(), &report.revision, scratch.path())
+        let root = snapshot::materialize_source(self.repo(), revision, scratch.path())
             .ok_or("lean-proof-source: cannot read the committed source tree")?;
+        for module in report.manifest.modules() {
+            if !snapshot::committed_lean_source(&root, revision, &module.path) {
+                return Err(format!(
+                    "lean-proof-source: {} is not a committed Lean source file",
+                    module.path
+                ));
+            }
+        }
         let modules = self.snapshot_modules(&root)?;
         let request = Request {
             scope: ScopeRoot::open(&root).map_err(|error| error.to_string())?,
             modules: crate::analysis_evidence::module_selection(&modules)?,
         };
-        let links = lean_proof_links(&request, &self.trust.github_repository)
+        let links = lean_proof_links(&request, &self.trust.github_repository, &report.manifest)
             .map_err(|error| format!("lean-proof-trace: {error}"))?;
-        require_links(report, &links)
+        require_links(&report.manifest, links)
     }
 
     fn snapshot_modules(&self, snapshot: &Path) -> Result<Vec<String>, String> {
@@ -214,16 +221,16 @@ pub(crate) fn record(arguments: &ArgMatches) -> Result<Response, String> {
         )?,
         bundle: read_text(Path::new(&required(arguments, "bundle")?), MAX_BUNDLE_BYTES)?,
     };
-    let report = parse_report(retained.report.as_bytes()).map_err(|error| error.to_string())?;
-    require_revision(&report.revision, &sealed_head(intake.repo())?)?;
+    let revision = sealed_head(intake.repo())?;
+    let report = parse_observation(retained.report.as_bytes(), &revision)?;
     let digest = sha256_hex(retained.report.as_bytes());
-    intake.verify(&retained, &digest, &report.revision)?;
+    intake.verify(&retained, &digest, &revision)?;
     intake.reconcile(&report)?;
-    let path = record_path(&report.revision, &digest);
-    let created = store_verified(&intake, &retained, &report.revision, &digest, &path)?;
+    let path = record_path(&revision, &digest);
+    let created = store_verified(&intake, &retained, &revision, &digest, &path)?;
     let rendered = if arguments.get_flag("json") {
         canonical_json(&json!({
-            "revision": report.revision, "digest": digest, "path": path, "created": created,
+            "revision": revision, "digest": digest, "path": path, "created": created,
         }))
         .map_err(|error| error.to_string())?
     } else {
@@ -269,7 +276,7 @@ fn store_verified(
 #[derive(Serialize)]
 struct EvidenceEntry {
     digest: String,
-    selection: quoin_evidence::lean_proofs::ProofSelection,
+    binding: LeanProofLink,
     result: ProofResult,
     workflow: String,
     run: u64,
@@ -288,22 +295,27 @@ pub(crate) fn view(arguments: &ArgMatches) -> Result<Response, String> {
         let path = checked_store_path(store.root(), &record_path(&revision, &digest))?;
         let (retained, report) = read_current(&path, &digest, &revision)?;
         let verified = intake.verify(&retained, &digest, &revision)?;
-        intake.reconcile(&report)?;
-        evidence.extend(report.observations.into_iter().map(|entry| EvidenceEntry {
-            digest: digest.clone(),
-            selection: entry.selection,
-            result: entry.result,
-            workflow: verified.workflow_path.clone(),
-            run: verified.run_id,
-            attempt: verified.run_attempt,
-        }));
+        let bindings = intake.reconcile(&report)?;
+        evidence.extend(
+            bindings
+                .into_iter()
+                .zip(report.results)
+                .map(|(binding, result)| EvidenceEntry {
+                    digest: digest.clone(),
+                    binding,
+                    result,
+                    workflow: verified.workflow_path.clone(),
+                    run: verified.run_id,
+                    attempt: verified.run_attempt,
+                }),
+        );
     }
     require_revision(&revision, &sealed_head(intake.repo())?)?;
     evidence.sort_by(|left, right| {
-        left.selection
+        left.binding
             .criterion
-            .cmp(&right.selection.criterion)
-            .then_with(|| left.selection.symbol_id.cmp(&right.selection.symbol_id))
+            .cmp(&right.binding.criterion)
+            .then_with(|| left.binding.symbol_id.cmp(&right.binding.symbol_id))
             .then_with(|| left.digest.cmp(&right.digest))
     });
     let rendered = if arguments.get_flag("json") {
@@ -346,6 +358,7 @@ fn retained_digests(directory: &Path) -> Result<Vec<String>, String> {
     Ok(digests)
 }
 
+#[implements("FR-241-AC-4")]
 fn render(revision: &str, evidence: &[EvidenceEntry]) -> Result<String, String> {
     use std::fmt::Write as _;
     let mut rendered = format!("Lean proof evidence for {revision}");
@@ -353,14 +366,25 @@ fn render(revision: &str, evidence: &[EvidenceEntry]) -> Result<String, String> 
         rendered.push_str("\nNo retained Lean proof results");
     }
     for entry in evidence {
-        let criterion = &entry.selection.criterion;
+        let criterion = &entry.binding.criterion;
         let result = canonical_json(&entry.result).map_err(|error| error.to_string())?;
-        writeln!(
+        write!(
             rendered,
-            "\n{} {} {} — {} — {result}",
-            criterion.source, criterion.document, criterion.id, entry.selection.symbol_id
+            "\n{} {} {} — {} — ",
+            criterion.source, criterion.document, criterion.id, entry.binding.name
         )
         .map_err(|error| error.to_string())?;
+        for character in result.chars() {
+            // JSON already escapes C0 controls. Escape C1 controls too when
+            // the result is printed in the human-readable view.
+            if character.is_control() {
+                write!(rendered, "\\u{:04x}", u32::from(character))
+                    .map_err(|error| error.to_string())?;
+            } else {
+                rendered.push(character);
+            }
+        }
+        rendered.push('\n');
     }
     Ok(rendered)
 }
@@ -383,13 +407,12 @@ fn read_current(
     path: &Path,
     digest: &str,
     revision: &str,
-) -> Result<(Retained, ProofReport), String> {
+) -> Result<(Retained, ProofReport<LeanManifest>), String> {
     let retained = read_retained(path)?;
     if sha256_hex(retained.report.as_bytes()) != digest {
         return Err("lean-proof-retained: report does not match its retained digest".to_owned());
     }
-    let report = parse_report(retained.report.as_bytes()).map_err(|error| error.to_string())?;
-    require_revision(&report.revision, revision)?;
+    let report = parse_observation(retained.report.as_bytes(), revision)?;
     Ok((retained, report))
 }
 
@@ -458,26 +481,42 @@ fn require_provenance(revision: &str, commit: &str, predicate: &Value) -> Result
 }
 
 #[implements("FR-241-AC-3")]
-fn require_links(report: &ProofReport, links: &[LeanProofLink]) -> Result<(), String> {
-    let links: BTreeSet<_> = links
-        .iter()
-        .map(|link| (&link.path, &link.name, &link.symbol_id, &link.criterion))
+fn require_links(
+    manifest: &LeanManifest,
+    links: Vec<LeanProofLink>,
+) -> Result<Vec<LeanProofLink>, String> {
+    let mut links: BTreeMap<_, _> = links
+        .into_iter()
+        .map(|link| {
+            (
+                (
+                    link.module.clone(),
+                    link.theorem.clone(),
+                    link.authored_id.clone(),
+                ),
+                link,
+            )
+        })
         .collect();
-    for entry in &report.observations {
-        let selected = &entry.selection;
-        if !links.contains(&(
-            &selected.path,
-            &selected.qualified_name,
-            &selected.symbol_id,
-            &selected.criterion,
-        )) {
-            return Err(format!(
-                "lean-proof-trace: {} has no resolved link to {} in {}",
-                selected.symbol_id, selected.criterion.id, selected.criterion.document
-            ));
-        }
-    }
-    Ok(())
+    manifest
+        .modules()
+        .iter()
+        .flat_map(|module| module.bindings.iter().map(move |binding| (module, binding)))
+        .map(|(module, binding)| {
+            links
+                .remove(&(
+                    module.module.clone(),
+                    binding.theorem.clone(),
+                    binding.criterion_id.clone(),
+                ))
+                .ok_or_else(|| {
+                    format!(
+                        "lean-proof-trace: module {} has no unique criterion for {}",
+                        module.module, binding.criterion_id
+                    )
+                })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -513,15 +552,10 @@ traceability:
     target: acceptance-criterion
     statement_column: Criteria
     method_column: Verification
-  trace_tags:
-    formalizes:
-    - name: lean-formalizes-comment
-      language: lean
-      syntax: comment
-      pattern: '^--\s*formalizes:\s*(.*)$'
 ";
 
     const REQUIREMENT: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | The system SHALL report a fact. | Test |\n";
+    const QUOTED_AXIOM: &str = "«first\n\u{009b}second»";
 
     fn git(root: &Path, args: &[&str]) {
         let result = Command::new("git")
@@ -553,35 +587,38 @@ traceability:
         fs::write(repo.join("spec/FR-001.md"), REQUIREMENT).expect("criterion source");
         fs::write(
             repo.join("Proof.lean"),
-            format!(
-                "-- formalizes: {claim}\ntheorem checked : True := trivial\n\
-                 -- formalizes: {claim}\ntheorem rejected : True := by sorry\n"
-            ),
+            format!("axiom {QUOTED_AXIOM} : True\ntheorem checked : True := trivial\ntheorem rejected : True := {QUOTED_AXIOM}\n"),
         )
-        .expect("committed theorem");
-        let selection = |name| {
-            json!({
-                "path": "Proof.lean", "module": "Proof", "qualified_name": name,
-                "symbol_id": format!("lean:Proof.lean::{name}"),
-                "criterion": {"source":"acceptance-criterion", "document":"spec/FR-001.md", "id":"FR-001-AC-1"}
-            })
-        };
-        let checked = selection("checked");
-        let rejected = selection("rejected");
+        .expect("committed proof source");
+        fs::write(repo.join("Empty.lean"), "-- module contains no binding\n")
+            .expect("committed empty module");
         fs::write(
-            repo.join("selection.json"),
-            json!({"selections":[checked, rejected]}).to_string(),
+            repo.join("modules.json"),
+            json!({"modules":["Proof", "Empty"]}).to_string(),
         )
-        .expect("committed proof selection");
+        .expect("committed module list");
         git(&repo, &["init", "-q"]);
         commit(&repo);
         let revision = sealed_head(&repo).expect("fixture revision");
+        let binding = |name| {
+            json!({
+                "theorem": [{"kind": "string", "value": name}], "criterion_id": claim
+            })
+        };
         let report = json!({
-            "schema": PURPOSE, "revision": revision, "selection_path": "selection.json",
-            "toolchain": {"version":LEAN_VERSION, "commit":LEAN_COMMIT},
-            "observations": [
-                {"selection":checked, "result":{"outcome":"checked","axioms":[]}},
-                {"selection":rejected, "result":{"outcome":"rejected","reason":"forbidden_axiom","axioms":["sorryAx"]}}
+            "schema": PURPOSE, "modules_path": "modules.json",
+            "manifest": {
+                "schema": "ix-trace-lean.bindings/v1",
+                "revision": revision,
+                "toolchain": {"version":LEAN_VERSION, "commit":LEAN_COMMIT},
+                "modules": [
+                    {"module":"Empty", "path":"Empty.lean", "bindings":[]},
+                    {"module":"Proof", "path":"Proof.lean", "bindings":[binding("checked"),binding("rejected")]}
+                ]
+            },
+            "results": [
+                {"outcome":"checked","axioms":[]},
+                {"outcome":"rejected","reason":"forbidden_axiom","axioms":[QUOTED_AXIOM]}
             ]
         });
         let intake = Intake {
@@ -606,26 +643,43 @@ traceability:
         )
     }
 
+    fn parse_fixture(intake: &Intake, retained: &Retained) -> ProofReport<LeanManifest> {
+        let revision = sealed_head(intake.repo()).expect("fixture revision");
+        parse_observation(retained.report.as_bytes(), &revision).expect("valid proof report")
+    }
+
     #[trace("FR-241-AC-1", "FR-241-AC-5")]
     #[test]
     fn retained_proof_replays_without_touching_other_evidence() {
         let (_work, intake, retained) = fixture("ix://fixture/lean/FR-001-AC-1");
-        let report = parse_report(retained.report.as_bytes()).expect("parse report");
+        let report = parse_fixture(&intake, &retained);
         intake
             .reconcile(&report)
             .expect("resolve the qualified criterion from committed source");
         let digest = sha256_hex(retained.report.as_bytes());
-        let path = record_path(&report.revision, &digest);
+        let path = record_path(report.manifest.revision(), &digest);
         assert!(
-            store_verified(&intake, &retained, &report.revision, &digest, &path)
-                .expect("publish after verification")
+            store_verified(
+                &intake,
+                &retained,
+                report.manifest.revision(),
+                &digest,
+                &path
+            )
+            .expect("publish after verification")
         );
         intake
             .reconcile(&report)
             .expect("proof receipt is outside the reviewed inputs");
         assert!(
-            !store_verified(&intake, &retained, &report.revision, &digest, &path)
-                .expect("identical report replay is a no-op")
+            !store_verified(
+                &intake,
+                &retained,
+                report.manifest.revision(),
+                &digest,
+                &path
+            )
+            .expect("identical report replay is a no-op")
         );
         assert!(!intake.repo().join("spec/evidence/bindings.json").exists());
         assert!(!intake.repo().join("spec/evidence/runs").exists());
@@ -652,7 +706,7 @@ traceability:
     #[test]
     fn verified_intake_and_view_replay_both_outcomes_for_the_current_criterion() {
         let (_work, intake, retained) = fixture("ix://fixture/lean/FR-001-AC-1");
-        let report = parse_report(retained.report.as_bytes()).expect("valid proof report");
+        let report = parse_fixture(&intake, &retained);
         let inputs = tempfile::tempdir().expect("verifier and input directory outside checkout");
         let input = inputs.path().join(SUBJECT);
         let bundle = inputs.path().join("proof.sigstore.json");
@@ -677,7 +731,7 @@ traceability:
             &verified,
             json!({
                 "protocol":"engineering-assurance.execution-observation-verify-result/v1",
-                "status":"verified", "repository":"fixture/lean", "commit":report.revision,
+                "status":"verified", "repository":"fixture/lean", "commit":report.manifest.revision(),
                 "workflow_path":".github/workflows/proofs.yml", "run_id":27, "run_attempt":2,
                 "predicate":{"version":1,"kind":PURPOSE}
             })
@@ -698,6 +752,16 @@ traceability:
             .try_get_matches_from(args.into_iter().chain(["--json"]))
             .expect("public view arguments");
 
+        let historical_bytes = br#"{"report":"quoin.lean-proof-observation/v1","bundle":"{}"}"#;
+        let historical_digest = sha256_hex(historical_bytes);
+        let historical_dir = DiskEvidence::new(intake.repo())
+            .root()
+            .join("lean-proofs")
+            .join(report.manifest.revision());
+        fs::create_dir_all(&historical_dir).expect("store the pre-existing receipt separately");
+        let historical_path = historical_dir.join(format!("{historical_digest}.json"));
+        fs::write(&historical_path, historical_bytes).expect("represent pre-existing v1 evidence");
+
         let first = rendered(record(&record_args).expect("record authenticated proof outcomes"));
         let replay = rendered(record(&record_args).expect("replay is idempotent"));
         assert_eq!(first["created"], true);
@@ -706,16 +770,29 @@ traceability:
         assert_eq!(first["digest"], sha256_hex(retained.report.as_bytes()));
 
         let observed = rendered(view(&view_args).expect("current view re-verifies the receipt"));
-        assert_eq!(observed["revision"], report.revision);
+        assert_eq!(observed["revision"], report.manifest.revision());
         let entries = observed["evidence"].as_array().expect("outcome list");
-        assert_eq!(entries.len(), report.observations.len());
-        for (entry, expected) in entries.iter().zip(&report.observations) {
-            assert_eq!(entry["selection"], json!(expected.selection));
-            assert_eq!(entry["result"], json!(expected.result));
+        assert_eq!(entries.len(), report.results.len());
+        for ((entry, expected), name) in entries
+            .iter()
+            .zip(&report.results)
+            .zip(["checked", "rejected"])
+        {
+            assert_eq!(entry["binding"]["name"], name);
+            assert_eq!(entry["binding"]["criterion"]["id"], "FR-001-AC-1");
+            assert_eq!(entry["result"], json!(expected));
             assert_eq!(entry["workflow"], ".github/workflows/proofs.yml");
             assert_eq!(entry["run"], 27);
             assert_eq!(entry["attempt"], 2);
         }
+        let text_args = view_command()
+            .try_get_matches_from(args)
+            .expect("public text view arguments");
+        let text = view(&text_args).expect("render re-verified proof evidence as text");
+        let displayed = text.payload["rendered"].as_str().expect("rendered text");
+        assert!(displayed.contains(r"«first\n\u009bsecond»"), "{displayed}");
+        assert!(!displayed.contains(QUOTED_AXIOM));
+        assert!(!displayed.contains('\u{009b}'));
 
         fs::remove_file(verified).expect("make re-verification fail");
         assert!(
@@ -729,11 +806,15 @@ traceability:
         );
         let later = rendered(view(&view_args).expect("prior receipt is absent"));
         assert_eq!(later["evidence"], json!([]));
-        assert_ne!(later["revision"], report.revision);
+        assert_ne!(later["revision"], report.manifest.revision());
 
         let log = fs::read_to_string(inputs.path().join("verification-requests.jsonl"))
             .expect("verifier request log");
-        assert_eq!(log.lines().count(), 4);
+        assert_eq!(log.lines().count(), 5);
+        assert_eq!(
+            fs::read(historical_path).expect("original v1 receipt remains readable"),
+            historical_bytes
+        );
         for request in log.lines() {
             let request: Value = serde_json::from_str(request).expect("verification request JSON");
             assert_eq!(request["github_repository"], "fixture/lean");
@@ -747,11 +828,11 @@ traceability:
     #[test]
     fn view_refuses_a_directory_replacing_a_current_receipt() {
         let (_work, intake, retained) = fixture("ix://fixture/lean/FR-001-AC-1");
-        let report = parse_report(retained.report.as_bytes()).expect("valid proof report");
+        let report = parse_fixture(&intake, &retained);
         let digest = sha256_hex(retained.report.as_bytes());
         let receipt = DiskEvidence::new(intake.repo())
             .root()
-            .join(record_path(&report.revision, &digest));
+            .join(record_path(report.manifest.revision(), &digest));
         fs::create_dir_all(&receipt).expect("substitute a directory for the receipt");
         let args = view_command()
             .try_get_matches_from(cli_args(intake.repo(), &intake.trust.engineering_assurance))
@@ -767,12 +848,12 @@ traceability:
     #[test]
     fn rejects_unresolved_criterion_dirty_inputs_and_stale_revision() {
         let (_work, intake, retained) = fixture("ix://another/repo/FR-001-AC-1");
-        let report = parse_report(retained.report.as_bytes()).expect("parse report");
+        let report = parse_fixture(&intake, &retained);
         assert!(
             intake
                 .reconcile(&report)
                 .expect_err("wrong authority must refuse")
-                .contains("no resolved link")
+                .contains("no unique criterion")
         );
         let untracked = intake.repo().join("Another.lean");
         fs::write(&untracked, "theorem another : True := trivial\n").expect("untracked input");
@@ -804,12 +885,39 @@ traceability:
         assert!(!intake.repo().join("spec/evidence").exists());
     }
 
+    #[trace("FR-241-AC-3", "FR-240-AC-6")]
+    #[test]
+    fn refuses_an_omitted_module_and_missing_result() {
+        let (_work, intake, retained) = fixture("FR-001-AC-1");
+        let revision = sealed_head(intake.repo()).expect("fixture revision");
+        let mut wire: Value = serde_json::from_str(&retained.report).expect("fixture JSON");
+        let modules = wire["manifest"]["modules"]
+            .as_array_mut()
+            .expect("fixture modules");
+        modules.remove(0);
+        let incomplete = parse_observation(wire.to_string().as_bytes(), &revision)
+            .expect("proof result count still matches");
+        assert!(
+            intake
+                .reconcile(&incomplete)
+                .expect_err("missing empty module")
+                .contains("differ from the committed module list")
+        );
+
+        wire["results"] = json!([{"outcome":"checked","axioms":[]}]);
+        assert!(
+            parse_observation(wire.to_string().as_bytes(), &revision)
+                .expect_err("missing proof result")
+                .contains("result count")
+        );
+    }
+
     #[trace("FR-241-AC-2")]
     #[test]
     fn refuses_wrong_signed_context_and_an_unverified_bundle() {
         let (_work, intake, retained) = fixture("FR-001-AC-1");
-        let report = parse_report(retained.report.as_bytes()).expect("parse report");
-        let revision = report.revision.as_str();
+        let report = parse_fixture(&intake, &retained);
+        let revision = report.manifest.revision();
         let signed = json!({"version":1, "kind":PURPOSE});
         assert!(require_provenance(revision, revision, &signed).is_ok());
         assert!(require_provenance(revision, "wrong-commit", &signed).is_err());
@@ -823,13 +931,19 @@ traceability:
     #[test]
     fn retained_report_must_still_match_its_digest_and_revision() {
         let (_work, intake, retained) = fixture("FR-001-AC-1");
-        let report = parse_report(retained.report.as_bytes()).expect("parse report");
+        let report = parse_fixture(&intake, &retained);
         let digest = sha256_hex(retained.report.as_bytes());
-        let path = record_path(&report.revision, &digest);
-        store_verified(&intake, &retained, &report.revision, &digest, &path)
-            .expect("fixture stored after assumed verification");
+        let path = record_path(report.manifest.revision(), &digest);
+        store_verified(
+            &intake,
+            &retained,
+            report.manifest.revision(),
+            &digest,
+            &path,
+        )
+        .expect("fixture stored after assumed verification");
         let stored = intake.repo().join("spec/evidence").join(path);
-        assert!(read_current(&stored, &digest, &report.revision).is_ok());
+        assert!(read_current(&stored, &digest, report.manifest.revision()).is_ok());
         assert!(read_current(&stored, &digest, "later-revision").is_err());
         let mut changed = retained;
         changed.report.push('\n');
@@ -838,6 +952,6 @@ traceability:
             canonical_json(&changed).expect("encode corrupt record"),
         )
         .expect("simulate corruption");
-        assert!(read_current(&stored, &digest, &report.revision).is_err());
+        assert!(read_current(&stored, &digest, report.manifest.revision()).is_err());
     }
 }

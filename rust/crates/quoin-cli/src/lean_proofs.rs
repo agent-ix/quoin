@@ -7,9 +7,9 @@ use clap::{Arg, ArgMatches, Command, value_parser};
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Response, canonical_json};
 use quoin_evidence::lean_proofs::{
-    ProofObservation, ProofReport, ProofReportSchema, ProofResult, ProofUnavailability,
-    parse_report, parse_selections, validate_selection_path,
+    ProofReport, ProofReportSchema, parse_report, validate_modules_path,
 };
+use quoin_quire::coverage::{LeanManifest, is_lean_module_name};
 
 pub(crate) mod intake;
 mod snapshot;
@@ -17,7 +17,7 @@ mod tools;
 
 pub(crate) fn command() -> Command {
     Command::new("lean-proofs")
-        .about("Check selected Lean proofs in an isolated copy of the committed source")
+        .about("Check attributed Lean theorems in an isolated copy of the committed source")
         .arg(
             Arg::new("repo")
                 .long("repo")
@@ -25,9 +25,9 @@ pub(crate) fn command() -> Command {
                 .default_value("."),
         )
         .arg(
-            Arg::new("selection")
-                .long("selection")
-                .help("Repository-relative path of the committed selection JSON")
+            Arg::new("modules")
+                .long("modules")
+                .help("Repository-relative path of the committed Lean module list")
                 .value_parser(value_parser!(std::path::PathBuf))
                 .required(true),
         )
@@ -47,73 +47,81 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             .map(std::path::PathBuf::as_path)
             .ok_or_else(|| format!("missing --{id}"))
     };
-    let selection_path = path("selection")?
+    let modules_path = path("modules")?
         .to_str()
-        .ok_or("selection path must be UTF-8")?;
-    validate_selection_path(selection_path).map_err(|error| error.to_string())?;
+        .ok_or("module list path must be UTF-8")?;
+    validate_modules_path(modules_path).map_err(|error| error.to_string())?;
     let repo = path("repo")?
         .canonicalize()
         .map_err(|error| error.to_string())?;
     let revision =
         snapshot::head(&repo).ok_or("lean proof producer needs a committed Git checkout")?;
-    let selection = snapshot::committed_selection(&repo, &revision, selection_path)
-        .ok_or("Lean proof selection is absent from this revision or exceeds the input ceiling")?;
-    let selections = parse_selections(&selection).map_err(|error| error.to_string())?;
+    let names = committed_modules(&repo, &revision, modules_path)?;
     let toolchain = tools::Toolchain::observe(path("toolchain-dir")?);
-    let tools = toolchain.available();
-    let workspace = tools
-        .as_ref()
-        .ok()
-        .and_then(|_| snapshot::Snapshot::materialize(&repo, &revision));
-    let mut prepared = tools.and_then(|tools| {
-        let workspace = workspace
-            .as_ref()
-            .ok_or(ProofUnavailability::EnvironmentUnavailable)?;
-        tools.prepare(workspace)
-    });
-    let mut observations: Vec<_> = selections
-        .selections
-        .into_iter()
-        .map(|selection| {
-            let result = match &mut prepared {
-                Ok(prepared) => prepared.check(&selection),
-                Err(reason) => ProofResult::Unavailable { reason: *reason },
-            };
-            ProofObservation { selection, result }
-        })
-        .collect();
-    if prepared.is_ok()
-        && workspace
-            .as_ref()
-            .is_some_and(|workspace| !workspace.source_dependencies())
+    let tools = toolchain
+        .available()
+        .map_err(|reason| format!("lean-proof-toolchain: {reason:?}"))?;
+    let workspace = snapshot::Snapshot::materialize(&repo, &revision)
+        .ok_or("lean-proof-source: cannot establish a clean isolated source snapshot")?;
+    let prepared = tools.prepare(&workspace)?;
+    let exported = prepared.export(&names, &revision)?;
+    let results = prepared.check(&exported)?;
+    let outcome = if results
+        .iter()
+        .all(quoin_evidence::lean_proofs::ProofResult::is_checked)
     {
-        for observation in &mut observations {
-            observation.result = ProofResult::Unavailable {
-                reason: ProofUnavailability::EnvironmentUnavailable,
-            };
-        }
-    }
-
+        ix_cli_kit::exit::Outcome::Ok
+    } else {
+        ix_cli_kit::exit::Outcome::Partial
+    };
     let report = ProofReport {
-        schema: ProofReportSchema::V1,
-        revision,
-        selection_path: selection_path.to_owned(),
-        toolchain: toolchain.identity,
-        observations,
+        schema: ProofReportSchema::V2,
+        modules_path: modules_path.to_owned(),
+        manifest: exported.manifest,
+        results,
     };
     let rendered = canonical_json(&report).map_err(|error| error.to_string())?;
-    parse_report(rendered.as_bytes()).map_err(|error| error.to_string())?;
+    parse_observation(rendered.as_bytes(), &revision)?;
     Ok(Response {
-        outcome: if report
-            .observations
-            .iter()
-            .all(|entry| entry.result.is_checked())
-        {
-            ix_cli_kit::exit::Outcome::Ok
-        } else {
-            ix_cli_kit::exit::Outcome::Partial
-        },
+        outcome,
         payload: serde_json::json!({"rendered": rendered}),
         diagnostics: Vec::new(),
+    })
+}
+
+#[implements("FR-240-AC-1", "FR-240-AC-7", "FR-241-AC-3")]
+fn committed_modules(
+    repo: &std::path::Path,
+    revision: &str,
+    path: &str,
+) -> Result<Vec<String>, String> {
+    let bytes = snapshot::committed_configuration(repo, revision, path).ok_or(
+        "lean-proof-modules: module list is absent from the revision or exceeds the byte ceiling",
+    )?;
+    quoin_evidence::lean_proofs::parse_modules(&bytes, is_lean_module_name)
+        .map(|list| list.modules)
+        .map_err(|error| error.to_string())
+}
+
+#[implements("FR-240-AC-6", "FR-241-AC-1")]
+fn parse_observation(bytes: &[u8], revision: &str) -> Result<ProofReport<LeanManifest>, String> {
+    let report = parse_report(bytes).map_err(|error| error.to_string())?;
+    let manifest = LeanManifest::parse(report.manifest.get().as_bytes(), revision)
+        .map_err(|error| format!("lean-proof-manifest: {error}"))?;
+    let count = manifest
+        .modules()
+        .iter()
+        .map(|module| module.bindings.len())
+        .sum::<usize>();
+    if count != report.results.len() {
+        return Err(
+            "lean-proof-outcome: result count differs from exported binding count".to_owned(),
+        );
+    }
+    Ok(ProofReport {
+        schema: report.schema,
+        modules_path: report.modules_path,
+        manifest,
+        results: report.results,
     })
 }
