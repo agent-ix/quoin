@@ -20,49 +20,49 @@
       {
         "subjectId": "quoin-linux-x86_64",
         "name": "Quoin",
-        "version": "0.40.4",
+        "version": "0.40.6",
         "sourceRevision": null,
-        "artifactName": "quoin-v0.40.4-x86_64-unknown-linux-gnu.tar.gz",
+        "artifactName": "quoin-v0.40.6-x86_64-unknown-linux-gnu.tar.gz",
         "digest": ""
       },
       {
         "subjectId": "quoin-linux-aarch64",
         "name": "Quoin",
-        "version": "0.40.4",
+        "version": "0.40.6",
         "sourceRevision": null,
-        "artifactName": "quoin-v0.40.4-aarch64-unknown-linux-gnu.tar.gz",
+        "artifactName": "quoin-v0.40.6-aarch64-unknown-linux-gnu.tar.gz",
         "digest": ""
       },
       {
         "subjectId": "quoin-macos-aarch64",
         "name": "Quoin",
-        "version": "0.40.4",
+        "version": "0.40.6",
         "sourceRevision": null,
-        "artifactName": "quoin-v0.40.4-aarch64-apple-darwin.tar.gz",
+        "artifactName": "quoin-v0.40.6-aarch64-apple-darwin.tar.gz",
         "digest": ""
       },
       {
         "subjectId": "quoin-windows-x86_64",
         "name": "Quoin",
-        "version": "0.40.4",
+        "version": "0.40.6",
         "sourceRevision": null,
-        "artifactName": "quoin-v0.40.4-x86_64-pc-windows-msvc.zip",
+        "artifactName": "quoin-v0.40.6-x86_64-pc-windows-msvc.zip",
         "digest": ""
       },
       {
         "subjectId": "quoin-selftest-linux-x86_64",
         "name": "Quoin self-test runner",
-        "version": "0.40.4",
+        "version": "0.40.6",
         "sourceRevision": null,
-        "artifactName": "quoin-selftest-runner-v0.40.4-x86_64-unknown-linux-gnu.tar.gz",
+        "artifactName": "quoin-selftest-runner-v0.40.6-x86_64-unknown-linux-gnu.tar.gz",
         "digest": ""
       },
       {
         "subjectId": "quoin-selftest-linux-aarch64",
         "name": "Quoin self-test runner",
-        "version": "0.40.4",
+        "version": "0.40.6",
         "sourceRevision": null,
-        "artifactName": "quoin-selftest-runner-v0.40.4-aarch64-unknown-linux-gnu.tar.gz",
+        "artifactName": "quoin-selftest-runner-v0.40.6-aarch64-unknown-linux-gnu.tar.gz",
         "digest": ""
       }
     ],
@@ -87,7 +87,7 @@
         "signer": {
           "repository": "agent-ix/quoin",
           "workflow_path": ".github/workflows/native-release-build.yml",
-          "references": ["refs/tags/v0.40.4"],
+          "references": ["refs/tags/v0.40.6"],
           "issuer": "https://token.actions.githubusercontent.com",
           "transparency": "public_log"
         }
