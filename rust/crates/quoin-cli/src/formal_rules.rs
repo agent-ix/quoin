@@ -1973,6 +1973,7 @@ mod tests {
             "../tests/fixtures/formal-rules/checked-package-v2-success.json"
         ))
         .expect("checked package fixture");
+        let mut approved_claim_region = None;
         for entry in package["source_map"].as_array_mut().expect("source map") {
             let path = entry["node_id"]["path"][0]
                 .as_str()
@@ -1988,10 +1989,19 @@ mod tests {
                     } else {
                         region["start"] = json!(start + 1);
                         region["end"] = json!(end);
+                        approved_claim_region = Some(region.clone());
                     }
                 }
             }
         }
+        let approved_claim_name = package["claim_names"]
+            .as_array_mut()
+            .expect("claim names")
+            .iter_mut()
+            .find(|row| row["declaration"]["path"][0] == "claim/approved")
+            .expect("approved claim name");
+        approved_claim_name["declaration_region"] =
+            approved_claim_region.expect("approved claim source region");
         for source in package["lock"]["sources"]
             .as_array_mut()
             .expect("locked sources")

@@ -62,6 +62,7 @@ const AC1: &str = "FR-001-AC-1";
 const AC2: &str = "FR-001-AC-2";
 const AC3: &str = "FR-001-AC-3";
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+const ANALYZER_VERSION: &str = "0.2.1";
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -187,7 +188,7 @@ fn projection(report: &Value) -> Value {
 /// The host facts that belong to no one record, every premise admitted.
 fn admitted() -> HostObservations {
     HostObservations {
-        reliance: Some(decision(("filament-analyze", "0.1.0"), &[])),
+        reliance: Some(decision(("filament-analyze", ANALYZER_VERSION), &[])),
         selected_head: Some(HEAD.to_owned()),
         ..HostObservations::default()
     }
@@ -208,7 +209,7 @@ fn analysis_execution(invocation: &str) -> CiExecution {
             "procedure": "run-package",
             "argv": ["filament-analyze", "run-package", "--z3", "/z3", "--cvc5", "/cvc5",
                 "--producer-execute", "/producer", "--output", "report.json"],
-            "tool": {"name": "filament-analyze", "version": "0.1.0"},
+            "tool": {"name": "filament-analyze", "version": ANALYZER_VERSION},
             "features": [],
             "env": {},
             "config_sources": [],
@@ -317,7 +318,7 @@ impl Recorded {
             &mut self.source,
             &RecordRequest {
                 suite: SuiteId::new(suite),
-                tool: "filament-analyze 0.1.0".to_owned(),
+                tool: format!("filament-analyze {ANALYZER_VERSION}"),
                 evidence_kind: None,
                 lineage: None,
                 timestamp: timestamp.to_owned(),
@@ -347,7 +348,7 @@ impl Recorded {
             &mut self.source,
             &RecordRequest {
                 suite: SuiteId::new(suite),
-                tool: "filament-analyze 0.1.0".to_owned(),
+                tool: format!("filament-analyze {ANALYZER_VERSION}"),
                 evidence_kind: None,
                 lineage: None,
                 timestamp: timestamp.to_owned(),
@@ -564,7 +565,7 @@ fn an_admitted_passing_report_is_a_qualified_record_for_its_own_target_only() {
             .contains(&"credit:consistency-evidence-only".to_owned())
     );
     let premises = [
-        "tool:filament-analyze:0.1.0".to_owned(),
+        format!("tool:filament-analyze:{ANALYZER_VERSION}"),
         "reliance:ETD-1:accepted".to_owned(),
         "actor-authority:signer-1:admission-7".to_owned(),
         format!("performed-revision:{HEAD}"),
@@ -1150,7 +1151,10 @@ fn the_actor_needs_an_admission_reference_and_authority_over_the_target() {
 #[test]
 fn the_reliance_decision_must_be_for_the_reports_producer() {
     let store = satisfied_store(&[AC1]);
-    for producer in [("other-tool", "0.1.0"), ("filament-analyze", "9.9.9")] {
+    for producer in [
+        ("other-tool", ANALYZER_VERSION),
+        ("filament-analyze", "9.9.9"),
+    ] {
         let host = HostObservations {
             reliance: Some(decision(producer, &[])),
             ..admitted()
@@ -1180,7 +1184,10 @@ fn a_reliance_decision_with_any_limitation_grants_no_positive_decision() {
     // that cannot be shown not to exclude this use.
     for limitation in ["does not cover FR-001-AC-1", "Linux x86-64 only"] {
         let host = HostObservations {
-            reliance: Some(decision(("filament-analyze", "0.1.0"), &[limitation])),
+            reliance: Some(decision(
+                ("filament-analyze", ANALYZER_VERSION),
+                &[limitation],
+            )),
             ..admitted()
         };
         let outcome = store.count(&[AC1], host);
@@ -2119,7 +2126,7 @@ fn swapping_the_configuration_or_reliance_refuses_with_the_reliance_cause() {
     let store = satisfied_store(&[AC1]);
     assert_healthy_control(&store);
     let with = |change: &dyn Fn(&mut TrustDecision)| {
-        let mut changed = decision(("filament-analyze", "0.1.0"), &[]);
+        let mut changed = decision(("filament-analyze", ANALYZER_VERSION), &[]);
         change(&mut changed);
         HostObservations {
             reliance: Some(changed),

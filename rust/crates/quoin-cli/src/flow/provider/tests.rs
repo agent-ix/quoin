@@ -1651,6 +1651,7 @@ fn checked_analysis_graph(claims: &[(&str, &str)]) -> (Value, Vec<ExpectedClaimS
         draft_identity,
     );
     let mut expected = Vec::new();
+    let mut claim_names = Vec::new();
     for (index, (symbol, identity)) in claims.iter().enumerate() {
         let label = format!("claim/{index}");
         let (start, end) = add_node(
@@ -1664,6 +1665,14 @@ fn checked_analysis_graph(claims: &[(&str, &str)]) -> (Value, Vec<ExpectedClaimS
             identity,
         );
         expected.push(((*symbol).to_owned(), (*identity).to_owned(), start, end));
+        let name = format!("Claim{index}");
+        claim_names.push(json!({
+            "declaration": id(&label),
+            "occurrence": {"role": "claim", "ordinal": 0},
+            "name": name,
+            "qualified_name": [name],
+            "declaration_region": {"source": source(identity), "start": start, "end": end},
+        }));
     }
     let mut sources = claims
         .iter()
@@ -1683,6 +1692,7 @@ fn checked_analysis_graph(claims: &[(&str, &str)]) -> (Value, Vec<ExpectedClaimS
         },
         "semantic_graph":{"graph_version":"filament.checked-semantic-graph/v2","operand_rows":nodes.iter().map(|_| json!([])).collect::<Vec<_>>(),"nodes":nodes},
         "source_map":node_sources,
+        "claim_names":claim_names,
         "capability_report":[{"feature":"filament.value.complete/v1","disposition":"available"}],
         "diagnostics":{"catalog":{"authority":"repo","identity":"test/diagnostics"},"entries":[]},
     });
