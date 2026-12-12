@@ -97,7 +97,7 @@ pub struct ProofObservation {
 }
 
 /// A theorem check outcome. A complete axiom set is present when inspected.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProofResult {
     /// The kernel replay and axiom-policy check succeeded.

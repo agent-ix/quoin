@@ -112,6 +112,7 @@ impl<'a> Tools<'a> {
             tools: self,
             snapshot,
             helper,
+            replay: None,
         };
         let unavailable = ProofUnavailability::EnvironmentUnavailable;
         fs::write(&prepared.helper, CHECKER).map_err(|_| unavailable)?;
@@ -130,70 +131,112 @@ pub(super) struct Prepared<'a> {
     tools: Tools<'a>,
     snapshot: &'a Snapshot,
     helper: PathBuf,
+    replay: Option<ModuleReplay>,
+}
+
+struct ModuleReplay {
+    source: String,
+    module: String,
+    result: Result<ReplayedArtifact, ProofResult>,
+}
+
+struct ReplayedArtifact {
+    search_path: String,
+    path: PathBuf,
 }
 
 impl Prepared<'_> {
     #[implements("FR-240-AC-1", "FR-240-AC-2", "FR-240-AC-3", "FR-240-AC-4")]
-    pub(super) fn check(&self, selection: &ProofSelection) -> ProofResult {
+    pub(super) fn check(&mut self, selection: &ProofSelection) -> ProofResult {
+        if !self.replay.as_ref().is_some_and(|replay| {
+            replay.source == selection.path && replay.module == selection.module
+        }) {
+            self.replay = Some(ModuleReplay {
+                source: selection.path.clone(),
+                module: selection.module.clone(),
+                result: self.replay_module(selection),
+            });
+        }
+        match self.replay.as_ref().map(|replay| &replay.result) {
+            Some(Ok(artifact)) => self.inspect(selection, artifact),
+            Some(Err(error)) => error.clone(),
+            None => unavailable(ProofUnavailability::EnvironmentUnavailable),
+        }
+    }
+
+    #[implements("FR-240-AC-1", "FR-240-AC-3", "FR-240-AC-4")]
+    fn replay_module(&self, selection: &ProofSelection) -> Result<ReplayedArtifact, ProofResult> {
         let source = self.snapshot.root.join(&selection.path);
         if !source.is_file() || !self.snapshot.owns(&source) {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         }
         let source_arg = format!("./{}", selection.path);
         let Ok(setup) = self.lake(["setup-file", &source_arg]) else {
-            return unavailable(ProofUnavailability::ToolUnavailable);
+            return Err(unavailable(ProofUnavailability::ToolUnavailable));
         };
         if !setup.status.success() {
-            return rejected(ProofRejection::BuildFailed);
+            return Err(rejected(ProofRejection::BuildFailed));
         }
         let Ok(setup) = serde_json::from_slice::<ModuleSetup>(&setup.stdout) else {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         };
         if setup.name != selection.module {
-            return rejected(ProofRejection::WrongModule);
+            return Err(rejected(ProofRejection::WrongModule));
         }
 
         let Ok(build) = self.lake(["-J", "query", &format!("{source_arg}:olean")]) else {
-            return unavailable(ProofUnavailability::ToolUnavailable);
+            return Err(unavailable(ProofUnavailability::ToolUnavailable));
         };
         if !build.status.success() {
-            return rejected(ProofRejection::BuildFailed);
+            return Err(rejected(ProofRejection::BuildFailed));
         }
         let Ok(artifact) = serde_json::from_slice::<PathBuf>(&build.stdout) else {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         };
         if !artifact.is_file() || !self.snapshot.owns(&artifact) || !self.snapshot.matches_lock() {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         }
         let Ok(artifact) = artifact.canonicalize() else {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         };
         let Ok(environment) = self.lake(["env"]) else {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         };
         let Some(search_path) = self.isolated_search_path(&environment.stdout) else {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         };
         if !environment.status.success() {
-            return unavailable(ProofUnavailability::EnvironmentUnavailable);
+            return Err(unavailable(ProofUnavailability::EnvironmentUnavailable));
         }
         let Ok(replay) = process(&self.tools.kernel, &self.snapshot.root)
             .env("LEAN_PATH", &search_path)
             .args(["--fresh", &selection.module])
             .output()
         else {
-            return unavailable(ProofUnavailability::ToolUnavailable);
+            return Err(unavailable(ProofUnavailability::ToolUnavailable));
         };
         if !replay.status.success() {
-            return rejected(ProofRejection::KernelRejected);
+            return Err(rejected(ProofRejection::KernelRejected));
         }
+        Ok(ReplayedArtifact {
+            search_path,
+            path: artifact,
+        })
+    }
+
+    #[implements("FR-240-AC-1", "FR-240-AC-2", "FR-240-AC-3")]
+    fn inspect(&self, selection: &ProofSelection, artifact: &ReplayedArtifact) -> ProofResult {
         // The helper is itself elaborated with the pinned system imports.
         // Introduce the project path only inside the running helper.
         let Ok(observed) = process(&self.tools.compiler, &self.snapshot.root)
             .arg("--run")
             .arg(&self.helper)
-            .args([&selection.module, &selection.qualified_name, &search_path])
-            .arg(artifact)
+            .args([
+                &selection.module,
+                &selection.qualified_name,
+                &artifact.search_path,
+            ])
+            .arg(&artifact.path)
             .output()
         else {
             return unavailable(ProofUnavailability::InspectionUnavailable);

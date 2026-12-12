@@ -64,7 +64,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .as_ref()
         .ok()
         .and_then(|_| snapshot::Snapshot::materialize(&repo, &revision));
-    let prepared = tools.and_then(|tools| {
+    let mut prepared = tools.and_then(|tools| {
         let workspace = workspace
             .as_ref()
             .ok_or(ProofUnavailability::EnvironmentUnavailable)?;
@@ -74,7 +74,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .selections
         .into_iter()
         .map(|selection| {
-            let result = match &prepared {
+            let result = match &mut prepared {
                 Ok(prepared) => prepared.check(&selection),
                 Err(reason) => ProofResult::Unavailable { reason: *reason },
             };
