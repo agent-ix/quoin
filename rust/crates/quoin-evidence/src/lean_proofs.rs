@@ -289,6 +289,10 @@ fn valid_result(result: &ProofResult, toolchain: Option<&LeanToolchain>) -> bool
     }
 }
 
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the observation format requires the exact lowercase .lean suffix"
+)]
 fn validate_selections<'a>(
     selections: impl ExactSizeIterator<Item = &'a ProofSelection>,
 ) -> Result<(), ProofFormatError> {
@@ -331,6 +335,10 @@ fn lower_hex(value: &str) -> bool {
 ///
 /// Returns a selection refusal unless this is a safe repository-relative JSON path.
 #[implements("FR-240-AC-6")]
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the observation format requires the exact lowercase .json suffix"
+)]
 pub fn validate_selection_path(path: &str) -> Result<(), ProofFormatError> {
     if safe_path(path) && path.ends_with(".json") {
         Ok(())
