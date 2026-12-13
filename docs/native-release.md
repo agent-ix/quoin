@@ -70,6 +70,40 @@ packages without publishing; `publish: true` publishes to public npm and
 smokes the published packages. See
 [FR-112](../spec/functional/FR-112-npm-distribution-from-release-assets.md).
 
+## Preflight an unsigned release candidate
+
+From the unsigned release candidate checkout, dispatch **Linux resource trial**
+with `release_preflight=true` on the GitHub branch holding that candidate.
+Use the full commit SHA to confirm that GitHub tested the candidate you intend
+to sign. The workflow checks out the dispatch SHA and records the selected
+ref and SHA in the run summary.
+
+```bash
+candidate_ref="$(git branch --show-current)"
+candidate_sha="$(git rev-parse HEAD)"
+gh workflow run linux-resource-trial.yml --ref "$candidate_ref" -f release_preflight=true
+```
+
+Use the run ID from that dispatch's returned URL. If the CLI returns no URL,
+find the new dispatch in the workflow's Actions history. Inspect the specific
+run with `gh run view RUN_ID --json headBranch,headSha,conclusion,jobs`.
+Before signing, confirm that the run and its **Linux release preflight** job
+succeeded and that `headBranch` and `headSha` exactly match `candidate_ref`
+and `candidate_sha`. Dispatch again for the new SHA if the candidate changes.
+The Ubuntu preflight uses the native release's pinned artifact-process
+fixture and nextest evidence profile. It stops at a failed workspace test
+and runs Jev separately after
+the workspace passes. Leave `release_preflight` off to run the original
+resource measurements without Jev and retain their signed report.
+
+Preflight produces test logs and a commit summary. It skips signing and
+packaging. The signed tag still triggers `tag-attestation.yml` to build the
+native artifacts and retain signed release evidence. On a suite failure or
+missing run record, the tag workflow retains signed evidence and lets the shared
+Engineering Assurance workflow sign its Test Result before the tag run fails.
+The `native-release.yml` publisher on `main` requires a successful tagged
+attempt and its sealed assurance package.
+
 ## Workflow release gate
 
 The Quoin agent plugin ships workflow definitions and instructions beside its

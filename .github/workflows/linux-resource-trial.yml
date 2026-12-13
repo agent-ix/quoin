@@ -2,6 +2,11 @@ name: Linux resource trial
 
 on:
   workflow_dispatch:
+    inputs:
+      release_preflight:
+        description: Run release evidence tests on the selected commit before signing a tag
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,7 +15,7 @@ permissions:
 
 jobs:
   linux:
-    name: Linux resource trial (no Jev)
+    name: ${{ inputs.release_preflight && 'Linux release preflight' || 'Linux resource trial (no Jev)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -22,7 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Confirm and report the preflight commit
+        if: inputs.release_preflight
+        shell: bash
+        env:
+          SELECTED_REF: ${{ github.ref }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          printf 'Release preflight for %s at %s\n' "$SELECTED_REF" "$EXPECTED_COMMIT" >> "$GITHUB_STEP_SUMMARY"
       - name: Record trial machine resources
         run: |
           mkdir -p "$RUNNER_TEMP/resource-trial"
@@ -42,7 +57,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: agent-ix/spec-artifacts-process
-          ref: main
+          ref: ${{ inputs.release_preflight && 'ad78219ba8fdcc9182e41a1cb77f4c92f12dc702' || 'main' }}
           path: .ci-deps/spec-artifacts-process
           persist-credentials: false
       - name: Check out security object types used by Rust integration tests
@@ -96,9 +111,18 @@ jobs:
       - name: Install frozen dependency graph
         run: make build-inputs
       - name: Build without Jev for the resource trial
+        if: '!inputs.release_preflight'
         id: workspace
         working-directory: rust
         run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/workspace.time" cargo build --locked --workspace --exclude quoin-jev
+      - name: Build Quoin for the release preflight
+        if: inputs.release_preflight
+        shell: bash
+        working-directory: rust
+        run: |
+          cargo build --locked -p quoin-cli --bin quoin
+          echo "$GITHUB_WORKSPACE/rust/target/debug" >> "$GITHUB_PATH"
+          echo "npm_config_registry=https://registry.npmjs.org" >> "$GITHUB_ENV"
       - name: Build the verifier for the resource trial
         id: verifier
         working-directory: .ci-deps/engineering-assurance
@@ -148,25 +172,30 @@ jobs:
         id: nextest
         working-directory: rust
         run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/nextest.time" cargo install cargo-nextest --version 0.9.152 --locked
-      - name: Test without Jev for the resource trial
+      - name: ${{ inputs.release_preflight && 'Run workspace release evidence tests' || 'Test without Jev for the resource trial' }}
         id: tests
         shell: bash
         working-directory: rust
-        env:
+        env: &rust_test_env
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
           SPEC_OBJECTS_SECURITY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-security
           SPEC_ARTIFACTS_PROCESS_DIR: ${{ github.workspace }}/.ci-deps/spec-artifacts-process
           OPENVEX_SCHEMA_PATH: ${{ runner.temp }}/openvex_json_schema_0.2.0.json
           CYCLONEDX_SCHEMA_PATH: ${{ runner.temp }}/cyclonedx_bom_1.7.schema.json
           QUOIN_TEST_ENGINEERING_ASSURANCE: ${{ github.workspace }}/.ci-deps/engineering-assurance/target/release/engineering-assurance
-        run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/tests.time" cargo nextest run --locked --workspace --exclude quoin-jev --profile evidence --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/resource-trial/tests.log"
+        run: /usr/bin/time -v -o "$RUNNER_TEMP/resource-trial/tests.time" cargo nextest run --locked --workspace --exclude quoin-jev --profile evidence ${{ inputs.release_preflight && '--fail-fast' || '--no-fail-fast' }} 2>&1 | tee "$RUNNER_TEMP/resource-trial/tests.log"
+      - name: Run Jev release evidence tests
+        if: inputs.release_preflight
+        working-directory: rust
+        env: *rust_test_env
+        run: cargo nextest run --locked -p quoin-jev --profile evidence --fail-fast
       - name: Record final trial resources
-        if: ${{ always() }}
+        if: ${{ always() && !inputs.release_preflight }}
         run: |
           free -b > "$RUNNER_TEMP/resource-trial/memory-after.txt"
           df -B1 > "$RUNNER_TEMP/resource-trial/disk-after.txt"
       - name: Render resource trial report
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && !inputs.release_preflight }}
         uses: actions/github-script@v9
         env:
           TRIAL_STEPS: ${{ toJSON(steps) }}
@@ -218,16 +247,16 @@ jobs:
             fs.writeFileSync(path.join(dir, 'report.html'), html);
             await core.summary.addRaw(markdown).write();
       - name: Package resource trial evidence
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && !inputs.release_preflight }}
         run: tar -czf "$RUNNER_TEMP/resource-trial.tar.gz" -C "$RUNNER_TEMP/resource-trial" .
       - name: Sign resource trial package
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && !inputs.release_preflight }}
         id: attestation
         uses: actions/attest@v4.2.2
         with:
           subject-path: ${{ runner.temp }}/resource-trial.tar.gz
       - name: Upload viewable report and signed evidence
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && !inputs.release_preflight }}
         id: upload
         uses: actions/upload-artifact@v7
         with:
@@ -239,7 +268,7 @@ jobs:
             ${{ runner.temp }}/resource-trial.tar.gz
             ${{ steps.attestation.outputs.bundle-path }}
       - name: Link report download and signature
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && !inputs.release_preflight }}
         uses: actions/github-script@v9
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}

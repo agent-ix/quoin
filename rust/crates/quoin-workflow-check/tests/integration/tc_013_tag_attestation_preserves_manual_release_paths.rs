@@ -169,3 +169,71 @@ fn tc_fr186_shared_consumer_receives_uploaded_release_evidence() {
         "artifact upload failure must stop downstream attestation"
     );
 }
+
+#[trace("FR-186-AC-10")]
+#[test]
+fn tc_fr186_linux_release_preflight_is_opt_in_and_unsigned() {
+    let trial = workflow("linux-resource-trial.yml");
+    let dispatch = only_event(&trial, "workflow_dispatch");
+    let preflight = &dispatch["inputs"]["release_preflight"];
+    assert_eq!(preflight["type"], "boolean");
+    assert_eq!(preflight["default"].as_bool(), Some(false));
+
+    let steps = trial["jobs"]["linux"]["steps"]
+        .as_sequence()
+        .expect("resource trial steps");
+    assert_eq!(steps[0]["with"]["ref"], "${{ github.sha }}");
+    let native = workflow("native-release-build.yml");
+    let source_steps = native["jobs"]["evidence"]["steps"]
+        .as_sequence()
+        .expect("release evidence steps");
+    let process_fixture = |step: &&Value| {
+        step["with"]["repository"].as_str() == Some("agent-ix/spec-artifacts-process")
+    };
+    let pin = source_steps
+        .iter()
+        .find(process_fixture)
+        .expect("native fixture")["with"]["ref"]
+        .as_str()
+        .expect("native fixture ref");
+    assert_eq!(
+        steps.iter().find(process_fixture).expect("trial fixture")["with"]["ref"],
+        format!("${{{{ inputs.release_preflight && '{pin}' || 'main' }}}}")
+    );
+
+    let workspace = steps
+        .iter()
+        .position(|step| step["id"].as_str() == Some("tests"))
+        .expect("workspace test step");
+    let workspace_command = steps[workspace]["run"].as_str().expect("workspace command");
+    assert!(workspace_command.contains("--workspace --exclude quoin-jev --profile evidence"));
+    assert!(
+        workspace_command.contains("inputs.release_preflight && '--fail-fast' || '--no-fail-fast'")
+    );
+    let jev = steps
+        .iter()
+        .position(|step| step["name"].as_str() == Some("Run Jev release evidence tests"))
+        .expect("Jev test step");
+    assert!(workspace < jev);
+    assert_eq!(steps[jev]["if"], "inputs.release_preflight");
+    assert_eq!(
+        steps[jev]["run"],
+        "cargo nextest run --locked -p quoin-jev --profile evidence --fail-fast"
+    );
+
+    for name in [
+        "Render resource trial report",
+        "Package resource trial evidence",
+        "Sign resource trial package",
+        "Upload viewable report and signed evidence",
+    ] {
+        let step = steps
+            .iter()
+            .find(|step| step["name"].as_str() == Some(name))
+            .unwrap_or_else(|| panic!("missing resource report step {name}"));
+        assert_eq!(
+            step["if"],
+            "${{ always() && !cancelled() && !inputs.release_preflight }}"
+        );
+    }
+}

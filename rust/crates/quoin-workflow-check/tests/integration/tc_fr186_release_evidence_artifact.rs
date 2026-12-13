@@ -75,7 +75,8 @@ fn copy_tree(source: &Path, destination: &Path) {
     "FR-186-AC-4",
     "FR-186-AC-5",
     "FR-186-AC-7",
-    "FR-186-AC-8"
+    "FR-186-AC-8",
+    "FR-186-AC-9"
 )]
 #[test]
 fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_committing_runs() {
@@ -210,7 +211,8 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     let current_path = env::var_os("PATH").expect("PATH exists");
     let path = env::join_paths(std::iter::once(bin.clone()).chain(env::split_paths(&current_path)))
         .expect("fixture PATH is valid");
-    let output = Command::new("bash")
+    let mut run_evidence = Command::new("bash");
+    run_evidence
         .args(["-euo", "pipefail", "-c", script])
         .current_dir(&repo)
         .env("PATH", &path)
@@ -221,13 +223,20 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         .env("WORKFLOW_RUN_ID", "1234")
         .env("WORKFLOW_RUN_ATTEMPT", "1")
         .env("WORKFLOW_NAME", "native-release-build")
-        .env("REAL_QUOIN", real_quoin())
+        .env("REAL_QUOIN", real_quoin());
+    let passing_outputs = runner_temp.join("passing-outputs");
+    let output = run_evidence
+        .env("GITHUB_OUTPUT", &passing_outputs)
         .output()
         .expect("run the workflow's retained-evidence step");
     assert!(
         output.status.success(),
         "workflow evidence step failed: {}",
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&passing_outputs).expect("passing step outputs"),
+        "evidence_suite_passed=true\n"
     );
 
     let run_record_bytes = fs::read(evidence.join("runs/SUITE-001/current.json"))
@@ -352,26 +361,26 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         .expect("start the failed attempt from the committed empty binding registry");
     write_script(
         &bin.join("make"),
-        "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nexit 1\n",
+        "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\nexit 17\n",
     );
-    let missing = Command::new("bash")
-        .args(["-euo", "pipefail", "-c", script])
-        .current_dir(&repo)
-        .env("PATH", &path)
-        .env("RUNNER_TEMP", &runner_temp)
-        .env("EXPECTED_TAG", "v0.0.0-test")
-        .env("TAG_NAME", "v0.0.0-test")
-        .env("SOURCE_REVISION", &initial_revision)
-        .env("WORKFLOW_RUN_ID", "1234")
-        .env("WORKFLOW_RUN_ATTEMPT", "1")
-        .env("WORKFLOW_NAME", "native-release-build")
-        .env("REAL_QUOIN", real_quoin())
+    let failed_outputs = runner_temp.join("failed-outputs");
+    let missing = run_evidence
+        .env("GITHUB_OUTPUT", &failed_outputs)
         .output()
         .expect("run workflow after a missing suite record");
     assert!(
         missing.status.success(),
         "incomplete evidence must still be signed for consumer classification: {}",
         String::from_utf8_lossy(&missing.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&failed_outputs).expect("failed step outputs"),
+        "evidence_suite_passed=false\n"
+    );
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains(
+            "::error::release_evidence_suite_failed: make evidence exited with status 17"
+        )
     );
     let incomplete: serde_json::Value = serde_json::from_slice(
         &fs::read(runner_temp.join("execution-provenance-predicate.json"))
@@ -390,7 +399,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
             .expect("failure metadata remains in the evidence tree"),
     )
     .expect("failure metadata JSON");
-    assert_eq!(failed_metadata["evidenceExitCode"], 1);
+    assert_eq!(failed_metadata["evidenceExitCode"], 17);
     assert_eq!(failed_metadata["sourceRevision"], initial_revision);
 
     let failed_bundle = temp.path().join("failed-signed-bundle.json");
@@ -417,7 +426,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
             .expect("failed evidence metadata is uploaded"),
     )
     .expect("uploaded failure metadata JSON");
-    assert_eq!(uploaded_failure["evidenceExitCode"], 1);
+    assert_eq!(uploaded_failure["evidenceExitCode"], 17);
     let uploaded_predicate: serde_json::Value = serde_json::from_slice(
         &fs::read(runner_temp.join("execution-provenance-predicate.json"))
             .expect("failed predicate remains available for signing"),
@@ -431,6 +440,67 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         fs::read(failed_artifact.join("execution-provenance.dsse.json"))
             .expect("failure bundle is included in uploaded artifact"),
         b"signed failure bundle bytes"
+    );
+
+    write_script(
+        &bin.join("make"),
+        "#!/bin/sh\nset -eu\ntest \"${1-}\" = evidence\n",
+    );
+    let absent_outputs = runner_temp.join("absent-outputs");
+    let absent = run_evidence
+        .env("GITHUB_OUTPUT", &absent_outputs)
+        .output()
+        .expect("run a successful command that yields no current record");
+    assert!(
+        absent.status.success(),
+        "absent evidence must still be eligible for signing: {}",
+        String::from_utf8_lossy(&absent.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&absent_outputs).expect("absent step outputs"),
+        "evidence_suite_passed=false\n"
+    );
+    assert!(
+        String::from_utf8_lossy(&absent.stderr)
+            .contains("::error::release_evidence_suite_missing:")
+    );
+
+    write_script(
+        &bin.join("make"),
+        r#"#!/bin/sh
+set -eu
+test "${1-}" = evidence
+mkdir -p spec/evidence/runs/SUITE-001
+cat > spec/evidence/runs/SUITE-001/failed.json <<'JSON'
+{"schemaVersion":1,"suite":"SUITE-001","evidenceKind":"Unit","entries":[{"symbol":"tests::artifact","outcome":"fail","traceIds":["FR-186-AC-4"]}]}
+JSON
+exit 17
+"#,
+    );
+    let recorded_failure_outputs = runner_temp.join("recorded-failure-outputs");
+    let recorded_failure = run_evidence
+        .env("GITHUB_OUTPUT", &recorded_failure_outputs)
+        .output()
+        .expect("run a failing command with a fresh failed record");
+    assert!(
+        recorded_failure.status.success(),
+        "a valid failed record must still be eligible for signing: {}",
+        String::from_utf8_lossy(&recorded_failure.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&recorded_failure_outputs).expect("recorded failure step outputs"),
+        "evidence_suite_passed=false\n"
+    );
+    let failed_predicate: serde_json::Value = serde_json::from_slice(
+        &fs::read(runner_temp.join("execution-provenance-predicate.json"))
+            .expect("recorded failure predicate remains available for signing"),
+    )
+    .expect("recorded failure predicate JSON");
+    let failed_record = "runs/SUITE-001/failed.json";
+    assert_eq!(failed_predicate["runs"][0]["recordPath"], failed_record);
+    assert_eq!(
+        failed_predicate["runs"][0]["sha256"],
+        sha256(&evidence.join(failed_record))
     );
 }
 

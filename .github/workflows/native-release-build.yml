@@ -12,6 +12,10 @@ on:
         required: false
         default: false
         type: boolean
+    outputs:
+      evidence_suite_passed:
+        description: True only when make evidence succeeds and its current suite record is validated
+        value: ${{ jobs.evidence.outputs.evidence_suite_passed }}
     secrets:
       REGISTRY_TOKEN:
         required: true
@@ -364,6 +368,8 @@ jobs:
 
   evidence:
     name: Produce and validate retained release evidence
+    outputs:
+      evidence_suite_passed: ${{ steps.suite.outputs.evidence_suite_passed }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -513,6 +519,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes strace
       - name: Run and validate retained release evidence
+        id: suite
         env:
           npm_config_registry: https://registry.npmjs.org
           SPEC_OBJECTS_SAFETY_DIR: ${{ github.workspace }}/.ci-deps/spec-objects-safety
@@ -571,6 +578,9 @@ jobs:
           started_at=$(date +%s)
           evidence_status=0
           make evidence || evidence_status=$?
+          if [ "$evidence_status" -ne 0 ]; then
+            echo "::error::release_evidence_suite_failed: make evidence exited with status $evidence_status" >&2
+          fi
 
           bindings=spec/evidence/bindings.json
           jq -e '.schemaVersion == 1 and (.bindings | type == "array")' "$bindings" >/dev/null || {
@@ -615,7 +625,14 @@ jobs:
             --workflow-name "$WORKFLOW_NAME" \
             --evidence-exit-code "$evidence_status" \
             --predicate-out "$RUNNER_TEMP/execution-provenance-predicate.json"
-          test "$evidence_status" -eq 0 || echo "::warning::release_evidence_suite_failed: signed provenance records incomplete evidence for the shared consumer" >&2
+          if [ "$evidence_status" -eq 0 ] && [ "${#records[@]}" -eq 1 ]; then
+            echo "evidence_suite_passed=true" >> "$GITHUB_OUTPUT"
+          else
+            if [ "$evidence_status" -eq 0 ]; then
+              echo "::error::release_evidence_suite_missing: make evidence produced no current SUITE-001 record" >&2
+            fi
+            echo "evidence_suite_passed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Sign release execution provenance
         id: attest-execution-provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -632,7 +649,13 @@ jobs:
           set -euo pipefail
           test -s "$BUNDLE_PATH"
           cp -- "$BUNDLE_PATH" spec/evidence/execution-provenance.dsse.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-evidence
+          path: spec/evidence/
+          if-no-files-found: error
       - name: Install the pinned Engineering Assurance package preparer
+        if: steps.suite.outputs.evidence_suite_passed == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -646,9 +669,11 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/engineering-assurance-v0.17.2/engineering-assurance"
           test "$("$RUNNER_TEMP/engineering-assurance-v0.17.2/engineering-assurance" --version)" = "engineering-assurance 0.17.2"
       - name: Build the assurance handoff producer
+        if: steps.suite.outputs.evidence_suite_passed == 'true'
         shell: bash
         run: cargo build --locked -p quoin-workflow-check --bin quoin-workflow-check --manifest-path rust/Cargo.toml
       - name: Produce the frozen assurance package handoff
+        if: steps.suite.outputs.evidence_suite_passed == 'true'
         shell: bash
         env:
           TAG_NAME: ${{ inputs.tag }}
@@ -689,12 +714,8 @@ jobs:
             > "$HANDOFF/prepare-result.json"
           test -s "$HANDOFF/prepare-result.json"
       - uses: actions/upload-artifact@v7
+        if: steps.suite.outputs.evidence_suite_passed == 'true'
         with:
           name: assurance-package-handoff
           path: ${{ runner.temp }}/assurance-package-handoff/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-evidence
-          path: spec/evidence/
           if-no-files-found: error
