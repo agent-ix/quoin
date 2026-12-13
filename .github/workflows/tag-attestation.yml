@@ -37,5 +37,17 @@ jobs:
       allowed_signers_path: ${{ vars.ALLOWED_SIGNERS_PATH || '.engineering-assurance/allowed_signers' }}
       artifact_name: release-artifacts
       evidence_artifact: release-evidence
-      assurance_package_artifact: assurance-package-handoff
-      assurance_package_policy_path: .engineering-assurance/assurance-package-verify-request-v2.json
+      assurance_package_artifact: ${{ needs.build.outputs.evidence_suite_passed == 'true' && 'assurance-package-handoff' || '' }}
+      assurance_package_policy_path: ${{ needs.build.outputs.evidence_suite_passed == 'true' && '.engineering-assurance/assurance-package-verify-request-v2.json' || '' }}
+
+  reject-incomplete-evidence:
+    name: Fail release with incomplete evidence
+    needs: [build, attest]
+    if: needs.attest.result == 'success' && needs.build.outputs.evidence_suite_passed != 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Reject the tag after signed evidence is reported
+        run: |
+          echo "::error::Release evidence did not pass. Inspect the evidence producer and the signed Test Result."
+          exit 1

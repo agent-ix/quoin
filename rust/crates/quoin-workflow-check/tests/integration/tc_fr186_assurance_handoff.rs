@@ -383,9 +383,28 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
     let source = fs::read_to_string(source_path(".github/workflows/native-release-build.yml"))
         .expect("read native release workflow");
     let native: YamlValue = serde_yaml_ng::from_str(&source).expect("parse native workflow");
-    let steps = native["jobs"]["evidence"]["steps"]
-        .as_sequence()
-        .expect("evidence job steps");
+    let evidence = &native["jobs"]["evidence"];
+    let steps = evidence["steps"].as_sequence().expect("evidence job steps");
+    assert_eq!(
+        native["on"]["workflow_call"]["outputs"]["evidence_suite_passed"]["value"],
+        "${{ jobs.evidence.outputs.evidence_suite_passed }}"
+    );
+    assert_eq!(
+        evidence["outputs"]["evidence_suite_passed"],
+        "${{ steps.suite.outputs.evidence_suite_passed }}"
+    );
+    let handoff_condition = "steps.suite.outputs.evidence_suite_passed == 'true'";
+    for name in [
+        "Install the pinned Engineering Assurance package preparer",
+        "Build the assurance handoff producer",
+        "Produce the frozen assurance package handoff",
+    ] {
+        let step = steps
+            .iter()
+            .find(|step| step["name"].as_str() == Some(name))
+            .unwrap_or_else(|| panic!("missing handoff step {name}"));
+        assert_eq!(step["if"], handoff_condition);
+    }
     let producer = steps
         .iter()
         .position(|step| {
@@ -403,7 +422,11 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
                 && step["with"]["name"].as_str() == Some("assurance-package-handoff")
         })
         .expect("handoff upload step");
-    assert!(provenance < producer && producer < upload);
+    let release_evidence = steps
+        .iter()
+        .position(|step| step["with"]["name"].as_str() == Some("release-evidence"))
+        .expect("release evidence upload step");
+    assert!(provenance < release_evidence && release_evidence < producer && producer < upload);
     assert!(
         steps[producer]["run"]
             .as_str()
@@ -412,6 +435,7 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
     );
     let upload_step = &steps[upload];
     assert_eq!(upload_step["with"]["if-no-files-found"], "error");
+    assert_eq!(upload_step["if"], handoff_condition);
     assert_eq!(
         steps[producer]["env"]["SOURCE_REVISION"],
         "${{ github.sha }}"
@@ -432,11 +456,26 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
     assert_eq!(attest["with"]["quoin_tooling_tag"], "0.40.1");
     assert_eq!(
         attest["with"]["assurance_package_artifact"],
-        "assurance-package-handoff"
+        "${{ needs.build.outputs.evidence_suite_passed == 'true' && 'assurance-package-handoff' || '' }}"
     );
     assert_eq!(
         attest["with"]["assurance_package_policy_path"],
-        ".engineering-assurance/assurance-package-verify-request-v2.json"
+        "${{ needs.build.outputs.evidence_suite_passed == 'true' && '.engineering-assurance/assurance-package-verify-request-v2.json' || '' }}"
+    );
+    let reject = &tag["jobs"]["reject-incomplete-evidence"];
+    assert_eq!(
+        reject["needs"].as_sequence().expect("finish both jobs"),
+        &[YamlValue::from("build"), YamlValue::from("attest")]
+    );
+    assert_eq!(
+        reject["if"],
+        "needs.attest.result == 'success' && needs.build.outputs.evidence_suite_passed != 'true'"
+    );
+    assert!(
+        reject["steps"][0]["run"]
+            .as_str()
+            .expect("terminal step command")
+            .ends_with("exit 1\n")
     );
 
     let identities: Value = serde_json::from_slice(
