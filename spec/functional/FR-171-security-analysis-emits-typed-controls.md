@@ -54,7 +54,8 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 - The skill SHALL NOT map a `not_binding` clause or a clause from a set absent from the selected profile.
 - When a selected profile includes a set reported `unavailable`, the skill SHALL report `not mapped, set not installed` for that set.
 - When a selected profile includes a set reported `unavailable`, the skill SHALL continue mapping the other evaluated sets.
-- When no source profile is selected, the skill SHALL stop before mapping and ask the user to create `.ix/source-profile.yaml`.
+- When no source profile is selected, the skill SHALL report that no profile is selected, name `.ix/source-profile.yaml` as the missing selection file the repository supplies, and stop before mapping.
+- When no source profile is selected, the skill SHALL NOT prompt a user.
 - When no source profile is selected, the skill SHALL name the three default profile names defined by [spec-objects-security FR-021](ix://agent-ix/spec-objects-security/FR-021).
 - When no source profile is selected, the skill SHALL NOT imply that a named profile is currently shipped or selectable unless its profile artifact is present.
 - When no source profile is selected, the skill SHALL NOT default to all sources.
@@ -77,7 +78,7 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 | FR-171-AC-8 | Given a selected profile, the skill runs `quoin profile evaluate --out-dir <tmp>` and maps only clauses reported `binding`; a `not_binding` clause and a clause from a set absent from the evaluation document produce no artifact. | Test (TC-005), Test (TC-009) |
 | FR-171-AC-9 | An `unresolved` clause appears in the SpecReview with its missing dimension named and produces no `control` or `scope_exclusion`. | Test (TC-006) |
 | FR-171-AC-10 | An `unavailable` selected set is reported `not mapped, set not installed`, while binding clauses from evaluated sets are still mapped. | Test (TC-010) |
-| FR-171-AC-11 | With no `.ix/source-profile.yaml`, the skill stops before mapping, emits no control or exclusion, asks for the selection file, and names only the three profile names defined by spec-objects-security FR-021 without claiming each is currently shipped or selectable. | Test (TC-011) |
+| FR-171-AC-11 | With no `.ix/source-profile.yaml`, the skill stops before mapping, emits no control or exclusion, reports that no profile is selected, names `.ix/source-profile.yaml` as the missing selection file the repository supplies, does not prompt a user, and names only the three profile names defined by spec-objects-security FR-021 without claiming each is currently shipped or selectable. | Test (TC-011) |
 | FR-171-AC-12 | Fixture A's `source-profile.yaml` selects `web-app-baseline`, whose evaluation contains exactly `nist/sp800-53@5.2.0` and `owasp/asvs@5.0.0`, with `baseline=low` and `level=1`; every emitted mapping uses one of those keys and names a clause reported `binding` by that set's evaluation, and a mapping to a `not_binding` clause fails the test. | Test (TC-007) |
 | FR-171-AC-13 | Fixture B's `source-profile.yaml` selects a profile containing only the OWASP set shared with Fixture A, `owasp/asvs@5.0.0`; every B mapping uses that key and a `binding` clause, B emits no NIST mapping, and the source-key sets are exactly the profile coverage: A uses only NIST and shared OWASP keys, while B uses only the shared OWASP key. | Test (TC-009) |
 | FR-171-AC-14 | Before and after a skill run, `.ix/source-profile.yaml` and the evaluated profile context are unchanged; the skill authors neither selection nor product facts. | Test (TC-008) |
