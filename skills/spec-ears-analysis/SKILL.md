@@ -18,22 +18,12 @@ form the lens.
 
 ## Process
 
-1.  **Run the engine check.** From the repo root:
+1.  **Run the engine check** over the requirement files in the scope the caller
+    gives (`"spec/**/*.md"` only for a full audit). From the repo root:
 
     ```bash
-    quire validate --scope . "spec/**/*.md" --summary
+    quire validate --scope . "<requirement files in scope>" --summary
     ```
-
-> **`--scope` is the repository root, and must be passed explicitly.** The command derives **two roots** from it and never
-> interchanges them: spec documents are read from `<repo>/spec` only, trace tags from
-> the source tree at `<repo>` excluding `spec/`. A repo with no `spec/` exits with a
-> diagnostic naming the missing document root rather than scanning the whole tree, and a
-> matrix outside `spec/` (a fixture, a `plan/` copy) mints nothing. A relative glob
-> resolves under `--scope` only in scoped mode (no `--module`); with `--module` it
-> resolves against the process working directory, and an omitted `--scope` defaults to
-> `.` — so a run launched from a parent directory validates the **wrong tree** and exits
-> 0 for whatever it matched.
-
 
     Read the `[ears:<check>]` warnings and the `GrammarSummary` line. The engine
     flags, per statement:
@@ -56,14 +46,9 @@ form the lens.
     -   **Right pattern for the obligation** — an unwanted condition stated as
         `When …` instead of `If … then …`.
 
-3.  **Author the SpecReview.** Fetch the template once:
-
-    ```bash
-    quoin write . --types SpecReview
-    ```
-
-    Write one document to `reviews/YYYY-MM-DD-<slug>-ears-conformance.md` with
-    `analysis: ears-conformance` in the frontmatter, a `## Summary` (one or two
+3.  **Author the SpecReview** following the
+    [SpecReview emit contract](../spec-review/references/emit.md): one document
+    with `analysis: ears-conformance`, a `## Summary` (one or two
     sentences: how many statements, how many clean, the dominant defect), and a
     validated `## Findings` table:
 

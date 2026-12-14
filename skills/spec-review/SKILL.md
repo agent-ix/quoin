@@ -127,42 +127,22 @@ unless a rule changed; if a rule changed, review that rule and what links to it.
 
 ## Process
 
-1.  Measure, scope and select (see above), then Automated Checks (always — part of `base`):
-    -   Validate ID formats (US/FR/TC/AC/CON).
-    -   Detect duplicates or gaps.
-    -   Validation link integrity.
-2.  Base Review (always):
-    -   Read each artifact.
-    -   Verify against the **Checklist**.
-    -   Verify Test Coverage (6 Rules).
-    -   Flag every hash / digest / pin / tracking-record antipattern as a P0,
-        `high` finding with a FAIL verdict (see the
-        **Hash / Digest / Pin Antipattern** section of the Checklist). The fix is removal;
-        do not accept an existing use as a reason to keep it.
-3.  Selected Analyses:
-    -   Run each analysis selected in **Select methods**. Prefer running them **in parallel**.
-    -   **Fetch the template from quoin** once with `quoin write . --types SpecReview`
-        from the target repository — use its skeleton + schema as the contract.
-    -   Write **one `SpecReview` document per analysis** to the repo-root
-        `reviews/YYYY-MM-DD-<slug>-<analysis>.md` (plus `reviews/YYYY-MM-DD-<slug>-base.md`
-        for the base checklist), the same root `gap-analysis` uses; never `spec/reviews/`.
-        A repo that pins a different review root wins. Findings go in a validated
-        `## Findings` table (`| ID | Severity | Summary | Refs |`, `FND-NNN` ids, Severity ∈
-        `low`/`medium`/`high`).
-4.  Validate + record:
-    -   Run `quire validate --scope <repo> "spec/**/*.md"` and fix any errors.
+The review is done when every selected method has written a validated document
+covering the scope recorded in the Review selection block.
 
-> **`--scope` is the repository root, and must be passed explicitly.** The command derives **two roots** from it and never
-> interchanges them: spec documents are read from `<repo>/spec` only, trace tags from
-> the source tree at `<repo>` excluding `spec/`. A repo with no `spec/` exits with a
-> diagnostic naming the missing document root rather than scanning the whole tree, and a
-> matrix outside `spec/` (a fixture, a `plan/` copy) mints nothing. A relative glob
-> resolves under `--scope` only in scoped mode (no `--module`); with `--module` it
-> resolves against the process working directory, and an omitted `--scope` defaults to
-> `.` — so a run launched from a parent directory validates the **wrong tree** and exits
-> 0 for whatever it matched.
+1.  Measure, scope and select (see above).
+2.  Base review, always, over the scope only: the changed requirements, their
+    frontmatter neighbours and the counterparts the Alignment section finds.
+    Check ID formats, duplicates and link integrity, then work through the
+    [Checklist](references/checklist.md), all seven of its sections. Its Hash /
+    Digest / Pin Antipattern section applies to every review set.
+3.  Run each selected method, in parallel where possible. Each lens covers the
+    scope it is given, not the whole spec tree, unless the review is a full audit.
+4.  Write one `SpecReview` per method (plus one with `analysis: base` for the
+    base checklist) and validate each file you wrote, as
+    [references/emit.md](references/emit.md) describes.
 
-    -   Do not proceed to implementation until reviewed.
+Do not proceed to implementation until the review is done.
 
 ## Enforced runs (workflow mode)
 
@@ -204,8 +184,6 @@ old external-provider runs are not silently migrated or retrospectively accepted
 
 ## Output contract
 
-The `SpecReview` this skill emits carries `analysis: base` — the generic review value — this skill runs the analysis lenses and writes one document per lens, so it is the default rather than a lens of its own.
-
-Stated here because nothing checked it (quoin#202): a skill and its declared
-output were unlinked, so drift between them was invisible until a document
-failed validation in an unrelated session.
+The base checklist's `SpecReview` carries `analysis: base`; each lens writes its
+own document under its own value. Path, fetch, findings table and validation
+follow [references/emit.md](references/emit.md).

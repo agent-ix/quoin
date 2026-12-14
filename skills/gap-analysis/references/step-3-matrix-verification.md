@@ -10,10 +10,12 @@ on top. Neither writes anything. A hand-written `spec/matrix.md` or `spec/tests.
 repository still has one, is not an input to this step: do not reconcile its rows or its
 `Status` cells, and do not raise a finding because a repository has none.
 
-**Scope: the whole repository, always.** This step runs identically in planless and
-plan-assisted mode. `--scope` is the repository root and the criterion set is every
-criterion the spec declares — never the subset a plan's tasks happen to touch. A supplied
-plan neither selects criteria nor excuses an untagged one.
+**Scope: set by the diff, never by a plan.** `--scope` is always the repository root, and
+the engine computes the whole matrix. In a diff review, interpret the rows for the criteria
+the diff adds, changes or re-tags, and the criteria whose tagged tests or code the diff
+touches; in a full audit, every criterion the spec declares. This step runs identically in
+planless and plan-assisted mode: a supplied plan neither selects criteria nor excuses an
+untagged one.
 
 **This step does not grep.** The engine computes the matrix and this skill interprets it.
 Severity and verdict stay here — the commands report and do not judge (quire-rs

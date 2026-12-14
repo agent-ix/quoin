@@ -1,22 +1,22 @@
-# Semantic Review (OPTIONAL — opt-in)
+# Semantic Review (conditional)
 
 **Goal**: Go beyond presence and traceability to *meaning* — for each requirement↔test↔code
 triple, judge whether they actually agree. This is the expensive, judgment-heavy pass.
 
-## Gate first
+## When it runs
 
-**Do not run this step unless the user opts in.** Opt-in works the same way in both modes —
-a planless run can have a semantic review, and a plan-assisted run does not get one for free.
-Ask explicitly:
+The reviewer often runs unattended, with no user to ask, so the request and the diff decide:
 
-> Run the optional semantic review (intent↔test↔code)? It's slower but verifies tests truly
-> validate requirement intent and exercise real code, and that code matches intent.
+- Run it when the caller asks for it, or when the diff changes behaviour behind a tagged
+  criterion. Limit it to those criteria, or to the ones the caller names.
+- Otherwise skip it and record `Semantic review: skipped` in the SpecReview `## Coverage`.
 
-If declined, skip and note "semantic review: skipped" in the SpecReview `## Coverage`.
+The rule is the same in both modes: a planless run can have a semantic review, and a
+plan-assisted run does not get one for free.
 
 ## What to judge (per requirement)
 
-For each requirement (FR/US/StR) in scope, with its tagged test(s) (from
+For each requirement (FR/US/StR) whose criteria triggered this step, with its tagged test(s) (from
 [matrix verification](step-3-matrix-verification.md)) and the code it governs (from the
 [reverse-gap step](step-4-underspecified-code.md)), assess three axes:
 

@@ -34,13 +34,20 @@ in the session.
 When a plan *is* supplied:
 
 - Resolve its bundle path `plan/<Plan-id>-<slug>/` and confirm it exists. If the named plan
-  does not exist, say so and ask — do not silently fall back to planless, and do not
+  does not exist, report it and stop — do not silently fall back to planless, and do not
   substitute a different bundle.
 - Record the `<Plan-id>` for the SpecReview `reviews` edge and the plan-completeness step.
-- **The bundle does not change anything resolved in section 1.** Scope stays the repository.
-  The requirement set stays the full spec. The code surface stays the whole source tree.
+- **The bundle does not change anything resolved in section 1.** A plan never narrows the
+  requirement set or the code surface; only the diff-or-full choice below does.
 
-### 3. Hand off
+### 3. Diff or full audit
+
+For a PR review, record the diff base and head (`git diff --name-status <base>...<head>`).
+The run is a diff review: the criteria and the source surface the diff adds or changes are
+the scope. With no diff, or when the caller asks for a full audit, the scope is the whole
+repository.
+
+### 4. Hand off
 
 State explicitly, so later steps and the artifact agree:
 
@@ -48,6 +55,7 @@ State explicitly, so later steps and the artifact agree:
 - `ix://<org>/<component>` prefix
 - where source and tests live
 - **mode**: `planless` or `plan-assisted (<Plan-id>)`
+- **scope**: `diff <base>...<head>` or `full audit`
 
 ## Notes
 

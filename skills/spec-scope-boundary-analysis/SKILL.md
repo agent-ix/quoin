@@ -17,12 +17,15 @@ Define what the system owns, what it consumes from outside, and which component 
 
 ## Process
 
+Cover the requirements in the scope the caller gives and the boundary they change;
+the whole spec only for a full audit.
+
 1. **System Boundary Definition.**
    - Enumerate in-scope responsibilities (what this system guarantees).
    - Enumerate external dependencies (what it consumes and trusts).
    - For each dependency, mark whether its behavior is **assumed** (we don't verify it) or **guaranteed** (we verify via contract test).
 
-2. **Responsibility Allocation.** For each FR/StR/NFR, assign:
+2. **Responsibility Allocation.** For each FR/StR/NFR in scope, assign:
    - An **owning component or subsystem**.
    - A **responsibility class**:
      - `core` — domain logic specific to this system.
@@ -82,22 +85,12 @@ flowchart LR
 
 ## Acceptance Criteria
 
-- Every FR/StR/NFR is assigned exactly one owning component and one responsibility class.
-- Every external dependency is marked `assumed` or `guaranteed` with a named contract.
-- The system context diagram shows every external actor named in the spec.
+- Every requirement in scope is assigned exactly one owning component and one responsibility class.
+- Every external dependency the scope touches is marked `assumed` or `guaranteed` with a named contract.
+- The system context diagram shows every external actor the scope names.
 - No "TBD" entries in the allocation table.
 
 ## Output contract
 
-This skill emits one **`SpecReview`** under `reviews/YYYY-MM-DD-<slug>-scope-boundary.md` with
-`analysis: scope-boundary` in its frontmatter.
-
-Stated here because nothing checked it. The module declares an `analysis`
-vocabulary of eleven values; five of them named a skill that never said it
-emitted under them, so a skill and its declared output were unlinked and drift
-between the two was invisible. `tests/skill-contracts.test.ts` now asserts the
-pairing in both directions.
-
-The document must carry a `## Summary` and a `## Findings` table — the two
-sections `SpecReview`'s `body_extraction` requires — and must pass
-`quire validate`.
+Emit one `SpecReview` with `analysis: scope-boundary`, following the
+[SpecReview emit contract](../spec-review/references/emit.md).

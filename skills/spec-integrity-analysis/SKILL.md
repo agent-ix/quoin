@@ -11,6 +11,9 @@ This skill performs a quality gate analysis on specifications (User Stories, FR/
 
 ## Process
 
+Cover the requirements in the scope the caller gives and the requirements they
+link to; the whole spec only for a full audit.
+
 1.  **Completeness Analysis**:
     -   Verify every User Story (US) maps to >= 1 Functional/System Requirement (FR/SR).
     -   Verify every FR/SR maps to >= 1 Stakeholder Requirement (StR).
@@ -44,21 +47,7 @@ This skill performs a quality gate analysis on specifications (User Stories, FR/
     -   Ensure behavior is verifiable by test, inspection, analysis, or demonstration.
     -   **Action**: Flag non-testable requirements for rewriting or splitting.
 
-## Failure Domain Check
-Before finalizing, verify against `spec-failure-domain-analysis`:
-- Extension failures, Identity keys, Evaluation purity, Topological robustness.
-
 ## Output contract
 
-This skill emits one **`SpecReview`** under `reviews/YYYY-MM-DD-<slug>-integrity.md` with
-`analysis: integrity` in its frontmatter.
-
-Stated here because nothing checked it. The module declares an `analysis`
-vocabulary of eleven values; five of them named a skill that never said it
-emitted under them, so a skill and its declared output were unlinked and drift
-between the two was invisible. `tests/skill-contracts.test.ts` now asserts the
-pairing in both directions.
-
-The document must carry a `## Summary` and a `## Findings` table — the two
-sections `SpecReview`'s `body_extraction` requires — and must pass
-`quire validate`.
+Emit one `SpecReview` with `analysis: integrity`, following the
+[SpecReview emit contract](../spec-review/references/emit.md).

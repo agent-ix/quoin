@@ -27,7 +27,7 @@ same, with or without a plan:
 spec criteria  ↔  computed Test Matrix  ↔  tagged tests  ↔  source code
 ```
 
-It answers three questions by default, a fourth on request, and a fifth only when the
+It answers three questions by default, a fourth when triggered, and a fifth only when the
 caller explicitly hands it a plan:
 
 1. **Is every criterion tested?** Every live criterion requiring source verification is backed by an actual test
@@ -38,7 +38,7 @@ caller explicitly hands it a plan:
    (the reverse, code→spec gap).
 3. **Is the evidence hollow?** Source or test stubs, and coverage inflation, standing
    behind a tagged criterion.
-4. **(optional, opt-in) Does intent match reality?** For each requirement↔test↔code triple —
+4. **(when asked, or when the diff changes tagged behaviour) Does intent match reality?** For each requirement↔test↔code triple —
    does the test validate the requirement's *intent*, does the test actually exercise the
    code, and does the code match the requirement's intent.
 5. **(only with an explicit plan) Is that plan complete?** Every `Task` is `status: done`,
@@ -52,8 +52,8 @@ and a validated **Findings** table.
 ## Modes
 
 **Planless (the default).** No plan is selected, discovered, or asked for. The repository
-audit — matrix verification, reverse gaps, and stubs — runs in full, and the semantic review
-is offered on the same terms as ever. The SpecReview records, verbatim:
+audit — matrix verification, reverse gaps, and stubs — runs over its scope, and the semantic
+review runs on the same terms as in plan-assisted mode. The SpecReview records, verbatim:
 
 ```
 Plan completion: not assessed
@@ -61,11 +61,18 @@ Plan completion: not assessed
 
 **Plan-assisted (opt-in).** The caller names a plan — `/gap-analysis --plan Plan-001`, or
 says so in the request. The same repository audit runs **identically and over the same
-repository scope**, and plan-completeness bookkeeping is added on top.
+scope**, and plan-completeness bookkeeping is added on top.
 
 A plan is an *addition*, never a lens. It does not choose the scope, does not narrow the
 requirement set, does not bound the code surface inventoried, and does not suppress a
 finding for sitting outside its tasks.
+
+**Diff or full audit.** For a PR review, the run is a diff review: matrix verification
+covers the criteria the diff adds, changes or re-tags, and the reverse-gap step covers the
+surface the diff adds or changes. The whole source tree is for a full audit, when the
+caller asks for one or there is no diff to measure. The diff, not a plan, sets the scope.
+The `## Coverage` section says which ran (`Scope: diff <base>...<head>` or
+`Scope: full audit`). A diff-mode PASS speaks only for that diff.
 
 ## Non-negotiables
 
@@ -120,9 +127,9 @@ as such; it cannot establish an engine-backed PASS.
 code/behavior with no owning requirement (reverse gap), plus stubs and coverage inflation
 masquerading as complete.
 
-**Only when the user opts in — [Semantic review](references/step-5-semantic-review.md).**
-Judge intent↔test↔code agreement per requirement. Ask first; skip unless the user says yes.
-Opt-in works the same way in both modes.
+**When asked for, or when the diff changes tagged behaviour — [Semantic review](references/step-5-semantic-review.md).**
+Judge intent↔test↔code agreement per requirement, limited to the criteria that triggered
+it. Otherwise record it as skipped.
 
 **Only with an explicit plan — [Plan completeness](references/step-2-plan-completion.md).**
 Assert every `Task` is `done`, check done-task dependency order, and reconcile `plan.md`
@@ -145,14 +152,14 @@ validate the `SpecReview` to `reviews/YYYY-MM-DD-<slug>-gap-analysis.md`.
 ## The optional semantic review
 
 The matrix, reverse-gap, and plan-completeness steps are mechanical and cheap. The semantic
-review is an expensive, judgment-heavy LLM pass. **Before running it**, ask the user
-explicitly (e.g. with a yes/no choice):
+review is an expensive, judgment-heavy pass, and a reviewer often runs unattended with no
+user to ask, so the decision is made from the request and the diff:
 
-> Run the optional semantic review (intent↔test↔code)? It's slower but verifies that tests
-> actually validate requirement intent and exercise real code.
+- Run it when the caller asks for it, or when the diff changes behaviour behind a tagged
+  criterion. Limit it to those criteria (or to the ones the caller names).
+- Otherwise do not run it, and record `Semantic review: skipped` in `## Coverage`.
 
-If yes, fan the work out (one subagent per FR or per area) for thoroughness. If no, note in
-the SpecReview's Coverage section that semantic review was skipped.
+When it runs over many requirements, fan the work out (one subagent per FR or per area).
 
 ## Output
 
@@ -169,10 +176,10 @@ A `SpecReview` (`spec-artifacts-process` archetype) at
 > **Note:** `reviews/` is at the **repo root** by deliberate choice for this skill, not
 > `spec/reviews/`. quire validation is path-agnostic, so this is fine.
 
-Validate before finishing:
+Validate the review file you wrote before finishing:
 
 ```
-quire validate --scope <project_root> "reviews/**/*.md"
+quire validate --scope <project_root> "reviews/<this-review>.md"
 ```
 
 ## Verdict rule

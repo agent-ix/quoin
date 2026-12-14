@@ -461,13 +461,28 @@ fn no_profile_instruction_stops_before_mapping_and_does_not_claim_defaults_are_i
     .unwrap();
     for required in [
         "stop before mapping",
-        "ask the user to create it",
+        "report that no profile is selected and that the repository must supply that selection file",
         "`web-app-baseline`, `data-platform-baseline`, and `minimal`",
         "do not imply they are currently shipped or selectable",
         "never default to all sources",
         "Do not write or change `.ix/source-profile.yaml`",
     ] {
         assert!(skill.contains(required), "skill misses {required}");
+    }
+    // FR-171-AC-11: a missing profile is reported, never asked or prompted for.
+    let lowered = skill.to_lowercase();
+    for forbidden in [
+        "ask the user",
+        "asks the user",
+        "ask for the selection file",
+        "asks for the selection file",
+        "prompt the user",
+        "prompt a user for",
+    ] {
+        assert!(
+            !lowered.contains(forbidden),
+            "skill tells the agent to {forbidden} instead of reporting a missing profile"
+        );
     }
 }
 

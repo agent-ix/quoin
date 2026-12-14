@@ -90,6 +90,7 @@ completion was not assessed. Do not describe the result as work being "complete"
 
 ## Coverage
 
+- Scope: diff <base>...<head> | full audit
 - Reconciliation: quoin matrix (quoin <version>, quire <version>) | quire matrix (quire <version>) — no run evidence read | grep fallback — no active module declares a traceability model
 - Plan completion: not assessed
 - Criteria: tagged X · untagged Y · tagged-by-ignored-test Z · method-without-symbol W   (zero criteria means the model matched nothing, not full coverage)
