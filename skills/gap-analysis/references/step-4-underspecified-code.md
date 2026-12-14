@@ -5,8 +5,9 @@ requirement**, plus stubs that masquerade as complete. Matrix verification check
 spec→code/test coverage; this step verifies code→spec, catching scope that was implemented
 but never specified.
 
-**Scope: the whole source tree, always.** This step runs identically in planless and
-plan-assisted mode. The inventory in section A is the component's real surface, not the
+**Scope: the surface the diff adds or changes, for a PR review; the whole source tree, for a
+full audit.** The diff, not a plan, sets it: this step runs identically in planless and
+plan-assisted mode. The inventory in section A is the real surface in scope, not the
 surface a plan's tasks claim. Untraced behavior stays a finding whether or not any plan ever
 mentioned it — a plan bounds nothing here.
 

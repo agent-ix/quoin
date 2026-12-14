@@ -11,7 +11,8 @@ Surface the requirements that are most likely to fail, slip, or churn — so the
 
 ## When to use
 
-- After dependency, scope, and evidence analysis but before `spec-to-plan` decomposes tasks.
+- When `spec-review` selects it for a volatile, novel or hard-to-estimate requirement.
+- Before `spec-to-plan` decomposes tasks.
 - After any major external change (new compliance regime, new SLA, new vendor).
 
 ## Risk dimensions
@@ -41,11 +42,12 @@ Otherwise medium or low.
 
 ## Process
 
-1. **Score** every FR/StR/NFR on both axes.
+Cover the requirements in the scope the caller gives; the whole spec only for a full audit.
+
+1. **Score** every FR/StR/NFR in scope on both axes.
 2. **Mitigate high-risk, low-volatility** items by spiking/prototyping early and adding contract/property tests.
 3. **Mitigate high-volatility** items by slicing into smaller iterative tasks and avoiding deep dependencies on them.
-4. **Cross-check failure domains** — see `spec-failure-domain-analysis` for extension, identity, purity, and topology gaps that *also* increase risk.
-5. **Produce the risk register** below.
+4. **Produce the risk register** below.
 
 ## Deliverable template
 
@@ -65,30 +67,15 @@ Include the risk analysis in the SpecReview described below.
 
 1. FR-018 — distributed exactly-once payout (see mitigation above).
 2. NFR-005 — perf budget owns FR-018's success; if perf fails, payout slips.
-
-## Failure-domain gaps
-
-See `spec-failure-domain-analysis` deliverable. Open gaps: none / list FR IDs.
 ```
 
 ## Acceptance Criteria
 
-- Every FR/StR/NFR has both axes scored (no blanks).
+- Every requirement in scope has both axes scored (no blanks).
 - Every High on either axis has a named mitigation.
-- The "Top hazards" section names the 3–5 items the team should review live before plan generation.
-- Cross-reference to `spec-failure-domain-analysis` deliverable is present and current.
+- The "Top hazards" section names up to 5 items in scope the team should review live before plan generation.
 
 ## Output contract
 
-This skill emits one **`SpecReview`** under `reviews/YYYY-MM-DD-<slug>-risk-complexity.md` with
-`analysis: risk-complexity` in its frontmatter.
-
-Stated here because nothing checked it. The module declares an `analysis`
-vocabulary of eleven values; five of them named a skill that never said it
-emitted under them, so a skill and its declared output were unlinked and drift
-between the two was invisible. `tests/skill-contracts.test.ts` now asserts the
-pairing in both directions.
-
-The document must carry a `## Summary` and a `## Findings` table — the two
-sections `SpecReview`'s `body_extraction` requires — and must pass
-`quire validate`.
+Emit one `SpecReview` with `analysis: risk-complexity`, following the
+[SpecReview emit contract](../spec-review/references/emit.md).

@@ -138,7 +138,8 @@ precisely the habit this skill was rebuilt to end.
 
 ## Deliverable
 
-A `SpecReview` with `analysis: evidence`, under `reviews/YYYY-MM-DD-<slug>-evidence.md`.
+A `SpecReview` with `analysis: evidence`, following the
+[SpecReview emit contract](../spec-review/references/emit.md).
 
 The `Findings` table carries one row per obligation whose method needs
 attention — a mismatch, or an inconclusive recommendation the author must

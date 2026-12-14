@@ -461,7 +461,7 @@ fn no_profile_instruction_stops_before_mapping_and_does_not_claim_defaults_are_i
     .unwrap();
     for required in [
         "stop before mapping",
-        "ask the user to create it",
+        "report that no profile is selected and that the repository must supply that selection file",
         "`web-app-baseline`, `data-platform-baseline`, and `minimal`",
         "do not imply they are currently shipped or selectable",
         "never default to all sources",

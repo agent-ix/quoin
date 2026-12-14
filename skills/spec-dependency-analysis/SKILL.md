@@ -17,7 +17,7 @@ Identify prerequisite relationships between requirements so work can be sequence
 
 ## Process
 
-1. **Identify prerequisite edges.** For each FR/StR/NFR, list every other requirement that MUST be satisfied before this one can be implemented. Express each as `A → B` (A is prerequisite to B).
+1. **Identify prerequisite edges.** For each FR/StR/NFR in scope, list every other requirement that MUST be satisfied before this one can be implemented. Express each as `A → B` (A is prerequisite to B).
 
 2. **Classify each requirement.**
    - **Enablement** — frameworks, abstractions, scaffolding, schema/migration, shared libs. Has no business-visible behavior on its own.
@@ -69,24 +69,21 @@ graph TD
 None detected.
 ```
 
+## Scope
+
+Cover the requirements in the scope the caller gives, plus the requirements they
+link to by frontmatter relationships; the whole spec only for a full audit. For a
+frontmatter-links-only change, `spec-review` asks for the links check alone: confirm
+each added or changed link names a real prerequisite and introduces no cycle.
+
 ## Acceptance Criteria
 
-- Every FR/StR/NFR appears in the classification table exactly once.
+- Every requirement in scope appears in the classification table exactly once.
 - Every edge in the graph corresponds to an explicit prerequisite — no "soft" dependencies.
 - No cycles.
 - Topological order respects: all enablement before any feature that depends on it.
 
 ## Output contract
 
-This skill emits one **`SpecReview`** under `reviews/YYYY-MM-DD-<slug>-dependency.md` with
-`analysis: dependency` in its frontmatter.
-
-Stated here because nothing checked it. The module declares an `analysis`
-vocabulary of eleven values; five of them named a skill that never said it
-emitted under them, so a skill and its declared output were unlinked and drift
-between the two was invisible. `tests/skill-contracts.test.ts` now asserts the
-pairing in both directions.
-
-The document must carry a `## Summary` and a `## Findings` table — the two
-sections `SpecReview`'s `body_extraction` requires — and must pass
-`quire validate`.
+Emit one `SpecReview` with `analysis: dependency`, following the
+[SpecReview emit contract](../spec-review/references/emit.md).
