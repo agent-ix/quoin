@@ -47,8 +47,12 @@ review (see step 3).
 | `spec-ears-analysis` | `ears-conformance` |
 | `spec-criterion-strength-analysis` | `criterion-strength` |
 | `gap-analysis` | `gap-analysis` |
+| `spec-security-analysis` (its gap review) | `base` |
 
-If a value the lens needs is missing from the installed schema, that lens is
+`spec-object-review` does not emit through this contract; it writes its own
+review report.
+
+If the value a lens names above is missing from the installed schema, that lens is
 unavailable: report it and do not emit a document that would fail validation.
 
 ## 3. Validate the file you wrote

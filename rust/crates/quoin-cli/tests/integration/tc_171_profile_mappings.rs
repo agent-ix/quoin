@@ -469,6 +469,21 @@ fn no_profile_instruction_stops_before_mapping_and_does_not_claim_defaults_are_i
     ] {
         assert!(skill.contains(required), "skill misses {required}");
     }
+    // FR-171-AC-11: a missing profile is reported, never asked or prompted for.
+    let lowered = skill.to_lowercase();
+    for forbidden in [
+        "ask the user",
+        "asks the user",
+        "ask for the selection file",
+        "asks for the selection file",
+        "prompt the user",
+        "prompt a user for",
+    ] {
+        assert!(
+            !lowered.contains(forbidden),
+            "skill tells the agent to {forbidden} instead of reporting a missing profile"
+        );
+    }
 }
 
 #[trace("FR-171-AC-15", "TC-012")]

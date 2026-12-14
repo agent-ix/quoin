@@ -19,4 +19,4 @@ Verify the profile-driven security-analysis behavior required by FR-171 using th
 
 ## Expected Results
 
-Evaluation reports that no source profile is selected, emits no evaluation document or mapping artifacts, and the skill instructs the user to create the profile file without defaulting to all sources.
+Evaluation reports that no source profile is selected, emits no evaluation document or mapping artifacts, and the skill text reports that no profile is selected, names `.ix/source-profile.yaml` as the missing selection file the repository supplies, and stops before mapping, without prompting a user and without defaulting to all sources.

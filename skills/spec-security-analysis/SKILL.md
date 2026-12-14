@@ -72,7 +72,7 @@ Apply the clause sets named by the selected source profile whose evaluation is a
    - Run `quire validate --scope <repo> "spec/security/*.md"` over what you wrote and report every failure
 
 7. **Report**
-   - Record each gap as a finding in a `SpecReview` under `reviews/`, written and validated by the `spec-review` skill's emit contract, and repeat it in the reply
+   - Record each gap as a finding in a `SpecReview` with `analysis: base` under `reviews/`, written and validated by the `spec-review` skill's emit contract, and repeat it in the reply
    - The reply lists, by set key and clause id: each clause that applies with no covering requirement; each clause outside the component with no responsible party; each source not mapped because its set is not installed
 
 ## Control Artifact
