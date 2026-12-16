@@ -41,6 +41,10 @@ jobs:
     name: Build the named tag without release evidence
     if: github.ref == 'refs/heads/main'
     needs: verify-tag
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/native-release-build.yml
     with:
       tag: ${{ inputs.tag }}

@@ -353,6 +353,12 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
         native["jobs"]["build"]["uses"].as_str(),
         Some("./.github/workflows/native-release-build.yml")
     );
+    assert_eq!(native["jobs"]["build"]["permissions"]["contents"], "read");
+    assert_eq!(native["jobs"]["build"]["permissions"]["id-token"], "write");
+    assert_eq!(
+        native["jobs"]["build"]["permissions"]["attestations"],
+        "write"
+    );
     assert_eq!(native["jobs"]["build"]["with"]["tag"], "${{ inputs.tag }}");
     assert_eq!(native["jobs"]["build"]["with"]["include_evidence"], false);
     assert!(native["jobs"]["verify-run"].is_null());
