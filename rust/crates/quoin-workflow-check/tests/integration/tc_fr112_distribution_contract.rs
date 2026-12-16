@@ -370,13 +370,20 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
     let validation = run(step(
         &native,
         "prepare-release",
-        "Validate the four assets and update manifest",
+        "Validate release archives and update manifest",
     ));
     assert!(validation.contains("length == 4"));
     assert!(validation.contains("quoin-update-manifest.json"));
     assert!(validation.contains("release-build-artifacts"));
     assert!(validation.contains("release-assets"));
     assert!(validation.contains("install -m 0644 -- \"$SOURCE/$asset\" \"$DIST/$asset\""));
+    assert!(validation.contains("selftest_runners"));
+    assert!(
+        validation.contains("quoin-selftest-runner-v${VERSION}-x86_64-unknown-linux-gnu.tar.gz")
+    );
+    assert!(
+        validation.contains("quoin-selftest-runner-v${VERSION}-aarch64-unknown-linux-gnu.tar.gz")
+    );
     let release = run(step(
         &native,
         "prepare-release",

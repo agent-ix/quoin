@@ -64,7 +64,7 @@ jobs:
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-build-artifacts
-      - name: Validate the four assets and update manifest
+      - name: Validate release archives and update manifest
         shell: bash
         env:
           TAG: ${{ inputs.tag }}
@@ -80,12 +80,16 @@ jobs:
             "quoin-v${VERSION}-x86_64-pc-windows-msvc.zip"
             quoin-update-manifest.json
           )
+          selftest_runners=(
+            "quoin-selftest-runner-v${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+            "quoin-selftest-runner-v${VERSION}-aarch64-unknown-linux-gnu.tar.gz"
+          )
           mkdir -p "$DIST"
-          for asset in "${expected[@]}"; do
+          for asset in "${expected[@]}" "${selftest_runners[@]}"; do
             install -m 0644 -- "$SOURCE/$asset" "$DIST/$asset"
           done
           mapfile -t actual < <(find "$DIST" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-          mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort)
+          mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" "${selftest_runners[@]}" | LC_ALL=C sort)
           diff -u <(printf '%s\n' "${expected_sorted[@]}") <(printf '%s\n' "${actual[@]}")
           jq -e --arg version "$VERSION" '
             .schema_version == 2 and .version == $version and
