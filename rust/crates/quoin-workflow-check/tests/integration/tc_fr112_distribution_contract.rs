@@ -333,186 +333,74 @@ fn tc_fr102_first_party_crates_and_both_release_channels_share_native_assets() {
     clippy::too_many_lines,
     reason = "one workflow contract test follows validation through isolated publication gates"
 )]
-fn tc_fr112_manual_release_publishes_only_verified_tag_run_artifacts() {
+fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
     let native = workflow("native-release.yml");
-    let tag_attestation = workflow("tag-attestation.yml");
-    let attest = &tag_attestation["jobs"]["attest"];
-    assert_eq!(
-        attest["uses"].as_str(),
-        Some("agent-ix/engineering-assurance/.github/workflows/release-attestation.yml@v0.17.2")
-    );
-    assert_eq!(attest["with"]["ea_tooling_tag"].as_str(), Some("v0.17.2"));
     assert_eq!(
         native["on"]["workflow_dispatch"]["inputs"]["tag"]["required"],
         Value::Bool(true)
     );
-    for input in ["attestation_run_id", "attestation_run_attempt"] {
-        assert_eq!(
-            native["on"]["workflow_dispatch"]["inputs"][input]["required"],
-            Value::Bool(true),
-            "manual publication must identify its producing run and attempt"
-        );
-    }
-    assert!(native["jobs"]["build"].is_null());
-    let verify = &native["jobs"]["verify-run"];
     assert_eq!(
-        verify["if"].as_str(),
+        native["jobs"]["verify-tag"]["if"].as_str(),
         Some("github.ref == 'refs/heads/main'")
     );
-    assert_eq!(verify["permissions"]["contents"].as_str(), Some("read"));
-    assert_eq!(verify["permissions"]["actions"].as_str(), Some("read"));
-    let validate = run(step(
-        &native,
-        "verify-run",
-        "Validate the successful tag-attestation run and tag commit",
-    ));
-    assert!(validate.contains("gh run view \"$RUN_ID\""));
-    assert!(validate.contains("git rev-parse \"$GITHUB_SHA:$file\""));
-    assert!(validate.contains("actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT"));
-    assert!(validate.contains("referenced_workflows"));
-    assert!(validate.contains("workflowDatabaseId"));
-    assert!(validate.contains("tag-attestation.yml\" --jq .id"));
-    assert!(validate.contains("gh api \"repos/$GITHUB_REPOSITORY/commits/$TAG\""));
-    assert!(validate.contains("release-run \"$RUNNER_TEMP/tag-attestation-run.json\""));
+    let tag_check = run(step(&native, "verify-tag", "Confirm the named tag exists"));
+    assert!(tag_check.contains("git ls-remote --exit-code --tags origin"));
     assert_eq!(
-        step(
-            &native,
-            "verify-run",
-            "Validate the successful tag-attestation run and tag commit",
-        )["id"]
-            .as_str(),
-        Some("validate-attestation-run")
+        native["jobs"]["build"]["needs"].as_str(),
+        Some("verify-tag")
     );
-    assert!(validate.contains("gh run download \"$RUN_ID\""));
-    assert!(validate.contains("--name release-artifacts"));
-    assert!(validate.contains("--name sealed-assurance-package"));
-    assert!(validate.contains("$RUNNER_TEMP/tag-run-artifacts"));
-    assert!(validate.contains("$RUNNER_TEMP/report/index.html"));
-    let package_signature = run(step(
-        &native,
-        "verify-run",
-        "Verify the package signature with GitHub CLI",
-    ));
-    assert!(package_signature.contains("gh attestation trusted-root"));
-    assert!(package_signature.contains("gh attestation verify"));
-    assert!(package_signature.contains("--bundle"));
-    assert!(package_signature.contains("--custom-trusted-root"));
-    assert!(package_signature.contains("--repo \"$GITHUB_REPOSITORY\""));
-    assert!(package_signature.contains("--signer-repo agent-ix/engineering-assurance"));
-    assert!(package_signature.contains("--signer-workflow \"$EA_SIGNER_WORKFLOW\""));
-    assert!(package_signature.contains("--signer-digest \"$EA_WORKFLOW_DIGEST\""));
     assert_eq!(
-        step(
-            &native,
-            "verify-run",
-            "Verify the package signature with GitHub CLI",
-        )["env"]["EA_WORKFLOW_DIGEST"]
-            .as_str(),
-        Some("${{ steps.validate-attestation-run.outputs.ea_workflow_digest }}")
+        native["jobs"]["build"]["uses"].as_str(),
+        Some("./.github/workflows/native-release-build.yml")
     );
-    assert!(package_signature.contains("--source-ref \"refs/tags/$TAG\""));
-    assert!(package_signature.contains("--predicate-type \"$PACKAGE_PREDICATE_TYPE\""));
-    assert!(package_signature.contains("package-signature-verification.json"));
-    assert!(package_signature.contains("release-context.sigstore.json"));
-    assert!(package_signature.contains("CONTEXT_PREDICATE_TYPE"));
-    assert!(package_signature.contains("context-signature-verification.json"));
-    assert!(package_signature.contains("github-sigstore-trusted-root.jsonl"));
-    assert!(package_signature.contains("sourceRepositoryIdentifier"));
-    assert!(package_signature.contains("package-signature-verification-policy.json"));
-    let stage = run(step(
-        &native,
-        "verify-run",
-        "Stage the exact validated release inputs for publication",
-    ));
-    assert!(stage.contains("tag-run-artifacts/release-artifacts/."));
-    assert!(stage.contains("tag-run-artifacts/sealed-assurance-package/."));
-    assert!(stage.contains("package-verification/package-signature-verification.json"));
-    assert!(stage.contains("package-verification/context-signature-verification.json"));
-    assert!(stage.contains("package-verification/github-sigstore-trusted-root.jsonl"));
-    assert!(stage.contains("package-verification/package-signature-verification-policy.json"));
-    assert!(stage.contains("report/release-assurance-report.html"));
-    assert!(steps(&native, "verify-run").iter().any(|step| {
-        step["uses"].as_str() == Some("actions/upload-artifact@v7")
-            && step["with"]["name"].as_str() == Some("verified-release-inputs")
-    }));
-
-    assert!(native["jobs"]["immutable-before-draft"].is_null());
-    assert_eq!(
-        step(
-            &native,
-            "verify-run",
-            "Verify the package signature with GitHub CLI",
-        )["env"]["GH_TOKEN"]
-            .as_str(),
-        Some("${{ github.token }}")
-    );
-    assert!(!value_contains_string(
-        &native,
-        "IMMUTABLE_RELEASES_READ_TOKEN"
-    ));
-
+    assert_eq!(native["jobs"]["build"]["with"]["tag"], "${{ inputs.tag }}");
+    assert_eq!(native["jobs"]["build"]["with"]["include_evidence"], false);
+    assert!(native["jobs"]["verify-run"].is_null());
+    assert!(native["jobs"]["verify-release"].is_null());
     let prepare = &native["jobs"]["prepare-release"];
-    assert_eq!(prepare["needs"].as_str(), Some("verify-run"));
+    assert_eq!(prepare["needs"].as_str(), Some("build"));
     assert_eq!(prepare["permissions"]["contents"].as_str(), Some("write"));
     assert!(prepare["permissions"]["administration"].is_null());
-    assert!(steps(&native, "prepare-release").iter().all(|step| {
-        step["uses"]
-            .as_str()
-            .is_none_or(|reference| !reference.starts_with("actions/checkout@"))
-    }));
-    let download = step(
+    let validation = run(step(
         &native,
         "prepare-release",
-        "Download the exact inputs validated by verify-run",
-    );
-    assert_eq!(
-        download["uses"].as_str(),
-        Some("actions/download-artifact@v7")
-    );
-    assert_eq!(
-        download["with"]["name"].as_str(),
-        Some("verified-release-inputs")
-    );
-    assert!(steps(&native, "prepare-release").iter().all(|step| {
-        step["run"].as_str().is_none_or(|script| {
-            !script.contains("gh run download") && !script.contains("IMMUTABLE_RELEASES_READ_TOKEN")
-        })
-    }));
+        "Validate the four assets and update manifest",
+    ));
+    assert!(validation.contains("length == 4"));
+    assert!(validation.contains("quoin-update-manifest.json"));
     let release = run(step(
         &native,
         "prepare-release",
-        "Create the manual GitHub Release from the verified artifacts",
+        "Create the manual GitHub Release draft",
     ));
     assert!(release.contains("gh release create \"$TAG\""));
-    assert!(release.contains("release-run-artifacts/release-artifacts"));
-    assert!(release.contains("release-run-artifacts/sealed-assurance-package"));
-    assert!(release.contains("package-signature-verification.json"));
-    assert!(release.contains("context-signature-verification.json"));
-    assert!(release.contains("github-sigstore-trusted-root.jsonl"));
-    assert!(release.contains("release-assurance-report.html"));
-    assert!(release.contains("gh release edit \"$TAG\""));
-    assert!(release.contains("release-assurance-report.html)"));
-    assert!(release.contains("release-assurance-package.tar.gz)"));
-    assert!(release.contains("context-signature-verification.json)"));
+    assert!(release.contains("no signed evidence package"));
+    assert!(!release.contains("sealed-assurance-package"));
+    let restore = run(step(
+        &native,
+        "prepare-release",
+        "Restore and byte-compare the draft assets",
+    ));
+    assert!(restore.contains("gh release download \"$TAG\""));
+    assert!(restore.contains("diff -r --no-dereference"));
     assert!(!release.contains("cargo build"));
 
-    assert!(native["jobs"]["immutable-before-publish"].is_null());
     let publish = &native["jobs"]["publish"];
     assert_eq!(publish["needs"].as_str(), Some("prepare-release"));
     assert_eq!(publish["permissions"]["contents"].as_str(), Some("write"));
     assert!(publish["permissions"]["administration"].is_null());
+    assert!(!value_contains_string(&native, "attestation_run_id"));
 }
 
 #[trace("FR-112-AC-9")]
 #[test]
-fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() {
+fn tc_fr112_native_release_compares_draft_assets_before_publication() {
     let native = workflow("native-release.yml");
     let release = run(step(
         &native,
         "prepare-release",
-        "Create the manual GitHub Release from the verified artifacts",
+        "Create the manual GitHub Release draft",
     ));
-    assert!(!release.contains("IMMUTABLE_RELEASES_READ_TOKEN"));
     assert!(release.contains("--draft"));
     let restore = run(step(
         &native,
@@ -520,24 +408,13 @@ fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() 
         "Restore and byte-compare the draft assets",
     ));
     assert!(restore.contains("gh release download \"$TAG\""));
-    assert!(restore.contains("--pattern release-assurance-package.tar.gz"));
-    assert!(restore.contains("--pattern release-context.sigstore.json"));
-    assert!(restore.contains("--pattern package-signature-verification.json"));
-    assert!(restore.contains("--pattern context-signature-verification.json"));
-    assert!(restore.contains("--pattern github-sigstore-trusted-root.jsonl"));
-    assert!(restore.contains("--pattern package-signature-verification-policy.json"));
-    assert!(restore.contains("restored-release/package-verification"));
     assert!(restore.contains("diff -r --no-dereference"));
-    assert!(restore.contains(
-        "cmp -- \"$RUNNER_TEMP/release-run-artifacts/report/release-assurance-report.html\""
-    ));
 
     let publish = run(step(
         &native,
         "publish",
-        "Publish the verified immutable release",
+        "Publish the compared release draft",
     ));
-    assert!(!publish.contains("IMMUTABLE_RELEASES_READ_TOKEN"));
     assert!(
         publish.contains("gh release edit \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --draft=false")
     );
@@ -545,31 +422,7 @@ fn tc_fr112_native_release_restores_draft_assets_before_immutable_publication() 
         native["jobs"]["publish"]["needs"].as_str(),
         Some("prepare-release")
     );
-    assert!(native["jobs"]["immutable-before-publish"].is_null());
-
-    let verify_attestation = run(step(
-        &native,
-        "verify-release",
-        "Verify the immutable release attestation with GitHub CLI",
-    ));
-    assert!(verify_attestation.contains("gh release verify \"$TAG\""));
-    assert!(verify_attestation.contains("releases/tags/$TAG\" --jq .immutable | grep -qx true"));
-    assert!(verify_attestation.contains("github-release-attestation.json"));
-    assert_eq!(
-        native["jobs"]["verify-release"]["permissions"]["attestations"].as_str(),
-        Some("read")
-    );
-    let verification_artifact = steps(&native, "verify-release")
-        .iter()
-        .find(|step| {
-            step["uses"].as_str() == Some("actions/upload-artifact@v7")
-                && step["with"]["name"].as_str() == Some("github-release-attestation")
-        })
-        .expect("external release attestation receipt is retained");
-    assert_eq!(
-        verification_artifact["with"]["path"].as_str(),
-        Some("${{ runner.temp }}/github-release-attestation.json")
-    );
+    assert!(publish.contains("--draft=false"));
 }
 
 #[allow(
