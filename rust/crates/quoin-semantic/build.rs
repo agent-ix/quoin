@@ -5,8 +5,9 @@
 //!
 //! Two families of schema make up the contract (FR-070, FR-073): one quoin
 //! owns (`src/semantic/sweep-report.schema.json`), and the rest it depends on
-//! rather than vendors -- `agent-ix/filament-core-data`'s module-manifest,
-//! package-manifest and common schemas (published as
+//! rather than vendors -- `agent-ix/filament-core-data`'s module-manifest
+//! schema from its pinned Rust contract crate, package-manifest and common
+//! schemas (published as
 //! `@agent-ix/semantic-schema`), and its semantic-core JSON Schema bundle
 //! (published as `@agent-ix/semantic-core`) -- read straight out of the
 //! published npm packages, resolved through this repository's own
@@ -86,6 +87,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let semantic_core_pkg = node_modules_agent_ix.join("semantic-core");
     let semantic_schema_pkg = node_modules_agent_ix.join("semantic-schema");
     let semantic_schema_v1 = semantic_schema_pkg.join("semantic/v1");
+    let output = PathBuf::from(
+        env::var_os("OUT_DIR").ok_or_else(|| std::io::Error::other("cargo did not set OUT_DIR"))?,
+    );
+    let module_manifest_schema = output.join("module-manifest.schema.json");
+    fs::write(
+        &module_manifest_schema,
+        agent_ix_semantic_schema::MODULE_MANIFEST,
+    )?;
 
     let mut embeds = vec![
         Embed {
@@ -94,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Embed {
             internal_name: "schemas/module-manifest.schema.json".to_owned(),
-            absolute_path: semantic_schema_v1.join("module-manifest.schema.json"),
+            absolute_path: module_manifest_schema,
         },
         Embed {
             internal_name: "schemas/filament-core-data/common.schema.json".to_owned(),
@@ -134,9 +143,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
     }
     generated.push_str("];\n");
-    let output = PathBuf::from(
-        env::var_os("OUT_DIR").ok_or_else(|| std::io::Error::other("cargo did not set OUT_DIR"))?,
-    );
     fs::write(output.join("embedded_contract.rs"), generated)?;
     Ok(())
 }

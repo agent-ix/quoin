@@ -42,6 +42,9 @@ quoin-yaml = { workspace = true }
 # crate's execution path needs them.
 schemars = { workspace = true, optional = true }
 
+[build-dependencies]
+agent-ix-semantic-schema = { workspace = true }
+
 [features]
 # Turned on transitively by `quoin-core/schema`, which `quoin-schemas`
 # turns on. No `default`: a feature that is on by default is a feature nobody

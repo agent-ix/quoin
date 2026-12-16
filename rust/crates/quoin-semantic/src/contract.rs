@@ -7,10 +7,12 @@
 //! Port of `src/semantic/contract.ts`. One family of schema is quoin's own
 //! (`sweep-report.schema.json`); the rest are `agent-ix/filament-core-data`'s
 //! module-manifest, package-manifest, common and semantic-core schemas --
-//! real dependency edges, not copies, resolved through the published npm
-//! packages `@agent-ix/semantic-schema` and `@agent-ix/semantic-core` in this
+//! real dependency edges, not copies. The module-manifest schema comes from
+//! the exact Rust contract crate Quire v0.69.0 uses; package-manifest, common
+//! and semantic-core schemas come from the published npm packages
+//! `@agent-ix/semantic-schema` and `@agent-ix/semantic-core` in this
 //! repository's own `node_modules` (PLAT-887 de-vendoring). `build.rs` embeds
-//! the installed packages' bytes into the compiled binary at their own paths,
+//! those sources' bytes into the compiled binary at their own paths,
 //! under the internal names the path helpers below expect, so a release built
 //! from this crate stays self-contained with no runtime dependency on
 //! `node_modules` existing.
