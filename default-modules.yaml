@@ -23,7 +23,7 @@ entries:
       type: git-subdir
       url: agent-ix/spec-artifacts-iso
       path: spec_artifacts_iso
-      ref: v0.29.0
+      ref: v0.30.0
 
   - name: spec-artifacts-app
     defaultEnabled: true
@@ -47,7 +47,7 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-business
       path: spec_objects_business
-      ref: v0.11.0
+      ref: v0.13.0
 
   - name: spec-objects-architecture
     defaultEnabled: true

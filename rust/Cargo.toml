@@ -40,7 +40,7 @@ cast_sign_loss = "warn"
 cast_possible_wrap = "warn"
 
 [workspace.package]
-version = "0.41.3"
+version = "0.42.0"
 edition = "2024"
 rust-version = "1.98.1"
 license = "AGPL-3.0-or-later"
@@ -78,7 +78,7 @@ publish = false
 [workspace.dependencies]
 base64 = "=0.22.1"
 packageurl = "=0.7.1"
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.67.0" }
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.69.0" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", branch = "main" }
 filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", rev = "7c6967388aef85dbe5af685a6634db014943958e", version = "=0.2.1" }
 filament-contract-model = { git = "https://github.com/agent-ix/filament-contract-ir", rev = "ac524cd0665b32931998fb0d90b4e16ac70b36c3", version = "=0.1.3" }
