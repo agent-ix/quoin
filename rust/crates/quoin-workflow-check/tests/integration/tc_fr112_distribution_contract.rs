@@ -374,12 +374,16 @@ fn tc_fr112_manual_release_builds_the_named_tag_without_evidence() {
     ));
     assert!(validation.contains("length == 4"));
     assert!(validation.contains("quoin-update-manifest.json"));
+    assert!(validation.contains("release-build-artifacts"));
+    assert!(validation.contains("release-assets"));
+    assert!(validation.contains("install -m 0644 -- \"$SOURCE/$asset\" \"$DIST/$asset\""));
     let release = run(step(
         &native,
         "prepare-release",
         "Create the manual GitHub Release draft",
     ));
     assert!(release.contains("gh release create \"$TAG\""));
+    assert!(release.contains("release-assets"));
     assert!(release.contains("no signed evidence package"));
     assert!(!release.contains("sealed-assurance-package"));
     let restore = run(step(

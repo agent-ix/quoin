@@ -63,7 +63,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: release-artifacts
-          path: ${{ runner.temp }}/release-artifacts
+          path: ${{ runner.temp }}/release-build-artifacts
       - name: Validate the four assets and update manifest
         shell: bash
         env:
@@ -71,7 +71,8 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
-          DIST="$RUNNER_TEMP/release-artifacts"
+          SOURCE="$RUNNER_TEMP/release-build-artifacts"
+          DIST="$RUNNER_TEMP/release-assets"
           expected=(
             "quoin-v${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
             "quoin-v${VERSION}-aarch64-unknown-linux-gnu.tar.gz"
@@ -79,6 +80,10 @@ jobs:
             "quoin-v${VERSION}-x86_64-pc-windows-msvc.zip"
             quoin-update-manifest.json
           )
+          mkdir -p "$DIST"
+          for asset in "${expected[@]}"; do
+            install -m 0644 -- "$SOURCE/$asset" "$DIST/$asset"
+          done
           mapfile -t actual < <(find "$DIST" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
           mapfile -t expected_sorted < <(printf '%s\n' "${expected[@]}" | LC_ALL=C sort)
           diff -u <(printf '%s\n' "${expected_sorted[@]}") <(printf '%s\n' "${actual[@]}")
@@ -101,7 +106,7 @@ jobs:
           set -euo pipefail
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --generate-notes --title "Quoin $TAG" \
-            "$RUNNER_TEMP/release-artifacts"/*
+            "$RUNNER_TEMP/release-assets"/*
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
             > "$RUNNER_TEMP/release-notes.md"
           printf '\nThis release has no signed evidence package.\n' \
@@ -119,7 +124,7 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern 'quoin-*' --dir "$RUNNER_TEMP/restored-release"
           diff -r --no-dereference \
-            "$RUNNER_TEMP/release-artifacts" "$RUNNER_TEMP/restored-release"
+            "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/restored-release"
           printf 'Restored and byte-compared the four native assets and update manifest from GitHub Release %s.\n' \
             "$TAG" >> "$GITHUB_STEP_SUMMARY"
 
