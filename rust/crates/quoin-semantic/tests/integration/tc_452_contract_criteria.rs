@@ -109,6 +109,11 @@ const NEW_OPTIONAL_DEFS: &[&str] = &[
 fn tc_452_640_the_module_manifest_schema_admits_the_contract_keys() {
     let path = module_manifest_schema_path(&semantic_root());
     let schema = read_json(&path);
+    assert_eq!(schema["additionalProperties"], Value::Bool(false));
+    assert!(
+        schema["properties"].get("core_record").is_some(),
+        "the engine-pinned module contract admits core_record"
+    );
     let semantic = &schema["properties"]["semantic"];
     assert_eq!(semantic["additionalProperties"], Value::Bool(false));
     let mut declared: Vec<&str> = semantic["properties"]

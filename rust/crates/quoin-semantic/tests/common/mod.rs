@@ -38,7 +38,8 @@ use quoin_semantic::{SemanticDiagnostic, SemanticReadResult, read_module_semanti
 use serde_json::Value;
 
 /// The semantic contract's root: quoin's own `sweep-report.schema.json` plus
-/// the module-manifest and semantic-core schemas quoin depends on from
+/// the module-manifest schema from the pinned Rust contract crate, plus the
+/// common/package-manifest and semantic-core schemas quoin depends on from
 /// `agent-ix/filament-core-data`'s published `@agent-ix/semantic-schema` and
 /// `@agent-ix/semantic-core` packages, read out of `node_modules` (PLAT-887's
 /// de-vendoring) -- not git submodules.
