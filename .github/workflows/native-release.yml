@@ -60,7 +60,7 @@ jobs:
       contents: write
     steps:
       - name: Download the native release assets built from the tag
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-build-artifacts
