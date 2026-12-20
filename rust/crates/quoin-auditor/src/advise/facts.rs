@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 /// What the evidence store records about one obligation.
@@ -96,6 +97,7 @@ pub struct MatchReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
+#[implements("FR-031-AC-27", "FR-031-AC-29")]
 pub struct Recommendation {
     /// The recommended method's id.
     pub method: String,
@@ -104,6 +106,12 @@ pub struct Recommendation {
     /// The evidence kind it produces, when the module declared one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_kind: Option<String>,
+    /// All applicability rules the catalog declares for this method.
+    #[serde(default)]
+    pub applicability: BTreeMap<String, Vec<String>>,
+    /// The method's tooling entries in catalog order.
+    #[serde(default)]
+    pub tooling: Vec<String>,
     /// Every rule that matched, sorted by rule then value.
     pub reasons: Vec<MatchReason>,
 }

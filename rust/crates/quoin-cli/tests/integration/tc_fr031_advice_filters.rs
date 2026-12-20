@@ -9,6 +9,8 @@
 )]
 
 use ix_trace_rs::trace;
+use quoin_auditor::advise::{Advice, Recommendation};
+use serde_json::{Value, json};
 use std::fs;
 use std::process::{Command, Output};
 
@@ -52,6 +54,25 @@ const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: Advice fixture\n---\n\n\
 | FR-001-AC-2 | The value is retained. | Test |\n\
 | FR-001-AC-3 | The service authorizes each request using its credential. | Smoke |\n";
 
+const COMPARISON_METHODS: &str = r"  compare-executions:
+    name: Compare executions
+    class: Test
+    definition: Compare observations across implementations.
+    evidence_kind: Property
+    applicability:
+      characteristics: [cross-implementation-comparison]
+      object_types: [unused-object]
+    tooling: [z-tool, a-tool]
+  compare-consumer-findings:
+    name: Compare consumer findings
+    class: Demonstration
+    definition: Compare findings across module versions.
+    evidence_kind: Demonstration
+    applicability:
+      characteristics: [downstream-consumer-comparison]
+    tooling: [quire validate]
+";
+
 struct Fixture {
     repo: tempfile::TempDir,
     home: tempfile::TempDir,
@@ -91,6 +112,13 @@ impl Fixture {
         );
         String::from_utf8(output.stdout).expect("rendered advice is UTF-8")
     }
+
+    fn advice(&self) -> Vec<Value> {
+        let mut rendered: Value =
+            serde_json::from_str(&self.rendered(&["--json"])).expect("advice JSON");
+        let advice = rendered.get_mut("advice").expect("advice member").take();
+        serde_json::from_value(advice).expect("advice rows")
+    }
 }
 
 #[trace("FR-031-AC-24")]
@@ -108,4 +136,104 @@ fn tc_fr031_combined_advice_filters_are_a_union_with_full_population_footer() {
         ),
         "{rendered}"
     );
+}
+
+#[trace(
+    "FR-031-AC-25",
+    "FR-031-AC-26",
+    "FR-031-AC-27",
+    "FR-031-AC-28",
+    "FR-031-AC-29"
+)]
+#[test]
+fn tc_fr031_comparison_advice_projects_full_catalog_metadata_and_preserves_legacy_results() {
+    let fixture = Fixture::new();
+    let statements = "| FR-001-AC-4 | Run the same retained input through the candidate and a reference implementation and compare their observations. | Test |\n\
+        | FR-001-AC-5 | Revalidate downstream repository `acme/cloud-ui` under both module versions and compare findings. | Demonstration |\n";
+    fs::write(
+        fixture.repo.path().join("spec/FR-001.md"),
+        format!("{SPEC}{statements}"),
+    )
+    .expect("comparison obligations");
+    let prior_catalog = MODULE
+        .replace(
+            "characteristics: [security]",
+            "characteristics: [security, reference-equivalence]",
+        )
+        .replacen(
+            "traceability:",
+            "  demonstration:\n    name: Demonstration\n    class: Demonstration\n    definition: Show the system at work.\ntraceability:",
+            1,
+        );
+    let manifest = fixture.module.path().join("manifest.yaml");
+    fs::write(&manifest, &prior_catalog).expect("earlier catalog");
+    let prior_rows = fixture.advice();
+    assert_eq!(
+        prior_rows.get(3).expect("prior differential row"),
+        &json!({
+            "obligation": "FR-001-AC-4", "authored": "Test", "mismatch": true,
+            "uncatalogued": false, "inconclusive": false,
+            "recommended": [{ "method": "security-review", "class": "Analysis",
+                "applicability": {"characteristics": ["security", "reference-equivalence"]},
+                "tooling": [], "reasons": [{"rule": "characteristics", "value": "reference-equivalence"}] }]
+        }),
+    );
+    assert_eq!(
+        prior_rows.get(4).expect("prior downstream row"),
+        &json!({"obligation": "FR-001-AC-5", "authored": "Demonstration", "mismatch": false,
+            "uncatalogued": false, "inconclusive": true, "recommended": []}),
+    );
+
+    let catalog = prior_catalog.replacen(
+        "traceability:",
+        &format!("{COMPARISON_METHODS}traceability:"),
+        1,
+    );
+    fs::write(manifest, catalog).expect("extended catalog");
+    let current_rows = fixture.advice();
+    assert_eq!(current_rows.get(..3), prior_rows.get(..3));
+    let differential: Advice =
+        serde_json::from_value(current_rows.get(3).expect("differential row").clone())
+            .expect("typed differential advice");
+    assert!(!differential.mismatch);
+    let recommendations = differential.recommended;
+    let [comparison, earlier]: &[Recommendation; 2] = recommendations
+        .as_slice()
+        .try_into()
+        .expect("the new method and legacy reference-equivalence recommendation");
+    assert_eq!(earlier.method, "security-review");
+    assert_eq!(comparison.method, "compare-executions");
+    assert_eq!(comparison.class, "Test");
+    assert_eq!(comparison.evidence_kind.as_deref(), Some("Property"));
+    assert_eq!(comparison.tooling, ["z-tool", "a-tool"]);
+    assert_eq!(
+        comparison.applicability.get("object_types"),
+        Some(&vec!["unused-object".to_owned()]),
+    );
+    assert_eq!(comparison.reasons.len(), 1);
+    assert_eq!(
+        comparison.reasons.first().expect("match").value,
+        "cross-implementation-comparison"
+    );
+    assert_eq!(
+        current_rows.get(4).expect("downstream row"),
+        &json!({"obligation": "FR-001-AC-5", "authored": "Demonstration", "mismatch": false,
+            "uncatalogued": false, "inconclusive": false,
+            "recommended": [{"method": "compare-consumer-findings", "class": "Demonstration",
+                "evidenceKind": "Demonstration", "applicability": {"characteristics": ["downstream-consumer-comparison"]},
+                "tooling": ["quire validate"], "reasons": [{"rule": "characteristics", "value": "downstream-consumer-comparison"}]}]}),
+    );
+    let human = fixture.rendered(&[]);
+    assert!(human.lines().any(|line| line == "FR-001-AC-4  authored=Test  recommend: compare-executions (cross-implementation-comparison); security-review (reference-equivalence)"), "{human}");
+}
+
+#[trace("FR-031-AC-29")]
+#[test]
+fn tc_fr031_recommendations_without_catalog_metadata_still_deserialize() {
+    let previous: Recommendation = serde_json::from_value(json!({
+        "method": "example", "class": "Test", "reasons": []
+    }))
+    .expect("old payload without catalog metadata");
+    assert!(previous.applicability.is_empty());
+    assert!(previous.tooling.is_empty());
 }

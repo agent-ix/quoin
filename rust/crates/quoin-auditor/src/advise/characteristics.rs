@@ -16,6 +16,7 @@ use ix_trace_rs::implements;
 use quoin_combinatorial::{js, parse_space};
 use regex::Regex;
 
+use super::comparison::{self, CROSS_IMPLEMENTATION, DOWNSTREAM_CONSUMER};
 use super::compound::{matches_outside_compound, prose};
 use super::facts::ObligationEvidence;
 use super::table::STATEMENT_CHARACTERISTICS;
@@ -47,6 +48,12 @@ pub fn characteristics_of(
         .filter(|entry| matches_outside_compound(&entry.pattern, &text))
         .map(|entry| entry.name)
         .collect();
+    if comparison::cross_implementation(&text) {
+        matched.push(CROSS_IMPLEMENTATION);
+    }
+    if comparison::downstream_consumer(&text) {
+        matched.push(DOWNSTREAM_CONSUMER);
+    }
 
     // ── Structural signal ──
     // A minted space reads `2-way over features(default|python|wasm)` — no
@@ -151,6 +158,7 @@ pub fn mintable_characteristics() -> BTreeSet<String> {
     names.insert("fault-detection-failed".to_owned());
     // Not lexical: read from the obligation's structured parameters.
     names.insert("quantified-threshold".to_owned());
+    names.extend([CROSS_IMPLEMENTATION, DOWNSTREAM_CONSUMER].map(str::to_owned));
     names
 }
 
@@ -165,8 +173,13 @@ pub fn mintable_characteristics() -> BTreeSet<String> {
 mod tests {
     use std::collections::BTreeMap;
 
+    use ix_trace_rs::trace;
+
     use super::super::facts::ObligationEvidence;
-    use super::{characteristics_of, math_min, mintable_characteristics};
+    use super::{
+        CROSS_IMPLEMENTATION, DOWNSTREAM_CONSUMER, characteristics_of, math_min,
+        mintable_characteristics,
+    };
 
     fn of(statement: &str) -> Vec<String> {
         characteristics_of(statement, None, None, None)
@@ -285,6 +298,69 @@ mod tests {
             "quantified-threshold",
         ] {
             assert!(mintable.contains(name), "`{name}` is not mintable");
+        }
+    }
+
+    #[trace("FR-031-AC-12", "FR-031-AC-25")]
+    #[test]
+    fn cross_implementation_requires_shared_input_distinct_subjects_and_compared_observations() {
+        assert!(mintable_characteristics().contains(CROSS_IMPLEMENTATION));
+        for statement in [
+            "Run the same exact retained input projection through the candidate and a reference implementation and compare their structured observations.",
+            "The outputs agree when implementations `Juniper` and `Redwood` run the same input.",
+        ] {
+            assert!(
+                of(statement)
+                    .iter()
+                    .any(|fact| fact == CROSS_IMPLEMENTATION),
+                "{statement}"
+            );
+        }
+        for statement in [
+            "The parser is semantically equivalent to the previous implementation.",
+            "Run the same input through the candidate and the reference implementation.",
+            "Transform the original input, then compare outputs from the candidate and reference implementation.",
+            "For every generated input, its length is an invariant of processing.",
+            "Run the same input across the real boundary between two components and compare the responses.",
+            "Run the same input through the candidate and compare its output to a recorded golden snapshot.",
+            "Run the same input through implementations `Juniper` and `juniper` and compare the outputs.",
+            "Use the candidate as its own reference implementation for the same input and compare its observations.",
+        ] {
+            assert!(
+                !of(statement)
+                    .iter()
+                    .any(|fact| fact == CROSS_IMPLEMENTATION),
+                "{statement}"
+            );
+        }
+    }
+
+    #[trace("FR-031-AC-12", "FR-031-AC-14", "FR-031-AC-26")]
+    #[test]
+    fn downstream_comparison_requires_a_named_measured_consumer_and_paired_findings() {
+        assert!(mintable_characteristics().contains(DOWNSTREAM_CONSUMER));
+        for statement in [
+            "Revalidate downstream repository `acme/cloud-ui` under the baseline and candidate module versions and compare structured findings.",
+            "For each of `coral-spec` and `iris-spec`, the same non-zero number of documents is graded under both versions and the set difference (findings under 2.0) minus (findings under 1.0) is empty. The measurement records the consumer's commit.",
+        ] {
+            assert!(
+                of(statement).iter().any(|fact| fact == DOWNSTREAM_CONSUMER),
+                "{statement}"
+            );
+        }
+        for statement in [
+            "Revalidate two consumer repositories under the baseline and candidate module versions and compare findings.",
+            "The module depends on `acme/cloud-ui`. Validate this module under both module versions and compare its findings.",
+            "The module depends on downstream repository `acme/cloud-ui`. Validate this module under both module versions and compare its findings.",
+            "Revalidate the downstream repository [consumer](https://example.test/acme/cloud-ui) under both module versions and compare findings.",
+            "Revalidate external repository `acme/cloud-ui` under the candidate module version and compare findings.",
+            "Revalidate external repository `acme/cloud-ui` under the baseline and candidate module versions.",
+            "For each of `syntax` and `quality`, the same documents are graded under both versions and no new findings occur.",
+        ] {
+            assert!(
+                !of(statement).iter().any(|fact| fact == DOWNSTREAM_CONSUMER),
+                "{statement}"
+            );
         }
     }
 }
