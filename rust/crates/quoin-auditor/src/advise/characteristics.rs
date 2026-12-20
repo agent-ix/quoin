@@ -308,6 +308,7 @@ mod tests {
         for statement in [
             "Run the same exact retained input projection through the candidate and a reference implementation and compare their structured observations.",
             "The outputs agree when implementations `Juniper` and `Redwood` run the same input.",
+            "Compare structured outputs from the candidate compiler and an independent oracle on the same input.",
         ] {
             assert!(
                 of(statement)
@@ -325,6 +326,12 @@ mod tests {
             "Run the same input through the candidate and compare its output to a recorded golden snapshot.",
             "Run the same input through implementations `Juniper` and `juniper` and compare the outputs.",
             "Use the candidate as its own reference implementation for the same input and compare its observations.",
+            "The candidate and reference implementation receive different inputs and compare their results. A replay runs the same input twice.",
+            "The candidate and reference implementation receive different inputs while a replay runs the same input twice and compares outputs.",
+            "The candidate and reference implementation run the same input, but a separate benchmark compares their observations on different inputs.",
+            "Run the same input through the candidate and the reference implementation and compare their observations. They are aliases for the same executable.",
+            "Run the same input through implementations `Juniper` and `Redwood` and compare outputs; both names identify the same binary.",
+            "Run the same input through the candidate and the reference implementation for collection. Compare observations from an unrelated archived benchmark.",
         ] {
             assert!(
                 !of(statement)
@@ -342,6 +349,7 @@ mod tests {
         for statement in [
             "Revalidate downstream repository `acme/cloud-ui` under the baseline and candidate module versions and compare structured findings.",
             "For each of `coral-spec` and `iris-spec`, the same non-zero number of documents is graded under both versions and the set difference (findings under 2.0) minus (findings under 1.0) is empty. The measurement records the consumer's commit.",
+            "Compare findings for downstream repository `oak/docs` after validating its documents under both module versions.",
         ] {
             assert!(
                 of(statement).iter().any(|fact| fact == DOWNSTREAM_CONSUMER),
@@ -356,6 +364,9 @@ mod tests {
             "Revalidate external repository `acme/cloud-ui` under the candidate module version and compare findings.",
             "Revalidate external repository `acme/cloud-ui` under the baseline and candidate module versions.",
             "For each of `syntax` and `quality`, the same documents are graded under both versions and no new findings occur.",
+            "Validate `schema` against both module versions and compare findings.",
+            "Validate this module under both module versions and compare its findings. Archive the comparison findings for downstream repository `acme/cloud-ui`.",
+            "Validate downstream repository `acme/cloud-ui` against the current module and compare the validator findings for this module under both module versions.",
         ] {
             assert!(
                 !of(statement).iter().any(|fact| fact == DOWNSTREAM_CONSUMER),

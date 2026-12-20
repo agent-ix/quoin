@@ -6,9 +6,9 @@
 use std::sync::LazyLock;
 
 use ix_trace_rs::implements;
-use regex::Regex;
+use regex::{Match, Regex};
 
-use super::compound::matches_outside_compound;
+use super::compound::{matches_outside_compound, outside_compound};
 
 pub(super) const CROSS_IMPLEMENTATION: &str = "cross-implementation-comparison";
 pub(super) const DOWNSTREAM_CONSUMER: &str = "downstream-consumer-comparison";
@@ -21,17 +21,22 @@ fn pattern(pattern: &str) -> Regex {
     Regex::new(pattern).expect("comparison characteristic pattern compiles")
 }
 
+// Sentence and semicolon boundaries leave version numbers and repository
+// identifiers intact because their punctuation is followed by a token.
+static CLAUSE_BOUNDARY: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i-u)(?:[.!?;][ \t\r\n]+|,? (?:but|while|separately) )"));
+
 static SHARED_INPUT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r"(?i-u)\b(?:same|identical|common)(?: (?:exact|retained|fixed|frozen|unmodified))* (?:inputs?|request(?:s| bytes| corpus)?|fixture(?:s| corpus)?|test cases?|corpus)\b",
+        r"(?i-u)\b(?:same|identical|common)(?: (?:exact|retained|fixed|frozen|unmodified))* (?:inputs?(?: projection| bytes| corpus)?|request(?:s| bytes| corpus)?|fixture(?:s| corpus)?|test cases?|corpus)\b",
     )
 });
 
 static SUBJECT_ROLES: LazyLock<Regex> = LazyLock::new(|| {
     let candidate =
         r"(?:the )?candidate(?: implementation| parser| compiler| engine| binary| executable)?";
-    let oracle = r"(?:(?:a|an|the) )?(?:(?:reference|previous|baseline|legacy) implementation|(?:(?:classified|independent|executable|reference) )?oracle)";
-    let relation = r"(?:and|against|versus|vs\.?|with|to)";
+    let oracle = r"(?:(?:a|an|the) )?(?:(?:reference|previous|baseline|legacy) implementation|(?:(?:classified|independent|executable|reference) )*oracle)";
+    let relation = r"(?:and|against|versus|vs|with|to)";
     pattern(&format!(
         r"(?i-u)\b(?:{candidate} {relation} {oracle}|{oracle} {relation} {candidate})\b"
     ))
@@ -45,33 +50,81 @@ static NAMED_SUBJECTS: LazyLock<Regex> = LazyLock::new(|| {
 
 static OBSERVATION_COMPARISON: LazyLock<Regex> = LazyLock::new(|| {
     let observation = r"(?:observations|outputs|records|results|responses|diagnostics)";
+    let qualifier = r"(?:the|their|both|structured|normalized|corresponding|resulting)";
     pattern(&format!(
-        r"(?i-u)\b(?:(?:compare[sd]?|comparing|match(?:es|ed|ing)?) (?:[a-z-]+ ){{0,4}}{observation}|{observation} (?:agree|match|are (?:equal|identical)|satisfy (?:the|a) (?:declared )?relation))\b"
+        r"(?i-u)\b(?:(?:compare[sd]?|comparing|match(?:es|ed|ing)?) (?:{qualifier} ){{0,4}}{observation}|{observation} (?:agree|match|are (?:equal|identical)|satisfy (?:the|a) (?:declared )?relation))\b"
     ))
+});
+
+static SAME_EXECUTABLE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i-u)\b(?:(?:aliases (?:for|of)|are|identify|name|resolve to) (?:the same|one|a single) (?:executable|binary|implementation)\b|(?:its|their) own (?:reference implementation|oracle)\b)",
+    )
+});
+
+static INPUT_TO_SUBJECTS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"(?i-u)\A (?:through|against|to|across|on|using|into|for) (?:both )?(?:the )?\z")
+});
+
+static SUBJECTS_TO_INPUT: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i-u)\A (?:(?:both |each )?(?:are run|run|runs|execute|process|consume) )?(?:(?:on|with|against|using) )?(?:the )?\z",
+    )
 });
 
 #[implements("FR-031-AC-25")]
 pub(super) fn cross_implementation(text: &str) -> bool {
-    matches_outside_compound(&SHARED_INPUT, text)
-        && matches_outside_compound(&OBSERVATION_COMPARISON, text)
-        && (matches_outside_compound(&SUBJECT_ROLES, text) || distinct_named_subjects(text))
-}
-
-fn distinct_named_subjects(text: &str) -> bool {
-    matches_outside_compound(&NAMED_SUBJECTS, text)
-        && NAMED_SUBJECTS.captures_iter(text).any(|captures| {
-            let (_, [first, second]) = captures.extract();
-            !first.trim().eq_ignore_ascii_case(second.trim())
+    !matches_outside_compound(&SAME_EXECUTABLE, text)
+        && CLAUSE_BOUNDARY.split(text).any(|clause| {
+            matches_outside_compound(&OBSERVATION_COMPARISON, clause)
+                && (SUBJECT_ROLES
+                    .find_iter(clause)
+                    .any(|subjects| shares_input(clause, subjects))
+                    || distinct_named_subjects(clause))
         })
 }
 
-static CONSUMER_POPULATION: LazyLock<Regex> = LazyLock::new(|| {
+fn shares_input(clause: &str, subjects: Match<'_>) -> bool {
+    outside_compound(clause, subjects.start(), subjects.end())
+        && SHARED_INPUT.find_iter(clause).any(|input| {
+            if !outside_compound(clause, input.start(), input.end()) {
+                return false;
+            }
+            clause
+                .get(input.end()..subjects.start())
+                .is_some_and(|connector| INPUT_TO_SUBJECTS.is_match(connector))
+                || clause
+                    .get(subjects.end()..input.start())
+                    .is_some_and(|connector| SUBJECTS_TO_INPUT.is_match(connector))
+        })
+}
+
+fn distinct_named_subjects(clause: &str) -> bool {
+    NAMED_SUBJECTS.captures_iter(clause).any(|captures| {
+        let (_, [first, second]) = captures.extract();
+        let first = first.trim();
+        let second = second.trim();
+        !first.is_empty()
+            && !second.is_empty()
+            && !first.eq_ignore_ascii_case(second)
+            && captures
+                .get(0)
+                .is_some_and(|subjects| shares_input(clause, subjects))
+    })
+}
+
+static PAIRED_CONSUMER_VALIDATION: LazyLock<Regex> = LazyLock::new(|| {
     let slug = r"[a-z][a-z0-9_.-]*";
-    let named = format!(r"(?:`{slug}(?:/{slug})?`|{slug}/{slug})");
+    let qualified = format!(r"(?:`{slug}/{slug}`|{slug}/{slug})");
+    let consumer = r"(?:named )?(?:(?:external|downstream|consumer) repository|(?:external |downstream )?consumer)";
+    let measured =
+        format!(r"(?:{consumer} (?:`{slug}(?:/{slug})?`|{qualified})|(?:repository )?{qualified})");
     let validate = r"(?:re[- ]?validat(?:e|es|ed|ing)|validat(?:e|es|ed|ing)|grad(?:e|es|ed|ing))";
-    let consumer = r"(?:(?:named|external|downstream|consumer) )*(?:consumer(?: repositor(?:y|ies))?|repositor(?:y|ies))";
+    let versions = r"(?:under|with|against|across) (?:the )?(?:both|baseline and candidate|candidate and baseline) module versions";
+    let documents = r"(?:the |its )?(?:specification )?documents";
+    let revision = format!(r"(?: at (?:the |a )?(?:recorded )?(?:revision|commit)(?: `{slug}`)?)?");
     pattern(&format!(
-        r"(?i-u)\b(?:{validate} (?:the )?(?:{consumer} )?{named}|{validate} (?:the )?(?:specification )?documents (?:for|of|in|over) (?:the )?{consumer} {named}|findings? (?:for|from|in) (?:the )?{consumer} {named})"
+        r"(?i-u)\b(?:{validate} (?:{documents} (?:for|of|in|over|from) )?(?:the )?{measured}{revision} {versions}|findings? (?:for|from|in) (?:the )?{measured}{revision} (?:after|from|by) {validate} {documents} {versions})\b"
     ))
 });
 
@@ -87,19 +140,6 @@ static CONSUMER_GRADING: LazyLock<Regex> = LazyLock::new(|| {
 static CONSUMER_REVISION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i-u:\bconsumer)(?:['’]s|s['’])?(?i-u: (?:commit|revision)\b)"));
 
-static VALIDATION_RUN: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(
-        r"(?i-u)\b(?:re[- ]?validat(?:e|es|ed|ing|ion)|validat(?:e|es|ed|ing|ion)|grad(?:e|es|ed|ing))\b",
-    )
-});
-
-static MODULE_VERSIONS: LazyLock<Regex> = LazyLock::new(|| {
-    let relation = r"(?:and|against|to|with) (?:the )?";
-    pattern(&format!(
-        r"(?i-u)\b(?:(?:under|with|against|across) both module versions|(?:baseline and candidate|candidate and baseline) module versions|baseline module version {relation}candidate|candidate module version {relation}baseline)\b"
-    ))
-});
-
 static FINDING_COMPARISON: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r"(?i-u)\b(?:(?:compare[sd]?|comparing) (?:[a-z-]+ ){0,4}findings?|findings? (?:sets? )?(?:differ|agree|match|are compared)|(?:set difference|delta) \(?(?u:[^.;\n]{0,40})\bfindings?|no (?:new|additional) (?:error )?findings?)\b",
@@ -108,10 +148,21 @@ static FINDING_COMPARISON: LazyLock<Regex> = LazyLock::new(|| {
 
 #[implements("FR-031-AC-26")]
 pub(super) fn downstream_consumer(text: &str) -> bool {
-    matches_outside_compound(&FINDING_COMPARISON, text)
-        && ((matches_outside_compound(&CONSUMER_POPULATION, text)
-            && matches_outside_compound(&VALIDATION_RUN, text)
-            && matches_outside_compound(&MODULE_VERSIONS, text))
-            || (matches_outside_compound(&CONSUMER_GRADING, text)
-                && matches_outside_compound(&CONSUMER_REVISION, text)))
+    let mut clauses = CLAUSE_BOUNDARY.split(text).peekable();
+    while let Some(clause) = clauses.next() {
+        if !matches_outside_compound(&FINDING_COMPARISON, clause) {
+            continue;
+        }
+        if matches_outside_compound(&PAIRED_CONSUMER_VALIDATION, clause) {
+            return true;
+        }
+        if matches_outside_compound(&CONSUMER_GRADING, clause)
+            && clauses
+                .peek()
+                .is_some_and(|next| matches_outside_compound(&CONSUMER_REVISION, next))
+        {
+            return true;
+        }
+    }
+    false
 }

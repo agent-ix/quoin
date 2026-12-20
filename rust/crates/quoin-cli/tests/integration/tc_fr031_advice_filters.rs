@@ -73,6 +73,18 @@ const COMPARISON_METHODS: &str = r"  compare-executions:
     tooling: [quire validate]
 ";
 
+const LEGACY_METHODS: &str = r"  demonstration:
+    name: Demonstration
+    class: Demonstration
+    definition: Show the system at work.
+  reference-analysis:
+    name: Reference analysis
+    class: Analysis
+    definition: Analyse equivalence with the reference implementation.
+    applicability:
+      characteristics: [reference-equivalence, temporal]
+";
+
 struct Fixture {
     repo: tempfile::TempDir,
     home: tempfile::TempDir,
@@ -162,7 +174,7 @@ fn tc_fr031_comparison_advice_projects_full_catalog_metadata_and_preserves_legac
         )
         .replacen(
             "traceability:",
-            "  demonstration:\n    name: Demonstration\n    class: Demonstration\n    definition: Show the system at work.\ntraceability:",
+            &format!("{LEGACY_METHODS}traceability:"),
             1,
         );
     let manifest = fixture.module.path().join("manifest.yaml");
@@ -173,9 +185,14 @@ fn tc_fr031_comparison_advice_projects_full_catalog_metadata_and_preserves_legac
         &json!({
             "obligation": "FR-001-AC-4", "authored": "Test", "mismatch": true,
             "uncatalogued": false, "inconclusive": false,
-            "recommended": [{ "method": "security-review", "class": "Analysis",
-                "applicability": {"characteristics": ["security", "reference-equivalence"]},
-                "tooling": [], "reasons": [{"rule": "characteristics", "value": "reference-equivalence"}] }]
+            "recommended": [
+                { "method": "reference-analysis", "class": "Analysis",
+                    "applicability": {"characteristics": ["reference-equivalence", "temporal"]},
+                    "tooling": [], "reasons": [{"rule": "characteristics", "value": "reference-equivalence"}] },
+                { "method": "security-review", "class": "Analysis",
+                    "applicability": {"characteristics": ["security", "reference-equivalence"]},
+                    "tooling": [], "reasons": [{"rule": "characteristics", "value": "reference-equivalence"}] }
+            ]
         }),
     );
     assert_eq!(
@@ -197,11 +214,18 @@ fn tc_fr031_comparison_advice_projects_full_catalog_metadata_and_preserves_legac
             .expect("typed differential advice");
     assert!(!differential.mismatch);
     let recommendations = differential.recommended;
-    let [comparison, earlier]: &[Recommendation; 2] = recommendations
+    let [comparison, ..]: &[Recommendation; 3] = recommendations
         .as_slice()
         .try_into()
-        .expect("the new method and legacy reference-equivalence recommendation");
-    assert_eq!(earlier.method, "security-review");
+        .expect("the new method and both legacy reference-equivalence recommendations");
+    assert_eq!(
+        serde_json::to_value(recommendations.get(1..).expect("legacy methods"))
+            .expect("legacy JSON"),
+        *prior_rows
+            .get(3)
+            .and_then(|row| row.get("recommended"))
+            .expect("legacy recommendations in their original order"),
+    );
     assert_eq!(comparison.method, "compare-executions");
     assert_eq!(comparison.class, "Test");
     assert_eq!(comparison.evidence_kind.as_deref(), Some("Property"));
@@ -224,7 +248,7 @@ fn tc_fr031_comparison_advice_projects_full_catalog_metadata_and_preserves_legac
                 "tooling": ["quire validate"], "reasons": [{"rule": "characteristics", "value": "downstream-consumer-comparison"}]}]}),
     );
     let human = fixture.rendered(&[]);
-    assert!(human.lines().any(|line| line == "FR-001-AC-4  authored=Test  recommend: compare-executions (cross-implementation-comparison); security-review (reference-equivalence)"), "{human}");
+    assert!(human.lines().any(|line| line == "FR-001-AC-4  authored=Test  recommend: compare-executions (cross-implementation-comparison); reference-analysis (reference-equivalence); security-review (reference-equivalence)"), "{human}");
 }
 
 #[trace("FR-031-AC-29")]
