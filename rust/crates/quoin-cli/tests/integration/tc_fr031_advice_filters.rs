@@ -160,8 +160,8 @@ fn tc_fr031_combined_advice_filters_are_a_union_with_full_population_footer() {
 #[test]
 fn tc_fr031_comparison_advice_projects_full_catalog_metadata_and_preserves_legacy_results() {
     let fixture = Fixture::new();
-    let statements = "| FR-001-AC-4 | Run the same retained input through the candidate and a reference implementation and compare their observations. | Test |\n\
-        | FR-001-AC-5 | Revalidate downstream repository `acme/cloud-ui` under both module versions and compare its findings. | Demonstration |\n";
+    let statements = "| FR-001-AC-4 | Run the same retained input through the candidate and a reference implementation and compare their observations for equality. | Test |\n\
+        | FR-001-AC-5 | Revalidate downstream repository `acme/cloud-ui` under the baseline and candidate module versions and compare structured findings. | Demonstration |\n";
     fs::write(
         fixture.repo.path().join("spec/FR-001.md"),
         format!("{SPEC}{statements}"),

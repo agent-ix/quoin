@@ -307,6 +307,7 @@ mod tests {
         assert!(mintable_characteristics().contains(CROSS_IMPLEMENTATION));
         for statement in [
             "Run the same exact retained input projection through the candidate and a reference implementation and compare their structured observations.",
+            "Run the same input through the candidate and reference implementation and compare their observations for equality.",
             "The outputs agree when implementations `Juniper` and `Redwood` run the same input.",
             "Compare structured outputs from the candidate compiler and an independent oracle on the same input.",
         ] {
@@ -334,6 +335,7 @@ mod tests {
             "Run the same input through the candidate and the reference implementation for collection. Compare observations from an unrelated archived benchmark.",
             "Run the same input through the candidate and reference implementation for collection and compare observations from an archived golden run.",
             "Run the same input through the candidate and reference implementation and compare their observations from an archived golden run.",
+            "Run the same input through the candidate and reference implementation and compare their observations for equality with an archived golden run.",
         ] {
             assert!(
                 !of(statement)
@@ -349,7 +351,9 @@ mod tests {
     fn downstream_comparison_requires_a_named_measured_consumer_and_paired_findings() {
         assert!(mintable_characteristics().contains(DOWNSTREAM_CONSUMER));
         for statement in [
+            "Revalidate downstream repository `acme/cloud-ui` under the baseline and candidate module versions and compare structured findings.",
             "Revalidate downstream repository `acme/cloud-ui` under the baseline and candidate module versions and compare its structured findings.",
+            "Revalidate downstream repository `acme/cloud-ui` under both module versions and compare its findings for regressions.",
             "For each of `coral-spec` and `iris-spec`, the same non-zero number of documents is graded under both versions and the set difference (findings under 2.0) minus (findings under 1.0) is empty. The measurement records the consumer's commit.",
             "Compare findings for downstream repository `oak/docs` after validating its documents under both module versions.",
         ] {
@@ -371,6 +375,9 @@ mod tests {
             "Validate downstream repository `acme/cloud-ui` against the current module and compare the validator findings for this module under both module versions.",
             "Revalidate downstream repository `acme/cloud-ui` under both module versions and compare findings from the validator's own self-test.",
             "Revalidate downstream repository `acme/cloud-ui` under both module versions and compare its findings from the validator's own self-test.",
+            "Revalidate downstream repository `acme/cloud-ui` under both module versions and compare structured findings for regressions from the validator's own self-test.",
+            "For each of `coral-spec` and `iris-spec`, the same non-zero number of documents is graded under both versions and the set difference (findings under 2.0) minus (findings under 2.0) is empty. The measurement records the consumer's commit.",
+            "For each of `coral-spec` and `iris-spec`, the same non-zero number of documents is graded under both versions and the set difference (findings under v2.0) minus (findings under 2.0) is empty. The measurement records the consumer's commit.",
         ] {
             assert!(
                 !of(statement).iter().any(|fact| fact == DOWNSTREAM_CONSUMER),

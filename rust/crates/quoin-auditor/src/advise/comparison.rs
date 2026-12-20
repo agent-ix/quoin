@@ -49,8 +49,9 @@ static NAMED_SUBJECTS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 const OBSERVATION: &str = r"(?:(?:structured|normalized|corresponding) )?(?:observations|outputs|records|results|responses|diagnostics)";
-const COMPARISON_TAIL: &str =
-    r"(?: (?:under|through|using) (?:a|the) (?:declared )?(?:comparison )?relation)?[.!?]?\z";
+// A relation or purpose can qualify a comparison without supplying a
+// different source for the observations.
+const COMPARISON_TAIL: &str = r"(?: for (?:equality|regressions)| (?:under|through|using) (?:a|the) (?:declared )?(?:comparison )?relation)?[.!?]?\z";
 
 static OBSERVATION_SOURCE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
@@ -148,12 +149,16 @@ static PAIRED_CONSUMER_VALIDATION: LazyLock<Regex> = LazyLock::new(|| {
     let versions = r"(?:under|with|against|across) (?:the )?(?:both|baseline and candidate|candidate and baseline) module versions";
     let documents = r"(?:the |its )?(?:specification )?documents";
     let revision = format!(r"(?: at (?:the |a )?(?:recorded )?(?:revision|commit)(?: `{slug}`)?)?");
-    let findings = r"(?:structured )?findings?(?: sets?)?";
+    let findings = r"findings?(?: sets?)?";
     let validation = format!(
         r"{validate} (?:{documents} (?:for|of|in|over|from) )?(?:the )?{measured}{revision} {versions}"
     );
+    // The coordinated comparison can name the structured findings directly.
+    // Both forms end with the same bounded comparison qualification.
+    let paired_findings =
+        format!(r"(?:(?:its|their|the resulting) (?:structured )?|structured ){findings}");
     pattern(&format!(
-        r"(?i-u)\b(?:{validation},? (?:and|then) compare (?:its|their|the resulting) {findings}|compare {findings} (?:for|from|in) (?:the )?{measured}{revision} (?:after|from|by) {validate} its (?:specification )?documents {versions}){COMPARISON_TAIL}"
+        r"(?i-u)\b(?:{validation},? (?:and|then) compare {paired_findings}|compare (?:structured )?{findings} (?:for|from|in) (?:the )?{measured}{revision} (?:after|from|by) {validate} its (?:specification )?documents {versions}){COMPARISON_TAIL}"
     ))
 });
 
@@ -163,12 +168,24 @@ static CONSUMER_GRADING: LazyLock<Regex> = LazyLock::new(|| {
     let name = r"`[a-z][a-z0-9_.-]*(?:/[a-z][a-z0-9_.-]*)?`";
     let version = r"(?:v?[0-9]+(?:\.[0-9]+)+|the (?:candidate|baseline) version)";
     pattern(&format!(
-        r"(?i-u)\bfor each of {name}(?:(?:,| and) {name})*, (?:the )?(?:[a-z-]+ ){{0,6}}documents (?:(?:is|are|was|were) )?graded under both versions and the set difference \(findings under {version}\) minus \(findings under {version}\) is empty[.!?]?\z"
+        r"(?i-u)\bfor each of {name}(?:(?:,| and) {name})*, (?:the )?(?:[a-z-]+ ){{0,6}}documents (?:(?:is|are|was|were) )?graded under both versions and the set difference \(findings under ({version})\) minus \(findings under ({version})\) is empty[.!?]?\z"
     ))
 });
 
 static CONSUMER_REVISION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i-u:\bconsumer)(?:['’]s|s['’])?(?i-u: (?:commit|revision)\b)"));
+
+fn compares_consumer_versions(clause: &str) -> bool {
+    CONSUMER_GRADING.captures_iter(clause).any(|captures| {
+        let (_, [left, right]) = captures.extract();
+        !left
+            .trim_start_matches(['v', 'V'])
+            .eq_ignore_ascii_case(right.trim_start_matches(['v', 'V']))
+            && captures
+                .get(0)
+                .is_some_and(|matched| outside_compound(clause, matched.start(), matched.end()))
+    })
+}
 
 #[implements("FR-031-AC-26")]
 pub(super) fn downstream_consumer(text: &str) -> bool {
@@ -177,7 +194,7 @@ pub(super) fn downstream_consumer(text: &str) -> bool {
         if matches_outside_compound(&PAIRED_CONSUMER_VALIDATION, clause) {
             return true;
         }
-        if matches_outside_compound(&CONSUMER_GRADING, clause)
+        if compares_consumer_versions(clause)
             && clauses
                 .peek()
                 .is_some_and(|next| matches_outside_compound(&CONSUMER_REVISION, next))
