@@ -48,13 +48,24 @@ static NAMED_SUBJECTS: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-static OBSERVATION_COMPARISON: LazyLock<Regex> = LazyLock::new(|| {
-    let observation = r"(?:observations|outputs|records|results|responses|diagnostics)";
-    let qualifier = r"(?:the|their|both|structured|normalized|corresponding|resulting)";
+const OBSERVATION: &str = r"(?:(?:structured|normalized|corresponding) )?(?:observations|outputs|records|results|responses|diagnostics)";
+const COMPARISON_TAIL: &str =
+    r"(?: (?:under|through|using) (?:a|the) (?:declared )?(?:comparison )?relation)?[.!?]?\z";
+
+static OBSERVATION_SOURCE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
-        r"(?i-u)\b(?:(?:compare[sd]?|comparing|match(?:es|ed|ing)?) (?:{qualifier} ){{0,4}}{observation}|{observation} (?:agree|match|are (?:equal|identical)|satisfy (?:the|a) (?:declared )?relation))\b"
+        r"(?i-u)\b(?:compare (?:the )?{OBSERVATION} (?:from|of)|{OBSERVATION} (?:agree|match|are (?:equal|identical)) when) \z"
     ))
 });
+
+static PAIRED_OBSERVATIONS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(&format!(
+        r"(?i-u)\A,? (?:and|then) compare (?:their|the resulting) {OBSERVATION}{COMPARISON_TAIL}"
+    ))
+});
+
+static END_OF_COMPARISON: LazyLock<Regex> =
+    LazyLock::new(|| pattern(&format!(r"(?i-u)\A{COMPARISON_TAIL}")));
 
 static SAME_EXECUTABLE: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
@@ -76,27 +87,41 @@ static SUBJECTS_TO_INPUT: LazyLock<Regex> = LazyLock::new(|| {
 pub(super) fn cross_implementation(text: &str) -> bool {
     !matches_outside_compound(&SAME_EXECUTABLE, text)
         && CLAUSE_BOUNDARY.split(text).any(|clause| {
-            matches_outside_compound(&OBSERVATION_COMPARISON, clause)
-                && (SUBJECT_ROLES
-                    .find_iter(clause)
-                    .any(|subjects| shares_input(clause, subjects))
-                    || distinct_named_subjects(clause))
+            SUBJECT_ROLES
+                .find_iter(clause)
+                .any(|subjects| compares_shared_input(clause, subjects))
+                || distinct_named_subjects(clause)
         })
 }
 
-fn shares_input(clause: &str, subjects: Match<'_>) -> bool {
+fn compares_shared_input(clause: &str, subjects: Match<'_>) -> bool {
     outside_compound(clause, subjects.start(), subjects.end())
         && SHARED_INPUT.find_iter(clause).any(|input| {
             if !outside_compound(clause, input.start(), input.end()) {
                 return false;
             }
-            clause
+            let linked_input = clause
                 .get(input.end()..subjects.start())
                 .is_some_and(|connector| INPUT_TO_SUBJECTS.is_match(connector))
                 || clause
                     .get(subjects.end()..input.start())
-                    .is_some_and(|connector| SUBJECTS_TO_INPUT.is_match(connector))
+                    .is_some_and(|connector| SUBJECTS_TO_INPUT.is_match(connector));
+            linked_input && compares_pair(clause, input, subjects)
         })
+}
+
+// The comparison either points back to the paired runs or identifies those
+// runs as the source of the observations being compared.
+fn compares_pair(clause: &str, input: Match<'_>, subjects: Match<'_>) -> bool {
+    let start = input.start().min(subjects.start());
+    let end = input.end().max(subjects.end());
+    clause.get(end..).is_some_and(|after| {
+        PAIRED_OBSERVATIONS.is_match(after)
+            || (END_OF_COMPARISON.is_match(after)
+                && clause
+                    .get(..start)
+                    .is_some_and(|before| OBSERVATION_SOURCE.is_match(before)))
+    })
 }
 
 fn distinct_named_subjects(clause: &str) -> bool {
@@ -109,7 +134,7 @@ fn distinct_named_subjects(clause: &str) -> bool {
             && !first.eq_ignore_ascii_case(second)
             && captures
                 .get(0)
-                .is_some_and(|subjects| shares_input(clause, subjects))
+                .is_some_and(|subjects| compares_shared_input(clause, subjects))
     })
 }
 
@@ -123,8 +148,12 @@ static PAIRED_CONSUMER_VALIDATION: LazyLock<Regex> = LazyLock::new(|| {
     let versions = r"(?:under|with|against|across) (?:the )?(?:both|baseline and candidate|candidate and baseline) module versions";
     let documents = r"(?:the |its )?(?:specification )?documents";
     let revision = format!(r"(?: at (?:the |a )?(?:recorded )?(?:revision|commit)(?: `{slug}`)?)?");
+    let findings = r"(?:structured )?findings?(?: sets?)?";
+    let validation = format!(
+        r"{validate} (?:{documents} (?:for|of|in|over|from) )?(?:the )?{measured}{revision} {versions}"
+    );
     pattern(&format!(
-        r"(?i-u)\b(?:{validate} (?:{documents} (?:for|of|in|over|from) )?(?:the )?{measured}{revision} {versions}|findings? (?:for|from|in) (?:the )?{measured}{revision} (?:after|from|by) {validate} {documents} {versions})\b"
+        r"(?i-u)\b(?:{validation},? (?:and|then) compare (?:its|their|the resulting) {findings}|compare {findings} (?:for|from|in) (?:the )?{measured}{revision} (?:after|from|by) {validate} its (?:specification )?documents {versions}){COMPARISON_TAIL}"
     ))
 });
 
@@ -132,27 +161,19 @@ static PAIRED_CONSUMER_VALIDATION: LazyLock<Regex> = LazyLock::new(|| {
 // their role in the paired-grading and revision clauses that follow it.
 static CONSUMER_GRADING: LazyLock<Regex> = LazyLock::new(|| {
     let name = r"`[a-z][a-z0-9_.-]*(?:/[a-z][a-z0-9_.-]*)?`";
+    let version = r"(?:v?[0-9]+(?:\.[0-9]+)+|the (?:candidate|baseline) version)";
     pattern(&format!(
-        r"(?i-u)\bfor each of {name}(?:(?:,| and) {name})*, (?:the )?(?:[a-z-]+ ){{0,6}}documents (?:(?:is|are|was|were) )?graded under both versions\b"
+        r"(?i-u)\bfor each of {name}(?:(?:,| and) {name})*, (?:the )?(?:[a-z-]+ ){{0,6}}documents (?:(?:is|are|was|were) )?graded under both versions and the set difference \(findings under {version}\) minus \(findings under {version}\) is empty[.!?]?\z"
     ))
 });
 
 static CONSUMER_REVISION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i-u:\bconsumer)(?:['’]s|s['’])?(?i-u: (?:commit|revision)\b)"));
 
-static FINDING_COMPARISON: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(
-        r"(?i-u)\b(?:(?:compare[sd]?|comparing) (?:[a-z-]+ ){0,4}findings?|findings? (?:sets? )?(?:differ|agree|match|are compared)|(?:set difference|delta) \(?(?u:[^.;\n]{0,40})\bfindings?|no (?:new|additional) (?:error )?findings?)\b",
-    )
-});
-
 #[implements("FR-031-AC-26")]
 pub(super) fn downstream_consumer(text: &str) -> bool {
     let mut clauses = CLAUSE_BOUNDARY.split(text).peekable();
     while let Some(clause) = clauses.next() {
-        if !matches_outside_compound(&FINDING_COMPARISON, clause) {
-            continue;
-        }
         if matches_outside_compound(&PAIRED_CONSUMER_VALIDATION, clause) {
             return true;
         }
