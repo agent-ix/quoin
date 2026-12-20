@@ -19,7 +19,7 @@ dependencies = [
 [[package]]
 name = "agent-ix-semantic-schema"
 version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-core-data?rev=18ea589c4154d7f9be37e4dfb60bc53e8b58bc20#18ea589c4154d7f9be37e4dfb60bc53e8b58bc20"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=fb2f6ccdd8a24ad50821ddf60db39d04d31d18af#fb2f6ccdd8a24ad50821ddf60db39d04d31d18af"
 
 [[package]]
 name = "ahash"
@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "build-npm-fetch"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.69.0#92f4035cdd0b8bb6df1a24f4488f4e443d3b962e"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.70.0#df2b2bbf2f6263f0c0e4665e1097371d73ff2a00"
 
 [[package]]
 name = "bumpalo"
@@ -630,11 +630,11 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "filament-analyze"
-version = "0.2.1"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=7c6967388aef85dbe5af685a6634db014943958e#7c6967388aef85dbe5af685a6634db014943958e"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-analyze?rev=62dbef231e35c608cbbe7ea72387368549d26f47#62dbef231e35c608cbbe7ea72387368549d26f47"
 dependencies = [
  "filament-analyze-method-contract",
- "filament-contract-model 0.1.3 (git+https://github.com/agent-ix/filament-contract-ir?branch=main)",
+ "filament-contract-model",
  "ix-cli-kit",
  "ix-trace-rs 0.1.3",
  "jsonschema 0.17.1",
@@ -647,7 +647,7 @@ dependencies = [
 [[package]]
 name = "filament-analyze-method-contract"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=7c6967388aef85dbe5af685a6634db014943958e#7c6967388aef85dbe5af685a6634db014943958e"
+source = "git+https://github.com/agent-ix/filament-analyze?rev=62dbef231e35c608cbbe7ea72387368549d26f47#62dbef231e35c608cbbe7ea72387368549d26f47"
 
 [[package]]
 name = "filament-canonical"
@@ -675,40 +675,14 @@ dependencies = [
 [[package]]
 name = "filament-contract-model"
 version = "0.1.3"
-source = "git+https://github.com/agent-ix/filament-contract-ir?branch=main#ac524cd0665b32931998fb0d90b4e16ac70b36c3"
+source = "git+https://github.com/agent-ix/filament-contract-ir?rev=c622fb3284a7fec550b69e04615c1d5a1b2b8a36#c622fb3284a7fec550b69e04615c1d5a1b2b8a36"
 dependencies = [
  "filament-canonical",
  "filament-exact",
  "filament-semantic-value",
  "filament-verification-contracts",
  "filament-walk",
- "ix-trace-rs 0.1.2",
- "jsonschema 0.17.1",
- "num-bigint",
- "num-integer",
- "num-traits",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "serde_stacker",
- "sha2",
- "stacker",
- "thiserror",
- "unicode-ident",
- "unicode-normalization",
-]
-
-[[package]]
-name = "filament-contract-model"
-version = "0.1.3"
-source = "git+https://github.com/agent-ix/filament-contract-ir?rev=ac524cd0665b32931998fb0d90b4e16ac70b36c3#ac524cd0665b32931998fb0d90b4e16ac70b36c3"
-dependencies = [
- "filament-canonical",
- "filament-exact",
- "filament-semantic-value",
- "filament-verification-contracts",
- "filament-walk",
- "ix-trace-rs 0.1.2",
+ "ix-trace-rs 0.1.3",
  "jsonschema 0.17.1",
  "num-bigint",
  "num-integer",
@@ -726,16 +700,19 @@ dependencies = [
 
 [[package]]
 name = "filament-exact"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/filament-exact?rev=d4d9096c732b1e6c374c502eb9f53f9a98b148f6#d4d9096c732b1e6c374c502eb9f53f9a98b148f6"
+version = "0.3.1"
+source = "git+https://github.com/agent-ix/filament-exact?branch=track%2Fbounded-exec#4644a3cb2d104e3249d31efddb55c198aaa31841"
 dependencies = [
  "allocator-api2",
  "arrayvec",
- "ix-trace-rs 0.1.2",
+ "ix-trace-rs 0.1.3",
  "num-bigint",
  "num-integer",
  "num-traits",
  "once_cell",
+ "ryu-js",
+ "serde",
+ "serde_json",
  "spin",
  "thiserror",
  "triomphe",
@@ -746,28 +723,42 @@ dependencies = [
 [[package]]
 name = "filament-semantic-value"
 version = "0.1.6"
-source = "git+https://github.com/agent-ix/filament-semantic-value?rev=39fdb64c5bac78ab8833d646c97ebc1ba77cd1c3#39fdb64c5bac78ab8833d646c97ebc1ba77cd1c3"
+source = "git+https://github.com/agent-ix/filament-semantic-value?branch=track%2Fbounded-exec#3db2578d212d5f82604e75176dc9a8bd0e628705"
 dependencies = [
  "filament-canonical",
  "filament-exact",
- "ix-trace-rs 0.1.2",
+ "ix-trace-rs 0.1.3",
  "thiserror",
  "triomphe",
  "trybox",
 ]
 
 [[package]]
-name = "filament-verification-contracts"
+name = "filament-specification-qualification"
 version = "0.2.1"
-source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=ed348066f72daa4ab05582b7ee71fafa4c59fb77#ed348066f72daa4ab05582b7ee71fafa4c59fb77"
+source = "git+https://github.com/agent-ix/filament-specification?tag=v0.2.1#e4077f7ef6e6be9a0a699b48b6ad5c41a78c61e0"
+dependencies = [
+ "ix-trace-rs 0.1.3",
+ "serde_json",
+]
+
+[[package]]
+name = "filament-verification-contracts"
+version = "0.3.1"
+source = "git+https://github.com/agent-ix/filament-verification-contracts?tag=v0.3.1#fcc1d465644ef46fbaefb58c859821cb9f7738fd"
 dependencies = [
  "filament-canonical",
+ "filament-specification-qualification",
+ "heck",
+ "ix-trace-rs 0.1.3",
  "jsonschema 0.55.1",
+ "quote",
  "regress",
  "schemars 0.8.22",
  "serde",
  "serde_json",
  "sha2",
+ "syn 2.0.119",
  "thiserror",
  "time",
  "typify",
@@ -2352,7 +2343,7 @@ source = "git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.2#e29cc07f70394ff
 [[package]]
 name = "ix-trace-rs"
 version = "0.1.3"
-source = "git+https://github.com/agent-ix/ix-trace-rs?branch=main#9eef9db8656726039e56b185b4905a9b832e290d"
+source = "git+https://github.com/agent-ix/ix-trace-rs?tag=v0.1.3#9eef9db8656726039e56b185b4905a9b832e290d"
 
 [[package]]
 name = "jiff"
@@ -3122,7 +3113,7 @@ dependencies = [
 [[package]]
 name = "quire-code-extraction"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.69.0#92f4035cdd0b8bb6df1a24f4488f4e443d3b962e"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.70.0#df2b2bbf2f6263f0c0e4665e1097371d73ff2a00"
 dependencies = [
  "quire-code-parse",
 ]
@@ -3144,7 +3135,7 @@ dependencies = [
 [[package]]
 name = "quire-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.69.0#92f4035cdd0b8bb6df1a24f4488f4e443d3b962e"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.70.0#df2b2bbf2f6263f0c0e4665e1097371d73ff2a00"
 dependencies = [
  "serde_json",
  "spec-objects-safety-fixture",
@@ -3152,8 +3143,8 @@ dependencies = [
 
 [[package]]
 name = "quire-rs"
-version = "0.69.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.69.0#92f4035cdd0b8bb6df1a24f4488f4e443d3b962e"
+version = "0.70.0"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.70.0#df2b2bbf2f6263f0c0e4665e1097371d73ff2a00"
 dependencies = [
  "agent-ix-semantic-schema",
  "globset",
@@ -3261,7 +3252,8 @@ dependencies = [
  "engineering-assurance",
  "filament-analyze",
  "filament-canonical",
- "filament-contract-model 0.1.3 (git+https://github.com/agent-ix/filament-contract-ir?rev=ac524cd0665b32931998fb0d90b4e16ac70b36c3)",
+ "filament-contract-model",
+ "filament-exact",
  "ix-cli-kit",
  "ix-trace-rs 0.1.3",
  "quire-fixtures",
@@ -4508,7 +4500,7 @@ dependencies = [
 [[package]]
 name = "spec-objects-safety-fixture"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/quire-rs?tag=v0.69.0#92f4035cdd0b8bb6df1a24f4488f4e443d3b962e"
+source = "git+https://github.com/agent-ix/quire-rs?tag=v0.70.0#df2b2bbf2f6263f0c0e4665e1097371d73ff2a00"
 dependencies = [
  "build-npm-fetch",
 ]
