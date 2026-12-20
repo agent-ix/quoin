@@ -16,6 +16,7 @@
 //! FR-042 / ADR-0010 discipline: no verdict-by-LLM).
 
 pub mod characteristics;
+mod comparison;
 pub mod compound;
 pub mod facts;
 pub mod pipeline;
@@ -24,6 +25,7 @@ pub mod uncatalogued;
 
 use std::collections::BTreeSet;
 
+use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 
 pub use characteristics::{characteristics_of, mintable_characteristics};
@@ -71,6 +73,7 @@ impl ObservedAxes {
 /// method id as a deterministic tiebreak, so the same input always yields the
 /// same order.
 #[must_use]
+#[implements("FR-031-AC-27")]
 pub fn advise(catalog: &MethodCatalog, facts: &ObligationFacts) -> Advice {
     let observed = ObservedAxes {
         characteristics: characteristics_of(
@@ -98,6 +101,8 @@ pub fn advise(catalog: &MethodCatalog, facts: &ObligationFacts) -> Advice {
             method: method.id.clone(),
             class: method.class.clone(),
             evidence_kind: method.evidence_kind.clone(),
+            applicability: method.applicability.clone(),
+            tooling: method.tooling.clone(),
             reasons,
         });
     }

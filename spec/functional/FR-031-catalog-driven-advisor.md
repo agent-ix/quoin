@@ -77,6 +77,8 @@ against another.
 - Per obligation: ranked recommendations with the rule and value that matched
   each, the normalized authored method, a mismatch flag, an uncatalogued flag,
   and an inconclusive flag
+- In JSON recommendations, the complete applicability map and ordered tooling
+  list from the same catalog entry
 - `quoin catalog methods` — the merged catalog, human-readable or JSON
 - A `SpecReview` with `analysis: evidence` carrying the obligations needing
   attention
@@ -140,6 +142,16 @@ against another.
 | FR-031-AC-22 | The advisor distinguishes three states rather than two: an authored value the engine's `uncatalogued-verification-method` diagnostic names — joined by the diagnostic's `value`, byte-equal to the obligation's `method` — is reported **uncatalogued** and never as a mismatch; a declared method or class not among the recommendations remains a **mismatch**; an obligation no rule matched remains **inconclusive**, and the uncatalogued fact survives silence rather than being consumed by it. | Test |
 | FR-031-AC-23 | A payload whose `uncatalogued-verification-method` diagnostics carry no `value` — an engine predating quire-rs CR-091 — sets `degraded` and classifies no value as uncatalogued, degrading the advisor to the two-state behaviour rather than misclassifying; a payload carrying no such diagnostics at all is not degraded, because under an engine of either vintage it means every authored value is catalogued. | Test |
 | FR-031-AC-24 | `--mismatch-only` returns only genuine method disagreements; combined `--*-only` filters select the union rather than the guaranteed-empty intersection; and the footer tallies mismatch, uncatalogued and inconclusive over the full obligation population, with the shown count reported separately. | Test |
+| FR-031-AC-25 | An obligation stating a common input projection, distinct executable comparison subjects, and a comparison of the resulting observations produces `cross-implementation-comparison`. A reference-equivalence claim alone, an invariant, transformed inputs alone, a component boundary, a stored result, or a comparison of one subject to itself leaves the fact absent. | Test |
+| FR-031-AC-26 | An obligation naming an external consumer repository as the measured population for a comparison of validation findings across baseline and candidate module versions produces `downstream-consumer-comparison`. A repository count, a dependency mention, or a version comparison without that measured population leaves the fact absent. | Test |
+| FR-031-AC-27 | Each `quoin advise --json` recommendation carries the catalog entry's complete `applicability` and ordered `tooling` alongside the existing fields. | Test |
+| FR-031-AC-28 | With a catalog declaring neither new comparison fact, advice retains the prior recommendations, reasons, relative ordering and agreement flags for statements that mint the new facts. | Test |
+| FR-031-AC-29 | Advice readers accept earlier recommendations with either `applicability` or `tooling` absent by defaulting each missing field to an empty value. Human advice output retains its existing presentation. | Test |
+
+The comparison facts describe what a statement asks to verify. They carry no
+execution record or conclusion about oracle independence, findings, or
+compatibility. Each fact participates in the existing catalog match and ranking
+rules. The Process module's FR-007 owns the corresponding method entries.
 
 > **CR-026 note (the advisor reads evidence — 2026-08-19):** `concolic-execution`
 > was the last catalog method no requirement could elicit (CR-025 took that from

@@ -55,19 +55,20 @@ const fn is_ascii_word(byte: u8) -> bool {
 /// untouched: the guard looks only at the characters just outside the match.
 #[must_use]
 pub fn matches_outside_compound(pattern: &Regex, text: &str) -> bool {
+    pattern
+        .find_iter(text)
+        .any(|found| outside_compound(text, found.start(), found.end()))
+}
+
+pub(super) fn outside_compound(text: &str, start: usize, end: usize) -> bool {
     let bytes = text.as_bytes();
-    // `matchAll` with `g`: every non-overlapping leftmost-first match, which is
-    // what `Regex::find_iter` yields.
-    pattern.find_iter(text).any(|found| {
-        let (start, end) = (found.start(), found.end());
-        let glued_left = start >= 1
-            && bytes.get(start - 1) == Some(&b'-')
-            && start >= 2
-            && bytes.get(start - 2).copied().is_some_and(is_ascii_word);
-        let glued_right =
-            bytes.get(end) == Some(&b'-') && bytes.get(end + 1).copied().is_some_and(is_ascii_word);
-        !glued_left && !glued_right
-    })
+    let glued_left = start >= 1
+        && bytes.get(start - 1) == Some(&b'-')
+        && start >= 2
+        && bytes.get(start - 2).copied().is_some_and(is_ascii_word);
+    let glued_right =
+        bytes.get(end) == Some(&b'-') && bytes.get(end + 1).copied().is_some_and(is_ascii_word);
+    !glued_left && !glued_right
 }
 
 #[cfg(test)]
