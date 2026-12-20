@@ -139,8 +139,9 @@ owned by their respective interfaces.
   `filament-analyze run-package`; approved-rule spans SHALL remain unselected.
 - When the `filament.checked-package/v2` reader or the
   `filament.contract-package/v1` reader reports `Stopped`, Quoin SHALL classify
-  the failure by the typed `Stop` exported by `filament-contract-model`. This
-  applies to a direct V1 input and to the V1 read after lowering a V2 input.
+  the failure by the typed `Stop` exported by `filament-contract-model`. The
+  classification applies to direct V1 admission, initial V2 admission, any
+  separate V2 read for lowering, and the V1 read after successful V2 lowering.
   The diagnostic SHALL name the reader and preserve its reported cause and
   fields from the table below. When a reader stops, Quoin SHALL leave the draft
   unclassified, make zero analyzer calls, and create no analyzer report directory.
@@ -243,7 +244,7 @@ owned by their respective interfaces.
 | FR-189-AC-26 | Given a valid checked package, Quoin lowers the bound draft and approved claims with profile `quoin/formal-rule-analysis/v1`, invokes `filament-analyze run-package` with a non-empty selection containing only drafted spans, and returns `classification`, `reports`, and `report_directory` identifying retained reports with differential results and selected and excluded claim lists | Test |
 | FR-189-AC-27 | Given a checked package refused by admission, any selected claim not fully lowered, or a completed lowering that cannot produce a valid `filament.contract-package/v1` package, Quoin returns a refusal before invoking `filament-analyze run-package` and creates no analyzer report | Test |
 | FR-189-AC-28 | Given analyzer execution that produces no report, malformed report JSON, or a report without a valid differential or a non-empty `selection.selected` list and valid `selection.excluded` list, the invariant fails with `analysis_inconclusive` and leaves the draft unclassified | Test |
-| FR-189-AC-29 | For each stop row injected at the V1 and V2 reader result boundaries, Quoin returns the row's workflow failure, preserves the reader and applicable typed detail, makes zero analyzer calls, creates no analyzer report directory, and leaves the draft unclassified. The cases include exact, lower-bound, and unrepresentable amounts and the returned cancellation cause | Test |
+| FR-189-AC-29 | For each stop row injected at direct V1 admission and initial V2 admission, Quoin returns the row's workflow failure, names the reader and preserves the applicable typed detail, makes zero analyzer calls, creates no analyzer report directory, and leaves the draft unclassified. The cases include exact, lower-bound, and unrepresentable amounts and the returned cancellation cause. Verify the same failure and side-effect assertions with a representative stop at the V1 read after successful V2 lowering and, if lowering rereads V2 separately, a representative stop at that reread after successful initial admission | Test |
 | FR-189-AC-30 | When an actual reader returns `Refused` or `Incomplete`, the invariant returns `analysis_package_invalid` and distinguishes the refusal from the exhausted limit in its diagnostics. A catalog-unavailable control returns `WORKFLOW_CATALOG_UNAVAILABLE` with the catalog cause | Test |
 
 ## Dependencies
@@ -254,7 +255,11 @@ owned by their respective interfaces.
   writer and the published Contract Model package readers, lowering interface,
   and stop types. The deployed Analyze package CLI and report are defined by
   `filament-analyze` FR-009 and FR-005.
-- **Live FSL-source integration** requires a checked package with
-  producer-emitted `analysis_claim` nodes. The published native FSL path emits
-  declared claim families. The producer output required for the live case of
-  FR-189-AC-24 is pending.
+- **Live FSL-source integration** on the current direct path depends on a
+  checked package with producer-emitted `analysis_claim` nodes. The published
+  native FSL path emits declared claim families. The live case of FR-189-AC-24
+  remains pending in the separate differential integration. That integration
+  requires a reviewed native-claim adapter that preserves exact selected
+  identities, original source regions, and clause semantics, and reports
+  unsupported families explicitly. Live qualification must retain the
+  two-engine differential result and the non-empty selected claim list.
