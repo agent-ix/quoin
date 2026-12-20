@@ -339,6 +339,7 @@ allow-git = [
     "https://github.com/agent-ix/filament-analyze",
     "https://github.com/agent-ix/filament-contract-ir",
     "https://github.com/agent-ix/filament-verification-contracts",
+    "https://github.com/agent-ix/filament-specification", # Verification Contracts' qualification build dependency.
     "https://github.com/agent-ix/filament-exact",
     "https://github.com/agent-ix/filament-walk",
     "https://github.com/agent-ix/filament-semantic-value",
