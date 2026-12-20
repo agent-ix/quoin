@@ -170,7 +170,7 @@ mod tests {
         .expect("fixture node id is valid")
     }
 
-    #[trace("FR-189-AC-24", "FR-189-AC-26")]
+    #[trace("FR-189-AC-26")]
     #[test]
     fn lowers_only_explicit_approved_and_draft_claims() {
         let bytes =

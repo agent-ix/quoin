@@ -1014,7 +1014,7 @@ fn analysis_claim_spans_bind_only_to_checked_draft_and_approved_rules() {
 }
 
 #[cfg(unix)]
-#[trace("VER-109-AC-1", "FR-189-AC-24", "FR-189-AC-26")]
+#[trace("VER-109-AC-1", "FR-189-AC-26")]
 #[test]
 fn analysis_invariant_uses_valid_package_and_draft_only_selection() {
     let (directory, request, context) = formalization_fixture();
@@ -1722,6 +1722,115 @@ fn analysis_invariant_fails_closed_for_disagreement_and_unavailable_reports() {
         )
         .expect_err("non-conclusive required analysis fails closed");
         assert_eq!(failure.code.to_string(), "analysis_inconclusive");
+        assert!(!failure.details.contains_key("classification"));
+        if nonconclusive == "unavailable" {
+            assert!(
+                failure.message.starts_with("analysis report unavailable:"),
+                "{failure}"
+            );
+        } else {
+            assert_eq!(failure.message, "analysis engines did not agree");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[trace("FR-189-AC-28")]
+#[test]
+fn analysis_invariant_leaves_the_draft_unclassified_for_invalid_reports() {
+    let (directory, request, context) = formalization_fixture();
+    let (package, spans) =
+        native_analysis_package(directory.path(), &[("draft-symbol", "qsl/rule.native")]);
+    let draft = span_at(&spans, 0);
+    let request = analysis_request(request, &package, std::slice::from_ref(&draft.0));
+    let status = status_for_rules(directory.path(), &[status_rule(draft, "draft")]);
+    let z3 = executable(directory.path(), "z3", "exit 0");
+    let cvc5 = executable(directory.path(), "cvc5", "exit 0");
+    let evaluate = |report| {
+        let (analyzer, _, _) =
+            analyzer_report_stub(directory.path(), [("consistency", Some(report), 0)]);
+        analysis_consistent_with_tools(
+            &request,
+            &context,
+            &analysis_tools(&status, &analyzer, &z3, &cvc5),
+        )
+    };
+
+    let positive = json!({
+        "analysisKind": "consistency",
+        "differential": {"disposition": "agreement", "agreedStatus": "satisfied"},
+        "selection": {"selected": ["claim-0"], "excluded": []},
+    });
+    let report = positive.to_string();
+    let control = evaluate(report.clone()).expect("the unchanged conclusive report passes");
+    assert_eq!(
+        control.get("classification").and_then(Value::as_str),
+        Some("consistent")
+    );
+
+    let mut missing_differential = positive.clone();
+    missing_differential
+        .as_object_mut()
+        .expect("report object")
+        .remove("differential");
+    let mut missing_selection = positive.clone();
+    missing_selection
+        .as_object_mut()
+        .expect("report object")
+        .remove("selection");
+    let mut empty_selected = positive.clone();
+    empty_selected["selection"]["selected"] = json!([]);
+    let mut invalid_selected = positive.clone();
+    invalid_selected["selection"]["selected"] = json!([0]);
+    let mut invalid_excluded = positive.clone();
+    invalid_excluded["selection"]["excluded"] = json!([1]);
+
+    for (label, report, message) in [
+        (
+            "malformed JSON",
+            report
+                .strip_suffix('}')
+                .expect("closing report brace")
+                .to_owned(),
+            "analysis report invalid:",
+        ),
+        (
+            "missing differential",
+            missing_differential.to_string(),
+            "analysis report lacks differential",
+        ),
+        (
+            "missing selection",
+            missing_selection.to_string(),
+            "analysis report lacks selected and excluded claims",
+        ),
+        (
+            "empty selected list",
+            empty_selected.to_string(),
+            "analysis report selection has invalid selected or excluded claims",
+        ),
+        (
+            "invalid selected entry",
+            invalid_selected.to_string(),
+            "analysis report selection has invalid selected claims",
+        ),
+        (
+            "invalid excluded entry",
+            invalid_excluded.to_string(),
+            "analysis report selection has invalid selected or excluded claims",
+        ),
+    ] {
+        let failure = evaluate(report).expect_err(label);
+        assert_eq!(
+            failure.code.to_string(),
+            "analysis_inconclusive",
+            "{label}: {failure}"
+        );
+        assert!(failure.message.starts_with(message), "{label}: {failure}");
+        assert!(
+            !failure.details.contains_key("classification"),
+            "{label}: {failure:?}"
+        );
     }
 }
 
@@ -1984,21 +2093,40 @@ fn status_for_rules(directory: &Path, rules: &[Value]) -> PathBuf {
 
 #[cfg(unix)]
 fn analyzer_stub(directory: &Path, outcomes: &[(&str, &str)]) -> (PathBuf, PathBuf, PathBuf) {
+    analyzer_report_stub(
+        directory,
+        outcomes.iter().map(|&(mode, status)| {
+            let (disposition, agreed, exit) = match status {
+                "satisfied" => ("agreement", Some("satisfied"), 0),
+                "refuted" => ("agreement", Some("refuted"), 1),
+                "disagreement" => ("disagreement", None, 3),
+                _ => return (mode, None, 4),
+            };
+            let report = json!({
+                "analysisKind": mode,
+                "differential": {"disposition": disposition, "agreedStatus": agreed},
+                "selection": {"selected": ["claim-0"], "excluded": ["claim-1"]},
+            });
+            (mode, Some(report.to_string()), exit)
+        }),
+    )
+}
+
+#[cfg(unix)]
+fn analyzer_report_stub<'a>(
+    directory: &Path,
+    outcomes: impl IntoIterator<Item = (&'a str, Option<String>, i32)>,
+) -> (PathBuf, PathBuf, PathBuf) {
     let log = directory.join("analysis-modes.log");
     let selection = directory.join("captured-selection.json");
     let mut cases = String::new();
-    for (mode, status) in outcomes {
-        let branch = match *status {
-            "satisfied" => {
-                "printf '{\"analysisKind\":\"%s\",\"differential\":{\"disposition\":\"agreement\",\"agreedStatus\":\"satisfied\"},\"selection\":{\"selected\":[\"claim-0\"],\"excluded\":[\"claim-1\"]}}' \"$mode\" > \"$output\"; exit 0"
+    for (mode, report, exit) in outcomes {
+        let branch = match report {
+            Some(report) => {
+                let report = report.replace('\'', "'\\''");
+                format!("printf '%s' '{report}' > \"$output\"; exit {exit}")
             }
-            "refuted" => {
-                "printf '{\"analysisKind\":\"%s\",\"differential\":{\"disposition\":\"agreement\",\"agreedStatus\":\"refuted\"},\"selection\":{\"selected\":[\"claim-0\"],\"excluded\":[\"claim-1\"]}}' \"$mode\" > \"$output\"; exit 1"
-            }
-            "disagreement" => {
-                "printf '{\"analysisKind\":\"%s\",\"differential\":{\"disposition\":\"disagreement\",\"agreedStatus\":null},\"selection\":{\"selected\":[\"claim-0\"],\"excluded\":[\"claim-1\"]}}' \"$mode\" > \"$output\"; exit 3"
-            }
-            _ => "exit 4",
+            None => format!("exit {exit}"),
         };
         writeln!(&mut cases, "{mode}) {branch} ;;").expect("append analyzer case");
     }
