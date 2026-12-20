@@ -161,7 +161,7 @@ allow-wildcard-paths = true
 # subtrees; the side our own root pins land on stays checked. That matters most
 # for `syn`, and the ruling there CHANGED when this branch met main:
 #
-#   syn 3.0.5   <- serde_derive 1.0.229   <- serde        (ours: a root pin)
+#   syn 3.0.5   <- serde_derive 1.0.230   <- serde        (ours: a root pin)
 #               <- thiserror-impl 2.0.20  <- thiserror    (ours: a root pin)
 #               <- schemars_derive 1.2.2  <- schemars     (ours: a root pin)
 #               <- displaydoc, ref-cast-impl, zerovec-derive
@@ -220,7 +220,7 @@ skip = [
     { crate = "getrandom@0.2.17", reason = "ring 0.17.14 (rustls 0.23.46 under reqwest 0.12.28 via typesafe-sdk-http, and reqwest 0.13.5 via gix-transport) and jsonschema 0.18.3 via quire-rs; ring 0.17 depends on getrandom 0.2" },
     { crate = "getrandom@0.3.4", reason = "tempfile 3.27.0 (gix, quoin-measurement), ahash 0.8.12 (jsonschema 0.18.3 and 0.56.0) and jsonschema 0.56.0 / referencing (quoin-semantic); 0.4.3 stays checked and is reached by gix-utils and uuid" },
     { crate = "r-efi@5.3.0", reason = "reached only through getrandom 0.3.4 (UEFI target dependency); see the getrandom@0.3.4 entry" },
-    { crate = "syn@2.0.119", reason = "third-party macro subtrees only, by every path: strum_macros -> strum -> jsonschema 0.56.0 (quoin-semantic); synstructure/yoke-derive/zerofrom-derive -> icu -> idna -> url -> jsonschema 0.18.3 (quoin-quire -> quire-rs) and the same tail under reqwest -> gix-transport -> gix (quoin-modules); gix-macros -> gix-protocol -> gix; jiff-static -> jiff -> gix-date -> gix; jni-macros/jni-sys-macros -> jni -> rustls-platform-verifier -> reqwest -> gix; zerocopy-derive. syn 3.0.5 -- where serde_derive 1.0.229, thiserror-impl 2.0.20 and schemars_derive 1.2.2, all three our own root pins, land -- stays checked" },
+    { crate = "syn@2.0.119", reason = "third-party macro subtrees only, by every path: strum_macros -> strum -> jsonschema 0.56.0 (quoin-semantic); synstructure/yoke-derive/zerofrom-derive -> icu -> idna -> url -> jsonschema 0.18.3 (quoin-quire -> quire-rs) and the same tail under reqwest -> gix-transport -> gix (quoin-modules); gix-macros -> gix-protocol -> gix; jiff-static -> jiff -> gix-date -> gix; jni-macros/jni-sys-macros -> jni -> rustls-platform-verifier -> reqwest -> gix; zerocopy-derive. syn 3.0.5 -- where serde_derive 1.0.230, thiserror-impl 2.0.20 and schemars_derive 1.2.2, all three our own root pins, land -- stays checked" },
     # --- The gix entries (quoin#381). ---
     #
     # These predate the two rulings above and stand on the same test, applied

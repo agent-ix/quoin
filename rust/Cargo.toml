@@ -53,11 +53,11 @@ publish = false
 # Exact pins, matching quire-corpus. A caret range makes the gate a claim about
 # whatever resolved that morning; `=` makes it a claim about these bytes.
 #
-# One deliberate divergence: `serde` is one patch ahead of quire-corpus, which
+# One deliberate divergence: `serde` is ahead of quire-corpus, which
 # pins `=1.0.228`. `schemars = "=1.2.2"` pulls `syn 3.x` through
 # `schemars_derive` and `ref-cast-impl`, while `serde_derive 1.0.228` pulls
 # `syn 2.x`. Both paths are ours, so the duplicate was ours to resolve rather
-# than skip, and `serde 1.0.229` moves `serde_derive` off the `syn 2.x` side.
+# than skip, and `serde 1.0.230` keeps `serde_derive` on the `syn 3.x` side.
 # quire-corpus has no `schemars` dependency, so it does not have this duplicate
 # and is not wrong today; it should follow when it next revises its pins.
 #
@@ -67,7 +67,7 @@ publish = false
 # quoin-yaml wraps, requires ^2.0.20 — and the two branches converged on the
 # same value.
 #
-# Together these three pins — `serde 1.0.229`, `thiserror 2.0.20`,
+# Together these three pins — `serde 1.0.230`, `thiserror 2.0.20`,
 # `schemars 1.2.2` — put every root pin we own on `syn 3.0.5`, which is the
 # premise the `syn@2.0.119` skip in `deny.toml` rests on. Revert any of them
 # and the premise is gone and that skip is hiding a duplicate we could resolve.
@@ -112,13 +112,11 @@ quoin-semantic = { path = "crates/quoin-semantic" }
 quoin-store = { path = "crates/quoin-store" }
 quoin-validators = { path = "crates/quoin-validators" }
 quoin-yaml = { path = "crates/quoin-yaml" }
-# Raised from =1.0.228 by quoin#378: `serde_derive` 1.0.228 builds on `syn` 2
-# while `thiserror-impl` 2.0.20 builds on `syn` 3, and `multiple-versions =
-# "deny"` forbids carrying both. 1.0.229 moves `serde_derive` to `syn` 3, which
-# resolves the half of that duplicate we own. See the `syn` entry in
-# `deny.toml`'s `[bans] skip` for the half we do not. `engineering-assurance`
-# 0.3.1 (on main) requires exactly 1.0.229, so the two sides already agree.
-serde = { version = "=1.0.229", features = ["derive"] }
+# 1.0.229 was yanked, so fresh downstream lockfiles could not resolve it.
+# 1.0.230 retains the `syn` 3 derive dependency shared with `thiserror-impl`
+# 2.0.20 and `schemars_derive` 1.2.2. See the exact `syn` 2 skip in
+# `deny.toml` for the remaining third-party macro paths.
+serde = { version = "=1.0.230", features = ["derive"] }
 # The schema-source rule: the JSON Schema the generated TypeScript surface is derived from.
 # Exact pin for the same reason as every other line here — the generated file
 # is derived from it, so the generator's version is part of the contract and a
@@ -126,7 +124,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 #
 # 1.2.2 AND NOT 1.2.1, and the difference is `multiple-versions = "deny"`
 # rather than taste. `schemars_derive` 1.2.2 is on `syn` 3, which is where
-# `serde_derive` 1.0.229 also is; 1.2.1 is on `syn` 2 and would put two `syn`
+# `serde_derive` 1.0.230 also is; 1.2.1 is on `syn` 2 and would put two `syn`
 # majors in the graph, which `cargo deny` refuses — correctly. `ref-cast` is
 # at 1.0.27 for the same reason.
 schemars = { version = "=1.2.2", features = ["derive"] }
@@ -162,7 +160,7 @@ rustix = { version = "=1.1.6", features = ["process", "fs"] }
 # in its acceptance criterion, so this is the place.
 proptest = { version = "=1.9.0", default-features = false, features = ["std", "bit-set"] }
 jsonschema = { version = "=0.56.0", default-features = false }
-engineering-assurance = { version = "=0.15.0", git = "https://github.com/agent-ix/engineering-assurance.git", tag = "v0.15.0", default-features = false }
+engineering-assurance = { version = "=0.17.4", git = "https://github.com/agent-ix/engineering-assurance.git", tag = "v0.17.4", default-features = false }
 signal-hook = "=0.4.4"
 clap = { version = "=4.5.47", default-features = false, features = ["std", "help", "usage", "error-context"] }
 flate2 = "=1.1.10"
