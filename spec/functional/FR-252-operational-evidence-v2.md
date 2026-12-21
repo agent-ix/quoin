@@ -69,7 +69,7 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
 
 ```json
 {
-  "$ref": "https://raw.githubusercontent.com/agent-ix/quoin/evidence-format-v2/rust/crates/quoin-jsonschema/schemas/operational-evidence-v2.schema.json"
+  "$ref": "https://raw.githubusercontent.com/agent-ix/quoin/0e4365b9a03793226c31d9f0fb8af6dbe42c539c/rust/crates/quoin-jsonschema/schemas/operational-evidence-v2.schema.json"
 }
 ```
 
