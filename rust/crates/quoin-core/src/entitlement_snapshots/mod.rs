@@ -3,10 +3,13 @@
 
 //! FR-270 dated entitlement import, effective access and comparison evidence.
 
+mod account_state;
 mod drift;
 mod history;
 mod projection;
 mod wire;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, LoadError, UtcTime};
@@ -15,6 +18,7 @@ use serde::Serialize;
 
 use crate::effective_access::{AccessError, AccessReport, AccessRequest, ConditionInput, evaluate};
 
+pub use account_state::AccountRestriction;
 pub use drift::{
     AccessChange, AccessDelta, AccessKey, BindingChange, Finding, RowChange, RowDelta, RowValue,
 };
@@ -24,6 +28,10 @@ pub use wire::{
     Account, AccountKind, AccountStatus, AssetBinding, Completeness, EXPORT_SCHEMA, Grant,
     GrantEffect, Membership, SchemaVersion, Snapshot, Source, SourceKind,
 };
+
+/// The v1 release evidence report schema.
+pub const DRIFT_REPORT_SCHEMA: &str =
+    include_str!("../../schemas/entitlement-drift-v1.schema.json");
 
 /// Invalid snapshot evidence or failure to reconstruct the module-backed corpus.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +51,9 @@ pub enum SnapshotError {
     /// The historical query cannot be evaluated as requested.
     #[error("invalid_entitlement_query: {0}")]
     InvalidQuery(&'static str),
+    /// The request omitted a directory whose evidence belongs to this tenant.
+    #[error("omitted_entitlement_directory: {0}")]
+    OmittedDirectory(String),
     /// One of the two asset references does not resolve in the relevant tenant.
     #[error("invalid_entitlement_asset_binding: {0:?}")]
     InvalidBinding(AssetBinding),
@@ -110,14 +121,18 @@ pub struct PointReport<'history> {
     pub bindings: Vec<AssetBinding>,
     /// FR-268 result on approved policy and grants.
     pub approved: AccessReport,
-    /// FR-268 result on the selected directory memberships and application grants.
+    /// Configured FR-268 paths and decisions adjusted for observed account restrictions.
     pub configured: AccessReport,
     /// Maps generated grant addresses in configured witnesses to observed rows.
-    pub grant_origins: std::collections::BTreeMap<Address, RowOrigin>,
+    pub grant_origins: BTreeMap<Address, RowOrigin>,
     /// Maps configured membership edges to their observed rows.
     pub membership_origins: Vec<MembershipOrigin>,
+    /// Qualified principals whose directory evidence establishes or suggests disablement.
+    pub account_restrictions: BTreeMap<Address, AccountRestriction>,
     /// Findings from the observed configuration, compared with approval.
     pub findings: Vec<Finding>,
+    #[serde(skip)]
+    adjusted_allowances: BTreeSet<AccessKey>,
 }
 
 /// Point-in-time report or comparison for release and access reviews.
@@ -147,6 +162,7 @@ pub fn compare<'history>(
     history: &'history History,
     request: &Comparison<'_>,
 ) -> Result<DriftReport<'history>, SnapshotError> {
+    history.require_directories(&request.evaluation.scope, request.sources)?;
     let previous = request
         .previous
         .as_ref()
@@ -181,8 +197,9 @@ pub fn compare<'history>(
     if let Some(previous) = &previous {
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
-        access_changes = drift::decisions(previous, &current, &binding_changes);
-        drift::withdrawals(previous, &mut current);
+        let rebound = drift::rebound_assets(&binding_changes);
+        access_changes = drift::decisions(previous, &current, &rebound);
+        drift::withdrawals(previous, &mut current, &rebound);
     }
     Ok(DriftReport {
         schema: "quoin.entitlement-drift/v1",
@@ -211,15 +228,20 @@ fn point<'history>(
     let configured = Corpus::from_documents(request.modules, request.scope, projection.documents)?;
     let mut configured_query = evaluation.clone();
     configured_query.conditions.clear();
+    let mut access = evaluate(&configured, &configured_query)?;
+    let account_restrictions = account_state::restrictions(&sources);
+    let adjusted_allowances = account_state::apply(&mut access, &account_restrictions);
     let mut report = PointReport {
         known_at: known_at.clone(),
         sources,
         bindings: projection.bindings,
         approved: evaluate(approved, evaluation)?,
-        configured: evaluate(&configured, &configured_query)?,
+        configured: access,
         grant_origins: projection.grant_origins,
         membership_origins: projection.membership_origins,
+        account_restrictions,
         findings: Vec::new(),
+        adjusted_allowances,
     };
     report.findings = drift::findings(&report, &configured);
     Ok(report)

@@ -9,7 +9,7 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
 use serde::Serialize;
 
-use crate::effective_access::{AccessReport, Action, Decision};
+use crate::effective_access::{AccessDecision, AccessReport, Action, Decision};
 
 use super::{
     Account, AccountStatus, AssetBinding, Grant, Membership, PointReport, RowOrigin, Source,
@@ -25,6 +25,19 @@ pub struct AccessKey {
     pub security_asset: Address,
     /// Exact permission verb.
     pub action: String,
+}
+
+impl AccessKey {
+    pub(super) fn operational(decision: &AccessDecision) -> Option<Self> {
+        let Action::Operational(action) = &decision.action else {
+            return None;
+        };
+        Some(Self {
+            principal: decision.principal.clone(),
+            security_asset: decision.target.clone(),
+            action: action.clone(),
+        })
+    }
 }
 
 /// One comparison finding visible to an access reviewer.
@@ -157,19 +170,7 @@ fn access_map(report: &AccessReport) -> BTreeMap<AccessKey, Decision> {
     report
         .decisions
         .iter()
-        .filter_map(|decision| {
-            let Action::Operational(action) = &decision.action else {
-                return None;
-            };
-            Some((
-                AccessKey {
-                    principal: decision.principal.clone(),
-                    security_asset: decision.target.clone(),
-                    action: action.clone(),
-                },
-                decision.decision,
-            ))
-        })
+        .filter_map(|decision| AccessKey::operational(decision).map(|key| (key, decision.decision)))
         .collect()
 }
 
@@ -194,7 +195,9 @@ pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
             (Decision::Deny, Decision::Allow) => findings.push(Finding::WidenedPermission {
                 access: key.clone(),
             }),
-            (Decision::Allow, Decision::Deny) if complete(point) => {
+            (Decision::Allow, Decision::Deny)
+                if complete(point) && !point.adjusted_allowances.contains(key) =>
+            {
                 findings.push(Finding::MissingConfiguredPermission {
                     access: key.clone(),
                 });
@@ -283,7 +286,12 @@ fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
     findings
 }
 
-pub(super) fn withdrawals(previous: &PointReport<'_>, current: &mut PointReport<'_>) {
+#[implements("FR-270-AC-4", "FR-270-AC-5")]
+pub(super) fn withdrawals(
+    previous: &PointReport<'_>,
+    current: &mut PointReport<'_>,
+    rebound: &BTreeSet<&Address>,
+) {
     let before = access_map(&previous.approved);
     let approved = access_map(&current.approved);
     let configured = access_map(&current.configured);
@@ -298,18 +306,31 @@ pub(super) fn withdrawals(previous: &PointReport<'_>, current: &mut PointReport<
         {
             continue;
         }
+        if rebound.contains(&access.security_asset) {
+            current
+                .findings
+                .push(Finding::WithdrawalUnproven { access });
+            continue;
+        }
         match configured
             .get(&access)
             .copied()
             .unwrap_or(current.configured.absence)
         {
             Decision::Allow => current.findings.push(Finding::MissingRemoval { access }),
-            Decision::Deny if covered => (),
+            Decision::Deny if covered && !current.adjusted_allowances.contains(&access) => (),
             Decision::Deny | Decision::Unknown => current
                 .findings
                 .push(Finding::WithdrawalUnproven { access }),
         }
     }
+}
+
+pub(super) fn rebound_assets(bindings: &[BindingChange]) -> BTreeSet<&Address> {
+    bindings
+        .iter()
+        .flat_map(|change| [&change.before.security_asset, &change.after.security_asset])
+        .collect()
 }
 
 #[implements("FR-270-AC-3")]
@@ -349,15 +370,11 @@ pub(super) fn bindings(
 pub(super) fn decisions(
     previous: &PointReport<'_>,
     current: &PointReport<'_>,
-    bindings: &[BindingChange],
+    rebound: &BTreeSet<&Address>,
 ) -> Vec<AccessDelta> {
     let before = access_map(&previous.configured);
     let after = access_map(&current.configured);
     let keys: BTreeSet<_> = before.keys().chain(after.keys()).collect();
-    let incomplete_assets: BTreeSet<_> = bindings
-        .iter()
-        .flat_map(|change| [&change.before.security_asset, &change.after.security_asset])
-        .collect();
     let inventory: BTreeMap<_, _> = previous
         .bindings
         .iter()
@@ -375,9 +392,13 @@ pub(super) fn decisions(
                 .get(key)
                 .copied()
                 .unwrap_or(current.configured.absence);
-            let binding_changed = incomplete_assets.contains(&key.security_asset);
+            let binding_changed = rebound.contains(&key.security_asset);
             let change = match (before, after) {
-                (Decision::Allow, Decision::Deny) if covered && !binding_changed => {
+                (Decision::Allow, Decision::Deny)
+                    if covered
+                        && !binding_changed
+                        && !current.adjusted_allowances.contains(key) =>
+                {
                     AccessChange::Removed
                 }
                 (Decision::Allow, Decision::Deny | Decision::Unknown) => {

@@ -49,6 +49,33 @@ pub struct SourceEvidence<'history> {
 }
 
 impl History {
+    #[implements("FR-270-AC-5")]
+    pub(super) fn require_directories(
+        &self,
+        tenant: &str,
+        expected: &[Source],
+    ) -> Result<(), SnapshotError> {
+        let expected: BTreeSet<_> = expected
+            .iter()
+            .filter(|source| source.source_kind == SourceKind::Directory)
+            .collect();
+        if expected.is_empty() {
+            return Err(SnapshotError::InvalidQuery(
+                "the expected sources must include a directory",
+            ));
+        }
+        if let Some(sources) = self.tenants.get(tenant)
+            && let Some(omitted) = sources.keys().find(|source| {
+                source.source_kind == SourceKind::Directory && !expected.contains(source)
+            })
+        {
+            return Err(SnapshotError::OmittedDirectory(
+                omitted.source_authority.clone(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Validate and add one export, or recognize an exact repeat.
     ///
     /// # Errors

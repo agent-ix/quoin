@@ -16,11 +16,12 @@ use std::process::Command;
 
 use ix_trace_rs::trace;
 use quoin_core::effective_access::{
-    AccessQuery, AccessRequest, Action, CandidateOutcome, Decision,
+    AccessDecision, AccessQuery, AccessRequest, Action, CandidateOutcome, Decision, Reason,
 };
 use quoin_core::entitlement_snapshots::{
-    AccessChange, Comparison, Completeness, DriftReport, EXPORT_SCHEMA, Finding, History,
-    Ingestion, PreviousPoint, RowChange, Snapshot, SnapshotError, Source, SourceKind, compare,
+    AccessChange, AccountRestriction, AccountStatus, Comparison, Completeness, DRIFT_REPORT_SCHEMA,
+    DriftReport, EXPORT_SCHEMA, Finding, History, Ingestion, PointReport, PreviousPoint, RowChange,
+    Snapshot, SnapshotError, Source, SourceKind, compare,
 };
 use quoin_jsonschema::SchemaValidator;
 use quoin_quire::paths::{
@@ -224,6 +225,10 @@ struct Setup {
 
 impl Setup {
     fn new() -> Self {
+        Self::with_documents(approved_documents())
+    }
+
+    fn with_documents(documents: Vec<SnapshotDocuments>) -> Self {
         let scratch = tempfile::tempdir().expect("test directory");
         let scope = ScopeRoot::open(scratch.path()).expect("open test scope");
         let modules = ModuleSelection::Closed(
@@ -233,7 +238,7 @@ impl Setup {
                 .collect::<Result<Vec<_>, _>>()
                 .expect("module roots"),
         );
-        let approved = Corpus::from_documents(&modules, &scope, approved_documents())
+        let approved = Corpus::from_documents(&modules, &scope, documents)
             .expect("module-backed approved releases");
         Self {
             _scratch: scratch,
@@ -248,6 +253,22 @@ impl Setup {
         history: &'history History,
         end: &str,
         begin: &str,
+        expected: &[Source],
+    ) -> Result<DriftReport<'history>, SnapshotError> {
+        self.vendor_cutoffs(
+            history,
+            [
+                (begin, if begin == MID { CAPTURE } else { begin }),
+                (end, if end == MID { CAPTURE } else { end }),
+            ],
+            expected,
+        )
+    }
+
+    fn vendor_cutoffs<'history>(
+        &self,
+        history: &'history History,
+        [(begin, earlier_cutoff), (end, current_cutoff)]: [(&str, &str); 2],
         expected: &[Source],
     ) -> Result<DriftReport<'history>, SnapshotError> {
         let request = AccessRequest {
@@ -270,11 +291,11 @@ impl Setup {
                 scope: &self.scope,
                 sources: expected,
                 evaluation: &request,
-                known_at: &at(if end == MID { CAPTURE } else { end }),
+                known_at: &at(current_cutoff),
                 approved: &self.approved,
                 previous: Some(PreviousPoint {
                     as_of: &at(begin),
-                    known_at: &at(if begin == MID { CAPTURE } else { begin }),
+                    known_at: &at(earlier_cutoff),
                     approved: &self.approved,
                     conditions: &[],
                 }),
@@ -350,11 +371,38 @@ fn selection_uses_observation_and_capture_times_and_deduplicates_imports() {
         history.ingest(conflicting_time),
         Err(SnapshotError::ConflictingObservation(_))
     ));
+    let mut later_capture = fixture("cloud-1100.json");
+    later_capture.export_id = "cloud-1100-corrected".to_owned();
+    later_capture.captured_at = at("2026-12-21T11:10:00Z");
+    assert_eq!(
+        history
+            .ingest(later_capture)
+            .expect("same observation, later capture"),
+        Ingestion::Added
+    );
+    let mut other_tenant = fixture("cloud-1100.json");
+    other_tenant.tenant = "birch".to_owned();
+    other_tenant.grants.clear();
+    assert_eq!(
+        history.ingest(other_tenant).expect("tenant-qualified key"),
+        Ingestion::Added
+    );
+    let mut other_authority = fixture("cloud-1100.json");
+    other_authority.source_authority = "cedar-cloud-secondary".to_owned();
+    other_authority.grants.clear();
+    assert_eq!(
+        history
+            .ingest(other_authority)
+            .expect("source-qualified key"),
+        Ingestion::Added
+    );
     let cloud = [source(SourceKind::CloudIam, "cedar-cloud")];
     for (observation, cutoff, expected) in [
         (BEFORE, AFTER, "cloud-0900"),
         (MID, MID, "cloud-0900"),
         (MID, CAPTURE, "cloud-1100"),
+        (MID, "2026-12-21T11:09:59Z", "cloud-1100"),
+        (MID, "2026-12-21T11:10:00Z", "cloud-1100-corrected"),
         (AFTER, AFTER, "cloud-1200"),
     ] {
         let selected = history
@@ -366,6 +414,22 @@ fn selection_uses_observation_and_capture_times_and_deduplicates_imports() {
             expected
         );
         assert_eq!(evidence.coverage, Coverage::Complete);
+    }
+    for (tenant, authority, count) in [
+        ("birch", "cedar-cloud", 0),
+        ("cedar", "cedar-cloud-secondary", 0),
+        ("cedar", "cedar-cloud", 3),
+    ] {
+        let source = [source(SourceKind::CloudIam, authority)];
+        let result = history
+            .select(tenant, &source, &at(MID), &at(CAPTURE))
+            .expect("isolated population");
+        let export = result
+            .first()
+            .and_then(|row| row.snapshot)
+            .expect("eligible observation");
+        assert_eq!(export.export_id, "cloud-1100");
+        assert_eq!(export.grants.len(), count, "{tenant} {authority}");
     }
 }
 
@@ -480,6 +544,7 @@ fn a_changed_asset_link_cannot_establish_revocation() {
     let mut history = History::default();
     for name in [
         "directory.json",
+        "cloud-0900.json",
         "cloud-1100.json",
         "database.json",
         "repository.json",
@@ -513,7 +578,7 @@ fn a_changed_asset_link_cannot_establish_revocation() {
 
     history.ingest(changed).expect("rebound source");
     let report = setup
-        .vendor(&history, AFTER, MID, &sources())
+        .vendor(&history, AFTER, BEFORE, &sources())
         .expect("binding report");
     assert_eq!(report.binding_changes.len(), 1);
     let change = report.binding_changes.first().expect("changed binding");
@@ -526,6 +591,157 @@ fn a_changed_asset_link_cannot_establish_revocation() {
             .any(|delta| delta.access.action == "read"
                 && delta.access.security_asset == addr(CLOUD, "CONTROL")
                 && delta.change == AccessChange::RemovalUnproven)
+    );
+    assert!(
+        report
+            .current
+            .findings
+            .iter()
+            .any(|finding| matches!(finding,
+        Finding::WithdrawalUnproven { access } if access.action == "read"
+            && access.security_asset == addr(CLOUD, "CONTROL")))
+    );
+    assert!(
+        !report
+            .current
+            .findings
+            .iter()
+            .any(|finding| matches!(finding,
+        Finding::MissingRemoval { access } if access.action == "read"))
+    );
+}
+
+fn cloud_read<'report>(point: &'report PointReport<'_>) -> &'report AccessDecision {
+    point
+        .configured
+        .decisions
+        .iter()
+        .find(|decision| {
+            decision.target == addr(CLOUD, "CONTROL")
+                && decision.action == Action::Operational("read".to_owned())
+        })
+        .expect("cloud read decision")
+}
+
+#[test]
+#[trace("FR-270-AC-3")]
+fn projection_preserves_the_authored_groups_tenant_boundary() {
+    let history = history();
+    for (tenant, expected, reason) in [
+        ("tenant: birch", Decision::Deny, Reason::TenantMismatch),
+        ("", Decision::Unknown, Reason::UnverifiedTenant),
+    ] {
+        let mut documents = approved_documents();
+        let directory = documents
+            .iter_mut()
+            .find(|member| member.snapshot.repo == DIRECTORY)
+            .expect("approved directory");
+        record(directory, "OPERATORS", "access_group", tenant, &[]);
+        let setup = Setup::with_documents(documents);
+        let report = setup
+            .vendor(&history, MID, BEFORE, &sources())
+            .expect("tenant-qualified evaluation");
+        let decision = cloud_read(&report.current);
+        assert_eq!(decision.decision, expected);
+        assert!(
+            decision
+                .candidates
+                .iter()
+                .any(|candidate| candidate.reasons.contains(&reason))
+        );
+        assert!(
+            !report
+                .current
+                .findings
+                .iter()
+                .any(|finding| matches!(finding,
+            Finding::MissingRemoval { access } if access.action == "read"))
+        );
+    }
+}
+
+#[test]
+#[trace("FR-270-AC-4", "FR-270-AC-5")]
+fn disabled_and_disputed_accounts_qualify_configured_allowances() {
+    let setup = Setup::new();
+    let mut history = history();
+    let mut disabled = fixture("directory.json");
+    disabled.export_id = "directory-disabled".to_owned();
+    disabled.effective_at = at(MID);
+    disabled.captured_at = at(CAPTURE);
+    disabled
+        .accounts
+        .iter_mut()
+        .find(|account| account.principal == addr(DIRECTORY, "VENDOR"))
+        .expect("vendor account")
+        .status = AccountStatus::Disabled;
+    history
+        .ingest(disabled)
+        .expect("disabled account observation");
+    let report = setup
+        .vendor(&history, MID, BEFORE, &sources())
+        .expect("covered disabled account");
+    assert_eq!(
+        cloud_read(report.previous.as_ref().expect("earlier point")).decision,
+        Decision::Allow
+    );
+    assert_eq!(cloud_read(&report.current).decision, Decision::Deny);
+    assert!(
+        cloud_read(&report.current)
+            .candidates
+            .iter()
+            .any(|candidate| candidate.outcome == CandidateOutcome::Allow)
+    );
+    assert_eq!(
+        report
+            .current
+            .account_restrictions
+            .get(&addr(DIRECTORY, "VENDOR")),
+        Some(&AccountRestriction::Disabled)
+    );
+    assert!(
+        report
+            .access_changes
+            .iter()
+            .any(|change| change.access.action == "read"
+                && change.change == AccessChange::RemovalUnproven)
+    );
+    assert!(
+        report
+            .current
+            .findings
+            .iter()
+            .any(|finding| matches!(finding,
+        Finding::WithdrawalUnproven { access } if access.action == "read"))
+    );
+
+    let mut active = fixture("directory.json");
+    active.source_authority = "secondary-directory".to_owned();
+    history
+        .ingest(active)
+        .expect("contrary account observation");
+    let expected = [
+        sources().as_slice(),
+        &[source(SourceKind::Directory, "secondary-directory")],
+    ]
+    .concat();
+    let report = setup
+        .vendor(&history, MID, BEFORE, &expected)
+        .expect("conflicting account states");
+    assert_eq!(cloud_read(&report.current).decision, Decision::Unknown);
+    assert_eq!(
+        report
+            .current
+            .account_restrictions
+            .get(&addr(DIRECTORY, "VENDOR")),
+        Some(&AccountRestriction::Uncertain)
+    );
+    assert!(
+        report
+            .access_changes
+            .iter()
+            .any(|change| change.access.action == "read"
+                && change.change == AccessChange::RemovalUnproven)
     );
 }
 
@@ -603,15 +819,31 @@ fn revocation_requires_fresh_complete_coverage_and_the_last_path_to_end() {
                     && delta.change == AccessChange::RemovalUnproven)
         );
     }
+}
 
-    let expected = [
-        sources().as_slice(),
-        &[source(SourceKind::Directory, "missing-directory")],
-    ]
-    .concat();
+#[test]
+#[trace("FR-270-AC-5")]
+fn omission_cannot_hide_directory_paths_or_prove_removal() {
+    let setup = Setup::new();
+    let mut history = History::default();
+    for name in [
+        "cloud-0900.json",
+        "cloud-1100.json",
+        "database.json",
+        "repository.json",
+    ] {
+        history.ingest(fixture(name)).expect("application export");
+    }
+    let mut directory = fixture("directory.json");
+    directory.captured_at = at(AFTER);
+    history.ingest(directory).expect("late directory export");
     let missing = setup
-        .vendor(&history, AFTER, MID, &expected)
+        .vendor_cutoffs(&history, [(BEFORE, AFTER), (MID, CAPTURE)], &sources())
         .expect("missing authority");
+    assert_eq!(
+        cloud_read(missing.previous.as_ref().expect("earlier point")).decision,
+        Decision::Allow
+    );
     assert!(
         missing
             .current
@@ -621,60 +853,130 @@ fn revocation_requires_fresh_complete_coverage_and_the_last_path_to_end() {
     );
     assert_eq!(missing.current.configured.absence, Decision::Unknown);
     assert!(
-        !missing
+        missing
             .access_changes
             .iter()
-            .any(|delta| delta.change == AccessChange::Removed)
+            .any(|delta| delta.access.action == "read"
+                && delta.before == Decision::Allow
+                && delta.after == Decision::Unknown
+                && delta.change == AccessChange::RemovalUnproven)
     );
+    let mut without_directory: Vec<_> = sources()
+        .into_iter()
+        .filter(|source| source.source_kind != SourceKind::Directory)
+        .collect();
+    assert!(matches!(
+        setup.vendor(&history, MID, BEFORE, &without_directory),
+        Err(SnapshotError::InvalidQuery(
+            "the expected sources must include a directory"
+        ))
+    ));
+    without_directory.push(source(SourceKind::Directory, "unrelated-directory"));
+    assert!(matches!(
+        setup.vendor(&history, MID, BEFORE, &without_directory),
+        Err(SnapshotError::OmittedDirectory(authority)) if authority == "cedar-directory"
+    ));
 }
 
-#[test]
-#[trace("FR-270-AC-6")]
-fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
-    let scratch = tempfile::tempdir().expect("test request directory");
-    let modules = roots(scratch.path());
-    let mut members = Vec::new();
-    for (index, member) in approved_documents().into_iter().enumerate() {
-        let root = format!("approved-{index}");
-        for (path, document) in member.documents {
-            let path = scratch.path().join(&root).join(path);
-            fs::create_dir_all(path.parent().expect("parent")).expect("member directory");
-            fs::write(path, document).expect("approved fixture");
+struct CliFixture {
+    scratch: tempfile::TempDir,
+    modules: Vec<PathBuf>,
+    request: Value,
+}
+
+impl CliFixture {
+    fn new() -> Self {
+        let scratch = tempfile::tempdir().expect("test request directory");
+        let modules = roots(scratch.path());
+        let mut members = Vec::new();
+        for (index, member) in approved_documents().into_iter().enumerate() {
+            let root = format!("approved-{index}");
+            for (path, document) in member.documents {
+                let path = scratch.path().join(&root).join(path);
+                fs::create_dir_all(path.parent().expect("parent")).expect("member directory");
+                fs::write(path, document).expect("approved fixture");
+            }
+            members.push(json!({ "snapshot": member.snapshot, "root": root }));
         }
-        members.push(json!({ "snapshot": member.snapshot, "root": root }));
+        for (name, content) in FIXTURES {
+            fs::write(scratch.path().join(name), content).expect("local customer export");
+        }
+        let request = json!({
+            "evaluation": {
+                "scope": "cedar", "as_of": MID,
+                "query": { "kind": "from_principal", "principal": "ix://example/directory/VENDOR" },
+                "limits": { "max_depth": 12, "max_paths": 128, "max_work": 10000 }
+            },
+            "known_at": CAPTURE,
+            "approved_members": members,
+            "exports": FIXTURES.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            "sources": sources(),
+            "previous": { "as_of": BEFORE, "known_at": BEFORE }
+        });
+        Self {
+            scratch,
+            modules,
+            request,
+        }
     }
-    for (name, content) in FIXTURES {
-        fs::write(scratch.path().join(name), content).expect("local customer export");
-    }
-    let mut request = json!({
-        "evaluation": {
-            "scope": "cedar", "as_of": MID,
-            "query": { "kind": "from_principal", "principal": "ix://example/directory/VENDOR" },
-            "limits": { "max_depth": 12, "max_paths": 128, "max_work": 10000 }
-        },
-        "known_at": CAPTURE,
-        "approved_members": members,
-        "exports": FIXTURES.iter().map(|(name, _)| name).collect::<Vec<_>>(),
-        "sources": sources(),
-        "previous": { "as_of": BEFORE, "known_at": BEFORE }
-    });
-    let path = scratch.path().join("request.json");
-    let run = |request: &Value| {
-        fs::write(&path, request.to_string()).expect("local request");
+
+    fn run(&self) -> std::process::Output {
+        let path = self.scratch.path().join("request.json");
+        fs::write(&path, self.request.to_string()).expect("local request");
         let mut cli = Command::new(env!("CARGO_BIN_EXE_quoin"));
         cli.arg("entitlement-snapshots").arg("--request").arg(&path);
-        for module in &modules {
+        for module in &self.modules {
             cli.arg("--module").arg(module);
         }
         cli.output().expect("run Quoin")
-    };
-    let output = run(&request);
+    }
+
+    fn replace_head_export(&self, snapshot: &Snapshot) {
+        let bytes = serde_json::to_vec(snapshot).expect("encode snapshot observation");
+        fs::write(self.scratch.path().join("cloud-1200.json"), bytes).expect("replace head export");
+    }
+}
+
+fn read_release_report(output: &std::process::Output, validator: &SchemaValidator) -> Value {
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     let report: Value = serde_json::from_slice(&output.stdout).expect("entitlement report JSON");
+    assert!(validator.is_valid(&report), "v1 release evidence contract");
+    report
+}
+
+fn json_read_change(report: &Value) -> &Value {
+    report["access_changes"]
+        .as_array()
+        .expect("access changes")
+        .iter()
+        .find(|change| {
+            change["access"]["security_asset"] == "ix://example/cloud/CONTROL"
+                && change["access"]["action"] == "read"
+        })
+        .expect("cloud read transition")
+}
+
+#[test]
+#[trace("FR-270-AC-6")]
+fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
+    let mut cli = CliFixture::new();
+    let contract: Value = serde_json::from_str(DRIFT_REPORT_SCHEMA).expect("report schema JSON");
+    let export: Value = serde_json::from_str(EXPORT_SCHEMA).expect("export schema JSON");
+    let export_uri = export["$id"]
+        .as_str()
+        .expect("export schema URI")
+        .to_owned();
+    let validator = SchemaValidator::compile_vendored(
+        Path::new("entitlement-drift-v1.schema.json"),
+        &contract,
+        &[(&export_uri, export)],
+    )
+    .expect("compiled release evidence schema");
+    let report = read_release_report(&cli.run(), &validator);
     assert_eq!(report["schema"], "quoin.entitlement-drift/v1");
     assert_eq!(
         report["current"]["approved"]["schema"],
@@ -696,8 +998,56 @@ fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
                     .as_array()
                     .is_some_and(|paths| paths.len() >= 2))
     );
-    request["known_at"] = json!("unparseable");
-    let invalid = run(&request);
+    cli.request["evaluation"]["as_of"] = json!(AFTER);
+    cli.request["known_at"] = json!(AFTER);
+    let complete = read_release_report(&cli.run(), &validator);
+    let removed = json_read_change(&complete);
+    assert_eq!(removed["change"], "removed");
+    assert_eq!(removed["before"], "allow");
+    assert_eq!(removed["after"], "deny");
+    assert_eq!(removed["governed_asset"], "ix://example/cloud/INVENTORY");
+
+    let mut partial = fixture("cloud-1200.json");
+    partial.completeness = Completeness::Partial;
+    cli.replace_head_export(&partial);
+    let unknown = read_release_report(&cli.run(), &validator);
+    let unproven = json_read_change(&unknown);
+    assert_eq!(unproven["change"], "removal_unproven");
+    assert_eq!(unproven["after"], "unknown");
+    assert!(
+        unknown["current"]["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| {
+                finding["kind"] == "withdrawal_unproven" && finding["access"]["action"] == "read"
+            })
+    );
+
+    let mut rebound = fixture("cloud-1200.json");
+    for grant in &mut rebound.grants {
+        grant.asset.security_asset = addr(CLOUD, "SECONDARY");
+    }
+    cli.replace_head_export(&rebound);
+    let changed = read_release_report(&cli.run(), &validator);
+    let unproven = json_read_change(&changed);
+    assert_eq!(unproven["change"], "removal_unproven");
+    assert!(unproven["governed_asset"].is_null());
+    let binding = changed["binding_changes"]
+        .as_array()
+        .and_then(|changes| changes.first())
+        .expect("changed pair");
+    assert_eq!(
+        binding["before"]["security_asset"],
+        "ix://example/cloud/CONTROL"
+    );
+    assert_eq!(
+        binding["after"]["security_asset"],
+        "ix://example/cloud/SECONDARY"
+    );
+
+    cli.request["known_at"] = json!("unparseable");
+    let invalid = cli.run();
     assert!(!invalid.status.success());
     assert!(invalid.stdout.is_empty());
     let schema = Command::new(env!("CARGO_BIN_EXE_quoin"))

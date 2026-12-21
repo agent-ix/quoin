@@ -83,7 +83,8 @@ enum Fields<'doc> {
         tenant: &'doc str,
     },
     Group {
-        tenant: &'doc str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tenant: Option<&'doc str>,
     },
     Principal {},
 }
@@ -167,7 +168,7 @@ pub(super) fn project(
     for subject in &population.subjects {
         check_customer_address(subject)?;
         let authored = approved.record(subject);
-        let kind = authored.as_ref().and_then(|record| record.kind());
+        let kind = authored.and_then(quoin_quire::paths::Record::kind);
         let group = population.groups.contains(subject) || kind == Some("access_group");
         if (group && (population.accounts.contains(subject) || kind == Some("principal")))
             || kind.is_some_and(|kind| !matches!(kind, "access_group" | "principal"))
@@ -175,12 +176,12 @@ pub(super) fn project(
             return Err(SnapshotError::SubjectConflict((*subject).clone()));
         }
         let (kind, fields) = if group {
-            (
-                "access_group",
-                Fields::Group {
-                    tenant: &request.scope,
-                },
-            )
+            let tenant = if let Some(record) = authored {
+                record.fields.get("tenant").and_then(Value::as_str)
+            } else {
+                Some(request.scope.as_str())
+            };
+            ("access_group", Fields::Group { tenant })
         } else {
             ("principal", Fields::Principal {})
         };
