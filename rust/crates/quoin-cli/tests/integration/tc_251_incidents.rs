@@ -31,6 +31,8 @@ fn quoin(work: &Path, scope: &Path, module: &Path) -> Output {
         ])
         .arg("--scope")
         .arg(scope)
+        .arg("--out")
+        .arg(scope.join("dossier"))
         .arg("--module")
         .arg(module)
         .current_dir(work)
