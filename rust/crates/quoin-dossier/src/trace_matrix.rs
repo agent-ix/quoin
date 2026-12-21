@@ -574,10 +574,6 @@ fn relationship_evidence(
         .iter()
         .filter(|selector| selector.from == from_role && selector.to == to_role)
         .filter_map(|selector| {
-            let (source, target) = match selector.direction {
-                RelationshipDirection::SourceToTarget => (from, to),
-                RelationshipDirection::TargetToSource => (to, from),
-            };
             let relation = matching_relation(selector, from, to, relations, own_package)?;
             let source_id = qualified_id(&relation.source, relation.source_repo.as_deref());
             let target_id =

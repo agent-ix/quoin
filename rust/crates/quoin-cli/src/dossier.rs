@@ -1100,7 +1100,7 @@ relationships: []
             .unwrap();
         }
         let matrix: Arc<dyn quoin_dossier::MatrixSource> = Arc::new(EmptyMatrix);
-        for (name, title, _, clause_id) in [
+        for (name, title, bundle_id, clause_id) in [
             ("one", "Submission One", "ONE", "CL-ONE"),
             ("two", "Submission Two", "TWO", "CL-TWO"),
         ] {
