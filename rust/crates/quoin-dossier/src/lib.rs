@@ -164,6 +164,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "test-stubs"))]
     fn shipped_id(kind: &str) -> Option<&'static str> {
         builtin_registry(crate::testing::sources())
             .unwrap()
