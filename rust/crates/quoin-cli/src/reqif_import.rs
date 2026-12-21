@@ -1936,6 +1936,49 @@ mod tests {
                 .code,
             "reqif.duplicate-transport-id"
         );
+        let malformed_json = xml().replace(
+            "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]",
+            "not-json",
+        );
+        assert_eq!(
+            parse_source_items(malformed_json.as_bytes(), &mapping())
+                .expect_err("malformed criteria JSON is refused")
+                .code,
+            "reqif.criteria-invalid"
+        );
+        let unsupported_kind =
+            xml().replace("<THE-VALUE>FR</THE-VALUE>", "<THE-VALUE>NFR</THE-VALUE>");
+        assert_eq!(
+            parse_source_items(unsupported_kind.as_bytes(), &mapping())
+                .expect_err("unsupported requirement kinds are refused")
+                .code,
+            "reqif.kind-invalid"
+        );
+        let mut missing_title = xml();
+        let title_value = format!(
+            "<ATTRIBUTE-VALUE-STRING><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION><THE-VALUE>A requirement</THE-VALUE></ATTRIBUTE-VALUE-STRING>",
+            mapping().attribute_definitions["IX_REQUIREMENT_TITLE"]
+        );
+        missing_title = missing_title.replace(&title_value, "");
+        assert_eq!(
+            parse_source_items(missing_title.as_bytes(), &mapping())
+                .expect_err("required fields cannot be omitted")
+                .code,
+            "reqif.attribute-missing"
+        );
+        let definition_id = mapping().attribute_definitions["IX_REQUIREMENT_TITLE"].clone();
+        let duplicate_definition = xml().replace(
+            "</SPEC-ATTRIBUTES>",
+            &format!(
+                "<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{definition_id}\"/></SPEC-ATTRIBUTES>"
+            ),
+        );
+        assert_eq!(
+            parse_source_items(duplicate_definition.as_bytes(), &mapping())
+                .expect_err("definition identifiers are unique")
+                .code,
+            "reqif.duplicate-definition"
+        );
     }
 
     #[test]
