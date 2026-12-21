@@ -3263,6 +3263,7 @@ dependencies = [
  "quoin-events",
  "quoin-evidence",
  "quoin-graph-analysis",
+ "quoin-impact",
  "quoin-jsonschema",
  "quoin-measurement",
  "quoin-modules",
@@ -3470,6 +3471,23 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "quoin-impact"
+version = "0.44.0"
+dependencies = [
+ "ix-trace-rs",
+ "quoin-assurance",
+ "quoin-events",
+ "quoin-evidence",
+ "quoin-quire-types",
+ "quoin-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
 ]
 
 [[package]]

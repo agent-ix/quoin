@@ -32,6 +32,7 @@ mod formal_rules;
 mod formal_rules_coverage;
 mod formalization_records;
 mod help;
+mod impact;
 mod intake_order;
 mod invocation;
 mod lean_proofs;
@@ -448,6 +449,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("events", events)) = matches.subcommand() {
         return Some(events::run(events));
     }
+    if let Some(("impact", impact)) = matches.subcommand() {
+        return Some(impact::run(impact));
+    }
     if let Some(("anomaly", anomaly)) = matches.subcommand() {
         return Some(anomaly::run(anomaly));
     }
@@ -512,6 +516,7 @@ fn command() -> Command {
         .subcommand(advise::command())
         .subcommand(anomaly::command())
         .subcommand(events::command())
+        .subcommand(impact::command())
         .subcommand(assurance::command())
         .subcommand(config::command())
         .subcommand(completeness::command())

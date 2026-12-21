@@ -104,6 +104,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Read formal-rule approval state and formalization coverage.",
     ),
     ("graph", "Read-only evidence-graph analysis views."),
+    ("impact", crate::impact::ABOUT),
     ("matrix", crate::matrix::ABOUT),
     (
         "measurement",

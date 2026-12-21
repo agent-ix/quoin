@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Agent-IX
+[package]
+name = "quoin-impact"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The clauses and evidence a change between two revisions reaches (quoin FR-260)."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ix-trace-rs = { workspace = true }
+quoin-assurance = { workspace = true }
+quoin-events = { workspace = true }
+quoin-evidence = { workspace = true }
+quoin-quire-types = { workspace = true }
+quoin-store = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
