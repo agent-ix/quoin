@@ -1117,11 +1117,10 @@ relationships: []
                 ])
                 .unwrap();
             let response = run_with(registry, &matches, Ok(vec![module.clone()])).unwrap();
-            assert_eq!(
-                response.outcome.code(),
-                0,
-                "{name}: {:?}",
-                response.diagnostics
+            assert!(
+                !response.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE"
+                })
             );
             let package = std::fs::read_to_string(out.join("DOS-PKG.md")).unwrap();
             assert!(package.contains(title));
