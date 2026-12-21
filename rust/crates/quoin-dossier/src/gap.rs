@@ -134,12 +134,24 @@ pub enum GapKind {
     SecurityMeasuresUnstated,
     /// A declared design relation was dropped while loading its module.
     DesignRelationDropped,
+    /// No source-profile evaluation was supplied to a submission package.
+    NoApplicabilityInput,
+    /// A submission section names a clause the evaluation holds no outcome for.
+    ProfileClauseUnresolved,
+    /// A submission section's applicability is undecided under the context.
+    SectionApplicabilityUndecided,
+    /// A document answering an applicable submission section is incomplete.
+    SectionDocumentIncomplete,
+    /// A client-provided item of an applicable submission section is not checked.
+    ClientItemUnconfirmed,
+    /// A binding clause of a profile's clause set is in no section.
+    ClauseNotInPackage,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 58] = [
+    pub(crate) const ALL: [Self; 64] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -198,6 +210,12 @@ impl GapKind {
         Self::TransferSafeguardsUnstated,
         Self::SecurityMeasuresUnstated,
         Self::DesignRelationDropped,
+        Self::NoApplicabilityInput,
+        Self::ProfileClauseUnresolved,
+        Self::SectionApplicabilityUndecided,
+        Self::SectionDocumentIncomplete,
+        Self::ClientItemUnconfirmed,
+        Self::ClauseNotInPackage,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -266,6 +284,12 @@ impl GapKind {
             Self::TransferSafeguardsUnstated => "transfer_safeguards_unstated",
             Self::SecurityMeasuresUnstated => "security_measures_unstated",
             Self::DesignRelationDropped => "design_relation_dropped",
+            Self::NoApplicabilityInput => "no_applicability_input",
+            Self::ProfileClauseUnresolved => "profile_clause_unresolved",
+            Self::SectionApplicabilityUndecided => "section_applicability_undecided",
+            Self::SectionDocumentIncomplete => "section_document_incomplete",
+            Self::ClientItemUnconfirmed => "client_item_unconfirmed",
+            Self::ClauseNotInPackage => "clause_not_in_package",
         }
     }
 
@@ -457,6 +481,12 @@ mod tests {
                 "transfer_safeguards_unstated",
                 "security_measures_unstated",
                 "design_relation_dropped",
+                "no_applicability_input",
+                "profile_clause_unresolved",
+                "section_applicability_undecided",
+                "section_document_incomplete",
+                "client_item_unconfirmed",
+                "clause_not_in_package",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

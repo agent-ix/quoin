@@ -36,6 +36,7 @@ mod sources;
 mod srs;
 #[cfg(feature = "test-stubs")]
 mod stub;
+mod submission;
 #[cfg(test)]
 mod testing;
 mod threat_model;
@@ -45,13 +46,17 @@ mod vulnerability_management_plan;
 mod writer;
 
 pub use assurance_report::{AssuranceReportResult, generate_assurance_report};
-pub use engine::{check, generate};
+pub use engine::{check, check_submission, generate, generate_submission};
 pub use error::{DossierError, DossierErrorCode, QuireFailure, SourceFailure};
-pub use export::{ExportOptions, export};
+pub use export::{ExportOptions, export, export_submission};
 pub use gap::{Gap, GapKind};
 pub use registry::{DocumentSpec, Generated, Generator, Inputs, Registry};
 pub use report::{Comparison, DocumentReport, Report, Status};
 pub use sources::{MatrixSource, RecordsOfProcessingSource, RmmSource, Sources, ThreatModelSource};
+pub use submission::{
+    ClauseRefs, ClientItem, PACKAGE_SPEC, Section, SetKey, Submission, SubmissionProfile,
+    load_profile, parse_profile,
+};
 pub use threat_model::render_threat_model;
 
 /// The registry `quoin dossier` runs against.
