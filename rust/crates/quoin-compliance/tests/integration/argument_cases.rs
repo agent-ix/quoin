@@ -12,7 +12,7 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_assurance::parse_assurance_argument;
+use quoin_compliance::parse_assurance_argument;
 use serde_json::{Value, json};
 
 /// The cases the parser admits. Every other `parse_argument` case is refused.

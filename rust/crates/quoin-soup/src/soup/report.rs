@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use ix_trace_rs::implements;
-use quoin_assurance::DischargeReport;
+use quoin_compliance::DischargeReport;
 use quoin_core::protocol::Response;
 use quoin_evidence::DiskEvidence;
 use quoin_evidence::store::latest_scans;
@@ -32,8 +32,9 @@ use super::support::{
     Evaluation, RecordSupport, SupportError, SupportFile, as_of_date, parse_support, record_support,
 };
 use super::{Existing, Stop, arg, read_all_records, refuse};
+use quoin_compliance::runtime::dispatch;
 use quoin_core::error::CoreErrorCode;
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_core::runtime::RuntimeSettings;
 
 /// A support file larger than this is not read.
 const MAX_SUPPORT_BYTES: u64 = 4 * 1024 * 1024;
@@ -277,6 +278,7 @@ impl From<DischargeFailure> for Stop {
 }
 
 /// The discharge report of the `--binding` clause set over the stored facts.
+#[implements("FR-100-AC-13")]
 fn discharge_report(
     repo: &Path,
     binding: &Value,
@@ -310,6 +312,40 @@ fn discharge_report(
     serde_json::from_value(response.payload).map_err(|error| {
         DischargeFailure::Failed(format!("evidence.discharge_report returned {error}"))
     })
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::discharge_report;
+    use ix_trace_rs::trace;
+    use quoin_core::runtime::RuntimeSettings;
+
+    #[trace("FR-100-AC-13")]
+    #[test]
+    fn soup_report_discharge_uses_the_compliance_runtime_extension() {
+        let repo = tempfile::tempdir().expect("temporary repository root");
+        let binding = serde_json::json!({
+            "schemaVersion": "clause-binding-v1",
+            "clauseSet": {
+                "authority": "example.invalid",
+                "id": "soup-report-fixture",
+                "version": "1.0.0"
+            },
+            "context": {},
+            "clauses": []
+        });
+        let settings = RuntimeSettings {
+            ix_home: Some(repo.path().to_path_buf()),
+            semantic_root: None,
+        };
+
+        let report = discharge_report(repo.path(), &binding, "2026-12-21", &settings)
+            .unwrap_or_else(|_| {
+                panic!("the compliance discharge operation is composed into the SOUP runtime")
+            });
+        assert_eq!(report.as_of, "2026-12-21T00:00:00Z");
+        assert_eq!(report.clause_set.id, "soup-report-fixture");
+    }
 }
 
 fn read_support(path: &Path) -> Result<SupportFile, Stop> {

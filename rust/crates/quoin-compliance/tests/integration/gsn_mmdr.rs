@@ -6,7 +6,7 @@
 #[test]
 #[ignore = "requires real mmdr; run with make test-real"]
 fn exported_gsn_mermaid_is_accepted_by_mmdr() -> Result<(), Box<dyn std::error::Error>> {
-    use quoin_assurance::{GsnCase, GsnNode, render_gsn_diagram};
+    use quoin_compliance::{GsnCase, GsnNode, render_gsn_diagram};
 
     let mmdr = std::env::var("QUOIN_TEST_MMDR")?;
     let dir = std::env::temp_dir().join(format!("quoin-gsn-mmdr-{}", std::process::id()));

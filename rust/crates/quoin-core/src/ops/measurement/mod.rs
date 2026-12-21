@@ -40,7 +40,7 @@
 //! # Why `build_*` and `render_*` both read the store
 //!
 //! `assurance.build_case` hands its caller a case and `assurance.render_case`
-//! takes one back, because `quoin_assurance::RenderableCase` is
+//! takes one back, because `quoin_compliance::RenderableCase` is
 //! `Deserialize`. The measurement report types are not: `MeasurementReport`,
 //! `PortfolioReport` and
 //! `GovernedGraphPortfolioReport` derive `Clone, Debug, PartialEq` and nothing

@@ -5,7 +5,8 @@
 
 use std::sync::Arc;
 
-use quoin_assurance::{PackRequirementsMapping, RequirementsMapping, matrix::MatrixOutput};
+use quoin_assurance::matrix::MatrixOutput;
+use quoin_compliance::{PackRequirementsMapping, RequirementsMapping};
 
 use crate::{Inputs, SourceFailure};
 

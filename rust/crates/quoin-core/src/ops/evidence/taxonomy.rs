@@ -44,7 +44,7 @@ use crate::error::{CoreError, CoreErrorCode};
 /// `EvidenceErrorCode::ALL.len()`, which a loop over `ALL` could not do — such
 /// a loop re-runs this same match and agrees with itself (the quoin#443
 /// failure mode).
-pub(super) fn map_error(error: &EvidenceError, op: &'static str) -> CoreError {
+pub fn map_error(error: &EvidenceError, op: &'static str) -> CoreError {
     let code = error.code();
     let mapped = core_code(code);
     let envelope = CoreError::new(mapped.unwrap_or(CoreErrorCode::Io), error.to_string())

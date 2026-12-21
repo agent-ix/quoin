@@ -1620,7 +1620,7 @@ fn tc_1488_011_the_json_validates_against_the_schema_of_the_pack_report_type() {
     record(&env, &env.repo, "alpha", "2", &[direct("A-1")]);
     let value = json(&env.report(&["--context", "region=eu", "--json"]));
     let schema = serde_json::to_value(schemars::schema_for!(
-        quoin_assurance::PackRequirementsMapping
+        quoin_compliance::PackRequirementsMapping
     ))
     .unwrap();
     let validator = quoin_jsonschema::validator::SchemaValidator::compile_vendored(

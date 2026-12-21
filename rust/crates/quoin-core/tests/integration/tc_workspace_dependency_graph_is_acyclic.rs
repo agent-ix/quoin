@@ -112,8 +112,10 @@ fn compliance_boundary_violations(
     edges
         .keys()
         .filter(|name| {
-            matches!(roles.get(*name).map(String::as_str), Some("spec" | "evidence"))
-                && name.as_str() != "quoin-cli"
+            matches!(
+                roles.get(*name).map(String::as_str),
+                Some("spec" | "evidence")
+            ) && name.as_str() != "quoin-cli"
         })
         .filter_map(|name| {
             reaches_compliance(name, edges, roles, &mut BTreeSet::new())
@@ -135,7 +137,11 @@ fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
         edges.keys().collect::<BTreeSet<_>>(),
         "every workspace crate must have exactly one role"
     );
-    assert!(roles.values().all(|role| matches!(role.as_str(), "spec" | "evidence" | "compliance")));
+    assert!(
+        roles
+            .values()
+            .all(|role| matches!(role.as_str(), "spec" | "evidence" | "compliance"))
+    );
     assert_eq!(
         compliance_boundary_violations(&edges, &roles),
         Vec::<(String, String)>::new(),
@@ -147,8 +153,14 @@ fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
 #[test]
 fn the_compliance_boundary_detects_an_injected_transitive_edge() {
     let edges = BTreeMap::from([
-        ("quoin-core".to_owned(), BTreeSet::from(["quoin-store".to_owned()])),
-        ("quoin-store".to_owned(), BTreeSet::from(["quoin-compliance".to_owned()])),
+        (
+            "quoin-core".to_owned(),
+            BTreeSet::from(["quoin-store".to_owned()]),
+        ),
+        (
+            "quoin-store".to_owned(),
+            BTreeSet::from(["quoin-compliance".to_owned()]),
+        ),
         ("quoin-compliance".to_owned(), BTreeSet::new()),
     ]);
     let roles = BTreeMap::from([
@@ -158,7 +170,10 @@ fn the_compliance_boundary_detects_an_injected_transitive_edge() {
     ]);
     assert_eq!(
         compliance_boundary_violations(&edges, &roles),
-        vec![("quoin-core".to_owned(), "compliance".to_owned())]
+        vec![
+            ("quoin-core".to_owned(), "compliance".to_owned()),
+            ("quoin-store".to_owned(), "compliance".to_owned()),
+        ]
     );
 }
 

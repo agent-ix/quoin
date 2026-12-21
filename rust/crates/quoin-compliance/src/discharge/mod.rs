@@ -104,6 +104,10 @@ pub use pack_rmm::{
     PackRequirementsMappingSchemaVersion, build_pack_requirements_mapping,
     render_pack_requirements_mapping,
 };
+#[cfg(test)]
+pub(crate) use quoin_assurance::{
+    ApprovalRefusal, ApprovalRequest, ApprovalVerdict, ApprovalVerifier,
+};
 pub use render::render_discharge_report;
 pub use report::{
     BuildDischargeRequest, ClauseDischarge, DirectDischargeFact, DischargeAttestation,
@@ -122,7 +126,6 @@ pub use store::{
     read_discharge_facts, record_discharge_facts, validate_discharge_facts,
 };
 pub use verify::{
-    ApprovalRefusal, ApprovalRequest, ApprovalSubject, ApprovalVerdict, ApprovalVerifier,
-    CheckError, CheckFailure, CheckedReport, DischargeChecks, MAX_RECORD_ID_BYTES,
+    ApprovalSubject, CheckError, CheckFailure, CheckedReport, DischargeChecks, MAX_RECORD_ID_BYTES,
     approval_subject, check_facts, check_report, record_digest, record_id,
 };

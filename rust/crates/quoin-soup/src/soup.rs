@@ -31,7 +31,8 @@ use quoin_core::protocol::{Diagnostic, Response};
 use quoin_evidence::adapters::read_components;
 
 use plan::{Existing, NewRecord, Plan};
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_compliance::runtime::dispatch;
+use quoin_core::runtime::RuntimeSettings;
 
 /// The longest file name the common filesystems accept.
 const MAX_FILE_NAME: usize = 255;

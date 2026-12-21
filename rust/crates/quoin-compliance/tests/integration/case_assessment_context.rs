@@ -18,7 +18,7 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_assurance::case::{NodeStatus, build_case};
+use quoin_compliance::case::{NodeStatus, build_case};
 
 #[path = "../common/fixtures.rs"]
 mod fixtures;

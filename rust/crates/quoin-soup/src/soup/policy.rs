@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use quoin_assurance::DischargeReport;
+use quoin_compliance::DischargeReport;
 use quoin_evidence::adapters::{AdapterSelection, select_finding_adapter};
 use quoin_evidence::purl::PurlIdentity;
 use quoin_evidence::store::scan_is_vacuous;

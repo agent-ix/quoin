@@ -11,7 +11,7 @@
 //!
 //! # What this file is carrying forward
 //!
-//! `quoin_assurance::case` and `quoin_assurance::render` arrived with no test
+//! `quoin_compliance::case` and `quoin_compliance::render` arrived with no test
 //! of their own: the difftest compares them against the retained
 //! implementation, which says the two agree and says nothing about whether
 //! either is right. The criteria below are `tests/assurance.test.ts`'s, which
@@ -39,7 +39,7 @@
 //! and `reason` sentences, and the rendered markdown block by block — never a
 //! second call to the code under test.
 
-use quoin_assurance::case::CaseInput;
+use quoin_compliance::case::CaseInput;
 use quoin_finding_types::Finding;
 use quoin_quire_types::Obligation;
 

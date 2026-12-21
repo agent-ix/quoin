@@ -233,7 +233,7 @@ pub(super) fn has_disposition(row: &Row) -> bool {
         || row.policy.findings.iter().any(|f| engaged(&f.resolution))
 }
 
-fn decision_word(decision: quoin_assurance::DispositionDecision) -> String {
+fn decision_word(decision: quoin_compliance::DispositionDecision) -> String {
     serde_json::to_value(decision)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned))

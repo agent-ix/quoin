@@ -8,7 +8,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The assurance-case view: a read-only projection over evidence already collected."
+description = "Evidence approval checking and the requirements evidence matrix."
 publish.workspace = true
 
 [lib]
@@ -22,12 +22,10 @@ workspace = true
 # The persisted binding graph (`BindingsFile`) `matrix::build` joins on.
 quoin-evidence = { workspace = true }
 quoin-store = { workspace = true }
-quoin-evidence-types = { workspace = true }
 quoin-finding-types = { workspace = true }
 quoin-quire-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-quick-xml = { workspace = true }
 thiserror = { workspace = true }
 ix-trace-rs = { workspace = true }
 
@@ -50,5 +48,3 @@ engineering-assurance = { workspace = true, features = ["source-audit"] }
 # same shapes. There is no `default` here on purpose: a feature that is on by
 # default is a feature nobody ever proves works when it is off.
 schema = ["dep:schemars", "quoin-quire-types/schema"]
-e2e-sacm-metamodel = []
-e2e-sacm-interop = []

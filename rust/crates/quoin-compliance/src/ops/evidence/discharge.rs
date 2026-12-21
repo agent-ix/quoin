@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use crate as quoin_assurance;
 use quoin_assurance::{
     BuildDischargeRequest, ClauseSetPolicy, DischargeChecks, DischargeStoreError, PackChecks,
     RecordDischargeRequest, build_checked_discharge_report, build_pack_requirements_mapping,

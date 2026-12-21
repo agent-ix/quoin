@@ -34,7 +34,10 @@ use crate::capabilities::{
     ApprovalHost, ApprovalSetup, Capabilities, CatalogHost, ChangeAssuranceHost, EvidenceHost,
     ModuleHost, QuireHost, SemanticHost,
 };
-use crate::dispatch::dispatch as dispatch_request;
+use crate::dispatch::{
+    OperationExtension, dispatch as dispatch_request,
+    dispatch_with_extension as dispatch_with_extension_request,
+};
 use crate::error::CoreError;
 use crate::protocol::Response;
 
@@ -61,6 +64,26 @@ pub fn dispatch(
     request: &serde_json::Value,
     settings: &RuntimeSettings,
 ) -> Result<Response, CoreError> {
+    dispatch_impl(operation, request, settings, None)
+}
+
+/// Dispatch one request with a caller-supplied operation extension.
+#[implements("FR-100-AC-13")]
+pub fn dispatch_with(
+    operation: &str,
+    request: &serde_json::Value,
+    settings: &RuntimeSettings,
+    extension: &dyn OperationExtension,
+) -> Result<Response, CoreError> {
+    dispatch_impl(operation, request, settings, Some(extension))
+}
+
+fn dispatch_impl(
+    operation: &str,
+    request: &serde_json::Value,
+    settings: &RuntimeSettings,
+    extension: Option<&dyn OperationExtension>,
+) -> Result<Response, CoreError> {
     let modules = HostModules::new(settings);
     let catalog = HostCatalog::new(settings);
     let semantic = HostSemantic::new(settings);
@@ -79,7 +102,12 @@ pub fn dispatch(
         &quire,
         &approval,
     );
-    dispatch_request(operation, request, &capabilities)
+    match extension {
+        Some(extension) => {
+            dispatch_with_extension_request(operation, request, &capabilities, extension)
+        }
+        None => dispatch_request(operation, request, &capabilities),
+    }
 }
 
 /// The production [`CatalogHost`]: explicit or default candidate discovery and

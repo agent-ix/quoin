@@ -4,8 +4,8 @@
 //! The build-case-to-rendered-markdown hop the FR-040 rendering and
 //! assessment-section suites share.
 
-use quoin_assurance::case::AssuranceCase;
-use quoin_assurance::render::{RenderableCase, render_case};
+use quoin_compliance::case::AssuranceCase;
+use quoin_compliance::render::{RenderableCase, render_case};
 
 /// The built case as the renderer reads it.
 ///

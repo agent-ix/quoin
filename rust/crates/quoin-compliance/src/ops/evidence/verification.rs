@@ -7,14 +7,14 @@
 
 use std::path::Path;
 
-use quoin_assurance::{
-    ApprovalVerifier, CheckError, DischargeChecks, DischargeReport, DischargeStoreError,
-    check_report,
-};
+use quoin_assurance::ApprovalVerifier;
 use quoin_quire_types::{ClauseSetKey, SetPolicy};
 use serde::Deserialize;
 
 use crate::capabilities::{ApprovalSetup, Capabilities, ModuleHost};
+use crate::discharge::{
+    CheckError, DischargeChecks, DischargeReport, DischargeStoreError, check_report,
+};
 use crate::error::{CoreError, CoreErrorCode};
 
 /// The engineering-assurance inputs of FR-188, as a request carries them.

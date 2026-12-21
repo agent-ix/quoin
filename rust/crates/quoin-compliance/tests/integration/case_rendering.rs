@@ -17,8 +17,8 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_assurance::case::{CaseInput, NodeKind, NodeStatus, SuiteRef, build_case};
 use quoin_assurance::matrix::EvidenceStatus;
+use quoin_compliance::case::{CaseInput, NodeKind, NodeStatus, SuiteRef, build_case};
 
 #[path = "../common/fixtures.rs"]
 mod fixtures;
@@ -39,7 +39,7 @@ fn assurance_context_renders_under_its_owning_claim() {
     ));
     case.claims[0]
         .context
-        .push(quoin_assurance::case::CaseNode {
+        .push(quoin_compliance::case::CaseNode {
             id: "HZ-901".to_owned(),
             kind: NodeKind::Context,
             statement: "Hazard HZ-901: a source-owned hazard".to_owned(),
@@ -339,7 +339,7 @@ fn leaf_request(extra: &serde_json::Value) -> CaseInput {
     serde_json::from_value(request).expect("the request reads")
 }
 
-fn leaves(case: &quoin_assurance::case::AssuranceCase) -> &[quoin_assurance::case::CaseNode] {
+fn leaves(case: &quoin_compliance::case::AssuranceCase) -> &[quoin_compliance::case::CaseNode] {
     &case.claims[0].children[0].children[0].children
 }
 

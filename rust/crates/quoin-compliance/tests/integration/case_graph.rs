@@ -17,7 +17,7 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_assurance::case::{CaseNode, NodeKind, NodeStatus, build_case};
+use quoin_compliance::case::{CaseNode, NodeKind, NodeStatus, build_case};
 use quoin_finding_types::Finding;
 
 #[path = "../common/fixtures.rs"]

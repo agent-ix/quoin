@@ -526,7 +526,8 @@ type DesignSources = BTreeMap<String, Vec<DesignSource>>;
 /// Everything else includes a kind the auditor adds later: `Finding::kind` is
 /// deliberately an open string, and an unrecognised kind is not evidence that
 /// the criterion is sound.
-pub(crate) fn bucket(kind: &str) -> u8 {
+#[implements("FR-165-AC-22")]
+pub fn bucket(kind: &str) -> u8 {
     if SUSPECT_KINDS.contains(&kind) {
         0
     } else if kind == FindingKind::STALE_EVIDENCE {
@@ -785,7 +786,8 @@ fn analysis_items(
 /// Quire carries a line hint on the matrix row but can omit it on an analysis
 /// result for the same native criterion. The lookup still needs one unique
 /// source, document, origin, id and rendered row.
-pub(crate) fn same_native_target(left: &TargetLocus, right: &TargetLocus) -> bool {
+#[implements("FR-040-AC-17")]
+pub fn same_native_target(left: &TargetLocus, right: &TargetLocus) -> bool {
     left == right
         || (matches!(
             left.origin.as_str(),
@@ -797,7 +799,9 @@ pub(crate) fn same_native_target(left: &TargetLocus, right: &TargetLocus) -> boo
             && left.row == right.row)
 }
 
-pub(crate) fn matches_analysis_target(identity: &TargetLocus, item: &serde_json::Value) -> bool {
+/// Match one analysis item to its unique native target and compatible line.
+#[implements("FR-040-AC-17")]
+pub fn matches_analysis_target(identity: &TargetLocus, item: &serde_json::Value) -> bool {
     item.get("target")
         .and_then(|target| serde_json::from_value::<TargetLocus>(target.clone()).ok())
         .is_some_and(|target| {
@@ -1011,7 +1015,8 @@ fn status(healthy: bool, detail: &EvidenceDetail) -> EvidenceStatus {
 
 /// [`status`] from the most serious finding's [`bucket`], for callers that
 /// hold findings rather than a built detail.
-pub(crate) fn status_of(healthy: bool, worst_bucket: Option<u8>) -> EvidenceStatus {
+#[implements("FR-040-AC-17")]
+pub fn status_of(healthy: bool, worst_bucket: Option<u8>) -> EvidenceStatus {
     if healthy {
         return EvidenceStatus::Bound;
     }

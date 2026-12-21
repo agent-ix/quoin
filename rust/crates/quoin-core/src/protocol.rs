@@ -38,7 +38,7 @@ use ix_cli_kit::exit::Outcome;
 /// It lives here, once, rather than per operation, because it is a property of
 /// the stream and not of any domain. Every op's own bound is therefore a bound
 /// on something it understands — `ops::core::MAX_ECHO_BYTES` is a bound on a
-/// token, `ops::assurance::MAX_BUILD_CASE_BYTES` on a case document — and never
+/// token, the compliance crate's bound on a case document — and never
 /// a second spelling of this one.
 ///
 /// **It is deliberately larger than every domain bound**, and

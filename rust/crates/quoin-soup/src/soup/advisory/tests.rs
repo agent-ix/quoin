@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use ix_trace_rs::trace;
-use quoin_assurance::{
+use quoin_compliance::{
     BuildDischargeRequest, DischargeChecks, DischargeReport, DispositionDecision,
     build_checked_discharge_report,
 };

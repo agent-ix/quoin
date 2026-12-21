@@ -47,12 +47,10 @@
 //! one place an `EvidenceError` becomes an exit status, and this file holds the
 //! operations and the helpers they share.
 
-mod discharge;
 mod documents;
 mod records;
 mod store;
-mod taxonomy;
-mod verification;
+pub mod taxonomy;
 mod wire;
 
 #[cfg(test)]
@@ -80,20 +78,12 @@ pub use self::wire::{
     TrustAssessmentsPayload, TrustDecisionPayload, TrustDecisionRequest, UnrepresentedView,
 };
 
-pub use self::discharge::{
-    ApprovalSubjectRequest, DischargeReportRequest, InwardCompletenessPayload, MAX_DISCHARGE_BYTES,
-    PackRequirementsMatrixPayload, PackRequirementsMatrixRequest, RecordDischargeOpRequest,
-    RecordDischargePayload, RecordedDischargeFact, RequirementsMatrixPayload, approval_subject,
-    discharge_report, inward_completeness, pack_matrix, record_discharge, requirements_matrix,
-};
 pub use self::documents::{parse_lineage, parse_policy, parse_results, store_facts};
 pub use self::records::{
     inspect_mocks, record, record_customer_artifact, record_experiment, record_operational,
     record_scenario, trust_decision,
 };
 pub use self::store::{audit_inputs, gc, trust_assessments};
-pub(crate) use self::verification::policy_for_binding;
-pub use self::verification::{ApprovalInputs, GitsignInputs, check_supplied_report};
 
 /// One store-relative path as the caller must see it: absolute.
 ///
@@ -157,7 +147,7 @@ fn host<'a>(
 }
 
 /// Refuse an oversized field before any work is done on it.
-fn check_scalar(op: &'static str, field: &str, value: &str) -> Result<(), CoreError> {
+pub fn check_scalar(op: &'static str, field: &str, value: &str) -> Result<(), CoreError> {
     if value.len() > MAX_SCALAR_BYTES {
         return Err(CoreError::new(
             CoreErrorCode::Refused,

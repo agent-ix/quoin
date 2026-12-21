@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use ix_trace_rs::implements;
-use quoin_assurance::{
+use quoin_compliance::{
     ClauseDischarge, DischargeFact, DischargeReport, DischargeState, DispositionDecision,
 };
 use quoin_evidence::adapters::{AdapterSelection, select_finding_adapter};
