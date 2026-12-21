@@ -4,6 +4,11 @@
 3.0.1 outputs for the same Maven example build, from
 [`spdx/spdx-examples` software/example8](https://github.com/spdx/spdx-examples/tree/master/software/example8).
 SPDX documents in that repository are CC0-1.0.
+The SOUP promotion test uses temporary copies because these source outputs do
+not carry PURLs; it derives the same `pkg:generic` PURL from each shared
+package name and version in both copies. This tests promotion equivalence after
+identity enrichment without claiming the upstream files themselves contain
+PURLs.
 
 The three `contract-conformance-*.jsonl` fixtures are unedited rows from the output of
 `filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas`

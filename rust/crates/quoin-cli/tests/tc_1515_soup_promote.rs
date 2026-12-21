@@ -295,7 +295,7 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
     "FR-141-AC-19"
 )]
 #[test]
-fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
+fn tc_2436_spdx3_example8_build_matches_with_equivalent_generic_purls() {
     let work = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/evidence");
     let mut spdx23: Value = serde_json::from_str(
@@ -306,6 +306,10 @@ fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
         &std::fs::read_to_string(fixtures.join("spdx-example8-30.json")).unwrap(),
     )
     .unwrap();
+    // The upstream example8 outputs contain no PURLs. Enrich only these test
+    // copies with standards-shaped `pkg:generic` identities derived from each
+    // shared package name and version; the untouched source fixtures remain
+    // the same upstream Maven build on both sides.
     let purl_for = |name: &str, version: Option<&str>| {
         let slug = name
             .to_ascii_lowercase()
@@ -373,22 +377,27 @@ fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
 #[test]
 fn tc_2436_spdx3_graph_refusal_matches_cli_refusal_without_writes() {
     let work = tempfile::tempdir().unwrap();
-    let spdx3 = write(
-        work.path(),
-        "invalid-spdx3.json",
-        &json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","spdxVersion":"SPDX-2.3",
+    let duplicate_id = json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","spdxVersion":"SPDX-2.3",
+    "packages":[{"name":"fallback-must-not-be-used","versionInfo":"1"}],
+    "@graph":[
+        {"type":"software_Package","spdxId":"urn:duplicate","name":"one"},
+        {"type":"Organization","spdxId":"urn:duplicate","name":"ambiguous"}
+    ]});
+    let missing_id = json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","spdxVersion":"SPDX-2.3",
         "packages":[{"name":"fallback-must-not-be-used","versionInfo":"1"}],
-        "@graph":[
-            {"type":"software_Package","spdxId":"urn:duplicate","name":"one"},
-            {"type":"Organization","spdxId":"urn:duplicate","name":"ambiguous"}
-        ]}),
-    );
+        "@graph":[{"type":"software_Package","name":"missing-id"}]});
+    let spdx3_duplicate = write(work.path(), "duplicate-id.json", &duplicate_id);
+    let spdx3_missing = write(work.path(), "missing-id.json", &missing_id);
     let spdx23 = write(
         work.path(),
         "invalid-spdx23.json",
         &json!({"message":"not an SBOM"}),
     );
-    for (input, label) in [(&spdx3, "spdx3"), (&spdx23, "spdx23")] {
+    for (input, label) in [
+        (&spdx3_duplicate, "spdx3-duplicate"),
+        (&spdx3_missing, "spdx3-missing"),
+        (&spdx23, "spdx23"),
+    ] {
         let out = work.path().join(format!("out-{label}"));
         let run = with_module(input, &out, &[]);
         assert_eq!(run.status.code(), Some(2), "{}", stdout(&run));
@@ -425,17 +434,17 @@ fn tc_2436_spdx23_supplier_is_written_to_a_real_soup_record() {
     assert_eq!(field(&record, "license").as_deref(), Some("MIT"));
 }
 
-#[trace("FR-041-AC-5", "FR-141-AC-16", "FR-141-AC-18")]
+#[trace("FR-141-AC-3", "FR-141-AC-18")]
 #[test]
-fn tc_2436_spdx2_and_spdx3_bad_purls_are_skipped_without_losing_valid_supplier_records() {
+fn tc_2436_spdx2_and_spdx3_components_without_purls_are_skipped_without_losing_valid_records() {
     let work = tempfile::tempdir().unwrap();
     let spdx23 = write(
         work.path(),
         "spdx23.json",
         &json!({"spdxVersion":"SPDX-2.3","packages":[
-            {"name":"kept","versionInfo":"1","supplier":"Organization: Kept Supplier",
+            {"name":"kept","versionInfo":"1","supplier":"Organization: Kept Supplier","licenseDeclared":"MIT",
              "externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:generic/kept@1"}]},
-            {"name":"skipped","versionInfo":"1","externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:bad"}]}
+            {"name":"skipped","versionInfo":"1"}
         ]}),
     );
     let spdx3 = write(
@@ -445,7 +454,9 @@ fn tc_2436_spdx2_and_spdx3_bad_purls_are_skipped_without_losing_valid_supplier_r
             {"type":"Organization","spdxId":"urn:supplier","name":"Kept Supplier"},
             {"type":"software_Package","spdxId":"urn:kept","name":"kept","software_packageVersion":"1",
              "software_packageUrl":"pkg:generic/kept@1","suppliedBy":"urn:supplier"},
-            {"type":"software_Package","spdxId":"urn:skipped","name":"skipped","software_packageVersion":"1","software_packageUrl":"pkg:bad"}
+            {"type":"Relationship","spdxId":"urn:license-rel","from":"urn:kept","relationshipType":"hasDeclaredLicense","to":["urn:mit"]},
+            {"type":"simplelicensing_LicenseExpression","spdxId":"urn:mit","simplelicensing_licenseExpression":"MIT"},
+            {"type":"software_Package","spdxId":"urn:skipped","name":"skipped","software_packageVersion":"1"}
         ]}),
     );
     let out23 = work.path().join("out-23");
@@ -458,12 +469,14 @@ fn tc_2436_spdx2_and_spdx3_bad_purls_are_skipped_without_losing_valid_supplier_r
             String::from_utf8_lossy(&run.stderr)
         );
         let report = stdout(&run);
+        assert!(has_line(&report, "components read: 2"), "{report}");
         assert!(has_line(&report, "records created: 1"), "{report}");
         assert!(has_line(&report, "components skipped: 1"), "{report}");
-        assert!(report.lines().any(|line| line == "  pkg:bad"), "{report}");
+        assert!(report.lines().any(|line| line == "  skipped@1"), "{report}");
         assert_eq!(files(out).len(), 1);
         let kept = record_of(out, "pkg:generic/kept@1");
         assert_eq!(field(&kept, "supplier").as_deref(), Some("Kept Supplier"));
+        assert_eq!(field(&kept, "license").as_deref(), Some("MIT"));
     }
 }
 

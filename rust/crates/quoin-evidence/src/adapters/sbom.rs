@@ -669,6 +669,24 @@ mod tests {
         actual.sort_by(|left, right| left.symbol.cmp(&right.symbol));
         assert_eq!(expected, actual);
 
+        let spdx3_mixed = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type":"software_Package","spdxId":"urn:none-and-mit","name":"none-and-mit"},
+                {"type":"software_Package","spdxId":"urn:noassertion-and-mit","name":"noassertion-and-mit"},
+                {"type":"Relationship","spdxId":"urn:none-mit-rel","from":"urn:none-and-mit","relationshipType":"hasDeclaredLicense","to":["https://spdx.org/rdf/3.0.1/terms/Licensing/None","urn:mit"]},
+                {"type":"Relationship","spdxId":"urn:noassertion-mit-rel","from":"urn:noassertion-and-mit","relationshipType":"hasDeclaredLicense","to":["https://spdx.org/rdf/3.0.1/terms/Licensing/NoAssertion","urn:mit"]},
+                {"type":"simplelicensing_LicenseExpression","spdxId":"urn:mit","simplelicensing_licenseExpression":"MIT"}
+            ]
+        });
+        let mixed = read_components(&spdx3_mixed.to_string()).unwrap();
+        assert_eq!(mixed.len(), 2);
+        assert!(
+            mixed
+                .iter()
+                .all(|component| component.licences == [DeclaredLicence::Id("MIT".to_owned())])
+        );
+
         let spdx3_license_text = serde_json::json!({
             "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
             "@graph": [
@@ -758,13 +776,7 @@ mod tests {
         );
     }
 
-    #[trace(
-        "FR-041-AC-2",
-        "FR-041-AC-10",
-        "FR-041-AC-11",
-        "FR-041-AC-13",
-        "FR-141-AC-18"
-    )]
+    #[trace("FR-041-AC-10", "FR-041-AC-11")]
     #[test]
     fn tc_2436_example8_build_spdx23_and_spdx3_have_the_same_exact_components() {
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -814,6 +826,38 @@ mod tests {
 
     #[trace("FR-041-AC-11")]
     #[test]
+    fn tc_2436_spdx23_supplier_normalization_and_absence_are_exact() {
+        let document = serde_json::json!({
+            "spdxVersion":"SPDX-2.3",
+            "packages":[
+                {"name":"organization","supplier":"Organization:   Acme Corp   "},
+                {"name":"person","supplier":"Person: Jane Doe (jane@example.test)"},
+                {"name":"bare","supplier":"  Literal Supplier  "},
+                {"name":"empty","supplier":"Organization:   "},
+                {"name":"none","supplier":"NONE"},
+                {"name":"noassertion","supplier":"NOASSERTION"}
+            ]
+        });
+        let suppliers = read_components(&document.to_string())
+            .unwrap()
+            .into_iter()
+            .map(|component| component.supplier)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            suppliers,
+            [
+                Some("Acme Corp".to_owned()),
+                Some("Jane Doe".to_owned()),
+                Some("  Literal Supplier  ".to_owned()),
+                None,
+                None,
+                None
+            ]
+        );
+    }
+
+    #[trace("FR-041-AC-11")]
+    #[test]
     fn tc_1812_001_the_declared_supplier_is_exposed_as_its_name() {
         let cdx = read_components(
             r#"{"bomFormat":"CycloneDX","components":[
@@ -834,6 +878,7 @@ mod tests {
         // empty group some tools write, is taken off the end of it.
         for (written, name) in [
             ("Organization: Example Corp", Some("Example Corp")),
+            ("Organization:   Acme Corp   ", Some("Acme Corp")),
             ("Person: Jane Doe (jane.doe@example.com)", Some("Jane Doe")),
             ("Person: Jane Doe ()", Some("Jane Doe")),
             ("Organization: Acme (UK) Ltd", Some("Acme (UK) Ltd")),
