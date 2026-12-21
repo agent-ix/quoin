@@ -3327,6 +3327,7 @@ name = "quoin-clock"
 version = "0.46.0"
 dependencies = [
  "ix-trace-rs",
+ "quoin-modules",
  "serde",
  "serde_json",
  "thiserror",

@@ -19,6 +19,7 @@
 //! nothing: people decide and file.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
@@ -122,8 +123,10 @@ pub enum Status {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Stage {
     /// The stage's label; a notice row counts for the stage when its
-    /// Recipient cell contains this label.
+    /// Stage cell exactly matches this key.
     pub label: String,
+    /// The versioned regulation pack that supplied the report data.
+    pub pack_ref: String,
     /// Where the rule states it.
     pub basis: String,
     /// The due instant, when it can be computed.
@@ -178,6 +181,8 @@ pub struct RecordClock {
     pub schema: &'static str,
     /// The incident record id.
     pub incident: String,
+    /// The person who recorded the applicability decision, when present.
+    pub applicability_decided_by: Option<String>,
     /// The instant the clock was read at.
     pub as_of: String,
     /// Whether the record supplied the facts needed to calculate deadlines.
@@ -200,6 +205,12 @@ pub enum ClockError {
         /// The value.
         value: String,
     },
+    /// The exact installed regulation pack is missing or unreadable.
+    #[error("could not read the CRA reporting pack: {detail}")]
+    PackUnavailable {
+        /// The pack lookup diagnostic.
+        detail: String,
+    },
 }
 
 impl ClockError {
@@ -208,6 +219,7 @@ impl ClockError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::BadInstant { .. } => "clock.bad_instant",
+            Self::PackUnavailable { .. } => "clock.pack_unavailable",
         }
     }
 }
@@ -296,10 +308,11 @@ fn optional(field: &str, value: Option<&String>) -> Result<Option<PrimitiveDateT
 }
 
 struct Plan {
-    label: &'static str,
-    basis: &'static str,
-    recipient: &'static str,
-    contents: &'static [&'static str],
+    label: String,
+    pack_ref: String,
+    basis: String,
+    recipient: String,
+    contents: Vec<String>,
     due: Due,
 }
 
@@ -309,18 +322,34 @@ enum Due {
     None,
 }
 
-fn plans(case: &Case, aware: PrimitiveDateTime) -> Result<Vec<Plan>, ClockError> {
+fn plans(
+    case: &Case,
+    aware: PrimitiveDateTime,
+    modules_root: Option<&Path>,
+) -> Result<Vec<Plan>, ClockError> {
     let sent = optional("notification_sent_at", case.notification_sent_at.as_ref())?;
     let fix = optional("fix_available_at", case.fix_available_at.as_ref())?;
     let handled = optional("handled_at", case.handled_at.as_ref())?;
+    let records = packs::records().map_err(|detail| ClockError::PackUnavailable { detail })?;
     let mut stages = Vec::new();
-    for record in packs::RECORDS
-        .iter()
-        .filter(|record| record.regime == case.regime)
-    {
-        let due = match record.deadline {
-            packs::Deadline::AwareHours(count) => Due::At(hours(aware, count)),
-            packs::Deadline::FixDays(count) => fix.map_or(
+    for record in records.iter().filter(|record| record.regime == case.regime) {
+        let deadline = match record.deadline {
+            packs::Deadline::ClauseTitle => {
+                let clause_id =
+                    record
+                        .clause_id
+                        .as_deref()
+                        .ok_or_else(|| ClockError::PackUnavailable {
+                            detail: format!("{} has no source clause key", record.clause),
+                        })?;
+                packs::cra_deadline(clause_id, modules_root)
+                    .map_err(|detail| ClockError::PackUnavailable { detail })?
+            }
+            other => other,
+        };
+        let due = match deadline {
+            packs::Deadline::AwareHours { hours: count } => Due::At(hours(aware, count)),
+            packs::Deadline::FixDays { days: count } => fix.map_or(
                 Due::WaitsOn("the time a corrective or mitigating measure is available"),
                 |fix| Due::At(days(fix, count)),
             ),
@@ -328,9 +357,16 @@ fn plans(case: &Case, aware: PrimitiveDateTime) -> Result<Vec<Plan>, ClockError>
                 .map_or(Due::WaitsOn("the time the notification is sent"), |sent| {
                     Due::At(one_month_after(sent))
                 }),
-            packs::Deadline::TrustAwareHours { ordinary, trust } => Due::At(hours(
+            packs::Deadline::TrustAwareHours {
+                ordinary_hours,
+                trust_hours,
+            } => Due::At(hours(
                 aware,
-                if case.trust_service { trust } else { ordinary },
+                if case.trust_service {
+                    trust_hours
+                } else {
+                    ordinary_hours
+                },
             )),
             packs::Deadline::OnRequest => Due::None,
             packs::Deadline::HandledMonth => match handled {
@@ -338,13 +374,15 @@ fn plans(case: &Case, aware: PrimitiveDateTime) -> Result<Vec<Plan>, ClockError>
                 None => continue,
             },
             packs::Deadline::CipAttemptNextDay => Due::At(end_of_next_day(aware)),
-            packs::Deadline::InformationDays(_) => continue,
+            packs::Deadline::InformationDays { .. } => continue,
+            packs::Deadline::ClauseTitle => continue,
         };
         stages.push(Plan {
-            label: record.label,
-            basis: record.clause,
-            recipient: record.recipient,
-            contents: record.contents,
+            label: record.stage.clone(),
+            pack_ref: record.pack_ref.clone(),
+            basis: record.clause.clone(),
+            recipient: record.recipient.clone(),
+            contents: record.contents.clone(),
             due,
         });
     }
@@ -356,33 +394,48 @@ fn plans(case: &Case, aware: PrimitiveDateTime) -> Result<Vec<Plan>, ClockError>
 ///
 /// # Errors
 ///
-/// [`ClockError::BadInstant`] when `as_of` or a case instant is malformed.
+/// [`ClockError::BadInstant`] when `as_of` or a case instant is malformed,
+/// [`ClockError::PackUnavailable`] when CRA pack data is absent or inconsistent.
 #[implements("FR-262")]
 pub fn read(case: &Case, notices: &[NoticeRow], as_of: &str) -> Result<Clock, ClockError> {
+    read_with_pack_root(case, notices, as_of, None)
+}
+
+/// Read the clock using the installed CRA clause pack under `modules_root`.
+/// `None` uses the ambient module install location.
+#[implements("FR-262")]
+pub fn read_with_pack_root(
+    case: &Case,
+    notices: &[NoticeRow],
+    as_of: &str,
+    modules_root: Option<&Path>,
+) -> Result<Clock, ClockError> {
     let now = instant("as_of", as_of)?;
     let aware = instant("aware_at", &case.aware_at)?;
     let mut stages = Vec::new();
-    for plan in plans(case, aware)? {
+    for plan in plans(case, aware, modules_root)? {
         stages.push(stage(plan, notices, now));
     }
     if matches!(
         case.regime,
         Regime::Cip008Reportable | Regime::Cip008Attempt
     ) {
-        let update_pack = packs::RECORDS.iter().find(|record| {
+        let records = packs::records().map_err(|detail| ClockError::PackUnavailable { detail })?;
+        let update_pack = records.iter().find(|record| {
             record.regime == case.regime
-                && matches!(record.deadline, packs::Deadline::InformationDays(_))
+                && matches!(record.deadline, packs::Deadline::InformationDays { .. })
         });
         for (index, at) in case.new_information_at.iter().enumerate() {
             let determined = instant(&format!("new_information_at[{index}]"), at)?;
             if let Some(pack) = update_pack {
-                if let packs::Deadline::InformationDays(count) = pack.deadline {
+                if let packs::Deadline::InformationDays { days: count } = pack.deadline {
                     stages.push(stage(
                         Plan {
-                            label: pack.label,
-                            basis: pack.clause,
-                            recipient: pack.recipient,
-                            contents: pack.contents,
+                            label: pack.stage.clone(),
+                            pack_ref: pack.pack_ref.clone(),
+                            basis: pack.clause.clone(),
+                            recipient: pack.recipient.clone(),
+                            contents: pack.contents.clone(),
                             due: Due::At(days(determined, count)),
                         },
                         &notices_after(notices, determined),
@@ -423,6 +476,16 @@ pub fn read(case: &Case, notices: &[NoticeRow], as_of: &str) -> Result<Clock, Cl
 /// Missing `Regime` or `Aware at` yields an explicit unresolved result.
 #[implements("FR-262")]
 pub fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError> {
+    read_record_with_pack_root(record, as_of, None)
+}
+
+/// Read a record with an explicit installed module root.
+#[implements("FR-262")]
+pub fn read_record_with_pack_root(
+    record: &str,
+    as_of: &str,
+    modules_root: Option<&Path>,
+) -> Result<RecordClock, ClockError> {
     let incident = record
         .lines()
         .find_map(|line| line.strip_prefix("id: ").map(str::trim))
@@ -430,6 +493,12 @@ pub fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError>
         .to_owned();
     let fields = reporting_fields(record);
     let mut unresolved = Vec::new();
+    let reporting_schema = record
+        .lines()
+        .find_map(|line| line.strip_prefix("reporting_clock_schema:").map(str::trim));
+    if reporting_schema != Some("quoin.reporting-clock/v1") {
+        unresolved.push("Reporting clock schema quoin.reporting-clock/v1".to_owned());
+    }
     let regime = fields.get("regime").and_then(|value| parse_regime(value));
     if regime.is_none() {
         unresolved.push("Regime applicability decision".to_owned());
@@ -438,11 +507,16 @@ pub fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError>
     if aware_at.is_none() {
         unresolved.push("Aware at".to_owned());
     }
+    let decided_by = optional_field(&fields, "applicability decided by");
+    if decided_by.is_none() {
+        unresolved.push("Applicability decided by".to_owned());
+    }
     let now = format_instant(instant("as_of", as_of)?);
     if !unresolved.is_empty() {
         return Ok(RecordClock {
             schema: SCHEMA,
             incident,
+            applicability_decided_by: decided_by,
             as_of: now,
             status: RecordStatus::Unresolved,
             unresolved,
@@ -451,8 +525,14 @@ pub fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError>
     }
     let case = Case {
         case: incident.clone(),
-        regime: regime.unwrap_or(Regime::CraSevereIncident),
-        aware_at: aware_at.cloned().unwrap_or_default(),
+        regime: regime.ok_or_else(|| ClockError::PackUnavailable {
+            detail: "regime was unresolved after the unresolved result check".to_owned(),
+        })?,
+        aware_at: aware_at
+            .cloned()
+            .ok_or_else(|| ClockError::PackUnavailable {
+                detail: "aware-at was unresolved after the unresolved result check".to_owned(),
+            })?,
         notification_sent_at: optional_field(&fields, "notification sent at"),
         fix_available_at: optional_field(&fields, "fix available at"),
         handled_at: optional_field(&fields, "handled at"),
@@ -469,10 +549,11 @@ pub fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError>
                     .collect()
             }),
     };
-    let clock = read(&case, &notice_rows(record), as_of)?;
+    let clock = read_with_pack_root(&case, &notice_rows(record), as_of, modules_root)?;
     Ok(RecordClock {
         schema: SCHEMA,
         incident,
+        applicability_decided_by: decided_by,
         as_of: clock.as_of.clone(),
         status: RecordStatus::Resolved,
         unresolved,
@@ -538,6 +619,7 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
         .iter()
         .filter(|row| row.stage == plan.label)
         .filter_map(|row| parse_instant(&row.sent).map(|at| (at, row.sent.clone())))
+        .filter(|(sent, _)| *sent <= now)
         .min_by_key(|(at, _)| *at);
     let (due, waits_on) = match plan.due {
         Due::At(at) => (Some(at), None),
@@ -554,16 +636,13 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
         (None, Some(_), _) => Status::Due,
     };
     Stage {
-        label: plan.label.to_owned(),
-        basis: plan.basis.to_owned(),
+        label: plan.label,
+        pack_ref: plan.pack_ref,
+        basis: plan.basis,
         due: due.map(format_instant),
         waits_on,
-        recipient: plan.recipient.to_owned(),
-        contents: plan
-            .contents
-            .iter()
-            .map(|line| (*line).to_owned())
-            .collect(),
+        recipient: plan.recipient,
+        contents: plan.contents,
         status,
         sent: sent.map(|(_, text)| text),
         minutes_left: due
@@ -644,8 +723,8 @@ pub fn render_markdown(clock: &Clock) -> String {
     for note in &clock.notes {
         let _ = writeln!(out, "Note: {}\n", escape(note));
     }
-    let _ = writeln!(out, "| Report | Basis | Due | Status | Sent |");
-    let _ = writeln!(out, "|---|---|---|---|---|");
+    let _ = writeln!(out, "| Report | Pack | Basis | Due | Status | Sent |");
+    let _ = writeln!(out, "|---|---|---|---|---|---|");
     for stage in &clock.stages {
         let due = stage
             .due
@@ -662,8 +741,9 @@ pub fn render_markdown(clock: &Clock) -> String {
         };
         let _ = writeln!(
             out,
-            "| {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} |",
             escape(&stage.label),
+            escape(&stage.pack_ref),
             escape(&stage.basis),
             escape(&due),
             escape(&status),

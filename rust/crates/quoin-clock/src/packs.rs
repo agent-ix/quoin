@@ -1,231 +1,141 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Regulation-pack reporting data, keyed by the clause that states each duty.
+//! Loader for clause-keyed reporting pack data.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
 
 use super::Regime;
 
+const REPORTING_PACKS: &str = include_str!("../packs/reporting-rules-v1.json");
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportingPacks {
+    schema: String,
+    records: Vec<PackRecord>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PackRecord {
     pub regime: Regime,
-    pub label: &'static str,
-    pub clause: &'static str,
-    pub recipient: &'static str,
-    pub contents: &'static [&'static str],
+    pub pack_ref: String,
+    pub stage: String,
+    pub clause: String,
+    pub clause_id: Option<String>,
+    pub recipient: String,
+    pub contents: Vec<String>,
     pub deadline: Deadline,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Deadline {
-    AwareHours(i64),
-    FixDays(i64),
+    ClauseTitle,
+    AwareHours {
+        hours: i64,
+    },
+    FixDays {
+        days: i64,
+    },
     AfterNotificationMonth,
-    TrustAwareHours { ordinary: i64, trust: i64 },
+    TrustAwareHours {
+        ordinary_hours: i64,
+        trust_hours: i64,
+    },
     OnRequest,
     HandledMonth,
     CipAttemptNextDay,
-    InformationDays(i64),
+    InformationDays {
+        days: i64,
+    },
 }
 
-const CRA_RECIPIENT: &str = "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)";
-const NIS2_RECIPIENT: &str =
-    "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))";
-const CIP_RECIPIENT: &str = "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)";
+/// Parse the embedded per-regime data records, failing closed on a schema drift.
+pub(super) fn records() -> Result<Vec<PackRecord>, String> {
+    let pack: ReportingPacks =
+        serde_json::from_str(REPORTING_PACKS).map_err(|error| error.to_string())?;
+    if pack.schema != "quoin.reporting-packs/v1" {
+        return Err(format!(
+            "unsupported reporting pack schema `{}`",
+            pack.schema
+        ));
+    }
+    Ok(pack.records)
+}
 
-const CRA_EXPLOIT_EARLY: &[&str] =
-    &["Where applicable, the Member States where the manufacturer knows the product is available"];
-const CRA_EXPLOIT_NOTICE: &[&str] = &[
-    "General information about the product",
-    "The general nature of the exploit and of the vulnerability",
-    "Corrective or mitigating measures taken, and those users can take",
-    "Where applicable, how sensitive the manufacturer considers the information",
-];
-const CRA_EXPLOIT_FINAL: &[&str] = &[
-    "A description of the vulnerability, with its severity and impact",
-    "Where available, information on any malicious actor exploiting it",
-    "Details of the security update or other corrective measures made available",
-];
-const CRA_SEVERE_EARLY: &[&str] = &[
-    "At least whether the incident is suspected to be caused by unlawful or malicious acts",
-    "Where applicable, the Member States where the product is known to be available",
-];
-const CRA_SEVERE_NOTICE: &[&str] = &[
-    "General information on the nature of the incident",
-    "An initial assessment of the incident",
-    "Corrective or mitigating measures taken, and those users can take",
-    "Where applicable, how sensitive the manufacturer considers the information",
-];
-const CRA_SEVERE_FINAL: &[&str] = &[
-    "A detailed description of the incident, with its severity and impact",
-    "The type of threat or root cause likely to have triggered it",
-    "Applied and ongoing mitigation measures",
-];
-const NIS2_EARLY: &[&str] = &[
-    "Whether the incident is suspected to be caused by unlawful or malicious acts",
-    "Whether it could have a cross-border impact",
-];
-const NIS2_NOTICE: &[&str] = &[
-    "An update of the early warning",
-    "An initial assessment, with severity and impact",
-    "Indicators of compromise, where available",
-];
-const NIS2_INTERMEDIATE: &[&str] = &["Relevant status updates, when the CSIRT or authority asks"];
-const NIS2_FINAL: &[&str] = &[
-    "A detailed description of the incident, with severity and impact",
-    "The type of threat or root cause likely to have triggered it",
-    "Applied and ongoing mitigation measures",
-    "Where applicable, the cross-border impact",
-];
-const NIS2_HANDLED_FINAL: &[&str] = &[
-    "The final report, when the incident was still ongoing when it first fell due; a progress report is due at that first date",
-];
-const CIP_CONTENTS: &[&str] = &[
-    "Functional impact, to the extent known",
-    "Attack vector used, to the extent known",
-    "Level of intrusion achieved or attempted, to the extent known",
-];
-const CRA_USER_NOTICE: &[&str] = &[
-    "The vulnerability or incident",
-    "Risk-mitigation and corrective measures users can deploy",
-];
+/// Read a reporting deadline from the exact installed CRA clause-set title.
+pub(super) fn cra_deadline(clause: &str, modules_root: Option<&Path>) -> Result<Deadline, String> {
+    let discovered_root = std::env::var_os("IX_FILAMENT_MODULES_PATH")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let home_dir = std::env::var_os("HOME").map(PathBuf::from);
+            let ix_home = quoin_modules::IxHome::resolve(
+                std::env::var("IX_HOME").ok().as_deref(),
+                home_dir.as_deref().map(PathBuf::as_path),
+            );
+            ix_home.modules_dir()
+        });
+    let path = modules_root
+        .unwrap_or(&discovered_root)
+        .join("spec-objects-security")
+        .join("clauses/eu-cra-2024-2847.json");
+    let metadata =
+        std::fs::metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if metadata.len() > 1 << 20 {
+        return Err(format!("{}: clause set is over 1 MiB", path.display()));
+    }
+    let bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let set: ClauseSet = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if set.schema_version != "clause-set-v1"
+        || set.authority != "eu"
+        || set.id != "cra-2024-2847"
+        || set.version != "2024-11-20"
+    {
+        return Err(
+            "installed CRA clause set identity/version did not match eu/cra-2024-2847@2024-11-20"
+                .to_owned(),
+        );
+    }
+    let title = set
+        .clauses
+        .iter()
+        .find(|item| item.id == clause)
+        .map(|item| item.title.as_str())
+        .ok_or_else(|| format!("CRA clause set has no `{clause}` clause"))?;
+    if title.contains("within 24 hours") {
+        Ok(Deadline::AwareHours { hours: 24 })
+    } else if title.contains("within 72 hours") {
+        Ok(Deadline::AwareHours { hours: 72 })
+    } else if title.contains("14 days from available fix or mitigation") {
+        Ok(Deadline::FixDays { days: 14 })
+    } else if title.contains("within a month of notification") {
+        Ok(Deadline::AfterNotificationMonth)
+    } else if clause == "Art14(8)" && title.contains("impacted users") {
+        Ok(Deadline::OnRequest)
+    } else {
+        Err(format!(
+            "CRA clause `{clause}` has unsupported reporting title `{title}`"
+        ))
+    }
+}
 
-pub(super) const RECORDS: &[PackRecord] = &[
-    PackRecord {
-        regime: Regime::CraExploitedVulnerability,
-        label: "CRA early warning",
-        clause: "CRA Art 14(2)(a)",
-        recipient: CRA_RECIPIENT,
-        contents: CRA_EXPLOIT_EARLY,
-        deadline: Deadline::AwareHours(24),
-    },
-    PackRecord {
-        regime: Regime::CraExploitedVulnerability,
-        label: "CRA notification",
-        clause: "CRA Art 14(2)(b)",
-        recipient: CRA_RECIPIENT,
-        contents: CRA_EXPLOIT_NOTICE,
-        deadline: Deadline::AwareHours(72),
-    },
-    PackRecord {
-        regime: Regime::CraExploitedVulnerability,
-        label: "CRA final report",
-        clause: "CRA Art 14(2)(c)",
-        recipient: CRA_RECIPIENT,
-        contents: CRA_EXPLOIT_FINAL,
-        deadline: Deadline::FixDays(14),
-    },
-    PackRecord {
-        regime: Regime::CraExploitedVulnerability,
-        label: "CRA user notice",
-        clause: "CRA Art 14(8)",
-        recipient: "The impacted users and, where appropriate, all users; machine-readable where appropriate",
-        contents: CRA_USER_NOTICE,
-        deadline: Deadline::OnRequest,
-    },
-    PackRecord {
-        regime: Regime::CraSevereIncident,
-        label: "CRA early warning",
-        clause: "CRA Art 14(4)(a)",
-        recipient: CRA_RECIPIENT,
-        contents: CRA_SEVERE_EARLY,
-        deadline: Deadline::AwareHours(24),
-    },
-    PackRecord {
-        regime: Regime::CraSevereIncident,
-        label: "CRA notification",
-        clause: "CRA Art 14(4)(b)",
-        recipient: CRA_RECIPIENT,
-        contents: CRA_SEVERE_NOTICE,
-        deadline: Deadline::AwareHours(72),
-    },
-    PackRecord {
-        regime: Regime::CraSevereIncident,
-        label: "CRA final report",
-        clause: "CRA Art 14(4)(c)",
-        recipient: CRA_RECIPIENT,
-        contents: CRA_SEVERE_FINAL,
-        deadline: Deadline::AfterNotificationMonth,
-    },
-    PackRecord {
-        regime: Regime::CraSevereIncident,
-        label: "CRA user notice",
-        clause: "CRA Art 14(8)",
-        recipient: "The impacted users and, where appropriate, all users; machine-readable where appropriate",
-        contents: CRA_USER_NOTICE,
-        deadline: Deadline::OnRequest,
-    },
-    PackRecord {
-        regime: Regime::Nis2SignificantIncident,
-        label: "NIS2 early warning",
-        clause: "NIS2 Art 23(4)(a)",
-        recipient: NIS2_RECIPIENT,
-        contents: NIS2_EARLY,
-        deadline: Deadline::AwareHours(24),
-    },
-    PackRecord {
-        regime: Regime::Nis2SignificantIncident,
-        label: "NIS2 notification",
-        clause: "NIS2 Art 23(4)(b)",
-        recipient: NIS2_RECIPIENT,
-        contents: NIS2_NOTICE,
-        deadline: Deadline::TrustAwareHours {
-            ordinary: 72,
-            trust: 24,
-        },
-    },
-    PackRecord {
-        regime: Regime::Nis2SignificantIncident,
-        label: "NIS2 intermediate report",
-        clause: "NIS2 Art 23(4)(c)",
-        recipient: NIS2_RECIPIENT,
-        contents: NIS2_INTERMEDIATE,
-        deadline: Deadline::OnRequest,
-    },
-    PackRecord {
-        regime: Regime::Nis2SignificantIncident,
-        label: "NIS2 final report",
-        clause: "NIS2 Art 23(4)(d)",
-        recipient: NIS2_RECIPIENT,
-        contents: NIS2_FINAL,
-        deadline: Deadline::AfterNotificationMonth,
-    },
-    PackRecord {
-        regime: Regime::Nis2SignificantIncident,
-        label: "NIS2 final report after handling",
-        clause: "NIS2 Art 23(4)(e)",
-        recipient: NIS2_RECIPIENT,
-        contents: NIS2_HANDLED_FINAL,
-        deadline: Deadline::HandledMonth,
-    },
-    PackRecord {
-        regime: Regime::Cip008Reportable,
-        label: "CIP-008 initial notification",
-        clause: "CIP-008-6 R4 Part 4.2",
-        recipient: CIP_RECIPIENT,
-        contents: CIP_CONTENTS,
-        deadline: Deadline::AwareHours(1),
-    },
-    PackRecord {
-        regime: Regime::Cip008Attempt,
-        label: "CIP-008 initial notification",
-        clause: "CIP-008-6 R4 Part 4.2",
-        recipient: CIP_RECIPIENT,
-        contents: CIP_CONTENTS,
-        deadline: Deadline::CipAttemptNextDay,
-    },
-    PackRecord {
-        regime: Regime::Cip008Reportable,
-        label: "CIP-008 update",
-        clause: "CIP-008-6 R4 Part 4.3",
-        recipient: CIP_RECIPIENT,
-        contents: CIP_CONTENTS,
-        deadline: Deadline::InformationDays(7),
-    },
-    PackRecord {
-        regime: Regime::Cip008Attempt,
-        label: "CIP-008 update",
-        clause: "CIP-008-6 R4 Part 4.3",
-        recipient: CIP_RECIPIENT,
-        contents: CIP_CONTENTS,
-        deadline: Deadline::InformationDays(7),
-    },
-];
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClauseSet {
+    schema_version: String,
+    authority: String,
+    id: String,
+    version: String,
+    clauses: Vec<Clause>,
+}
+
+#[derive(Deserialize)]
+struct Clause {
+    id: String,
+    title: String,
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "clause-set-v1",
+  "authority": "eu",
+  "id": "cra-2024-2847",
+  "title": "EU Cyber Resilience Act",
+  "version": "2024-11-20",
+  "clauses": [
+    {"id": "Art14(2)(a)", "force": "mandatory", "title": "Active exploit early warning within 24 hours", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(2)(b)", "force": "mandatory", "title": "Active exploit notification within 72 hours", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(2)(c)", "force": "mandatory", "title": "Final report due 14 days from available fix or mitigation", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(4)(a)", "force": "mandatory", "title": "Severe incident early warning within 24 hours", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(4)(b)", "force": "mandatory", "title": "Severe incident notification within 72 hours", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(4)(c)", "force": "mandatory", "title": "Incident final report within a month of notification", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(8)", "force": "mandatory", "title": "Warn impacted users and communicate mitigations", "expectedOutputs": ["reporting-evidence"]}
+  ]
+}

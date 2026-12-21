@@ -1,0 +1,175 @@
+{
+  "schema": "quoin.reporting-packs/v1",
+  "records": [
+    {
+      "regime": "cra-exploited-vulnerability",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA early warning",
+      "clause": "CRA Art 14(2)(a)",
+      "clause_id": "Art14(2)(a)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["Where applicable, the Member States where the manufacturer knows the product is available"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-exploited-vulnerability",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA notification",
+      "clause": "CRA Art 14(2)(b)",
+      "clause_id": "Art14(2)(b)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["General information about the product", "The general nature of the exploit and of the vulnerability", "Corrective or mitigating measures taken, and those users can take", "Where applicable, how sensitive the manufacturer considers the information"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-exploited-vulnerability",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA final report",
+      "clause": "CRA Art 14(2)(c)",
+      "clause_id": "Art14(2)(c)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["A description of the vulnerability, with its severity and impact", "Where available, information on any malicious actor exploiting it", "Details of the security update or other corrective measures made available"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-exploited-vulnerability",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA user notice",
+      "clause": "CRA Art 14(8)",
+      "clause_id": "Art14(8)",
+      "recipient": "The impacted users and, where appropriate, all users; machine-readable where appropriate",
+      "contents": ["The vulnerability or incident", "Risk-mitigation and corrective measures users can deploy"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-severe-incident",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA early warning",
+      "clause": "CRA Art 14(4)(a)",
+      "clause_id": "Art14(4)(a)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["At least whether the incident is suspected to be caused by unlawful or malicious acts", "Where applicable, the Member States where the product is known to be available"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-severe-incident",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA notification",
+      "clause": "CRA Art 14(4)(b)",
+      "clause_id": "Art14(4)(b)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["General information on the nature of the incident", "An initial assessment of the incident", "Corrective or mitigating measures taken, and those users can take", "Where applicable, how sensitive the manufacturer considers the information"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-severe-incident",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA final report",
+      "clause": "CRA Art 14(4)(c)",
+      "clause_id": "Art14(4)(c)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["A detailed description of the incident, with its severity and impact", "The type of threat or root cause likely to have triggered it", "Applied and ongoing mitigation measures"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "cra-severe-incident",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA user notice",
+      "clause": "CRA Art 14(8)",
+      "clause_id": "Art14(8)",
+      "recipient": "The impacted users and, where appropriate, all users; machine-readable where appropriate",
+      "contents": ["The vulnerability or incident", "Risk-mitigation and corrective measures users can deploy"],
+      "deadline": {"kind": "clause_title"}
+    },
+    {
+      "regime": "nis2-significant-incident",
+      "pack_ref": "eu/nis2-2022-2555@2022-12-27",
+      "stage": "NIS2 early warning",
+      "clause": "NIS2 Art 23(4)(a)",
+      "clause_id": null,
+      "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
+      "contents": ["Whether the incident is suspected to be caused by unlawful or malicious acts", "Whether it could have a cross-border impact"],
+      "deadline": {"kind": "aware_hours", "hours": 24}
+    },
+    {
+      "regime": "nis2-significant-incident",
+      "pack_ref": "eu/nis2-2022-2555@2022-12-27",
+      "stage": "NIS2 notification",
+      "clause": "NIS2 Art 23(4)(b)",
+      "clause_id": null,
+      "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
+      "contents": ["An update of the early warning", "An initial assessment, with severity and impact", "Indicators of compromise, where available"],
+      "deadline": {"kind": "trust_aware_hours", "ordinary_hours": 72, "trust_hours": 24}
+    },
+    {
+      "regime": "nis2-significant-incident",
+      "pack_ref": "eu/nis2-2022-2555@2022-12-27",
+      "stage": "NIS2 intermediate report",
+      "clause": "NIS2 Art 23(4)(c)",
+      "clause_id": null,
+      "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
+      "contents": ["Relevant status updates, when the CSIRT or authority asks"],
+      "deadline": {"kind": "on_request"}
+    },
+    {
+      "regime": "nis2-significant-incident",
+      "pack_ref": "eu/nis2-2022-2555@2022-12-27",
+      "stage": "NIS2 final report",
+      "clause": "NIS2 Art 23(4)(d)",
+      "clause_id": null,
+      "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
+      "contents": ["A detailed description of the incident, with severity and impact", "The type of threat or root cause likely to have triggered it", "Applied and ongoing mitigation measures", "Where applicable, the cross-border impact"],
+      "deadline": {"kind": "after_notification_month"}
+    },
+    {
+      "regime": "nis2-significant-incident",
+      "pack_ref": "eu/nis2-2022-2555@2022-12-27",
+      "stage": "NIS2 final report after handling",
+      "clause": "NIS2 Art 23(4)(e)",
+      "clause_id": null,
+      "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
+      "contents": ["The final report, when the incident was still ongoing when it first fell due; a progress report is due at that first date"],
+      "deadline": {"kind": "handled_month"}
+    },
+    {
+      "regime": "cip008-reportable",
+      "pack_ref": "nerc/cip-008-6",
+      "stage": "CIP-008 initial notification",
+      "clause": "CIP-008-6 R4 Part 4.2",
+      "clause_id": null,
+      "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
+      "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
+      "deadline": {"kind": "aware_hours", "hours": 1}
+    },
+    {
+      "regime": "cip008-attempt",
+      "pack_ref": "nerc/cip-008-6",
+      "stage": "CIP-008 initial notification",
+      "clause": "CIP-008-6 R4 Part 4.2",
+      "clause_id": null,
+      "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
+      "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
+      "deadline": {"kind": "cip_attempt_next_day"}
+    },
+    {
+      "regime": "cip008-reportable",
+      "pack_ref": "nerc/cip-008-6",
+      "stage": "CIP-008 update",
+      "clause": "CIP-008-6 R4 Part 4.3",
+      "clause_id": null,
+      "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
+      "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
+      "deadline": {"kind": "information_days", "days": 7}
+    },
+    {
+      "regime": "cip008-attempt",
+      "pack_ref": "nerc/cip-008-6",
+      "stage": "CIP-008 update",
+      "clause": "CIP-008-6 R4 Part 4.3",
+      "clause_id": null,
+      "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
+      "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
+      "deadline": {"kind": "information_days", "days": 7}
+    }
+  ]
+}

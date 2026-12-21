@@ -13,9 +13,10 @@
 
 use ix_trace_rs::trace;
 use quoin_clock::{
-    Case, ClockError, RecordStatus, Regime, Stage, Status, notice_rows, read, read_record,
-    render_markdown,
+    Case, Clock, ClockError, NoticeRow, RecordClock, RecordStatus, Regime, Stage, Status,
+    notice_rows, read_record_with_pack_root, read_with_pack_root, render_markdown,
 };
+use std::path::Path;
 
 fn case(regime: Regime, aware_at: &str) -> Case {
     Case {
@@ -32,6 +33,21 @@ fn case(regime: Regime, aware_at: &str) -> Case {
 
 fn stage<'a>(stages: &'a [Stage], label: &str) -> &'a Stage {
     stages.iter().find(|stage| stage.label == label).unwrap()
+}
+
+fn read(case: &Case, notices: &[NoticeRow], as_of: &str) -> Result<Clock, ClockError> {
+    read_with_pack_root(case, notices, as_of, Some(cra_module_root()))
+}
+
+fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError> {
+    read_record_with_pack_root(record, as_of, Some(cra_module_root()))
+}
+
+fn cra_module_root() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/cra-module"
+    ))
 }
 
 const RECORD: &str = "---\nid: INC-900\ntype: incident\n---\n# INC-900\n\n## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | coordinator CSIRT and ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP ref 1 |\n| CRA notification | coordinator CSIRT and ENISA | regulator | 2026-12-04T09:00Z | 2026-12-04T12:30Z | SRP ref 1 |\n";
@@ -88,11 +104,29 @@ fn notice_rows_in_the_incident_record_count_for_their_stage() {
 }
 
 #[test]
+#[trace("FR-262-AC-4")]
+fn a_notice_sent_after_the_clock_read_is_not_visible_historically() {
+    let clock = read(
+        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &notice_rows(RECORD),
+        "2026-12-04T09:00Z",
+    )
+    .unwrap();
+    let notification = stage(&clock.stages, "CRA notification");
+    assert_eq!(notification.status, Status::Overdue);
+    assert!(notification.sent.is_none());
+}
+
+#[test]
 #[trace("FR-262-AC-4", "FR-262-AC-7")]
 fn record_fields_resolve_and_same_recipient_notices_use_stage() {
     let result = read_record(include_str!("fixtures/incident-v1.md"), "2026-12-04T11:00Z").unwrap();
     assert_eq!(result.status, RecordStatus::Resolved);
     let clock = result.clock.unwrap();
+    assert_eq!(
+        stage(&clock.stages, "CRA early warning").pack_ref,
+        "eu/cra-2024-2847@2024-11-20"
+    );
     assert_eq!(
         stage(&clock.stages, "CRA early warning").status,
         Status::SentOnTime
@@ -118,6 +152,29 @@ fn missing_applicability_or_awareness_is_unresolved() {
             .contains(&"Regime applicability decision".to_owned())
     );
     assert!(result.unresolved.contains(&"Aware at".to_owned()));
+    assert!(
+        result
+            .unresolved
+            .contains(&"Applicability decided by".to_owned())
+    );
+    assert!(
+        result
+            .unresolved
+            .contains(&"Reporting clock schema quoin.reporting-clock/v1".to_owned())
+    );
+}
+
+#[test]
+#[trace("FR-262-AC-1")]
+fn a_missing_cra_pack_is_a_named_refusal_without_an_embedded_fallback() {
+    let error = read_with_pack_root(
+        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-01T10:00Z",
+        Some(Path::new("/missing-cra-module-root")),
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "clock.pack_unavailable");
 }
 
 #[test]
@@ -232,6 +289,7 @@ fn a_malformed_instant_is_refused_and_the_report_is_deterministic() {
     .unwrap();
     let markdown = render_markdown(&clock);
     assert_eq!(markdown, render_markdown(&clock));
-    assert!(markdown.contains("| CRA early warning | CRA Art 14\\(2\\)\\(a\\) | 2026-12-02T09:00:00Z | overdue by 1 h 0 min | - |"));
-    assert!(markdown.contains("| CRA notification | regulator | 2026-12-04T09:00:00Z |  |  |"));
+    assert!(markdown.contains("| CRA early warning | eu/cra-2024-2847@2024-11-20 | CRA Art 14\\(2\\)\\(a\\) | 2026-12-02T09:00:00Z | overdue by 1 h 0 min | - |"));
+    assert!(markdown.contains("| Stage | Recipient | Kind | Due | Sent | Reference |"));
+    assert!(markdown.contains("| CRA notification | The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform \\(CRA Art 14\\(1\\), \\(3\\), \\(7\\), Art 16\\) | regulator | 2026-12-04T09:00:00Z |  |  |"));
 }

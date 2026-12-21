@@ -41,24 +41,34 @@ is adequate. It files nothing.
   columns and rows for `Regime`, `Applicability decided by`, `Aware at`,
   `Notification sent at`, `Fix available at`, `Handled at`, `Trust service`
   and `New information at`. Regime values are the explicit rule keys listed
-  below; instants use UTC. The regime choice and its named decision maker are
+  below: `cra-exploited-vulnerability`, `cra-severe-incident`,
+  `nis2-significant-incident`, `cip008-reportable` or `cip008-attempt`;
+  instants use UTC. The regime choice and its named decision maker are
   person-authored and reviewed as ordinary incident record edits.
-- Missing or unrecognized `Regime`, or missing `Aware at`, SHALL produce an
+- Missing or unsupported `reporting_clock_schema`, unrecognized `Regime`,
+  missing `Applicability decided by`, or missing `Aware at` SHALL produce an
   `unresolved` result naming the missing facts. The clock SHALL neither infer
   applicability nor refuse the whole record.
 - `--as-of <instant>` overrides the read instant; absent it, current UTC is
   used.
-- `--as-of <instant>` and `--json`.
+- `--pack-module <dir>` explicitly names the installed module root containing
+  `spec-objects-security/clauses/eu-cra-2024-2847.json`. Without it, the
+  module root is discovered from `IX_FILAMENT_MODULES_PATH`, then `IX_HOME` or
+  the user home default from quoin-modules. A missing or older installed module
+  is not silently replaced by compiled CRA rules.
+- `--json` selects canonical JSON output.
 
 Instants are `YYYY-MM-DDTHH:MM[:SS[.fff]]Z`, the form incident records use.
 
 ## Outputs
 
-- Markdown by default: a table of the reports with basis, due, status and
-  sent time; per report the recipient and contents; and, for reports due or
-  overdue, the Notices rows to add to the incident record.
-- With `--json`, one canonical JSON object with `schema`
-  `quoin.reporting-clock/v1`, the case, `as_of`, the stages and notes.
+- Markdown by default: a table of the reports with pack reference, basis, due,
+  status and sent time; per report the recipient and contents; and, for reports
+  due or overdue, the Notices rows to add to the incident record.
+- With `--json`, one canonical JSON `RecordClock` with `schema`
+  `quoin.reporting-clock/v1`, the incident id, recorded decision maker,
+  `as_of`, and `status`. A resolved result includes a nested `clock`; an
+  unresolved result includes named `unresolved` fields and omits `clock`.
 
 ## Behavior
 
@@ -90,21 +100,33 @@ Deadlines, each from the stated instant:
   reporting platform; for NIS2 the national CSIRT or competent authority; for
   CIP-008 E-ISAC and, under US jurisdiction, CISA.
 - Each report SHALL carry the contents its paragraph names, in our own words.
-- The regulation pack for each regime carries its clause reference, report
-  stage key, deadline rule, recipients and required contents. Deadline
-  calculation consumes those pack records rather than embedding rule facts in
-  the clock algorithm.
+- `rust/crates/quoin-clock/packs/reporting-rules-v1.json` carries reporting
+  pack records keyed by regime and clause reference: stage key, recipients,
+  required contents, and deadline rules for NIS2 and CIP-008. The clock parses
+  these records; it does not hold these rule facts in its calculation code.
+- CRA deadline data is read from the installed
+  `eu/cra-2024-2847@2024-11-20` clause set (`spec-objects-security`, FR-040).
+  Its clause titles are the source for the 24-hour, 72-hour, 14-day and
+  one-month rules. The reporting pack data records the stage, recipient and
+  content for each exact CRA clause id because the upstream `clause-set-v1`
+  schema has no fields for those values. A missing, stale or unsupported
+  clause set is refused with `clock.pack_unavailable`; there is no embedded
+  CRA deadline fallback.
 - A notice row counts for a report when its `Stage` cell exactly matches the
   pack's stage key and its `Sent` cell is an instant; the earliest such row
   counts. Recipient wording is not used for matching. A CIP-008 update counts
   only a row sent at or after its information was determined.
 - Status at `--as-of`: `sent_on_time`, `sent_late`, `overdue`, `due` (with
   minutes left), `waiting` (with what it waits on) or `no_deadline`.
+- JSON results carry `status: resolved` and a nested `clock` when the incident
+  has the required person-authored inputs. Otherwise they carry
+  `status: unresolved`, an `unresolved` list, and no `clock`.
 - A CRA case whose `aware_at` is before 2026-09-11 SHALL carry a note saying
   so. A CIP-008 attempt SHALL carry a note that the next day is computed in
   UTC.
 - A malformed instant is refused with `clock.bad_instant`; an unreadable or
-  invalid case with `clock.bad_input`.
+  invalid case with `clock.bad_input`. A missing installed CRA pack is refused
+  with `clock.pack_unavailable`.
 
 ## Acceptance Criteria
 
@@ -116,7 +138,29 @@ Deadlines, each from the stated instant:
 | FR-262-AC-4 | Notice rows read from an incident record's Notices table use exact Stage keys to mark reports sent on time or late, including two rows with the same recipient and different stages. | Test |
 | FR-262-AC-5 | Instants with and without seconds parse, malformed ones are refused with `clock.bad_instant`, and the Markdown is deterministic with the rows to add. | Test |
 | FR-262-AC-6 | A CRA case from before 2026-09-11 carries a note. | Test |
-| FR-262-AC-7 | `quoin clock INC-7` reads the conventional record path and current UTC; missing applicability or awareness returns unresolved with named missing facts. | Test |
+| FR-262-AC-7 | `quoin clock INC-7` reads the conventional record path and current UTC; missing/unsupported schema, applicability, decision maker or awareness returns unresolved with named missing facts. | Test |
+| FR-262-AC-8 | The CRA clock uses the exact installed clause-set version and title data, and refuses a missing or unsupported pack without an embedded fallback. | Test |
+
+## Incident record integration proposal
+
+The merged spec-objects-operational FR-007 Notices table has five columns and
+does not yet define a reporting-clock section. This feature proposes a
+`Stage` column and a `reporting_clock_schema: quoin.reporting-clock/v1`
+frontmatter extension, with regime, decision maker, awareness and subsequent
+timestamps in `## Reporting clock`. The fixture in
+`rust/crates/quoin-clock/tests/fixtures/incident-v1.md` demonstrates this
+proposal; it is not claimed to be the current FR-007 contract. PLAT-2400 has
+the requested contract alignment comment.
+
+## Dependencies
+
+- **Upstream**: spec-objects-security FR-040 / CRA clause set
+  `eu/cra-2024-2847@2024-11-20`; its current `clause-set-v1` schema supplies
+  clause IDs and titles only, so recipient/content field support remains an
+  upstream schema gap recorded on PLAT-2376. spec-objects-operational FR-007
+  has the merged five-column Notices table; Stage/reporting metadata proposal
+  and integration gap are recorded on PLAT-2400.
+- **Downstream**: PLAT-2425 (move the reporting clock into Dossier).
 
 ## Constraints
 

@@ -1,7 +1,7 @@
 ---
 id: INC-7
 type: incident
-schema_version: incident/v1
+reporting_clock_schema: quoin.reporting-clock/v1
 ---
 # INC-7
 

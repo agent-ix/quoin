@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
-use quoin_clock::{RecordStatus, read_record, render_markdown};
+use quoin_clock::{RecordStatus, read_record_with_pack_root, render_markdown};
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 
 /// The one-line summary, shared by the grammar and the root help catalogue.
@@ -33,6 +33,12 @@ pub(crate) fn command() -> Command {
                 .long("incident")
                 .value_name("FILE")
                 .help("Incident record file (defaults to spec/incidents/<id>.md)"),
+        )
+        .arg(
+            Arg::new("pack-module")
+                .long("pack-module")
+                .value_name("DIR")
+                .help("Module installation root (defaults to IX_FILAMENT_MODULES_PATH or IX_HOME)"),
         )
         .arg(
             Arg::new("as-of").long("as-of").value_name("INSTANT").help(
@@ -79,8 +85,18 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         Err(message) => return Ok(refused("clock.bad_input", message)),
     };
     let as_of = text("as-of").map(str::to_owned).unwrap_or_else(current_utc);
-    match read_record(&record_text, &as_of) {
+    let pack_module = text("pack-module").map(std::path::Path::new);
+    match read_record_with_pack_root(&record_text, &as_of, pack_module) {
         Ok(result) => {
+            if result.incident != incident_id {
+                return Ok(refused(
+                    "clock.bad_input",
+                    format!(
+                        "requested incident {incident_id}, but {incident_path} contains {}",
+                        result.incident
+                    ),
+                ));
+            }
             if result.status == RecordStatus::Unresolved {
                 let rendered = if arguments.get_flag("json") {
                     format!(
@@ -89,7 +105,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
                     )
                 } else {
                     format!(
-                        "# Reporting clock for {}\n\nUnresolved: {}. Record the regime applicability decision and aware-at time in `## Reporting clock`.\n",
+                        "# Reporting clock for {}\n\nUnresolved: {}. Record the regime applicability decision, decision maker, and aware-at time in `## Reporting clock`.\n",
                         result.incident,
                         result.unresolved.join(", ")
                     )
