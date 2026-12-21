@@ -16,6 +16,7 @@ use crate::error::SourceFailure;
 use crate::gap::{Gap, GapKind};
 use crate::markdown::{cell, unusable_input};
 use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
+use ix_trace_rs::implements;
 
 const DOCUMENT_ID: &str = "DOS-SEC";
 const NOT_STATED: &str = "not stated";
@@ -31,6 +32,7 @@ impl Generator for SecurityControlsGenerator {
         true
     }
 
+    #[implements("FR-249-AC-7")]
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "security-controls",
@@ -40,9 +42,19 @@ impl Generator for SecurityControlsGenerator {
         }
     }
 
+    #[implements("FR-249-AC-1")]
+    #[implements("FR-249-AC-2")]
+    #[implements("FR-249-AC-3")]
+    #[implements("FR-249-AC-4")]
+    #[implements("FR-249-AC-5")]
+    #[implements("FR-249-AC-6")]
+    #[implements("FR-249-AC-8")]
+    #[implements("FR-249-AC-9")]
+    #[implements("FR-249-AC-10")]
+    #[implements("FR-249-AC-11")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         let source = (self.0)(inputs)?;
-        render_security_controls(&source.records)
+        render_security_controls_with_clauses(&source.records, &inputs.security_control_clauses)
     }
 }
 
@@ -52,7 +64,24 @@ impl Generator for SecurityControlsGenerator {
 ///
 /// Returns the corpus source failure when the selected records include
 /// unreadable or malformed inputs.
+#[cfg(test)]
 pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, SourceFailure> {
+    render_security_controls_with_clauses(corpus, &[])
+}
+
+#[implements("FR-249-AC-1")]
+#[implements("FR-249-AC-2")]
+#[implements("FR-249-AC-3")]
+#[implements("FR-249-AC-4")]
+#[implements("FR-249-AC-5")]
+#[implements("FR-249-AC-6")]
+#[implements("FR-249-AC-8")]
+#[implements("FR-249-AC-9")]
+#[implements("FR-249-AC-10")]
+fn render_security_controls_with_clauses(
+    corpus: &Corpus,
+    required_clauses: &[String],
+) -> Result<Generated, SourceFailure> {
     if let Some(failure) = unusable_input("security-controls records", corpus) {
         return Err(failure);
     }
@@ -77,11 +106,12 @@ pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, Sou
     let mut body = String::from("# Security controls, access and data flows\n\n");
     let mut gaps = Vec::new();
     render_controls(&controls, &mut body, &mut gaps);
-    render_roles(&roles, &mut body, &mut gaps);
+    render_roles(&roles, &permissions, &mut body, &mut gaps);
     render_permissions(&permissions, &roles, &mut body, &mut gaps);
     render_audit_events(&audit_events, &mut body, &mut gaps);
     render_classifications(&classifications, &mut body);
-    render_flows(&flows, &controls, &mut body, &mut gaps);
+    render_flows(&flows, &controls, &classifications, &mut body, &mut gaps);
+    render_unmapped_clauses(&controls, required_clauses, &mut gaps);
     Ok(Generated {
         body,
         document_version: None,
@@ -89,6 +119,9 @@ pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, Sou
     })
 }
 
+#[implements("FR-249-AC-1")]
+#[implements("FR-249-AC-3")]
+#[implements("FR-249-AC-10")]
 fn render_controls(controls: &[&Document], body: &mut String, gaps: &mut Vec<Gap>) {
     body.push_str("## Controls\n\n");
     if controls.is_empty() {
@@ -157,15 +190,32 @@ fn render_controls(controls: &[&Document], body: &mut String, gaps: &mut Vec<Gap
     body.push('\n');
 }
 
-fn render_roles(roles: &[&Document], body: &mut String, gaps: &mut Vec<Gap>) {
+#[implements("FR-249-AC-4")]
+#[implements("FR-249-AC-9")]
+fn render_roles(
+    roles: &[&Document],
+    permissions: &[&Document],
+    body: &mut String,
+    gaps: &mut Vec<Gap>,
+) {
     body.push_str("## Roles\n\n");
     if roles.is_empty() {
         body.push_str(NONE_IN_SCOPE);
+        gaps.push(Gap::new(
+            GapKind::NoRole,
+            DOCUMENT_ID,
+            "no role record exists in the selected scope",
+        ));
         return;
     }
     body.push_str("| Role | Title | Grants |\n| --- | --- | --- |\n");
+    let permission_ids = permissions
+        .iter()
+        .map(|permission| permission.id.as_str())
+        .collect::<BTreeSet<_>>();
     for role in roles {
-        let grants = edge_targets(role, "grants");
+        let authored_grants = edge_targets(role, "grants");
+        let (grants, unresolved) = resolve_targets(&authored_grants, &permission_ids);
         let _ = writeln!(
             body,
             "| {} | {} | {} |",
@@ -183,10 +233,22 @@ fn render_roles(roles: &[&Document], body: &mut String, gaps: &mut Vec<Gap>) {
                 .for_element(&role.id),
             );
         }
+        for target in unresolved {
+            gaps.push(
+                Gap::new(
+                    GapKind::RolePermissionUnresolved,
+                    format!("{} -> {target}", role.id),
+                    "the role grants a permission outside the selected scope",
+                )
+                .for_element(&role.id),
+            );
+        }
     }
     body.push('\n');
 }
 
+#[implements("FR-249-AC-4")]
+#[implements("FR-249-AC-9")]
 fn render_permissions(
     permissions: &[&Document],
     roles: &[&Document],
@@ -196,6 +258,11 @@ fn render_permissions(
     body.push_str("## Permissions\n\n");
     if permissions.is_empty() {
         body.push_str(NONE_IN_SCOPE);
+        gaps.push(Gap::new(
+            GapKind::NoPermission,
+            DOCUMENT_ID,
+            "no permission record exists in the selected scope",
+        ));
         return;
     }
     let mut granted_by: BTreeMap<&str, Vec<String>> = BTreeMap::new();
@@ -240,6 +307,7 @@ fn render_permissions(
     body.push('\n');
 }
 
+#[implements("FR-249-AC-2")]
 fn render_audit_events(events: &[&Document], body: &mut String, gaps: &mut Vec<Gap>) {
     body.push_str("## Audit events\n\n");
     if events.is_empty() {
@@ -264,6 +332,7 @@ fn render_audit_events(events: &[&Document], body: &mut String, gaps: &mut Vec<G
     body.push('\n');
 }
 
+#[implements("FR-249-AC-5")]
 fn render_classifications(classifications: &[&Document], body: &mut String) {
     body.push_str("## Data classifications\n\n");
     if classifications.is_empty() {
@@ -286,17 +355,30 @@ fn render_classifications(classifications: &[&Document], body: &mut String) {
     body.push('\n');
 }
 
+#[implements("FR-249-AC-5")]
+#[implements("FR-249-AC-8")]
+#[implements("FR-249-AC-9")]
 fn render_flows(
     flows: &[&Document],
     controls: &[&Document],
+    classifications: &[&Document],
     body: &mut String,
     gaps: &mut Vec<Gap>,
 ) {
     body.push_str("## Data flows\n\n");
     if flows.is_empty() {
         body.push_str(NONE_IN_SCOPE);
+        gaps.push(Gap::new(
+            GapKind::NoDataFlow,
+            DOCUMENT_ID,
+            "no connection or data-sink record exists in the selected scope",
+        ));
         return;
     }
+    let classification_ids = classifications
+        .iter()
+        .map(|classification| classification.id.as_str())
+        .collect::<BTreeSet<_>>();
     let mut protected_by: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for control in controls {
         for (target, relation) in &control.edges {
@@ -312,7 +394,8 @@ fn render_flows(
         "| Element | Kind | Title | Carries | Protected by |\n| --- | --- | --- | --- | --- |\n",
     );
     for flow in flows {
-        let carries = edge_targets(flow, "carries");
+        let authored_carries = edge_targets(flow, "carries");
+        let (carries, unresolved) = resolve_targets(&authored_carries, &classification_ids);
         let protecting = protected_by
             .get(flow.id.as_str())
             .map_or_default(|ids| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>());
@@ -335,6 +418,26 @@ fn render_flows(
                 .for_element(&flow.id),
             );
         }
+        if flow.kind == "data_sink" && carries.is_empty() {
+            gaps.push(
+                Gap::new(
+                    GapKind::DataSinkUnclassified,
+                    &flow.id,
+                    "the data sink carries no in-scope data classification",
+                )
+                .for_element(&flow.id),
+            );
+        }
+        for target in unresolved {
+            gaps.push(
+                Gap::new(
+                    GapKind::FlowClassificationUnresolved,
+                    format!("{} -> {target}", flow.id),
+                    "the flow carries a data-classification target outside the selected scope",
+                )
+                .for_element(&flow.id),
+            );
+        }
         if !carries.is_empty() && protecting.is_empty() {
             gaps.push(
                 Gap::new(
@@ -347,6 +450,33 @@ fn render_flows(
         }
     }
     body.push('\n');
+}
+
+#[implements("FR-249-AC-10")]
+fn render_unmapped_clauses(
+    controls: &[&Document],
+    required_clauses: &[String],
+    gaps: &mut Vec<Gap>,
+) {
+    let mapped = controls
+        .iter()
+        .flat_map(|control| mappings(control))
+        .collect::<BTreeSet<_>>();
+    for clause in required_clauses {
+        if !mapped.contains(clause) {
+            let clause_id = clause
+                .rsplit_once(' ')
+                .map_or(clause.as_str(), |(_, id)| id);
+            gaps.push(
+                Gap::new(
+                    GapKind::ClauseWithoutControl,
+                    clause,
+                    "the clause is binding in a security-controls section and no control maps to it",
+                )
+                .for_clause(clause_id),
+            );
+        }
+    }
 }
 
 /// `<set> <clause>` for each mapping, from the `Mappings` table, else the
@@ -422,6 +552,19 @@ fn edge_targets(document: &Document, relation: &str) -> Vec<String> {
     targets.sort_by(|left, right| crate::order::dossier_cmp(left, right));
     targets.dedup();
     targets
+}
+
+fn resolve_targets(targets: &[String], available: &BTreeSet<&str>) -> (Vec<String>, Vec<String>) {
+    let mut resolved = Vec::new();
+    let mut unresolved = Vec::new();
+    for target in targets {
+        if available.contains(target.as_str()) {
+            resolved.push(target.clone());
+        } else {
+            unresolved.push(target.clone());
+        }
+    }
+    (resolved, unresolved)
 }
 
 fn title(document: &Document) -> String {
@@ -544,37 +687,74 @@ mod tests {
         )
     }
 
+    fn supporting_records() -> Vec<Document> {
+        vec![
+            document(
+                "ROLE-1",
+                "role",
+                json!({"title": "Clinician"}),
+                &[("PERM-1", "grants")],
+            ),
+            document(
+                "PERM-1",
+                "permission",
+                json!({"title": "Read chart", "resource": "chart", "verb": "read"}),
+                &[],
+            ),
+            audit_event(),
+            document(
+                "CLASS-PHI",
+                "data_classification",
+                json!({"title": "Health data", "level": "restricted", "regulated_categories": ["health"]}),
+                &[],
+            ),
+            document(
+                "CONN-1",
+                "connection",
+                json!({"title": "Guarded"}),
+                &[("CLASS-PHI", "carries")],
+            ),
+        ]
+    }
+
     #[trace("FR-249-AC-1")]
     #[test]
     fn a_mapped_assessed_control_with_a_requirement_renders_without_gaps() {
-        let generated = render_security_controls(&corpus(vec![
-            control(
-                "CTRL-1",
-                &[
-                    ("nist/sp800-53@5.2.0", "AC-3"),
-                    ("owasp/asvs@5.0.0", "V8.1.1"),
-                ],
-                "effective",
-                &[("FR-1", "implements")],
-            ),
-            audit_event(),
-        ]))
+        let control = control(
+            "CTRL-1",
+            &[
+                ("nist/sp800-53@5.2.0", "AC-3"),
+                ("owasp/asvs@5.0.0", "V8.1.1"),
+            ],
+            "effective",
+            &[("FR-1", "implements"), ("CONN-1", "protects")],
+        );
+        let generated = render_security_controls(&corpus(
+            vec![control]
+                .into_iter()
+                .chain(supporting_records())
+                .collect(),
+        ))
         .unwrap();
         assert!(generated.body.contains(
-            "| CTRL-1 | CTRL-1 title | nist/sp800-53@5.2.0 AC-3, owasp/asvs@5.0.0 V8.1.1 | effective | not stated | FR-1 | not stated | not stated |"
+            "| CTRL-1 | CTRL-1 title | nist/sp800-53@5.2.0 AC-3, owasp/asvs@5.0.0 V8.1.1 | effective | not stated | FR-1 | not stated | CONN-1 |"
         ));
         assert!(generated.gaps.is_empty(), "{:?}", generated.gaps);
     }
 
     #[trace("FR-249-AC-2")]
+    #[trace("FR-249-AC-9")]
     #[test]
-    fn an_empty_scope_has_one_control_gap_and_one_audit_gap() {
+    fn an_empty_scope_reports_absent_required_record_classes() {
         let generated = render_security_controls(&corpus(Vec::new())).unwrap();
         assert_eq!(
             kinds_and_subjects(&generated),
             [
                 ("no_security_control", DOCUMENT_ID.to_owned()),
+                ("no_role", DOCUMENT_ID.to_owned()),
+                ("no_permission", DOCUMENT_ID.to_owned()),
                 ("no_audit_event", DOCUMENT_ID.to_owned()),
+                ("no_data_flow", DOCUMENT_ID.to_owned()),
             ]
         );
         assert!(
@@ -587,10 +767,13 @@ mod tests {
     #[trace("FR-249-AC-3")]
     #[test]
     fn an_unmapped_unassessed_control_without_a_requirement_has_three_gaps() {
-        let generated = render_security_controls(&corpus(vec![
-            control("CTRL-2", &[], "not_assessed", &[]),
-            audit_event(),
-        ]))
+        let control = control("CTRL-2", &[], "not_assessed", &[("CONN-1", "protects")]);
+        let generated = render_security_controls(&corpus(
+            vec![control]
+                .into_iter()
+                .chain(supporting_records())
+                .collect(),
+        ))
         .unwrap();
         assert_eq!(
             kinds_and_subjects(&generated),
@@ -602,7 +785,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-3")]
+    #[trace("FR-249-AC-1")]
     #[test]
     fn frontmatter_mappings_and_effectiveness_are_read_when_no_section_exists() {
         let control = document(
@@ -613,9 +796,15 @@ mod tests {
                 "effectiveness": "partially_effective",
                 "mappings": [{"set": "nist/sp800-53@5.2.0", "clause": "AU-2"}]
             }),
-            &[("POL-1", "implements")],
+            &[("POL-1", "implements"), ("CONN-1", "protects")],
         );
-        let generated = render_security_controls(&corpus(vec![control, audit_event()])).unwrap();
+        let generated = render_security_controls(&corpus(
+            vec![control]
+                .into_iter()
+                .chain(supporting_records())
+                .collect(),
+        ))
+        .unwrap();
         assert!(
             generated
                 .body
@@ -632,7 +821,7 @@ mod tests {
                 "CTRL-1",
                 &[("s/a@1", "X")],
                 "effective",
-                &[("FR-1", "implements")],
+                &[("FR-1", "implements"), ("CONN-1", "protects")],
             ),
             audit_event(),
             document(
@@ -654,6 +843,18 @@ mod tests {
                 json!({"title": "Delete chart"}),
                 &[],
             ),
+            document(
+                "CLASS-1",
+                "data_classification",
+                json!({"title": "Internal"}),
+                &[],
+            ),
+            document(
+                "CONN-1",
+                "connection",
+                json!({"title": "Guarded"}),
+                &[("CLASS-1", "carries")],
+            ),
         ]))
         .unwrap();
         assert!(
@@ -674,12 +875,9 @@ mod tests {
     #[test]
     fn flows_report_missing_classification_and_missing_protection() {
         let generated = render_security_controls(&corpus(vec![
-            control(
-                "CTRL-1",
-                &[("s/a@1", "X")],
-                "effective",
-                &[("FR-1", "implements"), ("CONN-3", "protects")],
-            ),
+            control("CTRL-1", &[("s/a@1", "X")], "effective", &[("FR-1", "implements"), ("CONN-3", "protects")]),
+            document("ROLE-1", "role", json!({"title": "Clinician"}), &[("PERM-1", "grants")]),
+            document("PERM-1", "permission", json!({"title": "Read chart"}), &[]),
             audit_event(),
             document("CLASS-PHI", "data_classification", json!({"title": "Health data", "level": "restricted", "regulated_categories": ["health"]}), &[]),
             document("CONN-1", "connection", json!({"title": "Unlabelled"}), &[]),
@@ -706,25 +904,111 @@ mod tests {
         );
     }
 
+    #[trace("FR-249-AC-8")]
+    #[test]
+    fn unresolved_grant_and_flow_targets_are_not_rendered_as_resolved() {
+        let generated = render_security_controls(&corpus(vec![
+            control(
+                "CTRL-1",
+                &[("s/a@1", "X")],
+                "effective",
+                &[("FR-1", "implements"), ("CONN-1", "protects")],
+            ),
+            audit_event(),
+            document(
+                "ROLE-1",
+                "role",
+                json!({"title": "Clinician"}),
+                &[("PERM-MISSING", "grants")],
+            ),
+            document("PERM-1", "permission", json!({"title": "Read chart"}), &[]),
+            document(
+                "CONN-1",
+                "connection",
+                json!({"title": "Guarded"}),
+                &[("CLASS-MISSING", "carries")],
+            ),
+        ]))
+        .unwrap();
+        assert!(
+            generated
+                .body
+                .contains("| ROLE-1 | Clinician | not stated |")
+        );
+        assert!(
+            generated
+                .body
+                .contains("| CONN-1 | connection | Guarded | not stated | CTRL-1 |")
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.gap_kind.as_str() == "role_permission_unresolved")
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.gap_kind.as_str() == "flow_classification_unresolved")
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.gap_kind.as_str() == "connection_unclassified")
+        );
+    }
+
+    #[trace("FR-249-AC-10")]
+    #[test]
+    fn binding_clause_without_control_mapping_is_a_gap() {
+        let records = corpus(
+            vec![control(
+                "CTRL-1",
+                &[("set/a@1", "A")],
+                "effective",
+                &[("FR-1", "implements"), ("CONN-1", "protects")],
+            )]
+            .into_iter()
+            .chain(supporting_records())
+            .collect(),
+        );
+        let generated = render_security_controls_with_clauses(
+            &records,
+            &["set/a@1 A".to_owned(), "set/a@1 B".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(
+            generated
+                .gaps
+                .iter()
+                .map(|gap| gap.gap_kind.as_str())
+                .collect::<Vec<_>>(),
+            ["clause_without_control"]
+        );
+        assert_eq!(generated.gaps[0].subject, "set/a@1 B");
+    }
+
     #[trace("FR-249-AC-6")]
     #[test]
     fn output_is_deterministic_and_in_dossier_id_order() {
         let records = || {
-            corpus(vec![
+            let controls = vec![
                 control(
                     "CTRL-10",
                     &[("s/a@1", "X")],
                     "effective",
-                    &[("FR-1", "implements")],
+                    &[("FR-1", "implements"), ("CONN-1", "protects")],
                 ),
                 control(
                     "CTRL-2",
                     &[("s/a@1", "Y")],
                     "effective",
-                    &[("FR-1", "implements")],
+                    &[("FR-1", "implements"), ("CONN-1", "protects")],
                 ),
-                audit_event(),
-            ])
+            ];
+            corpus(controls.into_iter().chain(supporting_records()).collect())
         };
         let first = render_security_controls(&records()).unwrap();
         let second = render_security_controls(&records()).unwrap();

@@ -36,6 +36,8 @@ pub struct Inputs {
     pub modules: Vec<PathBuf>,
     /// Clause-binding reports.
     pub clause_bindings: Vec<PathBuf>,
+    /// Binding clauses from submission sections that select `security-controls`.
+    pub security_control_clauses: Vec<String>,
     /// The regulatory pack, where a document needs one.
     pub pack: Option<String>,
     /// Clause binding selecting the SOUP report source.

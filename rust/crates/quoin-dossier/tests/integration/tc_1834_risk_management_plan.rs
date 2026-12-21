@@ -83,6 +83,7 @@ fn input(scope: &Path) -> Inputs {
         scope: scope.to_path_buf(),
         modules: vec![module_root()],
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,

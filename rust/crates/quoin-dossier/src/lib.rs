@@ -163,6 +163,7 @@ mod tests {
     /// Shipped documents register in bundle order.
     #[cfg(not(feature = "test-stubs"))]
     #[trace("FR-191-AC-23")]
+    #[trace("FR-249-AC-7")]
     #[test]
     fn the_shipped_registry_holds_the_eighteen_documents() {
         let registry = builtin_registry(crate::testing::sources()).unwrap();
@@ -191,6 +192,11 @@ mod tests {
                 "security-controls"
             ]
         );
+        let security_controls = registry
+            .specs()
+            .find(|spec| spec.kind == "security-controls")
+            .unwrap();
+        assert_eq!(security_controls.id, "DOS-SEC");
         let selected = registry
             .select(&[
                 "device-description".to_owned(),
@@ -259,6 +265,7 @@ mod tests {
             scope: out.path().to_owned(),
             modules: Vec::new(),
             clause_bindings: Vec::new(),
+            security_control_clauses: Vec::new(),
             pack: None,
             soup_binding: None,
             soup_records: None,

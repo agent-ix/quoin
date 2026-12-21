@@ -468,6 +468,7 @@ fn records_of_processing_source(
     Ok(quoin_dossier::RecordsOfProcessingSource { records, flow })
 }
 
+#[implements("FR-249-AC-11")]
 fn security_controls_source(
     inputs: &quoin_dossier::Inputs,
 ) -> Result<quoin_dossier::SecurityControlsSource, quoin_dossier::SourceFailure> {
@@ -552,6 +553,7 @@ fn execute(
         scope: scope_path(arguments),
         modules,
         clause_bindings: paths(arguments, "clause-binding"),
+        security_control_clauses: Vec::new(),
         pack: text(arguments, "pack"),
         soup_binding: text(arguments, "soup-binding").map(PathBuf::from),
         soup_records: text(arguments, "soup-records").map(PathBuf::from),

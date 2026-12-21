@@ -1770,6 +1770,7 @@ fn generated_frontmatter_validates_and_an_unknown_document_kind_does_not() {
         scope: PathBuf::from("."),
         modules: Vec::new(),
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,

@@ -162,12 +162,26 @@ pub enum GapKind {
     NoAuditEvent,
     /// A connection carries no data classification.
     ConnectionUnclassified,
+    /// A role grants a permission outside the selected scope.
+    RolePermissionUnresolved,
+    /// The selected scope has no role record.
+    NoRole,
+    /// The selected scope has no permission record.
+    NoPermission,
+    /// The selected scope has no connection or data-sink record.
+    NoDataFlow,
+    /// A data sink carries no data classification.
+    DataSinkUnclassified,
+    /// A flow carries a target outside the selected data-classification records.
+    FlowClassificationUnresolved,
+    /// A binding clause named by a security-controls submission section has no control mapping.
+    ClauseWithoutControl,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 72] = [
+    pub(crate) const ALL: [Self; 79] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -240,6 +254,13 @@ impl GapKind {
         Self::PermissionUngranted,
         Self::NoAuditEvent,
         Self::ConnectionUnclassified,
+        Self::RolePermissionUnresolved,
+        Self::NoRole,
+        Self::NoPermission,
+        Self::NoDataFlow,
+        Self::DataSinkUnclassified,
+        Self::FlowClassificationUnresolved,
+        Self::ClauseWithoutControl,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -322,6 +343,13 @@ impl GapKind {
             Self::PermissionUngranted => "permission_ungranted",
             Self::NoAuditEvent => "no_audit_event",
             Self::ConnectionUnclassified => "connection_unclassified",
+            Self::RolePermissionUnresolved => "role_permission_unresolved",
+            Self::NoRole => "no_role",
+            Self::NoPermission => "no_permission",
+            Self::NoDataFlow => "no_data_flow",
+            Self::DataSinkUnclassified => "data_sink_unclassified",
+            Self::FlowClassificationUnresolved => "flow_classification_unresolved",
+            Self::ClauseWithoutControl => "clause_without_control",
         }
     }
 
@@ -527,6 +555,13 @@ mod tests {
                 "permission_ungranted",
                 "no_audit_event",
                 "connection_unclassified",
+                "role_permission_unresolved",
+                "no_role",
+                "no_permission",
+                "no_data_flow",
+                "data_sink_unclassified",
+                "flow_classification_unresolved",
+                "clause_without_control",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

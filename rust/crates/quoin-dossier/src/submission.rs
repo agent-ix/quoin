@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use ix_trace_rs::implements;
 use serde::Deserialize;
 
 use crate::error::{DossierError, DossierErrorCode, SourceFailure};
@@ -400,6 +401,45 @@ struct Evaluation {
 /// Outcomes by set key and clause id; a set the evaluation did not evaluate
 /// is absent.
 type Outcomes = BTreeMap<SetKey, Vec<(String, Outcome)>>;
+
+/// Binding clauses that a submission section assigns to the security-controls document.
+///
+/// # Errors
+///
+/// Returns the same `applicability` source failure as [`read_applicability`].
+#[implements("FR-249-AC-11")]
+pub(crate) fn security_control_clauses(
+    submission: &Submission,
+) -> Result<Vec<String>, SourceFailure> {
+    let Some(path) = submission.applicability.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let outcomes = read_applicability(path)?;
+    let mut clauses = BTreeSet::new();
+    for section in &submission.profile.sections {
+        if !section
+            .documents
+            .iter()
+            .any(|kind| kind == "security-controls")
+        {
+            continue;
+        }
+        for refs in &section.clauses {
+            let Some(rows) = outcomes.get(&refs.set) else {
+                continue;
+            };
+            for clause in &refs.ids {
+                if rows
+                    .iter()
+                    .any(|(id, outcome)| id == clause && *outcome == Outcome::Binding)
+                {
+                    clauses.insert(format!("{} {clause}", refs.set.text()));
+                }
+            }
+        }
+    }
+    Ok(clauses.into_iter().collect())
+}
 
 /// Read `--applicability` (FR-245 "Applicability").
 fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {

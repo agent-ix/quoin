@@ -124,6 +124,7 @@ fn inputs(repo: &Repo) -> Inputs {
         scope: repo.path().to_path_buf(),
         modules: Vec::new(),
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,
