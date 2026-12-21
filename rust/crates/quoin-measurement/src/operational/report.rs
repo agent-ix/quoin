@@ -7,6 +7,7 @@
 //! same UTF-16-versus-UTF-8 divergence, recorded once in `DIVERGENCE.md`.
 
 use serde::{Deserialize, Serialize};
+use ix_trace_rs::implements;
 
 use crate::common::identity::{RecordId, WireInstant};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
@@ -51,6 +52,7 @@ pub struct OperationalReportEntry {
 /// are `match`es on the shape and on the status, so a status added to
 /// [`CapabilityStatus`] or [`ExerciseOutcome`] is a compile error here rather
 /// than a branch that quietly falls to the `else`.
+#[implements("FR-252-AC-4")]
 #[must_use]
 pub fn build_operational_report(
     records: &[OperationalEvidenceRecord],

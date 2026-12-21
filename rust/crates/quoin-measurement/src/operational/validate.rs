@@ -29,6 +29,7 @@
 use std::sync::OnceLock;
 
 use quoin_jsonschema::{MeasurementSchema, MeasurementValidator};
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use crate::common::schema::{findings as schema_findings, sorted_unique};
@@ -117,6 +118,7 @@ fn validator(
 /// The schema a candidate is read against: version 2 (FR-252) when it says
 /// `schema_version: 2`, otherwise version 1 (FR-059), whose `const` then
 /// refuses any other version by name.
+#[implements("FR-252-AC-2")]
 fn schema_for(candidate: &Value) -> MeasurementSchema {
     if candidate.get("schema_version").and_then(Value::as_u64) == Some(2) {
         MeasurementSchema::OperationalEvidenceV2
@@ -132,6 +134,10 @@ fn schema_for(candidate: &Value) -> MeasurementSchema {
 /// [`InterventionRefusalCode::InvalidRecord`], carrying every schema failure
 /// and every semantic finding, deduplicated and sorted, exactly as
 /// `operational.ts:63-66` reports them.
+#[implements("FR-252-AC-1")]
+#[implements("FR-252-AC-2")]
+#[implements("FR-252-AC-3")]
+#[implements("FR-252-AC-5")]
 pub fn validate_operational_record(
     candidate: &Value,
 ) -> Result<ValidOperationalRecord, InterventionIntakeError> {
