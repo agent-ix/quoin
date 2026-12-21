@@ -20,6 +20,7 @@ pub mod capabilities;
 pub mod dispatch;
 pub mod effective_access;
 pub mod error;
+pub mod field_lineage;
 pub mod ops;
 pub mod protocol;
 /// Production capability construction for the native CLI.

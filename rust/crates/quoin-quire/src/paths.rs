@@ -81,12 +81,16 @@ impl Record {
     }
 }
 
+type Relations = BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>>;
+
 /// An immutable corpus prepared once for repeated path queries.
 pub struct Corpus {
     modules: PathQueryModules,
     index: Option<PathQueryCorpus>,
     members: Vec<QueryMember>,
     records: BTreeMap<Address, Option<Record>>,
+    incoming: Relations,
+    outgoing: Relations,
 }
 
 impl Corpus {
@@ -192,11 +196,41 @@ impl Corpus {
             ));
         }
         let members: Vec<_> = members.into_values().collect();
+        let mut incoming = Relations::new();
+        let mut outgoing = Relations::new();
         let index = if corpus.is_empty() {
             None
         } else {
             let spec = Spec::from_members(corpus)
                 .map_err(|error| LoadError::InvalidCorpus(error.to_string()))?;
+            for edge in spec.edges() {
+                let endpoints = edge
+                    .source_repo
+                    .as_deref()
+                    .and_then(|repo| Address::new(repo, &edge.source))
+                    .zip(
+                        edge.target_repo
+                            .as_deref()
+                            .and_then(|repo| Address::new(repo, &edge.target)),
+                    );
+                if let Some((from, to)) = endpoints
+                    && records.get(&from).is_some_and(Option::is_some)
+                    && records.get(&to).is_some_and(Option::is_some)
+                {
+                    incoming
+                        .entry(to.clone())
+                        .or_default()
+                        .entry(edge.edge_type.clone())
+                        .or_default()
+                        .insert(from.clone());
+                    outgoing
+                        .entry(from)
+                        .or_default()
+                        .entry(edge.edge_type.clone())
+                        .or_default()
+                        .insert(to);
+                }
+            }
             Some(PathQueryCorpus::from_spec(&spec, &registry, &members)?)
         };
         Ok(Self {
@@ -204,6 +238,8 @@ impl Corpus {
             index,
             members,
             records,
+            incoming,
+            outgoing,
         })
     }
 
@@ -217,6 +253,29 @@ impl Corpus {
     #[must_use]
     pub fn record(&self, address: &Address) -> Option<&Record> {
         self.records.get(address).and_then(Option::as_ref)
+    }
+
+    /// Sources of a resolved corpus relation whose endpoints are unique.
+    ///
+    /// This projects the ordinary corpus graph for declaration context.
+    /// Use a typed path query for occurrence witnesses and policy traversal.
+    pub fn related_sources(&self, target: &Address, verb: &str) -> impl Iterator<Item = &Address> {
+        self.incoming
+            .get(target)
+            .and_then(|edges| edges.get(verb))
+            .into_iter()
+            .flatten()
+    }
+
+    /// Targets of a resolved corpus relation whose endpoints are unique.
+    ///
+    /// Use a typed path query for occurrence witnesses and policy traversal.
+    pub fn related_targets(&self, source: &Address, verb: &str) -> impl Iterator<Item = &Address> {
+        self.outgoing
+            .get(source)
+            .and_then(|edges| edges.get(verb))
+            .into_iter()
+            .flatten()
     }
 
     /// Execute a native Quire path request over this prepared corpus.

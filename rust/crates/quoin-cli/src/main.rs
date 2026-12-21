@@ -28,6 +28,7 @@ mod dossier;
 mod effective_access;
 mod events;
 mod evidence;
+mod field_lineage;
 mod flow;
 mod formal_rules;
 mod formal_rules_coverage;
@@ -437,6 +438,9 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
+    if let Some(("field-lineage", lineage)) = matches.subcommand() {
+        return Some(field_lineage::run(lineage));
+    }
     if let Some(("effective-access", access)) = matches.subcommand() {
         return Some(effective_access::run(access));
     }
@@ -523,6 +527,7 @@ fn command() -> Command {
         .subcommand(validation::command())
         .subcommand(change_assurance::command())
         .subcommand(evidence::command())
+        .subcommand(field_lineage::command())
         .subcommand(discharge::command())
         .subcommand(dossier::command())
         .subcommand(module::command())
