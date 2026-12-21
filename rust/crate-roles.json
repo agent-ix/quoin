@@ -3,6 +3,7 @@
   "quoin-assurance": "evidence",
   "quoin-auditor": "spec",
   "quoin-catalog": "spec",
+  "quoin-cli-support": "evidence",
   "quoin-change-assurance": "evidence",
   "quoin-combinatorial": "spec",
   "quoin-compliance": "compliance",

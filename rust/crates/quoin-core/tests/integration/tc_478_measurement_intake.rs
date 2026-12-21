@@ -38,6 +38,7 @@
 use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
 
+use quoin_core::ops::measurement::{OperationalReportEntry, render_report_with_operational};
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 use quoin_core::runtime::{RuntimeSettings, dispatch};
 use serde_json::{Value, json};
@@ -349,6 +350,43 @@ fn tc_478_104_the_release_producer_publishes_an_operational_pair() {
     assert_eq!(directory(&path), "pairs", "{}", path.display());
     let produced = read_json(&path);
     assert_eq!(produced["records"].as_array().map(Vec::len), Some(2));
+}
+
+#[trace("FR-060-AC-11")]
+#[test]
+fn tc_2492_replaces_only_the_operational_report_section() {
+    let (temporary, definition) = synthetic_release_workspace();
+    let repo = temporary.path().to_string_lossy();
+    let _ = published(&run(
+        "measurement.produce_github_release_operational",
+        &json!({ "repo": repo, "definition": definition }).to_string(),
+    ));
+    let request = json!({ "repo": repo });
+
+    let default = ok(&run("measurement.render_report", &request.to_string()));
+    let default = default["rendered"].as_str().expect("default Markdown");
+    let (prefix, operational) = default
+        .split_once("## Operational evidence")
+        .expect("default operational section");
+    assert!(operational.contains("### synthetic-release-capability"));
+    assert!(operational.contains("### synthetic-release-exercise"));
+
+    let custom =
+        render_report_with_operational(&request, |entries: &[OperationalReportEntry]| {
+            let record_ids: Vec<&str> = entries
+                .iter()
+                .map(|entry| entry.record_id.as_str())
+                .collect();
+            format!("## Selected operational records\n{}", record_ids.join("\n"))
+        })
+        .expect("custom report");
+    assert!(custom.outcome.carries_payload());
+    assert_eq!(
+        custom.payload["rendered"],
+        format!(
+            "{prefix}## Selected operational records\nsynthetic-release-capability\nsynthetic-release-exercise"
+        )
+    );
 }
 
 /// The operational intake: `record_type: operational_evidence` is published

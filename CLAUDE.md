@@ -3,9 +3,8 @@
 ## Commands
 
 `quoin` is a native Rust CLI (`rust/crates/quoin-cli`, binary name `quoin`).
-The root package.json and pnpm lock supply semantic schema build inputs.
-There is no Node/JavaScript executable build here. `src/semantic/` holds
-JSON schemas the Rust workspace reads, not a second build tree.
+The embedded semantic contract uses pinned Rust schema exports and the sweep
+schema in `src/semantic/`. A Cargo checkout supplies all these inputs.
 
 ```bash
 make build          # rust-build: pnpm install --frozen-lockfile (build-inputs), then cargo build --workspace --locked

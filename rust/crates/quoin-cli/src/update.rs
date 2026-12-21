@@ -66,7 +66,7 @@ fn run_with(
     let manifest = arguments
         .get_one::<String>("registry")
         .map_or(DEFAULT_MANIFEST_URL, String::as_str);
-    let current = Version::parse(env!("QUOIN_VERSION"))
+    let current = Version::parse(crate::build_version())
         .or_else(|_| Version::parse(env!("CARGO_PKG_VERSION")))
         .map_err(|error| format!("native build version is not SemVer: {error}"))?;
     let response = quoin_delivery::update(

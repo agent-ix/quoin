@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Agent-IX
+
+[package]
+name = "quoin-cli-support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Repository evidence assembly for Quoin command adapters."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { workspace = true }
+ix-cli-kit = { workspace = true }
+ix-trace-rs = { workspace = true }
+quoin-assurance = { workspace = true }
+quoin-config = { workspace = true }
+quoin-core = { workspace = true }
+quoin-evidence = { workspace = true }
+quoin-quire = { workspace = true }
+quoin-quire-types = { workspace = true }
+quoin-store = { workspace = true }
+quoin-yaml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true, features = ["parsing"] }
+
+[build-dependencies]
+ix-trace-rs = { workspace = true }
+
+[dev-dependencies]
+filament-analyze = { workspace = true }
+filament-contract-model = { workspace = true }
+quoin-test-support = { path = "../quoin-test-support" }

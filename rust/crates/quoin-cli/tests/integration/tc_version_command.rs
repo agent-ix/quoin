@@ -8,7 +8,7 @@
     reason = "in a test, a panic IS the failure report"
 )]
 
-#[path = "../../build_version.rs"]
+#[path = "../../../quoin-cli-support/build_version.rs"]
 mod build_version;
 
 use std::path::Path;

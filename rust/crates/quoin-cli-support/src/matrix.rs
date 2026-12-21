@@ -4,7 +4,7 @@
 //! `quoin matrix`: the evidence-backed test matrix, rendered (FR-115).
 //!
 //! Read-only. It assembles the audit exactly as `quoin evidence audit` does
-//! (the shared [`assemble`]), hands the three inputs to `matrix.build`, and
+//! (the shared [`crate::evidence::audit::assemble`]), hands the three inputs to `matrix.build`, and
 //! prints the result. It writes nothing, anywhere, and gates nothing: the
 //! static axis is gated by `quire matrix --strict` and the evidence axis by
 //! `quoin evidence audit --strict`.
@@ -24,12 +24,14 @@ use crate::evidence::audit::{
 use crate::evidence::{json_arg, repo_arg, required};
 
 /// The one-line summary, shared by the grammar and the root help catalogue.
-pub(crate) const ABOUT: &str = "Render the evidence-backed test matrix, per criterion.";
+pub const ABOUT: &str = "Render the evidence-backed test matrix, per criterion.";
 const DEFAULT_MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
 const HARD_MAX_REQUEST_BYTES: usize = quoin_core::ops::matrix::MAX_MATRIX_BUILD_BYTES;
 
-pub(crate) fn command() -> Command {
+/// Define the evidence-backed matrix command.
+#[must_use]
+pub fn command() -> Command {
     Command::new("matrix")
         .about(ABOUT)
         .arg(repo_arg())
@@ -58,8 +60,13 @@ pub(crate) fn command() -> Command {
         .args(policy_args())
 }
 
+/// Assemble, build and render the evidence-backed matrix.
+///
+/// # Errors
+///
+/// Returns an error if the evidence inputs or matrix request are invalid, or rendering fails.
 #[implements("FR-027-AC-10", "FR-115-AC-27", "FR-115-AC-28")]
-pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     eprintln!("Building evidence-backed matrix...");
     let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
     let repo = required(arguments, "repo")?;
@@ -93,15 +100,15 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 
 /// The matrix `matrix.build` answered, and the audit diagnostics that came
 /// with the assembly.
-pub(crate) struct MatrixBuilt {
+pub struct MatrixBuilt {
     /// The `matrix.build` response.
-    pub(crate) response: Response,
+    pub response: Response,
     /// The diagnostics of the `auditor.audit` step.
-    pub(crate) audit_diagnostics: Vec<Diagnostic>,
+    pub audit_diagnostics: Vec<Diagnostic>,
 }
 
 /// What [`build`] produced.
-pub(crate) enum Built {
+pub enum Built {
     /// The matrix step ran; its response may still decline.
     Matrix(MatrixBuilt),
     /// An earlier step declined; its response is the command's answer.
@@ -111,8 +118,12 @@ pub(crate) enum Built {
 /// Assemble the audit over `repo` and join it into the evidence-backed matrix.
 ///
 /// The one path `quoin matrix` and `quoin release snapshot` share (FR-115).
+///
+/// # Errors
+///
+/// Returns an error if the inputs cannot be assembled or the matrix request exceeds its limit.
 #[implements("FR-027-AC-10", "FR-165-AC-21", "FR-165-AC-22")]
-pub(crate) fn build(
+pub fn build(
     options: &AuditOptions,
     repo: &str,
     host: &crate::analysis_evidence::HostInputs,

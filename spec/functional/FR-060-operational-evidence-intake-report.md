@@ -96,6 +96,10 @@ under claims, evidence, counterevidence, gaps, owner, and action.
   quality score from operational evidence.
 - Human and canonical JSON output SHALL derive from the same deterministically
   ordered report object.
+- A Rust consumer of the Markdown report MAY supply a renderer for the
+  operational section. The renderer SHALL receive the ordered operational
+  entries from the report object. Quoin SHALL render the other sections
+  through the same path used by its default report.
 
 ## Acceptance Criteria
 
@@ -111,6 +115,7 @@ under claims, evidence, counterevidence, gaps, owner, and action.
 | FR-060-AC-8 | The report renders only available capabilities and succeeded, clock-satisfying exercises as their distinct claims and evidence; unavailable, unknown, not-applicable, adverse-outcome, missed, or open states render as counterevidence or gaps beside owner and actions. | Test |
 | FR-060-AC-9 | Neither human nor JSON output contains an aggregate trust, confidence, or quality score derived from operational records. | Test |
 | FR-060-AC-10 | Re-rendering an unchanged store is byte-identical, and human and JSON views expose the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
+| FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
 
 ## Constraints
 

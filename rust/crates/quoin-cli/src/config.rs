@@ -9,9 +9,8 @@ use quoin_config::{
     ConfigService, DoctorStatus, IncidentLog, ProcessEnvironment, QuoinConfig, RuntimeContext,
 };
 use quoin_core::protocol::Response;
-use std::path::Path;
 
-use crate::invocation;
+use quoin_cli_support::config::context_for_repo;
 
 pub(crate) fn command() -> Command {
     Command::new("config")
@@ -156,15 +155,6 @@ pub(crate) fn context() -> Result<RuntimeContext, String> {
     Ok(context_for_repo(&cwd))
 }
 
-#[implements("FR-027-AC-10")]
-pub(crate) fn context_for_repo(repo: &Path) -> RuntimeContext {
-    let invocation = invocation::current();
-    let context = RuntimeContext::for_cwd(repo, invocation.no_project_config());
-    invocation
-        .config_root()
-        .cloned()
-        .map_or(context.clone(), |root| context.with_config_root(root))
-}
 fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
     arguments
         .get_one::<String>(name)

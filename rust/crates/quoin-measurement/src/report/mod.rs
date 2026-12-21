@@ -48,7 +48,7 @@ pub use build::{
     CollectionSummary, CurrentRow, MeasurementReport, build_measurement_report,
     build_measurement_report_from,
 };
-pub use render::render_measurement_report;
+pub use render::{render_measurement_report, render_measurement_report_with_operational};
 pub use render_json::render_measurement_report_json;
 pub use series::{SeriesPoint, render_series_json, series_for};
 pub use vanished::{VanishedSlice, vanished_slices};

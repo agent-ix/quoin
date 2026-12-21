@@ -10,6 +10,8 @@
 use super::*;
 use ix_trace_rs::trace;
 
+mod run_observation;
+
 /// Routes with required inputs that must still render help before validation.
 const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin advise",

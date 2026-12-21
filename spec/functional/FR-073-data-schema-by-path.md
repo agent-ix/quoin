@@ -32,6 +32,7 @@ build (filament-core-data compiler, FR-118-AC-3); Quoin verifies what ships.
 - Every `$ref` in the referenced schema SHALL resolve within the module's shipped bundle, whose base is `https://schemas.agent-ix.org/<org>/<repo>/` and carries no module version, or the semantic-core bundle `https://schemas.agent-ix.org/semantic-core/<version>/`.
 - If a `$ref` names an unshipped file or forms a cycle that the resolver cannot close, then Quoin SHALL reject the manifest naming the `$ref`. A semantic-core `$ref` resolves against the shipped bundle by file name; its version segment is compared with nothing.
 - Quoin SHALL ship the semantic-core JSON Schema bundle at each supported version so resolution needs no network read.
+- A Cargo Git checkout SHALL build the embedded semantic contract using pinned Rust schema exports and Quoin's committed sweep schema. The compiled contract SHALL materialize those schema bytes at their established runtime paths.
 - Where a module declares a `semantic` block and an object type still carries an inline `data_schema`, Quoin SHALL emit a `warning` `semantic.inline-data-schema` naming the object type and the migration (FR-074).
 - Quire SHALL validate each extracted `FieldDecl` against the semantic-core `FieldDecl.json` and the archetype's extracted record against the referenced `<Name>.json` (`agent-ix/quire-rs#388`).
 
@@ -39,7 +40,7 @@ build (filament-core-data compiler, FR-118-AC-3); Quoin verifies what ships.
 
 | ID | Constraint | Type | Validation |
 |---|---|---|---|
-| FR-073-CON-1 | Quoin SHALL perform no network read to resolve a schema reference; every referenced file ships inside the module or the semantic-core bundle embedded from the published `@agent-ix/semantic-core` package. | Offline | Integration test with network disabled |
+| FR-073-CON-1 | Quoin SHALL perform no network read to resolve a schema reference. Every referenced file ships inside the module or the semantic-core bundle embedded from the pinned Rust schema crate. | Offline | Integration test with network disabled |
 | FR-073-CON-2 | A module without a `semantic` block SHALL keep the inline `data_schema` form valid with no warning. | Compatibility | Existing-fixture suite |
 
 ## Acceptance Criteria
@@ -51,6 +52,7 @@ build (filament-core-data compiler, FR-118-AC-3); Quoin verifies what ships.
 | FR-073-AC-3 | An unshipped `$ref` and a `$ref` cycle each fail naming the `$ref`. The clause comparing a semantic-core `$ref` version with a recorded version is withdrawn: Quoin records no version, so nothing remains to compare. | Test |
 | FR-073-AC-4 | Inline `data_schema` under a module with a `semantic` block yields `semantic.inline-data-schema`; without a `semantic` block it is silent. | Test |
 | FR-073-AC-5 | A path escaping the module root by `..` or by symlink is rejected; `{ schema, type: object }` is rejected as ambiguous. | Test |
+| FR-073-AC-6 | In a checkout without `node_modules`, the compiled contract materializes the pinned semantic-core schemas under `schemas/semantic-core`, common and package-manifest schemas under `schemas/filament-core-data`, the module-manifest schema under `schemas`, and the sweep-report schema at the contract root, preserving their bytes. | Test |
 
 ## Dependencies
 

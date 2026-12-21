@@ -6,6 +6,7 @@
 //! record ever exists. `exact` refuses an undeclared member as firmly as an
 //! absent one at every depth.
 
+use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::error::{ChangeAssuranceError, FieldFailure};
@@ -16,10 +17,11 @@ use crate::ids::{
 use crate::model::approval::SignatureKind;
 use crate::model::json::{Fields, number, require_sorted, require_unique_values};
 use crate::model::record::{
-    ChangeAssuranceRecord, CommandBinding, Completeness, DECISION_EVENT_KIND, Definition,
-    Disposition, ImpactSnapshot, ProofObligation, RECORD_TYPE, RecordSubject, ReviewWorkflow,
-    SCHEMA_VERSION, SUBJECT, SignedApprovalPolicy, SourceConnection, SourceKind, Statement,
-    Unknown, is_normalized_relative_posix_path,
+    ChangeAssuranceRecord, ChangeRequest, CommandBinding, Completeness, DECISION_EVENT_KIND,
+    Definition, Disposition, ImpactSnapshot, LINEAR_TRACKER, ProofObligation, RECORD_TYPE,
+    RecordSubject, ReviewWorkflow, SCHEMA_VERSION, SUBJECT, SignedApprovalPolicy, SourceConnection,
+    SourceKind, Statement, Unknown, is_linear_issue, is_linear_workspace,
+    is_normalized_relative_posix_path,
 };
 
 /// Read the record shape.
@@ -27,7 +29,7 @@ pub(super) fn read_record(
     value: &JsonValue,
 ) -> Result<ChangeAssuranceRecord, ChangeAssuranceError> {
     let root = Fields::read(value, SUBJECT, "record")?;
-    root.exact(&[
+    let mut members = vec![
         "schema_version",
         "record_type",
         "record_id",
@@ -37,7 +39,12 @@ pub(super) fn read_record(
         "impact_snapshot",
         "definition",
         "review_workflow",
-    ])?;
+    ];
+    let carries_change_requests = root.optional("change_requests").is_some();
+    if carries_change_requests {
+        members.push("change_requests");
+    }
+    root.exact(&members)?;
     root.equals("schema_version", &number(SCHEMA_VERSION)?)?;
     root.equals("record_type", &JsonValue::string(RECORD_TYPE))?;
     let record_id = RecordId::parse(root.text("record_id")?, SUBJECT, "record_id")?;
@@ -48,6 +55,11 @@ pub(super) fn read_record(
     let impact_snapshot = read_impact_snapshot(root)?;
     let definition = read_definition(root)?;
     let review_workflow = read_review_workflow(root)?;
+    let change_requests = if carries_change_requests {
+        read_change_requests(root)?
+    } else {
+        Vec::new()
+    };
 
     Ok(ChangeAssuranceRecord {
         record_id,
@@ -57,7 +69,52 @@ pub(super) fn read_record(
         impact_snapshot,
         definition,
         review_workflow,
+        change_requests,
     })
+}
+
+#[implements("FR-063-AC-19", "FR-063-AC-20")]
+fn read_change_requests(root: Fields<'_>) -> Result<Vec<ChangeRequest>, ChangeAssuranceError> {
+    let entries = root.array("change_requests", true)?;
+    let mut requests = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let fields = Fields::read(entry, SUBJECT, "change_requests")?;
+        fields.exact(&["tracker", "workspace", "issue"])?;
+        fields.equals("tracker", &JsonValue::string(LINEAR_TRACKER))?;
+        let workspace = fields.text("workspace")?;
+        if !is_linear_workspace(workspace) {
+            return Err(ChangeAssuranceError::shape(
+                SUBJECT,
+                FieldFailure::malformed("change request workspace must be a Linear workspace key"),
+            ));
+        }
+        let issue = fields.text("issue")?;
+        if !is_linear_issue(issue) {
+            return Err(ChangeAssuranceError::shape(
+                SUBJECT,
+                FieldFailure::malformed("change request issue must be a Linear issue identifier"),
+            ));
+        }
+        requests.push(ChangeRequest {
+            workspace: workspace.to_owned(),
+            issue: issue.to_owned(),
+        });
+    }
+    let keys: Vec<String> = requests
+        .iter()
+        .map(|request| format!("{}\u{0}{}", request.issue, request.workspace))
+        .collect();
+    require_unique_values(keys.iter().map(String::as_str), SUBJECT, "change request")?;
+    if requests
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if left.order_key() > right.order_key()))
+    {
+        return Err(ChangeAssuranceError::shape(
+            SUBJECT,
+            FieldFailure::malformed("change_requests must be sorted by issue then workspace"),
+        ));
+    }
+    Ok(requests)
 }
 
 fn read_subject(root: Fields<'_>) -> Result<RecordSubject, ChangeAssuranceError> {

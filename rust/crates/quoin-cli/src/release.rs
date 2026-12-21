@@ -342,7 +342,7 @@ fn write_snapshot(inputs: &Inputs) -> Result<PathBuf, Stop> {
         protocol: quoin_dossier::release_snapshot::RELEASE_SNAPSHOT_PROTOCOL.to_owned(),
         tool_identity: quoin_dossier::release_snapshot::ToolIdentity {
             name: quoin_dossier::release_snapshot::QUOIN_TOOL_NAME.to_owned(),
-            version: env!("QUOIN_VERSION").to_owned(),
+            version: crate::build_version().to_owned(),
         },
         clean_tree_precondition:
             quoin_dossier::release_snapshot::CleanTreePrecondition::NotVerified,

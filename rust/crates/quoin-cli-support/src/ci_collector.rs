@@ -23,22 +23,26 @@ const RESULT_PROTOCOL: &str = "engineering-assurance.execution-observation-verif
 
 /// One file the observation must bind: its signed subject name and digest.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Subject {
-    pub(crate) name: String,
-    pub(crate) sha256: String,
+pub struct Subject {
+    /// Canonical subject name in the signed observation.
+    pub name: String,
+    /// Expected SHA-256 digest of the subject.
+    pub sha256: String,
 }
 
 /// Where the collector reads from.
 #[derive(Debug, Clone)]
-pub(crate) struct Collector {
-    pub(crate) engineering_assurance: PathBuf,
+pub struct Collector {
+    /// Path to the Engineering Assurance verifier.
+    pub engineering_assurance: PathBuf,
     /// The `gh` program.
-    pub(crate) gh: OsString,
+    pub gh: OsString,
     /// The local checkout, absolute.
-    pub(crate) repository: PathBuf,
+    pub repository: PathBuf,
     /// `owner/name`.
-    pub(crate) github_repository: String,
-    pub(crate) base_branch: String,
+    pub github_repository: String,
+    /// The protected branch that supplies the signer policy.
+    pub base_branch: String,
 }
 
 /// An admitted execution and the commit its certificate states.
@@ -51,30 +55,36 @@ pub(crate) struct Collected {
 /// Why a bundle was not admitted, as the cause the execution-association
 /// premise reports: `unevaluated` when it could not be established,
 /// `record-conflict` when verified claims contradict the live run.
-pub(crate) type NotAdmitted = (Cause, String);
+pub type NotAdmitted = (Cause, String);
 
+/// Evidence claims from a verified execution observation.
 #[derive(Debug, Deserialize)]
-pub(crate) struct Verified {
+pub struct Verified {
     protocol: String,
     status: String,
     #[serde(default)]
     reason: Option<String>,
     #[serde(default)]
     repository: String,
+    /// The workflow path asserted in the signed bundle.
     #[serde(default)]
-    pub(crate) workflow_path: String,
+    pub workflow_path: String,
     #[serde(default, rename = "ref")]
     pub(crate) reference: String,
+    /// The source commit asserted in the signed bundle.
     #[serde(default)]
-    pub(crate) commit: String,
+    pub commit: String,
+    /// The workflow run identifier.
     #[serde(default)]
-    pub(crate) run_id: u64,
+    pub run_id: u64,
+    /// The attempt within the workflow run.
     #[serde(default)]
-    pub(crate) run_attempt: u64,
+    pub run_attempt: u64,
     #[serde(default)]
     pub(crate) event: String,
+    /// The verified execution predicate.
     #[serde(default)]
-    pub(crate) predicate: Value,
+    pub predicate: Value,
 }
 
 fn unavailable(reason: impl Into<String>) -> NotAdmitted {
@@ -176,11 +186,12 @@ impl Collector {
         })
     }
 
-    pub(crate) fn verify(
-        &self,
-        bundle: &str,
-        subjects: &[Subject],
-    ) -> Result<Verified, NotAdmitted> {
+    /// Verify a signed observation against the expected subjects and repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns the evidence admission cause and reason when verification fails.
+    pub fn verify(&self, bundle: &str, subjects: &[Subject]) -> Result<Verified, NotAdmitted> {
         let directory = tempfile::tempdir().map_err(|error| unavailable(error.to_string()))?;
         let subject_path = directory.path().join("subjects.json");
         let document = subjects

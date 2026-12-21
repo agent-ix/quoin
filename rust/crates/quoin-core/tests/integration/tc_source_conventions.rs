@@ -587,7 +587,7 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
 /// `runner_program()` names `ix-flow`; `config edit` starts the operator's own
 /// editor; `observe` runs the command the operator gives after `--`.
 const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
-    ("quoin-cli/src/ci_collector.rs", "&self.gh", "gh"),
+    ("quoin-cli-support/src/ci_collector.rs", "&self.gh", "gh"),
     ("quoin-cli/src/observe.rs", "program", "$OPERATOR_COMMAND"),
     (
         "quoin-cli/src/observe.rs",
@@ -617,7 +617,7 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
         "quoin-selftest-runner",
     ),
     (
-        "quoin-cli/src/formal_rules.rs",
+        "quoin-cli-support/src/formal_rules.rs",
         "ea",
         "engineering-assurance",
     ),

@@ -80,6 +80,8 @@ use crate::error::{CoreError, CoreErrorCode};
 use crate::ops::{refusal, request_size};
 use crate::protocol::Response;
 
+pub use quoin_measurement::OperationalReportEntry;
+
 pub use self::wire::{
     AgentEvalRequest, AttachRequest, GitHubReleaseRequest, GraphPortfolioRequest,
     MAX_ASSURANCE_DOCUMENT_BYTES, MAX_COLLECTION_BYTES, MAX_GRAPH_MAPPING_BYTES,
@@ -95,7 +97,7 @@ pub use self::portfolio::{
 };
 pub use self::produce::{produce_agent_eval_intervention, produce_github_release_operational};
 pub use self::record::record;
-pub use self::report::{build_report, build_series, render_report};
+pub use self::report::{build_report, build_series, render_report, render_report_with_operational};
 // `ops::change_assurance` reuses this mapping to resolve a
 // `change_assurance.receipt` plan link through `quoin-measurement`'s own
 // plan intake (PLAT-997), rather than restating `MeasurementErrorCode`'s

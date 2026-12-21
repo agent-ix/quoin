@@ -4,18 +4,10 @@
 //! The semantic-module contract quoin was written against (FR-070, FR-073,
 //! FR-075; issue #293).
 //!
-//! Port of `src/semantic/contract.ts`. One family of schema is quoin's own
-//! (`sweep-report.schema.json`); the rest are `agent-ix/filament-core-data`'s
-//! module-manifest, package-manifest, common and semantic-core schemas --
-//! real dependency edges, not copies. The module-manifest schema comes from
-//! the exact Rust contract crate Quire v0.69.0 uses; package-manifest, common
-//! and semantic-core schemas come from the published npm packages
-//! `@agent-ix/semantic-schema` and `@agent-ix/semantic-core` in this
-//! repository's own `node_modules` (PLAT-887 de-vendoring). `build.rs` embeds
-//! those sources' bytes into the compiled binary at their own paths,
-//! under the internal names the path helpers below expect, so a release built
-//! from this crate stays self-contained with no runtime dependency on
-//! `node_modules` existing.
+//! The compiled contract embeds Quoin's sweep-report schema and the pinned
+//! Rust schema exports from `agent-ix/filament-core-data`. The module-manifest
+//! schema shares Quire's engine pin. The bundle pin preserves the semantic-core,
+//! package-manifest, and common schema bytes shipped by Quoin.
 //!
 //! [`schema_dir`] and its siblings locate the *embedded* tree, materialized
 //! at runtime by [`crate::materialize_embedded_contract`] -- not a directory
@@ -68,7 +60,7 @@ pub(crate) const SEMANTIC_CORE_BASE: &str = "https://schemas.agent-ix.org/semant
 pub const COMMON_SCHEMA_URI: &str =
     "https://schemas.agent-ix.org/filament-core-data/v1/common.schema.json";
 
-/// The root of the vendored schema tree: `<semantic root>/schemas`.
+/// The root of the embedded schema tree: `<semantic root>/schemas`.
 #[must_use]
 pub fn schema_dir(semantic_root: &Path) -> PathBuf {
     semantic_root.join("schemas")
@@ -102,7 +94,7 @@ pub fn common_schema_path(semantic_root: &Path) -> PathBuf {
         .join("common.schema.json")
 }
 
-/// The sweep-report schema's path (quoin's own, not vendored).
+/// The sweep-report schema's path.
 #[must_use]
 pub fn sweep_report_schema_path(semantic_root: &Path) -> PathBuf {
     semantic_root.join("sweep-report.schema.json")

@@ -6,17 +6,20 @@
 //! with it: a writer that reused the reader's walk would agree with the reader
 //! by construction.
 
+use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::error::ChangeAssuranceError;
 use crate::ids::{RecordId, Revision};
 use crate::model::json::{number, object, string_values};
 use crate::model::record::{
-    DECISION_EVENT_KIND, Definition, ImpactSnapshot, RECORD_TYPE, RecordSubject, ReviewWorkflow,
-    SCHEMA_VERSION, SignedApprovalPolicy, SourceConnection, Statement,
+    ChangeRequest, DECISION_EVENT_KIND, Definition, ImpactSnapshot, LINEAR_TRACKER, RECORD_TYPE,
+    RecordSubject, ReviewWorkflow, SCHEMA_VERSION, SignedApprovalPolicy, SourceConnection,
+    Statement,
 };
 
 /// Build the JSON form of a record.
+#[implements("FR-063-AC-19", "FR-063-AC-21")]
 #[allow(
     clippy::too_many_arguments,
     reason = "one argument per top-level member of the closed schema; grouping them \
@@ -30,6 +33,7 @@ pub(super) fn write_record(
     impact_snapshot: &ImpactSnapshot,
     definition: &Definition,
     review_workflow: &ReviewWorkflow,
+    change_requests: &[ChangeRequest],
 ) -> Result<JsonValue, ChangeAssuranceError> {
     let mut members = vec![
         ("schema_version", number(SCHEMA_VERSION)?),
@@ -101,6 +105,23 @@ pub(super) fn write_record(
             ),
         ]),
     ));
+    if !change_requests.is_empty() {
+        members.push((
+            "change_requests",
+            JsonValue::Array(
+                change_requests
+                    .iter()
+                    .map(|request| {
+                        object(vec![
+                            ("tracker", JsonValue::string(LINEAR_TRACKER)),
+                            ("workspace", JsonValue::string(&request.workspace)),
+                            ("issue", JsonValue::string(&request.issue)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
     Ok(object(members))
 }
 

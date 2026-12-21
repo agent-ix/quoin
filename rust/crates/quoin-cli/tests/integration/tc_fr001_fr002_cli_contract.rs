@@ -123,7 +123,7 @@ fn tc_fr001_target_value_syntaxes_bind_and_repeated_targets_accumulate() {
 #[test]
 fn tc_fr002_version_aliases_print_the_nonempty_package_version() {
     let scratch = tempfile::tempdir().expect("scratch directory exists");
-    let expected = env!("QUOIN_VERSION");
+    let expected = quoin_cli_support::build_version();
     assert!(!expected.is_empty(), "the built CLI version is non-empty");
     for alias in ["version", "--version", "-v"] {
         let output = invoke(&[alias], scratch.path(), scratch.path());

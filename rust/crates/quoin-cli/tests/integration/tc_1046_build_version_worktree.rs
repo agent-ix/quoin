@@ -6,7 +6,7 @@
 
 #![allow(clippy::expect_used, reason = "test fixtures may panic")]
 
-#[path = "../../build_git.rs"]
+#[path = "../../../quoin-cli-support/build_git.rs"]
 mod build_git;
 
 use ix_trace_rs::trace;
