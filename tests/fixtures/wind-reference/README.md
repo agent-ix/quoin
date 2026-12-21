@@ -33,8 +33,10 @@ equipment interfaces.
    is represented. The registry of IT-004 owns actual run IDs, tool
    admission, per-case evidence and blocked/failing results.
 5. For an identity negative, copy the positive fixture again and append one
-   record from `negative-identity.json` to the normalized record list.
-   Execute that vector's query against the mutated copy. A rejected
+   record from `negative-identity.json` to the normalized record list and
+   the `rows` array of the source artifact identified by the record's
+   `artifact_id` (the asset register for both vectors). Confirm the source
+   row is bound before executing the query against the mutated copy. A rejected
    cross-site or overlapping alias supplies no joined equipment record.
    Reset by discarding the temporary directory and copying revision 1
    again. Do not mutate the committed input files.

@@ -1547,7 +1547,7 @@
     "known_at": "2026-12-21T09:55:00Z",
     "advisory_id": "ADV-FW-2",
     "organisation_id": "MERE-SUP",
-    "issuer_actor_id": "SUP-ISSUER",
+    "actor_id": "SUP-ISSUER",
     "affected_release_ids": [
       "FW-2"
     ],
@@ -1563,7 +1563,7 @@
     "known_at": "2026-12-21T10:40:00Z",
     "advisory_id": "ADV-FW-2",
     "organisation_id": "MERE-SUP",
-    "issuer_actor_id": "SUP-ISSUER",
+    "actor_id": "SUP-ISSUER",
     "affected_release_ids": [
       "FW-2"
     ],

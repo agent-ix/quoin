@@ -126,6 +126,15 @@ impl Fixture {
             .collect()
     }
 
+    fn case_record(&self, case: &Value, id: &str) -> &Value {
+        assert!(
+            array(case, "input_ids").contains(&json!(id)),
+            "{} does not select {id}",
+            case["case_id"]
+        );
+        self.record(id)
+    }
+
     fn expected(&self, case: &Value) -> Value {
         read(
             &self
@@ -273,6 +282,194 @@ fn check_sources(fixture: &Fixture, validation_schema: &Value) {
     }
 }
 
+fn bound_reference<'a>(
+    fixture: &'a Fixture,
+    case: &Value,
+    decision: &Value,
+    id: &str,
+    kind: &str,
+) -> &'a Value {
+    let row = fixture.case_record(case, id);
+    assert_eq!(row["kind"], kind, "{id}");
+    assert!(
+        array(decision, "basis_ids").contains(&json!(id)),
+        "{} does not cite {id}",
+        decision["decision_id"]
+    );
+    row
+}
+
+fn active_at(interval: &Value, at: OffsetDateTime) -> bool {
+    instant(interval, "from") <= at && at < instant(interval, "until")
+}
+
+fn check_access_references(fixture: &Fixture, case: &Value, decision: &Value) {
+    let Some(access) = decision.get("access") else {
+        assert_ne!(decision["kind"], "access");
+        return;
+    };
+    assert_eq!(decision["kind"], "access");
+    let subject = &decision["subject"];
+    let selected_snapshot = point_snapshot(
+        fixture,
+        case,
+        "access",
+        string(subject, "site_id"),
+        string(subject, "equipment_id"),
+    );
+    let as_of = instant(case, "as_of");
+    let inputs = fixture.inputs(case);
+    let mut active_grants = Vec::new();
+    for grant in inputs.iter().copied().filter(|row| {
+        row["kind"] == "grant"
+            && row["snapshot_id"] == selected_snapshot["record_id"]
+            && row["site_id"] == subject["site_id"]
+            && row["equipment_id"] == subject["equipment_id"]
+            && active_at(&row["interval"], as_of)
+    }) {
+        let members: Vec<_> = inputs
+            .iter()
+            .copied()
+            .filter(|member| {
+                member["kind"] == "membership"
+                    && member["group_id"] == grant["group_id"]
+                    && member["snapshot_id"] == grant["snapshot_id"]
+                    && member["site_id"] == subject["site_id"]
+                    && member["actor_id"] == "VENDOR"
+                    && active_at(&member["interval"], as_of)
+            })
+            .collect();
+        assert_eq!(members.len(), 1, "member for {}", grant["record_id"]);
+        for row in [grant, members[0]] {
+            assert!(array(decision, "basis_ids").contains(&row["record_id"]));
+            assert_eq!(row["admin_actor_id"], "OP-GROUP-ADMIN");
+        }
+        active_grants.push(grant["record_id"].clone());
+    }
+    active_grants.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+    assert_eq!(active_grants, array(access, "grant_ids"));
+    let configured = if active_grants.is_empty() {
+        "absent"
+    } else {
+        "present"
+    };
+    assert_eq!(access["configured"], configured);
+}
+
+fn check_audit_references(fixture: &Fixture, case: &Value, decision: &Value) {
+    let request = array(case, "audit_requests")
+        .iter()
+        .find(|request| request["decision_id"] == decision["decision_id"]);
+    let Some(request) = request else {
+        assert!(decision.get("audit").is_none());
+        return;
+    };
+    let audit = &decision["audit"];
+    let subject = &decision["subject"];
+    assert_eq!(audit["known_at"], case["known_at"]);
+    assert_eq!(audit["interval"], request["interval"]);
+    for key in ["site_id", "equipment_id"] {
+        assert_eq!(request[key], subject[key]);
+    }
+    let mut snapshots = Vec::new();
+    for snapshot in fixture.inputs(case).into_iter().filter(|row| {
+        row["kind"] == "snapshot"
+            && row["dataset"] == "actions"
+            && row["site_id"] == subject["site_id"]
+            && array(row, "equipment_ids").contains(&subject["equipment_id"])
+            && row["coverage"] == request["interval"]
+    }) {
+        assert_eq!(snapshot["completeness"], audit["completeness"]);
+        assert!(array(decision, "basis_ids").contains(&snapshot["record_id"]));
+        snapshots.push(snapshot["record_id"].clone());
+    }
+    snapshots.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+    assert!(
+        !snapshots.is_empty(),
+        "worked audit case needs its source export"
+    );
+    assert_eq!(snapshots, array(audit, "snapshot_ids"));
+    let mut events = Vec::new();
+    for event in fixture.inputs(case).into_iter().filter(|row| {
+        row["kind"] == "action_event"
+            && array(audit, "snapshot_ids").contains(&row["snapshot_id"])
+            && row["site_id"] == subject["site_id"]
+            && row["equipment_id"] == subject["equipment_id"]
+            && active_at(&audit["interval"], instant(row, "occurred_at"))
+    }) {
+        assert!(array(decision, "basis_ids").contains(&event["record_id"]));
+        events.push(event["record_id"].clone());
+    }
+    events.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+    assert_eq!(events, array(audit, "event_ids"));
+}
+
+fn check_clock_references(fixture: &Fixture, case: &Value, decision: &Value) {
+    let Some(clock) = decision.get("clock") else {
+        assert_ne!(decision["kind"], "advisory");
+        return;
+    };
+    assert_eq!(decision["kind"], "advisory");
+    let advisory = bound_reference(
+        fixture,
+        case,
+        decision,
+        string(clock, "advisory_record_id"),
+        "advisory",
+    );
+    let review = bound_reference(
+        fixture,
+        case,
+        decision,
+        string(clock, "clock_record_id"),
+        "advisory_clock",
+    );
+    let result = bound_reference(
+        fixture,
+        case,
+        decision,
+        string(clock, "clock_result_id"),
+        "clock_result",
+    );
+    assert_eq!(review["advisory_record_id"], advisory["record_id"]);
+    assert_eq!(result["advisory_record_id"], advisory["record_id"]);
+    assert_eq!(result["clock_record_id"], review["record_id"]);
+    assert_eq!(result["awareness_at"], advisory["awareness_at"]);
+    assert_eq!(result["case_id"], case["case_id"]);
+    assert_eq!(result["as_of"], case["as_of"]);
+    assert_eq!(result["case_known_at"], case["known_at"]);
+    for key in [
+        "incident_id",
+        "source_pack_id",
+        "source_pack_revision",
+        "receipt_ids",
+    ] {
+        assert_eq!(result[key], review[key]);
+    }
+    assert_eq!(result["receipt_ids"], clock["receipt_ids"]);
+    assert_eq!(result["stages"], clock["stages"]);
+    for id in array(clock, "receipt_ids") {
+        let receipt = bound_reference(
+            fixture,
+            case,
+            decision,
+            id.as_str().unwrap(),
+            "clock_receipt",
+        );
+        assert_eq!(receipt["incident_id"], result["incident_id"]);
+        assert!(instant(receipt, "sent_at") <= instant(case, "as_of"));
+    }
+    for stage in array(clock, "stages") {
+        if let Some(id) = stage.get("receipt_id") {
+            assert!(array(clock, "receipt_ids").contains(id));
+            assert_eq!(
+                fixture.case_record(case, id.as_str().unwrap())["stage_id"],
+                stage["stage_id"]
+            );
+        }
+    }
+}
+
 fn check_expected(fixture: &Fixture) {
     let replay_schema = schema(REPLAY_SPEC);
     let mut all_decisions = BTreeSet::new();
@@ -300,6 +497,16 @@ fn check_expected(fixture: &Fixture) {
                 array(decision, "basis_ids")
                     .iter()
                     .all(|id| case_inputs.contains(id.as_str().unwrap()))
+            );
+            check_access_references(fixture, case, decision);
+            check_audit_references(fixture, case, decision);
+            check_clock_references(fixture, case, decision);
+            if let Some(id) = decision.get("release_id").and_then(Value::as_str) {
+                assert_eq!(fixture.case_record(case, id)["release_id"], id);
+            }
+            assert_eq!(
+                fixture.case_record(case, &format!("ACTOR-{}", string(decision, "owner_id")))["actor_id"],
+                decision["owner_id"]
             );
         }
         assert_eq!(decisions, array(case, "expected_decision_ids"));
@@ -344,6 +551,9 @@ fn tc_2472_fixture_matches_the_published_wire_contract_and_opens_sources() {
     let fixture = Fixture::load(Path::new(FIXTURE));
     let scenario_schema = schema(SCENARIO_SPEC);
     validate(&scenario_schema, &fixture.manifest);
+    for row in fixture.rows() {
+        validate(&definition(&scenario_schema, string(row, "kind")), row);
+    }
     validate(&definition(&scenario_schema, "records"), &fixture.records);
     check_artifact_paths(&fixture);
     check_sources(
@@ -382,6 +592,98 @@ fn tc_2472_fixture_matches_the_published_wire_contract_and_opens_sources() {
     }
     for (id, version) in [("FW-1", "1.0.0"), ("FW-2", "1.1.0"), ("FW-3", "1.1.1")] {
         assert_eq!(fixture.record(id)["version"], version);
+    }
+}
+
+fn field_names(value: &Value) -> BTreeSet<&str> {
+    value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+#[test]
+#[trace("FR-267-AC-6")]
+fn tc_2472_public_example_contains_only_the_approved_labels_and_facts() {
+    let fixture = Fixture::load(Path::new(FIXTURE));
+    let public = read(&fixture.root.join("expected/public-observations.json"));
+    assert_eq!(
+        field_names(&public),
+        BTreeSet::from([
+            "schema_version",
+            "scenario_id",
+            "fixture_revision",
+            "observations"
+        ])
+    );
+    for key in ["schema_version", "scenario_id", "fixture_revision"] {
+        assert_eq!(public[key], fixture.manifest[key]);
+    }
+    let mapping = [
+        (
+            "Advisory impact confirmed",
+            "WIND-FLEET-ADVISORY",
+            "WF-D021",
+        ),
+        ("Advisory impact unknown", "WIND-FLEET-ADVISORY", "WF-D023"),
+        ("Maintenance access closed", "WIND-T7-CLOSED", "WF-D004"),
+        (
+            "Maintenance access expires with residual path",
+            "WIND-T7-EXPIRED",
+            "WF-D003",
+        ),
+        ("Read-only rollout matches", "WIND-FLEET-ROLLOUT", "WF-D011"),
+        (
+            "Rollout requires correction and retest",
+            "WIND-FLEET-ROLLOUT",
+            "WF-D012",
+        ),
+        (
+            "Rollout with earlier release withheld",
+            "WIND-FLEET-ROLLOUT",
+            "WF-D014",
+        ),
+    ];
+    let admitted_gaps = [
+        "missing_evidence",
+        "partial_coverage",
+        "stale_inventory",
+        "stale_access",
+        "conflicting_evidence",
+        "retest_required",
+    ];
+    let observations = array(&public, "observations");
+    assert_eq!(observations.len(), mapping.len());
+    assert!(
+        observations
+            .windows(2)
+            .all(|rows| string(&rows[0], "label") < string(&rows[1], "label"))
+    );
+    for (observation, (label, case, decision_id)) in observations.iter().zip(mapping) {
+        assert_eq!(
+            field_names(observation),
+            BTreeSet::from(["label", "outcome", "gap_codes"])
+        );
+        assert_eq!(observation["label"], label);
+        let expected = fixture.expected(fixture.case(case));
+        let decision = array(&expected, "decisions")
+            .iter()
+            .find(|row| row["decision_id"] == decision_id)
+            .unwrap();
+        assert_eq!(observation["outcome"], decision["outcome"]);
+        let gaps: Vec<_> = array(decision, "gap_codes")
+            .iter()
+            .filter(|code| admitted_gaps.contains(&code.as_str().unwrap()))
+            .cloned()
+            .collect();
+        assert_eq!(observation["gap_codes"], json!(gaps));
+        assert!(
+            array(observation, "gap_codes")
+                .windows(2)
+                .all(|codes| codes[0].as_str() < codes[1].as_str())
+        );
     }
 }
 
@@ -457,17 +759,33 @@ fn tc_2472_fixture_identity_vectors_reject_conflicting_and_cross_site_joins() {
     let vectors = read(&source.root.join("negative-identity.json"));
     for vector in vectors.as_array().unwrap() {
         let root = isolated_copy(&source);
-        let mut records = read(&root.path().join("records.json"));
+        let copied_fixture = Fixture::load(root.path());
+        let mut records = copied_fixture.records.clone();
         records
             .as_array_mut()
             .unwrap()
             .push(vector["record"].clone());
+        let source_path = copied_fixture.artifact(string(&vector["record"], "artifact_id"));
+        let mut register = read(&source_path);
+        register["rows"]
+            .as_array_mut()
+            .unwrap()
+            .push(vector["record"].clone());
+        fs::write(&source_path, serde_json::to_vec(&register).unwrap()).unwrap();
         fs::write(
             root.path().join("records.json"),
             serde_json::to_vec(&records).unwrap(),
         )
         .unwrap();
         let mutated = Fixture::load(root.path());
+        validate(
+            &definition(&schema(SCENARIO_SPEC), "alias"),
+            &vector["record"],
+        );
+        check_sources(
+            &mutated,
+            &definition(&schema(SCENARIO_SPEC), "snapshot_validation"),
+        );
         let query = &vector["query"];
         assert_eq!(
             alias_target(
@@ -544,23 +862,98 @@ fn facts(fixture: &Fixture) -> Value {
     serde_json::to_value(result).unwrap()
 }
 
-#[test]
-#[trace("FR-266-AC-1")]
-fn tc_2472_two_isolated_copies_retain_the_same_declared_facts() {
-    let source = Fixture::load(Path::new(FIXTURE));
-    let first = isolated_copy(&source);
-    let second = isolated_copy(&source);
-    let facts_first = facts(&Fixture::load(first.path()));
-    let facts_second = facts(&Fixture::load(second.path()));
-    assert_eq!(
-        serde_json_canonicalizer::to_vec(&facts_first).unwrap(),
-        serde_json_canonicalizer::to_vec(&facts_second).unwrap()
+fn check_case_path(
+    fixture: &Fixture,
+    case: &Value,
+    grant_id: &str,
+    membership_id: &str,
+    expected_snapshot: &str,
+) {
+    let grant = fixture.case_record(case, grant_id);
+    let member = fixture.case_record(case, membership_id);
+    let selected = point_snapshot(
+        fixture,
+        case,
+        "access",
+        string(grant, "site_id"),
+        string(grant, "equipment_id"),
     );
+    assert_eq!(selected["record_id"], expected_snapshot);
+    assert_eq!(grant["kind"], "grant");
+    assert_eq!(member["kind"], "membership");
+    assert_eq!(grant["snapshot_id"], selected["record_id"]);
+    for key in ["snapshot_id", "site_id", "group_id", "admin_actor_id"] {
+        assert_eq!(grant[key], member[key]);
+    }
+    assert_eq!(member["actor_id"], "VENDOR");
+    assert!(active_at(&grant["interval"], instant(case, "as_of")));
+    assert!(active_at(&member["interval"], instant(case, "as_of")));
+}
 
-    let before = &facts_first["WIND-T7-BEFORE"]["WF-D001"];
-    let open = &facts_first["WIND-T7-OPEN"]["WF-D002"];
-    let expired = &facts_first["WIND-T7-EXPIRED"]["WF-D003"];
-    let closed = &facts_first["WIND-T7-CLOSED"]["WF-D004"];
+fn check_retest_inputs(fixture: &Fixture) {
+    let case = fixture.case("WIND-FLEET-RETEST");
+    let old = fixture.case_record(case, "GRANT-T02-OVERRIDE");
+    assert_eq!(old["snapshot_id"], "ACCESS-T-02-INITIAL");
+    let inventory = fixture.case_record(case, "INVENTORY-T-02-RETEST");
+    let access = point_snapshot(fixture, case, "access", "NORTH", "T-02");
+    assert_eq!(access["record_id"], "ACCESS-T-02-RETEST");
+    for snapshot in [inventory, access] {
+        assert_eq!(snapshot["observed_at"], "2026-12-21T10:30:00Z");
+        assert_eq!(snapshot["completeness"], "full");
+        assert_eq!(snapshot["site_id"], "NORTH");
+        assert_eq!(snapshot["equipment_ids"], json!(["T-02"]));
+    }
+    let selected_grants: Vec<_> = fixture
+        .inputs(case)
+        .into_iter()
+        .filter(|row| row["kind"] == "grant" && row["snapshot_id"] == access["record_id"])
+        .map(|row| string(row, "record_id"))
+        .collect();
+    assert_eq!(selected_grants, ["GRANT-T02-RETEST"]);
+    check_case_path(
+        fixture,
+        case,
+        "GRANT-T02-RETEST",
+        "MEMBER-T02-RETEST",
+        "ACCESS-T-02-RETEST",
+    );
+    let observed = fixture.case_record(case, "OBSERVE-T02-RETEST");
+    assert_eq!(observed["snapshot_id"], inventory["record_id"]);
+    assert_eq!(
+        observed["config_digest"],
+        fixture.case_record(case, "FW-2")["tested_config_digest"]
+    );
+    let review = fixture.case_record(case, "REVIEW-T02-RETEST");
+    assert_eq!(review["result"], "retested");
+    assert_eq!(review["reviewed_at"], case["as_of"]);
+    assert_eq!(
+        review["snapshot_ids"],
+        json!(["ACCESS-T-02-RETEST", "INVENTORY-T-02-RETEST"])
+    );
+    assert_eq!(review["requirement_ids"], json!(["REQ-BRAKE-VIEW"]));
+    assert_eq!(review["release_id"], "FW-2");
+    let acceptance = fixture.case("WIND-FLEET-ACCEPTED");
+    let accepted = fixture.case_record(acceptance, "REVIEW-T02-ACCEPTED");
+    fixture.case_record(acceptance, "REVIEW-T02-RETEST");
+    for key in [
+        "site_id",
+        "equipment_id",
+        "actor_id",
+        "release_id",
+        "snapshot_ids",
+        "requirement_ids",
+    ] {
+        assert_eq!(accepted[key], review[key]);
+    }
+    assert_eq!(accepted["result"], "accepted");
+    assert_eq!(accepted["reviewed_at"], acceptance["as_of"]);
+}
+
+fn check_t7_facts(source: &Fixture, facts: &Value) {
+    let before = &facts["WIND-T7-BEFORE"]["WF-D001"];
+    let open = &facts["WIND-T7-OPEN"]["WF-D002"];
+    let expired = &facts["WIND-T7-EXPIRED"]["WF-D003"];
+    let closed = &facts["WIND-T7-CLOSED"]["WF-D004"];
     assert!(array(before, "children").is_empty());
     assert!(array(closed, "children").is_empty());
     assert_eq!(open["snapshot"]["observed_at"], "2026-02-10T09:00:00Z");
@@ -581,28 +974,90 @@ fn tc_2472_two_isolated_copies_retain_the_same_declared_facts() {
     );
     assert_eq!(source.record("AUDIT-T7-EXPIRED")["completeness"], "partial");
     assert_eq!(source.record("ACCESS-T7-CLOSED")["completeness"], "full");
+    check_case_path(
+        source,
+        source.case("WIND-T7-OPEN"),
+        "G-T7",
+        "M-T7",
+        "ACCESS-T7-OPEN",
+    );
+    check_case_path(
+        source,
+        source.case("WIND-T7-EXPIRED"),
+        "G-RESIDUAL",
+        "M-RESIDUAL",
+        "ACCESS-T7-EXPIRED",
+    );
+    for id in [
+        "G-RESIDUAL",
+        "M-RESIDUAL",
+        "ACCESS-T7-EXPIRED",
+        "ACCESS-T7-CLOSED",
+    ] {
+        source.case_record(source.case("WIND-T7-CLOSED"), id);
+    }
+    let open_case = source.case("WIND-T7-OPEN");
+    for id in [
+        "AUDIT-T7-OPEN",
+        "EV-T7-HIST-ATTEMPT",
+        "EV-T7-HIST-EXEC",
+        "EV-T7-SUP-ATTEMPT",
+        "EV-T7-SUP-EXEC",
+        "EV-T7-DISPATCH-ATTEMPT",
+        "EV-T7-DISPATCH-DENIED",
+    ] {
+        source.case_record(open_case, id);
+    }
+    assert_eq!(
+        source.case_record(open_case, "EV-T7-HIST-EXEC")["recipient"],
+        "HISTORIAN"
+    );
+    assert_eq!(
+        source.case_record(open_case, "EV-T7-SUP-EXEC")["recipient"],
+        "SUPPLIER-ANALYTICS"
+    );
+    assert_eq!(
+        source.case_record(open_case, "EV-T7-DISPATCH-DENIED")["event"],
+        "denied"
+    );
+    source.case_record(source.case("WIND-T7-EXPIRED"), "AUDIT-T7-EXPIRED");
+}
 
-    let fleet = &facts_first["WIND-FLEET-ROLLOUT"];
+fn check_fleet_facts(source: &Fixture, facts: &Value) {
+    let fleet = &facts["WIND-FLEET-ROLLOUT"];
+    let rollout = source.case("WIND-FLEET-ROLLOUT");
     assert_eq!(fleet["WF-D013"]["age_seconds"], 901);
     assert_eq!(
-        source.record("INSTALL-T-01-INITIAL")["config_digest"],
-        source.record("FW-2")["tested_config_digest"]
+        source.case_record(rollout, "INSTALL-T-01-INITIAL")["config_digest"],
+        source.case_record(rollout, "FW-2")["tested_config_digest"]
     );
     assert_ne!(
-        source.record("INSTALL-T-02-INITIAL")["config_digest"],
-        source.record("FW-2")["tested_config_digest"]
+        source.case_record(rollout, "INSTALL-T-02-INITIAL")["config_digest"],
+        source.case_record(rollout, "FW-2")["tested_config_digest"]
     );
     assert_eq!(
-        source.record("GRANT-T02-OVERRIDE")["action"],
+        source.case_record(rollout, "GRANT-T02-OVERRIDE")["action"],
         "change_settings"
     );
-    assert_eq!(source.record("EV-T02-SETTINGS-DENIED")["event"], "denied");
-    assert_eq!(
-        source.record("INSTALL-T-04-INITIAL")["installed_digest"],
-        source.record("FW-1")["build_digest"]
+    check_case_path(
+        source,
+        rollout,
+        "GRANT-T02-OVERRIDE",
+        "MEMBER-T02-OVERRIDE",
+        "ACCESS-T-02-INITIAL",
     );
     assert_eq!(
-        source.record("BASELINE-T-04")["expected_release_id"],
+        source.case_record(rollout, "EV-T02-SETTINGS-DENIED")["event"],
+        "denied"
+    );
+    source.case_record(rollout, "EV-T02-SETTINGS-ATTEMPT");
+    source.case_record(rollout, "AUDIT-T-02");
+    assert_eq!(
+        source.case_record(rollout, "INSTALL-T-04-INITIAL")["installed_digest"],
+        source.case_record(rollout, "FW-1")["build_digest"]
+    );
+    assert_eq!(
+        source.case_record(rollout, "BASELINE-T-04")["expected_release_id"],
         "FW-2"
     );
     assert_eq!(
@@ -642,6 +1097,31 @@ fn tc_2472_two_isolated_copies_retain_the_same_declared_facts() {
         "sent_on_time"
     );
     assert_eq!(source.record("RECEIPT-EARLY")["recipient"], "LOCAL-STUB");
+    check_retest_inputs(source);
+}
+
+#[test]
+#[trace("FR-266-AC-1")]
+fn tc_2472_two_isolated_copies_retain_the_same_declared_facts() {
+    let source = Fixture::load(Path::new(FIXTURE));
+    let first = isolated_copy(&source);
+    let second = isolated_copy(&source);
+    let first_fixture = Fixture::load(first.path());
+    let second_fixture = Fixture::load(second.path());
+    let facts_first = facts(&first_fixture);
+    let facts_second = facts(&second_fixture);
+    assert_eq!(
+        serde_json_canonicalizer::to_vec(&facts_first).unwrap(),
+        serde_json_canonicalizer::to_vec(&facts_second).unwrap()
+    );
+    for (fixture, facts) in [
+        (&first_fixture, &facts_first),
+        (&second_fixture, &facts_second),
+    ] {
+        check_t7_facts(fixture, facts);
+        check_fleet_facts(fixture, facts);
+        check_expected(fixture);
+    }
 }
 
 fn git(repo: &Path, arguments: &[&str]) -> Output {
@@ -652,6 +1132,7 @@ fn git(repo: &Path, arguments: &[&str]) -> Output {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_COUNT", "0")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .env_remove("GIT_DIR")
@@ -674,7 +1155,7 @@ fn tc_2472_operator_review_bundle_binds_the_canonical_review_to_its_own_signer()
     let approval = &case["operator_approval"];
     let bundle = fixture.artifact(string(approval, "repository_bundle_artifact_id"));
     let signers = fixture.artifact(string(approval, "allowed_signers_artifact_id"));
-    let mut review = fixture.record("REVIEW-T02-ACCEPTED").clone();
+    let mut review = fixture.case_record(case, "REVIEW-T02-ACCEPTED").clone();
     let tag = review
         .as_object_mut()
         .unwrap()
@@ -726,4 +1207,29 @@ fn tc_2472_operator_review_bundle_binds_the_canonical_review_to_its_own_signer()
     assert!(annotation.contains("Signed-off-meaning: wind-site-rollout-accepted\n"));
     let file = git(repository.path(), &["show", &format!("{tag}:review.json")]);
     assert_eq!(file.stdout, canonical);
+}
+
+#[test]
+#[trace("FR-266-AC-1")]
+fn tc_2472_operator_review_isolated_from_inherited_git_config() {
+    // Run the real verification test in a child with poisoned Git config.
+    // The child uses the same fixture and resolves trust from its own file.
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tc_2472_operator_review_bundle_binds_the_canonical_review_to_its_own_signer",
+            "--test-threads=4",
+        ])
+        .env(
+            "GIT_CONFIG_PARAMETERS",
+            "'gpg.ssh.program'='/usr/bin/false'",
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
 }
