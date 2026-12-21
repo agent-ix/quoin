@@ -371,6 +371,24 @@ impl Case<'_> {
         }
         Ok(())
     }
+
+    fn exercise(&mut self, spec: CaseSpec, tools: &Tools) -> CaseResult<()> {
+        self.setup(spec.fixtures)?;
+        if env::consts::OS != "linux" {
+            return Err(Failure::new(
+                Outcome::Blocked,
+                Product::Suite,
+                "platform",
+                "unsupported_platform",
+            ));
+        }
+        for product in spec.requires {
+            if let Some(tool) = tools.get(*product) {
+                self.version(tool)?;
+            }
+        }
+        (spec.exercise)(self, tools)
+    }
 }
 
 #[implements(
@@ -390,23 +408,7 @@ fn run_case(spec: CaseSpec, tools: &Tools) -> CaseReport {
                 observations,
                 observed_gaps,
             };
-            let result = (|| {
-                case.setup(spec.fixtures)?;
-                if env::consts::OS != "linux" {
-                    return Err(Failure::new(
-                        Outcome::Blocked,
-                        Product::Suite,
-                        "platform",
-                        "unsupported_platform",
-                    ));
-                }
-                for product in spec.requires {
-                    if let Some(tool) = tools.get(*product) {
-                        case.version(tool)?;
-                    }
-                }
-                (spec.exercise)(&mut case, tools)
-            })();
+            let result = case.exercise(spec, tools);
             observations = case.observations;
             observed_gaps = case.observed_gaps;
             let failure = result.err();
