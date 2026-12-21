@@ -280,6 +280,8 @@ index; the files are authoritative.
 - [FR-180](./functional/FR-180-source-profile-selection.md) — a repository selects one named source profile shipped as module data, and Quoin resolves its clause sets and effective context.
 - [FR-181](./functional/FR-181-source-profile-evaluation.md) — `quoin profile evaluate` runs the engine's clause-set evaluation for each listed set, reports sets no module declares as unavailable, and computes no score.
 - [FR-182](./functional/FR-182-local-pack-joins-a-profile.md) — a locally installed licensed pack joins a profile only through unpublished local configuration.
+- [FR-242](./functional/FR-242-client-clause-text.md) — a person adds clause text from their own licensed copy to a text-free set, under the user config root; no report reads it.
+- [FR-243](./functional/FR-243-related-clauses-view.md) — crosswalks are listed and shown as related clauses beside each matrix, never counted as discharge.
 - [FR-125](./functional/FR-125-content-addressed-measurement-attachments.md) — a measurement collection references immutable SHA-256 content-addressed binary attachments, verified on read.
 - [FR-131](./functional/FR-131-percentage-metrics-over-enumerated-population.md) — a percentage metric is taken over a plan-enumerated population its observations must state exactly.
 - [FR-132](./functional/FR-132-paired-run-metrics.md) — a metric that states two runs agree is computed from a paired comparison of two collections under the plan's `paired_run` relation, inconclusive below `minimum_pairs`.
