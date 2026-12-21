@@ -69,9 +69,7 @@ mod tests {
             &serde_json::json!({}),
             &quoin_core::runtime::RuntimeSettings::default(),
         );
-        let error = error_result
-            .err()
-            .expect("an unknown operation must be refused");
+        let error = error_result.expect_err("an unknown operation must be refused");
         assert_eq!(error.code, quoin_core::error::CoreErrorCode::UnknownOp);
         let known = error
             .context
