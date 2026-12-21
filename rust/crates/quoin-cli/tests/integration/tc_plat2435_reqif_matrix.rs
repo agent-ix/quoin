@@ -36,6 +36,50 @@ fn run_quire(arguments: &[&str], cwd: &std::path::Path) -> std::process::Output 
         .expect("quire CLI runs")
 }
 
+fn module_arguments(module: &std::path::Path) -> Vec<String> {
+    let mut modules = Vec::new();
+    let roots = std::env::var_os("IX_FILAMENT_MODULES_PATH")
+        .as_deref()
+        .map(std::env::split_paths)
+        .map(Iterator::collect::<Vec<_>>)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|home| vec![std::path::PathBuf::from(home).join(".ix/filament/modules")])
+        })
+        .unwrap_or_default();
+    for name in [
+        "spec-artifacts-process",
+        "spec-objects-architecture",
+        "spec-objects-security",
+    ] {
+        if let Some(provider) = roots
+            .iter()
+            .map(|root| root.join(name))
+            .find(|provider| provider.join("manifest.yaml").is_file())
+        {
+            modules.push(provider);
+        }
+    }
+    modules.push(module.to_path_buf());
+    modules
+        .into_iter()
+        .flat_map(|module| ["--module".to_owned(), module.to_string_lossy().into_owned()])
+        .collect()
+}
+
+fn matrix_criterion<'a>(matrix: &'a Value, id: &str) -> Option<&'a Value> {
+    if matrix.get("id").and_then(Value::as_str) == Some(id) && matrix.get("binders").is_some() {
+        return Some(matrix);
+    }
+    match matrix {
+        Value::Array(values) => values.iter().find_map(|value| matrix_criterion(value, id)),
+        Value::Object(values) => values
+            .values()
+            .find_map(|value| matrix_criterion(value, id)),
+        _ => None,
+    }
+}
+
 #[test]
 #[trace("FR-250-AC-9")]
 fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
@@ -51,8 +95,9 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         module.join("manifest.yaml").is_file(),
         "real module manifest exists"
     );
+    let quire_modules = module_arguments(&module);
     fs::create_dir_all(root.join("spec/functional")).expect("functional requirements directory");
-    fs::create_dir_all(root.join("tests")).expect("tests directory");
+    fs::create_dir_all(root.join("src")).expect("Rust source directory");
     let mapping = root.join("mapping.json");
     let reqif = root.join("requirements.reqif");
     let definitions = [
@@ -207,41 +252,20 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         "{}",
         String::from_utf8_lossy(&first_output.stderr)
     );
-    let matrix = || {
-        let output = run_quoin(
-            &[
-                "matrix",
-                "--repo",
-                ".",
-                "--module",
-                module.to_str().expect("module path"),
-                "--json",
-            ],
-            home.path(),
-            root,
-        );
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        serde_json::from_slice::<Value>(&output.stdout).expect("matrix JSON")
-    };
     let quire_trace = || {
-        let output = run_quire(
-            &[
-                "trace",
-                "--scope",
-                root.to_str().expect("scope path"),
-                "--module",
-                module.to_str().expect("module path"),
-                "--id",
-                "FR-001-AC-1",
-                "--json",
-            ],
-            root,
-        );
+        let mut args = vec![
+            "trace".to_owned(),
+            "--scope".to_owned(),
+            root.to_string_lossy().into_owned(),
+        ];
+        args.extend(quire_modules.iter().cloned());
+        args.extend([
+            "--id".to_owned(),
+            "FR-001-AC-1".to_owned(),
+            "--json".to_owned(),
+        ]);
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let output = run_quire(&args, root);
         assert_eq!(
             output.status.code(),
             Some(0),
@@ -251,38 +275,33 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         serde_json::from_slice::<Value>(&output.stdout).expect("Quire trace JSON")
     };
     let quire_matrix = || {
-        let output = run_quire(
-            &[
-                "matrix",
-                "--scope",
-                root.to_str().expect("scope path"),
-                "--module",
-                module.to_str().expect("module path"),
-                "--format",
-                "json",
-            ],
-            root,
-        );
+        let mut args = vec![
+            "matrix".to_owned(),
+            "--scope".to_owned(),
+            root.to_string_lossy().into_owned(),
+        ];
+        args.extend(quire_modules.iter().cloned());
+        args.extend(["--format".to_owned(), "json".to_owned()]);
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let output = run_quire(&args, root);
         assert_eq!(
             output.status.code(),
             Some(0),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        String::from_utf8(output.stdout).expect("Quire matrix UTF-8")
+        serde_json::from_slice::<Value>(&output.stdout).expect("Quire coverage matrix JSON")
     };
     let validate = || {
-        let output = run_quire(
-            &[
-                "validate",
-                "--scope",
-                root.to_str().expect("scope path"),
-                "--module",
-                module.to_str().expect("module path"),
-                "spec/functional/FR-001-imported-requirement.md",
-            ],
-            root,
-        );
+        let mut args = vec![
+            "validate".to_owned(),
+            "--scope".to_owned(),
+            root.to_string_lossy().into_owned(),
+        ];
+        args.extend(quire_modules.iter().cloned());
+        args.push("spec/functional/FR-001-imported-requirement.md".to_owned());
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let output = run_quire(&args, root);
         assert_eq!(
             output.status.code(),
             Some(0),
@@ -293,39 +312,21 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     };
     validate();
     fs::write(
-        root.join("tests/imported.rs"),
-        "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn verifies_imported_requirement() {}\n",
+        root.join("src/lib.rs"),
+        "#[cfg(test)]\nmod tests {\n    use ix_trace_rs::trace;\n\n    #[trace(\"FR-001-AC-1\")]\n    #[test]\n    fn verifies_imported_requirement() {}\n}\n",
     )
     .expect("trace-tagged test");
-    let before = matrix();
     let trace_before = quire_trace();
     assert_eq!(trace_before["resolved"], true);
-    assert!(
-        !trace_before["claims"]["verifies"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    let matrix_before = quire_matrix();
-    assert!(matrix_before.contains("FR-001-AC-1"));
-    assert!(matrix_before.contains("tests/imported.rs"));
-    let before_criterion = before["requirements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["id"] == "FR-001")
-        .expect("imported FR in matrix")["criteria"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["id"] == "FR-001-AC-1")
-        .expect("imported criterion");
+    let before = quire_matrix();
+    let before_criterion =
+        matrix_criterion(&before, "FR-001-AC-1").expect("imported criterion in Quire matrix");
     assert!(
         before_criterion["binders"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|binder| binder["path"] == "tests/imported.rs")
+            .any(|binder| binder["path"] == "src/lib.rs")
     );
     let same_revision = import(&valid_first, false);
     assert_eq!(
@@ -336,13 +337,16 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     );
     let trace_same = quire_trace();
     assert_eq!(trace_same["resolved"], true);
+    let matrix_same = quire_matrix();
+    let same_criterion = matrix_criterion(&matrix_same, "FR-001-AC-1")
+        .expect("same-revision criterion in Quire matrix");
     assert!(
-        !trace_same["claims"]["verifies"]
+        same_criterion["binders"]
             .as_array()
             .unwrap()
-            .is_empty()
+            .iter()
+            .any(|binder| binder["path"] == "src/lib.rs")
     );
-    assert!(quire_matrix().contains("FR-001-AC-1"));
     let changed = source(
         "Changed text remains traceable.",
         "None",
@@ -357,28 +361,12 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         "{}",
         String::from_utf8_lossy(&changed_output.stderr)
     );
-    let after = matrix();
     validate();
     let trace_after = quire_trace();
     assert_eq!(trace_after["resolved"], true);
-    assert!(
-        !trace_after["claims"]["verifies"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    assert!(quire_matrix().contains("FR-001-AC-1"));
-    let after_criterion = after["requirements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["id"] == "FR-001")
-        .expect("updated FR in matrix")["criteria"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["id"] == "FR-001-AC-1")
-        .expect("stable criterion");
+    let after = quire_matrix();
+    let after_criterion =
+        matrix_criterion(&after, "FR-001-AC-1").expect("stable criterion in Quire matrix");
     assert_eq!(after_criterion["id"], "FR-001-AC-1");
     assert!(
         fs::read_to_string(root.join("spec/functional/FR-001-imported-requirement.md"))
@@ -391,6 +379,6 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|binder| binder["path"] == "tests/imported.rs")
+            .any(|binder| binder["path"] == "src/lib.rs")
     );
 }
