@@ -78,7 +78,11 @@ uses a fixed kickoff of 2026-12-01 and Day 7 of 2026-12-07.
    and the retained observations to record each approval, refusal and
    withdrawal decision on the ticket.
    - IT-005-SC-05: the automated report agrees across fresh runs, redacts the
-     fictitious account identifier and reports cleanup. The independent
+     fictitious account identifier and reports cleanup. The synthetic trace
+     source assets are materialized only in the isolated cases; the product
+     repository's test matrix and coverage contain no synthetic binders for
+     the product's FR-001-AC-1. The genuine CLI test binder remains present.
+     The independent
      rehearsal has its own dated record of the role's decisions and evidence
      pointers. Both activities leave actual client acceptance unclaimed.
 
