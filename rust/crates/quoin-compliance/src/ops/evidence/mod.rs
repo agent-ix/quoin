@@ -7,7 +7,7 @@ mod discharge;
 mod verification;
 
 use quoin_core::capabilities::{Capabilities, EvidenceHost};
-use quoin_core::error::{CoreError, CoreErrorCode};
+use quoin_core::error::CoreError;
 
 pub(crate) mod taxonomy {
     pub(crate) use quoin_core::ops::evidence::taxonomy::map_error;
