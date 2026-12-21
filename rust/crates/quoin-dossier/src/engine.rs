@@ -20,7 +20,7 @@ use crate::error::{DossierError, DossierErrorCode};
 use crate::gap::{Gap, sort_gaps};
 use crate::registry::{DocumentSpec, Inputs, Registry};
 use crate::report::{Comparison, DocumentReport, Report, Status};
-use crate::submission::{DocumentResult, PACKAGE_SPEC, Submission, package};
+use crate::submission::{DocumentResult, PACKAGE_SPEC, Submission};
 use crate::writer::compose;
 
 /// One document, computed in memory.
@@ -175,10 +175,11 @@ pub(crate) fn render_submission(
         ));
     }
     let kinds = submission.profile.document_kinds();
+    let outcomes =
+        crate::submission::submission_outcomes(submission).map_err(DossierError::source_failed)?;
     let mut document_inputs = inputs.clone();
     document_inputs.security_control_clauses =
-        crate::submission::security_control_clauses(submission)
-            .map_err(DossierError::source_failed)?;
+        crate::submission::security_control_clauses(submission, outcomes.as_ref());
     let mut rendered = if kinds.is_empty() {
         Vec::new()
     } else {
@@ -198,7 +199,8 @@ pub(crate) fn render_submission(
             gaps: document.gaps.len(),
         })
         .collect();
-    let mut generated = package(submission, &results).map_err(DossierError::source_failed)?;
+    let mut generated =
+        crate::submission::package_with_outcomes(submission, &results, outcomes.as_ref());
     sort_gaps(&mut generated.gaps);
     let text = compose(
         &PACKAGE_SPEC,

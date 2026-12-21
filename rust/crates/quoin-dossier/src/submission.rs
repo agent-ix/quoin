@@ -366,7 +366,7 @@ fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), D
 /// How a clause binds, as the evaluation reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Outcome {
+pub(crate) enum Outcome {
     Binding,
     NotBinding,
     Unresolved,
@@ -400,21 +400,35 @@ struct Evaluation {
 
 /// Outcomes by set key and clause id; a set the evaluation did not evaluate
 /// is absent.
-type Outcomes = BTreeMap<SetKey, Vec<(String, Outcome)>>;
+pub(crate) type Outcomes = BTreeMap<SetKey, Vec<(String, Outcome)>>;
 
-/// Binding clauses that a submission section assigns to the security-controls document.
+/// Read the optional evaluation once for every document in a submission run.
 ///
 /// # Errors
 ///
-/// Returns the same `applicability` source failure as [`read_applicability`].
+/// A source failure named `applicability` when the evaluation cannot be read
+/// or does not have the supported schema.
+#[implements("FR-249-AC-11")]
+pub(crate) fn submission_outcomes(
+    submission: &Submission,
+) -> Result<Option<Outcomes>, SourceFailure> {
+    submission
+        .applicability
+        .as_deref()
+        .map(read_applicability)
+        .transpose()
+}
+
+/// Binding clauses assigned by a security-controls section in the run's
+/// already-read applicability outcomes.
 #[implements("FR-249-AC-11")]
 pub(crate) fn security_control_clauses(
     submission: &Submission,
-) -> Result<Vec<String>, SourceFailure> {
-    let Some(path) = submission.applicability.as_deref() else {
-        return Ok(Vec::new());
+    outcomes: Option<&Outcomes>,
+) -> Vec<String> {
+    let Some(outcomes) = outcomes else {
+        return Vec::new();
     };
-    let outcomes = read_applicability(path)?;
     let mut clauses = BTreeSet::new();
     for section in &submission.profile.sections {
         if !section
@@ -438,7 +452,7 @@ pub(crate) fn security_control_clauses(
             }
         }
     }
-    Ok(clauses.into_iter().collect())
+    clauses.into_iter().collect()
 }
 
 /// Read `--applicability` (FR-245 "Applicability").
@@ -519,16 +533,27 @@ fn cell(text: &str) -> String {
 ///
 /// A source failure named `applicability` when the evaluation file cannot be
 /// read or is not `source-profile-evaluation-v1`.
+#[cfg(test)]
 pub(crate) fn package(
     submission: &Submission,
     documents: &[DocumentResult],
 ) -> Result<Generated, SourceFailure> {
+    let outcomes = submission_outcomes(submission)?;
+    Ok(package_with_outcomes(
+        submission,
+        documents,
+        outcomes.as_ref(),
+    ))
+}
+
+/// Compute DOS-PKG using the submission evaluation already read for this run.
+#[implements("FR-249-AC-11")]
+pub(crate) fn package_with_outcomes(
+    submission: &Submission,
+    documents: &[DocumentResult],
+    outcomes: Option<&Outcomes>,
+) -> Generated {
     let profile = &submission.profile;
-    let outcomes = submission
-        .applicability
-        .as_deref()
-        .map(read_applicability)
-        .transpose()?;
     let mut gaps = Vec::new();
     if outcomes.is_none()
         && profile
@@ -551,7 +576,7 @@ pub(crate) fn package(
     );
     body.push_str("|---|---|---|---|---|---|\n");
     for section in &profile.sections {
-        let applies = section_applies(section, outcomes.as_ref(), &mut gaps);
+        let applies = section_applies(section, outcomes, &mut gaps);
         if applies == Applies::Undecided && outcomes.is_some() {
             gaps.push(
                 Gap::new(
@@ -565,7 +590,7 @@ pub(crate) fn package(
         body.push_str(&section_row(section, applies, documents, &mut gaps));
     }
     body.push_str("\n## Clauses not in this package\n\n");
-    let unmapped = unmapped_binding(profile, outcomes.as_ref());
+    let unmapped = unmapped_binding(profile, outcomes);
     if outcomes.is_none() {
         body.push_str("Not computed: no source-profile evaluation was supplied.\n");
     } else if unmapped.is_empty() {
@@ -583,11 +608,11 @@ pub(crate) fn package(
             );
         }
     }
-    Ok(Generated {
+    Generated {
         body,
         document_version: None,
         gaps,
-    })
+    }
 }
 
 /// One row of the `Sections` table, adding the section's document and client

@@ -265,25 +265,17 @@ fn render_permissions(
         ));
         return;
     }
-    let mut granted_by: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut granted_by: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for role in roles {
-        for (target, relation) in &role.edges {
-            if relation == "grants" {
-                granted_by
-                    .entry(target.as_str())
-                    .or_default()
-                    .push(role.id.clone());
-            }
+        for target in edge_targets(role, "grants") {
+            granted_by.entry(target).or_default().push(role.id.clone());
         }
     }
     body.push_str(
         "| Permission | Title | Resource | Verb | Granted by |\n| --- | --- | --- | --- | --- |\n",
     );
     for permission in permissions {
-        let roles = granted_by
-            .get(permission.id.as_str())
-            .cloned()
-            .unwrap_or_default();
+        let roles = granted_by.get(&permission.id).cloned().unwrap_or_default();
         let _ = writeln!(
             body,
             "| {} | {} | {} | {} | {} |",
@@ -379,15 +371,13 @@ fn render_flows(
         .iter()
         .map(|classification| classification.id.as_str())
         .collect::<BTreeSet<_>>();
-    let mut protected_by: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut protected_by: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for control in controls {
-        for (target, relation) in &control.edges {
-            if relation == "protects" {
-                protected_by
-                    .entry(target.as_str())
-                    .or_default()
-                    .insert(control.id.as_str());
-            }
+        for target in edge_targets(control, "protects") {
+            protected_by
+                .entry(target)
+                .or_default()
+                .insert(control.id.clone());
         }
     }
     body.push_str(
@@ -397,8 +387,8 @@ fn render_flows(
         let authored_carries = edge_targets(flow, "carries");
         let (carries, unresolved) = resolve_targets(&authored_carries, &classification_ids);
         let protecting = protected_by
-            .get(flow.id.as_str())
-            .map_or_default(|ids| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>());
+            .get(&flow.id)
+            .map_or_default(|ids| ids.iter().cloned().collect::<Vec<_>>());
         let _ = writeln!(
             body,
             "| {} | {} | {} | {} | {} |",
@@ -544,11 +534,32 @@ fn effectiveness(control: &Document) -> Option<String> {
 
 fn edge_targets(document: &Document, relation: &str) -> Vec<String> {
     let mut targets = document
-        .edges
-        .iter()
-        .filter(|(_, edge)| edge == relation)
-        .map(|(target, _)| target.clone())
-        .collect::<Vec<_>>();
+        .frontmatter
+        .get("relationships")
+        .and_then(Value::as_array)
+        .map(|relationships| {
+            relationships
+                .iter()
+                .filter_map(|edge| {
+                    let edge_relation = edge
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("references");
+                    (edge_relation == relation)
+                        .then(|| edge.get("target").and_then(Value::as_str))
+                        .flatten()
+                        .map(str::to_owned)
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| {
+            document
+                .edges
+                .iter()
+                .filter(|(_, edge)| edge == relation)
+                .map(|(target, _)| target.clone())
+                .collect()
+        });
     targets.sort_by(|left, right| crate::order::dossier_cmp(left, right));
     targets.dedup();
     targets
@@ -762,6 +773,12 @@ mod tests {
                 .body
                 .contains("## Controls\n\nNone in the selected scope.")
         );
+        assert!(
+            generated
+                .gaps
+                .windows(2)
+                .all(|pair| pair[0].gap_kind.position() < pair[1].gap_kind.position())
+        );
     }
 
     #[trace("FR-249-AC-3")]
@@ -958,6 +975,72 @@ mod tests {
                 .iter()
                 .any(|gap| gap.gap_kind.as_str() == "connection_unclassified")
         );
+    }
+
+    #[trace("FR-249-AC-8")]
+    #[test]
+    fn repository_qualified_targets_do_not_collapse_to_same_id_records() {
+        let grant = "ix://agent-ix/other-repo/PERM-1";
+        let carried = "ix://agent-ix/other-repo/CLASS-1";
+        let generated = render_security_controls(&corpus(vec![
+            control(
+                "CTRL-1",
+                &[("s/a@1", "X")],
+                "effective",
+                &[("FR-1", "implements")],
+            ),
+            audit_event(),
+            document(
+                "ROLE-1",
+                "role",
+                json!({
+                    "title": "Clinician",
+                    "relationships": [{"target": grant, "type": "grants"}]
+                }),
+                &[("PERM-1", "grants")],
+            ),
+            document("PERM-1", "permission", json!({"title": "Read chart"}), &[]),
+            document(
+                "CLASS-1",
+                "data_classification",
+                json!({"title": "Internal"}),
+                &[],
+            ),
+            document(
+                "CONN-1",
+                "connection",
+                json!({
+                    "title": "Guarded",
+                    "relationships": [{"target": carried, "type": "carries"}]
+                }),
+                &[("CLASS-1", "carries")],
+            ),
+        ]))
+        .unwrap();
+
+        assert!(
+            generated
+                .body
+                .contains("| ROLE-1 | Clinician | not stated |")
+        );
+        assert!(
+            generated
+                .body
+                .contains("| PERM-1 | Read chart | not stated | not stated | not stated |")
+        );
+        assert!(
+            generated
+                .body
+                .contains("| CONN-1 | connection | Guarded | not stated | not stated |")
+        );
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::RolePermissionUnresolved
+                && gap.subject == format!("ROLE-1 -> {grant}")
+        }));
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::FlowClassificationUnresolved
+                && gap.subject == format!("CONN-1 -> {carried}")
+        }));
     }
 
     #[trace("FR-249-AC-10")]

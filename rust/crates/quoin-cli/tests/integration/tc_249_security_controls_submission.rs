@@ -22,7 +22,7 @@ fn write(work: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-#[trace("FR-249-AC-7")]
+#[trace("FR-249-AC-10")]
 #[trace("FR-249-AC-11")]
 #[test]
 fn submission_generates_security_rows_and_package_status_from_authored_records() {
@@ -118,5 +118,50 @@ fn submission_generates_security_rows_and_package_status_from_authored_records()
     assert!(
         package.contains("| security | Security controls | applies |"),
         "{package}"
+    );
+
+    write(
+        work.path(),
+        "spec/control.md",
+        "---\nid: CTRL-1\ntitle: Access guard\ntype: control\neffectiveness: effective\nrelationships:\n  - {target: CONN-1, type: protects}\n  - {target: FR-1, type: implements}\n---\n## Mappings\n\n| Set | Clause |\n|---|---|\n| example/baseline@1 | AC-2 |\n",
+    );
+    let incomplete = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args([
+            "dossier",
+            "generate",
+            "--version",
+            "1.0",
+            "--scope",
+            work.path().to_str().unwrap(),
+            "--module",
+            work.path().join("module").to_str().unwrap(),
+            "--submission",
+            "regulated",
+            "--applicability",
+            work.path().join("evaluation.json").to_str().unwrap(),
+            "--out",
+            work.path().join("dossier").to_str().unwrap(),
+            "--json",
+        ])
+        .current_dir(work.path())
+        .output()
+        .expect("quoin starts");
+    let incomplete_report: Value = serde_json::from_slice(&incomplete.stdout).unwrap();
+    assert_eq!(incomplete.status.code(), Some(1), "{incomplete_report}");
+    assert_eq!(incomplete_report["documents"][1]["status"], "incomplete");
+    assert!(
+        incomplete_report["documents"][1]["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|gap| gap["gap_kind"] == "clause_without_control")
+    );
+    assert_eq!(incomplete_report["documents"][0]["status"], "incomplete");
+    assert!(
+        incomplete_report["documents"][0]["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|gap| gap["gap_kind"] == "section_document_incomplete")
     );
 }

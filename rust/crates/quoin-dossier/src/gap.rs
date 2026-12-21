@@ -156,20 +156,20 @@ pub enum GapKind {
     ControlWithoutRequirement,
     /// A role grants no permission.
     RoleWithoutPermission,
-    /// A permission is granted by no role.
-    PermissionUngranted,
-    /// The selected scope has no audit event record.
-    NoAuditEvent,
-    /// A connection carries no data classification.
-    ConnectionUnclassified,
     /// A role grants a permission outside the selected scope.
     RolePermissionUnresolved,
+    /// A permission is granted by no role.
+    PermissionUngranted,
     /// The selected scope has no role record.
     NoRole,
     /// The selected scope has no permission record.
     NoPermission,
+    /// The selected scope has no audit event record.
+    NoAuditEvent,
     /// The selected scope has no connection or data-sink record.
     NoDataFlow,
+    /// A connection carries no data classification.
+    ConnectionUnclassified,
     /// A data sink carries no data classification.
     DataSinkUnclassified,
     /// A flow carries a target outside the selected data-classification records.
@@ -251,13 +251,13 @@ impl GapKind {
         Self::ControlEffectivenessUnassessed,
         Self::ControlWithoutRequirement,
         Self::RoleWithoutPermission,
-        Self::PermissionUngranted,
-        Self::NoAuditEvent,
-        Self::ConnectionUnclassified,
         Self::RolePermissionUnresolved,
+        Self::PermissionUngranted,
         Self::NoRole,
         Self::NoPermission,
+        Self::NoAuditEvent,
         Self::NoDataFlow,
+        Self::ConnectionUnclassified,
         Self::DataSinkUnclassified,
         Self::FlowClassificationUnresolved,
         Self::ClauseWithoutControl,
@@ -552,13 +552,13 @@ mod tests {
                 "control_effectiveness_unassessed",
                 "control_without_requirement",
                 "role_without_permission",
-                "permission_ungranted",
-                "no_audit_event",
-                "connection_unclassified",
                 "role_permission_unresolved",
+                "permission_ungranted",
                 "no_role",
                 "no_permission",
+                "no_audit_event",
                 "no_data_flow",
+                "connection_unclassified",
                 "data_sink_unclassified",
                 "flow_classification_unresolved",
                 "clause_without_control",
