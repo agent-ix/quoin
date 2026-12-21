@@ -44,6 +44,7 @@ mod submission;
 mod testing;
 mod threat_model;
 mod trace_matrix;
+mod trace_matrix_profile;
 mod verification_report;
 mod vulnerability_management_plan;
 mod writer;
@@ -64,6 +65,10 @@ pub use submission::{
     load_profile, parse_profile,
 };
 pub use threat_model::render_threat_model;
+pub use trace_matrix_profile::{
+    RelationshipDirection, TraceMatrixProfile, TraceRelationship, TraceRole, TraceRoleProfile,
+    TraceSource, load_trace_matrix_profile, parse_trace_matrix_profile,
+};
 
 /// The registry `quoin dossier` runs against.
 ///
@@ -94,9 +99,9 @@ fn builtin_generators(sources: Sources) -> Vec<Box<dyn Generator>> {
     let generators: Vec<Box<dyn Generator>> = vec![
         Box::new(srs::SrsGenerator),
         Box::new(architecture::ArchitectureGenerator),
-        Box::new(trace_matrix::TraceMatrixGenerator(std::sync::Arc::clone(
-            &sources.matrix,
-        ))),
+        Box::new(trace_matrix::TraceMatrixGenerator::new(
+            std::sync::Arc::clone(&sources.matrix),
+        )),
         Box::new(rmm::RmmGenerator(sources.rmm)),
         Box::new(verification_report::VerificationReportGenerator::new(
             sources.matrix,

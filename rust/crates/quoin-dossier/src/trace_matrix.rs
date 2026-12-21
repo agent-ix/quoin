@@ -6,6 +6,7 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use ix_trace_rs::implements;
 use quoin_assurance::matrix::{EvidenceStatus, MatrixOutput, design_cell};
 use quoin_quire::records::Document;
 
@@ -15,8 +16,21 @@ use crate::srs::{criteria_of, criticality_of, safety_class_gap, software_safety_
 use crate::{
     DocumentSpec, Gap, GapKind, Generated, Generator, Inputs, MatrixSource, SourceFailure,
 };
+use crate::{RelationshipDirection, TraceMatrixProfile, TraceRelationship, TraceRole, TraceSource};
 
-pub(crate) struct TraceMatrixGenerator(pub(crate) Arc<dyn MatrixSource>);
+pub(crate) struct TraceMatrixGenerator {
+    source: Arc<dyn MatrixSource>,
+    profile: Option<Arc<TraceMatrixProfile>>,
+}
+
+impl TraceMatrixGenerator {
+    pub(crate) fn new(source: Arc<dyn MatrixSource>) -> Self {
+        Self {
+            source,
+            profile: None,
+        }
+    }
+}
 
 impl Generator for TraceMatrixGenerator {
     fn reads_modules(&self) -> bool {
@@ -32,8 +46,9 @@ impl Generator for TraceMatrixGenerator {
         }
     }
 
+    #[implements("FR-249-AC-6")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
-        let matrix = self.0.matrix(inputs)?;
+        let matrix = self.source.matrix(inputs)?;
         let modules = inputs
             .modules
             .iter()
@@ -44,17 +59,373 @@ impl Generator for TraceMatrixGenerator {
                 detail: error.to_string(),
             })?;
         let selection = quoin_quire::ModuleSelection::Closed(modules);
-        let corpus =
-            quoin_quire::records::read_documents(&inputs.scope, &selection, &["FR", "NFR", "StR"])
-                .map_err(|error| SourceFailure {
-                    source: "requirements".to_owned(),
-                    detail: error.to_string(),
-                })?;
+        let corpus = quoin_quire::records::read_documents(
+            &inputs.scope,
+            &selection,
+            &["FR", "NFR", "StR", "Review"],
+        )
+        .map_err(|error| SourceFailure {
+            source: "requirements".to_owned(),
+            detail: error.to_string(),
+        })?;
         if let Some(failure) = unusable_input("requirements", &corpus) {
             return Err(failure);
         }
-        Ok(render(&matrix, &corpus.documents))
+        Ok(match &self.profile {
+            Some(profile) => render_profile(&matrix, &corpus.documents, inputs, profile),
+            None => render(&matrix, &corpus.documents),
+        })
     }
+
+    #[implements("FR-249-AC-6")]
+    fn set_trace_matrix_profile(&mut self, profile: Arc<TraceMatrixProfile>) -> bool {
+        self.profile = Some(profile);
+        true
+    }
+}
+
+#[implements("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5")]
+fn render_profile(
+    matrix: &MatrixOutput,
+    documents: &[Document],
+    inputs: &Inputs,
+    profile: &TraceMatrixProfile,
+) -> Generated {
+    let mut body = format!("# {}\n\n", line(&profile.name));
+    let mut gaps = Vec::new();
+    let user_needs = role_documents(profile, TraceRole::UserNeed, documents);
+    let design_inputs = role_documents(profile, TraceRole::DesignInput, documents);
+    let reviews = role_documents(profile, TraceRole::DesignReview, documents);
+    body.push_str("## ");
+    body.push_str(line(role_label(profile, TraceRole::UserNeed)).as_str());
+    body.push_str("\n\n");
+    if user_needs.is_empty() {
+        body.push_str("No records found.\n\n");
+    }
+    for need in &user_needs {
+        let _ = writeln!(body, "- {}", line(&need.id));
+    }
+    body.push('\n');
+
+    body.push_str("## ");
+    body.push_str(line(role_label(profile, TraceRole::DesignInput)).as_str());
+    body.push_str("\n\n");
+    for input in &design_inputs {
+        let _ = writeln!(body, "### {}\n", line(&input.id));
+        let linked_needs: Vec<_> = user_needs
+            .iter()
+            .filter(|need| {
+                has_role_link(
+                    profile,
+                    TraceRole::DesignInput,
+                    TraceRole::UserNeed,
+                    input,
+                    need,
+                )
+            })
+            .collect();
+        if linked_needs.is_empty() {
+            let _ = writeln!(
+                body,
+                "{}: no linked user need\n",
+                line(role_label(profile, TraceRole::UserNeed))
+            );
+            gaps.push(trace_gap(
+                &input.id,
+                format!(
+                    "{} has no linked {}",
+                    input.id,
+                    role_label(profile, TraceRole::UserNeed)
+                ),
+            ));
+        } else {
+            for need in linked_needs {
+                let _ = writeln!(
+                    body,
+                    "{}: {}",
+                    line(role_label(profile, TraceRole::UserNeed)),
+                    line(&need.id)
+                );
+            }
+            body.push('\n');
+        }
+
+        let requirement = matrix
+            .requirements
+            .iter()
+            .find(|requirement| requirement.id == input.id);
+        if let Some(requirement) = requirement {
+            body.push_str("#### ");
+            body.push_str(line(role_label(profile, TraceRole::DesignOutput)).as_str());
+            body.push_str("\n\n");
+            let mut element_ids = Vec::new();
+            for criterion in &requirement.criteria {
+                for element in criterion.design_elements.iter().flatten() {
+                    if let Some(id) = element.get("id").and_then(serde_json::Value::as_str) {
+                        if !element_ids.iter().any(|existing| existing == id) {
+                            element_ids.push(id.to_owned());
+                        }
+                    }
+                }
+            }
+            if element_ids.is_empty() {
+                body.push_str("No design output is associated.\n\n");
+                gaps.push(trace_gap(
+                    &input.id,
+                    format!("{} has no associated design output", input.id),
+                ));
+            } else {
+                for id in &element_ids {
+                    let _ = writeln!(body, "- {}", line(id));
+                }
+                body.push('\n');
+            }
+            for block in requirement.design.iter().flatten() {
+                let check = block
+                    .get("check")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unnamed");
+                let state = block
+                    .get("state")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("not stated");
+                let ids = block
+                    .get("elements")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|element| element.get("id").and_then(serde_json::Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let _ = writeln!(
+                    body,
+                    "Design relation `{check}`: {state}; elements: {}.",
+                    line(&ids)
+                );
+            }
+            if requirement.design.is_some() {
+                body.push('\n');
+            }
+            body.push_str("#### ");
+            body.push_str(line(role_label(profile, TraceRole::Verification)).as_str());
+            body.push_str("\n\n| Criterion | Method | Static status | Evidence status | Test sources |\n| --- | --- | --- | --- | --- |\n");
+            let mut has_verification_evidence = false;
+            for criterion in &requirement.criteria {
+                let sources = binder_text(&criterion.binders);
+                has_verification_evidence |=
+                    criterion.static_status == "tagged" && !criterion.binders.is_empty();
+                let _ = writeln!(
+                    body,
+                    "| {} | {} | {} | {} | {} |",
+                    cell(&criterion.id),
+                    cell(criterion.method.as_deref().unwrap_or("—")),
+                    cell(&criterion.static_status),
+                    cell(criterion.evidence_status.as_str()),
+                    cell(&sources),
+                );
+            }
+            body.push('\n');
+            if !has_verification_evidence {
+                gaps.push(trace_gap(
+                    &input.id,
+                    format!("{} has no trace-tagged verification source", input.id),
+                ));
+            }
+            body.push_str("#### ");
+            body.push_str(line(role_label(profile, TraceRole::DesignReview)).as_str());
+            body.push_str("\n\n");
+            let linked_reviews: Vec<_> = reviews
+                .iter()
+                .filter(|review| {
+                    has_role_link(
+                        profile,
+                        TraceRole::DesignReview,
+                        TraceRole::DesignInput,
+                        review,
+                        input,
+                    ) || has_role_link(
+                        profile,
+                        TraceRole::DesignInput,
+                        TraceRole::DesignReview,
+                        input,
+                        review,
+                    )
+                })
+                .collect();
+            if linked_reviews.is_empty() {
+                body.push_str("No linked review record.\n\n");
+                gaps.push(trace_gap(
+                    &input.id,
+                    format!("{} has no linked design review", input.id),
+                ));
+            } else {
+                for review in linked_reviews {
+                    let _ = writeln!(body, "- {}", line(&review.id));
+                }
+                body.push('\n');
+            }
+        }
+    }
+
+    body.push_str("## ");
+    body.push_str(line(role_label(profile, TraceRole::Validation)).as_str());
+    body.push_str("\n\n");
+    let validation_documents = role_documents(profile, TraceRole::Validation, documents);
+    let mut validation_count = 0_usize;
+    for need in validation_documents {
+        let Some(requirement) = matrix
+            .requirements
+            .iter()
+            .find(|requirement| requirement.id == need.id)
+        else {
+            continue;
+        };
+        for criterion in &requirement.criteria {
+            validation_count += 1;
+            let _ = writeln!(
+                body,
+                "- {}: method {}, static status {}, evidence status {}; sources: {}",
+                line(&criterion.id),
+                line(criterion.method.as_deref().unwrap_or("—")),
+                line(&criterion.static_status),
+                line(criterion.evidence_status.as_str()),
+                line(&binder_text(&criterion.binders)),
+            );
+            if criterion.static_status != "tagged" || criterion.binders.is_empty() {
+                gaps.push(trace_gap(
+                    &criterion.id,
+                    format!("{} has no trace-tagged validation source", criterion.id),
+                ));
+            }
+        }
+    }
+    if validation_count == 0 {
+        body.push_str("No stakeholder validation criteria are present.\n\n");
+        for input in &design_inputs {
+            gaps.push(trace_gap(
+                &input.id,
+                format!("{} has no explicit validation criterion", input.id),
+            ));
+        }
+    } else {
+        body.push('\n');
+    }
+
+    body.push_str("## ");
+    body.push_str(line(role_label(profile, TraceRole::DesignTransfer)).as_str());
+    body.push_str("\n\n");
+    let transfer = inputs
+        .release_verify
+        .as_ref()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let snapshot = inputs
+        .snapshot
+        .as_ref()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| crate::release_snapshot::ReleaseSnapshot::parse(&bytes).ok());
+    if transfer.is_none() && snapshot.is_none() {
+        body.push_str("No release evidence was supplied.\n");
+    } else {
+        if let Some(transfer) = transfer {
+            let id = transfer
+                .pointer("/release/id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("not stated");
+            let _ = writeln!(body, "Release id: {}.", line(id));
+        }
+        if let Some(snapshot) = snapshot {
+            let _ = writeln!(
+                body,
+                "Snapshot baseline: {}.",
+                line(&snapshot.baseline_commit)
+            );
+        }
+    }
+    body.push_str(
+        "No design-output-to-release relationship is recorded; transfer is not established.\n\n",
+    );
+    gaps.push(trace_gap(
+        "DOS-TRACE",
+        "no design-output-to-release relationship is recorded".to_owned(),
+    ));
+
+    Generated {
+        body,
+        document_version: None,
+        gaps,
+    }
+}
+
+fn role_label(profile: &TraceMatrixProfile, role: TraceRole) -> &str {
+    profile
+        .roles
+        .get(&role)
+        .map_or(role.as_str(), |entry| entry.label.as_str())
+}
+
+fn role_documents<'a>(
+    profile: &TraceMatrixProfile,
+    role: TraceRole,
+    documents: &'a [Document],
+) -> Vec<&'a Document> {
+    let Some(role_profile) = profile.roles.get(&role) else {
+        return Vec::new();
+    };
+    if !matches!(
+        role_profile.source,
+        TraceSource::Records | TraceSource::MatrixCriteria
+    ) {
+        return Vec::new();
+    }
+    documents
+        .iter()
+        .filter(|document| {
+            role_profile
+                .record_kinds
+                .iter()
+                .any(|kind| kind == &document.kind)
+        })
+        .collect()
+}
+
+fn has_role_link(
+    profile: &TraceMatrixProfile,
+    from_role: TraceRole,
+    to_role: TraceRole,
+    from: &Document,
+    to: &Document,
+) -> bool {
+    profile.relationships.iter().any(|selector| {
+        selector.from == from_role
+            && selector.to == to_role
+            && relationship_exists(selector, from, to)
+    })
+}
+
+fn relationship_exists(selector: &TraceRelationship, from: &Document, to: &Document) -> bool {
+    match selector.direction {
+        RelationshipDirection::SourceToTarget => from
+            .edges
+            .iter()
+            .any(|(target, name)| target == &to.id && name == &selector.name),
+        RelationshipDirection::TargetToSource => to
+            .edges
+            .iter()
+            .any(|(target, name)| target == &from.id && name == &selector.name),
+    }
+}
+
+fn binder_text(binders: &[quoin_quire_types::CoverageMatrixBinder]) -> String {
+    binders
+        .iter()
+        .map(|binder| format!("{}:{} {}", binder.path, binder.line, binder.qualified_name))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn trace_gap(subject: &str, detail: String) -> Gap {
+    Gap::new(GapKind::TraceLinkMissing, subject, detail)
 }
 
 #[allow(
@@ -188,6 +559,8 @@ mod tests {
     use quoin_quire::records::{Contract, Table};
     use serde_json::json;
 
+    use crate::trace_matrix_profile::TraceRoleProfile;
+
     fn matrix() -> MatrixOutput {
         let input: MatrixInput = serde_json::from_value(json!({
             "design_coverage": [
@@ -202,6 +575,136 @@ mod tests {
             "audit": {"findings":[], "healthy":["FR-2-AC-1"], "unevaluated":[]}
         })).unwrap();
         build(&input).unwrap()
+    }
+
+    fn profile() -> TraceMatrixProfile {
+        use std::collections::BTreeMap;
+
+        let roles = [
+            (
+                TraceRole::UserNeed,
+                TraceRoleProfile {
+                    label: "User need".to_owned(),
+                    source: TraceSource::Records,
+                    record_kinds: vec!["StR".to_owned()],
+                },
+            ),
+            (
+                TraceRole::DesignInput,
+                TraceRoleProfile {
+                    label: "Design input".to_owned(),
+                    source: TraceSource::Records,
+                    record_kinds: vec!["FR".to_owned(), "NFR".to_owned()],
+                },
+            ),
+            (
+                TraceRole::DesignOutput,
+                TraceRoleProfile {
+                    label: "Design output".to_owned(),
+                    source: TraceSource::MatrixDesignElements,
+                    record_kinds: vec![],
+                },
+            ),
+            (
+                TraceRole::Verification,
+                TraceRoleProfile {
+                    label: "Verification".to_owned(),
+                    source: TraceSource::MatrixCriteria,
+                    record_kinds: vec!["FR".to_owned(), "NFR".to_owned()],
+                },
+            ),
+            (
+                TraceRole::Validation,
+                TraceRoleProfile {
+                    label: "Validation".to_owned(),
+                    source: TraceSource::MatrixCriteria,
+                    record_kinds: vec!["StR".to_owned()],
+                },
+            ),
+            (
+                TraceRole::DesignReview,
+                TraceRoleProfile {
+                    label: "Design review".to_owned(),
+                    source: TraceSource::Records,
+                    record_kinds: vec!["Review".to_owned()],
+                },
+            ),
+            (
+                TraceRole::DesignTransfer,
+                TraceRoleProfile {
+                    label: "Design transfer".to_owned(),
+                    source: TraceSource::ReleaseSnapshot,
+                    record_kinds: vec![],
+                },
+            ),
+        ]
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+        TraceMatrixProfile {
+            schema_version: "trace-matrix-profile-v1".to_owned(),
+            name: "fda-design-controls".to_owned(),
+            roles,
+            relationships: vec![
+                TraceRelationship {
+                    from: TraceRole::DesignInput,
+                    to: TraceRole::UserNeed,
+                    name: "satisfies".to_owned(),
+                    direction: RelationshipDirection::SourceToTarget,
+                },
+                TraceRelationship {
+                    from: TraceRole::DesignInput,
+                    to: TraceRole::UserNeed,
+                    name: "satisfied_by".to_owned(),
+                    direction: RelationshipDirection::TargetToSource,
+                },
+                TraceRelationship {
+                    from: TraceRole::DesignReview,
+                    to: TraceRole::DesignInput,
+                    name: "reviews".to_owned(),
+                    direction: RelationshipDirection::SourceToTarget,
+                },
+                TraceRelationship {
+                    from: TraceRole::DesignReview,
+                    to: TraceRole::DesignInput,
+                    name: "reviewed_by".to_owned(),
+                    direction: RelationshipDirection::TargetToSource,
+                },
+            ],
+        }
+    }
+
+    fn profile_matrix(include_validation: bool) -> MatrixOutput {
+        let validation = if include_validation {
+            r#", {"document":"StR-1.md","id":"StR-1","criteria":[
+                {"id":"StR-1-VC-1","status":"tagged","binders":[
+                    {"path":"tests/validation.c","line":8,"column":1,"qualified_name":"validates_need","kind":"test"}],"method":"Test"}],"design":[]}"#
+        } else {
+            ""
+        };
+        let text = format!(
+            r#"{{"design_coverage":[
+              {{"document":"FR-1.md","id":"FR-1","criteria":[
+                {{"id":"FR-1-AC-1","status":"tagged","binders":[
+                  {{"path":"tests/verify.c","line":4,"column":1,"qualified_name":"verifies_input","kind":"test"}}],"method":"Test","design_elements":[{{"id":"DE-1","repo":"example"}}]}}],
+                "design":[{{"check":"allocated","state":"covered","elements":[{{"id":"DE-1","kind":"component"}}]}}]}}{validation}],
+              "bindings":{{"schemaVersion":1,"bindings":[]}},"audit":{{"findings":[],"healthy":[],"unevaluated":[]}}}}"#
+        );
+        let input: MatrixInput = serde_json::from_str(&text).unwrap();
+        build(&input).unwrap()
+    }
+
+    fn profile_document(id: &str, kind: &str, edges: Vec<(String, String)>) -> Document {
+        Document {
+            path: format!("{id}.md").into(),
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            frontmatter: serde_json::Map::new(),
+            edges,
+            tables: std::collections::BTreeMap::default(),
+            sections: std::collections::BTreeMap::default(),
+            raw: String::new(),
+            contract: Contract::Satisfied,
+        }
     }
 
     fn requirement(id: &str, criticality: Option<&str>) -> Document {
@@ -465,5 +968,86 @@ mod tests {
                 .iter()
                 .any(|gap| gap.gap_kind == GapKind::SafetyClassUnassigned && gap.subject == "FR-10")
         );
+    }
+
+    #[trace("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5")]
+    #[test]
+    fn profile_keeps_validation_separate_and_uses_only_directed_review_and_need_links() {
+        let documents = vec![
+            profile_document("StR-1", "StR", vec![]),
+            profile_document(
+                "FR-1",
+                "FR",
+                vec![("StR-1".to_owned(), "satisfies".to_owned())],
+            ),
+            profile_document(
+                "Review-1",
+                "Review",
+                vec![("FR-1".to_owned(), "reviews".to_owned())],
+            ),
+            profile_document(
+                "Review-2",
+                "Review",
+                vec![("FR-other".to_owned(), "reviews".to_owned())],
+            ),
+        ];
+        let generated = render_profile(
+            &profile_matrix(true),
+            &documents,
+            &crate::testing::inputs(),
+            &profile(),
+        );
+        assert!(generated.body.contains("User need: StR-1"));
+        assert!(generated.body.contains("## Design input"));
+        assert!(generated.body.contains("### FR-1"));
+        assert!(generated.body.contains("DE-1"));
+        assert!(generated.body.contains("FR-1-AC-1"));
+        assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
+        assert!(generated.body.contains("StR-1-VC-1"));
+        assert!(
+            generated
+                .body
+                .contains("tests/validation.c:8 validates_need")
+        );
+        assert!(generated.body.contains("Review-1"));
+        assert!(!generated.body.contains("Review-2"));
+        assert!(
+            generated
+                .body
+                .contains("No design-output-to-release relationship")
+        );
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::TraceLinkMissing
+                && gap.detail.contains("design-output-to-release")
+        }));
+    }
+
+    #[trace("FR-249-AC-4")]
+    #[test]
+    fn verification_alone_leaves_the_validation_role_unresolved() {
+        let documents = vec![
+            profile_document("StR-1", "StR", vec![]),
+            profile_document(
+                "FR-1",
+                "FR",
+                vec![("StR-1".to_owned(), "satisfies".to_owned())],
+            ),
+        ];
+        let generated = render_profile(
+            &profile_matrix(false),
+            &documents,
+            &crate::testing::inputs(),
+            &profile(),
+        );
+        assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
+        assert!(
+            generated
+                .body
+                .contains("No stakeholder validation criteria are present.")
+        );
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::TraceLinkMissing
+                && gap.detail.contains("explicit validation criterion")
+        }));
     }
 }

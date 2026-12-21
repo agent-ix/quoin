@@ -193,12 +193,14 @@ pub enum GapKind {
     IncidentRecoveryUnchecked,
     /// An incident recovery step's check result is not `passed`.
     IncidentRecoveryNotPassed,
+    /// A role declared by a trace-matrix profile has no selected relationship.
+    TraceLinkMissing,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 87] = [
+    pub(crate) const ALL: [Self; 88] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -286,6 +288,7 @@ impl GapKind {
         Self::IncidentNoticeNotSent,
         Self::IncidentRecoveryUnchecked,
         Self::IncidentRecoveryNotPassed,
+        Self::TraceLinkMissing,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -379,6 +382,7 @@ impl GapKind {
             Self::IncidentNoticeNotSent => "incident_notice_not_sent",
             Self::IncidentRecoveryUnchecked => "incident_recovery_unchecked",
             Self::IncidentRecoveryNotPassed => "incident_recovery_not_passed",
+            Self::TraceLinkMissing => "trace_link_missing",
             Self::DataSinkUnclassified => "data_sink_unclassified",
             Self::FlowClassificationUnresolved => "flow_classification_unresolved",
             Self::ClauseWithoutControl => "clause_without_control",
@@ -610,6 +614,7 @@ mod tests {
                 "incident_notice_not_sent",
                 "incident_recovery_unchecked",
                 "incident_recovery_not_passed",
+                "trace_link_missing",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

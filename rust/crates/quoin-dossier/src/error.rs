@@ -50,6 +50,8 @@ pub enum DossierErrorCode {
     /// A submission profile could not be selected or breaks its format, or
     /// `--submission` was combined with `--doc` (FR-244). Exit 2.
     InvalidSubmission,
+    /// A trace-matrix profile could not be selected or breaks its format (FR-249). Exit 2.
+    InvalidTraceMatrixProfile,
 }
 
 impl DossierErrorCode {
@@ -72,6 +74,7 @@ impl DossierErrorCode {
             Self::AssuranceReportInputInvalid => "DOSSIER_ASSURANCE_REPORT_INPUT_INVALID",
             Self::AssuranceReportOutputFailed => "DOSSIER_ASSURANCE_REPORT_OUTPUT_FAILED",
             Self::InvalidSubmission => "DOSSIER_INVALID_SUBMISSION",
+            Self::InvalidTraceMatrixProfile => "DOSSIER_INVALID_TRACE_MATRIX_PROFILE",
         }
     }
 
@@ -94,6 +97,7 @@ impl DossierErrorCode {
             Self::AssuranceReportInputInvalid,
             Self::AssuranceReportOutputFailed,
             Self::InvalidSubmission,
+            Self::InvalidTraceMatrixProfile,
         ]
     }
 
@@ -115,7 +119,8 @@ impl DossierErrorCode {
             | Self::WriteFailed
             | Self::RegistryConflict
             | Self::NoDocuments
-            | Self::InvalidSubmission => Outcome::Refused,
+            | Self::InvalidSubmission
+            | Self::InvalidTraceMatrixProfile => Outcome::Refused,
             Self::AssuranceReportRequestInvalid | Self::AssuranceReportOutputFailed => {
                 Outcome::Refused
             }

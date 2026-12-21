@@ -138,6 +138,11 @@ fn selectors(command: Command) -> Command {
             )
             .conflicts_with("doc"),
         )
+        .arg(one(
+            "trace-matrix-profile",
+            "NAME",
+            "Installed trace-matrix vocabulary profile; applies only to trace-matrix and may be combined with --submission (FR-249)",
+        ))
         .arg(
             one(
                 "applicability",
@@ -544,6 +549,7 @@ fn incidents_source(
 
 /// Run against `registry`; a registry that could not be built is exit 2, so a
 /// generator that collides is reported rather than silently missing.
+#[implements("FR-249-AC-6")]
 fn run_with(
     registry: Result<Registry, DossierError>,
     arguments: &ArgMatches,
@@ -556,8 +562,13 @@ fn run_with(
         _ => return Err("an unknown dossier command reached dispatch".to_owned()),
     };
     let json = selected.get_flag("json");
-    let result = registry.and_then(|registry| {
+    let result = registry.and_then(|mut registry| {
         let modules = modules.map_err(DossierError::source_failed)?;
+        if let Some(name) = text(selected, "trace-matrix-profile") {
+            let roots = submission_roots(selected, &modules);
+            let profile = quoin_dossier::load_trace_matrix_profile(&name, &roots)?;
+            registry.set_trace_matrix_profile(profile)?;
+        }
         execute(&registry, mode, selected, modules)
     });
     finish(mode, json, result)
@@ -580,7 +591,7 @@ fn text(arguments: &ArgMatches, name: &str) -> Option<String> {
     arguments.get_one::<String>(name).cloned()
 }
 
-#[implements("FR-191-AC-36", "FR-250-AC-10")]
+#[implements("FR-191-AC-36", "FR-250-AC-10", "FR-253-AC-6")]
 fn execute(
     registry: &Registry,
     mode: Mode,
@@ -619,6 +630,22 @@ fn execute(
         }),
         None => None,
     };
+    if text(arguments, "trace-matrix-profile").is_some() {
+        let selects_trace_matrix = match &submission {
+            Some(submission) => submission
+                .profile
+                .document_kinds()
+                .iter()
+                .any(|kind| kind == "trace-matrix"),
+            None => kinds.is_empty() || kinds.iter().any(|kind| kind == "trace-matrix"),
+        };
+        if !selects_trace_matrix {
+            return Err(DossierError::new(
+                quoin_dossier::DossierErrorCode::InvalidTraceMatrixProfile,
+                "--trace-matrix-profile requires the trace-matrix document to be selected",
+            ));
+        }
+    }
     match mode {
         Mode::Generate => match &submission {
             Some(submission) => {
@@ -958,5 +985,38 @@ mod tests {
         assert_eq!(response.outcome.code(), 2);
         assert_eq!(response.diagnostics[0].code, "DOSSIER_REGISTRY_CONFLICT");
         assert!(!out.exists());
+    }
+
+    #[trace("FR-249-AC-6")]
+    #[test]
+    fn trace_matrix_profile_selector_is_shared_and_requires_matrix_selection() {
+        for (command_name, mode) in [
+            ("generate", Mode::Generate),
+            ("check", Mode::Check),
+            ("export", Mode::Export),
+        ] {
+            let mut args = vec![
+                "dossier",
+                command_name,
+                "--version",
+                "1",
+                "--trace-matrix-profile",
+                "fda-design-controls",
+                "--doc",
+                "srs",
+            ];
+            if command_name == "export" {
+                args.extend(["--to", "pdf", "--output", "report.pdf"]);
+            }
+            let matches = command().try_get_matches_from(args).unwrap();
+            let (_, selected) = matches.subcommand().unwrap();
+            let error = execute(&Registry::new(), mode, selected, Vec::new()).unwrap_err();
+            assert!(
+                error
+                    .message()
+                    .contains("requires the trace-matrix document to be selected"),
+                "{command_name}: {error}"
+            );
+        }
     }
 }
