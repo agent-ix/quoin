@@ -74,9 +74,6 @@ semver = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 tempfile = { workspace = true }
 
-[build-dependencies]
-ix-trace-rs = { workspace = true }
-
 [dev-dependencies]
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
 quoin-test-support = { path = "../quoin-test-support" }

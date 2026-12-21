@@ -33,6 +33,9 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 
+[build-dependencies]
+ix-trace-rs = { workspace = true }
+
 [dev-dependencies]
 filament-analyze = { workspace = true }
 filament-contract-model = { workspace = true }
