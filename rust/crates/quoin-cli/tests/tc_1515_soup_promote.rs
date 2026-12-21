@@ -254,6 +254,7 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
     );
     let out23 = work.path().join("out-23");
     let out3 = work.path().join("out-3");
+    let mut reports = Vec::new();
     for (sbom, out) in [(&spdx23, &out23), (&spdx3, &out3)] {
         let run = with_module(sbom, out, &[]);
         assert!(
@@ -264,6 +265,7 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
         for record in files(out) {
             validates(&record);
         }
+        reports.push(stdout(&run));
     }
     let record_texts = |dir: &Path| {
         files(dir)
@@ -277,6 +279,64 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
             .collect::<Vec<_>>()
     };
     assert_eq!(record_texts(&out3), record_texts(&out23));
+    let normalize_report =
+        |report: &str, out: &Path| report.replace(&out.to_string_lossy().to_string(), "<out>");
+    assert_eq!(
+        normalize_report(&reports[0], &out23),
+        normalize_report(&reports[1], &out3)
+    );
+}
+
+#[trace(
+    "FR-041-AC-2",
+    "FR-041-AC-10",
+    "FR-041-AC-11",
+    "FR-141-AC-18",
+    "FR-141-AC-19"
+)]
+#[test]
+fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
+    let work = tempfile::tempdir().unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/examples/regulated-baseline/project/sample-sbom.json");
+    let spdx23 = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion":"SPDX-2.3","packages":[
+            {"name":"sample-temperature-parser","versionInfo":"1.0.0","supplier":"Organization: Example Supplier",
+             "licenseDeclared":"Example License","externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:generic/sample-temperature-parser@1.0.0"}]}
+        ]}),
+    );
+    let spdx3 = write(
+        work.path(),
+        "spdx3.json",
+        &json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","@graph":[
+            {"type":"Organization","spdxId":"urn:example-supplier","name":"Example Supplier"},
+            {"type":"software_Package","spdxId":"urn:sample","name":"sample-temperature-parser","software_packageVersion":"1.0.0",
+             "software_packageUrl":"pkg:generic/sample-temperature-parser@1.0.0","suppliedBy":"urn:example-supplier"},
+            {"type":"Relationship","spdxId":"urn:example-license","from":"urn:sample","relationshipType":"hasDeclaredLicense","to":["urn:license"]},
+            {"type":"simplelicensing_LicenseExpression","spdxId":"urn:license","simplelicensing_licenseExpression":"Example License"}
+        ]}),
+    );
+    let out_example = work.path().join("out-example");
+    let out23 = work.path().join("out-23");
+    let out3 = work.path().join("out-3");
+    assert!(with_module(&sample, &out_example, &[]).status.success());
+    assert!(with_module(&spdx23, &out23, &[]).status.success());
+    assert!(with_module(&spdx3, &out3, &[]).status.success());
+    let record_texts = |dir: &Path| {
+        files(dir)
+            .into_iter()
+            .map(|path| {
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(path).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(record_texts(&out_example), record_texts(&out23));
+    assert_eq!(record_texts(&out23), record_texts(&out3));
 }
 
 #[trace("FR-141-AC-2", "FR-141-AC-3")]

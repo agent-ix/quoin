@@ -220,16 +220,31 @@ fn spdx_components(root: &Value) -> Option<Vec<SbomComponent>> {
 }
 
 /// SPDX 3 JSON-LD: package elements in the flat `@graph`.
+#[implements("FR-041-AC-2", "FR-041-AC-10", "FR-041-AC-11")]
 fn spdx3_components(root: &Value) -> Option<Vec<SbomComponent>> {
     let context = root.get("@context")?;
     if !spdx3_context(context) {
         return None;
     }
     let graph = root.get("@graph")?.as_array()?;
-    let elements: std::collections::BTreeMap<&str, &Value> = graph
-        .iter()
-        .filter_map(|element| Some((spdx3_id(element)?, element)))
-        .collect();
+    let mut elements = std::collections::BTreeMap::new();
+    let mut licences_by_package: std::collections::BTreeMap<&str, Vec<&Value>> =
+        std::collections::BTreeMap::new();
+    for element in graph {
+        let id = spdx3_id(element)?;
+        if elements.insert(id, element).is_some() {
+            return None;
+        }
+        if string_member(element, "type") == Some("Relationship")
+            && string_member(element, "relationshipType") == Some("hasDeclaredLicense")
+            && let Some(package_id) = string_member(element, "from")
+        {
+            licences_by_package
+                .entry(package_id)
+                .or_default()
+                .push(element);
+        }
+    }
     Some(
         graph
             .iter()
@@ -243,8 +258,10 @@ fn spdx3_components(root: &Value) -> Option<Vec<SbomComponent>> {
                 Some(SbomComponent {
                     symbol: symbol(purl, name, version)?,
                     purl: purl.filter(|value| !value.is_empty()).map(str::to_owned),
-                    licences: id.map_or_else(Vec::new, |id| spdx3_licences(graph, &elements, id)),
-                    supplier: spdx3_supplier(graph, &elements, package),
+                    licences: id.map_or_else(Vec::new, |id| {
+                        spdx3_licences(licences_by_package.get(id), &elements)
+                    }),
+                    supplier: spdx3_supplier(&elements, package),
                 })
             })
             .collect(),
@@ -291,8 +308,8 @@ fn spdx3_package_url(package: &Value) -> Option<&str> {
 }
 
 /// Resolve a package's `suppliedBy` Agent reference to its authored name.
+#[implements("FR-041-AC-11")]
 fn spdx3_supplier(
-    graph: &[Value],
     elements: &std::collections::BTreeMap<&str, &Value>,
     package: &Value,
 ) -> Option<String> {
@@ -301,10 +318,13 @@ fn spdx3_supplier(
         .as_str()
         .or_else(|| reference.get("@id").and_then(Value::as_str))
         .or_else(|| reference.get("spdxId").and_then(Value::as_str))?;
-    let supplier = elements
-        .get(id)
-        .copied()
-        .or_else(|| graph.iter().find(|element| spdx3_id(element) == Some(id)))?;
+    let supplier = *elements.get(id)?;
+    if !matches!(
+        string_member(supplier, "type"),
+        Some("Person" | "Organization" | "Tool")
+    ) {
+        return None;
+    }
     string_member(supplier, "name")
         .filter(|name| !name.trim().is_empty())
         .map(str::to_owned)
@@ -312,18 +332,14 @@ fn spdx3_supplier(
 
 /// Read each declared licence reached by a package's SPDX 3 relationship.
 /// A missing or unreadable target stays visible as an unreadable declaration.
+#[implements("FR-041-AC-10")]
 fn spdx3_licences(
-    graph: &[Value],
+    relationships: Option<&Vec<&Value>>,
     elements: &std::collections::BTreeMap<&str, &Value>,
-    package_id: &str,
 ) -> Vec<DeclaredLicence> {
-    graph
-        .iter()
-        .filter(|element| {
-            string_member(element, "type") == Some("Relationship")
-                && string_member(element, "relationshipType") == Some("hasDeclaredLicense")
-                && string_member(element, "from") == Some(package_id)
-        })
+    relationships
+        .into_iter()
+        .flatten()
         .flat_map(|relationship| {
             let targets = relationship.get("to");
             let targets: Vec<&Value> = match targets {
@@ -336,34 +352,32 @@ fn spdx3_licences(
             }
             targets
                 .into_iter()
-                .map(|target| {
+                .filter_map(|target| {
                     let Some(id) = target
                         .as_str()
                         .or_else(|| target.get("@id").and_then(Value::as_str))
                         .or_else(|| target.get("spdxId").and_then(Value::as_str))
                     else {
-                        return DeclaredLicence::Unreadable;
+                        return Some(DeclaredLicence::Unreadable);
                     };
                     let Some(licence) = elements.get(id) else {
-                        return DeclaredLicence::Unreadable;
+                        return Some(DeclaredLicence::Unreadable);
                     };
                     let expression = string_member(licence, "simplelicensing_licenseExpression")
                         .or_else(|| string_member(licence, "licenseExpression"));
                     if let Some(text) = expression.filter(|text| !text.is_empty()) {
+                        if matches!(text, "NONE" | "NOASSERTION") {
+                            return None;
+                        }
                         let single = !text
                             .contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '+'));
-                        return if single {
+                        return Some(if single {
                             DeclaredLicence::Id(text.to_owned())
                         } else {
                             DeclaredLicence::Expression(text.to_owned())
-                        };
+                        });
                     }
-                    let text = string_member(licence, "simplelicensing_licenseText")
-                        .or_else(|| string_member(licence, "licenseText"));
-                    text.filter(|text| !text.is_empty())
-                        .map_or(DeclaredLicence::Unreadable, |text| {
-                            DeclaredLicence::Name(text.to_owned())
-                        })
+                    Some(DeclaredLicence::Unreadable)
                 })
                 .collect()
         })
@@ -613,6 +627,53 @@ mod tests {
         spdx3_symbols.sort();
         spdx23_symbols.sort();
         assert_eq!(spdx3_symbols, spdx23_symbols);
+    }
+
+    #[trace("FR-041-AC-10", "FR-041-AC-11", "FR-141-AC-18")]
+    #[test]
+    fn tc_2436_spdx3_absence_unreadable_text_and_invalid_graph_match_spdx23() {
+        let spdx23 = serde_json::json!({
+            "spdxVersion": "SPDX-2.3",
+            "packages": [{"name":"none","supplier":"NONE","licenseDeclared":"NOASSERTION"}]
+        });
+        let spdx3_absent = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type":"software_Package","spdxId":"urn:none","name":"none","suppliedBy":"urn:not-agent"},
+                {"type":"Relationship","spdxId":"urn:none-license","from":"urn:none","relationshipType":"hasDeclaredLicense","to":["urn:none-assertion"]},
+                {"type":"simplelicensing_LicenseExpression","spdxId":"urn:none-assertion","simplelicensing_licenseExpression":"NOASSERTION"}
+            ]
+        });
+        assert_eq!(
+            read_components(&spdx23.to_string()).unwrap(),
+            read_components(&spdx3_absent.to_string()).unwrap()
+        );
+
+        let spdx3_license_text = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type":"software_Package","spdxId":"urn:none","name":"none","suppliedBy":"urn:text"},
+                {"type":"Relationship","spdxId":"urn:license-text","from":"urn:none","relationshipType":"hasDeclaredLicense","to":["urn:text"]},
+                {"type":"simplelicensing_LicenseText","spdxId":"urn:text","simplelicensing_licenseText":"full license text must not become a licence name"}
+            ]
+        });
+        assert_eq!(
+            read_components(&spdx3_license_text.to_string()).unwrap()[0].licences,
+            [DeclaredLicence::Unreadable]
+        );
+        assert_eq!(
+            read_components(&spdx3_license_text.to_string()).unwrap()[0].supplier,
+            None
+        );
+
+        let duplicate_id = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type":"software_Package","spdxId":"urn:duplicate","name":"a"},
+                {"type":"Organization","spdxId":"urn:duplicate","name":"Ambiguous"}
+            ]
+        });
+        assert!(read_components(&duplicate_id.to_string()).is_err());
     }
 
     #[trace("FR-041-AC-11")]
