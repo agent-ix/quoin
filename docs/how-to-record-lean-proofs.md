@@ -6,19 +6,19 @@ description: Trace a Lean theorem, sign its proof check in CI, and review the re
 
 # Record a checked Lean proof
 
-Record which Lean theorem formalizes a criterion and whether its proof passed. Quire resolves the link. Quoin checks the selected theorem in CI and verifies the signed observation before retaining it.
+Record which Lean theorem formalizes a criterion and whether its proof passed. Quoin checks the theorem and exports its compiler bindings. Quire resolves the link. A signed observation from a trusted CI workflow lets Quoin retain the proof as evidence.
 
 ## Before you start
 
-Copy the [Lake example](examples/lean-proofs/) into a new repository root and commit its files. Run the commands from that root.
+Copy the [Lake example](examples/lean-proofs/) into a dedicated Git repository root and commit its files. Run the commands from that clean checkout. Set `GITHUB_REPOSITORY` to the GitHub `owner/name` for that repository.
 
-Use `leanprover/lean4:v4.36.0`, Engineering Assurance `v0.14.1` or later, and a Quoin release that supports `observe lean-proofs --modules`. The example's Lake manifest pins `ix-trace-lean` v0.1.0 by commit.
+The working release set uses Quoin 0.43.0, Quire CLI 0.57.0 (engine 0.69.0), `leanprover/lean4:v4.36.0` and Engineering Assurance `v0.14.1` or later. The example's Lake manifest pins `ix-trace-lean` v0.1.0 by commit.
 
-Set `ISO_MODULE` and `PROCESS_MODULE` to the directories for the example's criterion model. Use `spec-artifacts-iso` v0.29.0 and `spec-artifacts-process` v0.39.0, the versions in Quoin's default catalog.
+Set `ISO_MODULE` and `PROCESS_MODULE` to the unpacked `@agent-ix/spec-artifacts-iso` 0.30.0 and `@agent-ix/spec-artifacts-process` 0.42.0 directories. Set `LEAN_DIR` to the extracted Lean distribution. Set `PROOF_ARTIFACTS` to an existing absolute directory outside the checkout.
 
-Process v0.40.0 declares a legacy Lean comment marker. Quire's native binding engine reports it as a dropped declaration, which blocks proof intake.
+Process 0.42.0 supports native Lean bindings. A module with the retired Lean comment marker, such as Process 0.40.0, triggers a dropped declaration that blocks proof intake.
 
-## Trace the theorem
+## Check and trace the theorem
 
 Add the native attribute to the Lean theorem with the authored criterion ID.
 
@@ -31,20 +31,29 @@ theorem reverse_empty : List.reverse ([] : List Nat) = [] := rfl
 end Demo
 ```
 
-The committed `proof-modules.json` selects the Lake module `Proof`. The compiler supplies the bindings from that module, and Quire resolves the authored IDs against the criterion corpus during intake.
-
-## Check and sign the proof in CI
-
-Set `LEAN_DIR` to the extracted Lean distribution in CI. Write the report to the runner's temporary directory.
+The committed `proof-modules.json` selects the Lake module `Proof`. Check the proof and pass the compiler manifest from Quoin's report to Quire.
 
 ```bash
 quoin observe lean-proofs --repo . --modules proof-modules.json \
-  --toolchain-dir "$LEAN_DIR" > "$RUNNER_TEMP/lean-proof-observation.json"
+  --toolchain-dir "$LEAN_DIR" > "$PROOF_ARTIFACTS/lean-proof-observation.json"
+
+jq '.manifest' "$PROOF_ARTIFACTS/lean-proof-observation.json" \
+  > "$PROOF_ARTIFACTS/lean-bindings.json"
+
+quire trace --repo "$GITHUB_REPOSITORY=$PWD" \
+  --module "$ISO_MODULE" --module "$PROCESS_MODULE" \
+  --lean-traces "$PROOF_ARTIFACTS/lean-bindings.json" --id FR-001-AC-1 --json
 ```
+
+A successful check reports `checked` for `Demo.reverse_empty`, and the trace resolves `FR-001-AC-1` to that theorem in `Proof.lean`. These local results are unsigned.
 
 A complete report with a rejected or unavailable result exits with status 1. You can retain that report and its diagnostics. A failure to build and export the selected modules produces an error and leaves no admissible report to sign.
 
-Use a GitHub Actions workflow enrolled as an `execution_observer` on the protected base branch. Set the signing job's `id-token` and `attestations` permissions to `write`. Sign the report with the following inputs to `actions/attest`.
+## Sign the proof in CI
+
+Use an enabled GitHub Actions workflow enrolled as an `execution_observer` on this repository's protected base branch. The run must match the workflow, event and ref in that enrollment. Set the signing job's `id-token` and `attestations` permissions to `write`.
+
+Run the same `quoin observe lean-proofs` command in that job on the committed example, writing the report to `$RUNNER_TEMP`. Sign the report that the job produced with the following inputs to `actions/attest`.
 
 ```bash
 cd "$RUNNER_TEMP"
@@ -59,9 +68,7 @@ Save the action's bundle as `observation.sigstore.json` and keep it with the rep
 
 ## Retain and view the result
 
-Check out the same commit. Set `PROOF_ARTIFACTS` to the directory outside the checkout that contains the report and its bundle. Set `EA` to the absolute path of the Engineering Assurance executable.
-
-Set `GITHUB_REPOSITORY` to the signing repository's `owner/name`.
+Check out the same commit and fetch the protected base branch so Engineering Assurance can read its enrolled identities. Sign in with `gh` using an account that can read the run and protected branch in the signing repository. Put the CI report and its matching bundle in `PROOF_ARTIFACTS`. Set `EA` to the absolute path of the Engineering Assurance executable.
 
 ```bash
 quoin evidence record-lean-proofs --repo . --module "$ISO_MODULE" --module "$PROCESS_MODULE" \
@@ -77,4 +84,4 @@ quoin evidence lean-proofs --repo . --module "$ISO_MODULE" --module "$PROCESS_MO
 
 ## Result
 
-For the example, the view lists `Demo.reverse_empty` as `checked` for `FR-001-AC-1`. It presents rejected and unavailable checks with their reasons.
+After signed intake succeeds, the view lists `Demo.reverse_empty` as `checked` for `FR-001-AC-1`. It presents rejected and unavailable checks with their reasons.
