@@ -177,7 +177,16 @@ pub(crate) fn render_submission(
     let kinds = submission.profile.document_kinds();
     let outcomes =
         crate::submission::submission_outcomes(submission).map_err(DossierError::source_failed)?;
+    let context_decision_sources = if submission.profile.context_decisions.is_empty() {
+        None
+    } else {
+        Some(
+            crate::product::context_decision_sources(&inputs.scope)
+                .map_err(DossierError::source_failed)?,
+        )
+    };
     let mut document_inputs = inputs.clone();
+    document_inputs.context_decision_sources = context_decision_sources.clone();
     document_inputs.security_control_clauses =
         crate::submission::security_control_clauses(submission, outcomes.as_ref());
     document_inputs.expected_approval_records = Some(crate::submission::expected_approval_records(
@@ -209,6 +218,7 @@ pub(crate) fn render_submission(
         &results,
         outcomes.as_ref(),
         &inputs.scope,
+        context_decision_sources.as_deref(),
     )
     .map_err(DossierError::source_failed)?;
     sort_gaps(&mut generated.gaps);
@@ -494,9 +504,108 @@ fn ensure_out_dir(out: &Path) -> Result<(), DossierError> {
 )]
 mod tests {
     use super::*;
+    use crate::error::SourceFailure;
     use crate::gap::GapKind;
+    use crate::product::DocumentationDecision;
+    use crate::registry::{ContextDecisionField, DocumentSpec, Generated, Generator, Inputs};
+    use crate::submission::{ContextDecision, Section, Submission, SubmissionProfile};
     use crate::testing::{doc, inputs, names, registry};
     use ix_trace_rs::trace;
+
+    struct MutatingDecision(PathBuf);
+
+    impl Generator for MutatingDecision {
+        fn spec(&self) -> DocumentSpec {
+            DocumentationDecision.spec()
+        }
+
+        fn context_decision_fields(&self) -> &'static [ContextDecisionField] {
+            DocumentationDecision.context_decision_fields()
+        }
+
+        fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
+            let generated = DocumentationDecision.generate(inputs)?;
+            let mut changed = fs::read_to_string(&self.0).map_err(|error| SourceFailure {
+                source: self.0.display().to_string(),
+                detail: error.to_string(),
+            })?;
+            changed = changed.replace("Level A", "Level B");
+            fs::write(&self.0, changed).map_err(|error| SourceFailure {
+                source: self.0.display().to_string(),
+                detail: error.to_string(),
+            })?;
+            Ok(generated)
+        }
+    }
+
+    #[trace("FR-245-AC-11")]
+    #[test]
+    fn context_decision_snapshot_is_shared_by_document_and_package() {
+        let work = tempfile::tempdir().unwrap();
+        let scope = work.path();
+        let source = scope.join("dossier/sources/documentation_level_decision/DL-1.json");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(
+            &source,
+            r#"{"schema_version":1,"id":"DL-1","record_type":"documentation_level_decision","software_id":"SW-1","level":"Level A","decided_by":"Reviewer","decided_on":"2026-12-01","rationale":"Recorded decision"}"#,
+        )
+        .unwrap();
+        let evaluation = scope.join("evaluation.json");
+        fs::write(
+            &evaluation,
+            r#"{"schemaVersion":"source-profile-evaluation-v1","profile":"regulated","context":{"documentation_level":"Level A"},"sets":[],"summary":{"setsEvaluated":0,"setsUnavailable":0,"clauses":{"binding":0,"not_binding":0,"unresolved":0}}}"#,
+        )
+        .unwrap();
+
+        let mut registry = Registry::new();
+        registry
+            .register(Box::new(MutatingDecision(source.clone())))
+            .unwrap();
+        let submission = Submission {
+            profile: SubmissionProfile {
+                schema_version: "submission-profile-v1".to_owned(),
+                name: "regulated".to_owned(),
+                title: "Regulated package".to_owned(),
+                bundle_id: "REG-1".to_owned(),
+                description: "Documentation level package".to_owned(),
+                sections: vec![Section {
+                    id: "decision".to_owned(),
+                    title: "Documentation level".to_owned(),
+                    clauses: Vec::new(),
+                    documents: vec!["documentation-level-decision".to_owned()],
+                    approval_records: Vec::new(),
+                    client_provided: Vec::new(),
+                }],
+                context_decisions: vec![ContextDecision {
+                    dimension: "documentation_level".to_owned(),
+                    document: "documentation-level-decision".to_owned(),
+                    record_type: "documentation_level_decision".to_owned(),
+                    field: "level".to_owned(),
+                }],
+            },
+            applicability: Some(evaluation),
+        };
+        let mut inputs = inputs();
+        inputs.scope = scope.to_owned();
+        inputs.version = "1.0".to_owned();
+        let rendered = render_submission(
+            &registry,
+            &submission,
+            &scope.join("out"),
+            &inputs,
+            Operation::Generate,
+        )
+        .unwrap();
+
+        assert!(rendered[1].text.contains("Level A"));
+        assert!(fs::read_to_string(source).unwrap().contains("Level B"));
+        assert!(
+            rendered[0]
+                .gaps
+                .iter()
+                .all(|gap| gap.gap_kind != GapKind::ContextDecisionMismatch)
+        );
+    }
 
     #[trace("FR-191-AC-1")]
     #[test]

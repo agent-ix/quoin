@@ -11,6 +11,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use crate::error::{DossierError, DossierErrorCode, SourceFailure};
 use crate::gap::Gap;
 use crate::trace_matrix_profile::TraceMatrixProfile;
@@ -68,12 +70,27 @@ pub struct Inputs {
     pub approval_trails: Vec<PathBuf>,
     /// Record ids explicitly required by submission-profile sections (FR-250).
     pub expected_approval_records: Option<Vec<String>>,
+    /// Authored decision records loaded once for a submission run.
+    #[doc(hidden)]
+    pub context_decision_sources: Option<Vec<ContextDecisionSource>>,
     /// The explicit evaluation instant, an RFC 3339 string.
     pub as_of: Option<String>,
     /// The document version written into every generated file.
     pub version: String,
     /// Exact `quoin --version` output for this running executable.
     pub producer_version: String,
+}
+
+/// One validated authored source record shared by DOS-DL and DOS-PKG.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextDecisionSource {
+    /// The source directory and record type.
+    pub record_type: String,
+    /// The source file used for diagnostics and package gap details.
+    pub path: PathBuf,
+    /// The parsed and schema-validated source record.
+    pub value: Value,
 }
 
 /// What a generator produces: the document body and the gaps it met.

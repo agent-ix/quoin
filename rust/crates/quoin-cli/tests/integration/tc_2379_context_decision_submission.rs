@@ -121,6 +121,11 @@ fn submission_compares_context_decisions_exactly_and_reports_both_sources() {
             Some("Level A"),
             "context_decision_mismatch",
         ),
+        (
+            Some("Level A"),
+            Some("level a"),
+            "context_decision_mismatch",
+        ),
     ] {
         let work = tempfile::tempdir().unwrap();
         let report = run(work.path(), authored, context);

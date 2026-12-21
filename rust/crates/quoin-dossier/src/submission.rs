@@ -23,7 +23,7 @@ use serde::Deserialize;
 
 use crate::error::{DossierError, DossierErrorCode, SourceFailure};
 use crate::gap::{Gap, GapKind};
-use crate::registry::{DocumentSpec, Generated, Registry};
+use crate::registry::{ContextDecisionSource, DocumentSpec, Generated, Registry};
 
 /// The one accepted `schemaVersion` of a submission profile.
 const PROFILE_SCHEMA: &str = "submission-profile-v1";
@@ -243,7 +243,7 @@ pub fn load_profile(
     let text = read_bounded(&file)
         .map_err(|reason| usage(format!("{}: cannot read: {reason}", file.display())))?;
     let profile = parse_profile(&file, name, &text)?;
-    check_kinds(&profile, registry)?;
+    check_kinds_at(&profile, registry, Some(&file))?;
     Ok(profile)
 }
 
@@ -430,7 +430,17 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
 }
 
 #[implements("FR-244-AC-9")]
+#[cfg(test)]
 fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), DossierError> {
+    check_kinds_at(profile, registry, None)
+}
+
+#[implements("FR-244-AC-9")]
+fn check_kinds_at(
+    profile: &SubmissionProfile,
+    registry: &Registry,
+    profile_file: Option<&Path>,
+) -> Result<(), DossierError> {
     let known: Vec<&str> = registry.specs().map(|spec| spec.kind).collect();
     for section in &profile.sections {
         if let Some(kind) = section
@@ -454,13 +464,17 @@ fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), D
             &mapping.record_type,
             &mapping.field,
         ) {
-            return Err(usage(format!(
+            let mut error = usage(format!(
                 "contextDecisions maps {}.{} to `{}`, but that document does not render that source field",
                 mapping.record_type, mapping.field, mapping.document
             ))
             .with_context("document", mapping.document.as_str())
             .with_context("record_type", mapping.record_type.as_str())
-            .with_context("field", mapping.field.as_str()));
+                .with_context("field", mapping.field.as_str());
+            if let Some(file) = profile_file {
+                error = error.with_context("file", file.display().to_string());
+            }
+            return Err(error);
         }
     }
     Ok(())
@@ -661,6 +675,7 @@ pub(crate) fn package(
         documents,
         outcomes.as_ref(),
         Path::new(""),
+        None,
     )?)
 }
 
@@ -671,6 +686,7 @@ pub(crate) fn package_with_outcomes(
     documents: &[DocumentResult],
     outcomes: Option<&Outcomes>,
     scope: &Path,
+    decision_sources: Option<&[ContextDecisionSource]>,
 ) -> Result<Generated, SourceFailure> {
     let profile = &submission.profile;
     let mut gaps = Vec::new();
@@ -690,6 +706,7 @@ pub(crate) fn package_with_outcomes(
         &profile.context_decisions,
         outcomes.map(|value| &value.context),
         scope,
+        decision_sources,
     )?);
     let mut body = String::new();
     let _ = writeln!(body, "# {}\n", cell(&profile.title));
@@ -744,9 +761,34 @@ fn context_decision_gaps(
     mappings: &[ContextDecision],
     context: Option<&BTreeMap<String, String>>,
     scope: &Path,
+    decision_sources: Option<&[ContextDecisionSource]>,
 ) -> Result<Vec<Gap>, SourceFailure> {
     let mut gaps = Vec::new();
     for mapping in mappings {
+        if let Some(sources) = decision_sources {
+            let mut found = false;
+            for source in sources
+                .iter()
+                .filter(|source| source.record_type == mapping.record_type)
+            {
+                found = true;
+                decision_value_gap(
+                    &mut gaps,
+                    mapping,
+                    Some((&source.value, &source.path)),
+                    context.and_then(|values| values.get(&mapping.dimension)),
+                );
+            }
+            if !found {
+                decision_value_gap(
+                    &mut gaps,
+                    mapping,
+                    None,
+                    context.and_then(|values| values.get(&mapping.dimension)),
+                );
+            }
+            continue;
+        }
         let directory = scope.join("dossier/sources").join(&mapping.record_type);
         let mut directory_missing = false;
         for parent in [
@@ -1295,10 +1337,21 @@ sections:
             ),
         ] {
             let profile = parse_profile(Path::new("p.yaml"), "p", &invalid).unwrap();
-            let error = check_kinds(&profile, &registry).unwrap_err().to_string();
+            let error = check_kinds_at(
+                &profile,
+                &registry,
+                Some(Path::new("/module/submissions/p.yaml")),
+            )
+            .unwrap_err();
             assert!(
-                error.contains("does not render that source field"),
+                error
+                    .to_string()
+                    .contains("does not render that source field"),
                 "{error}"
+            );
+            assert_eq!(
+                error.context().get("file").map(String::as_str),
+                Some("/module/submissions/p.yaml")
             );
         }
     }

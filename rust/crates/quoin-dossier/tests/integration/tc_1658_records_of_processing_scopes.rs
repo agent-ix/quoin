@@ -200,6 +200,7 @@ fn input(work: &std::path::Path, module: &std::path::Path) -> Inputs {
         release_verify: None,
         approval_trails: Vec::new(),
         expected_approval_records: None,
+        context_decision_sources: None,
         as_of: None,
         version: String::new(),
         producer_version: "test-quoin-version".to_owned(),

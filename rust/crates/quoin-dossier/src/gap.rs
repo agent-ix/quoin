@@ -530,7 +530,6 @@ mod tests {
     use ix_trace_rs::trace;
 
     #[trace("FR-191-AC-14")]
-    #[trace("FR-245-AC-11")]
     #[test]
     fn the_closed_list_with_context_decisions_is_in_the_spec_order() {
         let spelled: Vec<_> = GapKind::ALL.iter().map(|kind| kind.as_str()).collect();

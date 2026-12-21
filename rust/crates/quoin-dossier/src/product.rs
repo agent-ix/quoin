@@ -17,7 +17,9 @@ use crate::{
     error::SourceFailure,
     gap::{Gap, GapKind},
     markdown::{cell, prose},
-    registry::{ContextDecisionField, DocumentSpec, Generated, Generator, Inputs},
+    registry::{
+        ContextDecisionField, ContextDecisionSource, DocumentSpec, Generated, Generator, Inputs,
+    },
 };
 
 const SW_SCHEMA: &str = include_str!("../schemas/software-description-source-v1.schema.json");
@@ -78,6 +80,19 @@ fn read_kind(
     schema: &str,
     record_type: &str,
 ) -> Result<Vec<Value>, SourceFailure> {
+    Ok(read_kind_sources(scope, kind, schema, record_type)?
+        .into_iter()
+        .map(|source| source.value)
+        .collect())
+}
+
+#[implements("FR-245-AC-11")]
+fn read_kind_sources(
+    scope: &Path,
+    kind: &str,
+    schema: &str,
+    record_type: &str,
+) -> Result<Vec<ContextDecisionSource>, SourceFailure> {
     let dir = scope.join("dossier/sources").join(kind);
     for parent in [
         scope.join("dossier"),
@@ -148,21 +163,39 @@ fn read_kind(
         if !ids.insert(id.to_owned()) {
             return Err(fail(&path, format!("duplicate {record_type} id {id}")));
         }
-        records.push(value);
+        records.push(ContextDecisionSource {
+            record_type: record_type.to_owned(),
+            path,
+            value,
+        });
     }
     Ok(records)
 }
 
-#[cfg(test)]
-fn read_all(scope: &Path) -> Result<ProductRecords, SourceFailure> {
-    read_records(scope, true, true, true)
+#[implements("FR-245-AC-11")]
+pub(crate) fn context_decision_sources(
+    scope: &Path,
+) -> Result<Vec<ContextDecisionSource>, SourceFailure> {
+    read_kind_sources(
+        scope,
+        "documentation_level_decision",
+        DL_SCHEMA,
+        "documentation_level_decision",
+    )
 }
 
+#[cfg(test)]
+fn read_all(scope: &Path) -> Result<ProductRecords, SourceFailure> {
+    read_records(scope, true, true, true, None)
+}
+
+#[implements("FR-245-AC-11")]
 fn read_records(
     scope: &Path,
     include_software: bool,
     include_decisions: bool,
     include_devices: bool,
+    decision_sources: Option<&[ContextDecisionSource]>,
 ) -> Result<ProductRecords, SourceFailure> {
     let software: Vec<Value> = if include_software {
         read_kind(
@@ -175,12 +208,19 @@ fn read_records(
         Vec::new()
     };
     let decisions: Vec<Value> = if include_decisions {
-        read_kind(
-            scope,
-            "documentation_level_decision",
-            DL_SCHEMA,
-            "documentation_level_decision",
-        )?
+        match decision_sources {
+            Some(sources) => sources
+                .iter()
+                .filter(|source| source.record_type == "documentation_level_decision")
+                .map(|source| source.value.clone())
+                .collect(),
+            None => read_kind(
+                scope,
+                "documentation_level_decision",
+                DL_SCHEMA,
+                "documentation_level_decision",
+            )?,
+        }
     } else {
         Vec::new()
     };
@@ -271,7 +311,7 @@ impl Generator for SoftwareDescription {
         }
     }
     fn generate(&self, i: &Inputs) -> Result<Generated, SourceFailure> {
-        let r = read_records(&i.scope, true, false, false)?;
+        let r = read_records(&i.scope, true, false, false, None)?;
         Ok(render_sw(&r.software))
     }
 }
@@ -315,8 +355,15 @@ impl Generator for DocumentationDecision {
         ];
         &FIELDS
     }
+    #[implements("FR-245-AC-11")]
     fn generate(&self, i: &Inputs) -> Result<Generated, SourceFailure> {
-        let r = read_records(&i.scope, true, true, true)?;
+        let r = read_records(
+            &i.scope,
+            true,
+            true,
+            true,
+            i.context_decision_sources.as_deref(),
+        )?;
         Ok(render_dl(&r))
     }
 }
@@ -335,7 +382,7 @@ impl Generator for SoftwareDesign {
         }
     }
     fn generate(&self, i: &Inputs) -> Result<Generated, SourceFailure> {
-        let r = read_records(&i.scope, true, false, false)?;
+        let r = read_records(&i.scope, true, false, false, None)?;
         render_sds(&r.software, &i.scope, &i.modules)
     }
 }
@@ -350,7 +397,7 @@ impl Generator for DeviceDescription {
         }
     }
     fn generate(&self, i: &Inputs) -> Result<Generated, SourceFailure> {
-        let r = read_records(&i.scope, true, false, true)?;
+        let r = read_records(&i.scope, true, false, true, None)?;
         Ok(render_dev(&r))
     }
 }
@@ -1226,7 +1273,7 @@ mod tests {
             r#"{"schema_version":1,"id":"sw","record_type":"software_description","software_id":"SW","name":"Name"}"#,
         );
         put(t.path(), "device_description", "dev", "{");
-        let records = read_records(t.path(), true, false, false)
+        let records = read_records(t.path(), true, false, false, None)
             .expect("unselected device records are not read");
         assert_eq!(records.software.len(), 1);
         assert_eq!(records.devices, [] as [serde_json::Value; 0]);
