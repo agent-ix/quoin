@@ -1911,7 +1911,7 @@ mod tests {
         ))
         .expect_err("FR-188 invalid refusal must not leave a stale selection");
 
-        assert_eq!(error.outcome().code(), 2, "{}", error.to_string());
+        assert_eq!(error.outcome().code(), 2, "{error}");
         assert!(!output.exists());
     }
 
@@ -2114,7 +2114,7 @@ mod tests {
         let error = filament_analyze::run_package(&arguments)
             .expect_err("stub solvers stop after the consumer accepts the selection");
         assert_eq!(error.class(), filament_analyze::EXIT_FAILURE, "{error}");
-        assert!(!error.to_string()().contains("--select"), "{error}");
+        assert!(!error.message().contains("--select"), "{error}");
     }
 
     #[cfg(unix)]
