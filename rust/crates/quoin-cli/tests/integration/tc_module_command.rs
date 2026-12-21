@@ -265,7 +265,7 @@ fn connection_report(registry: &quire_rs::Registry) -> quire_rs::path_query::Pat
 }
 
 /// Provenance: PLAT-2488
-#[trace("FR-019-AC-1", "FR-124-AC-1")]
+#[trace("FR-019-AC-1", "FR-124-AC-2")]
 #[test]
 fn tc_2488_installed_path_policy_reloads_with_a_legacy_provider_and_matches_direct_quire() {
     use quire_rs::path_query::ReportStatus;
@@ -295,6 +295,11 @@ fn tc_2488_installed_path_policy_reloads_with_a_legacy_provider_and_matches_dire
         .collect();
     let (output, report) = inspect(&home);
     assert!(output.status.success(), "{output:?}");
+    let inspected = report["modules"].as_array().expect("inspected modules");
+    assert_eq!(inspected.len(), plugins.len(), "{report}");
+    for module in inspected {
+        assert!(errors(module).is_empty(), "{module}");
+    }
     let consumer = entry(&report, "spec-objects-paths");
     assert_eq!(
         consumer["semantic"]["imports"]["agent-ix/spec-objects-fixture"],
