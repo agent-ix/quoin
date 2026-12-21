@@ -3258,6 +3258,7 @@ dependencies = [
  "quoin-completeness",
  "quoin-config",
  "quoin-core",
+ "quoin-crosswalk",
  "quoin-delivery",
  "quoin-dossier",
  "quoin-events",
@@ -3356,6 +3357,19 @@ dependencies = [
  "quoin-test-support",
  "quoin-validators",
  "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "quoin-crosswalk"
+version = "0.44.0"
+dependencies = [
+ "ix-trace-rs",
+ "quire-rs",
+ "quoin-events",
  "serde",
  "serde_json",
  "tempfile",

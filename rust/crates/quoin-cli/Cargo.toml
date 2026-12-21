@@ -38,6 +38,7 @@ ix-trace-rs = { workspace = true }
 ix-cli-kit = { workspace = true }
 clap = { workspace = true }
 quoin-anomaly = { workspace = true }
+quoin-crosswalk = { workspace = true }
 quoin-events = { workspace = true }
 quoin-core = { workspace = true }
 quoin-modules = { workspace = true }

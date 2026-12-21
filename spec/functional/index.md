@@ -225,3 +225,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-246: Export a submission in profile order](./FR-246-submission-package-export.md)
 - [FR-247: Report record change events between two revisions](./FR-247-report-record-change-events.md)
 - [FR-248: Publish the workflow engine contract for record events and agent steps](./FR-248-workflow-engine-contract.md)
+- [FR-264: Suggest mappings from crosswalks for a person to confirm or reject; a suggestion never counts as evidence](./FR-264-crosswalk-suggested-mappings.md)

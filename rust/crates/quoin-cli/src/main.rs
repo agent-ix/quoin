@@ -23,6 +23,7 @@ mod class_obligations;
 mod completeness;
 mod config;
 mod core_runtime;
+mod crosswalk;
 mod discharge;
 mod dossier;
 mod events;
@@ -445,6 +446,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("advise", advise)) = matches.subcommand() {
         return Some(advise::run(advise));
     }
+    if let Some(("crosswalk", crosswalk)) = matches.subcommand() {
+        return Some(crosswalk::run(crosswalk));
+    }
     if let Some(("events", events)) = matches.subcommand() {
         return Some(events::run(events));
     }
@@ -511,6 +515,7 @@ fn command() -> Command {
         .subcommand(class_obligations::command())
         .subcommand(advise::command())
         .subcommand(anomaly::command())
+        .subcommand(crosswalk::command())
         .subcommand(events::command())
         .subcommand(assurance::command())
         .subcommand(config::command())

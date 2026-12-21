@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Agent-IX
+[package]
+name = "quoin-crosswalk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Crosswalks between installed clause sets, shown as related clauses and suggested mappings a person confirms (quoin FR-243, FR-264)."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ix-trace-rs = { workspace = true }
+quoin-events = { workspace = true }
+quire-rs = { version = "=0.71.0", git = "https://github.com/agent-ix/quire-rs", tag = "v0.71.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

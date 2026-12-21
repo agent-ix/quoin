@@ -94,6 +94,7 @@ quoin-completeness = { path = "crates/quoin-completeness" }
 quoin-auditor = { path = "crates/quoin-auditor" }
 quoin-config = { path = "crates/quoin-config" }
 quoin-core = { path = "crates/quoin-core" }
+quoin-crosswalk = { path = "crates/quoin-crosswalk" }
 quoin-delivery = { path = "crates/quoin-delivery" }
 quoin-dossier = { path = "crates/quoin-dossier" }
 quoin-soup = { path = "crates/quoin-soup" }
