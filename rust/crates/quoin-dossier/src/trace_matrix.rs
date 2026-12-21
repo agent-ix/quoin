@@ -272,18 +272,22 @@ fn render_profile(
                     .get("state")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("not stated");
-                let ids = block
+                let elements = block
                     .get("elements")
                     .and_then(serde_json::Value::as_array)
                     .into_iter()
                     .flatten()
-                    .filter_map(|element| element.get("id").and_then(serde_json::Value::as_str))
+                    .filter_map(|element| {
+                        let id = element.get("id").and_then(serde_json::Value::as_str)?;
+                        let repo = element.get("repo").and_then(serde_json::Value::as_str);
+                        Some(repo.map_or_else(|| id.to_owned(), |repo| format!("{repo}/{id}")))
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 let _ = writeln!(
                     body,
                     "Design relation `{check}`: {state}; elements: {}.",
-                    line(&ids)
+                    line(&elements)
                 );
                 if state == "uncovered" {
                     gaps.push(trace_gap(
@@ -593,11 +597,9 @@ fn matching_relation<'a>(
                 own_package.is_some_and(|package| repo.eq_ignore_ascii_case(package))
             })
             && relation.resolved
-            && (own_package.is_some()
-                || relation
-                    .references
-                    .iter()
-                    .any(|reference| resolved_local_reference(reference, &relation.target)))
+            && relation.references.iter().any(|reference| {
+                matched_local_endpoint(reference, &relation.target, own_package).is_some()
+            })
     })
 }
 
@@ -620,9 +622,10 @@ fn relationship_evidence(
             let target_id = relation
                 .references
                 .iter()
-                .find(|reference| reference.starts_with("ix://"))
-                .or_else(|| relation.references.first())
-                .cloned()
+                .find_map(|reference| {
+                    matched_local_endpoint(reference, &relation.target, own_package)
+                })
+                .map(str::to_owned)
                 .unwrap_or_else(|| qualified_id(&relation.target, relation.target_repo.as_deref()));
             Some(format!(
                 "{source_id} --{} ({:?})--> {target_id}",
@@ -639,16 +642,30 @@ fn qualified_id(id: &str, repository: Option<&str>) -> String {
     )
 }
 
-fn resolved_local_reference(reference: &str, target_id: &str) -> bool {
+fn matched_local_endpoint<'a>(
+    reference: &'a str,
+    target_id: &str,
+    own_package: Option<&str>,
+) -> Option<&'a str> {
     if reference == target_id {
-        return true;
+        return Some(reference);
     }
     let Some(rest) = reference.strip_prefix("ix://") else {
-        return false;
+        return None;
     };
-    let mut segments = rest.split('/');
-    matches!((segments.next(), segments.next(), segments.next()),
-        (Some(_organization), Some(id), None) if id == target_id)
+    let segments: Vec<_> = rest.split('/').collect();
+    match segments.as_slice() {
+        [_organization, id] if *id == target_id => Some(reference),
+        [organization, repository, .., id]
+            if *id == target_id
+                && own_package.is_some_and(|package| {
+                    format!("{organization}/{repository}").eq_ignore_ascii_case(package)
+                }) =>
+        {
+            Some(reference)
+        }
+        _ => None,
+    }
 }
 
 fn read_resolved_relations(
@@ -956,7 +973,7 @@ mod tests {
               {{"document":"FR-1.md","id":"FR-1","criteria":[
                 {{"id":"FR-1-AC-1","status":"tagged","binders":[
                   {{"path":"tests/verify.c","line":4,"column":1,"qualified_name":"verifies_input","kind":"test"}}],"method":"Test","design_elements":[{{"id":"DE-1","repo":"example"}}]}}],
-                "design":[{{"check":"allocated","state":"covered","elements":[{{"id":"DE-1","kind":"component"}}]}}]}}{validation}],
+                "design":[{{"check":"allocated","state":"covered","elements":[{{"id":"DE-1","repo":"example","kind":"component"}}]}}]}}{validation}],
               "bindings":{{"schemaVersion":1,"bindings":[]}},"audit":{{"findings":[],"healthy":[],"unevaluated":[]}}}}"#
         );
         let input: MatrixInput = serde_json::from_str(&text).unwrap();
@@ -1323,6 +1340,7 @@ mod tests {
         assert!(generated.body.contains("## Design input"));
         assert!(generated.body.contains("### FR-1"));
         assert!(generated.body.contains("DE-1"));
+        assert!(generated.body.contains("elements: example/DE-1"));
         assert!(generated.body.contains("FR-1-AC-1"));
         assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
         assert!(generated.body.contains("StR-1-VC-1"));
@@ -1429,7 +1447,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             spec.join("FR-1.md"),
-            "---\nid: FR-1\ntype: FR\nrelationships:\n  - target: ix://example/project/StR-1\n    type: satisfies\n---\n# Input\n",
+            "---\nid: FR-1\ntype: FR\nrelationships:\n  - target: ix://example/project/StR-1\n    type: satisfies\n  - target: ix://outside/repo/StR-1\n    type: satisfies\n---\n# Input\n",
         )
         .unwrap();
         std::fs::write(
@@ -1444,12 +1462,46 @@ mod tests {
             .collect();
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].source, "FR-1");
-        assert_eq!(resolved[0].references, ["ix://example/project/StR-1"]);
+        assert!(
+            resolved[0]
+                .references
+                .contains(&"ix://example/project/StR-1".to_owned())
+        );
+        assert!(
+            resolved[0]
+                .references
+                .contains(&"ix://outside/repo/StR-1".to_owned())
+        );
         assert!(
             relations
                 .iter()
                 .any(|relation| { relation.source == "FR-2" && !relation.resolved })
         );
+        let documents = vec![
+            profile_document("StR-1", "StR", vec![]),
+            profile_document(
+                "FR-1",
+                "FR",
+                vec![
+                    (
+                        "ix://example/project/StR-1".to_owned(),
+                        "satisfies".to_owned(),
+                    ),
+                    ("ix://outside/repo/StR-1".to_owned(), "satisfies".to_owned()),
+                ],
+            ),
+        ];
+        let generated = render_profile(
+            &empty_profile_matrix(),
+            &documents,
+            &profile(),
+            None,
+            None,
+            &relations,
+            Some("example/project".to_owned()),
+        );
+        assert!(generated.body.contains("ix://example/project/StR-1"));
+        assert!(!generated.body.contains("ix://outside/repo/StR-1"));
     }
 
     #[trace("FR-249-AC-3")]
@@ -1656,6 +1708,43 @@ mod tests {
             None,
         );
         assert!(generated.body.contains("Release id: REL-12"));
+        let snapshot_path = work.path().join("snapshot.json");
+        std::fs::write(
+            &snapshot_path,
+            br#"{
+              "protocol":"quoin.release-snapshot/v1",
+              "tool_identity":{"name":"quoin","version":"0.0.0"},
+              "clean_tree_precondition":"not_verified",
+              "as_of":"2026-11-01T00:00:00Z",
+              "baseline_commit":"snapshot-commit",
+              "previous_release":null,"coverage":[],
+              "evidence_freshness":{"bound":0,"stale":0,"suspect":0,"undischarged":0,"no run evidence":0},
+              "open_findings":[],"soup":{"rows":[],"not_assessed":[]},
+              "vulnerabilities":[],"anomalies":[],"change_records":[]
+            }"#,
+        )
+        .unwrap();
+        let snapshot = crate::release_record::read_snapshot(&snapshot_path).unwrap();
+        let generated = render_profile(
+            &empty_profile_matrix(),
+            &[],
+            &profile(),
+            Some(&transfer),
+            Some(&snapshot),
+            &[],
+            None,
+        );
+        assert!(generated.body.contains("Release id: REL-12"));
+        assert!(
+            generated
+                .body
+                .contains("Snapshot baseline: snapshot-commit")
+        );
+        assert!(generated.body.contains("transfer is not established"));
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.detail
+                .contains("no design-output-to-release relationship")
+        }));
     }
 
     #[trace("FR-249-AC-2")]

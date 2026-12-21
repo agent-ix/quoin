@@ -1136,6 +1136,48 @@ relationships: []
             run_with(refused_registry, &refused_matches, Ok(vec![module.clone()])).unwrap();
         assert_eq!(refused.outcome.code(), 2);
         assert!(!refused_out.exists());
+        std::fs::write(
+            module.join("trace-matrices/invalid.yaml"),
+            "schemaVersion: trace-matrix-profile-v1\nname: invalid\nroles: {}\nrelationships: []\n",
+        )
+        .unwrap();
+        let invalid_out = scope.join("invalid-profile-output");
+        let invalid_matches = command()
+            .try_get_matches_from([
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--submission",
+                "one",
+                "--trace-matrix-profile",
+                "invalid",
+                "--version",
+                "1",
+                "--out",
+                invalid_out.to_str().unwrap(),
+            ])
+            .unwrap();
+        let invalid_registry = builtin_registry(quoin_dossier::Sources {
+            matrix: Arc::clone(&matrix),
+            rmm: rmm_source,
+            soup: soup_source,
+            policy: policy_source,
+            threat_model: threat_model_source,
+            records_of_processing: records_of_processing_source,
+        });
+        let invalid =
+            run_with(invalid_registry, &invalid_matches, Ok(vec![module.clone()])).unwrap();
+        assert_eq!(invalid.outcome.code(), 2);
+        assert!(
+            invalid
+                .diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE" })
+        );
+        assert!(!invalid_out.exists());
         for (name, title, bundle_id, clause_id) in [
             ("one", "Submission One", "ONE", "CL-ONE"),
             ("two", "Submission Two", "TWO", "CL-TWO"),
