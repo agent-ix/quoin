@@ -43,7 +43,10 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
             "schemas/filament-core-data/package-manifest.schema.json",
             PACKAGE_MANIFEST.as_bytes(),
         ),
-        ("schemas/module-manifest.schema.json", MODULE_MANIFEST.as_bytes()),
+        (
+            "schemas/module-manifest.schema.json",
+            MODULE_MANIFEST.as_bytes(),
+        ),
         (
             "sweep-report.schema.json",
             include_bytes!("../../../../../src/semantic/sweep-report.schema.json").as_slice(),
@@ -53,7 +56,10 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
     }
 
     let core = root.join("schemas/semantic-core");
-    assert_eq!(fs::read_dir(&core).expect("semantic-core bundle").count(), 37);
+    assert_eq!(
+        fs::read_dir(&core).expect("semantic-core bundle").count(),
+        37
+    );
     for (name, expected) in SEMANTIC_CORE_SCHEMAS {
         assert_eq!(
             fs::read(core.join(name)).expect(name),
@@ -67,7 +73,8 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
         schema["$id"],
         "https://schemas.agent-ix.org/semantic-core/0.4.3/ClauseLanguage.json"
     );
-    let validator = SchemaValidator::compile(&language, &schema, &[]).expect("compile ClauseLanguage");
+    let validator =
+        SchemaValidator::compile(&language, &schema, &[]).expect("compile ClauseLanguage");
     assert!(validator.errors(&json!("quire")).is_empty());
     assert!(!validator.errors(&json!("filament")).is_empty());
 }
