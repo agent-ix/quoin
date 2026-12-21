@@ -402,6 +402,7 @@ fn render_classifications(classifications: &[&Document], body: &mut String) {
 
 /// The asset inventory joins only explicit Security `inventory_record`
 /// `SemanticIds` to governed assets and keeps governance ownership authoritative.
+#[derive(Clone, Copy)]
 struct AssetInventory<'a> {
     assets: &'a [&'a Document],
     security_assets: &'a [&'a Document],
@@ -428,7 +429,7 @@ fn render_assets(inventory: &AssetInventory<'_>, body: &mut String, gaps: &mut V
         controls,
         required_fields,
         member_identity,
-    } = inventory;
+    } = *inventory;
     body.push_str("## Assets\n\n");
 
     let mut groups = BTreeMap::<String, Vec<&Document>>::new();
