@@ -10,7 +10,8 @@ use quoin_core::error::CoreError;
 use quoin_core::protocol::Response;
 use quoin_core::runtime::RuntimeSettings;
 
-const OPERATIONS: &[&str] = &[
+/// Operation spellings routed by the compliance extension.
+pub const OPERATIONS: &[&str] = &[
     "assurance.requirement_of",
     "assurance.build_case",
     "assurance.render_case",
@@ -29,6 +30,11 @@ const OPERATIONS: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "the source-shape test fails immediately when its router fixture is missing"
+    )]
+
     use super::OPERATIONS;
     use std::collections::BTreeSet;
 
@@ -53,11 +59,21 @@ mod tests {
             .collect();
         let declared: BTreeSet<String> = OPERATIONS.iter().map(|name| (*name).to_owned()).collect();
         assert_eq!(declared, routed);
-        assert!(
-            OPERATIONS
-                .iter()
-                .all(|operation| { quoin_core::dispatch::OPERATIONS.contains(operation) })
-        );
+    }
+
+    #[trace("FR-100-AC-13")]
+    #[test]
+    fn composed_unknown_operation_keeps_the_compliance_vocabulary() {
+        let error = super::dispatch(
+            "assurance.not_an_operation",
+            &serde_json::json!({}),
+            &quoin_core::runtime::RuntimeSettings::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, quoin_core::error::CoreErrorCode::UnknownOp);
+        let known = &error.context["known"];
+        assert!(known.contains("core.ping"), "{known}");
+        assert!(known.contains("assurance.build_case"), "{known}");
     }
 }
 
@@ -125,5 +141,18 @@ pub fn dispatch(
     request: &serde_json::Value,
     settings: &RuntimeSettings,
 ) -> Result<Response, CoreError> {
-    quoin_core::runtime::dispatch_with(operation, request, settings, &ComplianceOperations)
+    quoin_core::runtime::dispatch_with(operation, request, settings, &ComplianceOperations).map_err(
+        |mut error| {
+            if error.code == quoin_core::error::CoreErrorCode::UnknownOp {
+                let mut known = quoin_core::dispatch::OPERATIONS
+                    .iter()
+                    .chain(OPERATIONS.iter())
+                    .copied()
+                    .collect::<Vec<_>>();
+                known.sort_unstable();
+                error.context.insert("known".to_owned(), known.join(","));
+            }
+            error
+        },
+    )
 }

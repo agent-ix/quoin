@@ -558,7 +558,13 @@ fn tc_1488_003_facts_for_one_set_leave_the_others_undischarged_and_counts_match_
     );
 }
 
-#[trace("FR-208-AC-1", "FR-208-AC-2", "FR-208-AC-3", "FR-208-AC-5")]
+#[trace(
+    "FR-208-AC-1",
+    "FR-208-AC-2",
+    "FR-208-AC-3",
+    "FR-208-AC-5",
+    "FR-100-AC-13"
+)]
 #[test]
 fn tc_208_003_clause_approval_roles_reject_missing_reference_and_keep_generic_clause() {
     let env = env();
@@ -616,7 +622,13 @@ fn tc_208_003_clause_approval_roles_reject_missing_reference_and_keep_generic_cl
     );
 }
 
-#[trace("FR-208-AC-1", "FR-208-AC-2", "FR-208-AC-3", "FR-208-AC-5")]
+#[trace(
+    "FR-208-AC-1",
+    "FR-208-AC-2",
+    "FR-208-AC-3",
+    "FR-208-AC-5",
+    "FR-100-AC-13"
+)]
 #[test]
 fn tc_208_003_generic_approval_reference_is_not_verified() {
     let env = env();

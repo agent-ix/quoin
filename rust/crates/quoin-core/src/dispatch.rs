@@ -39,14 +39,6 @@ pub trait OperationExtension {
 /// Exposed so a caller — and the native fixture suite — can enumerate the surface
 /// rather than discover it by trying names.
 pub const OPERATIONS: &[&str] = &[
-    "assurance.build_authored_argument",
-    "assurance.build_case",
-    "assurance.build_discharge",
-    "assurance.parse_argument",
-    "assurance.render_authored_argument",
-    "assurance.render_case",
-    "assurance.render_discharge",
-    "assurance.requirement_of",
     "auditor.advise",
     "auditor.audit",
     "auditor.vocabulary",

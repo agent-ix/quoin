@@ -376,10 +376,9 @@ fn the_operations_const_includes_every_core_routed_operation() {
     let declared: BTreeSet<String> = OPERATIONS.iter().map(|op| (*op).to_owned()).collect();
     let routed: BTreeSet<String> = routed_operations().into_iter().collect();
     assert_eq!(
-        routed.difference(&declared).collect::<Vec<_>>(),
-        Vec::<&String>::new(),
-        "every core match arm must appear in `OPERATIONS`; extension-owned \
-         spellings are declared by their extension"
+        declared, routed,
+        "the core operation list must exactly match active core match arms; \
+         extension-owned spellings are declared by their extension"
     );
 }
 
@@ -444,8 +443,8 @@ fn an_unknown_operation_names_the_ones_that_exist() {
     // reads off a mistyped operation, and `dispatch` builds the string
     // itself. The value is pinned by the drift guard, not by this test.
     assert!(
-        error.context["known"].contains("assurance.build_case"),
-        "known: {}",
+        !error.context["known"].contains("assurance.build_case"),
+        "core-only diagnostics must omit extension-owned operations: {}",
         error.context["known"]
     );
 }

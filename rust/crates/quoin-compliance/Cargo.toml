@@ -37,6 +37,7 @@ schemars = { workspace = true, optional = true }
 [dev-dependencies]
 ix-cli-kit = { workspace = true }
 quoin-modules = { workspace = true }
+quoin-semantic = { workspace = true }
 tempfile = { workspace = true }
 engineering-assurance = { workspace = true, features = ["source-audit"] }
 

@@ -20,7 +20,7 @@ use ix_trace_rs::trace;
 use std::path::Path;
 
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_core::runtime::RuntimeSettings;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -59,8 +59,8 @@ struct Run {
 
 fn run(op: &str, stdin: &str) -> Run {
     let request: Value = serde_json::from_str(stdin).unwrap();
-    let response =
-        dispatch(op, &request, &RuntimeSettings::default()).unwrap_or_else(|error| Response {
+    let response = quoin_compliance::runtime::dispatch(op, &request, &RuntimeSettings::default())
+        .unwrap_or_else(|error| Response {
             payload: Value::Null,
             diagnostics: vec![Diagnostic::from(&error)],
             outcome: error.outcome(),

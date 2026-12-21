@@ -546,3 +546,58 @@ pub fn pack_matrix(
     })?;
     Ok(Response::ok(payload))
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "these assertions intentionally panic on a changed operation refusal"
+    )]
+
+    use super::{MAX_DISCHARGE_BYTES, approval_setup, approval_subject};
+    use crate::ops::evidence::ApprovalInputs;
+    use quoin_core::error::CoreErrorCode;
+    use serde_json::json;
+
+    #[test]
+    fn discharge_request_limit_is_eight_mebibytes_inclusive() {
+        let envelope = serde_json::to_vec(&json!({"fact": ""})).unwrap().len();
+        let request_at = |size: usize| json!({"fact": "x".repeat(size - envelope)});
+
+        let exact = approval_subject(&request_at(MAX_DISCHARGE_BYTES)).unwrap_err();
+        assert_eq!(exact.code, CoreErrorCode::BadRequest);
+
+        let over = approval_subject(&request_at(MAX_DISCHARGE_BYTES + 1)).unwrap_err();
+        assert_eq!(over.code, CoreErrorCode::Refused);
+        assert_eq!(over.context["limit_bytes"], MAX_DISCHARGE_BYTES.to_string());
+        assert_eq!(
+            over.context["observed_bytes"],
+            (MAX_DISCHARGE_BYTES + 1).to_string()
+        );
+    }
+
+    #[test]
+    fn malformed_and_mismatched_approval_inputs_are_refused() {
+        let partial_gitsign = serde_json::from_value::<ApprovalInputs>(json!({
+            "engineeringAssurance": "/ea",
+            "allowedSigners": "/signers",
+            "gitsign": {"certificateIdentity": "release@example.invalid"}
+        }));
+        assert!(partial_gitsign.is_err());
+
+        let relative_path: ApprovalInputs = serde_json::from_value(json!({
+            "engineeringAssurance": "ea",
+            "allowedSigners": "/signers"
+        }))
+        .unwrap();
+        let error =
+            approval_setup("evidence.discharge_report", "/repo", &relative_path).unwrap_err();
+        assert_eq!(error.code, CoreErrorCode::BadRequest);
+        assert!(
+            error
+                .to_string()
+                .contains("engineeringAssurance must be an absolute path")
+        );
+    }
+}

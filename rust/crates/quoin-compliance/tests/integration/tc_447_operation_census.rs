@@ -40,7 +40,7 @@ use ix_trace_rs::trace;
 use std::path::{Path, PathBuf};
 
 use quoin_core::protocol::canonical_json;
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_core::runtime::RuntimeSettings;
 use serde_json::{Value, json};
 
 struct Run {
@@ -77,7 +77,7 @@ fn empty_home() -> PathBuf {
 
 fn run(op: &str, stdin: &str) -> Run {
     let request: Value = serde_json::from_str(stdin).expect("census request is JSON");
-    let response = dispatch(
+    let response = quoin_compliance::runtime::dispatch(
         op,
         &request,
         &RuntimeSettings {
@@ -129,11 +129,19 @@ fn ok(result: &Run) -> Value {
 /// literal `run("<op>"` in this file is a test below that really does invoke
 /// that operation.
 fn integration_tests() -> Vec<(String, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("the integration test directory is readable")
-        .map(|entry| entry.expect("a directory entry is readable").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let directories = [
+        root.join("tests/integration"),
+        root.join("../quoin-core/tests/integration"),
+    ];
+    let mut paths: Vec<PathBuf> = directories
+        .iter()
+        .flat_map(|dir| {
+            std::fs::read_dir(dir)
+                .expect("an integration test directory is readable")
+                .map(|entry| entry.expect("a directory entry is readable").path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        })
         .collect();
     paths.sort();
     paths
@@ -258,6 +266,7 @@ fn tc_447_600_every_operation_is_invoked_by_name_by_some_test() {
 
     let uncovered: Vec<&str> = quoin_core::dispatch::OPERATIONS
         .iter()
+        .chain(quoin_compliance::runtime::OPERATIONS.iter())
         .copied()
         .filter(|op| {
             // The op as the subprocess runner is actually called in this

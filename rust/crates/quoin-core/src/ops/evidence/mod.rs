@@ -47,6 +47,7 @@
 //! one place an `EvidenceError` becomes an exit status, and this file holds the
 //! operations and the helpers they share.
 
+pub mod boundary;
 mod documents;
 mod records;
 mod store;
@@ -93,16 +94,12 @@ pub use self::store::{audit_inputs, gc, trust_assessments};
 /// here — once, in one function, against the root the host reports. Doing it
 /// per operation is how one of them ends up relative.
 fn absolute(root: &Path, relative: impl AsRef<Path>) -> String {
-    root.join(relative).to_string_lossy().into_owned()
+    boundary::absolute(root, relative)
 }
 
 /// Refuse an oversized request before it is deserialised.
 fn bound(request: &serde_json::Value, op: &'static str, limit: usize) -> Result<(), CoreError> {
-    let size = request_size(request)?;
-    if size > limit {
-        return Err(refusal(op, limit, size));
-    }
-    Ok(())
+    boundary::bound(request, op, limit)
 }
 
 /// Parse a request, naming the operation on the refusal.
@@ -110,9 +107,7 @@ fn parse<T: for<'de> Deserialize<'de>>(
     request: &serde_json::Value,
     op: &'static str,
 ) -> Result<T, CoreError> {
-    serde_json::from_value(request.clone()).map_err(|e| {
-        CoreError::new(CoreErrorCode::BadRequest, e.to_string()).with_context("op", op)
-    })
+    boundary::parse(request, op)
 }
 
 /// Serialise a payload into a clean success.
@@ -125,7 +120,7 @@ fn ok<T: Serialize>(payload: &T) -> Result<Response, CoreError> {
 /// Separate from [`ok`] because the host seam returns a `Value`: the borrow of
 /// the store has to end before the response leaves the closure.
 fn value<T: Serialize>(payload: &T) -> Result<serde_json::Value, CoreError> {
-    serde_json::to_value(payload).map_err(|e| CoreError::new(CoreErrorCode::Io, e.to_string()))
+    boundary::value(payload)
 }
 
 /// The granted evidence host, or the internal fault of having none.
@@ -133,17 +128,11 @@ fn host<'a>(
     capabilities: &Capabilities<'a>,
     op: &'static str,
 ) -> Result<&'a dyn EvidenceHost, CoreError> {
-    capabilities.evidence.ok_or_else(|| {
-        // Internal (4), not Refused (2): the caller did nothing wrong. This is
-        // `main.rs` having failed to grant a capability the operation table
-        // says this operation needs, and it must read as a build fault rather
-        // than as "quoin declined to read your store".
-        CoreError::new(
-            CoreErrorCode::Io,
-            "this build dispatched an evidence operation without granting an evidence host",
-        )
-        .with_context("op", op)
-    })
+    boundary::host(
+        capabilities,
+        op,
+        "this build dispatched an evidence operation without granting an evidence host",
+    )
 }
 
 /// Refuse an oversized field before any work is done on it.

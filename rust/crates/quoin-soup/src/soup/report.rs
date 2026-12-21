@@ -316,6 +316,11 @@ fn discharge_report(
 
 #[cfg(test)]
 mod dispatch_tests {
+    #![allow(
+        clippy::expect_used,
+        clippy::panic,
+        reason = "a missing fixture or unexpected refusal is a failing test"
+    )]
     use super::discharge_report;
     use ix_trace_rs::trace;
     use quoin_core::runtime::RuntimeSettings;

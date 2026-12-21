@@ -3329,6 +3329,7 @@ dependencies = [
  "quoin-modules",
  "quoin-quire",
  "quoin-quire-types",
+ "quoin-semantic",
  "quoin-store",
  "schemars 1.2.2",
  "serde",
