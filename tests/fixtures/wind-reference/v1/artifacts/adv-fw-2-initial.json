@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "record_id": "ADV-FW-2-INITIAL",
+      "kind": "advisory",
+      "source_id": "ADVISORIES",
+      "artifact_id": "SOURCE-ADV-FW-2-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "advisory_id": "ADV-FW-2",
+      "organisation_id": "MERE-SUP",
+      "actor_id": "SUP-ISSUER",
+      "affected_release_ids": [
+        "FW-2"
+      ],
+      "mitigation_owner_id": "SUP-ISSUER",
+      "corrective_release_id": "FW-3",
+      "awareness_at": "2026-12-21T09:55:00Z"
+    }
+  ]
+}

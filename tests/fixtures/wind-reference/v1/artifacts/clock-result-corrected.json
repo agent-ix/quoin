@@ -1,0 +1,31 @@
+{
+  "rows": [
+    {
+      "record_id": "CLOCK-RESULT-CORRECTED",
+      "kind": "clock_result",
+      "source_id": "SCENARIO",
+      "artifact_id": "SOURCE-CLOCK-RESULT-CORRECTED",
+      "known_at": "2026-12-21T11:00:00Z",
+      "incident_id": "INC-FW-2",
+      "source_pack_id": "CLOCK-EXAMPLE",
+      "source_pack_revision": "1",
+      "case_id": "WIND-FLEET-ADVISORY-UPDATE",
+      "clock_record_id": "CLOCK-CORRECTED",
+      "advisory_record_id": "ADV-FW-2-CORRECTED",
+      "awareness_at": "2026-12-21T09:50:00Z",
+      "as_of": "2026-12-21T11:00:00Z",
+      "case_known_at": "2026-12-21T11:00:00Z",
+      "receipt_ids": [
+        "RECEIPT-EARLY"
+      ],
+      "stages": [
+        {
+          "stage_id": "early_warning",
+          "due_at": "2026-12-22T09:50:00Z",
+          "status": "sent_on_time",
+          "receipt_id": "RECEIPT-EARLY"
+        }
+      ]
+    }
+  ]
+}

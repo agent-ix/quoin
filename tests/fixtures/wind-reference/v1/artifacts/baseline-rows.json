@@ -1,0 +1,80 @@
+{
+  "rows": [
+    {
+      "record_id": "BASELINE-T-01",
+      "kind": "baseline",
+      "source_id": "BASELINE",
+      "artifact_id": "BASELINE-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "expected_release_id": "FW-2",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-21T10:45:00Z"
+      },
+      "approval_id": "APPROVE-T-01-FW2"
+    },
+    {
+      "record_id": "BASELINE-T-02",
+      "kind": "baseline",
+      "source_id": "BASELINE",
+      "artifact_id": "BASELINE-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "expected_release_id": "FW-2",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "approval_id": "APPROVE-T-02-FW2"
+    },
+    {
+      "record_id": "BASELINE-T-03",
+      "kind": "baseline",
+      "source_id": "BASELINE",
+      "artifact_id": "BASELINE-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "site_id": "SOUTH",
+      "equipment_id": "T-03",
+      "expected_release_id": "FW-2",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "approval_id": "APPROVE-T-03-FW2"
+    },
+    {
+      "record_id": "BASELINE-T-04",
+      "kind": "baseline",
+      "source_id": "BASELINE",
+      "artifact_id": "BASELINE-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "expected_release_id": "FW-2",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "approval_id": "APPROVE-T-04-FW2"
+    },
+    {
+      "record_id": "BASELINE-T-01-ROLLBACK",
+      "kind": "baseline",
+      "source_id": "BASELINE",
+      "artifact_id": "BASELINE-ROWS",
+      "known_at": "2026-12-21T10:44:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "expected_release_id": "FW-1",
+      "interval": {
+        "from": "2026-12-21T10:45:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "approval_id": "APPROVE-T-01-ROLLBACK",
+      "supersedes_id": "BASELINE-T-01"
+    }
+  ]
+}

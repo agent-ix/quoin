@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-FLEET-ADVISORY-UPDATE",
+  "as_of": "2026-12-21T11:00:00Z",
+  "known_at": "2026-12-21T11:00:00Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D051",
+      "subject": {
+        "site_id": "NORTH",
+        "equipment_id": "T-02"
+      },
+      "kind": "advisory",
+      "outcome": "excluded",
+      "basis_ids": [
+        "ADV-FW-2-CORRECTED",
+        "CLOCK-CORRECTED",
+        "CLOCK-RESULT-CORRECTED",
+        "FW-3",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T02-CORRECTED",
+        "INVENTORY-T-02-CORRECTED",
+        "INVENTORY-T-02-INITIAL",
+        "RECEIPT-EARLY"
+      ],
+      "gap_codes": [],
+      "owner_id": "SUP-ISSUER",
+      "release_id": "FW-3",
+      "previous_decision_id": "WF-D022",
+      "clock": {
+        "advisory_record_id": "ADV-FW-2-CORRECTED",
+        "clock_record_id": "CLOCK-CORRECTED",
+        "clock_result_id": "CLOCK-RESULT-CORRECTED",
+        "receipt_ids": [
+          "RECEIPT-EARLY"
+        ],
+        "stages": [
+          {
+            "stage_id": "early_warning",
+            "due_at": "2026-12-22T09:50:00Z",
+            "status": "sent_on_time",
+            "receipt_id": "RECEIPT-EARLY"
+          }
+        ]
+      }
+    }
+  ],
+  "tools": []
+}

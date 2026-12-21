@@ -1,0 +1,1024 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "synthetic": true,
+  "records": "records.json",
+  "artifacts": [
+    {
+      "id": "IDENTITIES",
+      "path": "artifacts/identities.json",
+      "audience": "operator"
+    },
+    {
+      "id": "ASSET-REGISTER",
+      "path": "artifacts/asset-register.json",
+      "audience": "operator"
+    },
+    {
+      "id": "CLOCK-PACK",
+      "path": "artifacts/clock-example.json",
+      "audience": "operator"
+    },
+    {
+      "id": "FW-2-OVERRIDE-CONFIG",
+      "path": "artifacts/fw-2-overridden-config.json",
+      "audience": "operator"
+    },
+    {
+      "id": "BUILD-FW-1",
+      "path": "artifacts/fw-1.bin.txt",
+      "audience": "shared"
+    },
+    {
+      "id": "CONFIG-FW-1",
+      "path": "artifacts/fw-1-tested-config.json",
+      "audience": "shared"
+    },
+    {
+      "id": "PACKAGE-FW-1",
+      "path": "artifacts/package-fw-1.json",
+      "audience": "shared"
+    },
+    {
+      "id": "BUILD-FW-2",
+      "path": "artifacts/fw-2.bin.txt",
+      "audience": "shared"
+    },
+    {
+      "id": "CONFIG-FW-2",
+      "path": "artifacts/fw-2-tested-config.json",
+      "audience": "shared"
+    },
+    {
+      "id": "PACKAGE-FW-2",
+      "path": "artifacts/package-fw-2.json",
+      "audience": "shared"
+    },
+    {
+      "id": "BUILD-FW-3",
+      "path": "artifacts/fw-3.bin.txt",
+      "audience": "shared"
+    },
+    {
+      "id": "CONFIG-FW-3",
+      "path": "artifacts/fw-3-tested-config.json",
+      "audience": "shared"
+    },
+    {
+      "id": "PACKAGE-FW-3",
+      "path": "artifacts/package-fw-3.json",
+      "audience": "shared"
+    },
+    {
+      "id": "APPROVAL-ROWS",
+      "path": "artifacts/approval-rows.json",
+      "audience": "operator"
+    },
+    {
+      "id": "BASELINE-ROWS",
+      "path": "artifacts/baseline-rows.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T7-BEFORE",
+      "path": "artifacts/access-t7-before.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T7-BEFORE",
+      "path": "artifacts/access-t7-before-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T7-OPEN",
+      "path": "artifacts/access-t7-open.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T7-OPEN",
+      "path": "artifacts/access-t7-open-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T7-EXPIRED",
+      "path": "artifacts/access-t7-expired.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T7-EXPIRED",
+      "path": "artifacts/access-t7-expired-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T7-CLOSED",
+      "path": "artifacts/access-t7-closed.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T7-CLOSED",
+      "path": "artifacts/access-t7-closed-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-AUDIT-T7-OPEN",
+      "path": "artifacts/audit-t7-open.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-AUDIT-T7-OPEN",
+      "path": "artifacts/audit-t7-open-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-AUDIT-T7-EXPIRED",
+      "path": "artifacts/audit-t7-expired.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-AUDIT-T7-EXPIRED",
+      "path": "artifacts/audit-t7-expired-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-AUDIT-T-02",
+      "path": "artifacts/audit-t-02.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-AUDIT-T-02",
+      "path": "artifacts/audit-t-02-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-01-EARLIER",
+      "path": "artifacts/inventory-t-01-earlier.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-01-EARLIER",
+      "path": "artifacts/inventory-t-01-earlier-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-01-INITIAL",
+      "path": "artifacts/inventory-t-01-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-01-INITIAL",
+      "path": "artifacts/inventory-t-01-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T-01-INITIAL",
+      "path": "artifacts/access-t-01-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T-01-INITIAL",
+      "path": "artifacts/access-t-01-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-02-INITIAL",
+      "path": "artifacts/inventory-t-02-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-02-INITIAL",
+      "path": "artifacts/inventory-t-02-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T-02-INITIAL",
+      "path": "artifacts/access-t-02-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T-02-INITIAL",
+      "path": "artifacts/access-t-02-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-03-INITIAL",
+      "path": "artifacts/inventory-t-03-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-03-INITIAL",
+      "path": "artifacts/inventory-t-03-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T-03-INITIAL",
+      "path": "artifacts/access-t-03-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T-03-INITIAL",
+      "path": "artifacts/access-t-03-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-04-INITIAL",
+      "path": "artifacts/inventory-t-04-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-04-INITIAL",
+      "path": "artifacts/inventory-t-04-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T-04-INITIAL",
+      "path": "artifacts/access-t-04-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T-04-INITIAL",
+      "path": "artifacts/access-t-04-initial-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-02-RETEST",
+      "path": "artifacts/inventory-t-02-retest.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-02-RETEST",
+      "path": "artifacts/inventory-t-02-retest-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T-02-RETEST",
+      "path": "artifacts/access-t-02-retest.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T-02-RETEST",
+      "path": "artifacts/access-t-02-retest-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "REVIEW-ROWS",
+      "path": "artifacts/review-rows.json",
+      "audience": "operator"
+    },
+    {
+      "id": "OP-REVIEW-REPO",
+      "path": "artifacts/operator-review.bundle",
+      "audience": "operator"
+    },
+    {
+      "id": "OP-LOCAL-SIGNERS",
+      "path": "artifacts/operator-allowed-signers",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-01-ROLLBACK",
+      "path": "artifacts/inventory-t-01-rollback.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-01-ROLLBACK",
+      "path": "artifacts/inventory-t-01-rollback-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ACCESS-T-01-ROLLBACK",
+      "path": "artifacts/access-t-01-rollback.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-ACCESS-T-01-ROLLBACK",
+      "path": "artifacts/access-t-01-rollback-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-INVENTORY-T-02-CORRECTED",
+      "path": "artifacts/inventory-t-02-corrected.json",
+      "audience": "operator"
+    },
+    {
+      "id": "VALIDATION-INVENTORY-T-02-CORRECTED",
+      "path": "artifacts/inventory-t-02-corrected-validation.json",
+      "audience": "operator"
+    },
+    {
+      "id": "LOCAL-RECEIPTS",
+      "path": "artifacts/local-receipts.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-ADV-FW-2-INITIAL",
+      "path": "artifacts/adv-fw-2-initial.json",
+      "audience": "shared"
+    },
+    {
+      "id": "SOURCE-ADV-FW-2-CORRECTED",
+      "path": "artifacts/adv-fw-2-corrected.json",
+      "audience": "shared"
+    },
+    {
+      "id": "SOURCE-CLOCK-INITIAL",
+      "path": "artifacts/clock-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-CLOCK-CORRECTED",
+      "path": "artifacts/clock-corrected.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-CLOCK-RESULT-INITIAL",
+      "path": "artifacts/clock-result-initial.json",
+      "audience": "operator"
+    },
+    {
+      "id": "SOURCE-CLOCK-RESULT-CORRECTED",
+      "path": "artifacts/clock-result-corrected.json",
+      "audience": "operator"
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "WIND-T7-BEFORE",
+      "domain": "t7",
+      "as_of": "2026-02-10T08:59:59Z",
+      "known_at": "2026-02-10T08:59:59Z",
+      "input_ids": [
+        "A-T7",
+        "ACCESS-T7-BEFORE",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D001"
+      ],
+      "audit_requests": []
+    },
+    {
+      "case_id": "WIND-T7-OPEN",
+      "domain": "t7",
+      "as_of": "2026-02-10T09:00:00Z",
+      "known_at": "2026-02-10T09:05:00Z",
+      "input_ids": [
+        "A-T7",
+        "ACCESS-T7-OPEN",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "AUDIT-T7-OPEN",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "EV-T7-DISPATCH-ATTEMPT",
+        "EV-T7-DISPATCH-DENIED",
+        "EV-T7-HIST-ATTEMPT",
+        "EV-T7-HIST-EXEC",
+        "EV-T7-SUP-ATTEMPT",
+        "EV-T7-SUP-EXEC",
+        "G-T7",
+        "M-T7",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D002"
+      ],
+      "audit_requests": [
+        {
+          "decision_id": "WF-D002",
+          "site_id": "LEGACY",
+          "equipment_id": "T7",
+          "interval": {
+            "from": "2026-02-10T09:00:00Z",
+            "until": "2026-02-10T09:05:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "WIND-T7-EXPIRED",
+      "domain": "t7",
+      "as_of": "2026-02-10T11:00:00Z",
+      "known_at": "2026-02-10T11:00:00Z",
+      "input_ids": [
+        "A-T7",
+        "ACCESS-T7-EXPIRED",
+        "ACCESS-T7-OPEN",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "AUDIT-T7-EXPIRED",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "G-RESIDUAL",
+        "G-T7",
+        "M-RESIDUAL",
+        "M-T7",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D003"
+      ],
+      "audit_requests": [
+        {
+          "decision_id": "WF-D003",
+          "site_id": "LEGACY",
+          "equipment_id": "T7",
+          "interval": {
+            "from": "2026-02-10T10:55:00Z",
+            "until": "2026-02-10T11:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "WIND-T7-CLOSED",
+      "domain": "t7",
+      "as_of": "2026-02-10T11:15:00Z",
+      "known_at": "2026-02-10T11:15:00Z",
+      "input_ids": [
+        "A-T7",
+        "ACCESS-T7-CLOSED",
+        "ACCESS-T7-EXPIRED",
+        "ACCESS-T7-OPEN",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "G-RESIDUAL",
+        "G-T7",
+        "M-RESIDUAL",
+        "M-T7",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D004"
+      ],
+      "audit_requests": []
+    },
+    {
+      "case_id": "WIND-FLEET-ROLLOUT",
+      "domain": "fleet_rollout",
+      "as_of": "2026-12-21T10:00:00Z",
+      "known_at": "2026-12-21T10:00:00Z",
+      "input_ids": [
+        "ACCESS-T-01-INITIAL",
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-03-INITIAL",
+        "ACCESS-T-04-INITIAL",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "APPROVE-T-01-FW2",
+        "APPROVE-T-02-FW2",
+        "APPROVE-T-03-FW2",
+        "APPROVE-T-04-FW1",
+        "APPROVE-T-04-FW2",
+        "AUDIT-T-02",
+        "BASELINE-T-01",
+        "BASELINE-T-02",
+        "BASELINE-T-03",
+        "BASELINE-T-04",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "EV-T02-SETTINGS-ATTEMPT",
+        "EV-T02-SETTINGS-DENIED",
+        "FW-1",
+        "FW-2",
+        "FW-3",
+        "GRANT-T-01-READ",
+        "GRANT-T-02-READ",
+        "GRANT-T-03-READ",
+        "GRANT-T-04-READ",
+        "GRANT-T02-OVERRIDE",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INSTALL-T-04-INITIAL",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-03-INITIAL",
+        "INVENTORY-T-04-INITIAL",
+        "MEMBER-T-01-READ",
+        "MEMBER-T-02-READ",
+        "MEMBER-T-03-READ",
+        "MEMBER-T-04-READ",
+        "MEMBER-T02-OVERRIDE",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "READ-T-01",
+        "READ-T-02",
+        "READ-T-03",
+        "READ-T-04",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D011",
+        "WF-D012",
+        "WF-D013",
+        "WF-D014"
+      ],
+      "audit_requests": [
+        {
+          "decision_id": "WF-D012",
+          "site_id": "NORTH",
+          "equipment_id": "T-02",
+          "interval": {
+            "from": "2026-12-21T09:50:00Z",
+            "until": "2026-12-21T10:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "WIND-FLEET-ADVISORY",
+      "domain": "fleet_advisory",
+      "as_of": "2026-12-21T10:00:00Z",
+      "known_at": "2026-12-21T10:00:00Z",
+      "input_ids": [
+        "ACCESS-T-01-INITIAL",
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-03-INITIAL",
+        "ACCESS-T-04-INITIAL",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ADV-FW-2-INITIAL",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "APPROVE-T-01-FW2",
+        "APPROVE-T-02-FW2",
+        "APPROVE-T-03-FW2",
+        "APPROVE-T-04-FW1",
+        "APPROVE-T-04-FW2",
+        "BASELINE-T-01",
+        "BASELINE-T-02",
+        "BASELINE-T-03",
+        "BASELINE-T-04",
+        "CLOCK-INITIAL",
+        "CLOCK-RESULT-INITIAL",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "FW-1",
+        "FW-2",
+        "FW-3",
+        "GRANT-T-01-READ",
+        "GRANT-T-02-READ",
+        "GRANT-T-03-READ",
+        "GRANT-T-04-READ",
+        "GRANT-T02-OVERRIDE",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INSTALL-T-04-INITIAL",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-03-INITIAL",
+        "INVENTORY-T-04-INITIAL",
+        "MEMBER-T-01-READ",
+        "MEMBER-T-02-READ",
+        "MEMBER-T-03-READ",
+        "MEMBER-T-04-READ",
+        "MEMBER-T02-OVERRIDE",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "READ-T-01",
+        "READ-T-02",
+        "READ-T-03",
+        "READ-T-04",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D021",
+        "WF-D022",
+        "WF-D023",
+        "WF-D024"
+      ],
+      "audit_requests": []
+    },
+    {
+      "case_id": "WIND-FLEET-RETEST",
+      "domain": "fleet_rollout",
+      "as_of": "2026-12-21T10:31:00Z",
+      "known_at": "2026-12-21T10:31:00Z",
+      "input_ids": [
+        "ACCESS-T-01-INITIAL",
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-02-RETEST",
+        "ACCESS-T-03-INITIAL",
+        "ACCESS-T-04-INITIAL",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "APPROVE-T-01-FW2",
+        "APPROVE-T-02-FW2",
+        "APPROVE-T-03-FW2",
+        "APPROVE-T-04-FW1",
+        "APPROVE-T-04-FW2",
+        "BASELINE-T-01",
+        "BASELINE-T-02",
+        "BASELINE-T-03",
+        "BASELINE-T-04",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "FW-1",
+        "FW-2",
+        "FW-3",
+        "GRANT-T-01-READ",
+        "GRANT-T-02-READ",
+        "GRANT-T-03-READ",
+        "GRANT-T-04-READ",
+        "GRANT-T02-OVERRIDE",
+        "GRANT-T02-RETEST",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INSTALL-T-04-INITIAL",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-02-RETEST",
+        "INVENTORY-T-03-INITIAL",
+        "INVENTORY-T-04-INITIAL",
+        "MEMBER-T-01-READ",
+        "MEMBER-T-02-READ",
+        "MEMBER-T-03-READ",
+        "MEMBER-T-04-READ",
+        "MEMBER-T02-OVERRIDE",
+        "MEMBER-T02-RETEST",
+        "OBSERVE-T02-RETEST",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "READ-T-01",
+        "READ-T-02",
+        "READ-T-03",
+        "READ-T-04",
+        "REVIEW-T02-RETEST",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D031"
+      ],
+      "audit_requests": []
+    },
+    {
+      "case_id": "WIND-FLEET-ACCEPTED",
+      "domain": "fleet_rollout",
+      "as_of": "2026-12-21T10:32:00Z",
+      "known_at": "2026-12-21T10:32:00Z",
+      "input_ids": [
+        "ACCESS-T-01-INITIAL",
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-02-RETEST",
+        "ACCESS-T-03-INITIAL",
+        "ACCESS-T-04-INITIAL",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "APPROVE-T-01-FW2",
+        "APPROVE-T-02-FW2",
+        "APPROVE-T-03-FW2",
+        "APPROVE-T-04-FW1",
+        "APPROVE-T-04-FW2",
+        "BASELINE-T-01",
+        "BASELINE-T-02",
+        "BASELINE-T-03",
+        "BASELINE-T-04",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "FW-1",
+        "FW-2",
+        "FW-3",
+        "GRANT-T-01-READ",
+        "GRANT-T-02-READ",
+        "GRANT-T-03-READ",
+        "GRANT-T-04-READ",
+        "GRANT-T02-OVERRIDE",
+        "GRANT-T02-RETEST",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INSTALL-T-04-INITIAL",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-02-RETEST",
+        "INVENTORY-T-03-INITIAL",
+        "INVENTORY-T-04-INITIAL",
+        "MEMBER-T-01-READ",
+        "MEMBER-T-02-READ",
+        "MEMBER-T-03-READ",
+        "MEMBER-T-04-READ",
+        "MEMBER-T02-OVERRIDE",
+        "MEMBER-T02-RETEST",
+        "OBSERVE-T02-RETEST",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "READ-T-01",
+        "READ-T-02",
+        "READ-T-03",
+        "READ-T-04",
+        "REVIEW-T02-ACCEPTED",
+        "REVIEW-T02-RETEST",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D032"
+      ],
+      "audit_requests": [],
+      "operator_approval": {
+        "repository_bundle_artifact_id": "OP-REVIEW-REPO",
+        "allowed_signers_artifact_id": "OP-LOCAL-SIGNERS"
+      }
+    },
+    {
+      "case_id": "WIND-FLEET-ROLLBACK",
+      "domain": "fleet_rollout",
+      "as_of": "2026-12-21T10:46:00Z",
+      "known_at": "2026-12-21T10:46:00Z",
+      "input_ids": [
+        "ACCESS-T-01-INITIAL",
+        "ACCESS-T-01-ROLLBACK",
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-03-INITIAL",
+        "ACCESS-T-04-INITIAL",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "APPROVE-T-01-FW2",
+        "APPROVE-T-01-ROLLBACK",
+        "APPROVE-T-02-FW2",
+        "APPROVE-T-03-FW2",
+        "APPROVE-T-04-FW1",
+        "APPROVE-T-04-FW2",
+        "BASELINE-T-01",
+        "BASELINE-T-01-ROLLBACK",
+        "BASELINE-T-02",
+        "BASELINE-T-03",
+        "BASELINE-T-04",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "FW-1",
+        "FW-2",
+        "FW-3",
+        "GRANT-T-01-READ",
+        "GRANT-T-02-READ",
+        "GRANT-T-03-READ",
+        "GRANT-T-04-READ",
+        "GRANT-T01-ROLLBACK",
+        "GRANT-T02-OVERRIDE",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INSTALL-T-04-INITIAL",
+        "INSTALL-T01-ROLLBACK",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-01-ROLLBACK",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-03-INITIAL",
+        "INVENTORY-T-04-INITIAL",
+        "MEMBER-T-01-READ",
+        "MEMBER-T-02-READ",
+        "MEMBER-T-03-READ",
+        "MEMBER-T-04-READ",
+        "MEMBER-T01-ROLLBACK",
+        "MEMBER-T02-OVERRIDE",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "READ-T-01",
+        "READ-T-02",
+        "READ-T-03",
+        "READ-T-04",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D041"
+      ],
+      "audit_requests": []
+    },
+    {
+      "case_id": "WIND-FLEET-ADVISORY-UPDATE",
+      "domain": "fleet_advisory",
+      "as_of": "2026-12-21T11:00:00Z",
+      "known_at": "2026-12-21T11:00:00Z",
+      "input_ids": [
+        "ACCESS-T-01-INITIAL",
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-02-RETEST",
+        "ACCESS-T-03-INITIAL",
+        "ACCESS-T-04-INITIAL",
+        "ACTOR-INDEP-REVIEWER",
+        "ACTOR-OP-APPROVER",
+        "ACTOR-OP-GROUP-ADMIN",
+        "ACTOR-OP-REVIEWER",
+        "ACTOR-SUP-ISSUER",
+        "ACTOR-VENDOR",
+        "ADV-FW-2-CORRECTED",
+        "ADV-FW-2-INITIAL",
+        "ALIAS-T-01",
+        "ALIAS-T-02",
+        "ALIAS-T-03",
+        "ALIAS-T-04",
+        "ALIAS-T7",
+        "APPROVE-T-01-FW2",
+        "APPROVE-T-02-FW2",
+        "APPROVE-T-03-FW2",
+        "APPROVE-T-04-FW1",
+        "APPROVE-T-04-FW2",
+        "BASELINE-T-01",
+        "BASELINE-T-02",
+        "BASELINE-T-03",
+        "BASELINE-T-04",
+        "CLOCK-CORRECTED",
+        "CLOCK-RESULT-CORRECTED",
+        "EQUIPMENT-T-01",
+        "EQUIPMENT-T-02",
+        "EQUIPMENT-T-03",
+        "EQUIPMENT-T-04",
+        "EQUIPMENT-T7",
+        "FW-1",
+        "FW-2",
+        "FW-3",
+        "GRANT-T-01-READ",
+        "GRANT-T-02-READ",
+        "GRANT-T-03-READ",
+        "GRANT-T-04-READ",
+        "GRANT-T02-OVERRIDE",
+        "GRANT-T02-RETEST",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T-02-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INSTALL-T-04-INITIAL",
+        "INSTALL-T02-CORRECTED",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-02-CORRECTED",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-02-RETEST",
+        "INVENTORY-T-03-INITIAL",
+        "INVENTORY-T-04-INITIAL",
+        "MEMBER-T-01-READ",
+        "MEMBER-T-02-READ",
+        "MEMBER-T-03-READ",
+        "MEMBER-T-04-READ",
+        "MEMBER-T02-OVERRIDE",
+        "MEMBER-T02-RETEST",
+        "OBSERVE-T02-RETEST",
+        "ORG-MERE-SUP",
+        "ORG-NORTH-OP",
+        "READ-T-01",
+        "READ-T-02",
+        "READ-T-03",
+        "READ-T-04",
+        "RECEIPT-EARLY",
+        "REVIEW-T02-RETEST",
+        "SITE-LEGACY",
+        "SITE-NORTH",
+        "SITE-SOUTH"
+      ],
+      "expected_decision_ids": [
+        "WF-D051"
+      ],
+      "audit_requests": []
+    }
+  ]
+}

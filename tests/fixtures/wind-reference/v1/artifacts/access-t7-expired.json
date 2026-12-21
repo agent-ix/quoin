@@ -1,0 +1,62 @@
+{
+  "snapshot": {
+    "record_id": "ACCESS-T7-EXPIRED",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-EXPIRED",
+    "known_at": "2026-02-10T11:00:00Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T11:00:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-EXPIRED"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "G-RESIDUAL",
+      "kind": "grant",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T7-EXPIRED",
+      "known_at": "2026-02-10T11:00:00Z",
+      "snapshot_id": "ACCESS-T7-EXPIRED",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "group_id": "RESIDUAL-DIAGNOSTICS",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "action": "read_vibration",
+      "interval": {
+        "from": "2026-02-10T10:30:00Z",
+        "until": "2026-02-10T12:00:00Z"
+      },
+      "approval_ids": []
+    },
+    {
+      "record_id": "M-RESIDUAL",
+      "kind": "membership",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T7-EXPIRED",
+      "known_at": "2026-02-10T11:00:00Z",
+      "snapshot_id": "ACCESS-T7-EXPIRED",
+      "site_id": "LEGACY",
+      "group_id": "RESIDUAL-DIAGNOSTICS",
+      "actor_id": "VENDOR",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "interval": {
+        "from": "2026-02-10T10:30:00Z",
+        "until": "2026-02-10T12:00:00Z"
+      }
+    }
+  ]
+}

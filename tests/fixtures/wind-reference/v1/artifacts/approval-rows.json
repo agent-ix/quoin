@@ -1,0 +1,180 @@
+{
+  "rows": [
+    {
+      "record_id": "A-T7",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-02-10T08:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "action": "read_vibration",
+      "interval": {
+        "from": "2026-02-10T09:00:00Z",
+        "until": "2026-02-10T11:00:00Z"
+      },
+      "grantee_role": "supplier_diagnostician"
+    },
+    {
+      "record_id": "APPROVE-T-01-FW2",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "action": "approve_installation",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-21T10:45:00Z"
+      },
+      "release_id": "FW-2"
+    },
+    {
+      "record_id": "READ-T-01",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "action": "read_brake_diagnostics",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "grantee_role": "supplier_diagnostician"
+    },
+    {
+      "record_id": "APPROVE-T-02-FW2",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "action": "approve_installation",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "release_id": "FW-2"
+    },
+    {
+      "record_id": "READ-T-02",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "action": "read_brake_diagnostics",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "grantee_role": "supplier_diagnostician"
+    },
+    {
+      "record_id": "APPROVE-T-03-FW2",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "SOUTH",
+      "equipment_id": "T-03",
+      "action": "approve_installation",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "release_id": "FW-2"
+    },
+    {
+      "record_id": "READ-T-03",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "SOUTH",
+      "equipment_id": "T-03",
+      "action": "read_brake_diagnostics",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "grantee_role": "supplier_diagnostician"
+    },
+    {
+      "record_id": "APPROVE-T-04-FW2",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "action": "approve_installation",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "release_id": "FW-2"
+    },
+    {
+      "record_id": "READ-T-04",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "action": "read_brake_diagnostics",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "grantee_role": "supplier_diagnostician"
+    },
+    {
+      "record_id": "APPROVE-T-04-FW1",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-20T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "action": "approve_installation",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "release_id": "FW-1"
+    },
+    {
+      "record_id": "APPROVE-T-01-ROLLBACK",
+      "kind": "approval",
+      "source_id": "APPROVALS",
+      "artifact_id": "APPROVAL-ROWS",
+      "known_at": "2026-12-21T10:44:00Z",
+      "actor_id": "OP-APPROVER",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "action": "approve_installation",
+      "interval": {
+        "from": "2026-12-21T10:45:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "release_id": "FW-1"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "snapshot": {
+    "record_id": "ACCESS-T-01-INITIAL",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "access",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-01"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-01-INITIAL"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "GRANT-T-01-READ",
+      "kind": "grant",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T-01-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "ACCESS-T-01-INITIAL",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "group_id": "BRAKE-T-01",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "action": "read_brake_diagnostics",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "approval_ids": [
+        "READ-T-01"
+      ]
+    },
+    {
+      "record_id": "MEMBER-T-01-READ",
+      "kind": "membership",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T-01-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "ACCESS-T-01-INITIAL",
+      "site_id": "NORTH",
+      "group_id": "BRAKE-T-01",
+      "actor_id": "VENDOR",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "vector_id": "WIND-NEG-IDENTITY-OVERLAP",
+    "record": {
+      "record_id": "ALIAS-CONFLICT-NORTH",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-12-20T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "mapping_source_id": "INVENTORY-A",
+      "alias": "unit-a",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      }
+    },
+    "query": {
+      "source_id": "INVENTORY-A",
+      "site_id": "NORTH",
+      "alias": "unit-a",
+      "at": "2026-12-21T10:00:00Z"
+    },
+    "expected_error": "identity_conflict"
+  },
+  {
+    "vector_id": "WIND-NEG-IDENTITY-CROSS-SITE",
+    "record": {
+      "record_id": "ALIAS-CONFLICT-LEGACY",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-12-20T00:00:00Z",
+      "site_id": "LEGACY",
+      "equipment_id": "T-03",
+      "mapping_source_id": "ACCESS",
+      "alias": "fleet-t03",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      }
+    },
+    "query": {
+      "source_id": "ACCESS",
+      "site_id": "LEGACY",
+      "alias": "fleet-t03",
+      "at": "2026-12-21T10:00:00Z"
+    },
+    "expected_error": "identity_conflict"
+  }
+]

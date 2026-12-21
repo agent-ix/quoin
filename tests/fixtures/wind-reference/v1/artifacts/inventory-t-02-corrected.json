@@ -1,0 +1,44 @@
+{
+  "snapshot": {
+    "record_id": "INVENTORY-T-02-CORRECTED",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-CORRECTED",
+    "known_at": "2026-12-21T10:59:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T10:59:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-02-CORRECTED"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "INSTALL-T02-CORRECTED",
+      "kind": "installation",
+      "source_id": "INVENTORY-A",
+      "artifact_id": "SOURCE-INVENTORY-T-02-CORRECTED",
+      "known_at": "2026-12-21T10:59:00Z",
+      "snapshot_id": "INVENTORY-T-02-CORRECTED",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "instance_id": "INSTANCE-T02-FW3",
+      "installed_digest": "sha256:6839c6fc3b85b0fa5cc3d01d27f1a4b5fbf253e0bc65459f06a4b97f5dccc5fa",
+      "config_digest": "sha256:9cc8ff4cbca744eb41499590bcf5de1d4f8ee2edc2f51e75fc441ded0b67c9bd",
+      "effective_at": "2026-12-21T10:59:00Z",
+      "transition": "replace",
+      "previous_instance_id": "INSTANCE-T-02-FW-2"
+    }
+  ]
+}

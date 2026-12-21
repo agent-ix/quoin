@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-T7-EXPIRED",
+  "as_of": "2026-02-10T11:00:00Z",
+  "known_at": "2026-02-10T11:00:00Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D003",
+      "subject": {
+        "site_id": "LEGACY",
+        "equipment_id": "T7"
+      },
+      "kind": "access",
+      "outcome": "residual_access",
+      "basis_ids": [
+        "A-T7",
+        "ACCESS-T7-EXPIRED",
+        "AUDIT-T7-EXPIRED",
+        "G-RESIDUAL",
+        "M-RESIDUAL"
+      ],
+      "gap_codes": [
+        "partial_coverage"
+      ],
+      "owner_id": "OP-GROUP-ADMIN",
+      "access": {
+        "declared": "out_of_scope",
+        "configured": "present",
+        "grant_ids": [
+          "G-RESIDUAL"
+        ]
+      },
+      "audit": {
+        "interval": {
+          "from": "2026-02-10T10:55:00Z",
+          "until": "2026-02-10T11:00:00Z"
+        },
+        "known_at": "2026-02-10T11:00:00Z",
+        "snapshot_ids": [
+          "AUDIT-T7-EXPIRED"
+        ],
+        "completeness": "partial",
+        "event_ids": []
+      }
+    }
+  ],
+  "tools": []
+}

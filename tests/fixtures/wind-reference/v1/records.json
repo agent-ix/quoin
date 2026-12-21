@@ -1,0 +1,1671 @@
+[
+  {
+    "record_id": "ORG-NORTH-OP",
+    "kind": "organisation",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "organisation_id": "NORTH-OP",
+    "role": "operator",
+    "label": "North Reach Wind"
+  },
+  {
+    "record_id": "ORG-MERE-SUP",
+    "kind": "organisation",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "organisation_id": "MERE-SUP",
+    "role": "supplier",
+    "label": "Mere Turbine Works"
+  },
+  {
+    "record_id": "ACTOR-OP-APPROVER",
+    "kind": "actor",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "organisation_id": "NORTH-OP",
+    "role": "approver"
+  },
+  {
+    "record_id": "ACTOR-OP-GROUP-ADMIN",
+    "kind": "actor",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "actor_id": "OP-GROUP-ADMIN",
+    "organisation_id": "NORTH-OP",
+    "role": "group_admin"
+  },
+  {
+    "record_id": "ACTOR-VENDOR",
+    "kind": "actor",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "actor_id": "VENDOR",
+    "organisation_id": "MERE-SUP",
+    "role": "supplier_diagnostician"
+  },
+  {
+    "record_id": "ACTOR-SUP-ISSUER",
+    "kind": "actor",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "actor_id": "SUP-ISSUER",
+    "organisation_id": "MERE-SUP",
+    "role": "issuer"
+  },
+  {
+    "record_id": "ACTOR-OP-REVIEWER",
+    "kind": "actor",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "actor_id": "OP-REVIEWER",
+    "organisation_id": "NORTH-OP",
+    "role": "operator_reviewer"
+  },
+  {
+    "record_id": "ACTOR-INDEP-REVIEWER",
+    "kind": "actor",
+    "source_id": "SCENARIO",
+    "artifact_id": "IDENTITIES",
+    "known_at": "2026-02-01T00:00:00Z",
+    "actor_id": "INDEP-REVIEWER",
+    "organisation_id": "NORTH-OP",
+    "role": "independent_reviewer"
+  },
+  {
+    "record_id": "SITE-LEGACY",
+    "kind": "site",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "LEGACY",
+    "organisation_id": "NORTH-OP",
+    "domain": "t7",
+    "label": "Legacy maintenance site"
+  },
+  {
+    "record_id": "SITE-NORTH",
+    "kind": "site",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "NORTH",
+    "organisation_id": "NORTH-OP",
+    "domain": "fleet",
+    "label": "North fleet"
+  },
+  {
+    "record_id": "SITE-SOUTH",
+    "kind": "site",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "SOUTH",
+    "organisation_id": "NORTH-OP",
+    "domain": "fleet",
+    "label": "South fleet"
+  },
+  {
+    "record_id": "EQUIPMENT-T7",
+    "kind": "equipment",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "label": "Legacy T7"
+  },
+  {
+    "record_id": "ALIAS-T7",
+    "kind": "alias",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "mapping_source_id": "ACCESS",
+    "alias": "legacy-7",
+    "interval": {
+      "from": "2026-02-01T00:00:00Z",
+      "until": "2026-12-31T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "EQUIPMENT-T-01",
+    "kind": "equipment",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "label": "Turbine A"
+  },
+  {
+    "record_id": "ALIAS-T-01",
+    "kind": "alias",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "mapping_source_id": "INVENTORY-A",
+    "alias": "unit-a",
+    "interval": {
+      "from": "2026-02-01T00:00:00Z",
+      "until": "2026-12-31T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "EQUIPMENT-T-02",
+    "kind": "equipment",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "label": "Turbine B"
+  },
+  {
+    "record_id": "ALIAS-T-02",
+    "kind": "alias",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "mapping_source_id": "INVENTORY-A",
+    "alias": "unit-b",
+    "interval": {
+      "from": "2026-02-01T00:00:00Z",
+      "until": "2026-12-31T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "EQUIPMENT-T-03",
+    "kind": "equipment",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "label": "Turbine A"
+  },
+  {
+    "record_id": "ALIAS-T-03",
+    "kind": "alias",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "mapping_source_id": "INVENTORY-B",
+    "alias": "unit-a",
+    "interval": {
+      "from": "2026-02-01T00:00:00Z",
+      "until": "2026-12-31T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "EQUIPMENT-T-04",
+    "kind": "equipment",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "label": "Turbine B"
+  },
+  {
+    "record_id": "ALIAS-T-04",
+    "kind": "alias",
+    "source_id": "ASSETS",
+    "artifact_id": "ASSET-REGISTER",
+    "known_at": "2026-02-01T00:00:00Z",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "mapping_source_id": "INVENTORY-B",
+    "alias": "unit-b",
+    "interval": {
+      "from": "2026-02-01T00:00:00Z",
+      "until": "2026-12-31T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "FW-1",
+    "kind": "release",
+    "source_id": "RELEASES",
+    "artifact_id": "PACKAGE-FW-1",
+    "known_at": "2026-12-20T00:00:00Z",
+    "release_id": "FW-1",
+    "organisation_id": "MERE-SUP",
+    "issuer_actor_id": "SUP-ISSUER",
+    "version": "1.0.0",
+    "build_digest": "sha256:c7826bc809b3facf556c8dc102702283eb686ce9fa790835ad6901217b1773bc",
+    "tested_config_digest": "sha256:038efce53f0f1eb766e53c58bbc7b0b54aac78ea9376ab6df73d58e13c996b1d",
+    "requirements": [
+      "REQ-LEGACY-BRAKE"
+    ],
+    "component_version": "0.9.0",
+    "package_artifact_id": "PACKAGE-FW-1"
+  },
+  {
+    "record_id": "FW-2",
+    "kind": "release",
+    "source_id": "RELEASES",
+    "artifact_id": "PACKAGE-FW-2",
+    "known_at": "2026-12-20T00:00:00Z",
+    "release_id": "FW-2",
+    "organisation_id": "MERE-SUP",
+    "issuer_actor_id": "SUP-ISSUER",
+    "version": "1.1.0",
+    "build_digest": "sha256:aeb99ab2bd3a500f9fe511a9b2efb8eeb63414daff2f6b527fc45ab16a433399",
+    "tested_config_digest": "sha256:9c3f1e6eb1dd7ee10acbb014450e1fe7ffa6171edc9a13c8f42dc4076ac55365",
+    "requirements": [
+      "REQ-BRAKE-VIEW"
+    ],
+    "component_version": "1.0.0",
+    "package_artifact_id": "PACKAGE-FW-2"
+  },
+  {
+    "record_id": "FW-3",
+    "kind": "release",
+    "source_id": "RELEASES",
+    "artifact_id": "PACKAGE-FW-3",
+    "known_at": "2026-12-20T00:00:00Z",
+    "release_id": "FW-3",
+    "organisation_id": "MERE-SUP",
+    "issuer_actor_id": "SUP-ISSUER",
+    "version": "1.1.1",
+    "build_digest": "sha256:6839c6fc3b85b0fa5cc3d01d27f1a4b5fbf253e0bc65459f06a4b97f5dccc5fa",
+    "tested_config_digest": "sha256:9cc8ff4cbca744eb41499590bcf5de1d4f8ee2edc2f51e75fc441ded0b67c9bd",
+    "requirements": [
+      "REQ-BRAKE-VIEW"
+    ],
+    "component_version": "1.0.1",
+    "package_artifact_id": "PACKAGE-FW-3"
+  },
+  {
+    "record_id": "A-T7",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-02-10T08:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "action": "read_vibration",
+    "interval": {
+      "from": "2026-02-10T09:00:00Z",
+      "until": "2026-02-10T11:00:00Z"
+    },
+    "grantee_role": "supplier_diagnostician"
+  },
+  {
+    "record_id": "APPROVE-T-01-FW2",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "action": "approve_installation",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-21T10:45:00Z"
+    },
+    "release_id": "FW-2"
+  },
+  {
+    "record_id": "BASELINE-T-01",
+    "kind": "baseline",
+    "source_id": "BASELINE",
+    "artifact_id": "BASELINE-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "expected_release_id": "FW-2",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-21T10:45:00Z"
+    },
+    "approval_id": "APPROVE-T-01-FW2"
+  },
+  {
+    "record_id": "READ-T-01",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "grantee_role": "supplier_diagnostician"
+  },
+  {
+    "record_id": "APPROVE-T-02-FW2",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "action": "approve_installation",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "release_id": "FW-2"
+  },
+  {
+    "record_id": "BASELINE-T-02",
+    "kind": "baseline",
+    "source_id": "BASELINE",
+    "artifact_id": "BASELINE-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "expected_release_id": "FW-2",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_id": "APPROVE-T-02-FW2"
+  },
+  {
+    "record_id": "READ-T-02",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "grantee_role": "supplier_diagnostician"
+  },
+  {
+    "record_id": "APPROVE-T-03-FW2",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "action": "approve_installation",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "release_id": "FW-2"
+  },
+  {
+    "record_id": "BASELINE-T-03",
+    "kind": "baseline",
+    "source_id": "BASELINE",
+    "artifact_id": "BASELINE-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "expected_release_id": "FW-2",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_id": "APPROVE-T-03-FW2"
+  },
+  {
+    "record_id": "READ-T-03",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "grantee_role": "supplier_diagnostician"
+  },
+  {
+    "record_id": "APPROVE-T-04-FW2",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "action": "approve_installation",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "release_id": "FW-2"
+  },
+  {
+    "record_id": "BASELINE-T-04",
+    "kind": "baseline",
+    "source_id": "BASELINE",
+    "artifact_id": "BASELINE-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "expected_release_id": "FW-2",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_id": "APPROVE-T-04-FW2"
+  },
+  {
+    "record_id": "READ-T-04",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "grantee_role": "supplier_diagnostician"
+  },
+  {
+    "record_id": "APPROVE-T-04-FW1",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-20T00:00:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "action": "approve_installation",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "release_id": "FW-1"
+  },
+  {
+    "record_id": "APPROVE-T-01-ROLLBACK",
+    "kind": "approval",
+    "source_id": "APPROVALS",
+    "artifact_id": "APPROVAL-ROWS",
+    "known_at": "2026-12-21T10:44:00Z",
+    "actor_id": "OP-APPROVER",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "action": "approve_installation",
+    "interval": {
+      "from": "2026-12-21T10:45:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "release_id": "FW-1"
+  },
+  {
+    "record_id": "BASELINE-T-01-ROLLBACK",
+    "kind": "baseline",
+    "source_id": "BASELINE",
+    "artifact_id": "BASELINE-ROWS",
+    "known_at": "2026-12-21T10:44:00Z",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "expected_release_id": "FW-1",
+    "interval": {
+      "from": "2026-12-21T10:45:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_id": "APPROVE-T-01-ROLLBACK",
+    "supersedes_id": "BASELINE-T-01"
+  },
+  {
+    "record_id": "ACCESS-T7-BEFORE",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-BEFORE",
+    "known_at": "2026-02-10T08:59:59Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T08:59:59Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-BEFORE"
+  },
+  {
+    "record_id": "ACCESS-T7-OPEN",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-OPEN",
+    "known_at": "2026-02-10T09:00:00Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T09:00:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-OPEN"
+  },
+  {
+    "record_id": "ACCESS-T7-EXPIRED",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-EXPIRED",
+    "known_at": "2026-02-10T11:00:00Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T11:00:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-EXPIRED"
+  },
+  {
+    "record_id": "ACCESS-T7-CLOSED",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-CLOSED",
+    "known_at": "2026-02-10T11:15:00Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T11:15:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-CLOSED"
+  },
+  {
+    "record_id": "G-T7",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-OPEN",
+    "known_at": "2026-02-10T09:00:00Z",
+    "snapshot_id": "ACCESS-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "group_id": "DIAGNOSTICS",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_vibration",
+    "interval": {
+      "from": "2026-02-10T09:00:00Z",
+      "until": "2026-02-10T11:00:00Z"
+    },
+    "approval_ids": [
+      "A-T7"
+    ]
+  },
+  {
+    "record_id": "M-T7",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-OPEN",
+    "known_at": "2026-02-10T09:00:00Z",
+    "snapshot_id": "ACCESS-T7-OPEN",
+    "site_id": "LEGACY",
+    "group_id": "DIAGNOSTICS",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-02-10T09:00:00Z",
+      "until": "2026-02-10T11:00:00Z"
+    }
+  },
+  {
+    "record_id": "G-RESIDUAL",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-EXPIRED",
+    "known_at": "2026-02-10T11:00:00Z",
+    "snapshot_id": "ACCESS-T7-EXPIRED",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "group_id": "RESIDUAL-DIAGNOSTICS",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_vibration",
+    "interval": {
+      "from": "2026-02-10T10:30:00Z",
+      "until": "2026-02-10T12:00:00Z"
+    },
+    "approval_ids": []
+  },
+  {
+    "record_id": "M-RESIDUAL",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-EXPIRED",
+    "known_at": "2026-02-10T11:00:00Z",
+    "snapshot_id": "ACCESS-T7-EXPIRED",
+    "site_id": "LEGACY",
+    "group_id": "RESIDUAL-DIAGNOSTICS",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-02-10T10:30:00Z",
+      "until": "2026-02-10T12:00:00Z"
+    }
+  },
+  {
+    "record_id": "AUDIT-T7-OPEN",
+    "kind": "snapshot",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "dataset": "actions",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T09:05:00Z",
+    "expected_count": 5,
+    "seen_count": 5,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-AUDIT-T7-OPEN",
+    "coverage": {
+      "from": "2026-02-10T09:00:00Z",
+      "until": "2026-02-10T09:05:00Z"
+    }
+  },
+  {
+    "record_id": "AUDIT-T7-EXPIRED",
+    "kind": "snapshot",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-EXPIRED",
+    "known_at": "2026-02-10T11:00:00Z",
+    "dataset": "actions",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T11:00:00Z",
+    "expected_count": 5,
+    "seen_count": 4,
+    "completeness": "partial",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-AUDIT-T7-EXPIRED",
+    "coverage": {
+      "from": "2026-02-10T10:55:00Z",
+      "until": "2026-02-10T11:00:00Z"
+    }
+  },
+  {
+    "record_id": "AUDIT-T-02",
+    "kind": "snapshot",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T-02",
+    "known_at": "2026-12-21T10:00:00Z",
+    "dataset": "actions",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T10:00:00Z",
+    "expected_count": 10,
+    "seen_count": 10,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-AUDIT-T-02",
+    "coverage": {
+      "from": "2026-12-21T09:50:00Z",
+      "until": "2026-12-21T10:00:00Z"
+    }
+  },
+  {
+    "record_id": "EV-T7-HIST-ATTEMPT",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "snapshot_id": "AUDIT-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "actor_id": "VENDOR",
+    "action": "read_vibration",
+    "occurred_at": "2026-02-10T09:01:00Z",
+    "event": "attempted",
+    "attempt_id": "ATT-T7-HIST"
+  },
+  {
+    "record_id": "EV-T7-HIST-EXEC",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "snapshot_id": "AUDIT-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "actor_id": "VENDOR",
+    "action": "read_vibration",
+    "occurred_at": "2026-02-10T09:01:01Z",
+    "event": "executed",
+    "attempt_id": "ATT-T7-HIST",
+    "recipient": "HISTORIAN"
+  },
+  {
+    "record_id": "EV-T7-SUP-ATTEMPT",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "snapshot_id": "AUDIT-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "actor_id": "VENDOR",
+    "action": "read_vibration",
+    "occurred_at": "2026-02-10T09:02:00Z",
+    "event": "attempted",
+    "attempt_id": "ATT-T7-SUP"
+  },
+  {
+    "record_id": "EV-T7-SUP-EXEC",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "snapshot_id": "AUDIT-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "actor_id": "VENDOR",
+    "action": "read_vibration",
+    "occurred_at": "2026-02-10T09:02:01Z",
+    "event": "executed",
+    "attempt_id": "ATT-T7-SUP",
+    "recipient": "SUPPLIER-ANALYTICS"
+  },
+  {
+    "record_id": "EV-T7-DISPATCH-ATTEMPT",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "snapshot_id": "AUDIT-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "actor_id": "VENDOR",
+    "action": "dispatch",
+    "occurred_at": "2026-02-10T09:03:00Z",
+    "event": "attempted",
+    "attempt_id": "ATT-T7-DISPATCH"
+  },
+  {
+    "record_id": "EV-T7-DISPATCH-DENIED",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "snapshot_id": "AUDIT-T7-OPEN",
+    "site_id": "LEGACY",
+    "equipment_id": "T7",
+    "actor_id": "VENDOR",
+    "action": "dispatch",
+    "occurred_at": "2026-02-10T09:03:01Z",
+    "event": "denied",
+    "attempt_id": "ATT-T7-DISPATCH"
+  },
+  {
+    "record_id": "EV-T02-SETTINGS-ATTEMPT",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T-02",
+    "known_at": "2026-12-21T10:00:00Z",
+    "snapshot_id": "AUDIT-T-02",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "actor_id": "VENDOR",
+    "action": "change_settings",
+    "occurred_at": "2026-12-21T09:53:00Z",
+    "event": "attempted",
+    "attempt_id": "ATT-T02-SETTINGS"
+  },
+  {
+    "record_id": "EV-T02-SETTINGS-DENIED",
+    "kind": "action_event",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T-02",
+    "known_at": "2026-12-21T10:00:00Z",
+    "snapshot_id": "AUDIT-T-02",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "actor_id": "VENDOR",
+    "action": "change_settings",
+    "occurred_at": "2026-12-21T09:53:01Z",
+    "event": "denied",
+    "attempt_id": "ATT-T02-SETTINGS"
+  },
+  {
+    "record_id": "INVENTORY-T-01-EARLIER",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-01-EARLIER",
+    "known_at": "2026-12-21T08:00:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-01"
+    ],
+    "observed_at": "2026-12-21T08:00:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-01-EARLIER"
+  },
+  {
+    "record_id": "INSTALL-T-01-FW1",
+    "kind": "installation",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-01-EARLIER",
+    "known_at": "2026-12-21T08:00:00Z",
+    "snapshot_id": "INVENTORY-T-01-EARLIER",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "instance_id": "INSTANCE-T01-FW1",
+    "installed_digest": "sha256:c7826bc809b3facf556c8dc102702283eb686ce9fa790835ad6901217b1773bc",
+    "config_digest": "sha256:038efce53f0f1eb766e53c58bbc7b0b54aac78ea9376ab6df73d58e13c996b1d",
+    "effective_at": "2026-12-21T08:00:00Z",
+    "transition": "install"
+  },
+  {
+    "record_id": "INVENTORY-T-01-INITIAL",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-01-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-01"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-01-INITIAL"
+  },
+  {
+    "record_id": "INSTALL-T-01-INITIAL",
+    "kind": "installation",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-01-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "INVENTORY-T-01-INITIAL",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "instance_id": "INSTANCE-T-01-FW-2",
+    "installed_digest": "sha256:aeb99ab2bd3a500f9fe511a9b2efb8eeb63414daff2f6b527fc45ab16a433399",
+    "config_digest": "sha256:9c3f1e6eb1dd7ee10acbb014450e1fe7ffa6171edc9a13c8f42dc4076ac55365",
+    "effective_at": "2026-12-21T09:55:00Z",
+    "transition": "replace",
+    "previous_instance_id": "INSTANCE-T01-FW1"
+  },
+  {
+    "record_id": "ACCESS-T-01-INITIAL",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "access",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-01"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-01-INITIAL"
+  },
+  {
+    "record_id": "GRANT-T-01-READ",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-01-INITIAL",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "group_id": "BRAKE-T-01",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_ids": [
+      "READ-T-01"
+    ]
+  },
+  {
+    "record_id": "MEMBER-T-01-READ",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-01-INITIAL",
+    "site_id": "NORTH",
+    "group_id": "BRAKE-T-01",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "INVENTORY-T-02-INITIAL",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-02-INITIAL"
+  },
+  {
+    "record_id": "INSTALL-T-02-INITIAL",
+    "kind": "installation",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "INVENTORY-T-02-INITIAL",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "instance_id": "INSTANCE-T-02-FW-2",
+    "installed_digest": "sha256:aeb99ab2bd3a500f9fe511a9b2efb8eeb63414daff2f6b527fc45ab16a433399",
+    "config_digest": "sha256:bd4d8abe8bcccbbc057d22c6eb44f665b00fdfb56d059aa7cae6f42ccd536cc0",
+    "effective_at": "2026-12-21T09:55:00Z",
+    "transition": "install"
+  },
+  {
+    "record_id": "ACCESS-T-02-INITIAL",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "access",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-02-INITIAL"
+  },
+  {
+    "record_id": "GRANT-T-02-READ",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-02-INITIAL",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "group_id": "BRAKE-T-02",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_ids": [
+      "READ-T-02"
+    ]
+  },
+  {
+    "record_id": "MEMBER-T-02-READ",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-02-INITIAL",
+    "site_id": "NORTH",
+    "group_id": "BRAKE-T-02",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "GRANT-T02-OVERRIDE",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-02-INITIAL",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "group_id": "T02-LOCAL-OVERRIDE",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "change_settings",
+    "interval": {
+      "from": "2026-12-21T09:50:00Z",
+      "until": "2026-12-21T10:30:00Z"
+    },
+    "approval_ids": []
+  },
+  {
+    "record_id": "MEMBER-T02-OVERRIDE",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-02-INITIAL",
+    "site_id": "NORTH",
+    "group_id": "T02-LOCAL-OVERRIDE",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-21T09:50:00Z",
+      "until": "2026-12-21T10:30:00Z"
+    }
+  },
+  {
+    "record_id": "INVENTORY-T-03-INITIAL",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-B",
+    "artifact_id": "SOURCE-INVENTORY-T-03-INITIAL",
+    "known_at": "2026-12-21T09:44:59Z",
+    "dataset": "inventory",
+    "site_id": "SOUTH",
+    "equipment_ids": [
+      "T-03"
+    ],
+    "observed_at": "2026-12-21T09:44:59Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-03-INITIAL"
+  },
+  {
+    "record_id": "INSTALL-T-03-INITIAL",
+    "kind": "installation",
+    "source_id": "INVENTORY-B",
+    "artifact_id": "SOURCE-INVENTORY-T-03-INITIAL",
+    "known_at": "2026-12-21T09:44:59Z",
+    "snapshot_id": "INVENTORY-T-03-INITIAL",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "instance_id": "INSTANCE-T-03-FW-2",
+    "installed_digest": "sha256:aeb99ab2bd3a500f9fe511a9b2efb8eeb63414daff2f6b527fc45ab16a433399",
+    "config_digest": "sha256:9c3f1e6eb1dd7ee10acbb014450e1fe7ffa6171edc9a13c8f42dc4076ac55365",
+    "effective_at": "2026-12-21T09:44:59Z",
+    "transition": "install"
+  },
+  {
+    "record_id": "ACCESS-T-03-INITIAL",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-03-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "access",
+    "site_id": "SOUTH",
+    "equipment_ids": [
+      "T-03"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-03-INITIAL"
+  },
+  {
+    "record_id": "GRANT-T-03-READ",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-03-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-03-INITIAL",
+    "site_id": "SOUTH",
+    "equipment_id": "T-03",
+    "group_id": "BRAKE-T-03",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_ids": [
+      "READ-T-03"
+    ]
+  },
+  {
+    "record_id": "MEMBER-T-03-READ",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-03-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-03-INITIAL",
+    "site_id": "SOUTH",
+    "group_id": "BRAKE-T-03",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "INVENTORY-T-04-INITIAL",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-B",
+    "artifact_id": "SOURCE-INVENTORY-T-04-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "inventory",
+    "site_id": "SOUTH",
+    "equipment_ids": [
+      "T-04"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-04-INITIAL"
+  },
+  {
+    "record_id": "INSTALL-T-04-INITIAL",
+    "kind": "installation",
+    "source_id": "INVENTORY-B",
+    "artifact_id": "SOURCE-INVENTORY-T-04-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "INVENTORY-T-04-INITIAL",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "instance_id": "INSTANCE-T-04-FW-1",
+    "installed_digest": "sha256:c7826bc809b3facf556c8dc102702283eb686ce9fa790835ad6901217b1773bc",
+    "config_digest": "sha256:038efce53f0f1eb766e53c58bbc7b0b54aac78ea9376ab6df73d58e13c996b1d",
+    "effective_at": "2026-12-21T09:55:00Z",
+    "transition": "install"
+  },
+  {
+    "record_id": "ACCESS-T-04-INITIAL",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-04-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "access",
+    "site_id": "SOUTH",
+    "equipment_ids": [
+      "T-04"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-04-INITIAL"
+  },
+  {
+    "record_id": "GRANT-T-04-READ",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-04-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-04-INITIAL",
+    "site_id": "SOUTH",
+    "equipment_id": "T-04",
+    "group_id": "BRAKE-T-04",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_ids": [
+      "READ-T-04"
+    ]
+  },
+  {
+    "record_id": "MEMBER-T-04-READ",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-04-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "snapshot_id": "ACCESS-T-04-INITIAL",
+    "site_id": "SOUTH",
+    "group_id": "BRAKE-T-04",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "INVENTORY-T-02-RETEST",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-RETEST",
+    "known_at": "2026-12-21T10:30:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T10:30:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-02-RETEST"
+  },
+  {
+    "record_id": "OBSERVE-T02-RETEST",
+    "kind": "installation",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-RETEST",
+    "known_at": "2026-12-21T10:30:00Z",
+    "snapshot_id": "INVENTORY-T-02-RETEST",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "instance_id": "INSTANCE-T-02-FW-2",
+    "installed_digest": "sha256:aeb99ab2bd3a500f9fe511a9b2efb8eeb63414daff2f6b527fc45ab16a433399",
+    "config_digest": "sha256:9c3f1e6eb1dd7ee10acbb014450e1fe7ffa6171edc9a13c8f42dc4076ac55365",
+    "effective_at": "2026-12-21T10:30:00Z",
+    "transition": "observe"
+  },
+  {
+    "record_id": "ACCESS-T-02-RETEST",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-RETEST",
+    "known_at": "2026-12-21T10:30:00Z",
+    "dataset": "access",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T10:30:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-02-RETEST"
+  },
+  {
+    "record_id": "GRANT-T02-RETEST",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-RETEST",
+    "known_at": "2026-12-21T10:30:00Z",
+    "snapshot_id": "ACCESS-T-02-RETEST",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "group_id": "BRAKE-T-02",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_ids": [
+      "READ-T-02"
+    ]
+  },
+  {
+    "record_id": "MEMBER-T02-RETEST",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-RETEST",
+    "known_at": "2026-12-21T10:30:00Z",
+    "snapshot_id": "ACCESS-T-02-RETEST",
+    "site_id": "NORTH",
+    "group_id": "BRAKE-T-02",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "REVIEW-T02-RETEST",
+    "kind": "review",
+    "source_id": "REVIEWS",
+    "artifact_id": "REVIEW-ROWS",
+    "known_at": "2026-12-21T10:31:00Z",
+    "actor_id": "OP-REVIEWER",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "release_id": "FW-2",
+    "snapshot_ids": [
+      "ACCESS-T-02-RETEST",
+      "INVENTORY-T-02-RETEST"
+    ],
+    "requirement_ids": [
+      "REQ-BRAKE-VIEW"
+    ],
+    "result": "retested",
+    "reviewed_at": "2026-12-21T10:31:00Z"
+  },
+  {
+    "record_id": "REVIEW-T02-ACCEPTED",
+    "kind": "review",
+    "source_id": "REVIEWS",
+    "artifact_id": "REVIEW-ROWS",
+    "known_at": "2026-12-21T10:32:00Z",
+    "actor_id": "OP-REVIEWER",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "release_id": "FW-2",
+    "snapshot_ids": [
+      "ACCESS-T-02-RETEST",
+      "INVENTORY-T-02-RETEST"
+    ],
+    "requirement_ids": [
+      "REQ-BRAKE-VIEW"
+    ],
+    "result": "accepted",
+    "reviewed_at": "2026-12-21T10:32:00Z",
+    "approval_tag": "wind-t02-accepted"
+  },
+  {
+    "record_id": "INVENTORY-T-01-ROLLBACK",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-01-ROLLBACK",
+    "known_at": "2026-12-21T10:46:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-01"
+    ],
+    "observed_at": "2026-12-21T10:46:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-01-ROLLBACK"
+  },
+  {
+    "record_id": "INSTALL-T01-ROLLBACK",
+    "kind": "installation",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-01-ROLLBACK",
+    "known_at": "2026-12-21T10:46:00Z",
+    "snapshot_id": "INVENTORY-T-01-ROLLBACK",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "instance_id": "INSTANCE-T01-ROLLBACK",
+    "installed_digest": "sha256:c7826bc809b3facf556c8dc102702283eb686ce9fa790835ad6901217b1773bc",
+    "config_digest": "sha256:038efce53f0f1eb766e53c58bbc7b0b54aac78ea9376ab6df73d58e13c996b1d",
+    "effective_at": "2026-12-21T10:45:00Z",
+    "transition": "rollback",
+    "previous_instance_id": "INSTANCE-T-01-FW-2"
+  },
+  {
+    "record_id": "ACCESS-T-01-ROLLBACK",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-ROLLBACK",
+    "known_at": "2026-12-21T10:46:00Z",
+    "dataset": "access",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-01"
+    ],
+    "observed_at": "2026-12-21T10:46:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-01-ROLLBACK"
+  },
+  {
+    "record_id": "GRANT-T01-ROLLBACK",
+    "kind": "grant",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-ROLLBACK",
+    "known_at": "2026-12-21T10:46:00Z",
+    "snapshot_id": "ACCESS-T-01-ROLLBACK",
+    "site_id": "NORTH",
+    "equipment_id": "T-01",
+    "group_id": "BRAKE-T-01",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "action": "read_brake_diagnostics",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    },
+    "approval_ids": [
+      "READ-T-01"
+    ]
+  },
+  {
+    "record_id": "MEMBER-T01-ROLLBACK",
+    "kind": "membership",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-01-ROLLBACK",
+    "known_at": "2026-12-21T10:46:00Z",
+    "snapshot_id": "ACCESS-T-01-ROLLBACK",
+    "site_id": "NORTH",
+    "group_id": "BRAKE-T-01",
+    "actor_id": "VENDOR",
+    "admin_actor_id": "OP-GROUP-ADMIN",
+    "interval": {
+      "from": "2026-12-20T00:00:00Z",
+      "until": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "record_id": "INVENTORY-T-02-CORRECTED",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-CORRECTED",
+    "known_at": "2026-12-21T10:59:00Z",
+    "dataset": "inventory",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T10:59:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-02-CORRECTED"
+  },
+  {
+    "record_id": "INSTALL-T02-CORRECTED",
+    "kind": "installation",
+    "source_id": "INVENTORY-A",
+    "artifact_id": "SOURCE-INVENTORY-T-02-CORRECTED",
+    "known_at": "2026-12-21T10:59:00Z",
+    "snapshot_id": "INVENTORY-T-02-CORRECTED",
+    "site_id": "NORTH",
+    "equipment_id": "T-02",
+    "instance_id": "INSTANCE-T02-FW3",
+    "installed_digest": "sha256:6839c6fc3b85b0fa5cc3d01d27f1a4b5fbf253e0bc65459f06a4b97f5dccc5fa",
+    "config_digest": "sha256:9cc8ff4cbca744eb41499590bcf5de1d4f8ee2edc2f51e75fc441ded0b67c9bd",
+    "effective_at": "2026-12-21T10:59:00Z",
+    "transition": "replace",
+    "previous_instance_id": "INSTANCE-T-02-FW-2"
+  },
+  {
+    "record_id": "ADV-FW-2-INITIAL",
+    "kind": "advisory",
+    "source_id": "ADVISORIES",
+    "artifact_id": "SOURCE-ADV-FW-2-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "advisory_id": "ADV-FW-2",
+    "organisation_id": "MERE-SUP",
+    "actor_id": "SUP-ISSUER",
+    "affected_release_ids": [
+      "FW-2"
+    ],
+    "mitigation_owner_id": "SUP-ISSUER",
+    "corrective_release_id": "FW-3",
+    "awareness_at": "2026-12-21T09:55:00Z"
+  },
+  {
+    "record_id": "ADV-FW-2-CORRECTED",
+    "kind": "advisory",
+    "source_id": "ADVISORIES",
+    "artifact_id": "SOURCE-ADV-FW-2-CORRECTED",
+    "known_at": "2026-12-21T10:40:00Z",
+    "advisory_id": "ADV-FW-2",
+    "organisation_id": "MERE-SUP",
+    "actor_id": "SUP-ISSUER",
+    "affected_release_ids": [
+      "FW-2"
+    ],
+    "mitigation_owner_id": "SUP-ISSUER",
+    "corrective_release_id": "FW-3",
+    "awareness_at": "2026-12-21T09:50:00Z",
+    "supersedes_id": "ADV-FW-2-INITIAL"
+  },
+  {
+    "record_id": "RECEIPT-EARLY",
+    "kind": "clock_receipt",
+    "source_id": "LOCAL-STUB",
+    "artifact_id": "LOCAL-RECEIPTS",
+    "known_at": "2026-12-21T10:10:00Z",
+    "incident_id": "INC-FW-2",
+    "stage_id": "early_warning",
+    "sent_at": "2026-12-21T10:10:00Z",
+    "recipient": "LOCAL-STUB"
+  },
+  {
+    "record_id": "CLOCK-INITIAL",
+    "kind": "advisory_clock",
+    "source_id": "INCIDENTS",
+    "artifact_id": "SOURCE-CLOCK-INITIAL",
+    "known_at": "2026-12-21T10:00:00Z",
+    "incident_id": "INC-FW-2",
+    "reviewer_actor_id": "OP-REVIEWER",
+    "applicability": "applicable",
+    "source_pack_id": "CLOCK-EXAMPLE",
+    "source_pack_revision": "1",
+    "source_pack_artifact_id": "CLOCK-PACK",
+    "advisory_record_id": "ADV-FW-2-INITIAL",
+    "reviewed_at": "2026-12-21T10:00:00Z",
+    "receipt_ids": []
+  },
+  {
+    "record_id": "CLOCK-CORRECTED",
+    "kind": "advisory_clock",
+    "source_id": "INCIDENTS",
+    "artifact_id": "SOURCE-CLOCK-CORRECTED",
+    "known_at": "2026-12-21T10:40:00Z",
+    "incident_id": "INC-FW-2",
+    "reviewer_actor_id": "OP-REVIEWER",
+    "applicability": "applicable",
+    "source_pack_id": "CLOCK-EXAMPLE",
+    "source_pack_revision": "1",
+    "source_pack_artifact_id": "CLOCK-PACK",
+    "advisory_record_id": "ADV-FW-2-CORRECTED",
+    "reviewed_at": "2026-12-21T10:40:00Z",
+    "receipt_ids": [
+      "RECEIPT-EARLY"
+    ]
+  },
+  {
+    "record_id": "CLOCK-RESULT-INITIAL",
+    "kind": "clock_result",
+    "source_id": "SCENARIO",
+    "artifact_id": "SOURCE-CLOCK-RESULT-INITIAL",
+    "known_at": "2026-12-21T10:00:00Z",
+    "incident_id": "INC-FW-2",
+    "source_pack_id": "CLOCK-EXAMPLE",
+    "source_pack_revision": "1",
+    "case_id": "WIND-FLEET-ADVISORY",
+    "clock_record_id": "CLOCK-INITIAL",
+    "advisory_record_id": "ADV-FW-2-INITIAL",
+    "awareness_at": "2026-12-21T09:55:00Z",
+    "as_of": "2026-12-21T10:00:00Z",
+    "case_known_at": "2026-12-21T10:00:00Z",
+    "receipt_ids": [],
+    "stages": [
+      {
+        "stage_id": "early_warning",
+        "due_at": "2026-12-22T09:55:00Z",
+        "status": "due"
+      }
+    ]
+  },
+  {
+    "record_id": "CLOCK-RESULT-CORRECTED",
+    "kind": "clock_result",
+    "source_id": "SCENARIO",
+    "artifact_id": "SOURCE-CLOCK-RESULT-CORRECTED",
+    "known_at": "2026-12-21T11:00:00Z",
+    "incident_id": "INC-FW-2",
+    "source_pack_id": "CLOCK-EXAMPLE",
+    "source_pack_revision": "1",
+    "case_id": "WIND-FLEET-ADVISORY-UPDATE",
+    "clock_record_id": "CLOCK-CORRECTED",
+    "advisory_record_id": "ADV-FW-2-CORRECTED",
+    "awareness_at": "2026-12-21T09:50:00Z",
+    "as_of": "2026-12-21T11:00:00Z",
+    "case_known_at": "2026-12-21T11:00:00Z",
+    "receipt_ids": [
+      "RECEIPT-EARLY"
+    ],
+    "stages": [
+      {
+        "stage_id": "early_warning",
+        "due_at": "2026-12-22T09:50:00Z",
+        "status": "sent_on_time",
+        "receipt_id": "RECEIPT-EARLY"
+      }
+    ]
+  }
+]

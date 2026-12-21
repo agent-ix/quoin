@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-T7-CLOSED",
+  "as_of": "2026-02-10T11:15:00Z",
+  "known_at": "2026-02-10T11:15:00Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D004",
+      "subject": {
+        "site_id": "LEGACY",
+        "equipment_id": "T7"
+      },
+      "kind": "access",
+      "outcome": "closed",
+      "basis_ids": [
+        "A-T7",
+        "ACCESS-T7-CLOSED",
+        "ACCESS-T7-EXPIRED",
+        "G-RESIDUAL",
+        "M-RESIDUAL"
+      ],
+      "gap_codes": [],
+      "owner_id": "OP-GROUP-ADMIN",
+      "access": {
+        "declared": "out_of_scope",
+        "configured": "absent",
+        "grant_ids": []
+      }
+    }
+  ],
+  "tools": []
+}

@@ -1,0 +1,47 @@
+{
+  "snapshot": {
+    "record_id": "AUDIT-T7-EXPIRED",
+    "kind": "snapshot",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-EXPIRED",
+    "known_at": "2026-02-10T11:00:00Z",
+    "dataset": "actions",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T11:00:00Z",
+    "expected_count": 5,
+    "seen_count": 4,
+    "completeness": "partial",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-AUDIT-T7-EXPIRED",
+    "coverage": {
+      "from": "2026-02-10T10:55:00Z",
+      "until": "2026-02-10T11:00:00Z"
+    }
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-2",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-3",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-4",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-5",
+      "seen": false
+    }
+  ],
+  "rows": []
+}

@@ -1,0 +1,43 @@
+{
+  "snapshot": {
+    "record_id": "INVENTORY-T-04-INITIAL",
+    "kind": "snapshot",
+    "source_id": "INVENTORY-B",
+    "artifact_id": "SOURCE-INVENTORY-T-04-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "inventory",
+    "site_id": "SOUTH",
+    "equipment_ids": [
+      "T-04"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-INVENTORY-T-04-INITIAL"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "INSTALL-T-04-INITIAL",
+      "kind": "installation",
+      "source_id": "INVENTORY-B",
+      "artifact_id": "SOURCE-INVENTORY-T-04-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "INVENTORY-T-04-INITIAL",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "instance_id": "INSTANCE-T-04-FW-1",
+      "installed_digest": "sha256:c7826bc809b3facf556c8dc102702283eb686ce9fa790835ad6901217b1773bc",
+      "config_digest": "sha256:038efce53f0f1eb766e53c58bbc7b0b54aac78ea9376ab6df73d58e13c996b1d",
+      "effective_at": "2026-12-21T09:55:00Z",
+      "transition": "install"
+    }
+  ]
+}

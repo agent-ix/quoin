@@ -1,0 +1,84 @@
+{
+  "rows": [
+    {
+      "record_id": "ORG-NORTH-OP",
+      "kind": "organisation",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "organisation_id": "NORTH-OP",
+      "role": "operator",
+      "label": "North Reach Wind"
+    },
+    {
+      "record_id": "ORG-MERE-SUP",
+      "kind": "organisation",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "organisation_id": "MERE-SUP",
+      "role": "supplier",
+      "label": "Mere Turbine Works"
+    },
+    {
+      "record_id": "ACTOR-OP-APPROVER",
+      "kind": "actor",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "actor_id": "OP-APPROVER",
+      "organisation_id": "NORTH-OP",
+      "role": "approver"
+    },
+    {
+      "record_id": "ACTOR-OP-GROUP-ADMIN",
+      "kind": "actor",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "actor_id": "OP-GROUP-ADMIN",
+      "organisation_id": "NORTH-OP",
+      "role": "group_admin"
+    },
+    {
+      "record_id": "ACTOR-VENDOR",
+      "kind": "actor",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "actor_id": "VENDOR",
+      "organisation_id": "MERE-SUP",
+      "role": "supplier_diagnostician"
+    },
+    {
+      "record_id": "ACTOR-SUP-ISSUER",
+      "kind": "actor",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "actor_id": "SUP-ISSUER",
+      "organisation_id": "MERE-SUP",
+      "role": "issuer"
+    },
+    {
+      "record_id": "ACTOR-OP-REVIEWER",
+      "kind": "actor",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "actor_id": "OP-REVIEWER",
+      "organisation_id": "NORTH-OP",
+      "role": "operator_reviewer"
+    },
+    {
+      "record_id": "ACTOR-INDEP-REVIEWER",
+      "kind": "actor",
+      "source_id": "SCENARIO",
+      "artifact_id": "IDENTITIES",
+      "known_at": "2026-02-01T00:00:00Z",
+      "actor_id": "INDEP-REVIEWER",
+      "organisation_id": "NORTH-OP",
+      "role": "independent_reviewer"
+    }
+  ]
+}

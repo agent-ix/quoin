@@ -1,0 +1,162 @@
+{
+  "rows": [
+    {
+      "record_id": "SITE-LEGACY",
+      "kind": "site",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "LEGACY",
+      "organisation_id": "NORTH-OP",
+      "domain": "t7",
+      "label": "Legacy maintenance site"
+    },
+    {
+      "record_id": "SITE-NORTH",
+      "kind": "site",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "NORTH",
+      "organisation_id": "NORTH-OP",
+      "domain": "fleet",
+      "label": "North fleet"
+    },
+    {
+      "record_id": "SITE-SOUTH",
+      "kind": "site",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "SOUTH",
+      "organisation_id": "NORTH-OP",
+      "domain": "fleet",
+      "label": "South fleet"
+    },
+    {
+      "record_id": "EQUIPMENT-T7",
+      "kind": "equipment",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "label": "Legacy T7"
+    },
+    {
+      "record_id": "ALIAS-T7",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "mapping_source_id": "ACCESS",
+      "alias": "legacy-7",
+      "interval": {
+        "from": "2026-02-01T00:00:00Z",
+        "until": "2026-12-31T00:00:00Z"
+      }
+    },
+    {
+      "record_id": "EQUIPMENT-T-01",
+      "kind": "equipment",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "label": "Turbine A"
+    },
+    {
+      "record_id": "ALIAS-T-01",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-01",
+      "mapping_source_id": "INVENTORY-A",
+      "alias": "unit-a",
+      "interval": {
+        "from": "2026-02-01T00:00:00Z",
+        "until": "2026-12-31T00:00:00Z"
+      }
+    },
+    {
+      "record_id": "EQUIPMENT-T-02",
+      "kind": "equipment",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "label": "Turbine B"
+    },
+    {
+      "record_id": "ALIAS-T-02",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "mapping_source_id": "INVENTORY-A",
+      "alias": "unit-b",
+      "interval": {
+        "from": "2026-02-01T00:00:00Z",
+        "until": "2026-12-31T00:00:00Z"
+      }
+    },
+    {
+      "record_id": "EQUIPMENT-T-03",
+      "kind": "equipment",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "SOUTH",
+      "equipment_id": "T-03",
+      "label": "Turbine A"
+    },
+    {
+      "record_id": "ALIAS-T-03",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "SOUTH",
+      "equipment_id": "T-03",
+      "mapping_source_id": "INVENTORY-B",
+      "alias": "unit-a",
+      "interval": {
+        "from": "2026-02-01T00:00:00Z",
+        "until": "2026-12-31T00:00:00Z"
+      }
+    },
+    {
+      "record_id": "EQUIPMENT-T-04",
+      "kind": "equipment",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "label": "Turbine B"
+    },
+    {
+      "record_id": "ALIAS-T-04",
+      "kind": "alias",
+      "source_id": "ASSETS",
+      "artifact_id": "ASSET-REGISTER",
+      "known_at": "2026-02-01T00:00:00Z",
+      "site_id": "SOUTH",
+      "equipment_id": "T-04",
+      "mapping_source_id": "INVENTORY-B",
+      "alias": "unit-b",
+      "interval": {
+        "from": "2026-02-01T00:00:00Z",
+        "until": "2026-12-31T00:00:00Z"
+      }
+    }
+  ]
+}

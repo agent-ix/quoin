@@ -1,0 +1,7 @@
+{
+  "profile": "brake-view",
+  "supplier_actions": [
+    "read_brake_diagnostics",
+    "change_settings"
+  ]
+}

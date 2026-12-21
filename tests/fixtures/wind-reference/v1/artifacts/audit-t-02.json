@@ -1,0 +1,98 @@
+{
+  "snapshot": {
+    "record_id": "AUDIT-T-02",
+    "kind": "snapshot",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T-02",
+    "known_at": "2026-12-21T10:00:00Z",
+    "dataset": "actions",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T10:00:00Z",
+    "expected_count": 10,
+    "seen_count": 10,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-AUDIT-T-02",
+    "coverage": {
+      "from": "2026-12-21T09:50:00Z",
+      "until": "2026-12-21T10:00:00Z"
+    }
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-2",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-3",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-4",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-5",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-6",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-7",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-8",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-9",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-10",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "EV-T02-SETTINGS-ATTEMPT",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T-02",
+      "known_at": "2026-12-21T10:00:00Z",
+      "snapshot_id": "AUDIT-T-02",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "actor_id": "VENDOR",
+      "action": "change_settings",
+      "occurred_at": "2026-12-21T09:53:00Z",
+      "event": "attempted",
+      "attempt_id": "ATT-T02-SETTINGS"
+    },
+    {
+      "record_id": "EV-T02-SETTINGS-DENIED",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T-02",
+      "known_at": "2026-12-21T10:00:00Z",
+      "snapshot_id": "AUDIT-T-02",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "actor_id": "VENDOR",
+      "action": "change_settings",
+      "occurred_at": "2026-12-21T09:53:01Z",
+      "event": "denied",
+      "attempt_id": "ATT-T02-SETTINGS"
+    }
+  ]
+}
