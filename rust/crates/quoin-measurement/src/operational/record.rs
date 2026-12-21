@@ -10,7 +10,8 @@
 //! `record_shape`, and a record carrying both fields is unrepresentable rather
 //! than merely ill-typed.
 
-use serde::{Deserialize, Serialize};
+use ix_trace_rs::implements;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::common::identity::{ControlId, RecordId, WireInstant};
 use crate::common::literal_bool::LiteralBool;
@@ -190,6 +191,7 @@ pub struct EvidenceSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OperationalBase {
     /// The record schema's version: `1` (FR-059) or `2` (FR-252).
+    #[serde(deserialize_with = "deserialize_schema_version")]
     pub schema_version: u32,
     /// The record family — always `"operational_evidence"`.
     pub record_type: OperationalRecordType,
@@ -223,6 +225,23 @@ pub struct OperationalBase {
     /// verdict that the control works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supports: Option<Vec<RecordId>>,
+}
+
+/// Read schema versions according to JSON Schema's integer-valued number
+/// equality: both `2` and `2.0` denote version 2 (FR-252-AC-2).
+#[implements("FR-252-AC-2")]
+fn deserialize_schema_version<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    match value.as_f64() {
+        Some(version) if version == 1.0 => Ok(1),
+        Some(version) if version == 2.0 => Ok(2),
+        _ => Err(serde::de::Error::custom(
+            "schema_version must be the number 1 or 2",
+        )),
+    }
 }
 
 /// Whether a standing control has a deadline, and what bounds it.

@@ -140,11 +140,13 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
         let revision = source
             .item_revision
             .as_deref()
-            .map_or_else(String::new, |revision| format!(" revision {revision}"));
+            .map_or_else(String::new, |revision| {
+                format!(" revision {}", single_line_source_text(revision))
+            });
         evidence.push(format!(
             "pulled from {} item {}{revision} at {}; {} {}",
-            source.system,
-            source.item_id,
+            single_line_source_text(&source.system),
+            single_line_source_text(&source.item_id),
             source.pulled_at,
             source.digest.algorithm,
             source.digest.value
@@ -171,6 +173,13 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
         actions: base.actions.clone(),
         raw_evidence,
     }
+}
+
+/// Render control characters in producer-authored source text as visible
+/// escapes so a value cannot split its evidence line (FR-252-AC-4).
+#[implements("FR-252-AC-4")]
+fn single_line_source_text(value: &str) -> String {
+    value.chars().flat_map(char::escape_default).collect()
 }
 
 /// Renders report entries as markdown.

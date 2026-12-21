@@ -31,9 +31,16 @@ Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059
 - An optional `supports` lists, once each, the records the evidence supports, such as a control, a policy revision or an
   asset, as FR-059 identities.
 
+The version selector is the JSON number whose mathematical value is `2`; JSON spellings such as `2` and `2.0` select the
+same schema. Quoin SHALL keep the authored document unchanged when retaining it, even when its version uses an equivalent
+numeric spelling. The typed record exposes that value as schema version `2`.
+
 Every other rule of FR-059 holds unchanged, including the two record shapes, the producer tuple, raw evidence, and
 `strength` closed to `observed`. A `source` says what was pulled and a `supports` entry says what the evidence is about;
 neither is a claim that a control works, and no report SHALL render either as one.
+When rendering source text fields (`system`, `item_id` and `item_revision`), a report SHALL keep each source line on one
+Markdown line by rendering control characters with their escaped spelling; it SHALL retain the original field values in
+the record. For example, a line feed in a revision is rendered as the two characters `\n`.
 
 Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or a `supports` member is refused.
 
@@ -43,18 +50,27 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
   against the version-1 schema, whose `const` refuses any other version.
 - Intake, the store, reading, clocked discharge and the report treat a version-2 record exactly as a version-1 record of
   the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)).
-- The report SHALL add to a version-2 record's evidence one line naming the source system, the item, its revision when
-  present, the pull time and the digest, and one line listing the supported records.
+- The report SHALL add one evidence line naming the source system, item, optional revision, pull time and digest when
+  `source` is present, and one separate evidence line listing supported records when `supports` is present. When either
+  optional field is absent, its corresponding line is omitted. A version-1 record has neither line.
 
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-252-AC-1 | A version-2 record with a `source` and `supports` validates, and its typed record keeps both. | Test |
-| FR-252-AC-2 | Each of the eight version-2 kinds validates in version 2 and is refused in version 1; a version-1 record with `source` or `supports`, and a record with `schema_version` 3, are refused. | Test |
+| FR-252-AC-2 | Each of the eight version-2 kinds validates in version 2 and is refused in version 1; numeric spellings `2` and `2.0` both select version 2; a version-1 record with `source` or `supports`, and a record with `schema_version` 3, are refused. | Test |
 | FR-252-AC-3 | A source without a digest, a digest of the wrong length or case, an impossible pull time, an undeclared source member, and an empty or repeated `supports` are refused; a source without a revision is admitted. | Test |
-| FR-252-AC-4 | The report lists the source and the supported records for a version-2 record, and neither line for a version-1 record. | Test |
-| FR-252-AC-5 | A version-2 record written through intake reads back byte for byte, and writing it again is idempotent. | Test |
+| FR-252-AC-4 | The report lists each present version-2 `source` and `supports` field on its own evidence line, omits the line for either absent field, and includes neither line for a version-1 record. | Test |
+| FR-252-AC-5 | Version-2 records written through intake read back byte for byte, rewriting the same record keeps the same path and bytes, and a version-2 exercise read from intake discharges the same clocked obligation as its version-1 form. | Test |
+
+## Schema
+
+```json
+{
+  "$ref": "https://agent-ix.github.io/quoin/schemas/operational-evidence-v2.schema.json"
+}
+```
 
 ## Dependencies
 
