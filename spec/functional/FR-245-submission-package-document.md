@@ -100,7 +100,7 @@ enhancements and unresolved selected controls; it does not treat the ordinary 80
 | FR-245-AC-8 | Two runs give byte-identical `DOS-PKG`, and `check` reports `matches` on the second. | Test |
 | FR-245-AC-9 | With two applicable approval sections expecting separate records and only the first trail supplied, the first section's approval cell is complete and the second is incomplete; DOS-APPR and DOS-PKG are incomplete. | Test |
 | FR-245-AC-10 | A missing record from a non-applicable approval section does not make DOS-APPR, DOS-PKG, or another section incomplete. | Test |
-| FR-245-AC-11 | The named `nist-sp800-82r3-ot-submission` refuses missing, ordinary-only, or mismatched applicability input; a matching OT evaluation uses its selected and unresolved identifiers for the NIST set and preserves the overlay source, level, additions, removals, enhancement membership, and named client evidence gap in the exported DOCX index. Ordinary submissions continue to accept ordinary source-profile evaluations. | Test |
+| FR-245-AC-11 | The named `nist-sp800-82r3-ot` submission refuses missing, ordinary-only, or mismatched applicability input; a matching OT evaluation uses its selected and unresolved identifiers for the NIST set and preserves the overlay source, level, additions, removals, enhancement membership, and named client evidence gap in the exported DOCX index. Ordinary submissions continue to accept ordinary source-profile evaluations. | Test |
 
 ## Dependencies
 
