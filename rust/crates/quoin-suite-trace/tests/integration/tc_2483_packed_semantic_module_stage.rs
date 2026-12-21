@@ -28,7 +28,13 @@ fn launcher(consumer: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-#[trace("FR-249-AC-1", "FR-249-AC-2", "FR-249-AC-3")]
+#[trace(
+    "FR-249-AC-1",
+    "FR-249-AC-2",
+    "FR-249-AC-3",
+    "FR-249-AC-4",
+    "FR-249-AC-5"
+)]
 fn packed_launcher_lifecycle_and_packlist_are_safe() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let package = repository.join("packages/semantic-module-tools");
@@ -82,7 +88,7 @@ fn packed_launcher_lifecycle_and_packlist_are_safe() {
     fs::create_dir_all(root.join("schemas")).expect("package schema directory");
     fs::write(
         root.join("package.json"),
-        "{\"name\":\"consumer\",\"version\":\"0.0.0\"}\n",
+        "{\"name\":\"consumer\",\"exports\":{\".\":{\"node\":\"./node.js\",\"default\":\"./fallback.js\"}},\"version\":\"0.0.0\"}\n",
     )
     .expect("package metadata");
     fs::write(root.join("manifest.yaml"), "preserve on refusal\n").expect("existing manifest");
@@ -178,7 +184,7 @@ fn packed_launcher_lifecycle_and_packlist_are_safe() {
     );
     fs::write(
         root.join("package.json"),
-        "{\"name\":\"consumer\",\"version\":\"0.0.0\"}\n",
+        "{\"name\":\"consumer\",\"exports\":{\".\":{\"node\":\"./node.js\",\"default\":\"./fallback.js\"}},\"version\":\"0.0.0\"}\n",
     )
     .expect("restore package metadata");
 
@@ -215,6 +221,14 @@ fn packed_launcher_lifecycle_and_packlist_are_safe() {
         serde_json::from_slice(&fs::read(root.join("package.json")).expect("metadata"))
             .expect("valid stamped metadata");
     assert_eq!(metadata["version"], "1.2.3");
+    let stamped_metadata = fs::read_to_string(root.join("package.json")).expect("stamped metadata");
+    assert!(
+        stamped_metadata.find("\"node\"").expect("node export")
+            < stamped_metadata
+                .find("\"default\"")
+                .expect("default export"),
+        "conditional export order changed during version stamping"
+    );
 
     let clean = run(Command::new(launcher(&consumer))
         .args([
@@ -237,4 +251,24 @@ fn packed_launcher_lifecycle_and_packlist_are_safe() {
     assert!(!root.join("manifest.yaml").exists());
     assert!(!root.join("schemas").exists());
     assert!(root.join("package.json").is_file());
+
+    let clean_root = consumer.join("clean-without-package-json");
+    fs::create_dir(&clean_root).expect("clean fixture root");
+    fs::write(clean_root.join("manifest.yaml"), "staged\n").expect("clean fixture payload");
+    let release_clean = run(Command::new(launcher(&consumer))
+        .args([
+            "--root",
+            clean_root.to_str().expect("clean root path"),
+            "--payload",
+            "manifest.yaml",
+            "--clean",
+        ])
+        .env("CARGO_BUILD_JOBS", "4")
+        .env("GITHUB_REF_NAME", "v1.2.3"));
+    assert!(
+        release_clean.status.success(),
+        "release clean failed without package.json: {}",
+        String::from_utf8_lossy(&release_clean.stderr)
+    );
+    assert!(!clean_root.join("manifest.yaml").exists());
 }

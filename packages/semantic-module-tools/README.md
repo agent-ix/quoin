@@ -30,12 +30,15 @@ supplies `@typespec/compiler`, `@typespec/json-schema` and
 `semantic-module-stage` stages the configured payload entries from a module
 directory into its npm package root. It validates all roots
 and payload paths and prepares replacements before changing destinations, so
-invalid roots, overlapping paths and symbolic links fail without clearing
-existing payloads. A missing individual source entry removes its stale
-destination after validation. `--clean` removes only the listed staged paths.
-A matching `GITHUB_REF_NAME` (`v?X.Y.Z` with an optional prerelease or build
-suffix) stamps the top-level `package.json` version; non-release refs leave it
-alone. The release package JSON is parsed before staging.
+invalid roots, overlapping paths and symbolic links in source or destination
+payload trees fail without clearing existing payloads. A missing individual
+source entry removes its stale destination after validation. `--clean` removes
+only listed staged paths and does not require `package.json`, including under a
+release tag. A matching `GITHUB_REF_NAME` (`v?X.Y.Z` with an optional
+prerelease or build suffix) stamps the top-level `package.json` version as part
+of the same transaction. Stamping keeps authored JSON object order. If rollback
+cannot restore a destination, the helper keeps its transaction directory and
+reports that recovery path.
 
 ```sh
 semantic-module-stage --root . --source spec_objects_quality \

@@ -2,9 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 //! CLI for staging and cleaning semantic-module npm payloads.
 
-use semantic_module_staging::{
-    find_module_root, stage_payload, stamp_from_environment, validate_release_package,
-};
+use semantic_module_staging::{find_module_root, stage_package};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,10 +28,7 @@ fn main() -> ExitCode {
 fn run(arguments: impl Iterator<Item = String>) -> Result<(), String> {
     let options = parse_options(arguments)?;
     let package_root = options.package_root;
-    let package_json = package_root.join("package.json");
     let ref_name = env::var("GITHUB_REF_NAME").ok();
-    validate_release_package(&package_json, ref_name.as_deref())
-        .map_err(|error| error.to_string())?;
     let source_root = if options.clean {
         None
     } else if let Some(prefix) = options.source_prefix {
@@ -41,14 +36,14 @@ fn run(arguments: impl Iterator<Item = String>) -> Result<(), String> {
     } else {
         options.source_root.map(|path| package_root.join(path))
     };
-    stage_payload(
+    stage_package(
         &package_root,
         source_root.as_deref(),
         &options.payload,
         options.clean,
+        ref_name.as_deref(),
     )
     .map_err(|error| error.to_string())?;
-    stamp_from_environment(&package_json, options.clean).map_err(|error| error.to_string())?;
     Ok(())
 }
 

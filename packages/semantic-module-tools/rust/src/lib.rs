@@ -54,6 +54,34 @@ pub fn stage_payload(
     payload: &[PathBuf],
     clean: bool,
 ) -> Result<(), StageError> {
+    stage_payload_inner(package_root, source_root, payload, clean, None, false)
+}
+
+/// Stage payloads and include a matching release-version update in the same
+/// filesystem transaction. Clean mode does not read or modify package metadata.
+///
+/// # Errors
+///
+/// Returns an error when validation, preparation, or transactional replacement
+/// fails. Existing payload and package metadata remain available for recovery.
+pub fn stage_package(
+    package_root: &Path,
+    source_root: Option<&Path>,
+    payload: &[PathBuf],
+    clean: bool,
+    ref_name: Option<&str>,
+) -> Result<(), StageError> {
+    stage_payload_inner(package_root, source_root, payload, clean, ref_name, true)
+}
+
+fn stage_payload_inner(
+    package_root: &Path,
+    source_root: Option<&Path>,
+    payload: &[PathBuf],
+    clean: bool,
+    ref_name: Option<&str>,
+    stamp_release: bool,
+) -> Result<(), StageError> {
     if payload.is_empty() {
         return Err(StageError::new("payload must contain at least one path"));
     }
@@ -71,7 +99,26 @@ pub fn stage_payload(
             "source root",
         )?)
     };
-    let plan = build_plan(&package_root, source_root.as_deref(), payload, clean)?;
+    let mut plan = build_plan(&package_root, source_root.as_deref(), payload, clean)?;
+    let release_version = if stamp_release && !clean {
+        release_version(ref_name)
+    } else {
+        None
+    };
+    if let Some(version) = release_version {
+        if let Some((target, contents, permissions)) =
+            prepare_release_version(&package_root, &version)?
+        {
+            plan.push(PayloadPlan {
+                source: None,
+                target,
+                contents: Some(contents),
+                permissions: Some(permissions),
+                source_candidate: None,
+            });
+        }
+    }
+    validate_plan_overlaps(source_root.as_deref(), &plan, clean)?;
     apply_plan(&package_root, &plan)
 }
 
@@ -91,80 +138,38 @@ pub fn stamp_release_version(
     let Some(version) = release_version(ref_name) else {
         return Ok(false);
     };
-    let original = fs::read_to_string(package_json).map_err(|error| {
+    let package_root = package_json.parent().ok_or_else(|| {
         StageError::new(format!(
-            "could not read {}: {error}",
+            "{} has no parent directory",
             package_json.display()
         ))
     })?;
-    let mut package: serde_json::Value = serde_json::from_str(&original).map_err(|error| {
-        StageError::new(format!(
-            "{} is not valid JSON: {error}",
-            package_json.display()
-        ))
-    })?;
-    let object = package.as_object_mut().ok_or_else(|| {
-        StageError::new(format!(
-            "{} must contain a JSON object",
-            package_json.display()
-        ))
-    })?;
-    let current = object
-        .get("version")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            StageError::new(format!(
-                "{} has no top-level string version field",
-                package_json.display()
-            ))
-        })?;
-    if current == version {
-        return Ok(false);
-    }
-    object.insert("version".to_owned(), serde_json::Value::String(version));
-    let updated = serde_json::to_string_pretty(&package)
-        .map_err(|error| StageError::new(format!("could not encode package JSON: {error}")))?
-        + "\n";
-    fs::write(package_json, updated).map_err(|error| {
-        StageError::new(format!(
-            "could not write {}: {error}",
-            package_json.display()
-        ))
-    })?;
-    Ok(true)
-}
-
-/// Validate a release package file before payload staging mutates any output.
-pub fn validate_release_package(
-    package_json: &Path,
-    ref_name: Option<&str>,
-) -> Result<(), StageError> {
-    if release_version(ref_name).is_none() {
-        return Ok(());
-    }
-    let original = fs::read_to_string(package_json).map_err(|error| {
-        StageError::new(format!(
-            "could not read {}: {error}",
-            package_json.display()
-        ))
-    })?;
-    let package: serde_json::Value = serde_json::from_str(&original).map_err(|error| {
-        StageError::new(format!(
-            "{} is not valid JSON: {error}",
-            package_json.display()
-        ))
-    })?;
-    if package
-        .get("version")
-        .and_then(serde_json::Value::as_str)
-        .is_none()
+    let package_root = canonical_directory(package_root, "package root")?;
+    let expected_package_json = package_root.join("package.json");
+    if package_json
+        .file_name()
+        .is_none_or(|name| name != "package.json")
     {
         return Err(StageError::new(format!(
-            "{} has no top-level string version field",
+            "release metadata path must name package.json: {}",
             package_json.display()
         )));
     }
-    Ok(())
+    let Some((contents, permissions)) = prepare_release_contents(&expected_package_json, &version)?
+    else {
+        return Ok(false);
+    };
+    apply_plan(
+        &package_root,
+        &[PayloadPlan {
+            source: None,
+            target: expected_package_json,
+            contents: Some(contents),
+            permissions: Some(permissions),
+            source_candidate: None,
+        }],
+    )?;
+    Ok(true)
 }
 
 /// Return a semantic version only for the package's supported release-tag form.
@@ -192,10 +197,111 @@ pub fn release_version(ref_name: Option<&str>) -> Option<String> {
     Some(version.to_owned())
 }
 
+fn prepare_release_version(
+    package_root: &Path,
+    version: &str,
+) -> Result<Option<(PathBuf, Vec<u8>, fs::Permissions)>, StageError> {
+    let package_json = package_root.join("package.json");
+    prepare_release_contents(&package_json, version)
+        .map(|contents| contents.map(|(bytes, permissions)| (package_json, bytes, permissions)))
+}
+
+fn prepare_release_contents(
+    package_json: &Path,
+    version: &str,
+) -> Result<Option<(Vec<u8>, fs::Permissions)>, StageError> {
+    let root = package_json
+        .parent()
+        .ok_or_else(|| StageError::new("package.json has no package root"))?;
+    let root = canonical_directory(root, "package root")?;
+    let target = root.join("package.json");
+    let metadata = fs::symlink_metadata(&target).map_err(|error| {
+        StageError::new(format!(
+            "could not inspect package metadata {}: {error}",
+            target.display()
+        ))
+    })?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(StageError::new(format!(
+            "package metadata {} must be a regular file inside the package root",
+            target.display()
+        )));
+    }
+    if metadata.permissions().readonly() {
+        return Err(StageError::new(format!(
+            "package metadata {} is read-only",
+            target.display()
+        )));
+    }
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&target)
+        .map_err(|error| {
+            StageError::new(format!(
+                "package metadata {} is not writable: {error}",
+                target.display()
+            ))
+        })?;
+    let permissions = metadata.permissions();
+    let canonical_target = fs::canonicalize(&target).map_err(|error| {
+        StageError::new(format!(
+            "could not resolve package metadata {}: {error}",
+            target.display()
+        ))
+    })?;
+    if !canonical_target.starts_with(&root) {
+        return Err(StageError::new(format!(
+            "package metadata {} escapes the package root",
+            target.display()
+        )));
+    }
+    let original = fs::read_to_string(&canonical_target).map_err(|error| {
+        StageError::new(format!(
+            "could not read package metadata {}: {error}",
+            canonical_target.display()
+        ))
+    })?;
+    let mut package: serde_json::Value = serde_json::from_str(&original).map_err(|error| {
+        StageError::new(format!(
+            "{} is not valid JSON: {error}",
+            canonical_target.display()
+        ))
+    })?;
+    let object = package.as_object_mut().ok_or_else(|| {
+        StageError::new(format!(
+            "{} must contain a JSON object",
+            canonical_target.display()
+        ))
+    })?;
+    let current = object
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| {
+            StageError::new(format!(
+                "{} has no top-level string version field",
+                canonical_target.display()
+            ))
+        })?;
+    if current == version {
+        return Ok(None);
+    }
+    object.insert(
+        "version".to_owned(),
+        serde_json::Value::String(version.to_owned()),
+    );
+    let updated = serde_json::to_string_pretty(&package)
+        .map_err(|error| StageError::new(format!("could not encode package JSON: {error}")))?
+        + "\n";
+    Ok(Some((updated.into_bytes(), permissions)))
+}
+
 #[derive(Debug)]
 struct PayloadPlan {
     source: Option<PathBuf>,
     target: PathBuf,
+    contents: Option<Vec<u8>>,
+    permissions: Option<fs::Permissions>,
+    source_candidate: Option<PathBuf>,
 }
 
 fn build_plan(
@@ -209,13 +315,19 @@ fn build_plan(
         validate_payload_path(entry)?;
         let target = package_root.join(entry);
         validate_entry_path(package_root, entry, "package target")?;
+        if target.exists() {
+            validate_tree(&target)?;
+        }
+        let source_candidate = source_root.map(|root| root.join(entry));
         let source = if clean {
             None
         } else {
             let source_root =
                 source_root.ok_or_else(|| StageError::new("source root is required"))?;
+            let source = source_candidate
+                .as_deref()
+                .ok_or_else(|| StageError::new("source candidate is missing"))?;
             validate_entry_path(source_root, entry, "source payload")?;
-            let source = source_root.join(entry);
             match fs::symlink_metadata(&source) {
                 Ok(_) => {
                     validate_tree(&source)?;
@@ -225,12 +337,6 @@ fn build_plan(
                             source.display()
                         ))
                     })?;
-                    if paths_overlap(&canonical_source, &target) {
-                        return Err(StageError::new(format!(
-                            "source and package target overlap for {}",
-                            entry.display()
-                        )));
-                    }
                     Some(canonical_source)
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -251,9 +357,57 @@ fn build_plan(
                 target.display()
             )));
         }
-        plan.push(PayloadPlan { source, target });
+        plan.push(PayloadPlan {
+            source,
+            target,
+            contents: None,
+            permissions: None,
+            source_candidate,
+        });
     }
     Ok(plan)
+}
+
+fn validate_plan_overlaps(
+    source_root: Option<&Path>,
+    plan: &[PayloadPlan],
+    clean: bool,
+) -> Result<(), StageError> {
+    if clean {
+        return Ok(());
+    }
+    for item in plan {
+        if source_root.is_some_and(|root| paths_overlap(root, &item.target)) {
+            return Err(StageError::new(format!(
+                "package target {} overlaps the source root",
+                item.target.display()
+            )));
+        }
+        for source in plan
+            .iter()
+            .filter_map(|candidate| candidate.source_candidate.as_deref())
+        {
+            if paths_overlap(source, &item.target) {
+                return Err(StageError::new(format!(
+                    "source path {} overlaps package target {}",
+                    source.display(),
+                    item.target.display()
+                )));
+            }
+        }
+    }
+    for (index, item) in plan.iter().enumerate() {
+        if plan[..index]
+            .iter()
+            .any(|existing| paths_overlap(&existing.target, &item.target))
+        {
+            return Err(StageError::new(format!(
+                "payload destinations overlap at {}",
+                item.target.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn validate_payload_path(path: &Path) -> Result<(), StageError> {
@@ -371,8 +525,30 @@ fn apply_plan(package_root: &Path, plan: &[PayloadPlan]) -> Result<(), StageErro
     let staged = transaction.join("new");
     let backups = transaction.join("old");
     let stage_result = (|| {
+        fs::create_dir_all(&staged).map_err(|error| {
+            StageError::new(format!(
+                "could not prepare staging directory {}: {error}",
+                staged.display()
+            ))
+        })?;
         for (index, item) in plan.iter().enumerate() {
-            if let Some(source) = &item.source {
+            if let Some(contents) = &item.contents {
+                let target = staged.join(index.to_string());
+                fs::write(&target, contents).map_err(|error| {
+                    StageError::new(format!(
+                        "could not prepare replacement for {}: {error}",
+                        item.target.display()
+                    ))
+                })?;
+                if let Some(permissions) = &item.permissions {
+                    fs::set_permissions(&target, permissions.clone()).map_err(|error| {
+                        StageError::new(format!(
+                            "could not preserve permissions for {}: {error}",
+                            item.target.display()
+                        ))
+                    })?;
+                }
+            } else if let Some(source) = &item.source {
                 let target = staged.join(index.to_string());
                 copy_entry(source, &target).map_err(|error| {
                     StageError::new(format!("could not stage {}: {error}", source.display()))
@@ -402,7 +578,7 @@ fn apply_plan(package_root: &Path, plan: &[PayloadPlan]) -> Result<(), StageErro
             }
             backed_up.push((item.target.clone(), backup));
         }
-        if item.source.is_some() {
+        if item.source.is_some() || item.contents.is_some() {
             let staged_target = staged.join(index.to_string());
             if let Err(error) = fs::rename(&staged_target, &item.target) {
                 rollback(&transaction, &backed_up, &installed)?;
@@ -459,13 +635,14 @@ fn rollback(
             failures.push(format!("could not restore {}: {error}", target.display()));
         }
     }
-    let _ = fs::remove_dir_all(transaction);
     if failures.is_empty() {
+        let _ = fs::remove_dir_all(transaction);
         Ok(())
     } else {
         Err(StageError::new(format!(
-            "staging failed and rollback was incomplete: {}",
-            failures.join("; ")
+            "staging failed and rollback was incomplete: {}; recovery data remains at {}",
+            failures.join("; "),
+            transaction.display()
         )))
     }
 }
@@ -556,8 +733,8 @@ pub fn find_module_root(package_root: &Path, prefix: &str) -> Result<PathBuf, St
 #[cfg(test)]
 mod tests {
     use super::{
-        find_module_root, release_version, stage_payload, stamp_release_version,
-        validate_release_package,
+        find_module_root, release_version, rollback, stage_package, stage_payload,
+        stamp_release_version,
     };
     use std::fs;
     use std::io;
@@ -686,6 +863,78 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn nested_destination_symlinks_and_nested_source_root_overlaps_are_rejected() -> io::Result<()>
+    {
+        use std::os::unix::fs::symlink;
+
+        let temp = TempDir::new()?;
+        let root = temp.path().join("package");
+        let source = root.join("spec_objects_quality");
+        let external = temp.path().join("outside");
+        fs::create_dir_all(source.join("schemas"))?;
+        fs::create_dir_all(&external)?;
+        fs::write(source.join("manifest.yaml"), "module: quality\n")?;
+        fs::write(external.join("keep.txt"), "outside\n")?;
+        fs::create_dir_all(root.join("schemas"))?;
+        symlink(external.join("keep.txt"), root.join("schemas/outside.json"))?;
+
+        assert!(stage_payload(&root, Some(&source), &[PathBuf::from("schemas")], false,).is_err());
+        assert_eq!(fs::read_to_string(external.join("keep.txt"))?, "outside\n");
+        assert!(
+            root.join("schemas/outside.json")
+                .symlink_metadata()?
+                .file_type()
+                .is_symlink()
+        );
+
+        assert!(
+            stage_payload(
+                &root,
+                Some(&source),
+                &[PathBuf::from("spec_objects_quality")],
+                false,
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(source.join("manifest.yaml"))?,
+            "module: quality\n"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn release_metadata_symlink_is_rejected_before_payload_mutation() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let temp = TempDir::new()?;
+        let root = temp.path().join("package");
+        let source = root.join("source");
+        let external = temp.path().join("external-package.json");
+        fs::create_dir_all(&source)?;
+        fs::write(&external, "{\"version\":\"0.0.0\"}\n")?;
+        fs::write(root.join("manifest.yaml"), "keep\n")?;
+        fs::write(source.join("manifest.yaml"), "replace\n")?;
+        symlink(&external, root.join("package.json"))?;
+
+        assert!(
+            stage_package(
+                &root,
+                Some(&source),
+                &[PathBuf::from("manifest.yaml")],
+                false,
+                Some("v1.2.3"),
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+        assert_eq!(fs::read_to_string(external)?, "{\"version\":\"0.0.0\"}\n");
+        Ok(())
+    }
+
     #[test]
     fn source_prefix_selects_one_manifest_root() -> io::Result<()> {
         let temp = TempDir::new()?;
@@ -734,7 +983,19 @@ mod tests {
         let package = root.join("package.json");
         fs::write(&package, "{\"version\":\"0.0.0\"} trailing")?;
         fs::write(root.join("manifest.yaml"), "keep\n")?;
-        assert!(validate_release_package(&package, Some("v1.2.3")).is_err());
+        let source = root.join("source");
+        fs::create_dir(&source)?;
+        fs::write(source.join("manifest.yaml"), "replace\n")?;
+        assert!(
+            stage_package(
+                root,
+                Some(&source),
+                &[PathBuf::from("manifest.yaml")],
+                false,
+                Some("v1.2.3"),
+            )
+            .is_err()
+        );
         assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
         Ok(())
     }
@@ -749,6 +1010,97 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_slice(&fs::read(package)?).map_err(io::Error::other)?;
         assert_eq!(parsed["version"], "1.2.3");
+        Ok(())
+    }
+
+    #[test]
+    fn release_stamping_preserves_nested_conditional_export_order() -> io::Result<()> {
+        let temp = TempDir::new()?;
+        let package = temp.path().join("package.json");
+        let original = r#"{
+  "name": "example",
+  "exports": {".": {"node": "./node.js", "default": "./fallback.js"}},
+  "version": "0.0.0"
+}
+"#;
+        fs::write(&package, original)?;
+        stamp_release_version(&package, Some("v1.2.3"))
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let updated = fs::read_to_string(package)?;
+        let node_branch = updated
+            .find("\"node\"")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing node export"))?;
+        let default_branch = updated
+            .find("\"default\"")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing default export"))?;
+        assert!(
+            node_branch < default_branch,
+            "conditional export order changed"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn release_preparation_rejects_read_only_metadata_before_payload_mutation() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = TempDir::new()?;
+        let root = temp.path();
+        let package = root.join("package.json");
+        let source = root.join("source");
+        fs::create_dir(&source)?;
+        fs::write(&package, "{\"name\":\"example\",\"version\":\"0.0.0\"}\n")?;
+        fs::write(root.join("manifest.yaml"), "keep\n")?;
+        fs::write(source.join("manifest.yaml"), "replace\n")?;
+        fs::set_permissions(&package, fs::Permissions::from_mode(0o444))?;
+
+        assert!(
+            stage_package(
+                root,
+                Some(&source),
+                &[PathBuf::from("manifest.yaml")],
+                false,
+                Some("v1.2.3"),
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+        assert_eq!(
+            fs::read_to_string(package)?,
+            "{\"name\":\"example\",\"version\":\"0.0.0\"}\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_rollback_keeps_backup_and_reports_recovery_directory() -> io::Result<()> {
+        let temp = TempDir::new()?;
+        let transaction = temp.path().join("stage-transaction");
+        let target = temp.path().join("target");
+        let backup = transaction.join("old/0");
+        fs::create_dir_all(
+            backup
+                .parent()
+                .ok_or_else(|| io::Error::other("backup parent"))?,
+        )?;
+        fs::create_dir(&target)?;
+        fs::write(target.join("occupant"), "prevent restore\n")?;
+        fs::write(&backup, "original\n")?;
+
+        let error = rollback(&transaction, &[(target.clone(), backup.clone())], &[])
+            .expect_err("restoring over a nonempty directory must fail");
+        assert!(
+            error
+                .to_string()
+                .contains(transaction.to_str().unwrap_or_default())
+        );
+        assert_eq!(fs::read_to_string(backup)?, "original\n");
+        assert_eq!(
+            fs::read_to_string(target.join("occupant"))?,
+            "prevent restore\n"
+        );
+        assert!(transaction.is_dir());
         Ok(())
     }
 }

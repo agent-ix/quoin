@@ -27,4 +27,4 @@ panic = "warn"
 indexing_slicing = "warn"
 
 [dependencies]
-serde_json = "=1.0.151"
+serde_json = { version = "=1.0.151", features = ["preserve_order"] }
