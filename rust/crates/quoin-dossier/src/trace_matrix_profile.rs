@@ -249,6 +249,30 @@ pub fn parse_trace_matrix_profile(
                 role.as_str()
             )));
         }
+        let allowed_kinds: &[&str] = match role {
+            TraceRole::UserNeed | TraceRole::Validation => &["StR"],
+            TraceRole::DesignInput | TraceRole::Verification => &["FR", "NFR"],
+            TraceRole::DesignReview => &["Review"],
+            TraceRole::DesignOutput | TraceRole::DesignTransfer => &[],
+        };
+        if role_profile
+            .record_kinds
+            .iter()
+            .any(|kind| !allowed_kinds.contains(&kind.as_str()))
+        {
+            return Err(bad(format!(
+                "role `{}` recordKinds must be drawn from {}",
+                role.as_str(),
+                allowed_kinds.join(", ")
+            )));
+        }
+        let unique: BTreeSet<_> = role_profile.record_kinds.iter().collect();
+        if unique.len() != role_profile.record_kinds.len() {
+            return Err(bad(format!(
+                "role `{}` has duplicate recordKinds",
+                role.as_str()
+            )));
+        }
     }
     let mut links = BTreeSet::new();
     for relationship in &profile.relationships {
@@ -402,6 +426,51 @@ relationships:
         )
         .unwrap_err();
         assert!(error.message().contains("empty record kind"));
+    }
+
+    #[trace("FR-249-AC-1")]
+    #[test]
+    fn rejects_role_record_kinds_outside_the_role_contract_and_duplicates() {
+        for invalid in [
+            valid_text().replace("recordKinds: [FR, NFR]", "recordKinds: [StR]"),
+            valid_text().replace("recordKinds: [StR]", "recordKinds: [StR, StR]"),
+        ] {
+            let error = parse_trace_matrix_profile(
+                Path::new("fda-design-controls.yaml"),
+                "fda-design-controls",
+                &invalid,
+            )
+            .unwrap_err();
+            assert!(error.message().contains("recordKinds"));
+        }
+    }
+
+    #[trace("FR-249-AC-1")]
+    #[test]
+    fn loader_rejects_missing_and_duplicate_profile_artifacts() {
+        let first = tempfile::tempdir().unwrap();
+        assert!(
+            load_trace_matrix_profile("fda-design-controls", &[first.path().to_owned()])
+                .unwrap_err()
+                .message()
+                .contains("no installed module")
+        );
+
+        let second = tempfile::tempdir().unwrap();
+        for root in [first.path(), second.path()] {
+            let dir = root.join("trace-matrices");
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join("fda-design-controls.yaml"), valid_text()).unwrap();
+        }
+        assert!(
+            load_trace_matrix_profile(
+                "fda-design-controls",
+                &[first.path().to_owned(), second.path().to_owned()]
+            )
+            .unwrap_err()
+            .message()
+            .contains("shipped twice")
+        );
     }
 
     #[trace("FR-249-AC-1")]

@@ -46,7 +46,7 @@ impl Generator for ReleaseRecordGenerator {
     }
 }
 
-fn read_snapshot(path: &std::path::Path) -> Result<ReleaseSnapshot, SourceFailure> {
+pub(crate) fn read_snapshot(path: &std::path::Path) -> Result<ReleaseSnapshot, SourceFailure> {
     let source = path.display().to_string();
     let bytes = fs::read(path).map_err(|error| SourceFailure {
         source: source.clone(),
@@ -58,7 +58,7 @@ fn read_snapshot(path: &std::path::Path) -> Result<ReleaseSnapshot, SourceFailur
     })
 }
 
-fn read_verify(path: &std::path::Path) -> Result<Value, SourceFailure> {
+pub(crate) fn read_verify(path: &std::path::Path) -> Result<Value, SourceFailure> {
     let source = path.display().to_string();
     let bytes = fs::read(path).map_err(|error| SourceFailure {
         source: source.clone(),

@@ -30,6 +30,7 @@ quoin-assurance = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-quire = { workspace = true }
 quoin-quire-types = { workspace = true }
+quoin-config = { workspace = true }
 quoin-risk-advice = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }
