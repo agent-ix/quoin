@@ -848,7 +848,7 @@ fn xml_attrs(start: &BytesStart<'_>) -> Result<BTreeMap<String, String>, ImportF
             item.map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?;
         let key = item.key.as_ref().to_owned();
         let value = item
-            .normalized_value(quick_xml::XmlVersion::V10)
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?
             .into_owned();
         result.insert(key, value);
