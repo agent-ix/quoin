@@ -1,0 +1,23 @@
+{
+  "schema": "quoin.entitlement-snapshot/v1",
+  "export_id": "database-0900",
+  "tenant": "cedar",
+  "source_authority": "cedar-database",
+  "source_kind": "database",
+  "effective_at": "2026-12-21T09:00:00Z",
+  "captured_at": "2026-12-21T09:00:00Z",
+  "fresh_until": "2026-12-21T15:00:00Z",
+  "completeness": "complete",
+  "accounts": [],
+  "memberships": [],
+  "grants": [
+    {
+      "id": "database-select",
+      "grantee": "ix://example/directory/ORPHAN",
+      "asset": { "governed_asset": "ix://example/database/INVENTORY", "security_asset": "ix://example/database/CONTROL" },
+      "action": "select",
+      "decision": "allow",
+      "effective_at": "2026-12-21T09:00:00Z"
+    }
+  ]
+}

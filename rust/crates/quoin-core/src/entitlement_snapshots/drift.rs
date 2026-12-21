@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! FR-270 evidence comparison for entity records and scoped access decisions.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ix_trace_rs::implements;
+use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
+use serde::Serialize;
+
+use crate::effective_access::{AccessReport, Action, Decision};
+
+use super::{
+    Account, AccountStatus, AssetBinding, Grant, Membership, PointReport, RowOrigin, Source,
+    SourceKind, wire::Snapshot,
+};
+
+/// Scoped operational access identity.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct AccessKey {
+    /// Qualified subject.
+    pub principal: Address,
+    /// Qualified Security resource.
+    pub security_asset: Address,
+    /// Exact permission verb.
+    pub action: String,
+}
+
+/// One comparison finding visible to an access reviewer.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Finding {
+    /// A configured membership remained present beyond its expected end.
+    OverdueMembership {
+        /// Exact evidence supporting the configured edge.
+        edge: super::MembershipOrigin,
+    },
+    /// A directory explicitly marked an account as orphaned.
+    OrphanedAccount {
+        /// Qualified account.
+        principal: Address,
+        /// Directory that supplied the state.
+        source: Source,
+        /// Export that supplied the state.
+        export_id: String,
+    },
+    /// An actively referenced principal is absent from the complete directory set.
+    PrincipalMissingFromDirectory {
+        /// Qualified principal.
+        principal: Address,
+        /// Source and active membership or grant that refers to the principal.
+        origin: RowOrigin,
+    },
+    /// Observed configuration allows a permission beyond approval.
+    WidenedPermission {
+        /// Affected access identity.
+        access: AccessKey,
+    },
+    /// Approval allows access absent from the covered configuration.
+    MissingConfiguredPermission {
+        /// Affected access identity.
+        access: AccessKey,
+    },
+    /// A compared approval withdrawal leaves an effective configured allowance.
+    MissingRemoval {
+        /// Affected access identity.
+        access: AccessKey,
+    },
+    /// Available configuration evidence cannot prove an approved withdrawal.
+    WithdrawalUnproven {
+        /// Affected access identity.
+        access: AccessKey,
+    },
+}
+
+/// A changed pairing between an inventory item and a Security resource.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct BindingChange {
+    /// Binding at the earlier point.
+    pub before: AssetBinding,
+    /// Binding at the current point.
+    pub after: AssetBinding,
+}
+
+/// Classification of a configured access transition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessChange {
+    /// Effective access appeared.
+    Added,
+    /// A previously configured allowance ceased under complete evidence.
+    Removed,
+    /// Available evidence cannot establish that a previous allowance ceased.
+    RemovalUnproven,
+    /// The available decision changed.
+    DecisionChanged,
+}
+
+/// One configured access transition within the same query.
+#[derive(Debug, Serialize)]
+pub struct AccessDelta {
+    /// Exact principal, Security resource and action.
+    pub access: AccessKey,
+    /// Inventory identity joined to the access resource when established.
+    pub governed_asset: Option<Address>,
+    /// Earlier evaluated decision.
+    pub before: Decision,
+    /// Current evaluated decision.
+    pub after: Decision,
+    /// Interpretation of the transition under the source coverage.
+    pub change: AccessChange,
+}
+
+/// Typed source row preserved in a comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "row", rename_all = "snake_case")]
+pub enum RowValue<'history> {
+    /// Directory account.
+    Account(&'history Account),
+    /// Directory membership.
+    Membership(&'history Membership),
+    /// Application grant.
+    Grant(&'history Grant),
+}
+
+/// Classification of a source-record change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowChange {
+    /// The later export includes a row absent from the earlier export.
+    Added,
+    /// Both exports include the row with different values.
+    Changed,
+    /// A fresh complete later export omits a previously observed row.
+    Removed,
+    /// Later evidence cannot prove absence of the earlier row.
+    RemovalUnproven,
+}
+
+/// One difference between source records at two selected points.
+#[derive(Debug, Serialize)]
+pub struct RowDelta<'history> {
+    /// Authority for this row.
+    pub source: Source,
+    /// Source record key, or qualified principal for an account row.
+    pub id: String,
+    /// Earlier selected version.
+    pub before: Option<RowValue<'history>>,
+    /// Later selected version.
+    pub after: Option<RowValue<'history>>,
+    /// Change under the selected source's coverage.
+    pub change: RowChange,
+}
+
+fn access_map(report: &AccessReport) -> BTreeMap<AccessKey, Decision> {
+    report
+        .decisions
+        .iter()
+        .filter_map(|decision| {
+            let Action::Operational(action) = &decision.action else {
+                return None;
+            };
+            Some((
+                AccessKey {
+                    principal: decision.principal.clone(),
+                    security_asset: decision.target.clone(),
+                    action: action.clone(),
+                },
+                decision.decision,
+            ))
+        })
+        .collect()
+}
+
+fn complete(point: &PointReport<'_>) -> bool {
+    point.configured.status == ReportStatus::Complete
+        && point
+            .sources
+            .iter()
+            .all(|source| source.coverage == Coverage::Complete)
+}
+
+#[implements("FR-270-AC-4", "FR-270-AC-5")]
+pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {
+    let approved = access_map(&point.approved);
+    let access = access_map(&point.configured);
+    let mut findings = population_findings(point, configured);
+    let keys: BTreeSet<_> = approved.keys().chain(access.keys()).collect();
+    for key in keys {
+        let approval = approved.get(key).copied().unwrap_or(point.approved.absence);
+        let configured = access.get(key).copied().unwrap_or(point.configured.absence);
+        match (approval, configured) {
+            (Decision::Deny, Decision::Allow) => findings.push(Finding::WidenedPermission {
+                access: key.clone(),
+            }),
+            (Decision::Allow, Decision::Deny) if complete(point) => {
+                findings.push(Finding::MissingConfiguredPermission {
+                    access: key.clone(),
+                });
+            }
+            _ => (),
+        }
+    }
+    findings
+}
+
+fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let time = &point.configured.request.as_of;
+    let directories: Vec<_> = point
+        .sources
+        .iter()
+        .filter(|source| source.source.source_kind == SourceKind::Directory)
+        .collect();
+    let covered = !directories.is_empty()
+        && directories
+            .iter()
+            .all(|source| source.coverage == Coverage::Complete);
+    let accounts: BTreeSet<_> = directories
+        .iter()
+        .filter_map(|source| source.snapshot)
+        .flat_map(|snapshot| snapshot.accounts.iter().map(|account| &account.principal))
+        .collect();
+    for evidence in &point.sources {
+        if matches!(evidence.coverage, Coverage::Stale | Coverage::Unavailable) {
+            continue;
+        }
+        let Some(snapshot) = evidence.snapshot else {
+            continue;
+        };
+        for account in &snapshot.accounts {
+            if account.status == AccountStatus::Orphaned {
+                findings.push(Finding::OrphanedAccount {
+                    principal: account.principal.clone(),
+                    source: evidence.source.clone(),
+                    export_id: snapshot.export_id.clone(),
+                });
+            }
+        }
+        let origin = |id: &str| RowOrigin {
+            source: evidence.source.clone(),
+            export_id: snapshot.export_id.clone(),
+            row_id: id.to_owned(),
+        };
+        let missing = |principal: &Address| {
+            covered
+                && !accounts.contains(principal)
+                && configured
+                    .record(principal)
+                    .is_some_and(|record| record.kind() == Some("principal"))
+        };
+        for row in snapshot.memberships.iter().filter(|row| row.active(time)) {
+            if row
+                .expected_until
+                .as_ref()
+                .is_some_and(|until| time >= until)
+            {
+                findings.push(Finding::OverdueMembership {
+                    edge: super::MembershipOrigin {
+                        group: row.group.clone(),
+                        member: row.member.clone(),
+                        origin: origin(&row.id),
+                    },
+                });
+            }
+            if missing(&row.member) {
+                findings.push(Finding::PrincipalMissingFromDirectory {
+                    principal: row.member.clone(),
+                    origin: origin(&row.id),
+                });
+            }
+        }
+        for row in snapshot.grants.iter().filter(|row| row.active(time)) {
+            if missing(&row.grantee) {
+                findings.push(Finding::PrincipalMissingFromDirectory {
+                    principal: row.grantee.clone(),
+                    origin: origin(&row.id),
+                });
+            }
+        }
+    }
+    findings
+}
+
+pub(super) fn withdrawals(previous: &PointReport<'_>, current: &mut PointReport<'_>) {
+    let before = access_map(&previous.approved);
+    let approved = access_map(&current.approved);
+    let configured = access_map(&current.configured);
+    let covered = complete(current);
+    for (access, old) in before {
+        if old != Decision::Allow
+            || approved
+                .get(&access)
+                .copied()
+                .unwrap_or(current.approved.absence)
+                != Decision::Deny
+        {
+            continue;
+        }
+        match configured
+            .get(&access)
+            .copied()
+            .unwrap_or(current.configured.absence)
+        {
+            Decision::Allow => current.findings.push(Finding::MissingRemoval { access }),
+            Decision::Deny if covered => (),
+            Decision::Deny | Decision::Unknown => current
+                .findings
+                .push(Finding::WithdrawalUnproven { access }),
+        }
+    }
+}
+
+#[implements("FR-270-AC-3")]
+pub(super) fn bindings(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+) -> Vec<BindingChange> {
+    let by_governed: BTreeMap<_, _> = current
+        .bindings
+        .iter()
+        .map(|pair| (&pair.governed_asset, pair))
+        .collect();
+    let by_security: BTreeMap<_, _> = current
+        .bindings
+        .iter()
+        .map(|pair| (&pair.security_asset, pair))
+        .collect();
+    let mut changes = BTreeSet::new();
+    for before in &previous.bindings {
+        let matches = [
+            by_governed.get(&before.governed_asset),
+            by_security.get(&before.security_asset),
+        ];
+        for after in matches.into_iter().flatten() {
+            if before != *after {
+                changes.insert(BindingChange {
+                    before: before.clone(),
+                    after: (*after).clone(),
+                });
+            }
+        }
+    }
+    changes.into_iter().collect()
+}
+
+#[implements("FR-270-AC-4", "FR-270-AC-5")]
+pub(super) fn decisions(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+    bindings: &[BindingChange],
+) -> Vec<AccessDelta> {
+    let before = access_map(&previous.configured);
+    let after = access_map(&current.configured);
+    let keys: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    let incomplete_assets: BTreeSet<_> = bindings
+        .iter()
+        .flat_map(|change| [&change.before.security_asset, &change.after.security_asset])
+        .collect();
+    let inventory: BTreeMap<_, _> = previous
+        .bindings
+        .iter()
+        .chain(&current.bindings)
+        .map(|pair| (&pair.security_asset, &pair.governed_asset))
+        .collect();
+    let covered = complete(current);
+    keys.into_iter()
+        .filter_map(|key| {
+            let before = before
+                .get(key)
+                .copied()
+                .unwrap_or(previous.configured.absence);
+            let after = after
+                .get(key)
+                .copied()
+                .unwrap_or(current.configured.absence);
+            let binding_changed = incomplete_assets.contains(&key.security_asset);
+            let change = match (before, after) {
+                (Decision::Allow, Decision::Deny) if covered && !binding_changed => {
+                    AccessChange::Removed
+                }
+                (Decision::Allow, Decision::Deny | Decision::Unknown) => {
+                    AccessChange::RemovalUnproven
+                }
+                (Decision::Deny, Decision::Allow) if !binding_changed => AccessChange::Added,
+                _ if before == after => return None,
+                _ => AccessChange::DecisionChanged,
+            };
+            Some(AccessDelta {
+                access: key.clone(),
+                governed_asset: if binding_changed {
+                    None
+                } else {
+                    inventory.get(&key.security_asset).map(|id| (*id).clone())
+                },
+                before,
+                after,
+                change,
+            })
+        })
+        .collect()
+}
+
+fn snapshot_rows(snapshot: Option<&Snapshot>) -> BTreeMap<(u8, &str), RowValue<'_>> {
+    let mut rows = BTreeMap::new();
+    if let Some(snapshot) = snapshot {
+        rows.extend(
+            snapshot
+                .accounts
+                .iter()
+                .map(|row| ((0, row.principal.as_str()), RowValue::Account(row))),
+        );
+        rows.extend(
+            snapshot
+                .memberships
+                .iter()
+                .map(|row| ((1, row.id.as_str()), RowValue::Membership(row))),
+        );
+        rows.extend(
+            snapshot
+                .grants
+                .iter()
+                .map(|row| ((2, row.id.as_str()), RowValue::Grant(row))),
+        );
+    }
+    rows
+}
+
+#[implements("FR-270-AC-4", "FR-270-AC-5")]
+pub(super) fn rows<'history>(
+    previous: &PointReport<'history>,
+    current: &PointReport<'history>,
+) -> Vec<RowDelta<'history>> {
+    let mut differences = Vec::new();
+    for (before, after) in previous.sources.iter().zip(&current.sources) {
+        let old_rows = snapshot_rows(before.snapshot);
+        let new_rows = snapshot_rows(after.snapshot);
+        let keys: BTreeSet<_> = old_rows.keys().chain(new_rows.keys()).collect();
+        for key in keys {
+            let old = old_rows.get(key).copied();
+            let new = new_rows.get(key).copied();
+            let change = match (old, new) {
+                (None, Some(_)) => RowChange::Added,
+                (Some(_), None) if after.coverage == Coverage::Complete => RowChange::Removed,
+                (Some(_), None) => RowChange::RemovalUnproven,
+                (Some(old), Some(new)) if old != new => RowChange::Changed,
+                _ => continue,
+            };
+            differences.push(RowDelta {
+                source: after.source.clone(),
+                id: key.1.to_owned(),
+                before: old,
+                after: new,
+                change,
+            });
+        }
+    }
+    differences
+}

@@ -94,6 +94,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("dossier", crate::dossier::ABOUT),
     ("effective-access", crate::effective_access::ABOUT),
+    ("entitlement-snapshots", crate::entitlement_snapshots::ABOUT),
     ("events", crate::events::ABOUT),
     (
         "evidence",

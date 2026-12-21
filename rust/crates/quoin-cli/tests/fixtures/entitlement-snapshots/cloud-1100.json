@@ -1,0 +1,49 @@
+{
+  "schema": "quoin.entitlement-snapshot/v1",
+  "export_id": "cloud-1100",
+  "tenant": "cedar",
+  "source_authority": "cedar-cloud",
+  "source_kind": "cloud_iam",
+  "effective_at": "2026-12-21T11:00:00Z",
+  "captured_at": "2026-12-21T11:05:00Z",
+  "fresh_until": "2026-12-21T15:00:00Z",
+  "completeness": "complete",
+  "accounts": [],
+  "memberships": [],
+  "grants": [
+    {
+      "id": "cloud-direct-read",
+      "grantee": "ix://example/directory/VENDOR",
+      "asset": {
+        "governed_asset": "ix://example/cloud/INVENTORY",
+        "security_asset": "ix://example/cloud/CONTROL"
+      },
+      "action": "read",
+      "decision": "allow",
+      "effective_at": "2026-12-21T09:00:00Z",
+      "revoked_at": "2026-12-21T11:00:00Z"
+    },
+    {
+      "id": "cloud-nested-read",
+      "grantee": "ix://example/directory/OPERATORS",
+      "asset": {
+        "governed_asset": "ix://example/cloud/INVENTORY",
+        "security_asset": "ix://example/cloud/CONTROL"
+      },
+      "action": "read",
+      "decision": "allow",
+      "effective_at": "2026-12-21T09:00:00Z"
+    },
+    {
+      "id": "cloud-command",
+      "grantee": "ix://example/directory/VENDOR",
+      "asset": {
+        "governed_asset": "ix://example/cloud/INVENTORY",
+        "security_asset": "ix://example/cloud/CONTROL"
+      },
+      "action": "operate",
+      "decision": "allow",
+      "effective_at": "2026-12-21T11:00:00Z"
+    }
+  ]
+}
