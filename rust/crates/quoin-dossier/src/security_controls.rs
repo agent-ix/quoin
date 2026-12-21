@@ -107,6 +107,7 @@ fn render_security_controls_with_clauses(
     let permissions = by_kind("permission");
     let audit_events = by_kind("audit_event");
     let classifications = by_kind("data_classification");
+    let assets = by_kind("governed_asset");
     let mut flows = by_kind("connection");
     flows.extend(by_kind("data_sink"));
     flows.sort_by(|left, right| crate::order::dossier_cmp(&left.id, &right.id));
@@ -118,6 +119,7 @@ fn render_security_controls_with_clauses(
     render_permissions(&permissions, &roles, member_identity, &mut body, &mut gaps);
     render_audit_events(&audit_events, &mut body, &mut gaps);
     render_classifications(&classifications, &mut body);
+    render_assets(&assets, &mut body);
     render_flows(
         &flows,
         &controls,
@@ -372,6 +374,64 @@ fn render_classifications(classifications: &[&Document], body: &mut String) {
         );
     }
     body.push('\n');
+}
+
+/// The asset inventory: each governed asset's kind, location, criticality,
+/// life-cycle state and owning unit, exactly as written. An absent value is
+/// `not stated`; DOS-SEC never derives one.
+#[implements("FR-249-AC-13")]
+fn render_assets(assets: &[&Document], body: &mut String) {
+    body.push_str("## Assets\n\n");
+    if assets.is_empty() {
+        body.push_str(NONE_IN_SCOPE);
+        return;
+    }
+    body.push_str(
+        "| Asset | Title | Kind | Location | Criticality | Life cycle | Owner |\n\
+         | --- | --- | --- | --- | --- | --- | --- |\n",
+    );
+    for asset in assets {
+        let mut owners = edge_targets(asset, "owned_by_unit");
+        owners.extend(table_targets(asset, "owned_by_unit"));
+        owners.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+        owners.dedup();
+        let _ = writeln!(
+            body,
+            "| {} | {} | {} | {} | {} | {} | {} |",
+            cell(&asset.id),
+            cell(&title(asset)),
+            cell(&field_text(asset, "asset_kind")),
+            cell(&field_text(asset, "location")),
+            cell(&field_text(asset, "criticality")),
+            cell(&field_text(asset, "lifecycle")),
+            cell(&join_or_not_stated(&owners)),
+        );
+    }
+    body.push('\n');
+}
+
+/// The targets of one verb in a document's `## Relationships` table.
+fn table_targets(document: &Document, verb: &str) -> Vec<String> {
+    let Some(table) = document.tables.get("Relationships") else {
+        return Vec::new();
+    };
+    let column = |name: &str| {
+        table
+            .headers
+            .iter()
+            .position(|header| header.trim().eq_ignore_ascii_case(name))
+    };
+    let (Some(verb_at), Some(target_at)) = (column("Verb"), column("Target")) else {
+        return Vec::new();
+    };
+    table
+        .rows
+        .iter()
+        .filter(|row| row.get(verb_at).is_some_and(|value| value.trim() == verb))
+        .filter_map(|row| row.get(target_at))
+        .map(|target| target.trim().to_owned())
+        .filter(|target| !target.is_empty())
+        .collect()
 }
 
 #[implements("FR-249-AC-5")]
@@ -849,6 +909,63 @@ mod tests {
             "| CTRL-1 | CTRL-1 title | nist/sp800-53@5.2.0 AC-3, owasp/asvs@5.0.0 V8.1.1 | effective | not stated | FR-1 | not stated | CONN-1 |"
         ));
         assert!(generated.gaps.is_empty(), "{:?}", generated.gaps);
+    }
+
+    #[trace("FR-249-AC-13")]
+    #[test]
+    fn governed_assets_render_as_the_inventory_as_written() {
+        let mut laptop = document(
+            "LAPTOP",
+            "governed_asset",
+            json!({
+                "title": "Engineering laptop",
+                "asset_kind": "endpoint",
+                "location": "device-inventory",
+                "criticality": "high",
+                "lifecycle": "in-use"
+            }),
+            &[],
+        );
+        laptop.tables.insert(
+            "Relationships".to_owned(),
+            Table {
+                headers: ["Name", "Verb", "Target", "Multiplicity"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                rows: vec![
+                    [
+                        "owner",
+                        "owned_by_unit",
+                        "ix://example-org/example-kb/UNIT",
+                        "1",
+                    ]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ],
+            },
+        );
+        let bare = document(
+            "REPO",
+            "governed_asset",
+            json!({"asset_kind": "repository"}),
+            &[],
+        );
+        let mut records = supporting_records();
+        records.push(control(
+            "CTRL-1",
+            &[("nist/sp800-53@5.2.0", "CM-8")],
+            "effective",
+            &[("FR-1", "implements"), ("CONN-1", "protects")],
+        ));
+        records.extend([laptop, bare]);
+        let generated = render_security_controls(&corpus(records)).unwrap();
+        assert!(generated.body.contains(
+            "| LAPTOP | Engineering laptop | endpoint | device-inventory | high | in-use | ix://example-org/example-kb/UNIT |"
+        ), "{}", generated.body);
+        assert!(generated.body.contains(
+            "| REPO | not stated | repository | not stated | not stated | not stated | not stated |"
+        ));
+        assert_eq!(generated.gaps.len(), 0, "{:?}", generated.gaps);
     }
 
     #[trace("FR-249-AC-2")]

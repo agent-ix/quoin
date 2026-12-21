@@ -38,8 +38,8 @@ whether access is least privilege, or whether a clause is satisfied.
 
 ## Inputs
 
-- Records of the types `control`, `role`, `permission`, `audit_event`, `data_classification`, `connection` and
-  `data_sink` in the selected scope, read through `quoin-quire` with the run's modules.
+- Records of the types `control`, `role`, `permission`, `audit_event`, `data_classification`, `connection`,
+  `data_sink` and `governed_asset` (spec-objects-governance FR-012) in the selected scope, read through `quoin-quire` with the run's modules.
 - `DossierDocument` with `document_kind: security-controls` (spec-artifacts-process FR-018).
 
 ## Outputs
@@ -54,6 +54,7 @@ rendered `not stated` and do not affect completeness. Nothing is inferred from a
 verification-evidence and audit-retention source contracts are unresolved by the current security record schemas; the
 document SHALL NOT infer either from effectiveness, event fields or unrelated records. PLAT-2470 tracks those upstream
 contracts, so this projection remains partial until that blocker is resolved.
+For the Assets section, an absent value is written `not stated` and adds no gap.
 
 | Section | Row | Source |
 |---|---|---|
@@ -62,6 +63,7 @@ contracts, so this projection remains partial until that blocker is resolved.
 | Permissions | one row per `permission` | `id`; `title`; frontmatter `resource` and `verb`; in-scope roles whose `grants` edges name it |
 | Audit events | one row per `audit_event` | `id`; `title`; frontmatter `source` |
 | Data classifications | one row per `data_classification` | `id`; `title`; frontmatter `level` and `regulated_categories` |
+| Assets | one row per `governed_asset` | `id`; `title`; frontmatter `asset_kind`, `location`, `criticality` and `lifecycle`; `owned_by_unit` targets from edges or the `Relationships` table |
 | Data flows | one row per `connection` and `data_sink` | `id`; `title`; only `carries` edges that resolve to an in-scope `data_classification`; in-scope controls whose `protects` edges name it |
 
 For a submission run, the set of applicable clauses is the set of `binding` clauses in the supplied
@@ -73,7 +75,7 @@ For a submission run, the set of applicable clauses is the set of `binding` clau
 ### Document layout
 
 - `DOS-SEC.md` SHALL contain, in this order, the sections `Controls`, `Roles`, `Permissions`, `Audit events`,
-  `Data classifications` and `Data flows`, each a table with rows in dossier id order. A section with no records SHALL
+  `Data classifications`, `Assets` and `Data flows`, each a table with rows in dossier id order. A section with no records SHALL
   say `None in the selected scope.`
 - Clause mappings SHALL be written as `<set> <clause>` with the set key exactly as authored, so a reader can match them
   to a clause set. Quoin SHALL NOT write clause titles or text.
@@ -129,6 +131,7 @@ Each gap names the record it is about.
 | FR-249-AC-10 | With a submission applicability input, a binding clause listed by a `security-controls` section and absent from all in-scope control mappings yields `clause_without_control`; a clause with an exact mapping does not. | Test |
 | FR-249-AC-11 | A valid authored security-record scope selected through `--submission` reads control, audit, role, permission, classification and flow records, writes their DOS-SEC rows, and reports the document and package status from its gaps. | Test |
 | FR-249-AC-12 | For a one-member security-record source with caller-declared `--scope-identity ORG/REPO`, a well-formed `ix://` relationship resolves only when its repository authority matches that identity using ASCII case folding; its path-qualified trailing artifact ID resolves to the in-scope record. A foreign repository remains unresolved. Without a declared identity, qualified targets follow FR-085-AC-10 lexical trailing-ID resolution. | Test |
+| FR-249-AC-13 | A governed asset renders its kind, location, criticality, life cycle and owning unit as written; an asset with only a kind renders `not stated` for the rest and adds no gap. | Test |
 
 ## Dependencies
 

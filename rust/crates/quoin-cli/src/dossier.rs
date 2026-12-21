@@ -509,6 +509,7 @@ fn security_controls_source(
             "data_classification",
             "connection",
             "data_sink",
+            "governed_asset",
         ],
     )
     .map_err(|error| quoin_dossier::SourceFailure {
