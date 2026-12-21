@@ -50,6 +50,7 @@ Select each document with `--doc`. These documents read the repository's records
 | `anomalies` | Unresolved anomalies |
 | `vulnerability-management-plan` | Vulnerability management plan |
 | `security-controls` | Security controls, access and data flows |
+| `incidents` | Incidents, notices and recovery |
 
 These documents also read a further input:
 

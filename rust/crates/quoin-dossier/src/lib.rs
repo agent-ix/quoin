@@ -21,6 +21,7 @@ mod engine;
 mod error;
 mod export;
 mod gap;
+mod incidents;
 mod markdown;
 mod order;
 mod product;
@@ -118,6 +119,7 @@ fn builtin_generators(sources: Sources) -> Vec<Box<dyn Generator>> {
             sources.security_controls,
         )),
         Box::new(approval_trail::ApprovalTrailGenerator),
+        Box::new(incidents::IncidentsGenerator(sources.incidents)),
     ];
     #[cfg(feature = "test-stubs")]
     let generators = {
@@ -162,14 +164,37 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "test-stubs"))]
+    fn shipped_id(kind: &str) -> Option<&'static str> {
+        builtin_registry(crate::testing::sources())
+            .unwrap()
+            .specs()
+            .find(|spec| spec.kind == kind)
+            .map(|spec| spec.id)
+    }
+
+    #[cfg(not(feature = "test-stubs"))]
+    #[trace("FR-250-AC-7")]
+    #[test]
+    fn the_shipped_registry_holds_the_approval_trail() {
+        assert_eq!(shipped_id("approval-trail"), Some("DOS-APPR"));
+    }
+
+    #[cfg(not(feature = "test-stubs"))]
+    #[trace("FR-251-AC-7")]
+    #[test]
+    fn the_shipped_registry_holds_the_incidents_document() {
+        assert_eq!(shipped_id("incidents"), Some("DOS-INC"));
+    }
+
     /// Shipped documents register in bundle order.
     #[cfg(not(feature = "test-stubs"))]
     #[trace("FR-191-AC-23")]
     #[trace("FR-249-AC-7")]
     #[test]
-    fn the_shipped_registry_holds_the_nineteen_documents() {
+    fn the_shipped_registry_holds_the_twenty_documents() {
         let registry = builtin_registry(crate::testing::sources()).unwrap();
-        assert_eq!(registry.specs().count(), 19);
+        assert_eq!(registry.specs().count(), 20);
         let kinds: Vec<_> = registry.specs().map(|spec| spec.kind).collect();
         assert_eq!(
             kinds,
@@ -192,7 +217,8 @@ mod tests {
                 "records-of-processing",
                 "vulnerability-management-plan",
                 "security-controls",
-                "approval-trail"
+                "approval-trail",
+                "incidents"
             ]
         );
         let security_controls = registry

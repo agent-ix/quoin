@@ -39,7 +39,8 @@ description (`device-description`, `DOS-DEV`), specified in
 `records-of-processing` (`DOS-ROP`), specified in [FR-207](./FR-207-dossier-records-of-processing-content.md).
 The security controls document is `security-controls` (`DOS-SEC`), specified in
 [FR-249](./FR-249-dossier-security-controls.md). The approval trail document is `approval-trail`
-(`DOS-APPR`), specified in [FR-250](./FR-250-dossier-approval-trail.md).
+(`DOS-APPR`), specified in [FR-250](./FR-250-dossier-approval-trail.md). The incidents document is `incidents`
+(`DOS-INC`), specified in [FR-251](./FR-251-dossier-incidents.md).
 A document kind becomes selectable for generation when its generator is registered; the command frame can ship before later
 generators. `records-of-processing` carries no version in its own content; `generate`, `check` and `export` all accept it, `generate` and `check` need no `--version` for it, and `export` takes its identity from `--release`: an unfiltered `export` includes it only when `--release` is given, and an explicit selection of it needs `--release`.
 
@@ -99,7 +100,7 @@ generators. `records-of-processing` carries no version in its own content; `gene
 
 ### Module selection
 
-The documents that read record types from modules are `srs`, `architecture`, `trace-matrix`, `verification-report`, `risk-management`, `risk-management-plan`, `threat-model`, `records-of-processing`, `vulnerability-management-plan`, `software-design-specification` and `security-controls`.
+The documents that read record types from modules are `srs`, `architecture`, `trace-matrix`, `verification-report`, `risk-management`, `risk-management-plan`, `threat-model`, `records-of-processing`, `vulnerability-management-plan`, `software-design-specification`, `security-controls` and `incidents`.
 
 - If `--module` is given, `generate`, `check` and `export` SHALL read record types from exactly those module roots.
 - If no `--module` is given and `<scope>/manifest.yaml` exists, they SHALL read record types from the scope's own module.
@@ -113,7 +114,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 
 ### Sources and failure
 
-- A source is one of the record readers named in FR-192 to FR-207 or FR-233: `requirements`, `design-join`, `design-matrix`, `systems-records`, `matrix`, `discharge`, `soup-report`, `anomaly-report`, `risk-summary`, `risk-advise`, `acceptability-policy`, `release-snapshot`, `release-verify`, `approval-trail`, `threat-model-records`, `flow-findings`, `processing-activities`, `modules` (the module selection), and product-source JSON records. A source is a library operation of the Quoin workspace or an explicitly supplied EA result and gives the same result as its named source command, except as FR-195 states for approval-class clauses.
+- A source is one of the record readers named in FR-192 to FR-207 or FR-233: `requirements`, `design-join`, `design-matrix`, `systems-records`, `matrix`, `discharge`, `soup-report`, `anomaly-report`, `risk-summary`, `risk-advise`, `acceptability-policy`, `release-snapshot`, `release-verify`, `approval-trail`, `incident-records`, `threat-model-records`, `flow-findings`, `processing-activities`, `modules` (the module selection), and product-source JSON records. A source is a library operation of the Quoin workspace or an explicitly supplied EA result and gives the same result as its named source command, except as FR-195 states for approval-class clauses.
 - `generate`, `check` and `export` SHALL compute every selected document in memory before they write or compare anything.
 - If a source fails, the command SHALL exit 3, SHALL name the failed source and its error in `source_failure`, and SHALL write nothing.
 - The `threat-model` and `records-of-processing` flow findings SHALL fail their source when an archetype or manifest of a selected module does not load. An advisory module-load diagnostic, such as `UnknownEdgeType` or `semantic.unused-import`, SHALL NOT fail the source.
