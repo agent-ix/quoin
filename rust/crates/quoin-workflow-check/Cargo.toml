@@ -30,6 +30,9 @@ tar = { workspace = true }
 tempfile = { workspace = true }
 quoin-test-support = { path = "../quoin-test-support" }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+
 [dev-dependencies]
 ix-trace-rs = { workspace = true }
 serde_yaml_ng = { package = "yaml_serde", version = "=0.10.7" }
