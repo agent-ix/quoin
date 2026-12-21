@@ -3262,6 +3262,7 @@ dependencies = [
  "quoin-dossier",
  "quoin-events",
  "quoin-evidence",
+ "quoin-evidence-check",
  "quoin-graph-analysis",
  "quoin-jsonschema",
  "quoin-measurement",
@@ -3438,6 +3439,17 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "quoin-evidence-check"
+version = "0.44.0"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]

@@ -160,6 +160,7 @@ pub(crate) fn command() -> Command {
                     .required(true),
                 ),
         )
+        .subcommand(crate::dossier_evidence_check::command())
         .subcommand(selectors(Command::new("generate").about(
             "Write the selected dossier documents; never calls quire export",
         )))
@@ -197,6 +198,9 @@ pub(crate) fn command() -> Command {
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if let Some(("assurance-report", selected)) = arguments.subcommand() {
         return run_assurance_report(selected);
+    }
+    if let Some(("evidence-check", selected)) = arguments.subcommand() {
+        return Ok(crate::dossier_evidence_check::run(selected));
     }
     let registry = builtin_registry(quoin_dossier::Sources {
         matrix: Arc::new(CliMatrix),

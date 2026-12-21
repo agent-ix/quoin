@@ -99,6 +99,7 @@ quoin-dossier = { path = "crates/quoin-dossier" }
 quoin-soup = { path = "crates/quoin-soup" }
 quoin-evidence = { path = "crates/quoin-evidence" }
 quoin-events = { path = "crates/quoin-events" }
+quoin-evidence-check = { path = "crates/quoin-evidence-check" }
 quoin-evidence-types = { path = "crates/quoin-evidence-types" }
 quoin-finding-types = { path = "crates/quoin-finding-types" }
 quoin-graph-analysis = { path = "crates/quoin-graph-analysis" }
