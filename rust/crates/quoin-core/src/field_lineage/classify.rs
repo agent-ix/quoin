@@ -67,6 +67,7 @@ fn state(walk: &mut Walk<'_>, field: Address, active: &mut BTreeSet<Address>) ->
     }
 }
 
+#[implements("FR-269-AC-2", "FR-269-AC-3")]
 fn substitutions(
     walk: &mut Walk<'_>,
     mapping: &Mapping,
@@ -89,45 +90,32 @@ fn substitutions(
     let mut ambiguous = BTreeSet::new();
     for decision in decisions {
         let record = walk.corpus.record(&decision);
-        match text(record, "status") {
-            Some("proposed" | "rejected") => continue,
-            Some("approved") => {}
-            _ => {
-                walk.gap(LineageGapCode::UnresolvedReclassification, &decision);
-                return BTreeMap::new();
-            }
+        let status = text(record, "status");
+        if matches!(status, Some("proposed" | "rejected")) {
+            continue;
         }
-
-        let Some((from, to)) = approved_classes(walk, &decision) else {
+        let Some(from) = unique_declared_target(walk, &decision, RECLASSIFIES_FROM.name).cloned()
+        else {
             walk.gap(LineageGapCode::UnresolvedReclassification, &decision);
             return BTreeMap::new();
         };
-        if !active.contains(&from) {
+        let to = unique_declared_target(walk, &decision, RECLASSIFIES_TO.name).cloned();
+        if let Some(to) = to
+            && status == Some("approved")
+            && record.is_some_and(approved_premises)
+            && active.contains(&from)
+        {
+            if approved.insert(from.clone(), (decision, to)).is_some() {
+                ambiguous.insert(from);
+                walk.gap(LineageGapCode::UnresolvedReclassification, &mapping.address);
+            }
+        } else {
             walk.gap(LineageGapCode::UnresolvedReclassification, &decision);
-            continue;
-        }
-        if approved.insert(from.clone(), (decision, to)).is_some() {
             ambiguous.insert(from);
         }
     }
-    if !ambiguous.is_empty() {
-        walk.gap(LineageGapCode::UnresolvedReclassification, &mapping.address);
-        approved.retain(|class, _| !ambiguous.contains(class));
-    }
+    approved.retain(|class, _| !ambiguous.contains(class));
     approved
-}
-
-fn approved_classes(walk: &Walk<'_>, decision: &Address) -> Option<(Address, Address)> {
-    let record = walk.corpus.record(decision)?;
-    if !approved_premises(record)
-        || declared_count(Some(record), RECLASSIFIES_FROM.name) != 1
-        || declared_count(Some(record), RECLASSIFIES_TO.name) != 1
-    {
-        return None;
-    }
-    let from = unique_target(walk, decision, RECLASSIFIES_FROM.name)?;
-    let to = unique_target(walk, decision, RECLASSIFIES_TO.name)?;
-    Some((from.clone(), to.clone()))
 }
 
 fn approved_premises(record: &Record) -> bool {
@@ -154,7 +142,14 @@ fn approved_premises(record: &Record) -> bool {
             })
 }
 
-fn unique_target<'a>(walk: &'a Walk<'_>, address: &Address, name: &str) -> Option<&'a Address> {
+fn unique_declared_target<'a>(
+    walk: &'a Walk<'_>,
+    address: &Address,
+    name: &str,
+) -> Option<&'a Address> {
+    if declared_count(walk.corpus.record(address), name) != 1 {
+        return None;
+    }
     let mut matches = context(walk, address, name);
     let first = reached(matches.next()?)?;
     matches.next().is_none().then_some(first)

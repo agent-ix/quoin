@@ -81,13 +81,16 @@ impl Record {
     }
 }
 
+type Relations = BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>>;
+
 /// An immutable corpus prepared once for repeated path queries.
 pub struct Corpus {
     modules: PathQueryModules,
     index: Option<PathQueryCorpus>,
     members: Vec<QueryMember>,
     records: BTreeMap<Address, Option<Record>>,
-    incoming: BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>>,
+    incoming: Relations,
+    outgoing: Relations,
 }
 
 impl Corpus {
@@ -193,7 +196,8 @@ impl Corpus {
             ));
         }
         let members: Vec<_> = members.into_values().collect();
-        let mut incoming: BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>> = BTreeMap::new();
+        let mut incoming = Relations::new();
+        let mut outgoing = Relations::new();
         let index = if corpus.is_empty() {
             None
         } else {
@@ -214,11 +218,17 @@ impl Corpus {
                     && records.get(&to).is_some_and(Option::is_some)
                 {
                     incoming
-                        .entry(to)
+                        .entry(to.clone())
                         .or_default()
                         .entry(edge.edge_type.clone())
                         .or_default()
-                        .insert(from);
+                        .insert(from.clone());
+                    outgoing
+                        .entry(from)
+                        .or_default()
+                        .entry(edge.edge_type.clone())
+                        .or_default()
+                        .insert(to);
                 }
             }
             Some(PathQueryCorpus::from_spec(&spec, &registry, &members)?)
@@ -229,6 +239,7 @@ impl Corpus {
             members,
             records,
             incoming,
+            outgoing,
         })
     }
 
@@ -251,6 +262,17 @@ impl Corpus {
     pub fn related_sources(&self, target: &Address, verb: &str) -> impl Iterator<Item = &Address> {
         self.incoming
             .get(target)
+            .and_then(|edges| edges.get(verb))
+            .into_iter()
+            .flatten()
+    }
+
+    /// Targets of a resolved corpus relation whose endpoints are unique.
+    ///
+    /// Use a typed path query for occurrence witnesses and policy traversal.
+    pub fn related_targets(&self, source: &Address, verb: &str) -> impl Iterator<Item = &Address> {
+        self.outgoing
+            .get(source)
             .and_then(|edges| edges.get(verb))
             .into_iter()
             .flatten()

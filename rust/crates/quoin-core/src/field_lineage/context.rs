@@ -4,13 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Record};
+use quoin_quire::paths::{Address, Direction::Reverse, Record};
 
 use super::types::{Declaration, LineageError, LineageGapCode};
 use super::walk::{
     APPROVED_CHANGE, Branch, CLASSIFICATION, CROSSES, DELIVERS, LOCATION_OF, RECLASSIFIES_FROM,
     RECLASSIFIES_TO, VIA, Walk, declared_count, reached,
 };
+
+const SCOPE: &str = "scopes_field_lineage";
 
 #[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
 pub(super) fn enrich(
@@ -39,27 +41,53 @@ pub(super) fn enrich(
         walk.links(&field, CLASSIFICATION)?;
         scoped_connections.extend(
             walk.corpus
-                .related_sources(&field, "scopes_field_lineage")
+                .related_sources(&field, SCOPE)
                 .filter(|address| kind(walk, address) == Some("connection"))
                 .cloned(),
         );
     }
 
+    let seed_connections: BTreeSet<_> = walk
+        .context
+        .get(&walk.request.seed)
+        .into_iter()
+        .flatten()
+        .filter(|path| {
+            path.hops
+                .first()
+                .is_some_and(|hop| hop.step == DELIVERS.name && hop.direction == Reverse)
+        })
+        .filter_map(reached)
+        .filter(|address| kind(walk, address) == Some("connection"))
+        .cloned()
+        .collect();
+    scoped_connections.extend(
+        seed_connections
+            .iter()
+            .filter(|connection| {
+                walk.corpus
+                    .related_targets(connection, SCOPE)
+                    .any(|address| kind(walk, address) == Some("data_field"))
+            })
+            .cloned(),
+    );
     let connections = mapping_context(walk, mappings)?;
     for connection in scoped_connections {
         if walk.links(&connection, VIA.reversed())?.is_empty() {
             walk.gap(LineageGapCode::MissingConnectionMapping, &connection);
         }
     }
-    for connection in connections {
-        walk.links(&connection, CROSSES)?;
-        walk.links(&connection, CLASSIFICATION)?;
-        destinations.extend(
-            walk.links(&connection, DELIVERS)?
-                .iter()
-                .filter_map(reached)
-                .cloned(),
-        );
+    for connection in connections.union(&seed_connections) {
+        walk.links(connection, CROSSES)?;
+        walk.links(connection, CLASSIFICATION)?;
+        if connections.contains(connection) {
+            destinations.extend(
+                walk.links(connection, DELIVERS)?
+                    .iter()
+                    .filter_map(reached)
+                    .cloned(),
+            );
+        }
     }
 
     let parts: Vec<_> = destinations

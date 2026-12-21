@@ -104,7 +104,7 @@ pub(super) struct Walk<'a> {
 }
 
 impl<'a> Walk<'a> {
-    pub fn new(corpus: &'a Corpus, request: &'a LineageRequest) -> Self {
+    pub(super) fn new(corpus: &'a Corpus, request: &'a LineageRequest) -> Self {
         Self {
             corpus,
             request,
@@ -122,7 +122,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    pub fn gap(&mut self, code: LineageGapCode, address: &Address) {
+    pub(super) fn gap(&mut self, code: LineageGapCode, address: &Address) {
         self.gaps.insert(LineageGap {
             code,
             address: address.clone(),
@@ -148,7 +148,11 @@ impl<'a> Walk<'a> {
         Ok(report.paths)
     }
 
-    pub fn links(&mut self, seed: &Address, step: Step) -> Result<Vec<PathWitness>, LineageError> {
+    pub(super) fn links(
+        &mut self,
+        seed: &Address,
+        step: Step,
+    ) -> Result<Vec<PathWitness>, LineageError> {
         // Keep per-seed lookups separate so incomplete context remains attributable.
         let paths = self.search(std::slice::from_ref(seed), std::slice::from_ref(&step))?;
         self.context
@@ -159,7 +163,7 @@ impl<'a> Walk<'a> {
     }
 
     #[implements("FR-269-AC-1", "FR-269-AC-2", "FR-269-AC-3")]
-    pub fn seeds(&mut self) -> Result<(BTreeSet<Address>, Vec<PathWitness>), LineageError> {
+    pub(super) fn seeds(&mut self) -> Result<(BTreeSet<Address>, Vec<PathWitness>), LineageError> {
         let seed = &self.request.seed;
         let kind = self.corpus.record(seed).and_then(Record::kind);
         let mut attached = Vec::new();
@@ -174,6 +178,7 @@ impl<'a> Walk<'a> {
 
         attached.extend(self.search(std::slice::from_ref(seed), &[LOCATION_OF.reversed()])?);
         if kind == Some("data_sink") {
+            self.links(seed, DELIVERS.reversed())?;
             attached.extend(self.search(
                 std::slice::from_ref(seed),
                 &[DELIVERS.reversed(), VIA.reversed(), MAPS_TO],
@@ -239,7 +244,10 @@ impl<'a> Walk<'a> {
     }
 
     #[implements("FR-269-AC-4")]
-    pub fn branches(&mut self, seeds: BTreeSet<Address>) -> Result<Vec<Branch>, LineageError> {
+    pub(super) fn branches(
+        &mut self,
+        seeds: BTreeSet<Address>,
+    ) -> Result<Vec<Branch>, LineageError> {
         let mut paths = Vec::new();
         for seed in seeds {
             if !self.branch(

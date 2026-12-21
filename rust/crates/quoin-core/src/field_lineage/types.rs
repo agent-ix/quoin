@@ -239,6 +239,8 @@ pub enum LineageGapCode {
     UnresolvedReclassification,
     /// A destination has no explicit binding to an access resource.
     MissingAccessBinding,
+    /// An explicit binding endpoint did not resolve in an incomplete snapshot.
+    UnresolvedDestinationBinding,
 }
 
 /// Fatal refusal during lineage evaluation.

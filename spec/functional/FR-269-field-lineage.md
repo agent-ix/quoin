@@ -6,6 +6,7 @@ relationships:
   - {target: "ix://agent-ix/quoin/US-016", type: implements}
   - {target: "ix://agent-ix/quoin/FR-268", type: depends_on}
   - {target: "ix://agent-ix/quire-rs/FR-103", type: depends_on}
+  - {target: "ix://agent-ix/spec-objects-architecture/FR-015", type: depends_on}
   - {target: "ix://agent-ix/spec-objects-architecture/FR-017", type: depends_on}
   - {target: "ix://agent-ix/spec-objects-security/FR-046", type: depends_on}
   - {target: "ix://agent-ix/spec-objects-security/FR-047", type: depends_on}
@@ -24,8 +25,10 @@ paths and distinguish declared flow from allowed access.
 The request SHALL supply a qualified starting address, a direction, a tenant,
 a UTC evaluation instant, bounds, and explicit snapshot members with their
 coverage. A downstream seed SHALL be a `data_field`. An upstream seed SHALL be
-a `data_field`, a field location, or a `data_sink` reached through a
-connection. An upstream recipient is identified by its declared sink address.
+a `data_field`, `data_schema`, `part`, or `data_sink`. For an upstream
+location, Quoin SHALL find fields through reverse `located_in`. For an
+upstream sink, Quoin SHALL also find fields through an authored delivery
+from a part or from a connection used by a field mapping.
 
 The caller MAY supply destination bindings. Each binding names one qualified
 location or sink, one Security asset and one operational action. The access
@@ -62,16 +65,22 @@ traversed FR-103 relation and the source location of each reported record.
   Along each mapping it SHALL carry forward each existing class, except
   for an unambiguous, matching substitution supported by an approved
   FR-047 record. An incomplete, conflicting or unresolved decision SHALL
-  leave the affected source class in place. For a proposed or rejected decision,
+  leave the affected source class in place. When the decision has a unique
+  resolved source class, Quoin SHALL retain unrelated valid substitutions.
+  When the affected source class cannot be identified, Quoin SHALL
+  retain all original classes on that mapping. For a proposed or rejected decision,
   Quoin SHALL supply no class replacement. Quoin SHALL report a connection or sink
   classification as context separate from field assignments.
 - When a branch lacks a usable mapping endpoint, transform operation,
   location or classification, Quoin SHALL return a gap naming that record.
   When an explicitly scoped connection has no mapping, Quoin SHALL report a coverage gap.
+  Quoin SHALL retain an upstream sink's delivery witness even when the
+  delivering connection supplies no field mapping.
   Quoin SHALL retain source gaps and bounds that suppressed results and mark the report partial.
 - For each reached field location and delivery sink and each additional
   supplied destination binding, Quoin SHALL return the FR-268 resource
-  access report at the request scope and instant when a binding exists.
+  access report at the request scope and instant when both binding endpoints resolve.
+  When a binding endpoint is unresolved in an incomplete snapshot, Quoin SHALL report a gap and withhold access for that destination.
   A reached destination without a binding SHALL have unknown access and
   a named gap. Quoin SHALL mark a destination declared when the trace reaches it,
   absent only when the structural search establishes absence, and otherwise
@@ -85,6 +94,7 @@ traversed FR-103 relation and the source location of each reported record.
 ## Error Conditions
 
 Quoin SHALL refuse an invalid scope, seed kind, destination or access binding, or bounds.
+When a binding endpoint fails to resolve in a complete snapshot, Quoin SHALL refuse the binding.
 Malformed JSON, unknown request fields, invalid roots and fatal
 Quire policy errors SHALL produce no report. A well-formed request against
 unavailable or incomplete snapshots SHALL produce a partial report.
@@ -94,19 +104,19 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | ID | Criteria | Verification |
 |---|---|---|
 | FR-269-AC-1 | A downstream diagnosis trace through a rename recovers the backup, screen, log and AI prompt. The report retains the diagnosis classification, distinct mapping and location occurrences, an authored boundary, declared control, recipient and purpose. | Test |
-| FR-269-AC-2 | An upstream supplier analytics sink recovers T7 and T8 separately. An approved substitution changes only its named source class on the T7 branch. A proposed or conflicting decision leaves the source class on its branch. | Test |
-| FR-269-AC-3 | A missing mapping endpoint, incomplete transform operation, field without a classification and a marked connection without a mapping each yields a distinct gap. Unresolved or ambiguous approvals retain the source class. | Test |
-| FR-269-AC-4 | Both alternatives through a diamond survive when a later edge closes a cycle. The closed branch terminates. Reaching a request bound marks the report partial and retains paths already found. | Test |
-| FR-269-AC-5 | Each modeled destination has a scoped access report or a missing-binding gap. An allowed bound destination outside the trace is marked absent only with complete structural evidence. Partial evidence keeps the declaration unknown. Denied or unknown access never becomes an allowance. | Test |
-| FR-269-AC-6 | The CLI loads explicit module and snapshot roots and emits the reusable report as JSON. An invalid request produces no report. | Test |
+| FR-269-AC-2 | An upstream supplier analytics sink recovers T7 and T8 separately through a connection. Direct field locations and deliveries from a part are also traversable. An approved substitution changes only its named source class. A proposed or conflicting decision leaves the affected class on its branch. | Test |
+| FR-269-AC-3 | A missing mapping endpoint, incomplete transform operation, field without a classification and a marked connection without a mapping each yields a distinct gap. An upstream sink retains the delivery witness for an unmapped connection. An unresolved approval retains the affected source class and preserves an independent valid substitution. | Test |
+| FR-269-AC-4 | Both alternatives through a diamond survive when a later edge closes a cycle. The closed branch terminates. Each reached depth, path or work bound marks the report partial and retains paths already found. | Test |
+| FR-269-AC-5 | Each modeled destination has a scoped access report or a binding gap. An allowed bound destination outside the trace is marked absent only with complete structural evidence. Partial evidence keeps the declaration unknown. An unresolved binding in an incomplete snapshot yields unknown access. Denied or unknown access never becomes an allowance. | Test |
+| FR-269-AC-6 | The CLI loads explicit module and snapshot roots and emits the reusable report as JSON. A malformed request or a binding naming a nonexistent destination in a complete snapshot produces no report. | Test |
 
 ## Dependencies
 
 - [FR-103](ix://agent-ix/quire-rs/FR-103) owns typed structural occurrences,
   source gaps, time, policy and traversal bounds.
 - [Architecture FR-017](ix://agent-ix/spec-objects-architecture/FR-017) owns
-  the field, location, connection and sink vocabulary. Its lineage scope
-  relation supplies coverage context, separate from traversal.
+  field lineage and its scope relation. [FR-015](ix://agent-ix/spec-objects-architecture/FR-015)
+  owns destination sinks and the delivery edges from parts and connections.
 - [Security FR-046](ix://agent-ix/spec-objects-security/FR-046) and
   [FR-047](ix://agent-ix/spec-objects-security/FR-047) own classification
   characteristics and decision records. Security's `protects` relation

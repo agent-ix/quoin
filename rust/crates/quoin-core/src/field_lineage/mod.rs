@@ -11,7 +11,7 @@ mod walk;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, ReportStatus};
+use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
 
 use crate::effective_access::{AccessQuery, AccessRequest, Action, Decision, evaluate};
 
@@ -39,6 +39,7 @@ pub fn trace(corpus: &Corpus, request: &LineageRequest) -> Result<LineageReport,
     let bindings = validate(corpus, request)?;
     let mut walk = Walk::new(corpus, request);
     let (fields, seed_paths) = walk.seeds()?;
+    let unresolved_bindings = validate_binding_sources(&mut walk, &bindings)?;
     let branches = walk.branches(fields)?;
     let reached = context::enrich(&mut walk, &branches)?;
     let paths = branches
@@ -47,7 +48,7 @@ pub fn trace(corpus: &Corpus, request: &LineageRequest) -> Result<LineageReport,
         .collect();
     let controls = context::controls(&walk, &reached);
     let records = context::records(&walk, &seed_paths, &reached, &controls);
-    let destinations = access(&mut walk, &reached, bindings)?;
+    let destinations = access(&mut walk, &reached, &bindings, &unresolved_bindings)?;
     let partial = !walk.path_gaps.is_empty()
         || !walk.gaps.is_empty()
         || !walk.truncation.is_empty()
@@ -140,11 +141,37 @@ fn validate<'a>(
     Ok(bindings)
 }
 
+#[implements("FR-269-AC-5", "FR-269-AC-6")]
+fn validate_binding_sources(
+    walk: &mut Walk<'_>,
+    bindings: &BTreeMap<Address, &DestinationBinding>,
+) -> Result<BTreeSet<Address>, LineageError> {
+    let mut unresolved = BTreeSet::new();
+    for (destination, binding) in bindings {
+        for address in [destination, &binding.asset] {
+            if walk.corpus.record(address).is_some() {
+                continue;
+            }
+            if walk.members.iter().any(|member| {
+                member.repo == address.repo() && member.coverage == Coverage::Complete
+            }) {
+                return Err(LineageError::InvalidRequest(
+                    "destination binding endpoint does not resolve in its complete snapshot",
+                ));
+            }
+            walk.gap(LineageGapCode::UnresolvedDestinationBinding, address);
+            unresolved.insert(destination.clone());
+        }
+    }
+    Ok(unresolved)
+}
+
 #[implements("FR-269-AC-5")]
 fn access(
     walk: &mut Walk<'_>,
     declared: &BTreeSet<Address>,
-    bindings: BTreeMap<Address, &DestinationBinding>,
+    bindings: &BTreeMap<Address, &DestinationBinding>,
+    unresolved_bindings: &BTreeSet<Address>,
 ) -> Result<BTreeMap<Address, DestinationAccess>, LineageError> {
     let structurally_partial = !walk.path_gaps.is_empty()
         || !walk.truncation.is_empty()
@@ -169,8 +196,11 @@ fn access(
         } else {
             DeclarationStatus::Absent
         };
-        let Some(binding) = bindings.get(destination) else {
-            walk.gap(LineageGapCode::MissingAccessBinding, destination);
+        let binding = bindings.get(destination);
+        let Some(binding) = binding.filter(|_| !unresolved_bindings.contains(destination)) else {
+            if binding.is_none() {
+                walk.gap(LineageGapCode::MissingAccessBinding, destination);
+            }
             destinations.insert(
                 destination.clone(),
                 DestinationAccess {
