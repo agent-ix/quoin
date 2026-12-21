@@ -5,6 +5,8 @@ type: FR
 relationships:
   - target: "ix://agent-ix/quoin/FR-194"
     type: extends
+  - target: "ix://agent-ix/quoin/FR-201"
+    type: references
   - target: "ix://agent-ix/quoin/FR-244"
     type: references
   - target: "ix://agent-ix/quoin/FR-191"
@@ -108,11 +110,11 @@ invalid.
   current release snapshot has no such relationship.
 - Quoin SHALL NOT describe the release as a transferred design without that
   relationship.
-- When trace-matrix is selected with a supplied `--snapshot` or
-  `--release-verify`, Quoin SHALL use FR-201's closed readers and refuse with
-  the source path and no selected document output when the supplied source is
-  unreadable or invalid, including when trace-matrix is the only selected
-  document.
+- When the caller selects `--trace-matrix-profile` for the trace-matrix
+  document and supplies `--snapshot` or `--release-verify`, Quoin SHALL use
+  FR-201's closed readers and refuse with the source path and no selected
+  document output when the supplied source is unreadable or invalid, including
+  when trace-matrix is the only selected document.
 - The trace matrix SHALL show each missing declared link.
 - The trace matrix SHALL report each missing declared link as a
   `trace_link_missing` gap.

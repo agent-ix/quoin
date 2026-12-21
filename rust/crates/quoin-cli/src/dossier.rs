@@ -1020,7 +1020,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-249-AC-2", "FR-249-AC-6", "FR-249-AC-7", "FR-201-AC-6")]
+    #[trace("FR-249-AC-2", "FR-249-AC-6", "FR-249-AC-7")]
     #[test]
     fn trace_matrix_mapping_is_reused_by_two_submission_profiles() {
         use serde_json::json;
