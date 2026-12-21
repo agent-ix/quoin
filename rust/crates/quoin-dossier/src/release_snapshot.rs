@@ -310,4 +310,64 @@ pub struct SnapshotChangeRecord {
     pub path: String,
     /// Commit value captured by the source history.
     pub commit: String,
+    /// Tracker issues the record links (FR-063, Change requests), in the
+    /// history's order; empty when an earlier v1 snapshot omitted the member.
+    #[serde(default)]
+    pub change_requests: Vec<SnapshotChangeRequest>,
+}
+
+/// One tracker issue a change record links. Linear is the one tracker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotChangeRequest {
+    /// Tracker name; always `linear`.
+    pub tracker: String,
+    /// Linear workspace URL key.
+    pub workspace: String,
+    /// Linear issue identifier, `TEAM-N`.
+    pub issue: String,
+}
+
+impl SnapshotChangeRequest {
+    /// The one tracker accepted.
+    pub const LINEAR: &'static str = "linear";
+
+    /// Whether this request has the FR-063 grammar: tracker `linear`, a
+    /// workspace key of 1 to 64 characters from `a-z`, `0-9` and `-` not
+    /// starting with `-`, and an issue `TEAM-N` with a team of 1 to 10
+    /// characters from `A-Z` and `0-9` starting with a letter and a number
+    /// from 1 to 999999999 without leading zeros.
+    ///
+    /// The change-assurance reader states the same grammar; it is restated
+    /// here because the dossier crate does not depend on that crate.
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        let workspace = self.workspace.as_bytes();
+        let workspace_ok = !workspace.is_empty()
+            && workspace.len() <= 64
+            && workspace.first() != Some(&b'-')
+            && workspace
+                .iter()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-');
+        let issue_ok = self.issue.split_once('-').is_some_and(|(team, number)| {
+            (1..=10).contains(&team.len())
+                && team
+                    .bytes()
+                    .next()
+                    .is_some_and(|byte| byte.is_ascii_uppercase())
+                && team
+                    .bytes()
+                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+                && (1..=9).contains(&number.len())
+                && !number.starts_with('0')
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+        });
+        self.tracker == Self::LINEAR && workspace_ok && issue_ok
+    }
+
+    /// The issue's address in Linear.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("https://linear.app/{}/issue/{}", self.workspace, self.issue)
+    }
 }

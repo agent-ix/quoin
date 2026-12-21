@@ -69,6 +69,55 @@ fn previous_release_is_copied_as_given_and_an_empty_list_is_not_a_refusal() {
     );
 }
 
+#[trace("FR-168-AC-7")]
+#[test]
+fn change_requests_are_copied_in_order_and_absent_ones_are_empty() {
+    let linked =
+        |issue: &str| json!({ "tracker": "linear", "workspace": "example-co", "issue": issue });
+    let mut two = entry("CR-1", 1, "c1");
+    two["change_requests"] = json!([linked("ENG-9"), linked("APP-2")]);
+    let mut none = entry("CR-2", 1, "c2");
+    none["change_requests"] = json!([]);
+    let parsed = parse(&history(
+        &json!([two, none, entry("CR-3", 1, "c3")]),
+        &Value::Null,
+    ))
+    .unwrap();
+    let issues: Vec<Vec<&str>> = parsed
+        .records
+        .iter()
+        .map(|record| {
+            record
+                .change_requests
+                .iter()
+                .map(|request| request.issue.as_str())
+                .collect()
+        })
+        .collect();
+    assert_eq!(issues, [vec!["ENG-9", "APP-2"], vec![], vec![]]);
+    assert_eq!(
+        parsed.records[0].change_requests[0].url(),
+        "https://linear.app/example-co/issue/ENG-9"
+    );
+
+    for bad in [
+        json!("ENG-1"),
+        json!([{ "tracker": "jira", "workspace": "example-co", "issue": "ENG-1" }]),
+        json!([{ "tracker": "linear", "workspace": "example-co", "issue": "ENG-1", "url": "x" }]),
+        json!([{ "tracker": "linear", "workspace": "example-co", "issue": "eng-1" }]),
+        json!([{ "tracker": "linear", "issue": "ENG-1" }]),
+    ] {
+        let mut faulty = entry("CR-1", 1, "c1");
+        faulty["change_requests"] = bad.clone();
+        let error = parse(&history(&json!([faulty]), &Value::Null)).unwrap_err();
+        assert!(
+            error.member.starts_with("records[0].change_requests"),
+            "{bad} names {}",
+            error.member
+        );
+    }
+}
+
 #[trace("FR-168-AC-3")]
 #[test]
 fn a_history_file_that_is_not_the_named_shape_is_invalid_and_names_the_fault() {

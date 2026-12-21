@@ -22,7 +22,7 @@ use ix_trace_rs::trace;
 use serde_json::Value;
 
 /// A release snapshot with something in every section.
-const SNAPSHOT: &str = r#"{"protocol":"quoin.release-snapshot/v1","tool_identity":{"name":"quoin","version":"0.0.0"},"clean_tree_precondition":"not_verified","as_of":"2026-11-01T00:00:00Z","baseline_commit":"baseline-commit","previous_release":{"tag":"v0.9","commit":"previous-commit"},"coverage":[{"id":"FR-001","criteria":[{"id":"FR-001-AC-1","static_status":"tagged","evidence_status":"bound"}]}],"evidence_freshness":{"bound":1,"stale":0,"suspect":0,"undischarged":0,"no run evidence":0},"open_findings":[{"obligation":"FR-002-AC-1","kind":"stale-evidence","summary":"the run predates the change","path":null,"line":null,"symbol":null}],"soup":{"rows":[{"purl":"pkg:cargo/serde@1.0.0","version":"1.0.0","group":"other","support_status":{"value":"supported","origin":"record"},"end_of_support":{"value":"not stated","origin":"none"}}],"not_assessed":[{"kind":"scan_not_run","tool":"osv-scanner","detail":"no scan"}]},"vulnerabilities":[{"id":"VUL-1","cve_id":"CVE-2026-0001","severity":"high","affects":["SOUP-1"],"references":[],"status":"open","disposition":null,"disposition_by":null,"discovered_at":null,"disclosed_at":null,"fixed_at":null}],"anomalies":[{"id":"ANOM-1","title":"Carried defect","status":"open","resolution":null,"severity":"minor","safety_impact":"none","unassessed":false,"release_rationale":[{"author":"Pat","rationale":"workaround documented"}]},{"id":"ANOM-2","title":"Repaired defect","status":"closed","resolution":"fixed","severity":"minor","safety_impact":"none","unassessed":false,"release_rationale":[]}],"change_records":[{"record_id":"REC-1","revision":2,"path":"records/1.md","commit":"change-commit"},{"record_id":"REC-0","revision":1,"path":"records/0.md","commit":"earlier-commit"}]}"#;
+const SNAPSHOT: &str = r#"{"protocol":"quoin.release-snapshot/v1","tool_identity":{"name":"quoin","version":"0.0.0"},"clean_tree_precondition":"not_verified","as_of":"2026-11-01T00:00:00Z","baseline_commit":"baseline-commit","previous_release":{"tag":"v0.9","commit":"previous-commit"},"coverage":[{"id":"FR-001","criteria":[{"id":"FR-001-AC-1","static_status":"tagged","evidence_status":"bound"}]}],"evidence_freshness":{"bound":1,"stale":0,"suspect":0,"undischarged":0,"no run evidence":0},"open_findings":[{"obligation":"FR-002-AC-1","kind":"stale-evidence","summary":"the run predates the change","path":null,"line":null,"symbol":null}],"soup":{"rows":[{"purl":"pkg:cargo/serde@1.0.0","version":"1.0.0","group":"other","support_status":{"value":"supported","origin":"record"},"end_of_support":{"value":"not stated","origin":"none"}}],"not_assessed":[{"kind":"scan_not_run","tool":"osv-scanner","detail":"no scan"}]},"vulnerabilities":[{"id":"VUL-1","cve_id":"CVE-2026-0001","severity":"high","affects":["SOUP-1"],"references":[],"status":"open","disposition":null,"disposition_by":null,"discovered_at":null,"disclosed_at":null,"fixed_at":null}],"anomalies":[{"id":"ANOM-1","title":"Carried defect","status":"open","resolution":null,"severity":"minor","safety_impact":"none","unassessed":false,"release_rationale":[{"author":"Pat","rationale":"workaround documented"}]},{"id":"ANOM-2","title":"Repaired defect","status":"closed","resolution":"fixed","severity":"minor","safety_impact":"none","unassessed":false,"release_rationale":[]}],"change_records":[{"record_id":"REC-1","revision":2,"path":"records/1.md","commit":"change-commit","change_requests":[{"tracker":"linear","workspace":"example-co","issue":"ENG-12"}]},{"record_id":"REC-0","revision":1,"path":"records/0.md","commit":"earlier-commit"}]}"#;
 
 /// What the release record says about [`SNAPSHOT`].
 const EVIDENCE: &str = r#"## Evidence at release
@@ -41,10 +41,10 @@ Records: [{"id":"ANOM-2","release_rationale":[],"resolution":"fixed","safety_imp
 
 ## Version history
 
-| Record | Revision | Commit |
-| --- | ---: | --- |
-| REC-1 | 2 | change-commit |
-| REC-0 | 1 | earlier-commit |
+| Record | Revision | Commit | Change requests |
+| --- | ---: | --- | --- |
+| REC-1 | 2 | change-commit | [ENG-12](https://linear.app/example-co/issue/ENG-12) |
+| REC-0 | 1 | earlier-commit | none linked |
 
 "#;
 

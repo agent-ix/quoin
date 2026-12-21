@@ -16,4 +16,5 @@ mod tc_455_records;
 mod tc_455_verify;
 mod tc_503_schema_assets;
 mod tc_964_apparatus;
+mod tc_change_requests;
 mod tc_proof_integrity;

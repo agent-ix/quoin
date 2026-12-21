@@ -31,16 +31,28 @@ one.
 ## Inputs
 
 - The release-history file, protocol `engineering-assurance.release-history/v1`, read for these members only:
-  `baseline_commit` (a string), `previous_release` (`{ tag, commit }` or `null`) and `records`, a list of `{ record_id, revision, path, commit }`.
+  `baseline_commit` (a string), `previous_release` (`{ tag, commit }` or `null`) and `records`, a list of `{ record_id, revision, path, commit }`
+  with the optional `change_requests`.
+- `change_requests`, when an entry carries it, is the list of tracker issues the record at that path links
+  ([FR-063](./FR-063-change-assurance-record-integrity.md), Change requests), each `{ tracker, workspace, issue }` with the
+  grammar FR-063 states. Engineering Assurance reads it from the record at the baseline commit
+  (`ix://agent-ix/engineering-assurance/FR-052`), so Quoin still reads no record file. A history file written before this
+  member existed has no `change_requests` on any entry.
 
 ## Outputs
 
 - `previous_release` and `change_records` in the snapshot, with `change_records` ordered by `record_id` bytewise, then by
-  `revision` numerically ascending, then by `commit` bytewise.
+  `revision` numerically ascending, then by `commit` bytewise. Each entry carries `change_requests`, an empty list when the
+  record links no issue.
 
 ## Behavior
 
 - The command SHALL copy each `records` entry's `record_id`, `revision`, `path` and `commit` into `change_records` as given.
+- The command SHALL copy each entry's `change_requests` in the order given, and SHALL write an empty list for an entry
+  without one.
+- If an entry's `change_requests` is not a list, or one of its items is not `{ tracker, workspace, issue }` with
+  `tracker` `linear` and the FR-063 grammar, then the command SHALL refuse with `release_snapshot_history_invalid`
+  naming the member.
 - The command SHALL copy `previous_release` as given.
 - The command SHALL write exactly the supplied entries, ordered as Outputs states.
 - The command SHALL NOT read a record file to confirm an entry.
@@ -67,6 +79,7 @@ one.
 | FR-168-AC-4 | The command run with the record files of the history absent from the working tree and with `git` absent from `PATH` yields the same `change_records`. | Test |
 | FR-168-AC-5 | An empty `records` list yields `change_records` `[]` and a snapshot, not a refusal. | Test |
 | FR-168-AC-6 | A history file whose `baseline_commit` differs from `--baseline-commit` is refused with `release_snapshot_history_baseline_mismatch` naming both values, with no snapshot file, in a directory with `git` absent from `PATH`. | Test |
+| FR-168-AC-7 | A history file whose entries carry two Linear `change_requests`, none, and no member yields entries with the two requests in the given order, `[]` and `[]`; an item with another tracker, an undeclared member, or a lower-case issue team is refused with `release_snapshot_history_invalid` naming the member, and no snapshot file exists. | Test |
 
 ## Dependencies
 

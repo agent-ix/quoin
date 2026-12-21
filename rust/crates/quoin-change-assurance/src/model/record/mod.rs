@@ -245,6 +245,70 @@ fn is_normalized_relative_posix_path(path: &str) -> bool {
             .any(|segment| segment.is_empty() || segment == "." || segment == "..")
 }
 
+/// The one tracker a change request may name in this version.
+pub const LINEAR_TRACKER: &str = "linear";
+
+/// A tracker issue the change implements (FR-063, Change requests).
+///
+/// Only Linear is accepted. The record keeps the workspace URL key and the
+/// issue identifier; the issue's address is derived from them and never
+/// stored, so a renamed issue title cannot change the record.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChangeRequest {
+    /// The Linear workspace URL key.
+    pub workspace: String,
+    /// The Linear issue identifier, `TEAM-N`.
+    pub issue: String,
+}
+
+impl ChangeRequest {
+    /// The issue's address in Linear.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("https://linear.app/{}/issue/{}", self.workspace, self.issue)
+    }
+
+    /// The sort key: `issue`, then `workspace`.
+    pub(crate) fn order_key(&self) -> (&str, &str) {
+        (self.issue.as_str(), self.workspace.as_str())
+    }
+}
+
+/// Whether `value` is a Linear workspace URL key: 1 to 64 characters from
+/// `a-z`, `0-9` and `-`, starting with a letter or digit.
+#[must_use]
+pub fn is_linear_workspace(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes.first() != Some(&b'-')
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
+}
+
+/// Whether `value` is a Linear issue identifier `TEAM-N`: a team of 1 to 10
+/// characters from `A-Z` and `0-9` starting with a letter, and a number from
+/// 1 to 999999999 without leading zeros.
+#[must_use]
+pub fn is_linear_issue(value: &str) -> bool {
+    let Some((team, number)) = value.split_once('-') else {
+        return false;
+    };
+    let team_ok = (1..=10).contains(&team.len())
+        && team
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_uppercase())
+        && team
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
+    let number_ok = (1..=9).contains(&number.len())
+        && !number.starts_with('0')
+        && number.bytes().all(|byte| byte.is_ascii_digit());
+    team_ok && number_ok
+}
+
 /// What the record is about.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecordSubject {
@@ -390,6 +454,9 @@ pub struct ChangeAssuranceRecord {
     pub definition: Definition,
     /// The review workflow binding.
     pub review_workflow: ReviewWorkflow,
+    /// The tracker issues the change implements, sorted by `issue` then
+    /// `workspace`. Empty means the record has no `change_requests` member.
+    pub change_requests: Vec<ChangeRequest>,
 }
 
 pub(super) const SUBJECT: Subject = Subject::Record;
@@ -419,6 +486,7 @@ impl ChangeAssuranceRecord {
             &self.impact_snapshot,
             &self.definition,
             &self.review_workflow,
+            &self.change_requests,
         )
     }
 }

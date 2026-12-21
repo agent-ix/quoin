@@ -289,17 +289,39 @@ fn is_fixed_anomaly(anomaly: &crate::release_snapshot::SnapshotAnomaly) -> bool 
 }
 
 fn render_history(body: &mut String, snapshot: &ReleaseSnapshot) {
-    body.push_str("| Record | Revision | Commit |\n| --- | ---: | --- |\n");
+    body.push_str("| Record | Revision | Commit | Change requests |\n| --- | ---: | --- | --- |\n");
     for record in &snapshot.change_records {
         let _ = writeln!(
             body,
-            "| {} | {} | {} |",
+            "| {} | {} | {} | {} |",
             cell(&record.record_id),
             record.revision,
-            cell(&record.commit)
+            cell(&record.commit),
+            change_requests_cell(&record.change_requests)
         );
     }
     body.push('\n');
+}
+
+/// The `Change requests` cell: each issue linked to its Linear address, or
+/// `none linked`. A request without the FR-063 grammar is shown as plain
+/// escaped text rather than as a link, so a hand-edited snapshot cannot place
+/// markup in the document.
+fn change_requests_cell(requests: &[crate::release_snapshot::SnapshotChangeRequest]) -> String {
+    if requests.is_empty() {
+        return "none linked".to_owned();
+    }
+    requests
+        .iter()
+        .map(|request| {
+            if request.is_well_formed() {
+                format!("[{}]({})", request.issue, request.url())
+            } else {
+                cell(&request.issue)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn field(body: &mut String, label: &str, value: Option<&Value>) {
@@ -347,7 +369,7 @@ mod tests {
               "soup":{"rows":[],"not_assessed":[]},
               "vulnerabilities":[],
               "anomalies":[],
-              "change_records":[{"record_id":"REC-2","revision":2,"path":"records/2.md","commit":"commit-2"},{"record_id":"REC-1","revision":1,"path":"records/1.md","commit":"commit-1"}]
+              "change_records":[{"record_id":"REC-2","revision":2,"path":"records/2.md","commit":"commit-2","change_requests":[{"tracker":"linear","workspace":"example-co","issue":"APP-3"},{"tracker":"linear","workspace":"example-co","issue":"ENG-12"}]},{"record_id":"REC-1","revision":1,"path":"records/1.md","commit":"commit-1"}]
             }"#,
         )
         .unwrap()
@@ -436,6 +458,30 @@ mod tests {
                 .body
                 .contains("Baseline commit: baseline-commit-12")
         );
+        assert!(generated.body.contains(
+            "| REC-2 | 2 | commit-2 | [APP-3](https://linear.app/example-co/issue/APP-3), \
+             [ENG-12](https://linear.app/example-co/issue/ENG-12) |"
+        ));
+        assert!(
+            generated
+                .body
+                .contains("| REC-1 | 1 | commit-1 | none linked |")
+        );
+    }
+
+    #[trace("FR-201-AC-4")]
+    #[test]
+    fn a_change_request_without_the_linear_grammar_is_not_rendered_as_a_link() {
+        let mut snapshot = snapshot();
+        snapshot.change_records[1].change_requests =
+            vec![crate::release_snapshot::SnapshotChangeRequest {
+                tracker: "linear".to_owned(),
+                workspace: "x)[y".to_owned(),
+                issue: "ENG-1".to_owned(),
+            }];
+        let generated = render(Some(&snapshot), None);
+        assert!(!generated.body.contains("](https://linear.app/x)[y"));
+        assert!(generated.body.contains("| REC-1 | 1 | commit-1 | ENG-1 |"));
     }
 
     #[trace("FR-201-AC-11")]

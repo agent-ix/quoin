@@ -9,7 +9,8 @@
 //! reads no record file, fetches no commit and resolves no hash.
 
 use quoin_dossier::release_snapshot::{
-    SnapshotChangeRecord as ChangeRecord, SnapshotPreviousRelease as PreviousRelease,
+    SnapshotChangeRecord as ChangeRecord, SnapshotChangeRequest as ChangeRequest,
+    SnapshotPreviousRelease as PreviousRelease,
 };
 use serde_json::Value;
 
@@ -96,7 +97,40 @@ fn record(entry: &Value, index: usize) -> Result<ChangeRecord, Invalid> {
         revision,
         path: text(entry, "path", &path)?,
         commit: text(entry, "commit", &path)?,
+        change_requests: change_requests(entry, &path)?,
     })
+}
+
+/// An entry's optional `change_requests`, copied in the given order; an entry
+/// without the member links nothing.
+fn change_requests(entry: &Value, path: &str) -> Result<Vec<ChangeRequest>, Invalid> {
+    let member = format!("{path}change_requests");
+    let items = match entry.get("change_requests") {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err(invalid(member.clone(), format!("{member} is not a list"))),
+    };
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let at = format!("{member}[{index}]");
+            let request: ChangeRequest = serde_json::from_value(item.clone()).map_err(|_| {
+                invalid(
+                    at.clone(),
+                    format!("{at} is not {{ tracker, workspace, issue }}"),
+                )
+            })?;
+            if request.is_well_formed() {
+                Ok(request)
+            } else {
+                Err(invalid(
+                    at.clone(),
+                    format!("{at} is not a Linear workspace key and issue identifier"),
+                ))
+            }
+        })
+        .collect()
 }
 
 /// Read the named members of a history file's text.

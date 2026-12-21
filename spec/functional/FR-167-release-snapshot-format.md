@@ -51,7 +51,7 @@ source and restates no vocabulary.
 | `soup` | `rows`: per record `purl`, `version`, `group`, `support_status`, `end_of_support`; and `not_assessed`: each item FR-144 appends after its rows, as `{ kind, tool, detail }` | FR-144 |
 | `vulnerabilities` | Each vulnerability record whose status is `open` or `in_remediation`: `id`, `cve_id`, `severity`, `affects`, `references`, `status`, `disposition`, `disposition_by`, and present `discovered_at`, `disclosed_at`, and `fixed_at` values, copied as authored | spec-objects-security FR-032 |
 | `anomalies` | every anomaly carried by FR-162, plus each anomaly with status `closed` and resolution `fixed`; a closed anomaly with another resolution is included only when FR-162 carries it: `id`, `title`, `status`, `resolution`, `severity`, `safety_impact`, `unassessed`, `release_rationale` | FR-162, FR-163 |
-| `change_records` | the change-assurance records since the previous release | FR-168 |
+| `change_records` | the change-assurance records since the previous release, each with the tracker issues (`change_requests`) its record links | FR-168 |
 
 Open findings come from three sources, told apart by `kind`; the three sets of kinds are disjoint.
 

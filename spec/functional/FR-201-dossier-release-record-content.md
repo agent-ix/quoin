@@ -97,7 +97,11 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
 - When an EA result is `not_released` and has no `release` member or `baseline_commit`, the document SHALL show those absent fields as `not stated`
   rather than taking them from current files or inventing them.
 - The document SHALL order version-history rows exactly as the snapshot's
-  `change_records`, with `Record | Revision | Commit` columns.
+  `change_records`, with `Record | Revision | Commit | Change requests` columns.
+- The `Change requests` cell SHALL list the row's `change_requests` in snapshot
+  order, each as its `issue` linked to `https://linear.app/<workspace>/issue/<issue>`,
+  separated by `, `, and SHALL read `none linked` when the list is empty. A
+  snapshot written before `change_requests` existed reads as empty lists.
 - If EA reports `released`, the document SHALL show `released`, approver,
   meaning and `signed_at` byte-equal to the EA result.
 - If EA reports `not_released`, the document SHALL show that status and every
@@ -134,7 +138,7 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
 | FR-201-AC-1 | A `released` fixture shows the EA approver, meaning, signed-at claim, release id/name/snapshot path, baseline commit and accepted anomalies byte-equal to the EA result. | Test |
 | FR-201-AC-2 | A `not_released` fixture shows that status, every EA reason and `release_not_verified`; no status cell says `released`. | Test |
 | FR-201-AC-3 | Missing `--release-verify` produces `no_release_verify_input`, missing `--snapshot` produces `no_snapshot`, and each leaves the document `incomplete` with command exit 1. | Test |
-| FR-201-AC-4 | Version-history rows equal the snapshot's FR-168 `change_records` in source order. | Test |
+| FR-201-AC-4 | Version-history rows equal the snapshot's FR-168 `change_records` in source order, and a row whose record links `ENG-12` in workspace `example-co` shows `[ENG-12](https://linear.app/example-co/issue/ENG-12)` in its `Change requests` cell while a row with none shows `none linked`. | Test |
 | FR-201-AC-5 | Changing the evidence store after the snapshot file was written changes no release-record evidence count or history row. | Test |
 | FR-201-AC-6 | A malformed source file gives exit 3 naming that source and writes no selected dossier file. | Test |
 | FR-201-AC-7 | An unignored integration test using fixture EA results and real export tools yields PDF and DOCX text containing the EA principal and meaning from the approval block, and the generated DOS-REL text states that approval entries are unbound to its exact bytes and that the source contracts do not provide a distinct verifier identity field. | Test |
