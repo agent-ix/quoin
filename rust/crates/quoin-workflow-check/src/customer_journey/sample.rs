@@ -59,6 +59,7 @@ impl Case<'_> {
         self.inventory_dossier(&tools.ea)
     }
 
+    #[implements("IT-004-SC-01")]
     fn parse_requirement(&mut self, tool: &Tool) -> CaseResult<()> {
         let output = self.execute(
             tool,
@@ -80,6 +81,7 @@ impl Case<'_> {
         )
     }
 
+    #[implements("IT-004-SC-01")]
     fn record_run(&mut self, tool: &Tool) -> CaseResult<()> {
         let output = self.execute(
             tool,
@@ -118,7 +120,7 @@ impl Case<'_> {
         )
     }
 
-    #[implements("IT-004-SC-03")]
+    #[implements("IT-004-SC-01", "IT-004-SC-03")]
     pub(super) fn check_record(&mut self) -> CaseResult<()> {
         let bytes = fs::read(self.repo(RECORD));
         let missing = bytes
@@ -173,6 +175,7 @@ impl Case<'_> {
         )
     }
 
+    #[implements("IT-004-SC-01")]
     fn generate_dossier(&mut self, tool: &Tool) -> CaseResult<()> {
         let output = self.execute(
             tool,
@@ -249,6 +252,7 @@ impl Case<'_> {
         )
     }
 
+    #[implements("IT-004-SC-01")]
     fn inventory_dossier(&mut self, tool: &Tool) -> CaseResult<()> {
         let request = r#"{"protocol":"engineering-assurance.artifact-subjects-request/v1","directory":"artifacts","output_path":"subjects.json"}"#;
         let output = self.execute(

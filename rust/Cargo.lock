@@ -3697,6 +3697,7 @@ dependencies = [
  "flate2",
  "ix-trace-rs",
  "quoin-test-support",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

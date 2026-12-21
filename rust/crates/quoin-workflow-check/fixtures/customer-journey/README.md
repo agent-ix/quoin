@@ -30,21 +30,23 @@ ix-build run --units 4 --memory 12GB -- make acceptance-suite \
   ACCEPTANCE_QUIRE=/absolute/tools/bin/quire \
   ACCEPTANCE_QUOIN=/absolute/tools/bin/quoin \
   ACCEPTANCE_EA=/absolute/tools/bin/engineering-assurance \
-  ACCEPTANCE_OUT=/absolute/evidence/first
+  ACCEPTANCE_OUT=/absolute/evidence/replay
 ```
 
 On CI, use the same `make acceptance-suite` target with the checked-out
 checker, pinned release executables and a fresh output directory. The target
-returns nonzero for unexpected failures, blocked cases or incomplete cleanup.
-Publish the entire output directory as the job evidence even on failure.
+runs the suite twice, retains the two fresh results under `first/` and
+`second/`, and compares every retained JSON report semantically. It returns
+nonzero for unexpected failures, blocked cases, incomplete cleanup or unequal
+reports. Both runs are attempted even if one is blocked. Publish the entire
+output directory as the job evidence even on failure.
 
-Run the target again with `ACCEPTANCE_OUT=/absolute/evidence/second`, then
-compare with `diff -r /absolute/evidence/first /absolute/evidence/second`.
-The files represent stable semantic results and should agree byte for byte.
-They carry the pinned release and fixture revision, input SHA-256 identities,
-expected results and observed facts. For a prerequisite failure, point one
-of the three executable arguments at a missing path and use a fresh output
-directory. The target retains blocked cases and exits nonzero.
+The reports carry the pinned release and fixture revision, input SHA-256
+identities, expected results and observed facts. For a prerequisite failure,
+point one of the three executable arguments at a missing path and use a
+fresh output directory. A version probe that does not complete within five
+seconds is terminated and the case is blocked. The target retains blocked
+cases and exits nonzero.
 
 The checker also includes a focused test of the published pair that performs
 both fresh runs and asserts the retained positive and negative results,
@@ -55,8 +57,10 @@ host.
 
 ## Retained evidence
 
-`report.json` is the suite result. Each case identifies a sibling JSON file with
-its observations. Command observations retain safe arguments and exit codes.
+`report.json` at the replay root is the overall result, including both run
+pointers and the semantic comparison outcome. Each run has its own
+`report.json`, and each case identifies a sibling JSON file with its
+observations. Command observations retain safe arguments and exit codes.
 Assertions retain allowlisted semantic facts, with explicit gaps and failure
 reasons; raw tool stdout, stderr, generated documents, private identifier
 strings and temporary paths are not published. The synthetic fixture deliberately
@@ -78,7 +82,8 @@ fixture revision and pinned release identities. Attach the retained redacted
 case evidence. The replay command and committed synthetic fixtures are the
 reproducer. The suite's negative control deliberately removes an otherwise
 recorded file and exercises the same retained-record assertion. Its failed
-assertion is expected; all other failures are unexpected. A blocked case is
+assertion is expected; all other failures are unexpected. Every matching
+outcome must also disclose its exact declared gap set. A blocked case is
 never a passing check.
 
 ## Add a journey

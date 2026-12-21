@@ -181,8 +181,8 @@ skill-test:
 skill-behavior-test:
 	python3 tests/scripts/check_gap_instruction_behavior.py
 
-# Released customer journey regression. Explicit executable paths and a new
-# output directory are required; the runner records unavailable prerequisites.
+# Released customer journey regression. The checker runs twice, retains both
+# results (including blocked prerequisites), and enforces semantic agreement.
 .PHONY: acceptance-suite
 acceptance-suite:
 	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- customer-journey "$(ACCEPTANCE_QUIRE)" "$(ACCEPTANCE_QUOIN)" "$(ACCEPTANCE_EA)" "$(ACCEPTANCE_OUT)"
