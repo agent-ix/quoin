@@ -18,6 +18,7 @@
 
 pub mod capabilities;
 pub mod dispatch;
+pub mod effective_access;
 pub mod error;
 pub mod ops;
 pub mod protocol;
