@@ -618,6 +618,10 @@ fn resolve_targets(
             unresolved.push(target.clone());
         }
     }
+    resolved.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+    resolved.dedup();
+    unresolved.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+    unresolved.dedup();
     (resolved, unresolved)
 }
 
@@ -629,7 +633,7 @@ fn local_target_id(
 ) -> Option<String> {
     let id = if let Some(uri) = target.strip_prefix("ix://") {
         let parts = uri.split('/').collect::<Vec<_>>();
-        if parts.len() < 3 || parts.iter().any(|part| !valid_target_component(part)) {
+        if parts.len() < 2 || parts.iter().any(|part| !valid_target_component(part)) {
             return None;
         }
         if let Some(identity) = member_identity {
@@ -637,6 +641,7 @@ fn local_target_id(
             if !valid_target_component(org)
                 || !valid_target_component(repo)
                 || repo.contains('/')
+                || parts.len() < 3
                 || !parts[0].eq_ignore_ascii_case(org)
                 || !parts[1].eq_ignore_ascii_case(repo)
             {
@@ -659,7 +664,7 @@ fn local_target_id(
 fn qualified_target_without_member_identity_uses_lexical_trailing_id() {
     let available = BTreeSet::from(["PERM-1"]);
     assert_eq!(
-        local_target_id("ix://foreign/repository/spec/PERM-1", &available, None),
+        local_target_id("ix://foreign/PERM-1", &available, None),
         Some("PERM-1".to_owned())
     );
 }
@@ -1103,7 +1108,10 @@ mod tests {
                     "role",
                     json!({
                         "title": "Local clinician",
-                        "relationships": [{"target": local_grant, "type": "grants"}]
+                        "relationships": [
+                            {"target": "PERM-1", "type": "grants"},
+                            {"target": local_grant, "type": "grants"}
+                        ]
                     }),
                     &[("PERM-1", "grants")],
                 ),
