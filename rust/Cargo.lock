@@ -3328,8 +3328,10 @@ version = "0.46.0"
 dependencies = [
  "ix-trace-rs",
  "quoin-modules",
+ "quoin-store",
  "serde",
  "serde_json",
+ "yaml_serde",
  "thiserror",
  "time",
 ]

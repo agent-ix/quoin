@@ -3,8 +3,6 @@ id: FR-262
 title: "List the reports a CRA, NIS2 or CIP-008 case asks for, when each is due and what each must contain"
 type: FR
 relationships:
-  - target: "ix://agent-ix/quoin/FR-261"
-    type: "references"
   - target: "ix://agent-ix/spec-objects-operational/FR-007"
     type: "references"
 ---
@@ -56,6 +54,10 @@ is adequate. It files nothing.
   module root is discovered from `IX_FILAMENT_MODULES_PATH`, then `IX_HOME` or
   the user home default from quoin-modules. A missing or older installed module
   is not silently replaced by compiled CRA rules.
+- `--pack-data <file>` explicitly names the external reporting rule JSON;
+  by default Quoin reads `rust/crates/quoin-clock/packs/reporting-rules-v1.json`
+  relative to the current working directory. Dossier installations must pass
+  the installed pack path explicitly.
 - `--json` selects canonical JSON output.
 
 Instants are `YYYY-MM-DDTHH:MM[:SS[.fff]]Z`, the form incident records use.
@@ -79,10 +81,12 @@ Deadlines, each from the stated instant:
 | CRA exploited vulnerability | early warning (Art 14(2)(a)) | 24 hours after `aware_at` |
 | | notification (Art 14(2)(b)) | 72 hours after `aware_at` |
 | | final report (Art 14(2)(c)) | 14 days after `fix_available_at`; waits until it is stated |
+| | requested interim update (Art 14(6)) | on request; no fixed deadline |
 | | user notice (Art 14(8)) | no deadline in the rule |
 | CRA severe incident | early warning (Art 14(4)(a)) | 24 hours after `aware_at` |
 | | notification (Art 14(4)(b)) | 72 hours after `aware_at` |
 | | final report (Art 14(4)(c)) | one month after `notification_sent_at`; waits until it is stated |
+| | requested interim update (Art 14(6)) | on request; no fixed deadline |
 | | user notice (Art 14(8)) | no deadline in the rule |
 | NIS2 significant incident | early warning (Art 23(4)(a)) | 24 hours after `aware_at` |
 | | notification (Art 23(4)(b)) | 72 hours after `aware_at`, or 24 hours when `trust_service` is true |
@@ -104,14 +108,15 @@ Deadlines, each from the stated instant:
   pack records keyed by regime and clause reference: stage key, recipients,
   required contents, and deadline rules for NIS2 and CIP-008. The clock parses
   these records; it does not hold these rule facts in its calculation code.
-- CRA deadline data is read from the installed
-  `eu/cra-2024-2847@2024-11-20` clause set (`spec-objects-security`, FR-040).
-  Its clause titles are the source for the 24-hour, 72-hour, 14-day and
-  one-month rules. The reporting pack data records the stage, recipient and
-  content for each exact CRA clause id because the upstream `clause-set-v1`
-  schema has no fields for those values. A missing, stale or unsupported
-  clause set is refused with `clock.pack_unavailable`; there is no embedded
-  CRA deadline fallback.
+- CRA reporting data is loaded at runtime from the external
+  `reporting-rules-v1.json` file. Its records contain each clause key,
+  deadline, recipient, contents and Stage. For CRA, the exact installed
+  `eu/cra-2024-2847@2024-11-20` clause set (`spec-objects-security`, FR-040)
+  is checked for identity and the presence of each referenced clause. The
+  upstream `clause-set-v1` schema supplies clause IDs and titles only; it does
+  not supply recipient, contents, Stage or deadline fields. A missing,
+  stale or unsupported clause set or reporting data file is refused with
+  `clock.pack_unavailable`; there is no compiled fallback.
 - A notice row counts for a report when its `Stage` cell exactly matches the
   pack's stage key and its `Sent` cell is an instant; the earliest such row
   counts. Recipient wording is not used for matching. A CIP-008 update counts
@@ -139,7 +144,7 @@ Deadlines, each from the stated instant:
 | FR-262-AC-5 | Instants with and without seconds parse, malformed ones are refused with `clock.bad_instant`, and the Markdown is deterministic with the rows to add. | Test |
 | FR-262-AC-6 | A CRA case from before 2026-09-11 carries a note. | Test |
 | FR-262-AC-7 | `quoin clock INC-7` reads the conventional record path and current UTC; missing/unsupported schema, applicability, decision maker or awareness returns unresolved with named missing facts. | Test |
-| FR-262-AC-8 | The CRA clock uses the exact installed clause-set version and title data, and refuses a missing or unsupported pack without an embedded fallback. | Test |
+| FR-262-AC-8 | The CRA clock validates the exact installed clause-set version and every referenced clause key, and reads reporting rules from the external pack at runtime; missing or unsupported inputs are refused without an embedded fallback. | Test |
 
 ## Incident record integration proposal
 
@@ -161,6 +166,8 @@ the requested contract alignment comment.
   has the merged five-column Notices table; Stage/reporting metadata proposal
   and integration gap are recorded on PLAT-2400.
 - **Downstream**: PLAT-2425 (move the reporting clock into Dossier).
+
+FR-261 is related context only; it is not a prerequisite for FR-262.
 
 ## Constraints
 

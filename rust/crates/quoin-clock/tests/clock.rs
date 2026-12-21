@@ -13,15 +13,15 @@
 
 use ix_trace_rs::trace;
 use quoin_clock::{
-    Case, Clock, ClockError, NoticeRow, RecordClock, RecordStatus, Regime, Stage, Status,
-    notice_rows, read_record_with_pack_root, read_with_pack_root, render_markdown,
+    Case, Clock, ClockError, NoticeRow, RecordClock, RecordStatus, Stage, Status, notice_rows,
+    read_record_with_pack_root, read_with_pack_files, read_with_pack_root, render_markdown,
 };
 use std::path::Path;
 
-fn case(regime: Regime, aware_at: &str) -> Case {
+fn case(regime: &str, aware_at: &str) -> Case {
     Case {
         case: "INC-900".to_owned(),
-        regime,
+        regime: regime.to_owned(),
         aware_at: aware_at.to_owned(),
         notification_sent_at: None,
         fix_available_at: None,
@@ -56,7 +56,7 @@ const RECORD: &str = "---\nid: INC-900\ntype: incident\n---\n# INC-900\n\n## Not
 #[trace("FR-262-AC-1")]
 fn an_exploited_vulnerability_runs_24_hours_72_hours_and_14_days_after_the_fix() {
     let clock = read(
-        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &case("cra-exploited-vulnerability", "2026-12-01T09:00Z"),
         &[],
         "2026-12-02T10:00Z",
     )
@@ -76,7 +76,7 @@ fn an_exploited_vulnerability_runs_24_hours_72_hours_and_14_days_after_the_fix()
         Status::NoDeadline
     );
 
-    let mut fixed = case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z");
+    let mut fixed = case("cra-exploited-vulnerability", "2026-12-01T09:00Z");
     fixed.fix_available_at = Some("2026-12-05T00:00Z".to_owned());
     let clock = read(&fixed, &[], "2026-12-20T00:00Z").unwrap();
     let last = stage(&clock.stages, "CRA final report");
@@ -89,7 +89,7 @@ fn an_exploited_vulnerability_runs_24_hours_72_hours_and_14_days_after_the_fix()
 fn notice_rows_in_the_incident_record_count_for_their_stage() {
     let notices = notice_rows(RECORD);
     let clock = read(
-        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &case("cra-exploited-vulnerability", "2026-12-01T09:00Z"),
         &notices,
         "2026-12-05T00:00Z",
     )
@@ -107,9 +107,9 @@ fn notice_rows_in_the_incident_record_count_for_their_stage() {
 #[trace("FR-262-AC-4")]
 fn a_notice_sent_after_the_clock_read_is_not_visible_historically() {
     let clock = read(
-        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &case("cra-exploited-vulnerability", "2026-12-01T09:00Z"),
         &notice_rows(RECORD),
-        "2026-12-04T09:00Z",
+        "2026-12-04T09:30Z",
     )
     .unwrap();
     let notification = stage(&clock.stages, "CRA notification");
@@ -165,22 +165,78 @@ fn missing_applicability_or_awareness_is_unresolved() {
 }
 
 #[test]
-#[trace("FR-262-AC-1")]
+#[trace("FR-262-AC-7")]
+fn frontmatter_metadata_is_read_only_from_the_fenced_yaml_block() {
+    let record = "---\nid: \"INC-quote\"\ntype: incident\nreporting_clock_schema: \"quoin.reporting-clock/v1\"\n---\n\nid: INC-stray\n## Reporting clock\n\n| Field | Value |\n|---|---|\n| Regime | nis2-significant-incident |\n| Applicability decided by | Reviewer |\n| Aware at | 2026-12-01T09:00Z |\n";
+    let result = read_record(record, "2026-12-01T10:00Z").unwrap();
+    assert_eq!(result.incident, "INC-quote");
+    assert_eq!(result.status, RecordStatus::Resolved);
+}
+
+#[test]
+#[trace("FR-262-AC-1", "FR-262-AC-8")]
 fn a_missing_cra_pack_is_a_named_refusal_without_an_embedded_fallback() {
     let error = read_with_pack_root(
-        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &case("cra-exploited-vulnerability", "2026-12-01T09:00Z"),
         &[],
         "2026-12-01T10:00Z",
         Some(Path::new("/missing-cra-module-root")),
     )
     .unwrap_err();
     assert_eq!(error.code(), "clock.pack_unavailable");
+    let error = read_with_pack_files(
+        &case("nis2-significant-incident", "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-01T10:00Z",
+        Some(cra_module_root()),
+        Path::new("/missing-reporting-rules.json"),
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "clock.pack_unavailable");
+}
+
+#[test]
+#[trace("FR-262-AC-8")]
+fn the_same_process_reads_changed_external_reporting_pack_data() {
+    let source = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/packs/reporting-rules-v1.json"
+    ))
+    .unwrap();
+    let changed = source
+        .replace("CRA early warning", "CRA early warning revised")
+        .replace("cra-severe-incident", "externally-added-regime");
+    let path =
+        std::env::temp_dir().join(format!("quoin-reporting-pack-{}.json", std::process::id()));
+    std::fs::write(&path, changed).unwrap();
+    let baseline = read_with_pack_root(
+        &case("cra-severe-incident", "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-02T00:00Z",
+        Some(cra_module_root()),
+    )
+    .unwrap();
+    let changed = read_with_pack_files(
+        &case("externally-added-regime", "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-02T00:00Z",
+        Some(cra_module_root()),
+        &path,
+    )
+    .unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(stage(&baseline.stages, "CRA early warning").due.is_some());
+    assert!(
+        stage(&changed.stages, "CRA early warning revised")
+            .due
+            .is_some()
+    );
 }
 
 #[test]
 #[trace("FR-262-AC-2")]
 fn a_severe_incident_final_report_is_due_one_month_after_the_notification() {
-    let mut incident = case(Regime::CraSevereIncident, "2026-12-01T09:00Z");
+    let mut incident = case("cra-severe-incident", "2026-12-01T09:00Z");
     let clock = read(&incident, &[], "2026-12-02T00:00Z").unwrap();
     let last = stage(&clock.stages, "CRA final report");
     assert_eq!(last.status, Status::Waiting);
@@ -205,7 +261,7 @@ fn a_severe_incident_final_report_is_due_one_month_after_the_notification() {
 #[test]
 #[trace("FR-262-AC-2")]
 fn nis2_shortens_the_notification_for_trust_services_and_adds_the_handled_report() {
-    let mut incident = case(Regime::Nis2SignificantIncident, "2026-12-01T09:00Z");
+    let mut incident = case("nis2-significant-incident", "2026-12-01T09:00Z");
     let clock = read(&incident, &[], "2026-12-01T10:00Z").unwrap();
     assert_eq!(
         stage(&clock.stages, "NIS2 notification").due.as_deref(),
@@ -234,7 +290,7 @@ fn nis2_shortens_the_notification_for_trust_services_and_adds_the_handled_report
 #[trace("FR-262-AC-3")]
 fn cip_008_runs_one_hour_the_next_day_and_seven_days_for_updates() {
     let clock = read(
-        &case(Regime::Cip008Reportable, "2026-12-01T09:00Z"),
+        &case("cip008-reportable", "2026-12-01T09:00Z"),
         &[],
         "2026-12-01T09:30Z",
     )
@@ -242,7 +298,7 @@ fn cip_008_runs_one_hour_the_next_day_and_seven_days_for_updates() {
     let initial = stage(&clock.stages, "CIP-008 initial notification");
     assert_eq!(initial.due.as_deref(), Some("2026-12-01T10:00:00Z"));
     assert_eq!(initial.minutes_left, Some(30));
-    let mut attempt = case(Regime::Cip008Attempt, "2026-12-01T09:00Z");
+    let mut attempt = case("cip008-attempt", "2026-12-01T09:00Z");
     attempt.new_information_at = vec!["2026-12-03T00:00Z".to_owned()];
     let clock = read(&attempt, &[], "2026-12-01T09:30Z").unwrap();
     assert_eq!(
@@ -262,7 +318,7 @@ fn cip_008_runs_one_hour_the_next_day_and_seven_days_for_updates() {
 #[trace("FR-262-AC-6")]
 fn a_case_before_the_cra_reporting_date_carries_a_note() {
     let clock = read(
-        &case(Regime::CraSevereIncident, "2026-08-01T00:00Z"),
+        &case("cra-severe-incident", "2026-08-01T00:00Z"),
         &[],
         "2026-08-01T01:00Z",
     )
@@ -274,7 +330,7 @@ fn a_case_before_the_cra_reporting_date_carries_a_note() {
 #[trace("FR-262-AC-5")]
 fn a_malformed_instant_is_refused_and_the_report_is_deterministic() {
     let error = read(
-        &case(Regime::CraSevereIncident, "yesterday"),
+        &case("cra-severe-incident", "yesterday"),
         &[],
         "2026-12-01T00:00Z",
     )
@@ -282,7 +338,7 @@ fn a_malformed_instant_is_refused_and_the_report_is_deterministic() {
     assert_eq!(error.code(), "clock.bad_instant");
     assert!(matches!(error, ClockError::BadInstant { .. }));
     let clock = read(
-        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &case("cra-exploited-vulnerability", "2026-12-01T09:00Z"),
         &[],
         "2026-12-02T10:00Z",
     )

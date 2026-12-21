@@ -15,6 +15,12 @@ reporting_clock_schema: quoin.reporting-clock/v1
 | Notification sent at | 2026-12-04T10:00Z |
 | Fix available at | none |
 
+## Timeline
+
+| Event | At | Recorded by |
+|---|---|---|
+| Reporting applicability decided | 2026-12-01T09:00Z | Ada Regulator |
+
 ## Notices
 
 | Stage | Recipient | Kind | Due | Sent | Reference |

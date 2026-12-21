@@ -9,7 +9,7 @@
       "clause_id": "Art14(2)(a)",
       "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
       "contents": ["Where applicable, the Member States where the manufacturer knows the product is available"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "aware_hours", "hours": 24}
     },
     {
       "regime": "cra-exploited-vulnerability",
@@ -19,7 +19,7 @@
       "clause_id": "Art14(2)(b)",
       "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
       "contents": ["General information about the product", "The general nature of the exploit and of the vulnerability", "Corrective or mitigating measures taken, and those users can take", "Where applicable, how sensitive the manufacturer considers the information"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "aware_hours", "hours": 72}
     },
     {
       "regime": "cra-exploited-vulnerability",
@@ -29,7 +29,17 @@
       "clause_id": "Art14(2)(c)",
       "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
       "contents": ["A description of the vulnerability, with its severity and impact", "Where available, information on any malicious actor exploiting it", "Details of the security update or other corrective measures made available"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "fix_days", "days": 14}
+    },
+    {
+      "regime": "cra-exploited-vulnerability",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA interim update",
+      "clause": "CRA Art 14(6)",
+      "clause_id": "Art14(6)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["Relevant status updates, when requested"],
+      "deadline": {"kind": "on_request"}
     },
     {
       "regime": "cra-exploited-vulnerability",
@@ -39,7 +49,7 @@
       "clause_id": "Art14(8)",
       "recipient": "The impacted users and, where appropriate, all users; machine-readable where appropriate",
       "contents": ["The vulnerability or incident", "Risk-mitigation and corrective measures users can deploy"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "no_deadline"}
     },
     {
       "regime": "cra-severe-incident",
@@ -49,7 +59,7 @@
       "clause_id": "Art14(4)(a)",
       "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
       "contents": ["At least whether the incident is suspected to be caused by unlawful or malicious acts", "Where applicable, the Member States where the product is known to be available"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "aware_hours", "hours": 24}
     },
     {
       "regime": "cra-severe-incident",
@@ -59,7 +69,7 @@
       "clause_id": "Art14(4)(b)",
       "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
       "contents": ["General information on the nature of the incident", "An initial assessment of the incident", "Corrective or mitigating measures taken, and those users can take", "Where applicable, how sensitive the manufacturer considers the information"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "aware_hours", "hours": 72}
     },
     {
       "regime": "cra-severe-incident",
@@ -69,7 +79,7 @@
       "clause_id": "Art14(4)(c)",
       "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
       "contents": ["A detailed description of the incident, with its severity and impact", "The type of threat or root cause likely to have triggered it", "Applied and ongoing mitigation measures"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "after_notification_month"}
     },
     {
       "regime": "cra-severe-incident",
@@ -79,7 +89,17 @@
       "clause_id": "Art14(8)",
       "recipient": "The impacted users and, where appropriate, all users; machine-readable where appropriate",
       "contents": ["The vulnerability or incident", "Risk-mitigation and corrective measures users can deploy"],
-      "deadline": {"kind": "clause_title"}
+      "deadline": {"kind": "no_deadline"}
+    },
+    {
+      "regime": "cra-severe-incident",
+      "pack_ref": "eu/cra-2024-2847@2024-11-20",
+      "stage": "CRA interim update",
+      "clause": "CRA Art 14(6)",
+      "clause_id": "Art14(6)",
+      "recipient": "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)",
+      "contents": ["Relevant status updates, when requested"],
+      "deadline": {"kind": "on_request"}
     },
     {
       "regime": "nis2-significant-incident",
@@ -149,7 +169,8 @@
       "clause_id": null,
       "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
       "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
-      "deadline": {"kind": "cip_attempt_next_day"}
+      "deadline": {"kind": "cip_attempt_next_day"},
+      "note": "The end of the next calendar day is computed in UTC; the entity's own time zone may move it"
     },
     {
       "regime": "cip008-reportable",

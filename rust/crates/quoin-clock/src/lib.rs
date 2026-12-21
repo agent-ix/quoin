@@ -34,32 +34,19 @@ pub const SCHEMA: &str = "quoin.reporting-clock/v1";
 /// and ENISA's pages state it (2026-09-11).
 pub const CRA_REPORTING_FROM: &str = "2026-09-11T00:00:00Z";
 
-/// The rule and the kind of event a case is reported under.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Regime {
-    /// CRA Article 14(1)-(2): an actively exploited vulnerability.
-    CraExploitedVulnerability,
-    /// CRA Article 14(3)-(4): a severe incident affecting a product's security.
-    CraSevereIncident,
-    /// NIS2 Article 23: a significant incident.
-    Nis2SignificantIncident,
-    /// CIP-008-6 R4: a Reportable Cyber Security Incident.
-    Cip008Reportable,
-    /// CIP-008-6 R4: a Cyber Security Incident that was an attempt to
-    /// compromise an applicable system.
-    Cip008Attempt,
-}
+/// Relative path to the external reporting data pack in a Quoin checkout.
+pub const DEFAULT_PACK_DATA: &str = "rust/crates/quoin-clock/packs/reporting-rules-v1.json";
 
+/// The rule and the kind of event a case is reported under.
 /// What the person states about the case. Every instant is
-/// `YYYY-MM-DDTHH:MM[:SS]Z`.
+/// `YYYY-MM-DDTHH:MM[:SS[.fraction]]Z`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
     /// The incident or vulnerability record id the case is about.
     pub case: String,
     /// The rule.
-    pub regime: Regime,
+    pub regime: String,
     /// When the manufacturer or entity became aware; for CIP-008, when the
     /// incident was determined reportable or an attempt.
     pub aware_at: String,
@@ -242,7 +229,21 @@ pub fn parse_instant(value: &str) -> Option<PrimitiveDateTime> {
     let hour = clock_parts.next()?.parse::<u8>().ok()?;
     let minute = clock_parts.next()?.parse::<u8>().ok()?;
     let second = match clock_parts.next() {
-        Some(seconds) => seconds.split('.').next()?.parse::<u8>().ok()?,
+        Some(seconds) => {
+            let (whole, fraction) = match seconds.split_once('.') {
+                Some((whole, fraction))
+                    if !fraction.is_empty()
+                        && fraction.len() <= 9
+                        && fraction.bytes().all(|byte| byte.is_ascii_digit()) =>
+                {
+                    (whole, Some(fraction))
+                }
+                Some(_) => return None,
+                None => (seconds, None),
+            };
+            let _ = fraction;
+            whole.parse::<u8>().ok()?
+        }
         None => 0,
     };
     if clock_parts.next().is_some() {
@@ -326,27 +327,23 @@ fn plans(
     case: &Case,
     aware: PrimitiveDateTime,
     modules_root: Option<&Path>,
+    records: &[packs::PackRecord],
 ) -> Result<Vec<Plan>, ClockError> {
     let sent = optional("notification_sent_at", case.notification_sent_at.as_ref())?;
     let fix = optional("fix_available_at", case.fix_available_at.as_ref())?;
     let handled = optional("handled_at", case.handled_at.as_ref())?;
-    let records = packs::records().map_err(|detail| ClockError::PackUnavailable { detail })?;
     let mut stages = Vec::new();
     for record in records.iter().filter(|record| record.regime == case.regime) {
-        let deadline = match record.deadline {
-            packs::Deadline::ClauseTitle => {
-                let clause_id =
-                    record
-                        .clause_id
-                        .as_deref()
-                        .ok_or_else(|| ClockError::PackUnavailable {
-                            detail: format!("{} has no source clause key", record.clause),
-                        })?;
-                packs::cra_deadline(clause_id, modules_root)
-                    .map_err(|detail| ClockError::PackUnavailable { detail })?
+        if let Some(clause_id) = &record.clause_id {
+            if record.pack_ref != "eu/cra-2024-2847@2024-11-20" {
+                return Err(ClockError::PackUnavailable {
+                    detail: format!("unsupported CRA reporting pack `{}`", record.pack_ref),
+                });
             }
-            other => other,
-        };
+            packs::validate_cra_clause(clause_id, modules_root)
+                .map_err(|detail| ClockError::PackUnavailable { detail })?;
+        }
+        let deadline = record.deadline;
         let due = match deadline {
             packs::Deadline::AwareHours { hours: count } => Due::At(hours(aware, count)),
             packs::Deadline::FixDays { days: count } => fix.map_or(
@@ -369,13 +366,13 @@ fn plans(
                 },
             )),
             packs::Deadline::OnRequest => Due::None,
+            packs::Deadline::NoDeadline => Due::None,
             packs::Deadline::HandledMonth => match handled {
                 Some(handled) => Due::At(one_month_after(handled)),
                 None => continue,
             },
             packs::Deadline::CipAttemptNextDay => Due::At(end_of_next_day(aware)),
             packs::Deadline::InformationDays { .. } => continue,
-            packs::Deadline::ClauseTitle => continue,
         };
         stages.push(Plan {
             label: record.stage.clone(),
@@ -410,17 +407,41 @@ pub fn read_with_pack_root(
     as_of: &str,
     modules_root: Option<&Path>,
 ) -> Result<Clock, ClockError> {
+    read_with_pack_files(
+        case,
+        notices,
+        as_of,
+        modules_root,
+        Path::new(DEFAULT_PACK_DATA),
+    )
+}
+
+/// Read using explicit external reporting data and installed module paths.
+#[implements("FR-262")]
+pub fn read_with_pack_files(
+    case: &Case,
+    notices: &[NoticeRow],
+    as_of: &str,
+    modules_root: Option<&Path>,
+    pack_data: &Path,
+) -> Result<Clock, ClockError> {
     let now = instant("as_of", as_of)?;
     let aware = instant("aware_at", &case.aware_at)?;
+    let records =
+        packs::records(pack_data).map_err(|detail| ClockError::PackUnavailable { detail })?;
+    if !records.iter().any(|record| record.regime == case.regime) {
+        return Err(ClockError::PackUnavailable {
+            detail: format!("reporting pack has no records for regime `{}`", case.regime),
+        });
+    }
     let mut stages = Vec::new();
-    for plan in plans(case, aware, modules_root)? {
+    for plan in plans(case, aware, modules_root, &records)? {
         stages.push(stage(plan, notices, now));
     }
-    if matches!(
-        case.regime,
-        Regime::Cip008Reportable | Regime::Cip008Attempt
-    ) {
-        let records = packs::records().map_err(|detail| ClockError::PackUnavailable { detail })?;
+    if records.iter().any(|record| {
+        record.regime == case.regime
+            && matches!(record.deadline, packs::Deadline::InformationDays { .. })
+    }) {
         let update_pack = records.iter().find(|record| {
             record.regime == case.regime
                 && matches!(record.deadline, packs::Deadline::InformationDays { .. })
@@ -446,20 +467,21 @@ pub fn read_with_pack_root(
         }
     }
     let mut notes = Vec::new();
-    if matches!(
-        case.regime,
-        Regime::CraExploitedVulnerability | Regime::CraSevereIncident
-    ) && parse_instant(CRA_REPORTING_FROM).is_some_and(|from| aware < from)
+    if records
+        .iter()
+        .any(|record| record.regime == case.regime && record.pack_ref.starts_with("eu/cra-"))
+        && parse_instant(CRA_REPORTING_FROM).is_some_and(|from| aware < from)
     {
         notes.push(format!(
             "aware_at is before {CRA_REPORTING_FROM}, the date the Commission and ENISA give for CRA Article 14 reporting to apply"
         ));
     }
-    if case.regime == Regime::Cip008Attempt {
-        notes.push(
-            "The end of the next calendar day is computed in UTC; the entity's own time zone may move it".to_owned(),
-        );
-    }
+    notes.extend(
+        records
+            .iter()
+            .filter(|record| record.regime == case.regime)
+            .filter_map(|record| record.note.clone()),
+    );
     Ok(Clock {
         schema: SCHEMA,
         case: case.clone(),
@@ -486,20 +508,37 @@ pub fn read_record_with_pack_root(
     as_of: &str,
     modules_root: Option<&Path>,
 ) -> Result<RecordClock, ClockError> {
-    let incident = record
-        .lines()
-        .find_map(|line| line.strip_prefix("id: ").map(str::trim))
-        .unwrap_or("unknown")
-        .to_owned();
+    read_record_with_pack_files(record, as_of, modules_root, Path::new(DEFAULT_PACK_DATA))
+}
+
+/// Read an incident record using explicit external pack data.
+#[implements("FR-262")]
+pub fn read_record_with_pack_files(
+    record: &str,
+    as_of: &str,
+    modules_root: Option<&Path>,
+    pack_data: &Path,
+) -> Result<RecordClock, ClockError> {
+    let metadata = frontmatter(record);
+    let incident = metadata
+        .get("id")
+        .cloned()
+        .unwrap_or_else(|| "unknown".to_owned());
     let fields = reporting_fields(record);
     let mut unresolved = Vec::new();
-    let reporting_schema = record
-        .lines()
-        .find_map(|line| line.strip_prefix("reporting_clock_schema:").map(str::trim));
-    if reporting_schema != Some("quoin.reporting-clock/v1") {
+    if metadata.get("reporting_clock_schema").map(String::as_str)
+        != Some("quoin.reporting-clock/v1")
+    {
         unresolved.push("Reporting clock schema quoin.reporting-clock/v1".to_owned());
     }
-    let regime = fields.get("regime").and_then(|value| parse_regime(value));
+    let regime_value = fields.get("regime").filter(|value| !value.is_empty());
+    let available_regimes =
+        packs::records(pack_data).map_err(|detail| ClockError::PackUnavailable { detail })?;
+    let regime = regime_value.filter(|value| {
+        available_regimes
+            .iter()
+            .any(|item| item.regime.as_str() == value.as_str())
+    });
     if regime.is_none() {
         unresolved.push("Regime applicability decision".to_owned());
     }
@@ -525,7 +564,7 @@ pub fn read_record_with_pack_root(
     }
     let case = Case {
         case: incident.clone(),
-        regime: regime.ok_or_else(|| ClockError::PackUnavailable {
+        regime: regime.cloned().ok_or_else(|| ClockError::PackUnavailable {
             detail: "regime was unresolved after the unresolved result check".to_owned(),
         })?,
         aware_at: aware_at
@@ -549,7 +588,7 @@ pub fn read_record_with_pack_root(
                     .collect()
             }),
     };
-    let clock = read_with_pack_root(&case, &notice_rows(record), as_of, modules_root)?;
+    let clock = read_with_pack_files(&case, &notice_rows(record), as_of, modules_root, pack_data)?;
     Ok(RecordClock {
         schema: SCHEMA,
         incident,
@@ -559,6 +598,26 @@ pub fn read_record_with_pack_root(
         unresolved,
         clock: Some(clock),
     })
+}
+
+fn frontmatter(record: &str) -> std::collections::BTreeMap<String, String> {
+    let lines = record.lines().collect::<Vec<_>>();
+    if lines.first().map(|line| line.trim()) != Some("---") {
+        return std::collections::BTreeMap::new();
+    }
+    let Some(end) = lines.iter().skip(1).position(|line| line.trim() == "---") else {
+        return std::collections::BTreeMap::new();
+    };
+    let yaml = lines[1..end + 1].join("\n");
+    let Ok(values) =
+        serde_yaml_ng::from_str::<std::collections::BTreeMap<String, serde_yaml_ng::Value>>(&yaml)
+    else {
+        return std::collections::BTreeMap::new();
+    };
+    values
+        .into_iter()
+        .filter_map(|(key, value)| value.as_str().map(|value| (key, value.to_owned())))
+        .collect()
 }
 
 fn optional_field(
@@ -571,24 +630,14 @@ fn optional_field(
         .cloned()
 }
 
-fn parse_regime(value: &str) -> Option<Regime> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "cra-exploited-vulnerability" => Some(Regime::CraExploitedVulnerability),
-        "cra-severe-incident" => Some(Regime::CraSevereIncident),
-        "nis2-significant-incident" => Some(Regime::Nis2SignificantIncident),
-        "cip008-reportable" => Some(Regime::Cip008Reportable),
-        "cip008-attempt" => Some(Regime::Cip008Attempt),
-        _ => None,
-    }
-}
-
 fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> {
-    let lines = record
-        .lines()
-        .skip_while(|line| line.trim() != "## Reporting clock");
-    let Some((_, lines)) = lines.enumerate().next() else {
+    let mut lines = record.lines();
+    if lines
+        .find(|line| line.trim() == "## Reporting clock")
+        .is_none()
+    {
         return std::collections::BTreeMap::new();
-    };
+    }
     lines
         .skip_while(|line| line.trim().is_empty())
         .take_while(|line| line.trim_start().starts_with('|'))
@@ -657,27 +706,44 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
 #[must_use]
 #[implements("FR-262")]
 pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
-    let mut lines = record.lines().skip_while(|line| {
+    let mut in_section = false;
+    let mut header: Option<Vec<String>> = None;
+    let mut rows = Vec::new();
+    for line in record.lines() {
         let trimmed = line.trim();
-        !(trimmed.starts_with("## ") && trimmed.trim_start_matches('#').trim() == "Notices")
-    });
-    if lines.next().is_none() {
-        return Vec::new();
+        if trimmed.starts_with("## ") {
+            if in_section {
+                break;
+            }
+            in_section = trimmed.trim_start_matches('#').trim() == "Notices";
+            continue;
+        }
+        if !in_section || !trimmed.contains('|') {
+            continue;
+        }
+        let cells = trimmed
+            .trim_matches('|')
+            .split('|')
+            .map(|cell| cell.trim().trim_matches('`').trim().to_owned())
+            .collect::<Vec<_>>();
+        if header.is_none() {
+            if ["Stage", "Recipient", "Kind", "Due", "Sent", "Reference"]
+                .iter()
+                .all(|name| cells.iter().any(|cell| cell.eq_ignore_ascii_case(name)))
+            {
+                header = Some(cells);
+            }
+            continue;
+        }
+        if cells
+            .iter()
+            .all(|cell| cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
+        {
+            continue;
+        }
+        rows.push(cells);
     }
-    let table = lines
-        .skip_while(|line| line.trim().is_empty())
-        .take_while(|line| line.trim_start().starts_with('|'))
-        .map(|line| {
-            let inner = line.trim();
-            let inner = inner.strip_prefix('|').unwrap_or(inner);
-            let inner = inner.strip_suffix('|').unwrap_or(inner);
-            inner
-                .split('|')
-                .map(|cell| cell.trim().trim_matches('`').trim().to_owned())
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    let Some(header) = table.first() else {
+    let Some(header) = header else {
         return Vec::new();
     };
     let column = |name: &str| {
@@ -691,13 +757,7 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
             .cloned()
             .unwrap_or_default()
     };
-    table
-        .iter()
-        .skip(1)
-        .filter(|row| {
-            !row.iter()
-                .all(|cell| !cell.is_empty() && cell.chars().all(|c| matches!(c, '-' | ':')))
-        })
+    rows.iter()
         .map(|row| NoticeRow {
             stage: cell(row, "stage"),
             recipient: cell(row, "recipient"),
@@ -842,6 +902,9 @@ mod tests {
         let at = parse_instant("2026-01-14T15:12Z").unwrap();
         assert_eq!(format_instant(at), "2026-01-14T15:12:00Z");
         assert!(parse_instant("2026-01-14T15:12:07.250Z").is_some());
+        assert!(parse_instant("2026-01-14T15:12:07.Z").is_none());
+        assert!(parse_instant("2026-01-14T15:12:07.2xZ").is_none());
+        assert!(parse_instant("2026-01-14T15:12:07.1234567890Z").is_none());
         assert!(parse_instant("2026-01-14 15:12Z").is_none());
         assert!(parse_instant("2026-02-30T00:00Z").is_none());
         assert!(parse_instant("2026-01-14T15:12+01:00").is_none());
@@ -870,6 +933,8 @@ mod tests {
         assert_eq!(rows[0].stage, "CRA early warning");
         assert_eq!(rows[0].recipient, "ENISA");
         assert_eq!(rows[0].sent, "2026-12-01T20:00Z");
+        let prose_and_unbordered = "## Notices\n\nRecorded after filing:\n\nStage | Recipient | Kind | Due | Sent | Reference\n--- | --- | --- | --- | --- | ---\nCRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1\n\n## Recovery\n";
+        assert_eq!(notice_rows(prose_and_unbordered).len(), 1);
         assert!(notice_rows("# INC\n").is_empty());
     }
 }
