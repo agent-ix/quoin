@@ -1910,6 +1910,32 @@ mod tests {
                 .code,
             "reqif.criteria-invalid"
         );
+        for invalid_criteria in [
+            "[{\"key\":\"accept\",\"text\":\" \",\"verification\":\"Test\"}]",
+            "[{\"key\":\"accept\",\"text\":\"A\",\"verification\":\"Test\"},{\"key\":\"accept\",\"text\":\"B\",\"verification\":\"Test\"}]",
+            "[{\"key\":\"accept\",\"text\":\"A\",\"verification\":\" \"}]",
+        ] {
+            let invalid = xml().replace(
+                "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]",
+                invalid_criteria,
+            );
+            assert_eq!(
+                parse_source_items(invalid.as_bytes(), &mapping())
+                    .expect_err("criterion fields and keys are validated")
+                    .code,
+                "reqif.criteria-invalid"
+            );
+        }
+        let duplicate_transport = xml().replace(
+            "</SPEC-OBJECTS>",
+            "<SPEC-OBJECT IDENTIFIER=\"item-1\"/></SPEC-OBJECTS>",
+        );
+        assert_eq!(
+            parse_source_items(duplicate_transport.as_bytes(), &mapping())
+                .expect_err("transport ids must be unique")
+                .code,
+            "reqif.duplicate-transport-id"
+        );
     }
 
     #[test]
