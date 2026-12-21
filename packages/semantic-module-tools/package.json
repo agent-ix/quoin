@@ -1,17 +1,19 @@
 {
   "name": "@agent-ix/semantic-module-tools",
-  "version": "0.1.1",
-  "description": "Shared emit driver for Quire semantic-module repositories: wraps `tsp compile`, keeps the module's namespace, absolutizes relative $id/$ref against declared bases.",
+  "version": "0.2.0",
+  "description": "Shared schema emission and npm payload staging tools for Quire semantic-module repositories.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "bin": {
-    "semantic-module-emit": "bin/semantic-module-emit.mjs"
+    "semantic-module-emit": "bin/semantic-module-emit.mjs",
+    "semantic-module-stage": "bin/semantic-module-stage.mjs"
   },
   "exports": {
     ".": "./src/index.mjs"
   },
   "files": [
     "bin/",
+    "rust/",
     "src/",
     "README.md"
   ],

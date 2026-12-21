@@ -24,3 +24,26 @@ The library entry exports `emit`, `filterModuleSchemas`, `absolutizeSchemas`,
 `importedBases`, `checkOutput` and `writeOutput`. The repository using it
 supplies `@typespec/compiler`, `@typespec/json-schema` and
 `@agent-ix/semantic-core` as its own dependencies.
+
+## npm payload staging
+
+`semantic-module-stage` stages the configured payload entries from a module
+directory into its npm package root. It clears each destination first, so a
+removed source file cannot leak into a later package. `--clean` removes only
+the listed staged paths. A matching `GITHUB_REF_NAME` (`v?X.Y.Z` with an
+optional prerelease or build suffix) stamps the top-level `package.json`
+version; non-release refs leave it alone.
+
+```sh
+semantic-module-stage --root . --source spec_objects_quality \
+  --payload manifest.yaml --payload schemas --payload skeletons
+semantic-module-stage --root . --source-prefix spec_ \
+  --payload manifest.yaml --payload schemas --payload skeletons
+semantic-module-stage --root . --payload manifest.yaml --payload schemas \
+  --payload skeletons --clean
+```
+
+The shared staging implementation is Rust. The npm launcher forwards arguments
+to the bundled crate, so `cargo` and Rust 1.98.1 are required when staging or
+cleaning a package. On a shared build host, run the outer `npm pack` command
+through `ix-build` so its Cargo child stays inside the admitted build lease.
