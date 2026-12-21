@@ -69,6 +69,7 @@ thiserror = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
+quick-xml = { workspace = true }
 semver = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 tempfile = { workspace = true }
@@ -82,7 +83,6 @@ quoin-test-support = { path = "../quoin-test-support" }
 serde_json_canonicalizer = { workspace = true }
 # The stub generators the dossier command tests drive (PLAT-1614); the feature
 # reaches the `quoin` binary these tests spawn through feature unification.
-base64 = { workspace = true }
 quoin-dossier = { workspace = true, features = ["test-stubs"] }
 # FR-140-AC-11 validates the pack report against the schema derived from its
 # own type, which only exists under the `schema` feature.

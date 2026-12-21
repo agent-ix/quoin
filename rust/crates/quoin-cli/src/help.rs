@@ -96,6 +96,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("effective-access", crate::effective_access::ABOUT),
     ("entitlement-snapshots", crate::entitlement_snapshots::ABOUT),
     ("events", crate::events::ABOUT),
+    ("import", crate::reqif_import::ABOUT),
     (
         "evidence",
         "The evidence store — what actually ran, and against which\n                    statement (record, gc, export-test-result).",
