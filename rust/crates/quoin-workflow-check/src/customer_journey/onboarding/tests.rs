@@ -101,10 +101,18 @@ fn incomplete_handoff_and_missing_prerequisite_records_fail_fixture_validation()
     for (pointer, bad, expected_step) in [
         ("/plan/criterion", json!(""), "handoff_scope"),
         ("/plan/access_approver", json!(""), "handoff_scope"),
-        ("/prerequisites/2/route", json!("write access"), "prerequisite_records"),
+        (
+            "/prerequisites/2/route",
+            json!("write access"),
+            "prerequisite_records",
+        ),
     ] {
         let root = tempfile::tempdir().unwrap();
-        let mut case = Case { root: root.path(), observations: vec![], observed_gaps: vec![] };
+        let mut case = Case {
+            root: root.path(),
+            observations: vec![],
+            observed_gaps: vec![],
+        };
         case.setup(super::FIXTURE).unwrap();
         let mut raw: Value = serde_json::from_str(ACCOUNT).unwrap();
         *raw.pointer_mut(pointer).unwrap() = bad;
@@ -153,19 +161,31 @@ fn assert_account_report(report: &Value) {
     let prerequisites = observations(report, "prerequisite_plan");
     let receipts = prerequisites[0].as_array().unwrap();
     assert_eq!(receipts.len(), 6);
-    for (actual, planned) in receipts.iter().zip(input["prerequisites"].as_array().unwrap()) {
+    for (actual, planned) in receipts
+        .iter()
+        .zip(input["prerequisites"].as_array().unwrap())
+    {
         assert_eq!(actual["prerequisite"], planned["kind"]);
         assert_eq!(actual["scope_revision"], planned["revision"]);
         assert_eq!(actual["approved_route"], planned["route"]);
         assert_eq!(actual["version"], planned["version"]);
         assert_eq!(actual["owner"], planned["owner"]);
-        assert_eq!(actual["due_date"], format!("2026-12-{:02}", planned["due_day"].as_u64().unwrap()));
+        assert_eq!(
+            actual["due_date"],
+            format!("2026-12-{:02}", planned["due_day"].as_u64().unwrap())
+        );
         if planned["receipt"].is_null() {
             assert_eq!(actual["receipt"], Value::Null);
         } else {
             assert_eq!(actual["receipt"]["id"], planned["receipt"]["id"]);
-            assert_eq!(actual["receipt"]["approver"], planned["receipt"]["approver"]);
-            assert_eq!(actual["receipt"]["date"], format!("2026-12-{:02}", planned["receipt"]["day"].as_u64().unwrap()));
+            assert_eq!(
+                actual["receipt"]["approver"],
+                planned["receipt"]["approver"]
+            );
+            assert_eq!(
+                actual["receipt"]["date"],
+                format!("2026-12-{:02}", planned["receipt"]["day"].as_u64().unwrap())
+            );
         }
     }
     assert_eq!(receipts[2]["due_date"], "2026-12-03");
@@ -221,20 +241,23 @@ fn assert_gate_report(report: &Value) {
     );
     assert_eq!(observations(report, "return_to_intake"), vec![json!(true)]);
     let receipt_decisions = observations(report, "receipt_decision");
-    assert_eq!(receipt_decisions, vec![
-        json!({"day":2,"prerequisite":"scope","revision":1,"accepted":true}),
-        json!({"day":2,"prerequisite":"environment","revision":1,"accepted":false}),
-        json!({"day":3,"prerequisite":"environment","revision":1,"accepted":true}),
-        json!({"day":3,"prerequisite":"access","revision":1,"accepted":false}),
-        json!({"day":5,"prerequisite":"access","revision":1,"accepted":true}),
-        json!({"day":6,"prerequisite":"scope","revision":1,"accepted":false}),
-        json!({"day":6,"prerequisite":"environment","revision":1,"accepted":false}),
-        json!({"day":6,"prerequisite":"access","revision":1,"accepted":false}),
-        json!({"day":6,"prerequisite":"scope","revision":2,"accepted":true}),
-        json!({"day":6,"prerequisite":"environment","revision":2,"accepted":true}),
-        json!({"day":6,"prerequisite":"access","revision":2,"accepted":false}),
-        json!({"day":7,"prerequisite":"scope","revision":2,"accepted":false}),
-    ]);
+    assert_eq!(
+        receipt_decisions,
+        vec![
+            json!({"day":2,"prerequisite":"scope","revision":1,"accepted":true}),
+            json!({"day":2,"prerequisite":"environment","revision":1,"accepted":false}),
+            json!({"day":3,"prerequisite":"environment","revision":1,"accepted":true}),
+            json!({"day":3,"prerequisite":"access","revision":1,"accepted":false}),
+            json!({"day":5,"prerequisite":"access","revision":1,"accepted":true}),
+            json!({"day":6,"prerequisite":"scope","revision":1,"accepted":false}),
+            json!({"day":6,"prerequisite":"environment","revision":1,"accepted":false}),
+            json!({"day":6,"prerequisite":"access","revision":1,"accepted":false}),
+            json!({"day":6,"prerequisite":"scope","revision":2,"accepted":true}),
+            json!({"day":6,"prerequisite":"environment","revision":2,"accepted":true}),
+            json!({"day":6,"prerequisite":"access","revision":2,"accepted":false}),
+            json!({"day":7,"prerequisite":"scope","revision":2,"accepted":false}),
+        ]
+    );
 }
 
 fn assert_close_report(report: &Value) {
