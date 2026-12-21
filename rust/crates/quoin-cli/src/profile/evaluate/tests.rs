@@ -247,7 +247,7 @@ fn the_document_shape_is_closed_and_has_no_verdict_field() {
 
 #[trace("FR-181-AC-13")]
 #[test]
-fn plat2487_ot_profile_requires_supported_context_and_an_evaluated_base_set() {
+fn submission_plat2487_ot_profile_requires_supported_context_and_an_evaluated_base_set() {
     let mut profile = profile(&["sp800-53"]);
     profile.name = "nist-sp800-82r3-ot".to_owned();
     profile

@@ -181,7 +181,7 @@ mod tests {
 
     #[trace("FR-181-AC-12")]
     #[test]
-    fn plat2487_table_22_has_named_baseline_witnesses_and_explicit_deltas() {
+    fn submission_plat2487_table_22_has_named_baseline_witnesses_and_explicit_deltas() {
         let report = report();
         let low = evaluate(ImpactLevel::Low, &report).expect("low overlay");
         let moderate = evaluate(ImpactLevel::Moderate, &report).expect("moderate overlay");
