@@ -82,6 +82,11 @@ provenance digest.
   missing or invalid required attributes, unsupported requirement kinds,
   unresolved dependencies, or a module that does not declare and map
   `external_source` on FR records.
+  Standard XML Schema boolean values `true` and `1` for
+  `ReqIF.ForeignDeleted` SHALL both be treated as an explicit deletion marker
+  and refused before writes. String defaults are ignored only in standard
+  typed-definition positions; string values in specifications, relations, or
+  unsupported relation-group types SHALL be refused.
 - Each imported FR SHALL have at least one acceptance criterion. Each
   verification value SHALL be exactly `Analysis`, `Demonstration`,
   `Inspection`, or `Test`; description, rationale, criterion text, and a

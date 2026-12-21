@@ -1327,7 +1327,7 @@ fn reject_tombstone_marker(attrs: &BTreeMap<String, String>) -> Result<(), Impor
         matches!(
             name.as_str(),
             "IS-DELETED" | "IS_DELETED" | "DELETED" | "ReqIF.ForeignDeleted"
-        ) && value.trim().eq_ignore_ascii_case("true")
+        ) && is_xml_schema_true(value)
     });
     if deleted {
         return Err(ImportFailure::refused(
@@ -1502,7 +1502,7 @@ fn reject_foreign_deleted_markers(xml: &str) -> Result<(), ImportFailure> {
                     "ATTRIBUTE-VALUE-BOOLEAN" => {
                         if let Some(value) = current.take()
                             && deleted_definitions.contains(value.definition_id.trim())
-                            && value.value.trim().eq_ignore_ascii_case("true")
+                            && is_xml_schema_true(&value.value)
                         {
                             return Err(ImportFailure::refused(
                                 "reqif.tombstone-refused",
@@ -1573,6 +1573,10 @@ fn is_standard_string_default_path(stack: &[String]) -> bool {
         && is_standard_spec_attributes_path(&stack[..6])
         && stack[6] == "ATTRIBUTE-DEFINITION-STRING"
         && stack[7] == "DEFAULT-VALUE"
+}
+
+fn is_xml_schema_true(value: &str) -> bool {
+    matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1")
 }
 
 fn valid_reqif_identifier(value: &str) -> bool {
@@ -2383,7 +2387,7 @@ mod tests {
             )
             .replacen(
                 "</SPEC-ATTRIBUTES>",
-                "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"flag-1\" LONG-NAME=\"Default flag\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-BOOLEAN><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"extra-1\" LONG-NAME=\"Unused string\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING THE-VALUE=\"fallback\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES>",
+                "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"flag-1\" LONG-NAME=\"Default flag\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-BOOLEAN><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"extra-1\" LONG-NAME=\"Unused string\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>fallback value</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES>",
                 1,
             )
             .replace(
@@ -2394,6 +2398,43 @@ mod tests {
             .expect("unrelated standard ReqIF definitions do not prevent mapped import");
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].content.title, "A requirement");
+    }
+
+    #[test]
+    #[trace("FR-254-AC-1", "FR-254-AC-6")]
+    fn reqif_refuses_specification_relation_and_relation_group_values() {
+        let specification_value = xml().replace(
+            "</SPEC-OBJECTS>",
+            "</SPEC-OBJECTS><SPECIFICATIONS><SPECIFICATION IDENTIFIER=\"spec-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"outside object\"/></VALUES></SPECIFICATION></SPECIFICATIONS>",
+        );
+        assert_eq!(
+            parse_source_items(specification_value.as_bytes(), &mapping())
+                .expect_err("specification values are outside the supported object projection")
+                .code,
+            "reqif.attribute-location"
+        );
+
+        let relation_value = xml().replace(
+            "</REQ-IF-CONTENT>",
+            "<SPEC-RELATIONS><SPEC-RELATION IDENTIFIER=\"relation-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"outside object\"/></VALUES></SPEC-RELATION></SPEC-RELATIONS></REQ-IF-CONTENT>",
+        );
+        assert_eq!(
+            parse_source_items(relation_value.as_bytes(), &mapping())
+                .expect_err("relation values are outside the supported object projection")
+                .code,
+            "reqif.attribute-location"
+        );
+
+        let relation_group_type = xml().replace(
+            "</SPEC-TYPES>",
+            "<SPEC-RELATION-GROUP-TYPE IDENTIFIER=\"group-type-1\"><SPEC-ATTRIBUTES><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"group-default-1\" LONG-NAME=\"Group note\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>group default</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES></SPEC-RELATION-GROUP-TYPE></SPEC-TYPES>",
+        );
+        assert_eq!(
+            parse_source_items(relation_group_type.as_bytes(), &mapping())
+                .expect_err("unsupported relation group type definitions are refused")
+                .code,
+            "reqif.attribute-location"
+        );
     }
 
     #[test]
@@ -2421,7 +2462,7 @@ mod tests {
             )
             .replace(
                 "<VALUES>",
-                "<VALUES><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"true\"><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>foreign-deleted-1</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION></ATTRIBUTE-VALUE-BOOLEAN>",
+                "<VALUES><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"1\"><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>foreign-deleted-1</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION></ATTRIBUTE-VALUE-BOOLEAN>",
             );
         assert_eq!(
             parse_source_items(source.as_bytes(), &mapping())
