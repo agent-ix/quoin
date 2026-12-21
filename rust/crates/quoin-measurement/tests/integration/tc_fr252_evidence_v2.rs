@@ -354,20 +354,6 @@ fn a_version_2_record_round_trips_through_the_store_unchanged() {
     let root = workspace.path();
     write_repository(root);
     let (mut capability, mut exercise) = evidence_pair_v1();
-    for record in [&mut capability, &mut exercise] {
-        record["schema_version"] = json!(2);
-        record["source"] = source();
-        record["supports"] = json!(["CTRL-7"]);
-    }
-    write_operational_pair(root, &SystemClock, &capability, &exercise)
-        .unwrap_or_else(|error| panic!("v2 pair refused at intake: {:?}", error.findings()));
-    let retained = read_operational_records(root).expect("the v2 pair reads");
-    assert_eq!(retained.len(), 2);
-    let retained_exercise = retained
-        .iter()
-        .find(|record| record.document()["record_shape"] == json!("exercise"))
-        .expect("the v2 exercise reads");
-    assert_eq!(retained_exercise.record().base().schema_version, 2);
     let obligation: OperationalObligation = serde_json::from_value(json!({
         "control_kind": "release",
         "subject": { "id": "agent-ix/quoin" },
@@ -384,8 +370,26 @@ fn a_version_2_record_round_trips_through_the_store_unchanged() {
         }
     }))
     .expect("the matching obligation reads");
+    let version_1 = validate_operational_record(&exercise).expect("the v1 exercise validates");
+    let version_1_discharge = operational_discharge(&version_1, &obligation);
+    assert_eq!(version_1_discharge, Ok(Discharged));
+    for record in [&mut capability, &mut exercise] {
+        record["schema_version"] = json!(2);
+        record["source"] = source();
+        record["supports"] = json!(["CTRL-7"]);
+    }
+    write_operational_pair(root, &SystemClock, &capability, &exercise)
+        .unwrap_or_else(|error| panic!("v2 pair refused at intake: {:?}", error.findings()));
+    let retained = read_operational_records(root).expect("the v2 pair reads");
+    assert_eq!(retained.len(), 2);
+    let retained_exercise = retained
+        .iter()
+        .find(|record| record.document()["record_shape"] == json!("exercise"))
+        .expect("the v2 exercise reads");
+    assert_eq!(retained_exercise.record().base().schema_version, 2);
+    let version_2_discharge = operational_discharge(retained_exercise, &obligation);
     assert_eq!(
-        operational_discharge(retained_exercise, &obligation),
-        Ok(Discharged)
+        version_2_discharge, version_1_discharge,
+        "v2 intake and read preserve clocked discharge behavior"
     );
 }
