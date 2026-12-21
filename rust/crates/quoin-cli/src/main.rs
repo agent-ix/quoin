@@ -25,6 +25,7 @@ mod config;
 mod core_runtime;
 mod discharge;
 mod dossier;
+mod events;
 mod evidence;
 mod flow;
 mod formal_rules;
@@ -444,6 +445,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("advise", advise)) = matches.subcommand() {
         return Some(advise::run(advise));
     }
+    if let Some(("events", events)) = matches.subcommand() {
+        return Some(events::run(events));
+    }
     if let Some(("anomaly", anomaly)) = matches.subcommand() {
         return Some(anomaly::run(anomaly));
     }
@@ -507,6 +511,7 @@ fn command() -> Command {
         .subcommand(class_obligations::command())
         .subcommand(advise::command())
         .subcommand(anomaly::command())
+        .subcommand(events::command())
         .subcommand(assurance::command())
         .subcommand(config::command())
         .subcommand(completeness::command())

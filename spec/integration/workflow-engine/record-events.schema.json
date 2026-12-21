@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/agent-ix/quoin/spec/integration/workflow-engine/record-events.schema.json",
+  "title": "Record events envelope",
+  "description": "The record changes between two revisions of a repository (quoin FR-247, FR-248). Schema version quoin.record-events/v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "base", "head", "events"],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "quoin.record-events/v1",
+      "description": "The envelope schema and its major version."
+    },
+    "repository": {
+      "type": "string",
+      "description": "The repository as owner/name, when the producer was given one."
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Full commit id of the base revision."
+    },
+    "head": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Full commit id of the head revision."
+    },
+    "events": {
+      "type": "array",
+      "description": "One event per record created, changed or removed, in path order.",
+      "items": { "$ref": "#/$defs/RecordEvent" }
+    }
+  },
+  "$defs": {
+    "RecordEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "record", "changes"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the head commit, the path and the kind; stable across repeated runs."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["created", "changed", "removed"],
+          "description": "What happened to the record between base and head."
+        },
+        "record": { "$ref": "#/$defs/RecordRef" },
+        "changes": {
+          "type": "array",
+          "description": "The top-level frontmatter fields whose values differ. Empty for created and removed.",
+          "items": { "$ref": "#/$defs/FieldChange" }
+        }
+      }
+    },
+    "RecordRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "title", "path"],
+      "properties": {
+        "id": { "type": "string", "description": "The record's frontmatter id." },
+        "type": { "type": "string", "description": "The record's frontmatter type, as its module defines it." },
+        "title": { "type": "string", "description": "The record's frontmatter title, or empty when it has none." },
+        "path": { "type": "string", "description": "The record's path from the repository root." }
+      }
+    },
+    "FieldChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "before", "after", "before_present", "after_present"],
+      "properties": {
+        "field": { "type": "string", "description": "The frontmatter key." },
+        "before": { "type": "string", "description": "The value at base as a string; a list or map as canonical JSON; empty when absent." },
+        "after": { "type": "string", "description": "The value at head as a string; a list or map as canonical JSON; empty when absent." },
+        "before_present": { "type": "boolean", "description": "Whether the key exists at base." },
+        "after_present": { "type": "boolean", "description": "Whether the key exists at head." }
+      }
+    }
+  }
+}

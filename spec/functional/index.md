@@ -223,3 +223,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-244: Map a submission's sections onto dossier documents with a submission profile](./FR-244-submission-profile.md)
 - [FR-245: Generate the submission package document](./FR-245-submission-package-document.md)
 - [FR-246: Export a submission in profile order](./FR-246-submission-package-export.md)
+- [FR-247: Report record change events between two revisions](./FR-247-report-record-change-events.md)
+- [FR-248: Publish the workflow engine contract for record events and agent steps](./FR-248-workflow-engine-contract.md)
