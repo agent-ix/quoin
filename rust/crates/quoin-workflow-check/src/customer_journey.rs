@@ -15,10 +15,13 @@ use std::{
     time::Duration,
 };
 
+mod onboarding;
 mod sample;
 mod version_probe;
 
 const STACK: &[Product] = &[Product::Quire, Product::Quoin, Product::Ea];
+const QUIRE_VERSION: &str = "quire 0.57.0 (engine 0.69.0)";
+const QUOIN_VERSION: &str = "0.43.0";
 const SAMPLE: CaseSpec = CaseSpec {
     id: "REG11-SAMPLE-01",
     fixture_revision: 1,
@@ -36,7 +39,22 @@ const MISSING: CaseSpec = CaseSpec {
     exercise: sample::missing,
     ..SAMPLE
 };
-const CASES: &[CaseSpec] = &[SAMPLE, MISSING];
+const ONBOARDING: CaseSpec = CaseSpec {
+    id: "REG11-ONBOARDING-01",
+    fixture_revision: 1,
+    fixtures: onboarding::FIXTURE,
+    private_markers: &[onboarding::CUSTOMER],
+    requires: &[Product::Quire, Product::Quoin],
+    expected_failure: None,
+    expected_gaps: &[
+        "unconfirmed_scope",
+        "unsupported_environment",
+        "delayed_access_approval",
+        "changed_scope",
+    ],
+    exercise: onboarding::rehearse,
+};
+const CASES: &[CaseSpec] = &[SAMPLE, MISSING, ONBOARDING];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,8 +139,8 @@ impl Tools {
             })
         };
         Ok(Self {
-            quire: tool(Product::Quire, quire, "quire 0.57.0 (engine 0.69.0)")?,
-            quoin: tool(Product::Quoin, quoin, "0.43.0")?,
+            quire: tool(Product::Quire, quire, QUIRE_VERSION)?,
+            quoin: tool(Product::Quoin, quoin, QUOIN_VERSION)?,
             ea: tool(Product::Ea, ea, "engineering-assurance 0.17.2")?,
         })
     }
@@ -708,7 +726,7 @@ mod tests {
             assert_eq!(report["independent_rehearsal"], "not_performed");
             assert_eq!(report["client_acceptance"], "not_requested");
             let cases = report["cases"].as_array().unwrap();
-            assert_eq!(cases.len(), 2);
+            assert_eq!(cases.len(), CASES.len());
             for case in cases {
                 assert_eq!(case["actual_result"], "blocked");
                 assert_eq!(case["failure"]["reason"], "executable_unavailable");
@@ -1005,7 +1023,17 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    #[trace("IT-004-SC-01", "IT-004-SC-02", "IT-004-SC-03", "IT-004-SC-05")]
+    #[trace(
+        "IT-004-SC-01",
+        "IT-004-SC-02",
+        "IT-004-SC-03",
+        "IT-004-SC-05",
+        "IT-005-SC-01",
+        "IT-005-SC-02",
+        "IT-005-SC-03",
+        "IT-005-SC-04",
+        "IT-005-SC-05"
+    )]
     #[test]
     #[ignore = "requires explicit paths to the three pinned released executables"]
     fn published_reference_journey_reproduces_on_two_fresh_runs() {
@@ -1048,11 +1076,13 @@ mod tests {
             assert_eq!(negative["failure"]["reason"], "record_missing");
             assert_eq!(negative["matches_expected"], true);
             assert_eq!(negative["cleanup"], "removed");
+            onboarding::tests::assert_rehearsal(&report["cases"][2]);
         }
         for file in [
             "report.json",
             "REG11-SAMPLE-01.json",
             "REG11-SAMPLE-MISSING-01.json",
+            "REG11-ONBOARDING-01.json",
         ] {
             let bytes = fs::read(first.join(file)).unwrap();
             assert!(!String::from_utf8_lossy(&bytes).contains(CUSTOMER));

@@ -1,0 +1,28 @@
+{
+  "customer_identifier": "SyntheticOnboarding-REDACT-001",
+  "unconfirmed_promise": "production rollout on an unsupported stack",
+  "kickoff": "2026-12-01",
+  "day_7": "2026-12-07",
+  "day_30": "2026-12-30",
+  "plan": {
+    "profile": "agentic software engineering",
+    "decision": "can the reviewer locate the test link for the agreed change?",
+    "repository": "synthetic non-production repository",
+    "input_revision": "fixture-r1",
+    "check": "quire trace",
+    "criterion": "FR-001-AC-1",
+    "baseline": "reviewer has no trace report",
+    "exclusions": ["production rollout", "write or admin access", "certification", "CI installation"],
+    "stop_authority": "client role",
+    "access_approver": "client role",
+    "acceptance_reviewer": "client role"
+  },
+  "prerequisites": [
+    {"kind":"scope", "revision":1, "route":"approved kickoff plan", "version":"scope-v1", "owner":"Delivery", "due_day":1, "receipt":{"id":"SCOPE-R1", "day":2, "approver":"scope approver"}},
+    {"kind":"environment", "revision":1, "route":"Linux Rust local trace", "version":"quire 0.57.0 (engine 0.69.0); quoin 0.43.0", "owner":"Engineering", "due_day":2, "receipt":{"id":"ENV-R1", "day":3, "approver":"Engineering and client role"}},
+    {"kind":"access", "revision":1, "route":"read-only synthetic local copy", "version":"scope-v1", "owner":"client role", "due_day":3, "receipt":{"id":"ACCESS-R1", "day":5, "approver":"client role and Delivery"}},
+    {"kind":"scope", "revision":2, "route":"approved kickoff plan", "version":"scope-v2", "owner":"Delivery", "due_day":6, "receipt":{"id":"SCOPE-R2", "day":6, "approver":"scope approver"}},
+    {"kind":"environment", "revision":2, "route":"Linux Rust local trace", "version":"quire 0.57.0 (engine 0.69.0); quoin 0.43.0", "owner":"Engineering", "due_day":6, "receipt":{"id":"ENV-R2", "day":6, "approver":"Engineering and client role"}},
+    {"kind":"access", "revision":2, "route":"read-only synthetic local copy", "version":"scope-v2", "owner":"client role", "due_day":6, "receipt":null}
+  ]
+}
