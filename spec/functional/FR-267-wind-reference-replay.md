@@ -533,5 +533,5 @@ above also apply.
   identity. [FR-060](./FR-060-operational-evidence-intake-report.md) owns
   operational intake and clocked obligation discharge. Scenario outcomes
   supply no operational discharge.
-- [IT-005](../integration/IT-005-wind-reference-offline-replay.md) defines
+- [IT-006](../integration/IT-006-wind-reference-offline-replay.md) defines
   integration acceptance and the architecture review record.

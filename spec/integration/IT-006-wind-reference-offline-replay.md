@@ -1,5 +1,5 @@
 ---
-id: IT-005
+id: IT-006
 title: "Reproduce wind reference decisions offline"
 type: IT
 relationships:
@@ -9,7 +9,7 @@ relationships:
     type: verifies
 ---
 
-# IT-005: Reproduce wind reference decisions offline
+# IT-006: Reproduce wind reference decisions offline
 
 ## Objective
 
@@ -71,13 +71,13 @@ two isolated runs and the following one-at-a-time mutations.
 1. Verify fixture inputs and tool prerequisites. Normalize both inventory
    profiles, retain source records and rejected rows, then inspect stable
    source-qualified joins.
-   - IT-005-SC-01: input admitted, source rows trace to the exact bytes, and
+   - IT-006-SC-01: input admitted, source rows trace to the exact bytes, and
      duplicate replay and identity errors match `WIND-NEG-IDENTITY` and
      `WIND-NEG-COLLISION`.
 2. Run T7 and fleet cases with their pinned times. Compare the authorization,
    activity, rollout, advisory, retest and rollback outputs to the decision
    IDs and expected evidence.
-   - IT-005-SC-02: all worked decisions agree. T7 closure requires full
+   - IT-006-SC-02: all worked decisions agree. T7 closure requires full
      revocation evidence, T-02 requires local retest evidence, T-03 remains
      unknown, and T-04's otherwise eligible old release is withheld against
      its FW-2 baseline and excluded from the advisory. T-01 becomes eligible
@@ -87,7 +87,7 @@ two isolated runs and the following one-at-a-time mutations.
 3. Verify the signed supplier view offline with its admitted signer
    material. Independently evaluate local operator acceptance and render
    both plus the public view.
-   - IT-005-SC-03: altered bytes, wrong release, missing signer and
+   - IT-006-SC-03: altered bytes, wrong release, missing signer and
      unsupported scope fail verification or binding. The supplier view
      verifies after removing operator-only material. The T7 supplier view
      retains its approved vibration window without release information.
@@ -96,7 +96,7 @@ two isolated runs and the following one-at-a-time mutations.
 4. Replay on a second clean installation without a monitor or lab. Compare
    semantic decisions and retained per-case evidence, including expected
    and actual results, against the first run. Exercise version negatives.
-   - IT-005-SC-04: the two decision outputs agree byte for byte with
+   - IT-006-SC-04: the two decision outputs agree byte for byte with
      distinct local run IDs, including the Unicode vector. Existing
      released-tool cases run independently. Unsupported fixture negatives
      retain their actual failure and expected match. Executable blockers
@@ -104,7 +104,7 @@ two isolated runs and the following one-at-a-time mutations.
 5. Where the optional monitor demonstration is selected, replay its
    captured driver output and compare with a real local execution using the
    rule, samples and versions pinned by QSL-4958.
-   - IT-005-SC-05: 17, 18 and 19 RPM, missing brake, delayed or malformed
+   - IT-006-SC-05: 17, 18 and 19 RPM, missing brake, delayed or malformed
      input and interruption yield their specified verdict and coverage
      facts. Recorded and live-local outputs identify their provenance.
      Omission of the optional step leaves core acceptance evaluable.

@@ -1003,5 +1003,5 @@ uses the corresponding partial snapshot and omits the rejected join.
   operational evidence envelopes. The synthetic scenario records carry no
   operational evidence strength and use a separate manifest discriminator.
 - [FR-267](./FR-267-wind-reference-replay.md) consumes these records.
-  [IT-005](../integration/IT-005-wind-reference-offline-replay.md) specifies
+  [IT-006](../integration/IT-006-wind-reference-offline-replay.md) specifies
   integration acceptance.
