@@ -3262,6 +3262,7 @@ dependencies = [
  "quoin-dossier",
  "quoin-events",
  "quoin-evidence",
+ "quoin-export-sign",
  "quoin-graph-analysis",
  "quoin-jsonschema",
  "quoin-measurement",
@@ -3446,6 +3447,19 @@ version = "0.44.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quoin-export-sign"
+version = "0.44.0"
+dependencies = [
+ "ix-trace-rs",
+ "quoin-store",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

@@ -25,6 +25,7 @@ mod config;
 mod core_runtime;
 mod discharge;
 mod dossier;
+mod dossier_sign;
 mod events;
 mod evidence;
 mod flow;

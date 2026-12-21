@@ -225,3 +225,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-246: Export a submission in profile order](./FR-246-submission-package-export.md)
 - [FR-247: Report record change events between two revisions](./FR-247-report-record-change-events.md)
 - [FR-248: Publish the workflow engine contract for record events and agent steps](./FR-248-workflow-engine-contract.md)
+- [FR-263: A person signs an exported submission bundle, and anyone verifies it against a signer list](./FR-263-sign-submission-export.md)

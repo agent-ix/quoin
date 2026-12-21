@@ -160,6 +160,8 @@ pub(crate) fn command() -> Command {
                     .required(true),
                 ),
         )
+        .subcommand(crate::dossier_sign::sign_command())
+        .subcommand(crate::dossier_sign::verify_command())
         .subcommand(selectors(Command::new("generate").about(
             "Write the selected dossier documents; never calls quire export",
         )))
@@ -197,6 +199,12 @@ pub(crate) fn command() -> Command {
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if let Some(("assurance-report", selected)) = arguments.subcommand() {
         return run_assurance_report(selected);
+    }
+    if let Some(("sign-export", selected)) = arguments.subcommand() {
+        return crate::dossier_sign::run_sign(selected);
+    }
+    if let Some(("verify-export", selected)) = arguments.subcommand() {
+        return crate::dossier_sign::run_verify(selected);
     }
     let registry = builtin_registry(quoin_dossier::Sources {
         matrix: Arc::new(CliMatrix),
