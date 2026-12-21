@@ -305,6 +305,8 @@ index; the files are authoritative.
 - [FR-059](./functional/FR-059-operational-evidence-records.md) — define standing-capability and exercise records.
 - [FR-060](./functional/FR-060-operational-evidence-intake-report.md) — ingest operational evidence and evaluate clocked discharge.
 - [FR-061](./functional/FR-061-github-actions-release-operational-producer.md) — produce linked operational records from retained GitHub Actions release run exports.
+- [FR-266](./functional/FR-266-wind-reference-scenario.md) — identify the shared synthetic wind scenario and its authoritative sources.
+- [FR-267](./functional/FR-267-wind-reference-replay.md) — replay offline maintenance, rollout and advisory decisions with scoped evidence.
 
 
 **Semantic module contract (issue #293)**

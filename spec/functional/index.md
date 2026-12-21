@@ -68,6 +68,8 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-058: First-party agent-evaluation intervention producer](./FR-058-agent-eval-intervention-producer.md)
 - [FR-059: Operational evidence record family](./FR-059-operational-evidence-records.md)
 - [FR-060: Operational evidence intake, clocked discharge, and reporting](./FR-060-operational-evidence-intake-report.md)
+- [FR-266: Identify the shared synthetic wind scenario and evidence sources](./FR-266-wind-reference-scenario.md)
+- [FR-267: Replay wind reference decisions with scoped evidence](./FR-267-wind-reference-replay.md)
 - [FR-061: First-party GitHub Actions release operational producer](./FR-061-github-actions-release-operational-producer.md)
 - [FR-062: Read-only evidence-graph analysis views](./FR-062-read-only-evidence-graph-analysis.md)
 - [FR-063: Change assurance record](./FR-063-change-assurance-record-integrity.md)
