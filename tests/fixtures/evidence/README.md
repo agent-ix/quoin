@@ -1,5 +1,16 @@
 # Evidence adapter fixtures
 
+`spdx-example8-23.json` and `spdx-example8-30.json` are the SPDX 2.3 and SPDX
+3.0.1 outputs for the same Maven example build, from
+[`spdx/spdx-examples` software/example8](https://github.com/spdx/spdx-examples/tree/master/software/example8).
+SPDX documents in that repository are CC0-1.0.
+The SOUP promotion parity fixture uses temporary copies because these source
+outputs do not carry PURLs. It derives valid `pkg:generic` PURLs from the shared
+package names and versions, adds them as SPDX 2.3 `externalRefs` and SPDX 3
+`software_packageUrl` properties, and applies the same values in both copies.
+The parity fixture proves six records and matching contents; it is not a claim
+that the upstream example build emitted these PURLs.
+
 The three `contract-conformance-*.jsonl` fixtures are unedited rows from the output of
 `filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas`
 (`cargo run --features conformance-cli`, as `make corpus` does) in

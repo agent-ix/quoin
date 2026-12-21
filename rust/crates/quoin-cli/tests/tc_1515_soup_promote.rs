@@ -205,6 +205,282 @@ fn a_cyclonedx_and_an_spdx_inventory_promote_to_valid_records_with_no_fact_refer
     }
 }
 
+#[trace("FR-141-AC-18", "FR-141-AC-19")]
+#[test]
+fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
+    let work = tempfile::tempdir().unwrap();
+    let spdx23 = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion": "SPDX-2.3", "packages": [
+            {"name": "widget", "versionInfo": "1.2.3", "supplier": "Organization: Acme Corp",
+             "licenseDeclared": "MIT OR Apache-2.0",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/widget@1.2.3"}]},
+            {"name": "bare", "versionInfo": "4.5.6",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:cargo/bare@4.5.6"}]},
+            {"name": "plain", "versionInfo": "7.8.9", "licenseDeclared": "MIT",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/plain@7.8.9"}]},
+            {"name": "", "versionInfo": "1"}
+        ]}),
+    );
+    let spdx3 = write(
+        work.path(),
+        "spdx3.json",
+        &json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type": "Organization", "spdxId": "urn:acme", "name": "Acme Corp"},
+                {"type": "simplelicensing_LicenseExpression", "spdxId": "urn:widget-license",
+                 "simplelicensing_licenseExpression": "MIT OR Apache-2.0"},
+                {"type": "software_Package", "spdxId": "urn:widget", "name": "widget",
+                 "software_packageVersion": "1.2.3", "software_packageUrl": "pkg:npm/widget@1.2.3",
+                 "suppliedBy": "urn:acme"},
+                {"type": "Relationship", "spdxId": "urn:declared-license", "from": "urn:widget",
+                 "relationshipType": "hasDeclaredLicense", "to": ["urn:widget-license"]},
+                {"type": "simplelicensing_LicenseExpression", "spdxId": "urn:plain-license",
+                 "simplelicensing_licenseExpression": "MIT"},
+                {"type": "software_Package", "spdxId": "urn:plain", "name": "plain",
+                 "software_packageVersion": "7.8.9", "software_packageUrl": "pkg:npm/plain@7.8.9"},
+                {"type": "Relationship", "spdxId": "urn:plain-license-relation", "from": "urn:plain",
+                 "relationshipType": "hasDeclaredLicense", "to": ["urn:plain-license"]},
+                {"type": "software_Package", "spdxId": "urn:bare", "name": "bare",
+                 "software_packageVersion": "4.5.6",
+                 "externalIdentifier": [{"type": "ExternalIdentifier", "externalIdentifierType": "packageUrl",
+                                          "identifier": "pkg:cargo/bare@4.5.6"}]},
+                {"type": "software_Package", "spdxId": "urn:anonymous", "name": "",
+                 "software_packageVersion": "1"}
+            ]
+        }),
+    );
+    let out23 = work.path().join("out-23");
+    let out3 = work.path().join("out-3");
+    let mut reports = Vec::new();
+    for (sbom, out) in [(&spdx23, &out23), (&spdx3, &out3)] {
+        let run = with_module(sbom, out, &[]);
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        for record in files(out) {
+            validates(&record);
+        }
+        reports.push(stdout(&run));
+    }
+    let record_texts = |dir: &Path| {
+        files(dir)
+            .into_iter()
+            .map(|path| {
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(path).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(record_texts(&out3), record_texts(&out23));
+    let normalize_report =
+        |report: &str, out: &Path| report.replace(&out.to_string_lossy().to_string(), "<out>");
+    assert_eq!(
+        normalize_report(&reports[0], &out23),
+        normalize_report(&reports[1], &out3)
+    );
+}
+
+#[trace(
+    "FR-041-AC-2",
+    "FR-041-AC-10",
+    "FR-041-AC-11",
+    "FR-141-AC-18",
+    "FR-141-AC-19"
+)]
+#[test]
+fn tc_2436_spdx2_spdx3_promotion_parity_fixture_has_equal_six_record_projections() {
+    let work = tempfile::tempdir().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/evidence");
+    let mut spdx23: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures.join("spdx-example8-23.json")).unwrap(),
+    )
+    .unwrap();
+    let mut spdx3: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures.join("spdx-example8-30.json")).unwrap(),
+    )
+    .unwrap();
+    // The upstream example8 outputs contain no PURLs. Enrich only these test
+    // copies with valid PURLs of type `generic`: lowercase hyphenated package
+    // names and source versions copied verbatim. Apply the same mapping to
+    // both serializations of each package. This is a promotion parity fixture,
+    // not a claim that the upstream build outputs themselves carried PURLs.
+    let purl_for = |name: &str, version: Option<&str>| {
+        let slug = name
+            .to_ascii_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("-");
+        version.map_or_else(
+            || format!("pkg:generic/{slug}"),
+            |version| format!("pkg:generic/{slug}@{version}"),
+        )
+    };
+    for package in spdx23["packages"].as_array_mut().unwrap() {
+        let name = package["name"].as_str().unwrap().to_owned();
+        let version = package["versionInfo"].as_str().map(str::to_owned);
+        let purl = purl_for(&name, version.as_deref());
+        package["externalRefs"] = json!([{
+            "referenceCategory": "PACKAGE-MANAGER",
+            "referenceType": "purl",
+            "referenceLocator": purl
+        }]);
+    }
+    for package in spdx3["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .filter(|element| element["type"] == "software_Package")
+    {
+        let name = package["name"].as_str().unwrap().to_owned();
+        let version = package["software_packageVersion"]
+            .as_str()
+            .map(str::to_owned);
+        package["software_packageUrl"] = json!(purl_for(&name, version.as_deref()));
+    }
+    let spdx23 = write(work.path(), "spdx23.json", &spdx23);
+    let spdx3 = write(work.path(), "spdx3.json", &spdx3);
+    let out23 = work.path().join("out-23");
+    let out3 = work.path().join("out-3");
+    assert!(with_module(&spdx23, &out23, &[]).status.success());
+    assert!(with_module(&spdx3, &out3, &[]).status.success());
+    assert_eq!(files(&out23).len(), 6);
+    assert_eq!(files(&out3).len(), 6);
+    let record_texts = |dir: &Path| {
+        files(dir)
+            .into_iter()
+            .map(|path| {
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(path).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(record_texts(&out23), record_texts(&out3));
+    let example = record_of(&out23, "pkg:generic/examplemaven@0.0.1");
+    validates(&example);
+    assert_eq!(field(&example, "name").as_deref(), Some("examplemaven"));
+    assert_eq!(field(&example, "version").as_deref(), Some("0.0.1"));
+    assert_eq!(field(&example, "supplier").as_deref(), Some("SPDX"));
+    assert_eq!(field(&example, "license").as_deref(), Some("Apache-2.0"));
+    let junit = record_of(&out3, "pkg:generic/junit@3.8.1");
+    assert_eq!(field(&junit, "license").as_deref(), Some("CPL-1.0"));
+}
+
+#[trace("FR-041-AC-13", "FR-141-AC-9")]
+#[test]
+fn tc_2436_spdx3_graph_refusal_matches_cli_refusal_without_writes() {
+    let work = tempfile::tempdir().unwrap();
+    let duplicate_id = json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","spdxVersion":"SPDX-2.3",
+    "packages":[{"name":"fallback-must-not-be-used","versionInfo":"1"}],
+    "@graph":[
+        {"type":"software_Package","spdxId":"urn:duplicate","name":"one"},
+        {"type":"Organization","spdxId":"urn:duplicate","name":"ambiguous"}
+    ]});
+    let missing_id = json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","spdxVersion":"SPDX-2.3",
+        "packages":[{"name":"fallback-must-not-be-used","versionInfo":"1"}],
+        "@graph":[{"type":"software_Package","name":"missing-id"}]});
+    let spdx3_duplicate = write(work.path(), "duplicate-id.json", &duplicate_id);
+    let spdx3_missing = write(work.path(), "missing-id.json", &missing_id);
+    let spdx23 = write(
+        work.path(),
+        "invalid-spdx23.json",
+        &json!({"message":"not an SBOM"}),
+    );
+    for (input, label) in [
+        (&spdx3_duplicate, "spdx3-duplicate"),
+        (&spdx3_missing, "spdx3-missing"),
+        (&spdx23, "spdx23"),
+    ] {
+        let out = work.path().join(format!("out-{label}"));
+        let run = with_module(input, &out, &[]);
+        assert_eq!(run.status.code(), Some(2), "{}", stdout(&run));
+        assert!(!out.exists(), "{}", out.display());
+    }
+}
+
+#[trace("FR-041-AC-11", "FR-141-AC-18")]
+#[test]
+fn tc_2436_spdx23_supplier_is_written_to_a_real_soup_record() {
+    let work = tempfile::tempdir().unwrap();
+    let sbom = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion":"SPDX-2.3","packages":[
+            {"name":"supplier-check","versionInfo":"1.2.3","supplier":"Organization: Accepted Supplier",
+             "licenseDeclared":"MIT","externalRefs":[{"referenceCategory":"PACKAGE-MANAGER","referenceType":"purl","referenceLocator":"pkg:generic/supplier-check@1.2.3"}]}
+        ]}),
+    );
+    let out = work.path().join("out");
+    let run = with_module(&sbom, &out, &[]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(files(&out).len(), 1);
+    let record = record_of(&out, "pkg:generic/supplier-check@1.2.3");
+    validates(&record);
+    assert_eq!(
+        field(&record, "supplier").as_deref(),
+        Some("Accepted Supplier")
+    );
+    assert_eq!(field(&record, "license").as_deref(), Some("MIT"));
+}
+
+#[trace("FR-141-AC-3", "FR-141-AC-18")]
+#[test]
+fn tc_2436_spdx2_and_spdx3_components_without_purls_are_skipped_without_losing_valid_records() {
+    let work = tempfile::tempdir().unwrap();
+    let spdx23 = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion":"SPDX-2.3","packages":[
+            {"name":"kept","versionInfo":"1","supplier":"Organization: Kept Supplier","licenseDeclared":"MIT",
+             "externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:generic/kept@1"}]},
+            {"name":"skipped","versionInfo":"1"}
+        ]}),
+    );
+    let spdx3 = write(
+        work.path(),
+        "spdx3.json",
+        &json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","@graph":[
+            {"type":"Organization","spdxId":"urn:supplier","name":"Kept Supplier"},
+            {"type":"software_Package","spdxId":"urn:kept","name":"kept","software_packageVersion":"1",
+             "software_packageUrl":"pkg:generic/kept@1","suppliedBy":"urn:supplier"},
+            {"type":"Relationship","spdxId":"urn:license-rel","from":"urn:kept","relationshipType":"hasDeclaredLicense","to":["urn:mit"]},
+            {"type":"simplelicensing_LicenseExpression","spdxId":"urn:mit","simplelicensing_licenseExpression":"MIT"},
+            {"type":"software_Package","spdxId":"urn:skipped","name":"skipped","software_packageVersion":"1"}
+        ]}),
+    );
+    let out23 = work.path().join("out-23");
+    let out3 = work.path().join("out-3");
+    for (input, out) in [(&spdx23, &out23), (&spdx3, &out3)] {
+        let run = with_module(input, out, &[]);
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let report = stdout(&run);
+        assert!(has_line(&report, "components read: 2"), "{report}");
+        assert!(has_line(&report, "records created: 1"), "{report}");
+        assert!(has_line(&report, "components skipped: 1"), "{report}");
+        assert!(report.lines().any(|line| line == "  skipped@1"), "{report}");
+        assert_eq!(files(out).len(), 1);
+        let kept = record_of(out, "pkg:generic/kept@1");
+        assert_eq!(field(&kept, "supplier").as_deref(), Some("Kept Supplier"));
+        assert_eq!(field(&kept, "license").as_deref(), Some("MIT"));
+    }
+}
+
 #[trace("FR-141-AC-2", "FR-141-AC-3")]
 #[test]
 fn the_report_accounts_for_every_component_and_names_a_skipped_one() {
