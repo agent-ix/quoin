@@ -198,9 +198,20 @@ fn cli_gap_rows_follow_fr191_renderer_order() {
     );
     let document = fs::read_to_string(scope.join("dossier/DOS-INC.md")).unwrap();
     let gaps = document.split("## Gaps\n\n").nth(1).unwrap();
-    let notice = gaps.find("incident_notice_not_sent INC-001: Regulator").unwrap();
-    let restart = gaps.find("incident_recovery_unchecked INC-001: Restart workers").unwrap();
-    let rebuild = gaps.find("incident_recovery_unchecked INC-001: Rebuild index").unwrap();
-    let replay = gaps.find("incident_recovery_not_passed INC-001: Replay uploads").unwrap();
-    assert!(notice < restart && restart < rebuild && rebuild < replay, "{gaps}");
+    let notice = gaps
+        .find("incident_notice_not_sent INC-001: Regulator")
+        .unwrap();
+    let restart = gaps
+        .find("incident_recovery_unchecked INC-001: Restart workers")
+        .unwrap();
+    let rebuild = gaps
+        .find("incident_recovery_unchecked INC-001: Rebuild index")
+        .unwrap();
+    let replay = gaps
+        .find("incident_recovery_not_passed INC-001: Replay uploads")
+        .unwrap();
+    assert!(
+        notice < restart && restart < rebuild && rebuild < replay,
+        "{gaps}"
+    );
 }

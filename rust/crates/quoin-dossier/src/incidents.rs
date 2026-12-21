@@ -10,8 +10,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use ix_trace_rs::implements;
-use quoin_store::trusted_git;
 use quoin_quire::records::{Corpus, Document, Table};
+use quoin_store::trusted_git;
 
 use crate::error::SourceFailure;
 use crate::gap::{Gap, GapKind};
@@ -477,24 +477,27 @@ mod tests {
     #[trace("FR-251-AC-1")]
     #[test]
     fn an_incident_with_sent_notices_and_passed_recovery_renders_without_gaps() {
-        let generated = render_incidents(&corpus(vec![
-            incident(
-                &[&[
-                    "Affected customers",
-                    "customer",
-                    "2026-01-14T15:12Z",
-                    "2026-01-14T10:05Z",
-                    "Status page post",
-                ]],
-                &[&[
-                    "Revert the change",
-                    "2026-01-14T09:33Z",
-                    "Success ratio above target",
-                    "passed",
-                ]],
-            ),
-            corrective_action("ix://example-org/example-kb/INC-1"),
-        ]), Some("https://github.com/example-org/example-kb.git"))
+        let generated = render_incidents(
+            &corpus(vec![
+                incident(
+                    &[&[
+                        "Affected customers",
+                        "customer",
+                        "2026-01-14T15:12Z",
+                        "2026-01-14T10:05Z",
+                        "Status page post",
+                    ]],
+                    &[&[
+                        "Revert the change",
+                        "2026-01-14T09:33Z",
+                        "Success ratio above target",
+                        "passed",
+                    ]],
+                ),
+                corrective_action("ix://example-org/example-kb/INC-1"),
+            ]),
+            Some("https://github.com/example-org/example-kb.git"),
+        )
         .unwrap();
         assert!(
             generated
@@ -539,19 +542,22 @@ mod tests {
     #[trace("FR-251-AC-3")]
     #[test]
     fn an_unsent_notice_and_unchecked_or_unpassed_steps_raise_their_gaps() {
-        let mut generated = render_incidents(&corpus(vec![incident(
-            &[&["Regulator", "regulator", "2026-01-15T09:00Z", "", "Filing"]],
-            &[
-                &["Restart workers", "2026-01-14T09:40Z", "", "passed"],
+        let mut generated = render_incidents(
+            &corpus(vec![incident(
+                &[&["Regulator", "regulator", "2026-01-15T09:00Z", "", "Filing"]],
                 &[
-                    "Replay uploads",
-                    "2026-01-14T11:00Z",
-                    "Error count zero",
-                    "pending",
+                    &["Restart workers", "2026-01-14T09:40Z", "", "passed"],
+                    &[
+                        "Replay uploads",
+                        "2026-01-14T11:00Z",
+                        "Error count zero",
+                        "pending",
+                    ],
+                    &["Rebuild index", "2026-01-14T12:00Z", "", "pending"],
                 ],
-                &["Rebuild index", "2026-01-14T12:00Z", "", "pending"],
-            ],
-        )]), None)
+            )]),
+            None,
+        )
         .unwrap();
         crate::gap::sort_gaps(&mut generated.gaps);
         assert_eq!(
@@ -599,26 +605,35 @@ mod tests {
             json!([{"target": "ix://external/records/INC-1", "type": "addresses"}]),
         );
         external_frontmatter.tables.remove("Relationships");
-        let generated = render_incidents(&corpus(vec![
-            incident(&[], &[]),
-            external_action,
-            external_frontmatter,
-        ]), Some("https://github.com/example-org/example-kb.git"))
+        let generated = render_incidents(
+            &corpus(vec![
+                incident(&[], &[]),
+                external_action,
+                external_frontmatter,
+            ]),
+            Some("https://github.com/example-org/example-kb.git"),
+        )
         .unwrap();
         assert!(
             generated
                 .body
                 .contains("| INC-1 | Store outage | 0 | 0 | none |")
         );
-        let same_qualified_target_different_origin = corrective_action(
-            "ix://example-org/example-kb/INC-1",
-        );
+        let same_qualified_target_different_origin =
+            corrective_action("ix://example-org/example-kb/INC-1");
         let generated = render_incidents(
-            &corpus(vec![incident(&[], &[]), same_qualified_target_different_origin]),
+            &corpus(vec![
+                incident(&[], &[]),
+                same_qualified_target_different_origin,
+            ]),
             Some("https://github.com/other-org/other-kb.git"),
         )
         .unwrap();
-        assert!(generated.body.contains("| INC-1 | Store outage | 0 | 0 | none |"));
+        assert!(
+            generated
+                .body
+                .contains("| INC-1 | Store outage | 0 | 0 | none |")
+        );
     }
 
     #[trace("FR-251-AC-1")]
