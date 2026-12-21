@@ -18,7 +18,7 @@ use quoin_assurance::matrix::MatrixOutput;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 use quoin_dossier::{
     Comparison, DossierError, ExportOptions, Inputs, MatrixSource, Registry, Report, SourceFailure,
-    Status, builtin_registry,
+    Status, Submission, builtin_registry,
 };
 
 use crate::evidence::audit::AuditOptions;
@@ -120,6 +120,22 @@ fn selectors(command: Command) -> Command {
             "TEXT",
             "Document version for kinds that use version metadata",
         ))
+        .arg(
+            one(
+                "submission",
+                "NAME",
+                "Submission profile shipped by a module under submissions/NAME.yaml; selects the documents and writes the DOS-PKG package (FR-244)",
+            )
+            .conflicts_with("doc"),
+        )
+        .arg(
+            one(
+                "applicability",
+                "FILE",
+                "quoin profile evaluate output (source-profile-evaluation-v1) that says which clauses of the submission apply",
+            )
+            .requires("submission"),
+        )
         .arg(
             Arg::new("json")
                 .long("json")
@@ -233,7 +249,11 @@ fn selection_modules(
     registry: &Registry,
     arguments: &ArgMatches,
 ) -> Result<Vec<PathBuf>, SourceFailure> {
-    if registry.reads_modules(&strings(arguments, "doc")) {
+    // A submission's documents are known only once its profile is read, and
+    // the profile is found among the module roots, so a submission run always
+    // resolves them (FR-244).
+    if text(arguments, "submission").is_some() || registry.reads_modules(&strings(arguments, "doc"))
+    {
         source_modules(arguments)
     } else {
         Ok(paths(arguments, "module"))
@@ -509,13 +529,40 @@ fn execute(
         version: text(arguments, "version").unwrap_or_default(),
         producer_version: crate::build_version().to_owned(),
     };
+    let submission = match text(arguments, "submission") {
+        Some(name) => Some(Submission {
+            profile: quoin_dossier::load_profile(
+                &name,
+                &submission_roots(arguments, &inputs.modules),
+                registry,
+            )?,
+            applicability: text(arguments, "applicability").map(PathBuf::from),
+        }),
+        None => None,
+    };
     match mode {
-        Mode::Generate => quoin_dossier::generate(registry, &kinds, &out, &inputs),
-        Mode::Check => quoin_dossier::check(registry, &kinds, &out, &inputs),
+        Mode::Generate => match &submission {
+            Some(submission) => {
+                quoin_dossier::generate_submission(registry, submission, &out, &inputs)
+            }
+            None => quoin_dossier::generate(registry, &kinds, &out, &inputs),
+        },
+        Mode::Check => match &submission {
+            Some(submission) => {
+                quoin_dossier::check_submission(registry, submission, &out, &inputs)
+            }
+            None => quoin_dossier::check(registry, &kinds, &out, &inputs),
+        },
         Mode::Export => {
             let mut approvals = paths(arguments, "approval");
-            let selects_release_record =
-                kinds.is_empty() || kinds.iter().any(|kind| kind == "release-record");
+            let selects_release_record = match &submission {
+                Some(submission) => submission
+                    .profile
+                    .document_kinds()
+                    .iter()
+                    .any(|kind| kind == "release-record"),
+                None => kinds.is_empty() || kinds.iter().any(|kind| kind == "release-record"),
+            };
             if selects_release_record && let Some(result) = inputs.release_verify.as_ref() {
                 approvals.retain(|approval| approval != result);
                 approvals.push(result.clone());
@@ -532,9 +579,34 @@ fn execute(
                     text(arguments, "quire").unwrap_or_else(|| "quire".to_owned()),
                 ),
             };
-            quoin_dossier::export(registry, &kinds, &out, &inputs, &options)
+            match &submission {
+                Some(submission) => {
+                    quoin_dossier::export_submission(registry, submission, &out, &inputs, &options)
+                }
+                None => quoin_dossier::export(registry, &kinds, &out, &inputs, &options),
+            }
         }
     }
+}
+
+/// The module roots a submission profile is looked up in (FR-244): the
+/// `--module` roots when given, otherwise the run's module roots when it
+/// resolved any, otherwise the installed modules the catalog finds.
+#[implements("FR-244")]
+fn submission_roots(arguments: &ArgMatches, resolved: &[PathBuf]) -> Vec<PathBuf> {
+    let explicit = paths(arguments, "module");
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    let mut roots = resolved.to_vec();
+    if let Ok(installed) = crate::profile::module_roots() {
+        for module in installed {
+            if !roots.contains(&module.root) {
+                roots.push(module.root);
+            }
+        }
+    }
+    roots
 }
 
 fn diagnostic(error: &DossierError) -> Diagnostic {

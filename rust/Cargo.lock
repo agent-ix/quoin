@@ -3396,6 +3396,7 @@ dependencies = [
  "quoin-soup",
  "quoin-store",
  "quoin-test-support",
+ "quoin-yaml",
  "rustix",
  "serde",
  "serde_json",

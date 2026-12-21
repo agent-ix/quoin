@@ -47,6 +47,9 @@ pub enum DossierErrorCode {
     AssuranceReportInputInvalid,
     /// Assurance-report output could not be published. Exit 2.
     AssuranceReportOutputFailed,
+    /// A submission profile could not be selected or breaks its format, or
+    /// `--submission` was combined with `--doc` (FR-244). Exit 2.
+    InvalidSubmission,
 }
 
 impl DossierErrorCode {
@@ -68,6 +71,7 @@ impl DossierErrorCode {
             Self::AssuranceReportRequestInvalid => "DOSSIER_ASSURANCE_REPORT_REQUEST_INVALID",
             Self::AssuranceReportInputInvalid => "DOSSIER_ASSURANCE_REPORT_INPUT_INVALID",
             Self::AssuranceReportOutputFailed => "DOSSIER_ASSURANCE_REPORT_OUTPUT_FAILED",
+            Self::InvalidSubmission => "DOSSIER_INVALID_SUBMISSION",
         }
     }
 
@@ -89,6 +93,7 @@ impl DossierErrorCode {
             Self::AssuranceReportRequestInvalid,
             Self::AssuranceReportInputInvalid,
             Self::AssuranceReportOutputFailed,
+            Self::InvalidSubmission,
         ]
     }
 
@@ -109,7 +114,8 @@ impl DossierErrorCode {
             | Self::OutUnwritable
             | Self::WriteFailed
             | Self::RegistryConflict
-            | Self::NoDocuments => Outcome::Refused,
+            | Self::NoDocuments
+            | Self::InvalidSubmission => Outcome::Refused,
             Self::AssuranceReportRequestInvalid | Self::AssuranceReportOutputFailed => {
                 Outcome::Refused
             }

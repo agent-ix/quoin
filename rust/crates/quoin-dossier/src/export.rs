@@ -15,10 +15,11 @@ use std::process::{Command, Stdio};
 
 use quoin_store::trusted_git::{self, work_tree_root};
 
-use crate::engine::{Operation, Rendered, render_for, report_with_comparison};
+use crate::engine::{Operation, Rendered, render_for, render_submission, report_with_comparison};
 use crate::error::{DossierError, QuireFailure};
 use crate::registry::{Inputs, Registry};
 use crate::report::Report;
+use crate::submission::Submission;
 
 /// The title of a bundle of several documents.
 pub(crate) const BUNDLE_TITLE: &str = "Submission Dossier";
@@ -70,8 +71,65 @@ pub fn export(
             release: options.release.is_some(),
         },
     )?;
+    Ok(export_rendered(
+        &rendered,
+        inputs,
+        options,
+        Bundle {
+            title: BUNDLE_TITLE,
+            id: BUNDLE_ID,
+        },
+    ))
+}
+
+/// `export --submission` (FR-246): the package document first, then the
+/// documents in profile order, bundled under the profile's title and id.
+///
+/// # Errors
+///
+/// As [`export`], and as [`crate::submission::load_profile`] for the package.
+pub fn export_submission(
+    registry: &Registry,
+    submission: &Submission,
+    out: &Path,
+    inputs: &Inputs,
+    options: &ExportOptions,
+) -> Result<Report, DossierError> {
+    let rendered = render_submission(
+        registry,
+        submission,
+        out,
+        inputs,
+        Operation::Export {
+            release: options.release.is_some(),
+        },
+    )?;
+    Ok(export_rendered(
+        &rendered,
+        inputs,
+        options,
+        Bundle {
+            title: &submission.profile.title,
+            id: &submission.profile.bundle_id,
+        },
+    ))
+}
+
+/// The title and id of a bundle of several documents.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bundle<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) id: &'a str,
+}
+
+fn export_rendered(
+    rendered: &[Rendered],
+    inputs: &Inputs,
+    options: &ExportOptions,
+    bundle: Bundle<'_>,
+) -> Report {
     let resolved_head = resolve_head(inputs.scope.as_path());
-    let mut report = report_with_comparison(&rendered);
+    let mut report = report_with_comparison(rendered);
     let head = match resolved_head {
         Ok(head) => head,
         Err(detail) => {
@@ -79,10 +137,10 @@ pub fn export(
             for entry in &mut report.documents {
                 entry.comparison = Some(crate::report::Comparison::Differs);
             }
-            return Ok(report);
+            return report;
         }
     };
-    for (entry, document) in report.documents.iter_mut().zip(&rendered) {
+    for (entry, document) in report.documents.iter_mut().zip(rendered) {
         if committed_blob(&head.repository_root, &head.revision, &document.path)
             .is_none_or(|blob| blob != document.text.as_bytes())
         {
@@ -90,10 +148,10 @@ pub fn export(
         }
     }
     if !report.differing().is_empty() {
-        return Ok(report);
+        return report;
     }
-    report.quire = run_quire(&rendered, options, &head.revision).err();
-    Ok(report)
+    report.quire = run_quire(rendered, options, &head.revision, bundle).err();
+    report
 }
 
 struct Head {
@@ -161,10 +219,30 @@ fn committed_blob(repository_root: &Path, revision: &str, path: &Path) -> Option
 
 /// The arguments of the one `quire export` call, in order.
 #[must_use]
+#[cfg(all(test, not(feature = "test-stubs")))]
 pub(crate) fn quire_args(
     documents: &[Rendered],
     options: &ExportOptions,
     source_rev: &str,
+) -> Vec<String> {
+    quire_args_with(
+        documents,
+        options,
+        source_rev,
+        Bundle {
+            title: BUNDLE_TITLE,
+            id: BUNDLE_ID,
+        },
+    )
+}
+
+/// The arguments of the one `quire export` call for `bundle`, in order.
+#[must_use]
+pub(crate) fn quire_args_with(
+    documents: &[Rendered],
+    options: &ExportOptions,
+    source_rev: &str,
+    bundle: Bundle<'_>,
 ) -> Vec<String> {
     let mut args = vec!["export".to_owned()];
     args.extend(
@@ -197,9 +275,9 @@ pub(crate) fn quire_args(
     if documents.len() > 1 {
         args.extend([
             "--bundle-title".to_owned(),
-            BUNDLE_TITLE.to_owned(),
+            bundle.title.to_owned(),
             "--bundle-id".to_owned(),
-            BUNDLE_ID.to_owned(),
+            bundle.id.to_owned(),
         ]);
     }
     args
@@ -209,10 +287,11 @@ fn run_quire(
     documents: &[Rendered],
     options: &ExportOptions,
     source_rev: &str,
+    bundle: Bundle<'_>,
 ) -> Result<(), QuireFailure> {
     let backup = backup_existing_output(&options.output)?;
     let result = Command::new(&options.quire)
-        .args(quire_args(documents, options, source_rev))
+        .args(quire_args_with(documents, options, source_rev, bundle))
         .stdin(Stdio::null())
         .output()
         .map_err(|error| QuireFailure {
