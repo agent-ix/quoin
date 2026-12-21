@@ -37,6 +37,8 @@ specification (`software-design-specification`, `DOS-SDS`), specified in
 description (`device-description`, `DOS-DEV`), specified in
 [FR-232](./FR-232-dossier-device-description.md). The records-of-processing document is
 `records-of-processing` (`DOS-ROP`), specified in [FR-207](./FR-207-dossier-records-of-processing-content.md).
+The security controls document is `security-controls` (`DOS-SEC`), specified in
+[FR-249](./FR-249-dossier-security-controls.md).
 A document kind becomes selectable for generation when its generator is registered; the command frame can ship before later
 generators. `records-of-processing` carries no version in its own content; `generate`, `check` and `export` all accept it, `generate` and `check` need no `--version` for it, and `export` takes its identity from `--release`: an unfiltered `export` includes it only when `--release` is given, and an explicit selection of it needs `--release`.
 
@@ -96,7 +98,7 @@ generators. `records-of-processing` carries no version in its own content; `gene
 
 ### Module selection
 
-The documents that read record types from modules are `srs`, `architecture`, `trace-matrix`, `verification-report`, `risk-management`, `risk-management-plan`, `threat-model`, `records-of-processing`, `vulnerability-management-plan` and `software-design-specification`.
+The documents that read record types from modules are `srs`, `architecture`, `trace-matrix`, `verification-report`, `risk-management`, `risk-management-plan`, `threat-model`, `records-of-processing`, `vulnerability-management-plan`, `software-design-specification` and `security-controls`.
 
 - If `--module` is given, `generate`, `check` and `export` SHALL read record types from exactly those module roots.
 - If no `--module` is given and `<scope>/manifest.yaml` exists, they SHALL read record types from the scope's own module.
@@ -122,7 +124,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 - Quoin SHALL compare ids in dossier order: an id is split at `-` into segments; two segments of ASCII digits compare by numeric value, any other two segments compare by byte value, a digit segment sorts before a non-digit segment, and an id that is a prefix of another sorts first. `FR-99` sorts before `FR-100`, and `FR-100-AC-2` before `FR-100-AC-10`.
 - Quoin SHALL sort gaps by the key (requirement id, criterion id, element id, clause id, gap kind position), where an absent id sorts first and the gap kind position is the position of the kind in the closed list below.
 - A gap that names a part, a connection, a sink, a threat, a referenced source record, or a software item uses that id as its element id.
-- A gap with no id (`no_requirements`, `design_relations_unavailable`, `no_clause_binding`, `no_threat_model`, `no_software_description_source`, `no_documentation_level_decision`, `no_software_design_source`, `no_device_description_source`, `no_processing_activity`, `no_overall_evaluation`, `design_relation_dropped`) sorts before gaps that name an id.
+- A gap with no id (`no_requirements`, `design_relations_unavailable`, `no_clause_binding`, `no_threat_model`, `no_software_description_source`, `no_documentation_level_decision`, `no_software_design_source`, `no_device_description_source`, `no_processing_activity`, `no_overall_evaluation`, `design_relation_dropped`, `no_security_control`, `no_audit_event`) sorts before gaps that name an id.
 
 ### Document set
 

@@ -205,6 +205,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         policy: policy_source,
         threat_model: threat_model_source,
         records_of_processing: records_of_processing_source,
+        security_controls: security_controls_source,
     });
     let modules = match (&registry, arguments.subcommand()) {
         (Ok(registry), Some((_, selected))) => selection_modules(registry, selected),
@@ -465,6 +466,39 @@ fn records_of_processing_source(
         selection,
     )?;
     Ok(quoin_dossier::RecordsOfProcessingSource { records, flow })
+}
+
+fn security_controls_source(
+    inputs: &quoin_dossier::Inputs,
+) -> Result<quoin_dossier::SecurityControlsSource, quoin_dossier::SourceFailure> {
+    let modules = inputs
+        .modules
+        .iter()
+        .map(quoin_quire::ids::ModuleRoot::open)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| quoin_dossier::SourceFailure {
+            source: "security-controls records".to_owned(),
+            detail: format!("failed to open module: {error}"),
+        })?;
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
+    let records = quoin_quire::records::read_documents(
+        &inputs.scope,
+        &selection,
+        &[
+            "control",
+            "role",
+            "permission",
+            "audit_event",
+            "data_classification",
+            "connection",
+            "data_sink",
+        ],
+    )
+    .map_err(|error| quoin_dossier::SourceFailure {
+        source: "security-controls records".to_owned(),
+        detail: format!("failed to read security records: {error}"),
+    })?;
+    Ok(quoin_dossier::SecurityControlsSource { records })
 }
 
 /// Run against `registry`; a registry that could not be built is exit 2, so a

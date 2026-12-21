@@ -49,6 +49,7 @@ Select each document with `--doc`. These documents read the repository's records
 | `risk-management-plan` | Risk management plan |
 | `anomalies` | Unresolved anomalies |
 | `vulnerability-management-plan` | Vulnerability management plan |
+| `security-controls` | Security controls, access and data flows |
 
 These documents also read a further input:
 

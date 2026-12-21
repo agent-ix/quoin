@@ -31,6 +31,7 @@ mod report;
 mod risk_management;
 mod risk_plan;
 mod rmm;
+mod security_controls;
 mod soup;
 mod sources;
 mod srs;
@@ -52,7 +53,10 @@ pub use export::{ExportOptions, export, export_submission};
 pub use gap::{Gap, GapKind};
 pub use registry::{DocumentSpec, Generated, Generator, Inputs, Registry};
 pub use report::{Comparison, DocumentReport, Report, Status};
-pub use sources::{MatrixSource, RecordsOfProcessingSource, RmmSource, Sources, ThreatModelSource};
+pub use sources::{
+    MatrixSource, RecordsOfProcessingSource, RmmSource, SecurityControlsSource, Sources,
+    ThreatModelSource,
+};
 pub use submission::{
     ClauseRefs, ClientItem, PACKAGE_SPEC, Section, SetKey, Submission, SubmissionProfile,
     load_profile, parse_profile,
@@ -109,6 +113,9 @@ fn builtin_generators(sources: Sources) -> Vec<Box<dyn Generator>> {
             sources.records_of_processing,
         )),
         Box::new(vulnerability_management_plan::VulnerabilityManagementPlanGenerator),
+        Box::new(security_controls::SecurityControlsGenerator(
+            sources.security_controls,
+        )),
     ];
     #[cfg(feature = "test-stubs")]
     let generators = {
@@ -157,9 +164,9 @@ mod tests {
     #[cfg(not(feature = "test-stubs"))]
     #[trace("FR-191-AC-23")]
     #[test]
-    fn the_shipped_registry_holds_the_seventeen_documents() {
+    fn the_shipped_registry_holds_the_eighteen_documents() {
         let registry = builtin_registry(crate::testing::sources()).unwrap();
-        assert_eq!(registry.specs().count(), 17);
+        assert_eq!(registry.specs().count(), 18);
         let kinds: Vec<_> = registry.specs().map(|spec| spec.kind).collect();
         assert_eq!(
             kinds,
@@ -180,7 +187,8 @@ mod tests {
                 "software-design-specification",
                 "device-description",
                 "records-of-processing",
-                "vulnerability-management-plan"
+                "vulnerability-management-plan",
+                "security-controls"
             ]
         );
         let selected = registry
