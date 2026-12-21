@@ -31,6 +31,7 @@ impl Generator for IncidentsGenerator {
         true
     }
 
+    #[implements("FR-251-AC-7")]
     fn spec(&self) -> DocumentSpec {
         DocumentSpec {
             kind: "incidents",
@@ -274,14 +275,24 @@ fn row_count(table: Option<&Table>) -> String {
 
 /// Whether a corrective action names this incident with `addresses`, in its
 /// frontmatter relationships or its `## Relationships` table. A target
-/// matches on its last path segment, so `ix://org/repo/INC-1` and `INC-1`
-/// both name `INC-1`.
+/// must be the exact bare incident id; repository-qualified references retain
+/// their identity and cannot accidentally match a local incident by suffix.
 fn addresses(action: &Document, incident: &str) -> bool {
-    let names = |target: &str| target.trim().rsplit('/').next() == Some(incident);
+    let names = |target: &str| target.trim() == incident;
     if action
-        .edges
-        .iter()
-        .any(|(target, relation)| relation == "addresses" && names(target))
+        .frontmatter
+        .get("relationships")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|relationships| {
+            relationships.iter().any(|relationship| {
+                relationship.get("type").and_then(serde_json::Value::as_str)
+                    == Some("addresses")
+                    && relationship
+                        .get("target")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(names)
+            })
+        })
     {
         return true;
     }
@@ -427,7 +438,7 @@ mod tests {
                     "passed",
                 ]],
             ),
-            corrective_action("ix://example-org/example-kb/INC-1"),
+            corrective_action("INC-1"),
         ]))
         .unwrap();
         assert!(
@@ -461,6 +472,10 @@ mod tests {
                 .contains("## Incidents\n\nNone in the selected scope.")
         );
         assert!(generated.body.contains("## Notices\n\nNone recorded."));
+        assert!(generated.body.contains("## Recovery\n\nNone recorded."));
+        assert!(generated
+            .body
+            .contains("## Timelines\n\nNone in the selected scope."));
         assert_eq!(generated.gaps.len(), 0, "{:?}", generated.gaps);
     }
 
@@ -477,6 +492,7 @@ mod tests {
                     "Error count zero",
                     "pending",
                 ],
+                &["Rebuild index", "2026-01-14T12:00Z", "", "pending"],
             ],
         )]))
         .unwrap();
@@ -492,6 +508,10 @@ mod tests {
                     "incident_recovery_not_passed",
                     "INC-1: Replay uploads".to_owned()
                 ),
+                (
+                    "incident_recovery_unchecked",
+                    "INC-1: Rebuild index".to_owned()
+                ),
             ]
         );
         assert!(generated.body.contains(
@@ -502,9 +522,26 @@ mod tests {
     #[trace("FR-251-AC-4")]
     #[test]
     fn a_corrective_action_for_another_incident_is_not_listed() {
+        let mut external_action = corrective_action("INC-1");
+        external_action.tables.insert(
+            "Relationships".to_owned(),
+            table(
+                &["Name", "Verb", "Target", "Multiplicity"],
+                &[["external incident", "addresses", "ix://external/records/INC-1", "0..*"]],
+            ),
+        );
+        let mut external_frontmatter = corrective_action("INC-1");
+        external_frontmatter.frontmatter.insert(
+            "relationships".to_owned(),
+            json!([{"target": "ix://external/records/INC-1", "type": "addresses"}]),
+        );
+        external_frontmatter
+            .tables
+            .remove("Relationships");
         let generated = render_incidents(&corpus(vec![
             incident(&[], &[]),
-            corrective_action("ix://example-org/example-kb/INC-10"),
+            external_action,
+            external_frontmatter,
         ]))
         .unwrap();
         assert!(
@@ -514,24 +551,41 @@ mod tests {
         );
     }
 
+    #[trace("FR-251-AC-1")]
+    #[test]
+    fn a_frontmatter_relationship_addresses_by_bare_incident_id() {
+        let mut action = document(
+            "CA-2",
+            "corrective_action",
+            json!({"title": "Fix reload", "stage": "implementing"}),
+        );
+        action.frontmatter.insert(
+            "relationships".to_owned(),
+            json!([{"target": "INC-1", "type": "addresses"}]),
+        );
+        let generated =
+            render_incidents(&corpus(vec![incident(&[], &[]), action])).unwrap();
+        assert!(generated.body.contains("| INC-1 | Store outage | 0 | 0 | CA-2 (implementing) |"));
+    }
+
     #[trace("FR-251-AC-5")]
     #[test]
-    fn a_reordered_header_keeps_each_value_in_its_column() {
-        let mut reordered = incident(&[], &[]);
-        reordered.tables.insert(
+    fn an_ordered_header_keeps_each_value_in_its_column() {
+        let mut ordered = incident(&[], &[]);
+        ordered.tables.insert(
             "Notices".to_owned(),
             table(
-                &["Sent", "Recipient", "Reference", "Kind", "Due"],
+                &NOTICE_COLUMNS,
                 &[&[
-                    "2026-01-14T10:05Z",
                     "Customers",
-                    "Post",
                     "customer",
                     "2026-01-14T15:12Z",
+                    "2026-01-14T10:05Z",
+                    "Post",
                 ]],
             ),
         );
-        let generated = render_incidents(&corpus(vec![reordered])).unwrap();
+        let generated = render_incidents(&corpus(vec![ordered])).unwrap();
         assert!(generated.body.contains(
             "| INC-1 | Customers | customer | 2026-01-14T15:12Z | 2026-01-14T10:05Z | Post |"
         ));

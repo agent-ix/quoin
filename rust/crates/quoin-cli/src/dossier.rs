@@ -516,6 +516,7 @@ fn security_controls_source(
     })
 }
 
+#[implements("FR-251-AC-5")]
 #[implements("FR-251-AC-6")]
 fn incidents_source(
     inputs: &quoin_dossier::Inputs,
