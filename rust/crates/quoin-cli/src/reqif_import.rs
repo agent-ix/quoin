@@ -147,7 +147,11 @@ struct MappingFile {
     schema_version: String,
     #[serde(rename = "attributeDefinitions")]
     attribute_definitions: BTreeMap<String, String>,
-    #[serde(rename = "revisionKind", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "revisionKind",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     revision_kind: Option<RevisionKind>,
 }
 
@@ -863,9 +867,7 @@ fn parse_source_items(
             }
             Event::Text(text) => {
                 if let Some(attribute) = current_attribute.as_mut() {
-                    let decoded = text.decode().map_err(|error| {
-                        ImportFailure::refused("reqif.xml-text", error.to_string())
-                    })?;
+                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
                     let unescaped = quick_xml::escape::unescape(&decoded).map_err(|error| {
                         ImportFailure::refused("reqif.xml-text", error.to_string())
                     })?;
@@ -885,9 +887,7 @@ fn parse_source_items(
             }
             Event::CData(text) => {
                 if let Some(attribute) = current_attribute.as_mut() {
-                    let decoded = text.decode().map_err(|error| {
-                        ImportFailure::refused("reqif.xml-text", error.to_string())
-                    })?;
+                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
                     if attribute.capture == Some(CapturedAttributeText::Definition) {
                         attribute
                             .definition_id
@@ -1171,7 +1171,7 @@ fn xml_attrs(start: &BytesStart<'_>) -> Result<BTreeMap<String, String>, ImportF
 }
 
 fn validate_element_namespace(start: &BytesStart<'_>) -> Result<(), ImportFailure> {
-    if start.name().as_ref().contains(&b':') {
+    if start.name().as_ref().contains(':') {
         return Err(ImportFailure::refused(
             "reqif.xml-namespace",
             "prefixed ReqIF elements are not supported",
@@ -1180,7 +1180,7 @@ fn validate_element_namespace(start: &BytesStart<'_>) -> Result<(), ImportFailur
     for attribute in start.attributes() {
         let attribute = attribute
             .map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?;
-        if attribute.key.as_ref() == b"xmlns"
+        if attribute.key.as_ref() == "xmlns"
             && attribute
                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?
@@ -2076,8 +2076,11 @@ mod tests {
         )
         .expect("compatible mapping");
         let mapping_path = temp.path().join("mapping.json");
-        fs::write(&mapping_path, serde_json::to_vec(&mapping()).expect("mapping JSON"))
-            .expect("mapping file");
+        fs::write(
+            &mapping_path,
+            serde_json::to_vec(&mapping()).expect("mapping JSON"),
+        )
+        .expect("mapping file");
         let input_path = temp.path().join("input.reqif");
         fs::write(&input_path, xml()).expect("ReqIF file");
         let first = import_reqif(&input_path, &scope, &module, &mapping_path, false)
