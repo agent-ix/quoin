@@ -1332,7 +1332,10 @@ sections:
             "unresolvedControls": []
         });
         std::fs::write(&path, input.to_string()).unwrap();
-        let failure = read_applicability(&path).expect_err("mismatched overlay is refused");
+        let failure = match read_applicability(&path) {
+            Err(failure) => failure,
+            Ok(_) => panic!("mismatched overlay is refused"),
+        };
         assert_eq!(failure.source, "applicability");
         assert!(failure.detail.contains("baseline context"), "{failure:?}");
     }
