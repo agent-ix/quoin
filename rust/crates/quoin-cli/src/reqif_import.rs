@@ -717,6 +717,7 @@ fn parse_source_items(
     reader.config_mut().trim_text(false);
     let mut stack = Vec::<String>::new();
     let mut definitions = BTreeSet::new();
+    let mut object_definitions = BTreeSet::new();
     let mut transport_ids = BTreeSet::new();
     let mut objects = Vec::<RawObject>::new();
     let mut current: Option<RawObject> = None;
@@ -775,6 +776,9 @@ fn parse_source_items(
                                 "reqif.duplicate-definition",
                                 format!("duplicate attribute definition {id}"),
                             ));
+                        }
+                        if is_standard_object_attributes_path(&stack) {
+                            object_definitions.insert(id.clone());
                         }
                     }
                     "SPEC-OBJECT" => {
@@ -983,6 +987,9 @@ fn parse_source_items(
                             format!("duplicate attribute definition {id}"),
                         ));
                     }
+                    if is_standard_object_attributes_path(&stack) {
+                        object_definitions.insert(id.clone());
+                    }
                 } else if name == "SPEC-OBJECT" {
                     if !path_matches(
                         &stack,
@@ -1137,10 +1144,10 @@ fn parse_source_items(
         ));
     }
     let expected: BTreeSet<&String> = mapping.attribute_definitions.values().collect();
-    if expected.iter().any(|id| !definitions.contains(*id)) {
+    if expected.iter().any(|id| !object_definitions.contains(*id)) {
         return Err(ImportFailure::refused(
             "reqif.mapping-definition-missing",
-            "a mapped attribute definition is absent or is not a string definition",
+            "a mapped string definition is absent from SPEC-OBJECT-TYPE",
         ));
     }
     let mut result = Vec::new();
@@ -1589,9 +1596,13 @@ fn is_standard_spec_attributes_path(stack: &[String]) -> bool {
             "SPEC-OBJECT-TYPE"
                 | "SPEC-RELATION-TYPE"
                 | "SPECIFICATION-TYPE"
-                | "SPEC-RELATION-GROUP-TYPE"
+                | "RELATION-GROUP-TYPE"
         )
         && stack[5] == "SPEC-ATTRIBUTES"
+}
+
+fn is_standard_object_attributes_path(stack: &[String]) -> bool {
+    is_standard_spec_attributes_path(stack) && stack[4] == "SPEC-OBJECT-TYPE"
 }
 
 fn is_standard_non_object_record_path(stack: &[String]) -> bool {
@@ -1603,7 +1614,7 @@ fn is_standard_non_object_record_path(stack: &[String]) -> bool {
             || (stack[3] == "SPEC-RELATIONS"
                 && stack[4..].iter().any(|name| name == "SPEC-RELATION"))
             || (stack[3] == "SPEC-RELATION-GROUPS"
-                && stack[4..].iter().any(|name| name == "SPEC-RELATION-GROUP")))
+                && stack[4..].iter().any(|name| name == "RELATION-GROUP")))
 }
 
 fn is_standard_string_default_path(stack: &[String]) -> bool {
@@ -2419,6 +2430,27 @@ mod tests {
                 .code,
             "reqif.definition-location"
         );
+        let mapping = mapping();
+        let definition = &mapping.attribute_definitions["IX_REQUIREMENT_TITLE"];
+        let marker = format!("<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{definition}\"/>");
+        for type_name in [
+            "SPEC-RELATION-TYPE",
+            "SPECIFICATION-TYPE",
+            "RELATION-GROUP-TYPE",
+        ] {
+            let source = xml().replace(&marker, "").replace(
+                "</SPEC-TYPES>",
+                &format!(
+                    "<{type_name} IDENTIFIER=\"unrelated-type\"><SPEC-ATTRIBUTES>{marker}</SPEC-ATTRIBUTES></{type_name}></SPEC-TYPES>"
+                ),
+            );
+            assert_eq!(
+                parse_source_items(source.as_bytes(), &mapping)
+                    .expect_err("non-object definitions cannot satisfy mapped object fields")
+                    .code,
+                "reqif.mapping-definition-missing"
+            );
+        }
     }
 
     #[test]
@@ -2446,11 +2478,11 @@ mod tests {
         let source = xml()
             .replace(
                 "</SPEC-TYPES>",
-                "<SPEC-RELATION-GROUP-TYPE IDENTIFIER=\"group-type-1\"><SPEC-ATTRIBUTES><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"group-default-1\" LONG-NAME=\"Group note\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>group default</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES></SPEC-RELATION-GROUP-TYPE></SPEC-TYPES>",
+                "<RELATION-GROUP-TYPE IDENTIFIER=\"group-type-1\"><SPEC-ATTRIBUTES><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"group-default-1\" LONG-NAME=\"Group note\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>group default</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES></RELATION-GROUP-TYPE></SPEC-TYPES>",
             )
             .replace(
                 "</SPEC-OBJECTS>",
-                "</SPEC-OBJECTS><SPECIFICATIONS><SPECIFICATION IDENTIFIER=\"spec-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"spec note\"/></VALUES></SPECIFICATION></SPECIFICATIONS><SPEC-RELATIONS><SPEC-RELATION IDENTIFIER=\"relation-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"relation note\"/></VALUES></SPEC-RELATION></SPEC-RELATIONS>",
+                "</SPEC-OBJECTS><SPECIFICATIONS><SPECIFICATION IDENTIFIER=\"spec-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"spec note\"/></VALUES></SPECIFICATION></SPECIFICATIONS><SPEC-RELATIONS><SPEC-RELATION IDENTIFIER=\"relation-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"relation note\"/></VALUES></SPEC-RELATION></SPEC-RELATIONS><SPEC-RELATION-GROUPS><RELATION-GROUP IDENTIFIER=\"group-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"group note\"/></VALUES></RELATION-GROUP></SPEC-RELATION-GROUPS>",
             );
         let parsed = parse_source_items(source.as_bytes(), &mapping())
             .expect("unrelated standard ReqIF records and definitions are ignored");

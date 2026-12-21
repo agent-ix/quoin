@@ -65,8 +65,9 @@ provenance digest.
   Mapped string definitions SHALL be under a `SPEC-ATTRIBUTES` section under a
   standard `SPEC-OBJECT-TYPE` in `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES`.
   Unrelated string definitions under standard `SPEC-RELATION-TYPE`,
-  `SPECIFICATION-TYPE`, and `SPEC-RELATION-GROUP-TYPE` elements SHALL be
-  ignored.
+  `SPECIFICATION-TYPE`, and `RELATION-GROUP-TYPE` elements SHALL be ignored.
+  ReqIF 1.2 relation groups are named `RELATION-GROUP-TYPE` and
+  `RELATION-GROUP` (within `SPEC-RELATION-GROUPS`), without a `SPEC-` prefix.
   imported objects SHALL be direct children of
   `CORE-CONTENT/REQ-IF-CONTENT/SPEC-OBJECTS`.
 - The importer SHALL reject DTDs, external entities and external-resource
