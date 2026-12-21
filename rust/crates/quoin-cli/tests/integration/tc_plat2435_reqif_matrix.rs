@@ -15,33 +15,6 @@ use serde_json::Value;
 use std::fs;
 use std::process::Command;
 
-const MODULE: &str = r##"name: quoin-reqif-matrix-fixture
-version: 0.1.0
-description: ReqIF importer matrix fixture
-artifact_types:
-  - name: FR
-    grammar_ref: iso-spec-core
-    defaults:
-      id_pattern: FR-{next:03d}
-traceability:
-  trace_targets:
-    - name: acceptance-criterion
-      archetype: FR
-      section: Acceptance Criteria
-      id_column: ID
-  obligations:
-    - name: acceptance-criterion
-      target: acceptance-criterion
-      statement_column: Criteria
-      method_column: Verification
-  trace_tags:
-    markers:
-      - name: rust-trace-attribute
-        language: rust
-        pattern: '#\[trace\(([^)]*)\)\]'
-        template: '#[trace({ids})]'
-"##;
-
 fn run_quoin(
     arguments: &[&str],
     home: &std::path::Path,
@@ -55,26 +28,31 @@ fn run_quoin(
         .expect("quoin binary runs")
 }
 
+fn run_quire(arguments: &[&str], cwd: &std::path::Path) -> std::process::Output {
+    Command::new("quire")
+        .args(arguments)
+        .current_dir(cwd)
+        .output()
+        .expect("quire CLI runs")
+}
+
 #[test]
 #[trace("FR-250-AC-9")]
 fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     let repo = tempfile::tempdir().expect("repository fixture");
     let home = tempfile::tempdir().expect("isolated IX home");
     let root = repo.path();
+    let Some(module) = std::env::var_os("IX_SPEC_ARTIFACTS_ISO_MODULE") else {
+        eprintln!("skipped: set IX_SPEC_ARTIFACTS_ISO_MODULE to a compatible ISO module root");
+        return;
+    };
+    let module = std::path::PathBuf::from(module);
+    assert!(
+        module.join("manifest.yaml").is_file(),
+        "real module manifest exists"
+    );
     fs::create_dir_all(root.join("spec/functional")).expect("functional requirements directory");
-    fs::create_dir_all(root.join("schemas")).expect("schema directory");
     fs::create_dir_all(root.join("tests")).expect("tests directory");
-    fs::write(root.join("manifest.yaml"), MODULE).expect("module manifest");
-    fs::write(
-        root.join("schemas/FR.json"),
-        r#"{"properties":{"externalSource":{"$ref":"externalSource.json"},"acceptanceCriteria":{"$ref":"criteria.json"}}}"#,
-    )
-    .expect("FR schema");
-    fs::write(
-        root.join("mappings.yaml"),
-        "models:\n  FR:\n    properties:\n      externalSource:\n        kind: frontmatter\n        source:\n          key: external_source\n        lossless: false\n      acceptanceCriteria:\n        kind: typed-table\n        source:\n          section: Acceptance Criteria\n          columns: [ID, Criteria, Verification]\n",
-    )
-    .expect("FR mapping");
     let mapping = root.join("mapping.json");
     let reqif = root.join("requirements.reqif");
     let definitions = [
@@ -85,17 +63,25 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         ("IX_REQUIREMENT_WHY", "why"),
         ("IX_REQUIREMENT_DEPENDENCIES", "dependencies"),
         ("IX_CRITERIA_JSON", "criteria"),
+        ("IX_SOURCE_ITEM_ID", "item-id"),
+        ("IX_SOURCE_REVISION", "revision"),
+        ("IX_SOURCE_LAST_CHANGED", "last-changed"),
     ];
     let mapping_json = serde_json::json!({
         "schemaVersion": "quoin-reqif-import-mapping/v1",
-        "attributeDefinitions": definitions.iter().map(|(key, id)| ((*key).to_owned(), (*id).to_owned())).collect::<std::collections::BTreeMap<_, _>>()
+        "attributeDefinitions": definitions.iter().map(|(key, id)| ((*key).to_owned(), (*id).to_owned())).collect::<std::collections::BTreeMap<_, _>>(),
+        "revisionKind": "integer"
     });
     fs::write(
         &mapping,
         serde_json::to_vec(&mapping_json).expect("mapping JSON"),
     )
     .expect("mapping file");
-    let source = |criterion: &str| {
+    let source = |criterion: &str,
+                  dependencies: &str,
+                  revision: &str,
+                  timestamp: &str,
+                  transport_id: &str| {
         let attrs = definitions
             .iter()
             .map(|(key, id)| {
@@ -105,11 +91,15 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
                     "IX_REQUIREMENT_TITLE" => "Imported requirement".to_owned(),
                     "IX_REQUIREMENT_DESCRIPTION" => "The importer projects this requirement.".to_owned(),
                     "IX_REQUIREMENT_WHY" => "The source owns this content.".to_owned(),
-                    "IX_REQUIREMENT_DEPENDENCIES" => "None".to_owned(),
+                    "IX_REQUIREMENT_DEPENDENCIES" => dependencies.to_owned(),
                     "IX_CRITERIA_JSON" => serde_json::json!([{"key":"accept","text":criterion,"verification":"Test"}]).to_string(),
+                    "IX_SOURCE_ITEM_ID" => "native-item-1".to_owned(),
+                    "IX_SOURCE_REVISION" => revision.to_owned(),
+                    "IX_SOURCE_LAST_CHANGED" => timestamp.to_owned(),
                     _ => unreachable!(),
                 };
-                format!("<ATTRIBUTE-VALUE-STRING><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{id}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION><THE-VALUE>{value}</THE-VALUE></ATTRIBUTE-VALUE-STRING>")
+                let encoded = value.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
+                format!("<ATTRIBUTE-VALUE-STRING THE-VALUE=\"{encoded}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{id}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>")
             })
             .collect::<String>();
         let declared = definitions
@@ -117,11 +107,11 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
             .map(|(_, id)| format!("<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"))
             .collect::<String>();
         format!(
-            "<REQ-IF xmlns=\"http://www.omg.org/spec/ReqIF/20110401/reqif.xsd\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES>{declared}</SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"transport-1\"><VALUES>{attrs}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
+            "<REQ-IF xmlns=\"http://www.omg.org/spec/ReqIF/20110401/reqif.xsd\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES>{declared}</SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"{transport_id}\"><VALUES>{attrs}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
         )
     };
-    fs::write(&reqif, source("Imported text is visible.")).expect("initial ReqIF");
-    let import = |accept_change: bool| {
+    let import = |reqif_text: &str, accept_change: bool| {
+        fs::write(&reqif, reqif_text).expect("ReqIF input");
         let mut args = vec![
             "import",
             "reqif",
@@ -130,24 +120,103 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
             "--scope",
             root.to_str().expect("scope path"),
             "--module",
-            root.to_str().expect("module path"),
+            module.to_str().expect("module path"),
             "--mapping",
             mapping.to_str().expect("mapping path"),
         ];
         if accept_change {
             args.push("--accept-unversioned-change");
         }
-        let output = run_quoin(&args, home.path(), root);
-        assert_eq!(
-            output.status.code(),
-            Some(1),
-            "{}",
+        run_quoin(&args, home.path(), root)
+    };
+    let valid_first = source(
+        "Imported text is visible.",
+        "None",
+        "1",
+        "2026-12-21T12:00:00Z",
+        "transport-1",
+    );
+    for (invalid, code) in [
+        (
+            source(
+                "Invalid timestamp.",
+                "None",
+                "1",
+                "not-a-timestamp",
+                "transport-time",
+            ),
+            "reqif.timestamp-invalid",
+        ),
+        (
+            source(
+                "Unresolved dependency.",
+                "[\"missing-item\"]",
+                "1",
+                "2026-12-21T12:00:00Z",
+                "transport-dependency",
+            ),
+            "reqif.dependency-unresolved",
+        ),
+    ] {
+        let output = import(&invalid, false);
+        let output_text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-    };
+        assert_eq!(output.status.code(), Some(2), "{code}: {output_text}");
+        assert!(output_text.contains(code), "{code}: {output_text}");
+        assert_eq!(
+            fs::read_dir(root.join("spec/functional")).unwrap().count(),
+            0
+        );
+        assert!(!root.join(".quoin/reqif-import-state.json").exists());
+    }
+    let object = valid_first
+        .split("<SPEC-OBJECTS>")
+        .nth(1)
+        .unwrap()
+        .split("</SPEC-OBJECTS>")
+        .next()
+        .unwrap()
+        .to_owned();
+    let second = object.replace("transport-1", "transport-2");
+    let duplicate_source_identity =
+        valid_first.replace("</SPEC-OBJECTS>", &format!("{second}</SPEC-OBJECTS>"));
+    let duplicate_output = import(&duplicate_source_identity, false);
+    let duplicate_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&duplicate_output.stdout),
+        String::from_utf8_lossy(&duplicate_output.stderr)
+    );
+    assert_eq!(duplicate_output.status.code(), Some(2), "{duplicate_text}");
+    assert!(
+        duplicate_text.contains("reqif.duplicate-source-identity"),
+        "{duplicate_text}"
+    );
+    assert_eq!(
+        fs::read_dir(root.join("spec/functional")).unwrap().count(),
+        0
+    );
+    assert!(!root.join(".quoin/reqif-import-state.json").exists());
+
+    let first_output = import(&valid_first, false);
+    assert_eq!(
+        first_output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&first_output.stderr)
+    );
     let matrix = || {
         let output = run_quoin(
-            &["matrix", "--repo", ".", "--module", ".", "--json"],
+            &[
+                "matrix",
+                "--repo",
+                ".",
+                "--module",
+                module.to_str().expect("module path"),
+                "--json",
+            ],
             home.path(),
             root,
         );
@@ -159,13 +228,87 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         );
         serde_json::from_slice::<Value>(&output.stdout).expect("matrix JSON")
     };
-    import(false);
+    let quire_trace = || {
+        let output = run_quire(
+            &[
+                "trace",
+                "--scope",
+                root.to_str().expect("scope path"),
+                "--module",
+                module.to_str().expect("module path"),
+                "--id",
+                "FR-001-AC-1",
+                "--json",
+            ],
+            root,
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).expect("Quire trace JSON")
+    };
+    let quire_matrix = || {
+        let output = run_quire(
+            &[
+                "matrix",
+                "--scope",
+                root.to_str().expect("scope path"),
+                "--module",
+                module.to_str().expect("module path"),
+                "--format",
+                "json",
+            ],
+            root,
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("Quire matrix UTF-8")
+    };
+    let validate = || {
+        let output = run_quire(
+            &[
+                "validate",
+                "--scope",
+                root.to_str().expect("scope path"),
+                "--module",
+                module.to_str().expect("module path"),
+                "spec/functional/FR-001-imported-requirement.md",
+            ],
+            root,
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    validate();
     fs::write(
         root.join("tests/imported.rs"),
         "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn verifies_imported_requirement() {}\n",
     )
     .expect("trace-tagged test");
     let before = matrix();
+    let trace_before = quire_trace();
+    assert_eq!(trace_before["resolved"], true);
+    assert!(
+        !trace_before["claims"]["verifies"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let matrix_before = quire_matrix();
+    assert!(matrix_before.contains("FR-001-AC-1"));
+    assert!(matrix_before.contains("tests/imported.rs"));
     let before_criterion = before["requirements"]
         .as_array()
         .unwrap()
@@ -184,9 +327,47 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
             .iter()
             .any(|binder| binder["path"] == "tests/imported.rs")
     );
-    fs::write(&reqif, source("Changed text remains traceable.")).expect("changed ReqIF");
-    import(true);
+    let same_revision = import(&valid_first, false);
+    assert_eq!(
+        same_revision.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&same_revision.stderr)
+    );
+    let trace_same = quire_trace();
+    assert_eq!(trace_same["resolved"], true);
+    assert!(
+        !trace_same["claims"]["verifies"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(quire_matrix().contains("FR-001-AC-1"));
+    let changed = source(
+        "Changed text remains traceable.",
+        "None",
+        "2",
+        "2026-12-21T12:01:00Z",
+        "transport-1",
+    );
+    let changed_output = import(&changed, false);
+    assert_eq!(
+        changed_output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&changed_output.stderr)
+    );
     let after = matrix();
+    validate();
+    let trace_after = quire_trace();
+    assert_eq!(trace_after["resolved"], true);
+    assert!(
+        !trace_after["claims"]["verifies"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(quire_matrix().contains("FR-001-AC-1"));
     let after_criterion = after["requirements"]
         .as_array()
         .unwrap()

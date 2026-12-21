@@ -232,6 +232,7 @@ enum CapturedAttributeText {
 struct RawAttributeValue {
     definition_id: Option<String>,
     value: String,
+    value_attribute_present: bool,
     capture: Option<CapturedAttributeText>,
 }
 
@@ -392,6 +393,76 @@ fn import_reqif(
         }
     }
 
+    let mut batch_identities = BTreeSet::new();
+    let mut new_source_count = 0usize;
+    for item in &items {
+        let identity = identity_key(&item.content.source_namespace, &item.content.item_id);
+        if !batch_identities.insert(identity) {
+            return Err(ImportFailure::refused(
+                "reqif.duplicate-source-identity",
+                format!(
+                    "batch repeats source identity ({}, {})",
+                    item.content.source_namespace, item.content.item_id
+                ),
+            ));
+        }
+        let Some(entry) = state.items.iter().find(|entry| {
+            entry.source_namespace == item.content.source_namespace
+                && entry.item_id == item.content.item_id
+        }) else {
+            new_source_count += 1;
+            u32::try_from(item.content.criteria.len()).map_err(|_| {
+                ImportFailure::refused("reqif.criteria-limit", "too many criteria in a record")
+            })?;
+            continue;
+        };
+        let effective = entry
+            .pending
+            .as_ref()
+            .or(entry.current.as_ref())
+            .ok_or_else(|| {
+                ImportFailure::refused(
+                    "reqif.pending-state",
+                    format!("{} has unresolved import state", entry.local_id),
+                )
+            })?;
+        let digest = content_digest(&item.content)?;
+        let revision = match (item.revision.as_deref(), item.revision_kind) {
+            (Some(value), Some(RevisionKind::Integer)) => value
+                .parse::<u64>()
+                .map_err(|error| {
+                    ImportFailure::refused("reqif.revision-invalid", error.to_string())
+                })?
+                .to_string(),
+            (Some(value), _) => value.to_owned(),
+            (None, _) => digest.clone(),
+        };
+        compare_version(
+            effective,
+            &revision,
+            item.revision_kind,
+            item.last_changed.as_deref(),
+            &digest,
+            accept_unversioned_change,
+            &item.content.item_id,
+        )?;
+        update_criterion_history(effective, &item.content.criteria)?;
+    }
+    let next_local_number = highest_fr_number(&records_dir, &state)?
+        .checked_add(1)
+        .ok_or_else(|| {
+            ImportFailure::refused("reqif.id-space-exhausted", "FR id space exhausted")
+        })?;
+    let new_source_count = u32::try_from(new_source_count).map_err(|_| {
+        ImportFailure::refused("reqif.id-space-exhausted", "too many new source identities")
+    })?;
+    next_local_number
+        .checked_add(new_source_count)
+        .ok_or_else(|| {
+            ImportFailure::refused("reqif.id-space-exhausted", "FR id space exhausted")
+        })?;
+    reconcile_pending(&scope, &state_path, &mut state)?;
+
     let mut result = ImportResult::default();
     let mut seen = BTreeSet::new();
     let mut new_items = items;
@@ -399,12 +470,7 @@ fn import_reqif(
         (&left.content.source_namespace, &left.content.item_id)
             .cmp(&(&right.content.source_namespace, &right.content.item_id))
     });
-    let mut next_local_number =
-        highest_fr_number(&records_dir)?
-            .checked_add(1)
-            .ok_or_else(|| {
-                ImportFailure::refused("reqif.id-space-exhausted", "FR id space exhausted")
-            })?;
+    let mut next_local_number = next_local_number;
 
     for item in new_items {
         let identity = identity_key(&item.content.source_namespace, &item.content.item_id);
@@ -418,7 +484,16 @@ fn import_reqif(
             ));
         }
         let digest = content_digest(&item.content)?;
-        let requested_revision = item.revision.clone().unwrap_or_else(|| digest.clone());
+        let requested_revision = match (item.revision.as_deref(), item.revision_kind) {
+            (Some(value), Some(RevisionKind::Integer)) => value
+                .parse::<u64>()
+                .map_err(|error| {
+                    ImportFailure::refused("reqif.revision-invalid", error.to_string())
+                })?
+                .to_string(),
+            (Some(value), _) => value.to_owned(),
+            (None, _) => digest.clone(),
+        };
         if item.revision.is_none() {
             result.diagnostics.push(Diagnostic {
                 code: "reqif.unversioned-source".to_owned(),
@@ -766,23 +841,82 @@ fn parse_source_items(
                                 "string value must be inside SPEC-OBJECT/VALUES",
                             ));
                         }
+                        let attributes = xml_attrs(&start)?;
+                        current_attribute = Some(RawAttributeValue {
+                            definition_id: None,
+                            value: attributes.get("THE-VALUE").cloned().unwrap_or_default(),
+                            value_attribute_present: attributes.contains_key("THE-VALUE"),
+                            capture: None,
+                        });
                     }
                     "DEFINITION" => {
-                        if stack.last().map(String::as_str) == Some("ATTRIBUTE-VALUE-STRING") {
-                            current_attribute = Some(RawAttributeValue {
-                                definition_id: None,
-                                value: String::new(),
-                                capture: None,
-                            });
+                        if !path_matches(
+                            &stack,
+                            &[
+                                "REQ-IF",
+                                "CORE-CONTENT",
+                                "REQ-IF-CONTENT",
+                                "SPEC-OBJECTS",
+                                "SPEC-OBJECT",
+                                "VALUES",
+                                "ATTRIBUTE-VALUE-STRING",
+                            ],
+                        ) || current_attribute.is_none()
+                        {
+                            return Err(ImportFailure::refused(
+                                "reqif.attribute-definition-path",
+                                "DEFINITION must be nested in ATTRIBUTE-VALUE-STRING",
+                            ));
                         }
                     }
                     "ATTRIBUTE-DEFINITION-STRING-REF" => {
+                        if !path_matches(
+                            &stack,
+                            &[
+                                "REQ-IF",
+                                "CORE-CONTENT",
+                                "REQ-IF-CONTENT",
+                                "SPEC-OBJECTS",
+                                "SPEC-OBJECT",
+                                "VALUES",
+                                "ATTRIBUTE-VALUE-STRING",
+                                "DEFINITION",
+                            ],
+                        ) {
+                            return Err(ImportFailure::refused(
+                                "reqif.attribute-definition-path",
+                                "attribute definition reference must be inside the value DEFINITION",
+                            ));
+                        }
                         if let Some(attribute) = current_attribute.as_mut() {
                             attribute.capture = Some(CapturedAttributeText::Definition);
                         }
                     }
                     "THE-VALUE" => {
+                        if !path_matches(
+                            &stack,
+                            &[
+                                "REQ-IF",
+                                "CORE-CONTENT",
+                                "REQ-IF-CONTENT",
+                                "SPEC-OBJECTS",
+                                "SPEC-OBJECT",
+                                "VALUES",
+                                "ATTRIBUTE-VALUE-STRING",
+                            ],
+                        ) {
+                            return Err(ImportFailure::refused(
+                                "reqif.attribute-value-path",
+                                "THE-VALUE must be a child of ATTRIBUTE-VALUE-STRING",
+                            ));
+                        }
                         if let Some(attribute) = current_attribute.as_mut() {
+                            if attribute.value_attribute_present {
+                                return Err(ImportFailure::refused(
+                                    "reqif.duplicate-attribute-value",
+                                    "string value supplies both THE-VALUE attribute and element",
+                                ));
+                            }
                             attribute.capture = Some(CapturedAttributeText::Value);
                         }
                     }
@@ -1204,6 +1338,7 @@ fn path_matches(stack: &[String], expected: &[&str]) -> bool {
             .all(|(actual, expected)| actual == expected)
 }
 
+#[implements("FR-250-AC-8")]
 fn validate_module(module: &Path) -> Result<(), ImportFailure> {
     let schema_path = module.join("schemas/FR.json");
     let schema_bytes = read_bounded_regular(&schema_path, 1024 * 1024, "FR schema")?;
@@ -1246,7 +1381,7 @@ fn validate_module(module: &Path) -> Result<(), ImportFailure> {
         ));
     }
     if schema
-        .pointer("/properties/acceptanceCriteria/$ref")
+        .pointer("/properties/acceptanceCriteria/items/$ref")
         .and_then(Value::as_str)
         .is_none()
         || mapping
@@ -1308,6 +1443,7 @@ fn read_state(path: &Path) -> Result<ImportState, ImportFailure> {
     }
     Ok(state)
 }
+#[implements("FR-250-AC-5")]
 fn reconcile_pending(
     scope: &Path,
     state_path: &Path,
@@ -1323,7 +1459,16 @@ fn reconcile_pending(
                 &pending.criterion_ids,
                 &pending.criterion_history,
             );
-            let disk = fs::read_to_string(&path).ok();
+            let disk = match fs::read_to_string(&path) {
+                Ok(text) => Some(text),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    return Err(ImportFailure::refused(
+                        "reqif.record-unreadable",
+                        error.to_string(),
+                    ));
+                }
+            };
             if let Some(text) = disk.as_deref() {
                 let pending_matches = record_matches(text, entry, &pending);
                 let current_matches = entry
@@ -1367,6 +1512,7 @@ fn reconcile_pending(
     Ok(())
 }
 
+#[implements("FR-250-AC-5")]
 fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), ImportFailure> {
     for entry in &state.items {
         let path = scope.join(&entry.relative_path);
@@ -1465,6 +1611,7 @@ fn ensure_existing_imports_have_state(
                     .unwrap_or_default(),
             )
             .is_file()
+            && !(entry.current.is_none() && entry.pending.is_some())
         {
             return Err(ImportFailure::refused(
                 "reqif.record-missing",
@@ -1474,7 +1621,7 @@ fn ensure_existing_imports_have_state(
     }
     Ok(())
 }
-fn highest_fr_number(records_dir: &Path) -> Result<u32, ImportFailure> {
+fn highest_fr_number(records_dir: &Path, state: &ImportState) -> Result<u32, ImportFailure> {
     let mut highest = 0;
     for item in fs::read_dir(records_dir)
         .map_err(|error| ImportFailure::refused("reqif.records-unreadable", error.to_string()))?
@@ -1483,16 +1630,23 @@ fn highest_fr_number(records_dir: &Path) -> Result<u32, ImportFailure> {
             ImportFailure::refused("reqif.records-unreadable", error.to_string())
         })?;
         if let Some(stem) = item.path().file_stem().and_then(|value| value.to_str()) {
-            if let Some(number) = stem
-                .strip_prefix("FR-")
-                .and_then(|value| value.split('-').next())
-                .and_then(|value| value.parse::<u32>().ok())
-            {
+            if let Some(number) = fr_number(stem) {
                 highest = highest.max(number);
             }
         }
     }
+    for entry in &state.items {
+        if let Some(number) = fr_number(&entry.local_id) {
+            highest = highest.max(number);
+        }
+    }
     Ok(highest)
+}
+fn fr_number(value: &str) -> Option<u32> {
+    value
+        .strip_prefix("FR-")
+        .and_then(|value| value.split('-').next())
+        .and_then(|value| value.parse::<u32>().ok())
 }
 fn identity_key(namespace: &str, item_id: &str) -> String {
     format!("{namespace}\0{item_id}")
@@ -1550,6 +1704,12 @@ fn compare_version(
             return Err(ImportFailure::refused(
                 "reqif.stale-revision",
                 format!("{item_id} source revision moved backwards"),
+            ));
+        }
+        if new == old && current.digest != digest {
+            return Err(ImportFailure::refused(
+                "reqif.equal-revision-conflict",
+                format!("{item_id} has changed content at the same numeric source revision"),
             ));
         }
     }
@@ -1731,7 +1891,10 @@ fn markdown_text(text: &str) -> String {
     rendered
 }
 fn round_trippable_text(text: &str) -> bool {
-    text.chars().all(|character| !character.is_control())
+    text.trim() == text
+        && text.chars().all(|character| {
+            !character.is_control() && character != '\u{2028}' && character != '\u{2029}'
+        })
 }
 fn managed_suffix(text: &str) -> Option<String> {
     let end = text.find(END_MARKER)? + END_MARKER.len();
@@ -1751,14 +1914,24 @@ fn render_record(
     suffix: &str,
 ) -> String {
     let content = &stored.content;
+    let last_changed = stored
+        .last_changed
+        .as_ref()
+        .map_or_else(String::new, |value| {
+            format!(
+                "  lastChanged: {}\n",
+                serde_json::to_string(value).unwrap_or_default()
+            )
+        });
     format!(
-        "---\nid: {}\ntitle: {}\ntype: {}\nrelationships: []\nexternal_source:\n  sourceNamespace: {}\n  itemId: {}\n  revision: {}\n  pulledAt: {}\n  digest: {}\n---\n\n# {}: {}\n\n{}{}",
+        "---\nid: {}\ntitle: {}\ntype: {}\nrelationships: []\nexternal_source:\n  sourceNamespace: {}\n  itemId: {}\n  revision: {}\n{}  pulledAt: {}\n  digest: {}\n---\n\n# {}: {}\n\n{}{}",
         entry.local_id,
         serde_json::to_string(&content.title).unwrap_or_else(|_| "\"invalid\"".to_owned()),
         content.requirement_kind,
         serde_json::to_string(&content.source_namespace).unwrap_or_default(),
         serde_json::to_string(&content.item_id).unwrap_or_default(),
         serde_json::to_string(&stored.revision).unwrap_or_default(),
+        last_changed,
         serde_json::to_string(&stored.pulled_at).unwrap_or_default(),
         stored.digest,
         entry.local_id,
@@ -1809,13 +1982,38 @@ mod tests {
     }
 
     fn xml() -> String {
+        xml_with(&[], None)
+    }
+
+    fn xml_with(overrides: &[(&str, &str)], omitted: Option<&str>) -> String {
         let mapping = mapping();
         let defs = mapping
             .attribute_definitions
             .values()
             .map(|id| format!("<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"))
             .collect::<String>();
-        let values = [("IX_SOURCE_NAMESPACE", "vendor/project"), ("IX_REQUIREMENT_KIND", "FR"), ("IX_REQUIREMENT_TITLE", "A requirement"), ("IX_REQUIREMENT_DESCRIPTION", "Description"), ("IX_REQUIREMENT_WHY", "Rationale"), ("IX_REQUIREMENT_DEPENDENCIES", "None"), ("IX_CRITERIA_JSON", "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]")].iter().map(|(key, value)| format!("<ATTRIBUTE-VALUE-STRING><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION><THE-VALUE>{value}</THE-VALUE></ATTRIBUTE-VALUE-STRING>", mapping.attribute_definitions[*key])).collect::<String>();
+        let values = [("IX_SOURCE_NAMESPACE", "vendor/project"), ("IX_REQUIREMENT_KIND", "FR"), ("IX_REQUIREMENT_TITLE", "A requirement"), ("IX_REQUIREMENT_DESCRIPTION", "Description"), ("IX_REQUIREMENT_WHY", "Rationale"), ("IX_REQUIREMENT_DEPENDENCIES", "None"), ("IX_CRITERIA_JSON", "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]")]
+            .iter()
+            .map(|(key, value)| {
+                if omitted == Some(key) {
+                    return String::new();
+                }
+                let value = overrides
+                    .iter()
+                    .find(|(override_key, _)| override_key == key)
+                    .map(|(_, replacement)| *replacement)
+                    .unwrap_or(value);
+                let encoded = value
+                    .replace('&', "&amp;")
+                    .replace('"', "&quot;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;");
+                format!(
+                    "<ATTRIBUTE-VALUE-STRING THE-VALUE=\"{encoded}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>",
+                    mapping.attribute_definitions[*key]
+                )
+            })
+            .collect::<String>();
         format!(
             "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES>{defs}</SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"item-1\"><VALUES>{values}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
         )
@@ -1828,6 +2026,26 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].content.item_id, "item-1");
         assert_eq!(result[0].content.title, "A requirement");
+    }
+
+    #[test]
+    #[trace("FR-250-AC-1")]
+    fn accepts_nested_the_value_element_encoding_too() {
+        let definition = &mapping().attribute_definitions["IX_REQUIREMENT_TITLE"];
+        let attribute = format!(
+            "<ATTRIBUTE-VALUE-STRING THE-VALUE=\"A requirement\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{definition}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>"
+        );
+        let element = format!(
+            "<ATTRIBUTE-VALUE-STRING><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{definition}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION><THE-VALUE>A requirement</THE-VALUE></ATTRIBUTE-VALUE-STRING>"
+        );
+        let source = xml().replace(&attribute, &element);
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect("element value encoding parses")[0]
+                .content
+                .title,
+            "A requirement"
+        );
     }
 
     #[test]
@@ -1878,6 +2096,17 @@ mod tests {
         )
         .expect_err("older revision is stale even when digest matches");
         assert_eq!(failure.code, "reqif.stale-revision");
+        let same_number = compare_version(
+            &current,
+            "012",
+            Some(RevisionKind::Integer),
+            None,
+            "sha256:changed",
+            true,
+            "item-1",
+        )
+        .expect_err("numeric aliases cannot change content at an equal revision");
+        assert_eq!(same_number.code, "reqif.equal-revision-conflict");
     }
 
     #[test]
@@ -1888,22 +2117,28 @@ mod tests {
             "a \\| b &amp; &lt;c&gt; \\*d\\*"
         );
         assert!(!round_trippable_text("line\nbreak"));
+        assert!(!round_trippable_text(" trailing"));
+        assert!(!round_trippable_text("trailing "));
+        assert!(!round_trippable_text("first\u{2028}second"));
     }
 
     #[test]
     #[trace("FR-250-AC-2")]
     fn refuses_empty_criteria_and_unknown_verification_methods() {
-        let empty = xml().replace(
-            "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]",
-            "[]",
-        );
+        let empty = xml_with(&[("IX_CRITERIA_JSON", "[]")], None);
         assert_eq!(
             parse_source_items(empty.as_bytes(), &mapping())
                 .expect_err("empty criteria are invalid")
                 .code,
             "reqif.criteria-empty"
         );
-        let unknown = xml().replace("\"verification\":\"Test\"", "\"verification\":\"Magic\"");
+        let unknown = xml_with(
+            &[(
+                "IX_CRITERIA_JSON",
+                "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Magic\"}]",
+            )],
+            None,
+        );
         assert_eq!(
             parse_source_items(unknown.as_bytes(), &mapping())
                 .expect_err("unknown verification is invalid")
@@ -1915,10 +2150,7 @@ mod tests {
             "[{\"key\":\"accept\",\"text\":\"A\",\"verification\":\"Test\"},{\"key\":\"accept\",\"text\":\"B\",\"verification\":\"Test\"}]",
             "[{\"key\":\"accept\",\"text\":\"A\",\"verification\":\" \"}]",
         ] {
-            let invalid = xml().replace(
-                "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]",
-                invalid_criteria,
-            );
+            let invalid = xml_with(&[("IX_CRITERIA_JSON", invalid_criteria)], None);
             assert_eq!(
                 parse_source_items(invalid.as_bytes(), &mapping())
                     .expect_err("criterion fields and keys are validated")
@@ -1936,30 +2168,21 @@ mod tests {
                 .code,
             "reqif.duplicate-transport-id"
         );
-        let malformed_json = xml().replace(
-            "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]",
-            "not-json",
-        );
+        let malformed_json = xml_with(&[("IX_CRITERIA_JSON", "not-json")], None);
         assert_eq!(
             parse_source_items(malformed_json.as_bytes(), &mapping())
                 .expect_err("malformed criteria JSON is refused")
                 .code,
             "reqif.criteria-invalid"
         );
-        let unsupported_kind =
-            xml().replace("<THE-VALUE>FR</THE-VALUE>", "<THE-VALUE>NFR</THE-VALUE>");
+        let unsupported_kind = xml_with(&[("IX_REQUIREMENT_KIND", "NFR")], None);
         assert_eq!(
             parse_source_items(unsupported_kind.as_bytes(), &mapping())
                 .expect_err("unsupported requirement kinds are refused")
                 .code,
             "reqif.kind-invalid"
         );
-        let mut missing_title = xml();
-        let title_value = format!(
-            "<ATTRIBUTE-VALUE-STRING><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION><THE-VALUE>A requirement</THE-VALUE></ATTRIBUTE-VALUE-STRING>",
-            mapping().attribute_definitions["IX_REQUIREMENT_TITLE"]
-        );
-        missing_title = missing_title.replace(&title_value, "");
+        let missing_title = xml_with(&[], Some("IX_REQUIREMENT_TITLE"));
         assert_eq!(
             parse_source_items(missing_title.as_bytes(), &mapping())
                 .expect_err("required fields cannot be omitted")
@@ -2143,7 +2366,7 @@ mod tests {
         fs::create_dir_all(module.join("schemas")).expect("schema directory");
         fs::write(
             module.join("schemas/FR.json"),
-            r#"{"properties":{"externalSource":{"$ref":"externalSource.json"},"acceptanceCriteria":{"$ref":"criteria.json"}}}"#,
+            r#"{"properties":{"externalSource":{"$ref":"externalSource.json"},"acceptanceCriteria":{"type":"array","items":{"$ref":"criteria.json"}}}}"#,
         )
         .expect("compatible schema");
         fs::write(
@@ -2264,5 +2487,104 @@ mod tests {
             fs::read_to_string(record_path).expect("record unchanged"),
             "local divergent content"
         );
+    }
+
+    #[test]
+    #[trace("FR-250-AC-5")]
+    fn recovery_promotes_old_pending_projection_before_new_journal_entry() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let scope = temp.path();
+        let relative_path = "spec/functional/FR-001-requirement.md".to_owned();
+        let record_path = scope.join(&relative_path);
+        fs::create_dir_all(record_path.parent().expect("parent")).expect("record directory");
+        let entry = StateEntry {
+            source_namespace: "vendor/project".to_owned(),
+            item_id: "item-1".to_owned(),
+            local_id: "FR-001".to_owned(),
+            relative_path,
+            current: None,
+            pending: None,
+        };
+        let make_projection = |revision: &str, description: &str| StoredProjection {
+            revision: revision.to_owned(),
+            revision_kind: Some(RevisionKind::Integer),
+            last_changed: None,
+            pulled_at: "2026-01-01T00:00:00Z".to_owned(),
+            digest: format!("sha256:{revision}"),
+            content: Projection {
+                source_namespace: entry.source_namespace.clone(),
+                item_id: entry.item_id.clone(),
+                requirement_kind: "FR".to_owned(),
+                title: "Requirement".to_owned(),
+                description: description.to_owned(),
+                why: "Rationale".to_owned(),
+                dependencies: Vec::new(),
+                criteria: vec![Criterion {
+                    key: "accept".to_owned(),
+                    text: "works".to_owned(),
+                    verification: "Test".to_owned(),
+                }],
+            },
+            criterion_ids: BTreeMap::from([("accept".to_owned(), 1)]),
+            criterion_history: BTreeMap::from([(
+                "accept".to_owned(),
+                Criterion {
+                    key: "accept".to_owned(),
+                    text: "works".to_owned(),
+                    verification: "Test".to_owned(),
+                },
+            )]),
+        };
+        let current = make_projection("1", "Old");
+        let expected_pending = make_projection("2", "Expected pending text");
+        let next_pending = make_projection("3", "Next text");
+        let mut state = ImportState {
+            schema_version: STATE_SCHEMA.to_owned(),
+            items: vec![StateEntry {
+                current: Some(current),
+                pending: Some(expected_pending.clone()),
+                ..entry
+            }],
+        };
+        let suffix = "\n\n## Local note\nPreserved.\n";
+        let pending_body = render_body(
+            "FR-001",
+            &expected_pending.content,
+            &expected_pending.criterion_ids,
+            &expected_pending.criterion_history,
+        );
+        let pending_record = render_record(
+            state.items.first().expect("entry"),
+            &expected_pending,
+            &pending_body,
+            suffix,
+        );
+        fs::write(&record_path, &pending_record).expect("pending projection reached disk");
+        let state_path = scope.join(STATE_RELATIVE_PATH);
+        preflight_state_projections(scope, &state).expect("disk matches pending projection");
+        reconcile_pending(scope, &state_path, &mut state).expect("pending is promoted first");
+        let entry = state.items.first_mut().expect("entry");
+        assert_eq!(
+            entry.current.as_ref().expect("promoted current").revision,
+            "2"
+        );
+        assert!(entry.pending.is_none());
+        entry.pending = Some(next_pending);
+        write_state(scope, &state_path, &state).expect("new pending journal is safe");
+        reconcile_pending(scope, &state_path, &mut state).expect("new projection applies");
+        let final_entry = state.items.first().expect("entry");
+        assert_eq!(
+            final_entry
+                .current
+                .as_ref()
+                .expect("final current")
+                .revision,
+            "3"
+        );
+        assert!(record_matches(
+            &fs::read_to_string(record_path).expect("final record"),
+            final_entry,
+            final_entry.current.as_ref().expect("final projection")
+        ));
     }
 }

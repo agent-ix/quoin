@@ -22,8 +22,9 @@ client credentials. The source ALM remains authoritative.
 V1 supports functional requirements (`FR`) only. Each imported record carries
 the source identity, revision, pull time, and canonical mapped-content digest
 in the optional `external_source` frontmatter property defined by the
-compatible installed `spec-artifacts-iso` module. The digest is distinct from
-the local Markdown provenance digest.
+compatible installed `spec-artifacts-iso` module, including `lastChanged` when
+the source supplies it. The digest is distinct from the local Markdown
+provenance digest.
 
 ## Inputs
 
@@ -51,8 +52,11 @@ the local Markdown provenance digest.
   dependency value is `None` when empty or a JSON array of source item ids.
 - The importer SHALL accept a ReqIF 1.2 root in the namespace
   `http://www.omg.org/spec/ReqIF/20110401/reqif.xsd`. The importer SHALL read
-  each string value's definition identifier from the nested `DEFINITION /
-  ATTRIBUTE-DEFINITION-STRING-REF` element and its content from `THE-VALUE`.
+  each string value's definition identifier from the exact
+  `ATTRIBUTE-VALUE-STRING/DEFINITION/ATTRIBUTE-DEFINITION-STRING-REF` path.
+  It SHALL read standard ReqIF string content from the `THE-VALUE` attribute
+  on `ATTRIBUTE-VALUE-STRING`, and SHALL also accept the nested `THE-VALUE`
+  element encoding.
   ReqIF elements SHALL remain in that namespace throughout the document;
   prefixed element names and namespace resets are refused.
   String definitions SHALL be under `CORE-CONTENT/SPEC-TYPES/SPEC-ATTRIBUTES`;
@@ -63,7 +67,9 @@ the local Markdown provenance digest.
   XML nesting deeper than 64, or a selected attribute value above 64 KiB.
   The importer SHALL treat ReqIF values as data. The importer SHALL reject a
   batch before writes when a source value cannot round-trip through generated
-  Markdown without changing its parsed text.
+  Markdown without changing its parsed text. Values with line separators or
+  leading/trailing whitespace SHALL be refused because Markdown can normalize
+  those boundaries.
 - The importer SHALL validate the whole selected batch before writing. It
   SHALL refuse malformed XML, duplicate definition, transport, or source
   identities,
