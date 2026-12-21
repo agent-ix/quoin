@@ -332,7 +332,7 @@ fn spdx3_supplier(
 
 /// Read each declared licence reached by a package's SPDX 3 relationship.
 /// A missing or unreadable target stays visible as an unreadable declaration.
-#[implements("FR-041-AC-10")]
+#[implements("FR-041-AC-10", "FR-041-AC-14")]
 fn spdx3_licences(
     relationships: Option<&Vec<&Value>>,
     elements: &std::collections::BTreeMap<&str, &Value>,
@@ -366,19 +366,13 @@ fn spdx3_licences(
                     let Some(licence) = elements.get(id) else {
                         return Some(DeclaredLicence::Unreadable);
                     };
+                    if string_member(licence, "type") != Some("simplelicensing_LicenseExpression") {
+                        return Some(DeclaredLicence::Unreadable);
+                    }
                     let expression = string_member(licence, "simplelicensing_licenseExpression")
                         .or_else(|| string_member(licence, "licenseExpression"));
                     if let Some(text) = expression.filter(|text| !text.is_empty()) {
-                        if matches!(text, "NONE" | "NOASSERTION") {
-                            return None;
-                        }
-                        let single = !text
-                            .contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '+'));
-                        return Some(if single {
-                            DeclaredLicence::Id(text.to_owned())
-                        } else {
-                            DeclaredLicence::Expression(text.to_owned())
-                        });
+                        return spdx_licence_value(text);
                     }
                     Some(DeclaredLicence::Unreadable)
                 })
@@ -390,7 +384,8 @@ fn spdx3_licences(
 /// SPDX 3 expresses the SPDX 2.3 `NONE` and `NOASSERTION` values as named
 /// Licensing individuals referenced directly by IRI.
 fn spdx3_absent_licence(id: &str) -> bool {
-    id.ends_with("/terms/Licensing/None") || id.ends_with("/terms/Licensing/NoAssertion")
+    id.starts_with("https://spdx.org/rdf/3.")
+        && (id.ends_with("/terms/Licensing/None") || id.ends_with("/terms/Licensing/NoAssertion"))
 }
 
 /// The name in a package's `supplier` value. SPDX writes it as `Person:` or
@@ -426,6 +421,11 @@ fn spdx_supplier(value: &str) -> Option<&str> {
 /// identifier, any other is an expression.
 fn spdx_licence(package: &Value) -> Option<DeclaredLicence> {
     let text = string_member(package, "licenseDeclared")?;
+    spdx_licence_value(text)
+}
+
+/// Classify the expression string shared by SPDX 2.3 and SPDX 3 JSON-LD.
+fn spdx_licence_value(text: &str) -> Option<DeclaredLicence> {
     if text.is_empty() || text == "NOASSERTION" || text == "NONE" {
         return None;
     }
@@ -638,7 +638,13 @@ mod tests {
         assert_eq!(spdx3_symbols, spdx23_symbols);
     }
 
-    #[trace("FR-041-AC-10", "FR-041-AC-11", "FR-041-AC-13", "FR-141-AC-18")]
+    #[trace(
+        "FR-041-AC-10",
+        "FR-041-AC-11",
+        "FR-041-AC-13",
+        "FR-041-AC-14",
+        "FR-141-AC-18"
+    )]
     #[test]
     fn tc_2436_spdx3_absence_unreadable_text_and_invalid_graph_match_spdx23() {
         let spdx23 = serde_json::json!({
@@ -678,6 +684,18 @@ mod tests {
         assert_eq!(
             read_components(&spdx3_license_text.to_string()).unwrap()[0].supplier,
             None
+        );
+        let organization_target = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type":"software_Package","spdxId":"urn:organization-target","name":"organization-target"},
+                {"type":"Relationship","spdxId":"urn:invalid-license","from":"urn:organization-target","relationshipType":"hasDeclaredLicense","to":["urn:organization"]},
+                {"type":"Organization","spdxId":"urn:organization","name":"MIT","simplelicensing_licenseExpression":"MIT"}
+            ]
+        });
+        assert_eq!(
+            read_components(&organization_target.to_string()).unwrap()[0].licences,
+            [DeclaredLicence::Unreadable]
         );
 
         let duplicate_id = serde_json::json!({

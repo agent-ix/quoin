@@ -298,14 +298,55 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
 fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
     let work = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/evidence");
-    let spdx23 = work.path().join("spdx23.json");
-    std::fs::copy(fixtures.join("spdx-example8-23.json"), &spdx23).unwrap();
-    let spdx3 = work.path().join("spdx3.json");
-    std::fs::copy(fixtures.join("spdx-example8-30.json"), &spdx3).unwrap();
+    let mut spdx23: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures.join("spdx-example8-23.json")).unwrap(),
+    )
+    .unwrap();
+    let mut spdx3: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures.join("spdx-example8-30.json")).unwrap(),
+    )
+    .unwrap();
+    let purl_for = |name: &str, version: Option<&str>| {
+        let slug = name
+            .to_ascii_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("-");
+        version.map_or_else(
+            || format!("pkg:generic/{slug}"),
+            |version| format!("pkg:generic/{slug}@{version}"),
+        )
+    };
+    for package in spdx23["packages"].as_array_mut().unwrap() {
+        let name = package["name"].as_str().unwrap().to_owned();
+        let version = package["versionInfo"].as_str().map(str::to_owned);
+        let purl = purl_for(&name, version.as_deref());
+        package["externalRefs"] = json!([{
+            "referenceCategory": "PACKAGE-MANAGER",
+            "referenceType": "purl",
+            "referenceLocator": purl
+        }]);
+    }
+    for package in spdx3["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .filter(|element| element["type"] == "software_Package")
+    {
+        let name = package["name"].as_str().unwrap().to_owned();
+        let version = package["software_packageVersion"]
+            .as_str()
+            .map(str::to_owned);
+        package["software_packageUrl"] = json!(purl_for(&name, version.as_deref()));
+    }
+    let spdx23 = write(work.path(), "spdx23.json", &spdx23);
+    let spdx3 = write(work.path(), "spdx3.json", &spdx3);
     let out23 = work.path().join("out-23");
     let out3 = work.path().join("out-3");
     assert!(with_module(&spdx23, &out23, &[]).status.success());
     assert!(with_module(&spdx3, &out3, &[]).status.success());
+    assert_eq!(files(&out23).len(), 6);
+    assert_eq!(files(&out3).len(), 6);
     let record_texts = |dir: &Path| {
         files(dir)
             .into_iter()
@@ -318,6 +359,14 @@ fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
             .collect::<Vec<_>>()
     };
     assert_eq!(record_texts(&out23), record_texts(&out3));
+    let example = record_of(&out23, "pkg:generic/examplemaven@0.0.1");
+    validates(&example);
+    assert_eq!(field(&example, "name").as_deref(), Some("examplemaven"));
+    assert_eq!(field(&example, "version").as_deref(), Some("0.0.1"));
+    assert_eq!(field(&example, "supplier").as_deref(), Some("SPDX"));
+    assert_eq!(field(&example, "license").as_deref(), Some("Apache-2.0"));
+    let junit = record_of(&out3, "pkg:generic/junit@3.8.1");
+    assert_eq!(field(&junit, "license").as_deref(), Some("CPL-1.0"));
 }
 
 #[trace("FR-041-AC-13", "FR-141-AC-9")]
@@ -344,6 +393,77 @@ fn tc_2436_spdx3_graph_refusal_matches_cli_refusal_without_writes() {
         let run = with_module(input, &out, &[]);
         assert_eq!(run.status.code(), Some(2), "{}", stdout(&run));
         assert!(!out.exists(), "{}", out.display());
+    }
+}
+
+#[trace("FR-041-AC-11", "FR-141-AC-18")]
+#[test]
+fn tc_2436_spdx23_supplier_is_written_to_a_real_soup_record() {
+    let work = tempfile::tempdir().unwrap();
+    let sbom = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion":"SPDX-2.3","packages":[
+            {"name":"supplier-check","versionInfo":"1.2.3","supplier":"Organization: Accepted Supplier",
+             "licenseDeclared":"MIT","externalRefs":[{"referenceCategory":"PACKAGE-MANAGER","referenceType":"purl","referenceLocator":"pkg:generic/supplier-check@1.2.3"}]}
+        ]}),
+    );
+    let out = work.path().join("out");
+    let run = with_module(&sbom, &out, &[]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(files(&out).len(), 1);
+    let record = record_of(&out, "pkg:generic/supplier-check@1.2.3");
+    validates(&record);
+    assert_eq!(
+        field(&record, "supplier").as_deref(),
+        Some("Accepted Supplier")
+    );
+    assert_eq!(field(&record, "license").as_deref(), Some("MIT"));
+}
+
+#[trace("FR-041-AC-5", "FR-141-AC-16", "FR-141-AC-18")]
+#[test]
+fn tc_2436_spdx2_and_spdx3_bad_purls_are_skipped_without_losing_valid_supplier_records() {
+    let work = tempfile::tempdir().unwrap();
+    let spdx23 = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion":"SPDX-2.3","packages":[
+            {"name":"kept","versionInfo":"1","supplier":"Organization: Kept Supplier",
+             "externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:generic/kept@1"}]},
+            {"name":"skipped","versionInfo":"1","externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:bad"}]}
+        ]}),
+    );
+    let spdx3 = write(
+        work.path(),
+        "spdx3.json",
+        &json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","@graph":[
+            {"type":"Organization","spdxId":"urn:supplier","name":"Kept Supplier"},
+            {"type":"software_Package","spdxId":"urn:kept","name":"kept","software_packageVersion":"1",
+             "software_packageUrl":"pkg:generic/kept@1","suppliedBy":"urn:supplier"},
+            {"type":"software_Package","spdxId":"urn:skipped","name":"skipped","software_packageVersion":"1","software_packageUrl":"pkg:bad"}
+        ]}),
+    );
+    let out23 = work.path().join("out-23");
+    let out3 = work.path().join("out-3");
+    for (input, out) in [(&spdx23, &out23), (&spdx3, &out3)] {
+        let run = with_module(input, out, &[]);
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let report = stdout(&run);
+        assert!(has_line(&report, "records created: 1"), "{report}");
+        assert!(has_line(&report, "components skipped: 1"), "{report}");
+        assert!(report.lines().any(|line| line == "  pkg:bad"), "{report}");
+        assert_eq!(files(out).len(), 1);
+        let kept = record_of(out, "pkg:generic/kept@1");
+        assert_eq!(field(&kept, "supplier").as_deref(), Some("Kept Supplier"));
     }
 }
 
