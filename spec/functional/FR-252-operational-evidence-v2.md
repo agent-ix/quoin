@@ -32,14 +32,16 @@ Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059
   asset, as FR-059 identities.
 
 The version selector is the JSON number whose mathematical value is `2`; JSON spellings such as `2` and `2.0` select the
-same schema. The typed record exposes either spelling as schema version `2`.
+same schema. The typed record exposes either spelling as schema version `2`. Version 1 retains FR-059's typed integer
+input contract: `1` is admitted, while a JSON float spelling `1.0` remains refused by typed intake.
 
 Every other rule of FR-059 holds unchanged, including the two record shapes, the producer tuple, raw evidence, and
 `strength` closed to `observed`. A `source` says what was pulled and a `supports` entry says what the evidence is about;
 neither is a claim that a control works, and no report SHALL render either as one.
 When rendering source text fields (`system`, `item_id` and `item_revision`), a report SHALL keep each source line on one
-Markdown line by rendering control characters with their escaped spelling; it SHALL retain the original field values in
-the record. For example, a line feed in a revision is rendered as the two characters `\n`.
+Markdown line by rendering control characters and Unicode line/paragraph separators with their escaped spelling while
+preserving ordinary printable Unicode; it SHALL retain the original field values in the record. For example, a line feed
+in a revision is rendered as the two characters `\n`.
 
 Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or a `supports` member is refused.
 
@@ -67,7 +69,7 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
 
 ```json
 {
-  "$ref": "https://agent-ix.github.io/quoin/schemas/operational-evidence-v2.schema.json"
+  "$ref": "https://raw.githubusercontent.com/agent-ix/quoin/evidence-format-v2/rust/crates/quoin-jsonschema/schemas/operational-evidence-v2.schema.json"
 }
 ```
 

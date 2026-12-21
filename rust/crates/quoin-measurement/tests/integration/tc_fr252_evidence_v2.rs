@@ -174,6 +174,11 @@ fn every_version_2_kind_validates_and_version_1_refuses_them_and_the_new_members
     assert_eq!(decimal_valid.record().base().schema_version, 2);
     assert_eq!(decimal_valid.document()["schema_version"], json!(2.0));
     refused_naming(
+        &with(&v1, "schema_version", json!(1.0)),
+        "schema_version",
+        "version 1.0 retains the legacy typed-integer refusal",
+    );
+    refused_naming(
         &with(&v1, "source", source()),
         "source",
         "version 1 with a source",
@@ -291,9 +296,9 @@ fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
     assert!(!rendered.contains("pulled from"), "{rendered}");
 
     let mut multiline = source();
-    multiline["system"] = json!("records\nsystem");
-    multiline["item_id"] = json!("item\n42");
-    multiline["item_revision"] = json!("revision\n7");
+    multiline["system"] = json!("München\nsystem");
+    multiline["item_id"] = json!("café\u{2028}42");
+    multiline["item_revision"] = json!("révision\n7");
     let mut multiline_record = with(&capability_v2(), "source", multiline.clone());
     multiline_record.as_object_mut().unwrap().remove("supports");
     let valid = validate_operational_record(&multiline_record).unwrap();
@@ -306,7 +311,7 @@ fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
             .unwrap()
             .item_revision
             .as_deref(),
-        Some("revision\n7")
+        Some("révision\n7")
     );
     let rendered = render_operational_report(&build_operational_report(&[valid.record().clone()]));
     let source_lines: Vec<&str> = rendered
@@ -314,9 +319,9 @@ fn the_report_lists_the_source_and_what_is_supported_only_for_version_2() {
         .filter(|line| line.starts_with("- pulled from "))
         .collect();
     assert_eq!(source_lines.len(), 1, "{rendered}");
-    assert!(source_lines[0].contains("records\\nsystem"), "{rendered}");
-    assert!(source_lines[0].contains("item\\n42"), "{rendered}");
-    assert!(source_lines[0].contains("revision\\n7"), "{rendered}");
+    assert!(source_lines[0].contains("München\\nsystem"), "{rendered}");
+    assert!(source_lines[0].contains("café\\u{2028}42"), "{rendered}");
+    assert!(source_lines[0].contains("révision\\n7"), "{rendered}");
 }
 
 #[trace("FR-252-AC-5")]

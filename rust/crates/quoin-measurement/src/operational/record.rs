@@ -235,10 +235,13 @@ where
     D: Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
+    if value.as_u64() == Some(1) {
+        return Ok(1);
+    }
+    if value.as_u64() == Some(2) {
+        return Ok(2);
+    }
     if let Some(version) = value.as_f64() {
-        if version.to_bits() == 1.0_f64.to_bits() {
-            return Ok(1);
-        }
         if version.to_bits() == 2.0_f64.to_bits() {
             return Ok(2);
         }

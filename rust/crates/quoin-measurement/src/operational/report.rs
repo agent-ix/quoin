@@ -179,7 +179,15 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
 /// escapes so a value cannot split its evidence line (FR-252-AC-4).
 #[implements("FR-252-AC-4")]
 fn single_line_source_text(value: &str) -> String {
-    value.chars().flat_map(char::escape_default).collect()
+    let mut rendered = String::with_capacity(value.len());
+    for character in value.chars() {
+        if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+            rendered.extend(character.escape_default());
+        } else {
+            rendered.push(character);
+        }
+    }
+    rendered
 }
 
 /// Renders report entries as markdown.
