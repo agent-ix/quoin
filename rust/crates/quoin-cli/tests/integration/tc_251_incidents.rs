@@ -191,8 +191,9 @@ fn cli_gap_rows_follow_fr191_renderer_order() {
 
     let output = quoin(work.path(), &scope, &module);
 
-    assert!(
-        output.status.success(),
+    assert_eq!(
+        output.status.code(),
+        Some(2),
         "stdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
@@ -214,5 +215,30 @@ fn cli_gap_rows_follow_fr191_renderer_order() {
     assert!(
         notice < restart && restart < rebuild && rebuild < replay,
         "{gaps}"
+    );
+    assert_eq!(
+        json(&output)["documents"][0]["gaps"],
+        serde_json::json!([
+            {
+                "detail": "the notice records no time it was sent",
+                "gap_kind": "incident_notice_not_sent",
+                "subject": "INC-001: Regulator"
+            },
+            {
+                "detail": "the recovery step records no check or no result",
+                "gap_kind": "incident_recovery_unchecked",
+                "subject": "INC-001: Restart workers"
+            },
+            {
+                "detail": "the recovery step records no check or no result",
+                "gap_kind": "incident_recovery_unchecked",
+                "subject": "INC-001: Rebuild index"
+            },
+            {
+                "detail": "the recovery step's check result is pending",
+                "gap_kind": "incident_recovery_not_passed",
+                "subject": "INC-001: Replay uploads"
+            }
+        ])
     );
 }
