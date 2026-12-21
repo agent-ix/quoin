@@ -193,7 +193,8 @@ fn cli_gap_rows_follow_fr191_renderer_order() {
 
     assert!(
         output.status.success(),
-        "{}",
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let document = fs::read_to_string(scope.join("dossier/DOS-INC.md")).unwrap();
