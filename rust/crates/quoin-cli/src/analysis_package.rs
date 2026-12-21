@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use filament_contract_model::{
     CheckedNodeId, CheckedNodeKind, CheckedNodeTag, CheckedPackageEvidence,
     CheckedPackageReadLimits, CheckedPackageV2, CheckedPackageV2ReadResult, ClaimForm,
-    CompleteLoweringProfileV2, CompleteLoweringRecordV2, LoweringProfileRef,
+    CompleteLoweringProfileV2, CompleteLoweringRecordV2, LoweringProfileRef, Stop,
 };
 use ix_trace_rs::implements;
 
@@ -18,6 +18,7 @@ const LOWERING_WORK_LIMIT: u64 = 1_000_000;
 pub(crate) enum CheckedPackageError {
     Invalid(String),
     CatalogUnavailable(String),
+    Stopped(Stop),
 }
 
 /// One source interval for an admitted native analysis claim.
@@ -35,9 +36,9 @@ pub(crate) struct CheckedAnalysisClaimSpan {
 
 /// Reads checked-package claims and their exact admitted source intervals.
 pub(crate) fn claim_spans(
-    bytes: &[u8],
+    result: CheckedPackageV2ReadResult,
 ) -> Result<Vec<CheckedAnalysisClaimSpan>, CheckedPackageError> {
-    let package = admit_checked_package(bytes)?;
+    let package = admit_checked_package_result(result)?;
     let mut spans = Vec::new();
     for entry in package.source_map() {
         if package.node_kind(&entry.node_id)
@@ -69,8 +70,8 @@ pub(crate) fn claim_spans(
 /// before an analyzer report can be created. Only claims that the published
 /// lowering interface fully lowers are included in the returned package bytes.
 pub(crate) fn lower_selected_claims(
-    bytes: &[u8],
     selected_claims: &[CheckedNodeId],
+    read_checked_package: impl FnOnce() -> CheckedPackageV2ReadResult,
 ) -> Result<Vec<u8>, CheckedPackageError> {
     if selected_claims.is_empty() {
         return Err(CheckedPackageError::Invalid(
@@ -86,7 +87,7 @@ pub(crate) fn lower_selected_claims(
         }
     }
 
-    let package = admit_checked_package(bytes)?;
+    let package = admit_checked_package_result(read_checked_package())?;
 
     let profile = CompleteLoweringProfileV2 {
         reference: LoweringProfileRef {
@@ -117,17 +118,13 @@ pub(crate) fn lower_selected_claims(
         })
 }
 
-fn admit_checked_package(bytes: &[u8]) -> Result<CheckedPackageV2, CheckedPackageError> {
+pub(crate) fn read_checked_package(bytes: &[u8]) -> CheckedPackageV2ReadResult {
     let mut evidence = CheckedPackageEvidence::new();
     evidence.support_feature("filament.value.complete/v1");
-    admit_checked_package_result(CheckedPackageV2::read(
-        bytes,
-        CheckedPackageReadLimits::bounded(),
-        &evidence,
-    ))
+    CheckedPackageV2::read(bytes, CheckedPackageReadLimits::bounded(), &evidence)
 }
 
-#[implements("FR-189-AC-29")]
+#[implements("FR-189-AC-29", "FR-189-AC-30")]
 fn admit_checked_package_result(
     result: CheckedPackageV2ReadResult,
 ) -> Result<CheckedPackageV2, CheckedPackageError> {
@@ -144,12 +141,7 @@ fn admit_checked_package_result(
                 "checked-package reader is unavailable: {error}"
             )))
         }
-        CheckedPackageV2ReadResult::HostAllocationFailed(failure) => {
-            Err(CheckedPackageError::CatalogUnavailable(format!(
-                "checked-package reader allocation failed: stage={:?}, locus={:?}, requested={}, consumed={}",
-                failure.stage, failure.locus, failure.requested, failure.consumed
-            )))
-        }
+        CheckedPackageV2ReadResult::Stopped(stop) => Err(CheckedPackageError::Stopped(stop)),
     }
 }
 
@@ -166,6 +158,7 @@ mod tests {
 
     use super::{
         CheckedPackageError, admit_checked_package_result, claim_spans, lower_selected_claims,
+        read_checked_package,
     };
 
     fn fixture_id(path: &str) -> filament_contract_model::CheckedNodeId {
@@ -177,12 +170,12 @@ mod tests {
         .expect("fixture node id is valid")
     }
 
-    #[trace("FR-189-AC-24", "FR-189-AC-26")]
+    #[trace("FR-189-AC-26")]
     #[test]
     fn lowers_only_explicit_approved_and_draft_claims() {
         let bytes =
             include_bytes!("../tests/fixtures/formal-rules/checked-package-v2-success.json");
-        let spans = claim_spans(bytes).expect("admitted claim spans");
+        let spans = claim_spans(read_checked_package(bytes)).expect("admitted claim spans");
         assert_eq!(spans.len(), 2);
         assert_eq!(
             spans
@@ -192,8 +185,8 @@ mod tests {
             ["approved/rule.native", "draft/rule.native"]
         );
         let lowered = lower_selected_claims(
-            bytes,
             &[fixture_id("claim/approved"), fixture_id("claim/draft")],
+            || read_checked_package(bytes),
         )
         .expect("fixture lowers");
         let package: Value = serde_json::from_slice(&lowered).expect("lowered JSON");
@@ -209,33 +202,15 @@ mod tests {
 
     #[trace("FR-189-AC-29")]
     #[test]
-    fn host_allocation_failure_is_reader_infrastructure_failure() {
-        let failure = filament_contract_model::CheckedPackageHostAllocationFailed {
-            stage: filament_contract_model::PackageReadStage::Envelope,
-            locus: filament_contract_model::NativeJoinLocus {
-                source: filament_contract_model::NativeJoinLocusSource::Package,
-                form: "package_envelope",
-            },
-            requested: 64,
-            consumed: 128,
-        };
-        let error = admit_checked_package_result(
-            filament_contract_model::CheckedPackageV2ReadResult::HostAllocationFailed(failure),
-        )
-        .expect_err("host allocation failure is not a user package refusal");
+    fn checked_reader_preserves_its_owning_stop() {
+        use filament_contract_model::{CheckedPackageV2ReadResult, PhysicalStop, Stop};
 
-        let CheckedPackageError::CatalogUnavailable(message) = error else {
-            panic!("host allocation failure was classified as an invalid package");
-        };
-        for detail in [
-            "Envelope",
-            "source: Package",
-            "package_envelope",
-            "requested=64",
-            "consumed=128",
-        ] {
-            assert!(message.contains(detail), "missing {detail} from {message}");
-        }
+        let stop = Stop::Physical(PhysicalStop::Allocation {
+            requested_bytes: 64,
+        });
+        let error = admit_checked_package_result(CheckedPackageV2ReadResult::Stopped(stop.clone()))
+            .expect_err("reader stopped");
+        assert!(matches!(error, CheckedPackageError::Stopped(cause) if cause == stop));
     }
 
     #[trace("FR-189-AC-27")]
@@ -243,8 +218,9 @@ mod tests {
     fn refuses_invalid_checked_package_before_producing_analyzer_input() {
         let bytes =
             include_bytes!("../tests/fixtures/formal-rules/checked-package-v2-invalid.json");
-        let refusal = lower_selected_claims(bytes, &[fixture_id("claim/draft")])
-            .expect_err("unsupported package is refused");
+        let refusal =
+            lower_selected_claims(&[fixture_id("claim/draft")], || read_checked_package(bytes))
+                .expect_err("unsupported package is refused");
         assert!(matches!(
             refusal,
             CheckedPackageError::Invalid(message)

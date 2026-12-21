@@ -11,24 +11,28 @@
 use super::serve;
 #[cfg(unix)]
 use super::{
-    AnalysisTools, CatalogReadError, ClaimSpan, Context, ContractPackageReadResult, FormalizeInput,
-    admit_analysis_package, analysis_consistent_with_approved, analysis_consistent_with_tools,
-    bind_package_claims, formal_rule_approved_with_binary, formalization_check_with_tools,
-    validate_flow_report,
+    AnalysisTools, CatalogReadError, ClaimSpan, Context, ContractPackageReadResult, Failure,
+    FormalizeInput, admit_analysis_package, analysis_consistent_with_approved,
+    analysis_consistent_with_readers, analysis_consistent_with_tools, bind_package_claims,
+    checked_package_failure, formal_rule_approved_with_binary, formalization_check_with_tools,
+    read_contract_analysis_package, validate_flow_report,
 };
 #[cfg(unix)]
 use filament_contract_model::{
-    CheckedNodeId, CheckedNodeTag, CheckedPackageEvidence, CheckedPackageHostAllocationFailed,
-    CheckedPackageReadLimits, CheckedPackageV2, CheckedPackageV2ReadResult,
-    CompleteLoweringProfileV2, CompleteLoweringRecordV2, LoweringProfileRef, NativeJoinLocus,
-    NativeJoinLocusSource, PackageReadStage,
+    CheckedNodeId, CheckedNodeTag, CheckedPackageEvidence, CheckedPackageReadLimits,
+    CheckedPackageV2, CheckedPackageV2ReadResult, CompleteLoweringProfileV2,
+    CompleteLoweringRecordV2, LoweringProfileRef, Needed, PhysicalStop, Stop,
 };
+#[cfg(unix)]
+use filament_exact::{CancelCause, LimitKind, SemanticStop, StorageClass};
 use ix_trace_rs::trace;
 #[cfg(unix)]
 use quoin_quire::{ModuleRoot, ModuleSelection};
 #[cfg(unix)]
 use quoin_test_support::write_script;
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::cell::Cell;
 #[cfg(unix)]
 use std::collections::BTreeSet;
 #[cfg(unix)]
@@ -1010,7 +1014,7 @@ fn analysis_claim_spans_bind_only_to_checked_draft_and_approved_rules() {
 }
 
 #[cfg(unix)]
-#[trace("VER-109-AC-1", "FR-189-AC-24", "FR-189-AC-26")]
+#[trace("VER-109-AC-1", "FR-189-AC-26")]
 #[test]
 fn analysis_invariant_uses_valid_package_and_draft_only_selection() {
     let (directory, request, context) = formalization_fixture();
@@ -1211,7 +1215,7 @@ fn analysis_invariant_refuses_an_empty_drafted_selection_before_analyzer() {
 }
 
 #[cfg(unix)]
-#[trace("FR-189-AC-17", "FR-189-AC-27")]
+#[trace("FR-189-AC-17", "FR-189-AC-27", "FR-189-AC-30")]
 #[test]
 fn analysis_invariant_rejects_unreadable_malformed_and_wrong_protocol_packages() {
     let (directory, mut request, context) = formalization_fixture();
@@ -1263,6 +1267,7 @@ fn analysis_invariant_rejects_unreadable_malformed_and_wrong_protocol_packages()
 }
 
 #[cfg(unix)]
+#[trace("FR-189-AC-30")]
 #[test]
 fn analysis_package_reader_catalog_failure_is_not_a_package_refusal() {
     let result = ContractPackageReadResult::CatalogUnavailable(CatalogReadError::new(
@@ -1272,35 +1277,216 @@ fn analysis_package_reader_catalog_failure_is_not_a_package_refusal() {
     let failure = admit_analysis_package(result)
         .expect_err("reader catalog failure is an infrastructure failure");
     assert_eq!(failure.code.to_string(), "WORKFLOW_CATALOG_UNAVAILABLE");
+    assert!(failure.message.contains("operations[3].kind"));
+}
+
+#[cfg(unix)]
+#[trace("FR-189-AC-30")]
+#[test]
+fn both_production_analysis_readers_identify_byte_exhaustion() {
+    let byte_limit = CheckedPackageReadLimits::bounded().bytes as usize;
+    let bytes = vec![b' '; byte_limit + 1];
+    let v1 = admit_analysis_package(read_contract_analysis_package(&bytes))
+        .expect_err("contract package exceeds its byte limit");
+    let v2 =
+        crate::analysis_package::claim_spans(crate::analysis_package::read_checked_package(&bytes))
+            .map_err(checked_package_failure)
+            .expect_err("checked package exceeds its byte limit");
+    for failure in [v1, v2] {
+        assert_eq!(failure.code.to_string(), "analysis_package_invalid");
+        assert!(
+            failure
+                .message
+                .contains("limit_kind: Bytes, limit: 1048576"),
+            "{failure}"
+        );
+    }
 }
 
 #[cfg(unix)]
 #[trace("FR-189-AC-29")]
 #[test]
-fn analysis_package_reader_allocation_failure_is_infrastructure_failure() {
-    let result =
-        ContractPackageReadResult::HostAllocationFailed(CheckedPackageHostAllocationFailed {
-            stage: PackageReadStage::Envelope,
-            locus: NativeJoinLocus {
-                source: NativeJoinLocusSource::PackageRead(PackageReadStage::Graph, 4),
-                form: "contract_package_envelope",
-            },
-            requested: 96,
-            consumed: 192,
-        });
-    let failure = admit_analysis_package(result)
-        .expect_err("host allocation failure is not an invalid user package");
+fn analysis_reader_stops_classify_every_outcome_at_both_intakes() {
+    let (directory, request, context) = formalization_fixture();
+    let claims = [("draft-symbol", "qsl/rule.native")];
+    let (v1, spans) = contract_analysis_package(directory.path(), &claims);
+    let (v2, _) = native_analysis_package(directory.path(), &claims);
+    let draft = span_at(&spans, 0);
+    let mut request = analysis_request(request, &v1, std::slice::from_ref(&draft.0));
+    let status = status_for_rules(directory.path(), &[status_rule(draft, "draft")]);
+    let (analyzer, log, _) = analyzer_stub(directory.path(), &[]);
+    let tools = analysis_tools(&status, &analyzer, &analyzer, &analyzer);
 
-    assert_eq!(failure.code.to_string(), "WORKFLOW_CATALOG_UNAVAILABLE");
-    for detail in [
-        "Envelope",
-        "source: PackageRead(Graph, 4)",
-        "contract_package_envelope",
-        "requested=96",
-        "consumed=192",
+    let cases = [
+        (
+            Stop::ValueLimit {
+                limit: LimitKind::IntegerBits,
+                bound: 64,
+                needed: Needed::Exact(65),
+            },
+            "analysis_package_invalid",
+            "value limit integer_bits (bits), configured bound 64, needed exactly 65",
+        ),
+        (
+            Stop::Physical(PhysicalStop::WorkspaceLimit {
+                class: StorageClass::Workspace,
+                bound: 128,
+                requested: Needed::AtLeast(256),
+            }),
+            "analysis_package_invalid",
+            "storage limit Workspace, configured bound 128 live bytes, requested at least 256",
+        ),
+        (
+            Stop::Cancelled {
+                cause: CancelCause::Deadline,
+            },
+            "analysis_inconclusive",
+            "operation cancelled: Deadline",
+        ),
+        (
+            Stop::Physical(PhysicalStop::Allocation {
+                requested_bytes: 96,
+            }),
+            "WORKFLOW_CATALOG_UNAVAILABLE",
+            "host allocation failure, requested exactly 96 bytes",
+        ),
+        (
+            Stop::Physical(PhysicalStop::Capacity {
+                requested: Needed::Unrepresentable,
+            }),
+            "WORKFLOW_CATALOG_UNAVAILABLE",
+            "host capacity failure, requested layout in bytes: unrepresentable",
+        ),
+        (
+            Stop::Semantic(SemanticStop::InvalidIdentifier),
+            "WORKFLOW_CATALOG_UNAVAILABLE",
+            "unexpected reader stop: InvalidIdentifier",
+        ),
+    ];
+    for (path, checked_package, reader) in [
+        (&v1, false, "contract package"),
+        (&v2, true, "checked package"),
     ] {
-        assert!(failure.message.contains(detail), "missing {detail}");
+        request.analysis_package = Some(path.to_string_lossy().into_owned());
+        for (stop, code, detail) in &cases {
+            let failure = analysis_consistent_with_readers(
+                &request,
+                &context,
+                &tools,
+                |_| {
+                    assert!(checked_package, "direct V1 must use the contract reader");
+                    CheckedPackageV2ReadResult::Stopped(stop.clone())
+                },
+                |_| {
+                    assert!(
+                        !checked_package,
+                        "initial V2 stop must precede contract admission"
+                    );
+                    ContractPackageReadResult::Stopped(stop.clone())
+                },
+            )
+            .expect_err("reader stop fails the workflow invariant");
+            assert_analysis_reader_failure(
+                &failure,
+                code,
+                &format!("{reader} reader: {detail}"),
+                &context,
+                &log,
+            );
+        }
     }
+}
+
+#[cfg(unix)]
+#[trace("FR-189-AC-29")]
+#[test]
+fn analysis_reader_stops_during_v2_reread_and_after_v2_lowering() {
+    let (directory, request, context) = formalization_fixture();
+    let claims = [("draft-symbol", "qsl/rule.native")];
+    let (package, spans) = native_analysis_package(directory.path(), &claims);
+    let draft = span_at(&spans, 0);
+    let request = analysis_request(request, &package, std::slice::from_ref(&draft.0));
+    let status = status_for_rules(directory.path(), &[status_rule(draft, "draft")]);
+    let (analyzer, log, _) = analyzer_stub(directory.path(), &[]);
+    let tools = analysis_tools(&status, &analyzer, &analyzer, &analyzer);
+
+    let v2_calls = Cell::new(0);
+    let failure = analysis_consistent_with_readers(
+        &request,
+        &context,
+        &tools,
+        |bytes| {
+            let call = v2_calls.replace(v2_calls.get() + 1);
+            if call == 0 {
+                crate::analysis_package::read_checked_package(bytes)
+            } else {
+                CheckedPackageV2ReadResult::Stopped(Stop::Cancelled {
+                    cause: CancelCause::Deadline,
+                })
+            }
+        },
+        |_| panic!("V2 lowering reread must stop before the V1 reader"),
+    )
+    .expect_err("V2 reread stops during lowering");
+    assert_eq!(v2_calls.get(), 2);
+    assert_analysis_reader_failure(
+        &failure,
+        "analysis_inconclusive",
+        "checked package reader: operation cancelled: Deadline",
+        &context,
+        &log,
+    );
+
+    let failure = analysis_consistent_with_readers(
+        &request,
+        &context,
+        &tools,
+        crate::analysis_package::read_checked_package,
+        |lowered| {
+            assert!(matches!(
+                read_contract_analysis_package(lowered),
+                ContractPackageReadResult::Admitted(_)
+            ));
+            ContractPackageReadResult::Stopped(Stop::Physical(PhysicalStop::Allocation {
+                requested_bytes: 96,
+            }))
+        },
+    )
+    .expect_err("V1 reader stops after V2 admission and lowering");
+    assert_analysis_reader_failure(
+        &failure,
+        "WORKFLOW_CATALOG_UNAVAILABLE",
+        "contract package reader: host allocation failure, requested exactly 96 bytes",
+        &context,
+        &log,
+    );
+}
+
+#[cfg(unix)]
+fn assert_analysis_reader_failure(
+    failure: &Failure,
+    code: &str,
+    message: &str,
+    context: &Context,
+    log: &Path,
+) {
+    assert_eq!(failure.code.to_string(), code);
+    assert_eq!(failure.message, message);
+    assert!(!failure.details.contains_key("classification"));
+    assert!(
+        !log.exists(),
+        "reader stop must precede analyzer invocation"
+    );
+    assert!(
+        fs::read_dir(&context.config_root)
+            .expect("config root")
+            .map(|entry| entry.expect("config root entry"))
+            .all(|entry| !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("quoin-analysis-")),
+        "reader stop must precede report directory creation"
+    );
 }
 
 #[cfg(unix)]
@@ -1536,6 +1722,115 @@ fn analysis_invariant_fails_closed_for_disagreement_and_unavailable_reports() {
         )
         .expect_err("non-conclusive required analysis fails closed");
         assert_eq!(failure.code.to_string(), "analysis_inconclusive");
+        assert!(!failure.details.contains_key("classification"));
+        if nonconclusive == "unavailable" {
+            assert!(
+                failure.message.starts_with("analysis report unavailable:"),
+                "{failure}"
+            );
+        } else {
+            assert_eq!(failure.message, "analysis engines did not agree");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[trace("FR-189-AC-28")]
+#[test]
+fn analysis_invariant_leaves_the_draft_unclassified_for_invalid_reports() {
+    let (directory, request, context) = formalization_fixture();
+    let (package, spans) =
+        native_analysis_package(directory.path(), &[("draft-symbol", "qsl/rule.native")]);
+    let draft = span_at(&spans, 0);
+    let request = analysis_request(request, &package, std::slice::from_ref(&draft.0));
+    let status = status_for_rules(directory.path(), &[status_rule(draft, "draft")]);
+    let z3 = executable(directory.path(), "z3", "exit 0");
+    let cvc5 = executable(directory.path(), "cvc5", "exit 0");
+    let evaluate = |report| {
+        let (analyzer, _, _) =
+            analyzer_report_stub(directory.path(), [("consistency", Some(report), 0)]);
+        analysis_consistent_with_tools(
+            &request,
+            &context,
+            &analysis_tools(&status, &analyzer, &z3, &cvc5),
+        )
+    };
+
+    let positive = json!({
+        "analysisKind": "consistency",
+        "differential": {"disposition": "agreement", "agreedStatus": "satisfied"},
+        "selection": {"selected": ["claim-0"], "excluded": []},
+    });
+    let report = positive.to_string();
+    let control = evaluate(report.clone()).expect("the unchanged conclusive report passes");
+    assert_eq!(
+        control.get("classification").and_then(Value::as_str),
+        Some("consistent")
+    );
+
+    let mut missing_differential = positive.clone();
+    missing_differential
+        .as_object_mut()
+        .expect("report object")
+        .remove("differential");
+    let mut missing_selection = positive.clone();
+    missing_selection
+        .as_object_mut()
+        .expect("report object")
+        .remove("selection");
+    let mut empty_selected = positive.clone();
+    empty_selected["selection"]["selected"] = json!([]);
+    let mut invalid_selected = positive.clone();
+    invalid_selected["selection"]["selected"] = json!([0]);
+    let mut invalid_excluded = positive.clone();
+    invalid_excluded["selection"]["excluded"] = json!([1]);
+
+    for (label, report, message) in [
+        (
+            "malformed JSON",
+            report
+                .strip_suffix('}')
+                .expect("closing report brace")
+                .to_owned(),
+            "analysis report invalid:",
+        ),
+        (
+            "missing differential",
+            missing_differential.to_string(),
+            "analysis report lacks differential",
+        ),
+        (
+            "missing selection",
+            missing_selection.to_string(),
+            "analysis report lacks selected and excluded claims",
+        ),
+        (
+            "empty selected list",
+            empty_selected.to_string(),
+            "analysis report selection has invalid selected or excluded claims",
+        ),
+        (
+            "invalid selected entry",
+            invalid_selected.to_string(),
+            "analysis report selection has invalid selected claims",
+        ),
+        (
+            "invalid excluded entry",
+            invalid_excluded.to_string(),
+            "analysis report selection has invalid selected or excluded claims",
+        ),
+    ] {
+        let failure = evaluate(report).expect_err(label);
+        assert_eq!(
+            failure.code.to_string(),
+            "analysis_inconclusive",
+            "{label}: {failure}"
+        );
+        assert!(failure.message.starts_with(message), "{label}: {failure}");
+        assert!(
+            !failure.details.contains_key("classification"),
+            "{label}: {failure:?}"
+        );
     }
 }
 
@@ -1798,21 +2093,40 @@ fn status_for_rules(directory: &Path, rules: &[Value]) -> PathBuf {
 
 #[cfg(unix)]
 fn analyzer_stub(directory: &Path, outcomes: &[(&str, &str)]) -> (PathBuf, PathBuf, PathBuf) {
+    analyzer_report_stub(
+        directory,
+        outcomes.iter().map(|&(mode, status)| {
+            let (disposition, agreed, exit) = match status {
+                "satisfied" => ("agreement", Some("satisfied"), 0),
+                "refuted" => ("agreement", Some("refuted"), 1),
+                "disagreement" => ("disagreement", None, 3),
+                _ => return (mode, None, 4),
+            };
+            let report = json!({
+                "analysisKind": mode,
+                "differential": {"disposition": disposition, "agreedStatus": agreed},
+                "selection": {"selected": ["claim-0"], "excluded": ["claim-1"]},
+            });
+            (mode, Some(report.to_string()), exit)
+        }),
+    )
+}
+
+#[cfg(unix)]
+fn analyzer_report_stub<'a>(
+    directory: &Path,
+    outcomes: impl IntoIterator<Item = (&'a str, Option<String>, i32)>,
+) -> (PathBuf, PathBuf, PathBuf) {
     let log = directory.join("analysis-modes.log");
     let selection = directory.join("captured-selection.json");
     let mut cases = String::new();
-    for (mode, status) in outcomes {
-        let branch = match *status {
-            "satisfied" => {
-                "printf '{\"analysisKind\":\"%s\",\"differential\":{\"disposition\":\"agreement\",\"agreedStatus\":\"satisfied\"},\"selection\":{\"selected\":[\"claim-0\"],\"excluded\":[\"claim-1\"]}}' \"$mode\" > \"$output\"; exit 0"
+    for (mode, report, exit) in outcomes {
+        let branch = match report {
+            Some(report) => {
+                let report = report.replace('\'', "'\\''");
+                format!("printf '%s' '{report}' > \"$output\"; exit {exit}")
             }
-            "refuted" => {
-                "printf '{\"analysisKind\":\"%s\",\"differential\":{\"disposition\":\"agreement\",\"agreedStatus\":\"refuted\"},\"selection\":{\"selected\":[\"claim-0\"],\"excluded\":[\"claim-1\"]}}' \"$mode\" > \"$output\"; exit 1"
-            }
-            "disagreement" => {
-                "printf '{\"analysisKind\":\"%s\",\"differential\":{\"disposition\":\"disagreement\",\"agreedStatus\":null},\"selection\":{\"selected\":[\"claim-0\"],\"excluded\":[\"claim-1\"]}}' \"$mode\" > \"$output\"; exit 3"
-            }
-            _ => "exit 4",
+            None => format!("exit {exit}"),
         };
         writeln!(&mut cases, "{mode}) {branch} ;;").expect("append analyzer case");
     }

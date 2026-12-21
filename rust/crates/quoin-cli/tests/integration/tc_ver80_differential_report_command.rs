@@ -492,6 +492,14 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
     let package_path = fixture.home.path().join("contract-package.json");
     let report_path = fixture.home.path().join("actual-report.json");
     std::fs::write(&package_path, package).unwrap();
+    let version = Command::new(&binary)
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("cannot observe Analyze version: {error}"))?;
+    assert!(version.status.success(), "{}", stderr(&version));
+    let reported_version = stdout(&version);
+    assert!(!reported_version.trim().is_empty());
+    let false_path = std::fs::canonicalize("/usr/bin/false").expect("system false executable");
     let produced = Command::new(binary)
         .current_dir(fixture.repo.path())
         .args([
@@ -501,9 +509,9 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
             "--output",
             report_path.to_str().unwrap(),
             "--z3",
-            "/usr/bin/false",
+            false_path.to_str().unwrap(),
             "--cvc5",
-            "/usr/bin/false",
+            false_path.to_str().unwrap(),
             "--producer-execute",
             producer_execute.to_str().unwrap(),
         ])
@@ -514,7 +522,11 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
         serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
     assert_eq!(actual_report["schema"], "filament.differential-report/v2");
     assert_eq!(actual_report["producer"]["name"], "filament-analyze");
-    assert_eq!(actual_report["producer"]["version"], "0.2.1");
+    assert_eq!(
+        actual_report["producer"]["version"],
+        reported_version.trim_end()
+    );
+    assert_eq!(actual_report["engines"].as_array().map(Vec::len), Some(2));
     assert!(actual_report.get("pgm01Envelope").is_none());
 
     let recorded = fixture.record(&report_path, &["--discharges", "FR-001-AC-1", "--json"]);

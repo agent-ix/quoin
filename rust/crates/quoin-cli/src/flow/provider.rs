@@ -12,8 +12,9 @@ use std::process::{Command as ProcessCommand, Stdio};
 use std::time::{Duration, Instant};
 
 use filament_contract_model::{
-    CatalogReadError, CheckedPackageReadLimits, ContractPackageReadResult, ContractPackageV1,
-    ContractPackageWireV1,
+    CatalogReadError, CheckedPackageReadLimits, CheckedPackageV2ReadResult,
+    ContractPackageReadResult, ContractPackageV1, ContractPackageWireV1, Needed, PhysicalStop,
+    Stop,
 };
 use ix_trace_rs::implements;
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot, validate};
@@ -1713,7 +1714,25 @@ fn analysis_consistent_with_tools(
     context: &Context,
     tools: &AnalysisTools<'_>,
 ) -> Result<BTreeMap<String, Value>, Failure> {
-    let mut prepared = prepare_analysis(request, context, tools.status)?;
+    analysis_consistent_with_readers(
+        request,
+        context,
+        tools,
+        analysis_package::read_checked_package,
+        read_contract_analysis_package,
+    )
+}
+
+#[implements("FR-189-AC-29")]
+fn analysis_consistent_with_readers(
+    request: &FormalizeInput,
+    context: &Context,
+    tools: &AnalysisTools<'_>,
+    read_checked: impl Fn(&[u8]) -> CheckedPackageV2ReadResult,
+    read_contract: impl Fn(&[u8]) -> ContractPackageReadResult,
+) -> Result<BTreeMap<String, Value>, Failure> {
+    let mut prepared =
+        prepare_analysis(request, context, tools.status, read_checked, read_contract)?;
     let trust = formal_rule_trust(request)?;
     let report_dir = tempfile::Builder::new()
         .prefix("quoin-analysis-")
@@ -1749,13 +1768,15 @@ fn prepare_analysis(
     request: &FormalizeInput,
     context: &Context,
     status_executable: &Path,
+    read_checked: impl Fn(&[u8]) -> CheckedPackageV2ReadResult,
+    read_contract: impl Fn(&[u8]) -> ContractPackageReadResult,
 ) -> Result<PreparedAnalysis, Failure> {
     let package_path = validate_analysis_package_path(request)?;
     let bytes = read_analysis_package_bytes(Path::new(package_path))?;
     let native_claims = match checked_package_version(&bytes).as_deref() {
-        Some("filament.checked-package/v2") => {
-            Some(analysis_package::claim_spans(&bytes).map_err(checked_package_failure)?)
-        }
+        Some("filament.checked-package/v2") => Some(
+            analysis_package::claim_spans(read_checked(&bytes)).map_err(checked_package_failure)?,
+        ),
         Some(version) if version.starts_with("filament.checked-package/") => {
             return Err(fail(
                 Code::AnalysisPackageInvalid,
@@ -1765,7 +1786,7 @@ fn prepare_analysis(
         _ => None,
     };
     let contract_package = if native_claims.is_none() {
-        Some(read_contract_analysis_package(&bytes)?)
+        Some(admit_analysis_package(read_contract(&bytes))?)
     } else {
         None
     };
@@ -1773,9 +1794,12 @@ fn prepare_analysis(
     let expected = status_claim_spans(&status, request, context)?;
     let (package, converted_package) = if let Some(claims) = native_claims {
         let selected = bind_native_claims(&expected, &claims, request)?;
-        let lowered = analysis_package::lower_selected_claims(&bytes, &selected)
+        let lowered = analysis_package::lower_selected_claims(&selected, || read_checked(&bytes))
             .map_err(checked_package_failure)?;
-        (read_contract_analysis_package(&lowered)?, Some(lowered))
+        (
+            admit_analysis_package(read_contract(&lowered))?,
+            Some(lowered),
+        )
     } else {
         (
             contract_package.ok_or_else(|| {
@@ -2135,16 +2159,15 @@ fn checked_package_version(bytes: &[u8]) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn read_contract_analysis_package(bytes: &[u8]) -> Result<ContractPackageV1, Failure> {
-    let limits = CheckedPackageReadLimits::bounded();
-    admit_analysis_package(ContractPackageWireV1::read(
+fn read_contract_analysis_package(bytes: &[u8]) -> ContractPackageReadResult {
+    ContractPackageWireV1::read(
         bytes,
-        limits,
+        CheckedPackageReadLimits::bounded(),
         &BTreeMap::default(),
-    ))
+    )
 }
 
-#[implements("FR-189-AC-29")]
+#[implements("FR-189-AC-29", "FR-189-AC-30")]
 fn admit_analysis_package(result: ContractPackageReadResult) -> Result<ContractPackageV1, Failure> {
     match result {
         ContractPackageReadResult::Admitted(package) => Ok(*package),
@@ -2159,13 +2182,9 @@ fn admit_analysis_package(result: ContractPackageReadResult) -> Result<ContractP
         ContractPackageReadResult::CatalogUnavailable(error) => {
             Err(catalog_unavailable_failure(&error))
         }
-        ContractPackageReadResult::HostAllocationFailed(failure) => Err(fail(
-            Code::CatalogUnavailable,
-            format!(
-                "contract package reader allocation failed: stage={:?}, locus={:?}, requested={}, consumed={}",
-                failure.stage, failure.locus, failure.requested, failure.consumed
-            ),
-        )),
+        ContractPackageReadResult::Stopped(stop) => {
+            Err(analysis_reader_stop("contract package", stop))
+        }
     }
 }
 
@@ -2184,6 +2203,78 @@ fn checked_package_failure(error: analysis_package::CheckedPackageError) -> Fail
         analysis_package::CheckedPackageError::CatalogUnavailable(message) => {
             fail(Code::CatalogUnavailable, message)
         }
+        analysis_package::CheckedPackageError::Stopped(stop) => {
+            analysis_reader_stop("checked package", stop)
+        }
+    }
+}
+
+#[implements("FR-189-AC-29")]
+fn analysis_reader_stop(package: &str, stop: Stop) -> Failure {
+    let (code, detail) = match stop {
+        Stop::ValueLimit {
+            limit,
+            bound,
+            needed,
+        } => {
+            let dimension = limit.as_str();
+            let unit = match dimension {
+                "integer_bits" => "bits",
+                "decimal_digits" => "digits",
+                "scale_expansion" => "decimal places",
+                "text_input_bytes" => "bytes",
+                "text_scalars" | "normalized_scalars" => "scalars",
+                "unit_edges" => "edges",
+                "value_occurrences" | "live_occurrences" => "occurrences",
+                _ => "units",
+            };
+            (
+                Code::AnalysisPackageInvalid,
+                format!(
+                    "value limit {dimension} ({unit}), configured bound {bound}, needed {}",
+                    needed_amount(needed),
+                ),
+            )
+        }
+        Stop::Physical(PhysicalStop::WorkspaceLimit {
+            class,
+            bound,
+            requested,
+        }) => (
+            Code::AnalysisPackageInvalid,
+            format!(
+                "storage limit {class:?}, configured bound {bound} live bytes, requested {}",
+                needed_amount(requested),
+            ),
+        ),
+        Stop::Cancelled { cause } => (
+            Code::AnalysisInconclusive,
+            format!("operation cancelled: {cause:?}"),
+        ),
+        Stop::Physical(PhysicalStop::Allocation { requested_bytes }) => (
+            Code::CatalogUnavailable,
+            format!("host allocation failure, requested exactly {requested_bytes} bytes"),
+        ),
+        Stop::Physical(PhysicalStop::Capacity { requested }) => (
+            Code::CatalogUnavailable,
+            format!(
+                "host capacity failure, requested layout in bytes: {}",
+                needed_amount(requested)
+            ),
+        ),
+        Stop::Semantic(cause) => (
+            Code::CatalogUnavailable,
+            format!("unexpected reader stop: {cause:?}"),
+        ),
+    };
+    fail(code, format!("{package} reader: {detail}"))
+}
+
+fn needed_amount(needed: Needed) -> String {
+    match needed {
+        Needed::Exact(amount) => format!("exactly {amount}"),
+        Needed::AtLeast(amount) => format!("at least {amount}"),
+        Needed::Unrepresentable => "unrepresentable".to_owned(),
     }
 }
 

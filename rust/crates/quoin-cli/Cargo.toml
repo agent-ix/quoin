@@ -75,6 +75,7 @@ tempfile = { workspace = true }
 ix-trace-rs = { workspace = true }
 
 [dev-dependencies]
+filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
 quoin-test-support = { path = "../quoin-test-support" }
 serde_json_canonicalizer = { workspace = true }
 # The stub generators the dossier command tests drive (PLAT-1614); the feature

@@ -137,10 +137,30 @@ owned by their respective interfaces.
   `filament.contract-package/v1` package. Quoin SHALL pass the resulting
   contract package and a selection containing only drafted spans to
   `filament-analyze run-package`; approved-rule spans SHALL remain unselected.
-- If either checked-package reader reports `HostAllocationFailed`, Quoin SHALL
-  classify it as a reader infrastructure failure, not `analysis_package_invalid`,
-  and SHALL preserve the reported stage, locus, requested bytes and consumed
-  bytes in its diagnostic.
+- When the `filament.checked-package/v2` reader or the
+  `filament.contract-package/v1` reader reports `Stopped`, Quoin SHALL classify
+  the failure by the typed `Stop` exported by `filament-contract-model`. The
+  classification applies to direct V1 admission, initial V2 admission, any
+  separate V2 read for lowering, and the V1 read after successful V2 lowering.
+  The diagnostic SHALL name the reader and preserve its reported cause and
+  fields from the table below. When a reader stops, Quoin SHALL leave the draft
+  unclassified, make zero analyzer calls, and create no analyzer report directory.
+
+| Stop | Workflow failure | Diagnostic detail |
+| --- | --- | --- |
+| `ValueLimit` | `analysis_package_invalid` | Value dimension and unit, configured bound, and needed amount. |
+| `Physical(WorkspaceLimit)` | `analysis_package_invalid` | Storage class, configured live-byte bound, and requested amount. |
+| `Cancelled` | `analysis_inconclusive` | Exact cancellation cause, including a deadline cause when supplied. |
+| `Physical(Allocation)` | `WORKFLOW_CATALOG_UNAVAILABLE` | Host allocation failure and exact requested bytes. |
+| `Physical(Capacity)` | `WORKFLOW_CATALOG_UNAVAILABLE` | Host capacity failure and requested layout size in bytes or its unrepresentable status. |
+| `Semantic` | `WORKFLOW_CATALOG_UNAVAILABLE` | Unexpected reader stop and its typed semantic cause. |
+
+- The reader diagnostic SHALL distinguish an exact amount, a lower bound, and
+  an unrepresentable amount when the stop carries `Needed`. When either reader
+  returns `Refused` or `Incomplete`, Quoin SHALL return `analysis_package_invalid`
+  and report the refusal or exhausted reader limit respectively. When either
+  returns `CatalogUnavailable`, Quoin SHALL return `WORKFLOW_CATALOG_UNAVAILABLE`
+  and report the catalog cause.
 - For either accepted package version, a successful analysis result SHALL
   include `classification`, `reports`, and `report_directory`. Each path in
   `reports` SHALL identify a retained analyzer report file in
@@ -159,7 +179,7 @@ owned by their respective interfaces.
 - When Quoin evaluates `analysis_consistent_with_approved`, then Quoin SHALL
   return `analysis_package_invalid` without invoking `filament-analyze` if
   `analysis_package` is missing, empty, relative, contains NUL, or cannot be
-  read as a `filament.contract-package/v1` document.
+  read as either accepted package version because of an input error.
 - If the drafted set provides no span for the selection, then invariant
   `analysis_consistent_with_approved` SHALL fail.
 - The workflow SHALL NOT invoke `filament-analyze run-package` with an empty
@@ -212,7 +232,7 @@ owned by their respective interfaces.
 | FR-189-AC-14 | Given a drafted set that provides no selection span, invariant `analysis_consistent_with_approved` fails and `filament-analyze run-package` is not invoked | Test |
 | FR-189-AC-15 | Given a missing, empty, relative, or NUL-containing trust path, or a partial or invalid `gitsign` object in `formalization_request`, the approval invariant returns `formal_rule_trust_inputs_invalid` without invoking engineering-assurance | Test |
 | FR-189-AC-16 | Given an `analysis_package` prepared from the exact draft that passed `qsl_check_passes` and the FR-188 rules reported approved for the run, the analysis invariant invokes `filament-analyze run-package` with the supplied `filament.contract-package/v1` package and one selection containing only the drafted spans; when approved peers exist, it uses `--request contradiction` | Test |
-| FR-189-AC-17 | Given a missing, empty, relative, or NUL-containing `analysis_package`, or a path that cannot be read as either accepted package version, the analysis invariant returns `analysis_package_invalid` without invoking `filament-analyze` | Test |
+| FR-189-AC-17 | Given a missing, empty, relative, or NUL-containing `analysis_package`, or an input error that prevents reading the path as either accepted package version, the analysis invariant returns `analysis_package_invalid` without invoking `filament-analyze` | Test |
 | FR-189-AC-18 | Given a package whose claims are missing from, extra to, or source-mismatched with the checked draft and FR-188 approved-rule set, the analysis invariant returns `analysis_package_invalid` without invoking `filament-analyze run-package` | Test |
 | FR-189-AC-19 | Given an approved rule and a drafted rule that contradicts it, the package contains both claims, the selection contains only the drafted span, the draft passes its consistency precheck, and `--request contradiction` classifies the result as `contradicts` and fails the invariant | Test |
 | FR-189-AC-20 | Given one drafted rule with approved peers and no contradiction, `--request redundancy` classifies it as `redundant` when the peers imply it, otherwise as `consistent`; both results pass the invariant and remain visible to the reviewer | Test |
@@ -223,12 +243,23 @@ owned by their respective interfaces.
 | FR-189-AC-25 | Given a checked package with a missing, extra, ambiguous, or source-mismatched claim, the invariant returns `analysis_package_invalid` and does not invoke `filament-analyze run-package` | Test |
 | FR-189-AC-26 | Given a valid checked package, Quoin lowers the bound draft and approved claims with profile `quoin/formal-rule-analysis/v1`, invokes `filament-analyze run-package` with a non-empty selection containing only drafted spans, and returns `classification`, `reports`, and `report_directory` identifying retained reports with differential results and selected and excluded claim lists | Test |
 | FR-189-AC-27 | Given a checked package refused by admission, any selected claim not fully lowered, or a completed lowering that cannot produce a valid `filament.contract-package/v1` package, Quoin returns a refusal before invoking `filament-analyze run-package` and creates no analyzer report | Test |
-| FR-189-AC-28 | Given an analyzer report without a valid differential or non-empty `selection.selected` and valid `selection.excluded` lists, the invariant fails with `analysis_inconclusive` and does not classify the draft as `consistent` | Test |
-| FR-189-AC-29 | Given either checked-package reader reports `HostAllocationFailed`, Quoin returns `WORKFLOW_CATALOG_UNAVAILABLE` rather than `analysis_package_invalid`, and its diagnostic preserves stage, locus, requested bytes and consumed bytes | Test |
+| FR-189-AC-28 | Given analyzer execution that produces no report, malformed report JSON, or a report without a valid differential or a non-empty `selection.selected` list and valid `selection.excluded` list, the invariant fails with `analysis_inconclusive` and leaves the draft unclassified | Test |
+| FR-189-AC-29 | For each stop row injected at direct V1 admission and initial V2 admission, Quoin returns the row's workflow failure, names the reader and preserves the applicable typed detail, makes zero analyzer calls, creates no analyzer report directory, and leaves the draft unclassified. The cases include exact, lower-bound, and unrepresentable amounts and the returned cancellation cause. Verify the same failure and side-effect assertions with a representative stop at the V1 read after successful V2 lowering and, if lowering rereads V2 separately, a representative stop at that reread after successful initial admission | Test |
+| FR-189-AC-30 | When an actual reader returns `Refused` or `Incomplete`, the invariant returns `analysis_package_invalid` and distinguishes the refusal from the exhausted limit in its diagnostics. A catalog-unavailable control returns `WORKFLOW_CATALOG_UNAVAILABLE` with the catalog cause | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-188](./FR-188-formal-rule-approval-state-from-signed-commits.md),
   [FR-021](./FR-021-launch-ix-flow-runs.md), [FR-190](./FR-190-formal-rule-analysis-claim-selection.md).
-  Checked-package analysis depends on QSL-1900's `filament.checked-package/v2`
-  output and its published reader and lowering interface.
+  Checked-package analysis depends on the FSL `filament.checked-package/v2`
+  writer and the published Contract Model package readers, lowering interface,
+  and stop types. The deployed Analyze package CLI and report are defined by
+  `filament-analyze` FR-009 and FR-005.
+- **Live FSL-source integration** on the current direct path depends on a
+  checked package with producer-emitted `analysis_claim` nodes. The published
+  native FSL path emits declared claim families. The live case of FR-189-AC-24
+  remains pending in the separate differential integration. That integration
+  requires a reviewed native-claim adapter that preserves exact selected
+  identities, original source regions, and clause semantics, and reports
+  unsupported families explicitly. Live qualification must retain the
+  two-engine differential result and the non-empty selected claim list.
