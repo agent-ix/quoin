@@ -93,6 +93,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Partition binding clauses into direct evidence,\n                    dispositions, and open work.",
     ),
     ("dossier", crate::dossier::ABOUT),
+    ("effective-access", crate::effective_access::ABOUT),
     ("events", crate::events::ABOUT),
     (
         "evidence",

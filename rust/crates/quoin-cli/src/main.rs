@@ -25,6 +25,7 @@ mod config;
 mod core_runtime;
 mod discharge;
 mod dossier;
+mod effective_access;
 mod events;
 mod evidence;
 mod flow;
@@ -436,6 +437,9 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
+    if let Some(("effective-access", access)) = matches.subcommand() {
+        return Some(effective_access::run(access));
+    }
     if let Some(("class", class)) = matches.subcommand() {
         return Some(class_obligations::run(class));
     }
@@ -512,6 +516,7 @@ fn command() -> Command {
         .subcommand(advise::command())
         .subcommand(anomaly::command())
         .subcommand(events::command())
+        .subcommand(effective_access::command())
         .subcommand(assurance::command())
         .subcommand(config::command())
         .subcommand(completeness::command())

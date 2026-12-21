@@ -62,6 +62,7 @@ pub mod flow_report;
 pub mod formal_rules;
 pub mod ids;
 pub mod modules;
+pub mod paths;
 pub mod payload;
 pub mod properties;
 pub mod records;

@@ -1,0 +1,152 @@
+---
+id: FR-268
+title: "Explain effective access and its administrators"
+type: FR
+relationships:
+  - target: "ix://agent-ix/quoin/US-016"
+    type: "implements"
+  - target: "ix://agent-ix/quire-rs/FR-103"
+    type: "depends_on"
+  - target: "ix://agent-ix/spec-objects-governance/FR-012"
+    type: "depends_on"
+  - target: "ix://agent-ix/spec-objects-governance/FR-004"
+    type: "depends_on"
+  - target: "ix://agent-ix/spec-objects-security/FR-044"
+    type: "depends_on"
+  - target: "ix://agent-ix/spec-objects-security/FR-045"
+    type: "depends_on"
+---
+
+# FR-268: Explain effective access and its administrators
+
+## Description
+
+When given named source snapshots and an access question at a specified time,
+Quoin SHALL compute decisions from the applicable Governance and Security
+declarations and return the located paths and decision inputs.
+
+## Inputs
+
+A request selects an exact tenant, a UTC point in time using the Quire path
+format, a qualified seed address, and a direction. A caller asks which
+resources a principal or group may access, which principals or groups may
+access an asset, or which principals may perform an administrative action
+on a named grant, group or policy. The query carries Quire's explicit depth,
+path and work limits. Each grant, role, administrative or supporting traversal
+applies these limits independently. A combined report may therefore contain
+more paths than `max_paths`. The report echoes the per-traversal limits and
+includes every bound that suppressed work in any traversal. The corpus
+identifies the supplied snapshot revision
+and declared coverage for each member. It uses the modules' composed
+`regulated-assurance` version `1` path policy.
+
+A caller may supply a boolean evaluation of a specific opaque condition for
+an exact grant and condition text, applicable to this request's tenant and
+instant. Quoin records that value as a supplied decision input. Without a
+matching input, the condition is unsupported. Quoin does not interpret a
+free-form condition as an expression.
+
+## Behavior
+
+### Operational access
+
+Quoin SHALL follow the direct grant and role sequences defined in Governance
+FR-012 with the same declarations in reverse for resource queries. A role
+assignment is an allow candidate. Each Security permission verb identifies a
+separate decision for the same subject and resource.
+
+Before applying an operational path, Quoin SHALL check the decision-relevant
+declaration constraints from Governance and Security on the parsed source
+records. A grant needs one recipient and one conferred permission. A typed
+permission needs one `acts_on` declaration, a valid verb, and no legacy resource
+field. Count authored declarations even when a target cannot be resolved or did
+not fit the search budget. A candidate with a malformed declaration is unknown
+unless an independent applicable rule excludes it.
+
+Quoin SHALL check the tenant of each group, grant, permission and asset in the
+path against the requested tenant. A mismatched tenant excludes the candidate.
+Missing or malformed required tenant data is unknown. Principals and roles
+can be shared identities where their modules do not declare a tenant.
+
+Quoin SHALL check the active dates on grants and role assignments. Dates in
+Governance records compare as RFC 3339 instants. A validity interval includes
+its start and excludes its end, and a revocation ends applicability at its
+timestamp. Quoin SHALL report missing required validity on grants, direct
+role assignments, delegations and source assignments as unknown. Malformed
+interval fields, timestamps and revocations also yield unknown. Authored
+timestamps follow Governance's UTC or offset format with at most six
+fractional-second digits.
+
+Quoin SHALL require a located scope relationship that names the reached asset.
+If the declaration names only organizational scopes, the candidate is unknown
+because these scopes do not establish asset coverage. If it names different
+assets and no organizational scopes, the candidate is inapplicable. If a
+grant names approval participants, Quoin SHALL use Governance FR-012's
+verification rule and retain the authored order. Both authored references
+must be authority-qualified and reach distinct qualified principals in the
+same order. An unverifiable pair makes the candidate unknown. An approval pair identifies participants in a
+declaration; independent evidence establishes any observed approval.
+
+### Administrative authority
+
+For administration queries Quoin SHALL follow the named administrative
+target to a delegation and the delegation to its recipient. The requested
+action must match the delegation's administrative action exactly. The
+delegation must be active and name one source role assignment and at least
+one organizational scope. A source assignment must be active at the query
+instant. The delegation's tenant binds the administrative action. A grant
+or group target must belong to that same tenant. A policy target has no
+required tenant in the Governance vocabulary. A bare ownership path conveys
+neither an operational permission nor a delegated action.
+
+### Decision and coverage
+
+Quoin SHALL retain each distinct candidate path and its disposition.
+Applicable explicit deny takes precedence over competing paths. Otherwise,
+an unresolved candidate or a source or traversal gap yields unknown. An
+applicable allow yields allow when those inputs are complete; a complete
+search with no applicable allow yields deny. Listed candidates retain their
+individual dispositions even if a gap prevents a complete decision. The
+report's absence decision applies to unlisted combinations within the
+query's scope. It is unknown whenever the search is incomplete, including
+when source coverage is partial, stale or unavailable.
+
+## Outputs
+
+The public evaluator and `quoin effective-access --request <file> --module <root>`
+return the same typed `quoin.effective-access/v1` report. The CLI request
+contains an `evaluation` and a list of named local `members` whose available
+snapshots have explicit roots. Module roots are repeatable. Successful
+queries write a JSON report to stdout, including unknown decisions. Invalid
+requests or unavailable policy definitions return an error without a report.
+
+The report identifies the tenant, instant, query, policy, effective member
+coverage, and search limits. Each decision identifies the subject, target,
+action, and candidate witnesses. Supporting scope, delegation-source and
+approval paths preserve exact Quire occurrence locations. Each participating
+record retains its qualified address, source revision, source file, and the
+fields used in evaluation. Quire gaps and truncation retain their typed
+details. The report distinguishes a computed declaration decision from any
+producer-supplied evidence carried by a witness.
+
+## Acceptance Criteria
+
+| ID | Criteria | Verification |
+|---|---|---|
+| FR-268-AC-1 | Principal-first and resource-first queries agree on the subject, asset and separate read, configure and operate results. They retain the exact located Quire witness for each path. | Test |
+| FR-268-AC-2 | Removing a nested membership or grant path leaves an independent valid grant effective. The same scoped verb is denied when an independent active deny applies. | Test |
+| FR-268-AC-3 | A grant applies at its start and stops at its exact expiry or revocation. An expired or revoked delegation is inapplicable. A missing role or source assignment interval, or an out-of-format grant timestamp, yields unknown. | Test |
+| FR-268-AC-4 | A cross-tenant candidate is inapplicable. A malformed tenant or unsupported condition yields unknown. A matching true or false condition input determines candidate applicability and appears in the report. | Test |
+| FR-268-AC-5 | A partial identity export or truncated traversal yields an unknown absence decision and its gap or limit, while retaining known candidate witnesses. If each independent route exhaustively finds one path under a path limit of one, both paths are retained without truncation. | Test |
+| FR-268-AC-6 | Explicit issue-grant, revoke-grant and maintain-membership delegations identify their recipients and retain their source assignments and scopes. Ownership alone does not grant either operational or administrative access. | Test |
+| FR-268-AC-7 | The CLI loads a named local module corpus, returns the evaluator's JSON report, and emits no report for an invalid request. | Test |
+| FR-268-AC-8 | Alternative, qualified scope and approval paths retain their original occurrences. An unqualified approval reference, identical resolved approval participants or an unproven scope leaves the path unknown. | Test |
+| FR-268-AC-9 | Multiple recipients or conferred permissions on a grant, or multiple resource targets, a legacy resource field or a malformed verb on a typed permission, make the corresponding candidates unknown. | Test |
+
+## Dependencies
+
+- [Operational control evidence use case](../usecase/US-016-assess-operational-controls.md)
+- [Quire bounded paths](ix://agent-ix/quire-rs/FR-103)
+- [Governed access declarations](ix://agent-ix/spec-objects-governance/FR-012)
+- [Governance assignment and validity](ix://agent-ix/spec-objects-governance/FR-004)
+- [Tenant resources](ix://agent-ix/spec-objects-security/FR-044) and [permissions](ix://agent-ix/spec-objects-security/FR-045)
