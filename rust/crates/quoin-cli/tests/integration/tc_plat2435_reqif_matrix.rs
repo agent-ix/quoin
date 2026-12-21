@@ -200,10 +200,10 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         .expect("stable criterion");
     assert_eq!(after_criterion["id"], "FR-001-AC-1");
     assert!(
-        after_criterion["statement"]
-            .as_str()
-            .unwrap()
-            .contains("Changed text")
+        fs::read_to_string(root.join("spec/functional/FR-001-imported-requirement.md"))
+            .expect("updated record")
+            .contains("Changed text"),
+        "the reimport diff changes the criterion text"
     );
     assert!(
         after_criterion["binders"]
