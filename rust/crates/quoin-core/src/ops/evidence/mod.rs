@@ -63,7 +63,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
-use crate::ops::{refusal, request_size};
 use crate::protocol::Response;
 
 pub use self::wire::{
