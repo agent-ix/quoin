@@ -227,5 +227,6 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-246: Export a submission in profile order](./FR-246-submission-package-export.md)
 - [FR-247: Report record change events between two revisions](./FR-247-report-record-change-events.md)
 - [FR-248: Publish the workflow engine contract for record events and agent steps](./FR-248-workflow-engine-contract.md)
+- [FR-249: Publish a shared semantic-module npm staging helper](./FR-249-shared-semantic-module-npm-staging.md)
 - [FR-252: Operational evidence schema version 2: general control kinds, a system-of-record source and supported records](./FR-252-operational-evidence-v2.md)
 - [FR-249: Render security controls, access, audit events and data flows](./FR-249-dossier-security-controls.md)
