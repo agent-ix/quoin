@@ -94,6 +94,7 @@ fn date(day: u8) -> String {
 }
 
 impl Prerequisite {
+    #[implements("IT-005-SC-03")]
     fn valid_record(&self) -> bool {
         let (route, version, owner, approver, id) = self.kind.details(self.revision);
         self.route == route
@@ -115,6 +116,7 @@ impl Prerequisite {
                 .is_some_and(|receipt| receipt.day <= day)
     }
 
+    #[implements("IT-005-SC-03")]
     fn evidence(&self) -> Value {
         json!({
             "prerequisite": self.kind,

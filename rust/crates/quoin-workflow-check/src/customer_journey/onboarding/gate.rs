@@ -48,6 +48,7 @@ impl<'a> Gate<'a> {
         }
     }
 
+    #[implements("IT-005-SC-02")]
     pub(super) fn support_environment(&mut self) {
         self.supported_environment = true;
     }
@@ -66,12 +67,14 @@ impl<'a> Gate<'a> {
         true
     }
 
+    #[implements("IT-005-SC-02", "IT-005-SC-03")]
     fn has(&self, kind: Kind, day: u8) -> bool {
         self.approvals
             .iter()
             .any(|item| item.kind == kind && item.received(self.revision, day))
     }
 
+    #[implements("IT-005-SC-02", "IT-005-SC-03", "IT-005-SC-04")]
     fn denial(&self, day: u8) -> Option<Denial> {
         if self.phase == Phase::Closed {
             Some(Denial::Withdrawn)
@@ -121,6 +124,7 @@ impl<'a> Gate<'a> {
         self.phase = Phase::Closed;
     }
 
+    #[implements("IT-005-SC-04")]
     pub(super) fn tally(&self) -> BTreeMap<Denial, usize> {
         let mut counts = BTreeMap::new();
         for reason in self.blocked_days.values() {

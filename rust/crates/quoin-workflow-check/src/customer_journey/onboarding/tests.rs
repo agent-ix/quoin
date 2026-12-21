@@ -11,6 +11,7 @@
 )]
 
 use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase};
+use crate::customer_journey::Case;
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -94,6 +95,26 @@ fn incorrect_or_late_receipts_and_unsupported_environment_do_not_authorize() {
     }
 }
 
+#[trace("IT-005-SC-01", "IT-005-SC-03")]
+#[test]
+fn incomplete_handoff_and_missing_prerequisite_records_fail_fixture_validation() {
+    for (pointer, bad, expected_step) in [
+        ("/plan/criterion", json!(""), "handoff_scope"),
+        ("/plan/access_approver", json!(""), "handoff_scope"),
+        ("/prerequisites/2/route", json!("write access"), "prerequisite_records"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let mut case = Case { root: root.path(), observations: vec![], observed_gaps: vec![] };
+        case.setup(super::FIXTURE).unwrap();
+        let mut raw: Value = serde_json::from_str(ACCOUNT).unwrap();
+        *raw.pointer_mut(pointer).unwrap() = bad;
+        std::fs::write(case.repo("account.json"), raw.to_string()).unwrap();
+        let failure = Account::load(&mut case).err().unwrap();
+        assert_eq!(failure.step, expected_step);
+        assert_eq!(failure.reason, "assertion_failed");
+    }
+}
+
 fn observations(report: &Value, step: &str) -> Vec<Value> {
     report["observations"]
         .as_array()
@@ -107,9 +128,7 @@ fn observations(report: &Value, step: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Assert the retained output of the actual released-tool replay, including
-/// the distinct query labels, exact gate steps and calendar accounting.
-pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
+fn assert_account_report(report: &Value) {
     assert_eq!(report["case_id"], "REG11-ONBOARDING-01");
     assert_eq!(report["actual_result"], "passed");
     assert_eq!(report["matches_expected"], true);
@@ -125,17 +144,36 @@ pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
     let handoff = observations(report, "handoff_record");
     assert_eq!(handoff.len(), 1);
     assert_eq!(handoff[0]["promise_status"], "question_excluded");
-    assert_eq!(handoff[0]["plan"]["criterion"], "FR-001-AC-1");
-    assert_eq!(
-        handoff[0]["plan"]["repository"],
-        "synthetic non-production repository"
-    );
+    let input: Value = serde_json::from_str(ACCOUNT).unwrap();
+    assert_eq!(handoff[0]["plan"], input["plan"]);
+    assert_eq!(handoff[0]["promise"], input["unconfirmed_promise"]);
+    assert_eq!(handoff[0]["delivery_owner"], "Delivery");
+    assert_eq!(handoff[0]["technical_lead"], "Engineering");
+    assert_eq!(handoff[0]["scope_approver"], "scope approver");
     let prerequisites = observations(report, "prerequisite_plan");
     let receipts = prerequisites[0].as_array().unwrap();
     assert_eq!(receipts.len(), 6);
+    for (actual, planned) in receipts.iter().zip(input["prerequisites"].as_array().unwrap()) {
+        assert_eq!(actual["prerequisite"], planned["kind"]);
+        assert_eq!(actual["scope_revision"], planned["revision"]);
+        assert_eq!(actual["approved_route"], planned["route"]);
+        assert_eq!(actual["version"], planned["version"]);
+        assert_eq!(actual["owner"], planned["owner"]);
+        assert_eq!(actual["due_date"], format!("2026-12-{:02}", planned["due_day"].as_u64().unwrap()));
+        if planned["receipt"].is_null() {
+            assert_eq!(actual["receipt"], Value::Null);
+        } else {
+            assert_eq!(actual["receipt"]["id"], planned["receipt"]["id"]);
+            assert_eq!(actual["receipt"]["approver"], planned["receipt"]["approver"]);
+            assert_eq!(actual["receipt"]["date"], format!("2026-12-{:02}", planned["receipt"]["day"].as_u64().unwrap()));
+        }
+    }
     assert_eq!(receipts[2]["due_date"], "2026-12-03");
     assert_eq!(receipts[2]["receipt"]["date"], "2026-12-05");
     assert_eq!(receipts[5]["receipt"], Value::Null);
+}
+
+fn assert_gate_report(report: &Value) {
     let gates = observations(report, "access_decision");
     assert_eq!(
         gates,
@@ -182,6 +220,24 @@ pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
         vec![json!(true), json!(true)]
     );
     assert_eq!(observations(report, "return_to_intake"), vec![json!(true)]);
+    let receipt_decisions = observations(report, "receipt_decision");
+    assert_eq!(receipt_decisions, vec![
+        json!({"day":2,"prerequisite":"scope","revision":1,"accepted":true}),
+        json!({"day":2,"prerequisite":"environment","revision":1,"accepted":false}),
+        json!({"day":3,"prerequisite":"environment","revision":1,"accepted":true}),
+        json!({"day":3,"prerequisite":"access","revision":1,"accepted":false}),
+        json!({"day":5,"prerequisite":"access","revision":1,"accepted":true}),
+        json!({"day":6,"prerequisite":"scope","revision":1,"accepted":false}),
+        json!({"day":6,"prerequisite":"environment","revision":1,"accepted":false}),
+        json!({"day":6,"prerequisite":"access","revision":1,"accepted":false}),
+        json!({"day":6,"prerequisite":"scope","revision":2,"accepted":true}),
+        json!({"day":6,"prerequisite":"environment","revision":2,"accepted":true}),
+        json!({"day":6,"prerequisite":"access","revision":2,"accepted":false}),
+        json!({"day":7,"prerequisite":"scope","revision":2,"accepted":false}),
+    ]);
+}
+
+fn assert_close_report(report: &Value) {
     let close = observations(report, "day_7_decision");
     assert_eq!(close.len(), 1);
     assert_eq!(close[0]["kickoff"], "2026-12-01");
@@ -196,4 +252,12 @@ pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
     assert_eq!(close[0]["client_data"], "none");
     assert_eq!(close[0]["next_owner"], "Delivery");
     assert_eq!(close[0]["next_date"], "2026-12-07");
+}
+
+/// Assert the retained output of the actual released-tool replay, including
+/// the distinct query labels, exact gate steps and calendar accounting.
+pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
+    assert_account_report(report);
+    assert_gate_report(report);
+    assert_close_report(report);
 }
