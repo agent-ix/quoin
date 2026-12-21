@@ -99,6 +99,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "evidence",
         "The evidence store — what actually ran, and against which\n                    statement (record, gc, export-test-result).",
     ),
+    ("field-lineage", crate::field_lineage::ABOUT),
     ("formalize", "Draft and QSL-check a formalization proposal."),
     (
         "formal-rules",

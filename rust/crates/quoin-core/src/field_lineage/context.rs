@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ix_trace_rs::implements;
+use quoin_quire::paths::{Address, Record};
+
+use super::types::{Declaration, LineageError, LineageGapCode};
+use super::walk::{
+    APPROVED_CHANGE, Branch, CLASSIFICATION, CROSSES, DELIVERS, LOCATION_OF, RECLASSIFIES_FROM,
+    RECLASSIFIES_TO, VIA, Walk, declared_count, reached,
+};
+
+#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
+pub(super) fn enrich(
+    walk: &mut Walk<'_>,
+    branches: &[Branch],
+) -> Result<BTreeSet<Address>, LineageError> {
+    let mut fields = BTreeSet::new();
+    let mut mappings = BTreeSet::new();
+    for branch in branches {
+        fields.insert(branch.start.clone());
+        for mapping in &branch.mappings {
+            fields.extend([mapping.from.clone(), mapping.to.clone()]);
+            mappings.insert(mapping.address.clone());
+        }
+    }
+
+    let mut destinations = BTreeSet::new();
+    let mut scoped_connections = BTreeSet::new();
+    for field in fields {
+        let locations = walk.links(&field, LOCATION_OF)?;
+        if locations.len() != 1 || declared_count(walk.corpus.record(&field), LOCATION_OF.name) != 1
+        {
+            walk.gap(LineageGapCode::MissingLocation, &field);
+        }
+        destinations.extend(locations.iter().filter_map(reached).cloned());
+        walk.links(&field, CLASSIFICATION)?;
+        scoped_connections.extend(
+            walk.corpus
+                .related_sources(&field, "scopes_field_lineage")
+                .filter(|address| kind(walk, address) == Some("connection"))
+                .cloned(),
+        );
+    }
+
+    let connections = mapping_context(walk, mappings)?;
+    for connection in scoped_connections {
+        if walk.links(&connection, VIA.reversed())?.is_empty() {
+            walk.gap(LineageGapCode::MissingConnectionMapping, &connection);
+        }
+    }
+    for connection in connections {
+        walk.links(&connection, CROSSES)?;
+        walk.links(&connection, CLASSIFICATION)?;
+        destinations.extend(
+            walk.links(&connection, DELIVERS)?
+                .iter()
+                .filter_map(reached)
+                .cloned(),
+        );
+    }
+
+    let parts: Vec<_> = destinations
+        .iter()
+        .filter(|address| kind(walk, address) == Some("part"))
+        .cloned()
+        .collect();
+    for part in parts {
+        destinations.extend(
+            walk.links(&part, DELIVERS)?
+                .iter()
+                .filter_map(reached)
+                .cloned(),
+        );
+    }
+    for target in &destinations {
+        if kind(walk, target) == Some("data_sink") {
+            walk.links(target, CLASSIFICATION)?;
+        }
+    }
+    if !branches.is_empty()
+        && walk
+            .corpus
+            .record(&walk.request.seed)
+            .is_some_and(|record| record.kind() != Some("data_field"))
+    {
+        destinations.insert(walk.request.seed.clone());
+    }
+    Ok(destinations)
+}
+
+fn mapping_context(
+    walk: &mut Walk<'_>,
+    mappings: BTreeSet<Address>,
+) -> Result<BTreeSet<Address>, LineageError> {
+    let mut connections = BTreeSet::new();
+    let mut decisions = BTreeSet::new();
+    for mapping in mappings {
+        connections.extend(
+            walk.links(&mapping, VIA)?
+                .iter()
+                .filter_map(reached)
+                .cloned(),
+        );
+        decisions.extend(
+            walk.links(&mapping, APPROVED_CHANGE)?
+                .iter()
+                .filter_map(reached)
+                .cloned(),
+        );
+    }
+    for decision in decisions {
+        walk.links(&decision, RECLASSIFIES_FROM)?;
+        walk.links(&decision, RECLASSIFIES_TO)?;
+    }
+    Ok(connections)
+}
+
+pub(super) fn kind<'a>(walk: &'a Walk<'_>, address: &Address) -> Option<&'a str> {
+    walk.corpus.record(address).and_then(Record::kind)
+}
+
+pub(super) fn controls(
+    walk: &Walk<'_>,
+    destinations: &BTreeSet<Address>,
+) -> BTreeMap<Address, Vec<Address>> {
+    let assets = walk
+        .request
+        .destinations
+        .iter()
+        .map(|binding| &binding.asset);
+    walk.context
+        .keys()
+        .chain(destinations.iter())
+        .chain(assets)
+        .filter_map(|target| {
+            let controls: Vec<_> = walk
+                .corpus
+                .related_sources(target, "protects")
+                .filter(|address| kind(walk, address) == Some("control"))
+                .cloned()
+                .collect();
+            (!controls.is_empty()).then(|| (target.clone(), controls))
+        })
+        .collect()
+}
+
+pub(super) fn records(
+    walk: &Walk<'_>,
+    seed_paths: &[quoin_quire::paths::PathWitness],
+    destinations: &BTreeSet<Address>,
+    controls: &BTreeMap<Address, Vec<Address>>,
+) -> BTreeMap<Address, Declaration> {
+    let premises = walk
+        .context
+        .keys()
+        .chain(
+            walk.context
+                .values()
+                .flatten()
+                .chain(seed_paths)
+                .flat_map(|path| path.hops.iter().map(|hop| &hop.reached)),
+        )
+        .chain(std::iter::once(&walk.request.seed))
+        .chain(destinations)
+        .chain(controls.values().flatten())
+        .chain(
+            walk.request
+                .destinations
+                .iter()
+                .flat_map(|binding| [&binding.destination, &binding.asset]),
+        )
+        .collect::<BTreeSet<_>>();
+    premises
+        .into_iter()
+        .filter_map(|address| {
+            let record = walk.corpus.record(address)?;
+            let kind = record.kind()?;
+            let names: &[&str] = match kind {
+                "data_field" => &["field_path"],
+                "field_mapping" => &["kind", "operation"],
+                "data_sink" => &[
+                    "kind",
+                    "processor",
+                    "processor_agreement",
+                    "purpose",
+                    "region",
+                    "audience_roles",
+                ],
+                "data_classification" => &["level", "regulated_categories", "characteristics"],
+                "class_reclassification" => &["status", "owner", "rationale", "evidence"],
+                "trust_boundary" => &["trust_level"],
+                "connection" => &["category", "protocol", "direction"],
+                "asset" => &["tenant", "asset_type"],
+                "control" => &["option_type", "safeguards"],
+                _ => &[],
+            };
+            let fields = std::iter::once(&"title")
+                .chain(names)
+                .filter_map(|&name| Some((name.to_owned(), record.fields.get(name)?.clone())))
+                .collect();
+            Some((
+                address.clone(),
+                Declaration {
+                    path: record.path.clone(),
+                    revision: record.revision.clone(),
+                    kind: kind.to_owned(),
+                    fields,
+                },
+            ))
+        })
+        .collect()
+}
