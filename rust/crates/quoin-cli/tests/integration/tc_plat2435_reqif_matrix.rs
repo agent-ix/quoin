@@ -83,7 +83,7 @@ fn matrix_criterion<'a>(matrix: &'a Value, id: &str) -> Option<&'a Value> {
 }
 
 #[test]
-#[trace("FR-254-AC-9")]
+#[trace("FR-254-AC-3", "FR-254-AC-9")]
 fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     let repo = tempfile::tempdir().expect("repository fixture");
     let home = tempfile::tempdir().expect("isolated IX home");
@@ -555,19 +555,12 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         absent_record_before_partial
     );
     assert!(withdrawn_record.contains("FR-001-AC-1 | Withdrawn | Withdrawn"));
-    fs::write(
-        root.join("src/lib.rs"),
-        "// the withdrawn criterion no longer has a live test tag\n",
-    )
-    .expect("remove test tag from withdrawn criterion");
     let withdrawn_matrix = quire_matrix();
-    if let Some(retired_criterion) = matrix_criterion(&withdrawn_matrix, "FR-001-AC-1") {
-        assert!(
-            retired_criterion["binders"]
-                .as_array()
-                .is_none_or(Vec::is_empty),
-            "withdrawn criterion cannot remain live test coverage"
-        );
-    }
+    let retired_criterion = matrix_criterion(&withdrawn_matrix, "FR-001-AC-1")
+        .expect("withdrawn criterion remains in the matrix as history");
+    assert_eq!(
+        retired_criterion["status"], "retired",
+        "the old source test tag remains present but is not live coverage: {retired_criterion}"
+    );
     assert!(matrix_criterion(&withdrawn_matrix, "FR-001-AC-2").is_some());
 }
