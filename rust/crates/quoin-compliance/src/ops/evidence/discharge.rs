@@ -555,25 +555,34 @@ mod tests {
         reason = "these assertions intentionally panic on a changed operation refusal"
     )]
 
-    use super::{MAX_DISCHARGE_BYTES, approval_setup, approval_subject};
+    use super::{approval_setup, approval_subject, verifier_for};
+    use crate::capabilities::Capabilities;
     use crate::ops::evidence::ApprovalInputs;
     use quoin_core::error::CoreErrorCode;
     use serde_json::json;
 
     #[test]
     fn discharge_request_limit_is_eight_mebibytes_inclusive() {
+        const LIMIT: usize = 8_388_608;
         let envelope = serde_json::to_vec(&json!({"fact": ""})).unwrap().len();
         let request_at = |size: usize| json!({"fact": "x".repeat(size - envelope)});
 
-        let exact = approval_subject(&request_at(MAX_DISCHARGE_BYTES)).unwrap_err();
+        let exact = approval_subject(&request_at(LIMIT))
+            .err()
+            .expect("exact-limit malformed input is parsed after the size check");
         assert_eq!(exact.code, CoreErrorCode::BadRequest);
 
-        let over = approval_subject(&request_at(MAX_DISCHARGE_BYTES + 1)).unwrap_err();
+        let over = approval_subject(&request_at(LIMIT + 1))
+            .err()
+            .expect("one byte over the independent limit is refused");
         assert_eq!(over.code, CoreErrorCode::Refused);
-        assert_eq!(over.context["limit_bytes"], MAX_DISCHARGE_BYTES.to_string());
         assert_eq!(
-            over.context["observed_bytes"],
-            (MAX_DISCHARGE_BYTES + 1).to_string()
+            over.context.get("limit_bytes").map(String::as_str),
+            Some("8388608")
+        );
+        assert_eq!(
+            over.context.get("observed_bytes").map(String::as_str),
+            Some("8388609")
         );
     }
 
@@ -591,13 +600,30 @@ mod tests {
             "allowedSigners": "/signers"
         }))
         .unwrap();
-        let error =
-            approval_setup("evidence.discharge_report", "/repo", &relative_path).unwrap_err();
+        let error = approval_setup("evidence.discharge_report", "/repo", &relative_path)
+            .err()
+            .expect("relative approval paths are refused");
         assert_eq!(error.code, CoreErrorCode::BadRequest);
         assert!(
             error
                 .to_string()
                 .contains("engineeringAssurance must be an absolute path")
         );
+
+        let valid_paths: ApprovalInputs = serde_json::from_value(json!({
+            "engineeringAssurance": "/ea",
+            "allowedSigners": "/signers"
+        }))
+        .expect("absolute approval inputs deserialize");
+        let setup = approval_setup("evidence.discharge_report", "/repo", &valid_paths)
+            .expect("absolute approval inputs validate");
+        let error = verifier_for(
+            &Capabilities::none(),
+            Some(&setup),
+            "evidence.discharge_report",
+        )
+        .err()
+        .expect("approval inputs without a host are not silently dropped");
+        assert_eq!(error.code, CoreErrorCode::Io);
     }
 }

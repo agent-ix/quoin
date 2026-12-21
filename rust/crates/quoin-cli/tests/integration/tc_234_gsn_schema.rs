@@ -14,7 +14,7 @@ use ix_trace_rs::trace;
 use std::path::Path;
 use std::process::Command;
 
-#[trace("FR-234-AC-1")]
+#[trace("FR-234-AC-1", "FR-100-AC-13")]
 #[test]
 fn explicit_gsn_export_matches_the_shipped_schema() {
     let root = tempfile::tempdir().expect("a temporary directory");

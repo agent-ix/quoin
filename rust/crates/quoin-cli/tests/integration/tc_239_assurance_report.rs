@@ -69,13 +69,7 @@ fn make_request(work: &Path, digest: &str) {
     .unwrap();
 }
 
-#[trace(
-    "FR-239-AC-1",
-    "FR-239-AC-2",
-    "FR-239-AC-3",
-    "FR-239-AC-11",
-    "FR-100-AC-13"
-)]
+#[trace("FR-239-AC-1", "FR-239-AC-2", "FR-239-AC-3", "FR-239-AC-11")]
 #[test]
 fn command_writes_offline_views_and_refuses_a_digest_mismatch() {
     let work = tempfile::tempdir().unwrap();

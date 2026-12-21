@@ -97,18 +97,6 @@ fn dependency_edges(
         .iter()
         .map(|id| id.as_str().unwrap())
         .collect();
-    // Package ids embed the checkout path; name the crates instead.
-    let names: BTreeMap<&str, &str> = metadata["packages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|package| {
-            (
-                package["id"].as_str().unwrap(),
-                package["name"].as_str().unwrap(),
-            )
-        })
-        .collect();
     let mut edges = BTreeMap::new();
     for node in metadata["resolve"]["nodes"].as_array().unwrap() {
         let id = node["id"].as_str().unwrap();
@@ -129,9 +117,9 @@ fn dependency_edges(
             })
             .map(|dep| dep["pkg"].as_str().unwrap())
             .filter(|pkg| !workspace_only || members.contains(pkg))
-            .map(|pkg| names[pkg].to_owned())
+            .map(str::to_owned)
             .collect();
-        edges.insert(names[id].to_owned(), targets);
+        edges.insert(id.to_owned(), targets);
     }
     edges
 }
@@ -144,6 +132,7 @@ fn workspace_edges() -> BTreeMap<String, BTreeSet<String>> {
 fn compliance_boundary_violations(
     edges: &BTreeMap<String, BTreeSet<String>>,
     roles: &BTreeMap<String, String>,
+    cli_id: &str,
 ) -> Vec<(String, String)> {
     fn reaches_compliance(
         node: &str,
@@ -166,13 +155,50 @@ fn compliance_boundary_violations(
             matches!(
                 roles.get(*name).map(String::as_str),
                 Some("spec" | "evidence")
-            ) && name.as_str() != "quoin-cli"
+            ) && name.as_str() != cli_id
         })
         .filter_map(|name| {
             reaches_compliance(name, edges, roles, &mut BTreeSet::new())
                 .then(|| (name.clone(), "compliance".to_owned()))
         })
         .collect()
+}
+
+fn roles_by_package_id(
+    metadata: &Value,
+    roles: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let members: BTreeSet<&str> = metadata["workspace_members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|package| {
+            let id = package["id"].as_str()?;
+            if !members.contains(id) {
+                return None;
+            }
+            let name = package["name"].as_str()?;
+            roles.get(name).map(|role| (id.to_owned(), role.clone()))
+        })
+        .collect()
+}
+
+fn package_id(metadata: &Value, name: &str) -> String {
+    metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| package["name"] == name)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[trace("FR-100-AC-12")]
@@ -211,8 +237,10 @@ fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
             .values()
             .all(|role| matches!(role.as_str(), "spec" | "evidence" | "compliance"))
     );
+    let package_roles = roles_by_package_id(&metadata, &roles);
+    let cli_id = package_id(&metadata, "quoin-cli");
     assert_eq!(
-        compliance_boundary_violations(&edges, &roles),
+        compliance_boundary_violations(&edges, &package_roles, &cli_id),
         Vec::<(String, String)>::new(),
         "spec and evidence crates must not depend transitively on compliance (quoin-cli is temporarily exempt)"
     );
@@ -250,7 +278,7 @@ fn the_compliance_boundary_detects_an_injected_transitive_edge() {
         ("quoin-compliance".to_owned(), "compliance".to_owned()),
     ]);
     assert_eq!(
-        compliance_boundary_violations(&edges, &roles),
+        compliance_boundary_violations(&edges, &roles, "quoin-cli"),
         vec![
             ("quoin-core".to_owned(), "compliance".to_owned()),
             ("quoin-store".to_owned(), "compliance".to_owned()),
@@ -277,7 +305,7 @@ fn the_compliance_boundary_checks_dev_and_non_workspace_paths() {
         ("quoin-compliance".to_owned(), "compliance".to_owned()),
     ]);
     assert_eq!(
-        compliance_boundary_violations(&edges, &roles),
+        compliance_boundary_violations(&edges, &roles, "quoin-cli"),
         vec![("quoin-core".to_owned(), "compliance".to_owned())]
     );
 }
@@ -340,11 +368,10 @@ fn the_cycle_detector_finds_a_loop_when_there_is_one() {
 
 /// Crates with a normal or build edge onto `quoin-cli`. The CLI is the
 /// delivery surface; the engine crates must load without it.
-fn cli_dependents(edges: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
-    let is_cli = |name: &str| name == "quoin-cli";
+fn cli_dependents(edges: &BTreeMap<String, BTreeSet<String>>, cli_id: &str) -> Vec<String> {
     edges
         .iter()
-        .filter(|(id, targets)| !is_cli(id) && targets.iter().any(|target| is_cli(target)))
+        .filter(|(id, targets)| id.as_str() != cli_id && targets.contains(cli_id))
         .map(|(id, _)| id.clone())
         .collect()
 }
@@ -353,12 +380,14 @@ fn cli_dependents(edges: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
 #[trace("FR-036-AC-7")]
 #[test]
 fn no_workspace_crate_depends_on_the_cli() {
-    let edges = workspace_edges();
+    let metadata = cargo_metadata();
+    let edges = dependency_edges(&metadata, true, false);
+    let cli_id = package_id(&metadata, "quoin-cli");
     assert!(
-        edges.contains_key("quoin-cli"),
+        edges.contains_key(&cli_id),
         "the walk must reach the CLI crate"
     );
-    assert_eq!(cli_dependents(&edges), Vec::<String>::new());
+    assert_eq!(cli_dependents(&edges, &cli_id), Vec::<String>::new());
 }
 
 /// The check must be able to fail: an edge onto the CLI is reported, and a
@@ -372,7 +401,10 @@ fn the_cli_leaf_check_reports_an_injected_edge() {
         BTreeSet::from(["quoin-cli".to_owned()]),
     );
     edges.insert("quoin-cli".into(), BTreeSet::new());
-    assert_eq!(cli_dependents(&edges), vec!["quoin-core".to_owned()]);
+    assert_eq!(
+        cli_dependents(&edges, "quoin-cli"),
+        vec!["quoin-core".to_owned()]
+    );
 
     let mut edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     edges.insert(
@@ -380,5 +412,5 @@ fn the_cli_leaf_check_reports_an_injected_edge() {
         BTreeSet::from(["quoin-core".to_owned()]),
     );
     edges.insert("quoin-core".into(), BTreeSet::new());
-    assert_eq!(cli_dependents(&edges), Vec::<String>::new());
+    assert_eq!(cli_dependents(&edges, "quoin-cli"), Vec::<String>::new());
 }
