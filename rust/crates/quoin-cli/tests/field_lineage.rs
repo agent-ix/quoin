@@ -660,6 +660,56 @@ fn unmapped_connection_retains_the_upstream_delivery_and_coverage_gap() {
 }
 
 #[test]
+#[trace("FR-269-AC-3", "FR-269-AC-4")]
+fn truncated_mapping_discovery_keeps_delivery_without_a_coverage_gap() {
+    let mut source = snapshot(Coverage::Complete);
+    sink(&mut source, "STORE", "datastore", "");
+    sink(&mut source, "VENDOR", "datastore", "");
+    field(&mut source, "SRC", "STORE", &[]);
+    record(
+        &mut source,
+        "connection",
+        "VENDOR-LINK",
+        "",
+        &[("scopes_field_lineage", "SRC"), ("delivers_to", "VENDOR")],
+    );
+    record(
+        &mut source,
+        "field_mapping",
+        "BAD-MAP",
+        "kind: transfer",
+        &[("maps_from", "SRC"), ("via_connection", "VENDOR-LINK")],
+    );
+    // Quire visits unresolved reverse candidates before following the resolved edge.
+    record(
+        &mut source,
+        "field_mapping",
+        "OUTSIDE-MAP",
+        "kind: transfer",
+        &[("via_connection", "MISSING-CONNECTION")],
+    );
+    let mut evaluation = request("VENDOR", LineageDirection::Upstream);
+    evaluation.limits.max_work = 5;
+    let report = lineage(&corpus(source), &evaluation).expect("bounded upstream trace");
+
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert!(report.truncation.contains(&Truncation::MaxWork));
+    assert!(report.context[&addr("VENDOR")].iter().any(|path| {
+        path.hops.first().is_some_and(|hop| {
+            hop.step == "delivers_to"
+                && hop.direction == Direction::Reverse
+                && hop.reached == addr("VENDOR-LINK")
+                && hop.occurrence.path == "spec/VENDOR-LINK.md"
+        })
+    }));
+    assert!(report.context[&addr("VENDOR-LINK")].is_empty());
+    assert!(!report.gaps.contains(&LineageGap {
+        code: LineageGapCode::MissingConnectionMapping,
+        address: addr("VENDOR-LINK"),
+    }));
+}
+
+#[test]
 #[trace("FR-269-AC-3")]
 fn upstream_sink_locates_malformed_endpoints_on_a_scoped_connection() {
     let mut source = snapshot(Coverage::Complete);
