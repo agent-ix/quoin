@@ -285,8 +285,7 @@ fn addresses(action: &Document, incident: &str) -> bool {
         .and_then(serde_json::Value::as_array)
         .is_some_and(|relationships| {
             relationships.iter().any(|relationship| {
-                relationship.get("type").and_then(serde_json::Value::as_str)
-                    == Some("addresses")
+                relationship.get("type").and_then(serde_json::Value::as_str) == Some("addresses")
                     && relationship
                         .get("target")
                         .and_then(serde_json::Value::as_str)
@@ -473,9 +472,11 @@ mod tests {
         );
         assert!(generated.body.contains("## Notices\n\nNone recorded."));
         assert!(generated.body.contains("## Recovery\n\nNone recorded."));
-        assert!(generated
-            .body
-            .contains("## Timelines\n\nNone in the selected scope."));
+        assert!(
+            generated
+                .body
+                .contains("## Timelines\n\nNone in the selected scope.")
+        );
         assert_eq!(generated.gaps.len(), 0, "{:?}", generated.gaps);
     }
 
@@ -527,7 +528,12 @@ mod tests {
             "Relationships".to_owned(),
             table(
                 &["Name", "Verb", "Target", "Multiplicity"],
-                &[["external incident", "addresses", "ix://external/records/INC-1", "0..*"]],
+                &[[
+                    "external incident",
+                    "addresses",
+                    "ix://external/records/INC-1",
+                    "0..*",
+                ]],
             ),
         );
         let mut external_frontmatter = corrective_action("INC-1");
@@ -535,9 +541,7 @@ mod tests {
             "relationships".to_owned(),
             json!([{"target": "ix://external/records/INC-1", "type": "addresses"}]),
         );
-        external_frontmatter
-            .tables
-            .remove("Relationships");
+        external_frontmatter.tables.remove("Relationships");
         let generated = render_incidents(&corpus(vec![
             incident(&[], &[]),
             external_action,
@@ -563,9 +567,12 @@ mod tests {
             "relationships".to_owned(),
             json!([{"target": "INC-1", "type": "addresses"}]),
         );
-        let generated =
-            render_incidents(&corpus(vec![incident(&[], &[]), action])).unwrap();
-        assert!(generated.body.contains("| INC-1 | Store outage | 0 | 0 | CA-2 (implementing) |"));
+        let generated = render_incidents(&corpus(vec![incident(&[], &[]), action])).unwrap();
+        assert!(
+            generated
+                .body
+                .contains("| INC-1 | Store outage | 0 | 0 | CA-2 (implementing) |")
+        );
     }
 
     #[trace("FR-251-AC-5")]

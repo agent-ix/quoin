@@ -20,7 +20,15 @@ use serde_json::Value;
 
 fn quoin(work: &Path, scope: &Path, module: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quoin"))
-        .args(["dossier", "generate", "--version", "1.0", "--json", "--doc", "incidents"])
+        .args([
+            "dossier",
+            "generate",
+            "--version",
+            "1.0",
+            "--json",
+            "--doc",
+            "incidents",
+        ])
         .arg("--scope")
         .arg(scope)
         .arg("--module")
@@ -88,7 +96,10 @@ fn prepare_scope(scope: &Path, notice_header: &str) {
 
 fn json(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
-        panic!("stdout is not JSON ({error}): {}", String::from_utf8_lossy(&output.stdout));
+        panic!(
+            "stdout is not JSON ({error}): {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     })
 }
 
@@ -98,15 +109,15 @@ fn reordered_notice_header_is_a_source_failure_before_dos_inc_is_written() {
     let work = tempfile::tempdir().unwrap();
     let module = incident_module(work.path());
     let scope = work.path().join("scope");
-    prepare_scope(
-        &scope,
-        "Kind | Recipient | Due | Sent | Reference",
-    );
+    prepare_scope(&scope, "Kind | Recipient | Due | Sent | Reference");
 
     let output = quoin(work.path(), &scope, &module);
 
     assert_eq!(output.status.code(), Some(3));
-    assert_eq!(json(&output)["source_failure"]["source"], "incident records");
+    assert_eq!(
+        json(&output)["source_failure"]["source"],
+        "incident records"
+    );
     assert!(!scope.join("dossier/DOS-INC.md").exists());
 }
 
@@ -119,11 +130,22 @@ fn real_cli_generation_is_deterministic_and_malformed_records_preserve_output() 
     prepare_scope(&scope, "Recipient | Kind | Due | Sent | Reference");
 
     let first = quoin(work.path(), &scope, &module);
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     let first_document = fs::read(scope.join("dossier/DOS-INC.md")).unwrap();
     let second = quoin(work.path(), &scope, &module);
-    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
-    assert_eq!(first_document, fs::read(scope.join("dossier/DOS-INC.md")).unwrap());
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert_eq!(
+        first_document,
+        fs::read(scope.join("dossier/DOS-INC.md")).unwrap()
+    );
 
     let malformed_scope = work.path().join("malformed-scope");
     let malformed_spec = malformed_scope.join("spec");
@@ -142,7 +164,10 @@ fn real_cli_generation_is_deterministic_and_malformed_records_preserve_output() 
 
     let rejected = quoin(work.path(), &malformed_scope, &module);
     assert_eq!(rejected.status.code(), Some(3));
-    assert_eq!(json(&rejected)["source_failure"]["source"], "incident records");
+    assert_eq!(
+        json(&rejected)["source_failure"]["source"],
+        "incident records"
+    );
     assert_eq!(
         fs::read_to_string(malformed_scope.join("dossier/DOS-INC.md")).unwrap(),
         "existing dossier output"
