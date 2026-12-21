@@ -346,7 +346,7 @@ fn git_origin_repo_path(origin: &str) -> Option<&str> {
         remainder.split_once('/')?.1
     } else {
         let (host, path) = origin.split_once(':')?;
-        if !host.contains('@') || host.contains('/') {
+        if host.is_empty() || host.contains('/') {
             return None;
         }
         path
@@ -496,7 +496,7 @@ mod tests {
                 ),
                 corrective_action("ix://example-org/example-kb/INC-1"),
             ]),
-            Some("https://github.com/example-org/example-kb.git"),
+            Some("github.com:example-org/example-kb.git"),
         )
         .unwrap();
         assert!(

@@ -44,7 +44,8 @@ rule requires, whether recovery is complete, or whether an incident is closed.
 - `## Incidents`: one row per incident in dossier id order, with `Incident`, `Title`, the number of notices, the number
   of recovery steps, and the corrective actions that address it as `<id> (<stage>)`, or `none`. A corrective action
   addresses an incident when its frontmatter relationships or its `## Relationships` table carry an `addresses` row whose
-  target is exactly the incident's bare id.
+  target is exactly the incident's bare id or is a repository-qualified URI for that incident in the selected scope's
+  Git origin. It SHALL NOT be matched by incident-id suffix alone.
 - `## Notices`: one row per notice, in incident order then row order, with `Incident`, `Recipient`, `Kind`, `Due`,
   `Sent`, `Reference`.
 - `## Recovery`: one row per recovery step, with `Incident`, `Step`, `Done at`, `Check`, `Result`.
@@ -55,9 +56,9 @@ rule requires, whether recovery is complete, or whether an incident is closed.
   sections say `None in the selected scope.` and with no rows `None recorded.`; no incident in scope is not a gap.
 - A corrective-action relationship addresses an incident when its target is exactly the incident's bare id, or when
   it is `ix://<organization>/<repository>/<incident-id>` and `<organization>/<repository>` exactly matches the
-  selected scope's Git `origin` repository path. A repository-qualified target is not reduced to its final path
-  segment; a reference to an external repository's incident with the same id SHALL NOT be attributed to a local
-  incident.
+  selected scope's Git `origin` repository path. The comparison uses the repository path from the origin URL, including
+  HTTPS, SSH, and SCP-style origins. A repository-qualified target is not reduced to its final path segment; a
+  reference to an external repository's incident with the same id SHALL NOT be attributed to a local incident.
 
 ### Gaps
 

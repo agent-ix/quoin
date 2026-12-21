@@ -200,20 +200,13 @@ fn cli_gap_rows_follow_fr191_renderer_order() {
     );
     let document = fs::read_to_string(scope.join("dossier/DOS-INC.md")).unwrap();
     let gaps = document.split("## Gaps\n\n").nth(1).unwrap();
-    let notice = gaps
-        .find("`incident_notice_not_sent` INC-001: Regulator")
-        .unwrap();
-    let restart = gaps
-        .find("`incident_recovery_unchecked` INC-001: Restart workers")
-        .unwrap();
-    let rebuild = gaps
-        .find("`incident_recovery_unchecked` INC-001: Rebuild index")
-        .unwrap();
-    let replay = gaps
-        .find("`incident_recovery_not_passed` INC-001: Replay uploads")
-        .unwrap();
     assert!(
-        notice < restart && restart < rebuild && rebuild < replay,
+        gaps.lines().filter(|line| line.starts_with("- `")).eq([
+            "- `incident_notice_not_sent` INC-001: Regulator: the notice records no time it was sent",
+            "- `incident_recovery_unchecked` INC-001: Restart workers: the recovery step records no check or no result",
+            "- `incident_recovery_unchecked` INC-001: Rebuild index: the recovery step records no check or no result",
+            "- `incident_recovery_not_passed` INC-001: Replay uploads: the recovery step's check result is pending",
+        ]),
         "{gaps}"
     );
     assert_eq!(
