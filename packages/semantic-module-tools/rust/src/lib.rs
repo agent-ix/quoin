@@ -40,6 +40,11 @@ impl Error for StageError {}
 /// clear stale destination entries without creating a replacement. With
 /// `clean` set, source entries are not read and all named destinations are
 /// removed. Unlisted package-root entries are left alone.
+///
+/// # Errors
+///
+/// Returns an error for an empty or unsafe payload, a missing required source
+/// root, unsupported symbolic links, or a filesystem operation that fails.
 pub fn stage_payload(
     package_root: &Path,
     source_root: Option<&Path>,
@@ -87,6 +92,11 @@ pub fn stage_payload(
 ///
 /// The `GITHUB_REF_NAME` environment variable is read when `ref_name` is
 /// `None`. Returns `true` only when the package file was changed.
+///
+/// # Errors
+///
+/// Returns an error when the package file cannot be read or written, or when
+/// it is not a JSON object with a top-level string `version` field.
 pub fn stamp_release_version(
     package_json: &Path,
     ref_name: Option<&str>,
@@ -125,15 +135,14 @@ pub fn stamp_release_version(
 /// Return a semantic version only for the package's supported release-tag form.
 pub fn release_version(ref_name: Option<&str>) -> Option<String> {
     let environment_name;
-    let ref_name = match ref_name {
-        Some(ref_name) => ref_name,
-        None => {
-            environment_name = env::var("GITHUB_REF_NAME").ok()?;
-            &environment_name
-        }
+    let ref_name = if let Some(ref_name) = ref_name {
+        ref_name
+    } else {
+        environment_name = env::var("GITHUB_REF_NAME").ok()?;
+        &environment_name
     };
     let version = ref_name.strip_prefix('v').unwrap_or(ref_name);
-    let mut pieces = version.splitn(2, |character| character == '-' || character == '+');
+    let mut pieces = version.splitn(2, ['-', '+']);
     let core = pieces.next()?;
     let suffix = pieces.next();
     let mut numbers = core.split('.');
@@ -398,6 +407,11 @@ fn json_string(value: &str) -> String {
 }
 
 /// Stamp the release version from the process environment, skipping clean mode.
+///
+/// # Errors
+///
+/// Returns an error if release stamping selects a package file that cannot be
+/// read or written, or whose top-level version field is invalid.
 pub fn stamp_from_environment(package_json: &Path, clean: bool) -> Result<bool, StageError> {
     if clean {
         return Ok(false);
@@ -407,6 +421,11 @@ pub fn stamp_from_environment(package_json: &Path, clean: bool) -> Result<bool, 
 }
 
 /// Resolve a consumer's module directory by prefix and `manifest.yaml` marker.
+///
+/// # Errors
+///
+/// Returns an error if the package root cannot be read, or if no unique
+/// matching module directory exists.
 pub fn find_module_root(package_root: &Path, prefix: &str) -> Result<PathBuf, StageError> {
     let entries = fs::read_dir(package_root).map_err(|error| {
         StageError::new(format!(
