@@ -17,6 +17,8 @@ use crate::gap::{Gap, GapKind};
 use crate::markdown::{cell, unusable_input};
 use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
 use ix_trace_rs::implements;
+#[cfg(test)]
+use ix_trace_rs::trace;
 
 const DOCUMENT_ID: &str = "DOS-SEC";
 const NOT_STATED: &str = "not stated";
@@ -641,14 +643,14 @@ fn local_target_id(
                 return None;
             }
         }
-        parts.last()?
+        parts.last()?.to_owned()
     } else {
         if !valid_target_component(target) {
             return None;
         }
-        target
+        target.to_owned()
     };
-    available.contains(id).then(|| id.to_owned())
+    available.contains(id.as_str()).then_some(id)
 }
 
 #[cfg(test)]
