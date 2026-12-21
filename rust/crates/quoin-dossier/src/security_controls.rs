@@ -315,8 +315,7 @@ fn render_flows(
         let carries = edge_targets(flow, "carries");
         let protecting = protected_by
             .get(flow.id.as_str())
-            .map(|ids| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>())
-            .unwrap_or_default();
+            .map_or_default(|ids| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>());
         let _ = writeln!(
             body,
             "| {} | {} | {} | {} | {} |",
@@ -353,30 +352,19 @@ fn render_flows(
 /// `<set> <clause>` for each mapping, from the `Mappings` table, else the
 /// frontmatter `mappings` list, in authored order without repeats.
 fn mappings(control: &Document) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut push = |set: &str, clause: &str| {
-        let set = set.trim().trim_matches('`');
-        let clause = clause.trim().trim_matches('`');
-        if !set.is_empty() && !clause.is_empty() {
-            let text = format!("{set} {clause}");
-            if seen.insert(text.clone()) {
-                out.push(text);
-            }
-        }
-    };
+    let mut pairs: Vec<(String, String)> = Vec::new();
     if let Some(table) = control.tables.get("Mappings") {
         let set_column = table.headers.iter().position(|header| header == "Set");
         let clause_column = table.headers.iter().position(|header| header == "Clause");
         if let (Some(set_column), Some(clause_column)) = (set_column, clause_column) {
             for row in &table.rows {
                 if let (Some(set), Some(clause)) = (row.get(set_column), row.get(clause_column)) {
-                    push(set, clause);
+                    pairs.push((set.clone(), clause.clone()));
                 }
             }
         }
     }
-    if out.is_empty()
+    if pairs.is_empty()
         && let Some(Value::Array(items)) = control.frontmatter.get("mappings")
     {
         for item in items {
@@ -384,8 +372,21 @@ fn mappings(control: &Document) -> Vec<String> {
                 item.get("set").and_then(Value::as_str),
                 item.get("clause").and_then(Value::as_str),
             ) {
-                push(set, clause);
+                pairs.push((set.to_owned(), clause.to_owned()));
             }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (set, clause) in pairs {
+        let set = set.trim().trim_matches('`');
+        let clause = clause.trim().trim_matches('`');
+        if set.is_empty() || clause.is_empty() {
+            continue;
+        }
+        let text = format!("{set} {clause}");
+        if seen.insert(text.clone()) {
+            out.push(text);
         }
     }
     out
