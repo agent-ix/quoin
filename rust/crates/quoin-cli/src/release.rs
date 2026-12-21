@@ -14,6 +14,7 @@
 //! computes no digest: every instant is `--as-of` and every commit is the
 //! caller's.
 
+mod affected;
 mod history;
 mod snapshot;
 #[cfg(test)]
@@ -186,9 +187,13 @@ pub(crate) fn command() -> Command {
                         .help("The file to write; it must not exist"),
                 ),
         )
+        .subcommand(crate::release::affected::command())
 }
 
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+    if let Some(("affected", affected)) = arguments.subcommand() {
+        return affected::run(affected);
+    }
     let Some(("snapshot", snapshot)) = arguments.subcommand() else {
         return Err("an unknown release command reached dispatch".to_owned());
     };

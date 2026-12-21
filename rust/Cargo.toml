@@ -86,6 +86,7 @@ filament-contract-model = { git = "https://github.com/agent-ix/filament-contract
 quire-canonical = { package = "filament-canonical", git = "https://github.com/agent-ix/filament-canonical", tag = "filament-canonical-v0.3.3", features = ["serde_json"] }
 ix-cli-kit = { git = "https://github.com/agent-ix/ix-cli-kit", branch = "main" }
 quoin-anomaly = { path = "crates/quoin-anomaly" }
+quoin-affected = { path = "crates/quoin-affected" }
 quoin-assurance = { path = "crates/quoin-assurance" }
 quoin-change-assurance = { path = "crates/quoin-change-assurance" }
 quoin-catalog = { path = "crates/quoin-catalog" }

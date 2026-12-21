@@ -3160,6 +3160,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "quoin-affected"
+version = "0.44.0"
+dependencies = [
+ "ix-trace-rs",
+ "quoin-dossier",
+ "quoin-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "quoin-anomaly"
 version = "0.44.0"
 dependencies = [
@@ -3252,6 +3265,7 @@ dependencies = [
  "ix-cli-kit",
  "ix-trace-rs",
  "quire-fixtures",
+ "quoin-affected",
  "quoin-anomaly",
  "quoin-assurance",
  "quoin-auditor",
