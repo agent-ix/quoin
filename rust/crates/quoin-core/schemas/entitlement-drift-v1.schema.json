@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/quoin/entitlement-drift-v1.schema.json",
+  "title": "Quoin entitlement drift v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "current", "previous", "row_changes", "access_changes", "binding_changes"],
+  "properties": {
+    "schema": { "const": "quoin.entitlement-drift/v1" },
+    "current": { "$ref": "#/$defs/point" },
+    "previous": { "anyOf": [{ "$ref": "#/$defs/point" }, { "type": "null" }] },
+    "row_changes": { "type": "array", "items": { "$ref": "#/$defs/rowChange" } },
+    "access_changes": { "type": "array", "items": { "$ref": "#/$defs/accessChange" } },
+    "binding_changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["before", "after"],
+        "properties": {
+          "before": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/grant/properties/asset" },
+          "after": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/grant/properties/asset" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "known_at", "sources", "bindings", "approved", "configured", "grant_origins",
+        "membership_origins", "account_restrictions", "findings"
+      ],
+      "properties": {
+        "known_at": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/instant" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/sourceEvidence" } },
+        "bindings": { "type": "array", "items": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/grant/properties/asset" } },
+        "approved": { "$ref": "#/$defs/accessReport" },
+        "configured": { "$ref": "#/$defs/accessReport" },
+        "grant_origins": { "type": "object", "additionalProperties": { "$ref": "#/$defs/rowOrigin" } },
+        "membership_origins": { "type": "array", "items": { "$ref": "#/$defs/membershipOrigin" } },
+        "account_restrictions": { "type": "object", "additionalProperties": { "enum": ["disabled", "uncertain"] } },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_authority", "source_kind"],
+      "properties": {
+        "source_authority": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/token" },
+        "source_kind": { "$ref": "entitlement-snapshot-v1.schema.json#/properties/source_kind" }
+      }
+    },
+    "sourceEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "coverage", "snapshot"],
+      "properties": {
+        "source": { "$ref": "#/$defs/source" },
+        "coverage": { "enum": ["complete", "partial", "stale", "unavailable"] },
+        "snapshot": { "anyOf": [{ "$ref": "entitlement-snapshot-v1.schema.json" }, { "type": "null" }] }
+      }
+    },
+    "rowOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "export_id", "row_id"],
+      "properties": {
+        "source": { "$ref": "#/$defs/source" },
+        "export_id": { "type": "string" },
+        "row_id": { "type": "string" }
+      }
+    },
+    "membershipOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group", "member", "origin"],
+      "properties": {
+        "group": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
+        "member": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
+        "origin": { "$ref": "#/$defs/rowOrigin" }
+      }
+    },
+    "accessKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["principal", "security_asset", "action"],
+      "properties": {
+        "principal": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
+        "security_asset": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
+        "action": { "type": "string" }
+      }
+    },
+    "decision": { "enum": ["allow", "deny", "unknown"] },
+    "accessReport": {
+      "type": "object",
+      "required": ["schema", "request", "policy", "members", "decisions", "absence", "supporting_paths", "inputs", "gaps", "truncation", "status"],
+      "properties": {
+        "schema": { "const": "quoin.effective-access/v1" },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["principal", "target", "action", "decision", "candidates"],
+            "properties": {
+              "decision": { "$ref": "#/$defs/decision" },
+              "candidates": { "type": "array" }
+            }
+          }
+        },
+        "absence": { "$ref": "#/$defs/decision" },
+        "status": { "enum": ["complete", "partial"] }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": [
+          "overdue_membership", "orphaned_account", "principal_missing_from_directory",
+          "widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven"
+        ] },
+        "edge": { "$ref": "#/$defs/membershipOrigin" },
+        "principal": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
+        "source": { "$ref": "#/$defs/source" },
+        "export_id": { "type": "string" },
+        "origin": { "$ref": "#/$defs/rowOrigin" },
+        "access": { "$ref": "#/$defs/accessKey" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "overdue_membership" } } }, "then": { "required": ["edge"] } },
+        { "if": { "properties": { "kind": { "const": "orphaned_account" } } }, "then": { "required": ["principal", "source", "export_id"] } },
+        { "if": { "properties": { "kind": { "const": "principal_missing_from_directory" } } }, "then": { "required": ["principal", "origin"] } },
+        { "if": { "properties": { "kind": { "enum": ["widened_permission", "missing_configured_permission", "missing_removal", "withdrawal_unproven"] } } }, "then": { "required": ["access"] } }
+      ]
+    },
+    "accessChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["access", "governed_asset", "before", "after", "change"],
+      "properties": {
+        "access": { "$ref": "#/$defs/accessKey" },
+        "governed_asset": { "anyOf": [{ "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" }, { "type": "null" }] },
+        "before": { "$ref": "#/$defs/decision" },
+        "after": { "$ref": "#/$defs/decision" },
+        "change": { "enum": ["added", "removed", "removal_unproven", "decision_changed"] }
+      },
+      "if": { "properties": { "change": { "const": "removed" } } },
+      "then": { "properties": { "before": { "const": "allow" }, "after": { "const": "deny" } } }
+    },
+    "rowChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "id", "before", "after", "change"],
+      "properties": {
+        "source": { "$ref": "#/$defs/source" },
+        "id": { "type": "string" },
+        "before": { "$ref": "#/$defs/rowValue" },
+        "after": { "$ref": "#/$defs/rowValue" },
+        "change": { "enum": ["added", "changed", "removed", "removal_unproven"] }
+      }
+    },
+    "rowValue": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "row"],
+          "properties": {
+            "kind": { "enum": ["account", "membership", "grant"] },
+            "row": { "type": "object" }
+          },
+          "allOf": [
+            { "if": { "properties": { "kind": { "const": "account" } } }, "then": { "properties": { "row": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/account" } } } },
+            { "if": { "properties": { "kind": { "const": "membership" } } }, "then": { "properties": { "row": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/membership" } } } },
+            { "if": { "properties": { "kind": { "const": "grant" } } }, "then": { "properties": { "row": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/grant" } } } }
+          ]
+        }
+      ]
+    }
+  }
+}

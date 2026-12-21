@@ -36,7 +36,9 @@ cutoff, a bounded [FR-268](./FR-268-effective-access.md) operational query and
 the local members of the corresponding approved corpus. A comparison can
 also name an earlier effective time, its knowledge cutoff and approved
 members. The same tenant, query direction, seed and traversal limits apply
-to both points.
+to both points. An evaluation requires at least one expected directory and
+includes every directory authority supplied for its tenant. A named directory
+with no eligible observation is unavailable.
 
 ## Behavior
 
@@ -60,7 +62,18 @@ to both points.
   Quoin verifies the two record kinds and the Security tenant, and refuses
   conflicting bindings within one point. A change of binding between
   points has its own finding and prevents an access-removal conclusion
-  from comparing the two identities.
+  from comparing the two identities. When an authored AccessGroup resolves,
+  its declared tenant governs the projected group. If that group has no
+  usable tenant, the path cannot establish an allow. A group known only from
+  the selected directory records uses those records' tenant.
+- When a fresh directory reports a principal disabled, Quoin SHALL block
+  an otherwise applicable configured allowance if every expected directory
+  is fresh and complete and no other fresh directory reports that principal
+  as active or orphaned. If coverage is incomplete or fresh observations
+  disagree about whether the account is disabled, Quoin SHALL mark that
+  allowance unknown. The original paths, observed grants, account states,
+  and reason for the adjusted decision remain visible. An account-state
+  change alone cannot establish removal of the underlying permission.
 - When comparing approved with configured access, Quoin SHALL identify
   configured allows outside approved access, expected removals that
   still leave configured access, and approved access missing from covered
@@ -74,29 +87,42 @@ to both points.
   establishes effective removal when the configured result denies or
   excludes the permission, the relevant bindings agree, the sources are
   fresh and complete, and the FR-268 traversal is complete. An independent
-  surviving access path prevents a removal result.
+  surviving access path prevents a removal result. An approved withdrawal
+  with a changed asset binding, incomplete evidence, or an account-state
+  adjustment is unproven.
 
 ## Outputs
 
 `quoin entitlement-snapshots --request <file> --module <root>` and the Rust
-API return `quoin.entitlement-drift/v1` JSON with the selected dated exports,
-source gaps, approved and configured FR-268 reports, drift findings, and
-optional row and effective-decision changes. Each projected grant witness
-can be joined to its original source and row key. The report is an input
-to release change assurance and access review. The caller supplies local
-exports and module roots. The reader does not poll providers or make
-review, carry-forward or closure decisions.
+API return a [`quoin.entitlement-drift/v1` report](../../rust/crates/quoin-core/schemas/entitlement-drift-v1.schema.json).
+The caller supplies local exports and module roots. Dossier consumes the
+report as evidence for PLAT-2371 release comparison and owns the
+carry-forward decision. Access review can use the same output.
+
+| Field | Meaning |
+| --- | --- |
+| `current`, `previous` | The configured and approved queries at the requested times. `previous` is null for a single-point query. The configured decision includes account-state adjustments. Candidate paths still describe the observed entitlement. |
+| `sources` | Expected authorities at each point, effective coverage (`complete`, `partial`, `stale`, `unavailable`), and selected original exports. An unavailable source has a null snapshot. |
+| `grant_origins`, `membership_origins` | Original source authority, export ID and row ID for the configured path edges. |
+| `account_restrictions` | Qualified principals for which a fresh directory reports a disabled account. `disabled` means covered and uncontradicted. `uncertain` means incomplete or conflicting directory evidence. These restrictions only adjust allowances. |
+| `findings` | Point-level discrepancies. `missing_removal` means approval withdrew while access remained allowed. `withdrawal_unproven` means the observed configuration cannot establish that the withdrawal took effect. |
+| `row_changes` | Selected export record changes. An omitted row is `removed` with a fresh complete later export and `removal_unproven` otherwise. A changed row carries its complete previous and current values. Row removal alone does not establish loss of effective access. |
+| `access_changes` | Decision transitions by qualified principal, Security asset and verb. Each carries `before`, `after`, and a `change`. `removed` is a proven loss of a previous allowance. `removal_unproven` means a previous allowance cannot be shown to have ended. `added` is a covered deny-to-allow transition with a stable binding. `decision_changed` carries other unequal decisions. Unchanged decisions are absent from this list. |
+| `binding_changes` | Previous and current qualified GovernedAsset/Security asset pairs for each changed link. Affected access changes carry a null `governed_asset` because there is no stable pair across both points. |
+
+An unknown decision or an unproven withdrawal is insufficient evidence for
+closure. Coverage and binding evidence apply to the requested tenant and scope.
 
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-270-AC-1 | A directory and three application export kinds pass the v1 schema and importer. Unknown fields, wrong versions, invalid UTC ordering and row/source mismatches are rejected with no accepted export. | Test |
-| FR-270-AC-2 | Reordered reingestion is idempotent, conflicting duplicates are rejected, and selecting at two effective or knowledge times returns their distinct authoritative observations without admitting later captures. | Test |
-| FR-270-AC-3 | Configured membership and grant paths resolve through FR-268 to qualified Security assets. Distinct inventory identities remain distinct even when their local IDs collide. An invalid pair is rejected and a changed valid pair yields binding drift. | Test |
-| FR-270-AC-4 | The report identifies an overdue membership, an orphaned account, a newly widened permission and an approved withdrawal with surviving configured access. A grant-only change appears while the approved revision stays fixed. | Test |
-| FR-270-AC-5 | A partially observed, stale or absent export leaves removal unproven. Fresh complete evidence proves removal at the exact revocation boundary only after the last independent path stops. The original revoked row remains in the report. | Test |
-| FR-270-AC-6 | The offline CLI consumes the dated exports and module-backed approved snapshots, emits the reusable comparison report with source identifiers and path witnesses, and returns no report for an invalid request. | Test |
+| FR-270-AC-2 | Reordered reingestion is idempotent and conflicting duplicates are rejected. Equal IDs and times in distinct tenant or source populations remain separate. For observations at the same effective time, selection uses the latest capture at or before the cutoff. | Test |
+| FR-270-AC-3 | Configured membership and grant paths resolve through FR-268 to qualified Security assets. Distinct inventory identities remain distinct even when their local IDs collide. A known foreign-tenant group confers no access. An invalid asset pair is rejected and a changed valid pair yields binding drift. | Test |
+| FR-270-AC-4 | The report identifies an overdue membership, an orphaned account, a newly widened permission and an approved withdrawal with surviving configured access. A grant-only change appears while the approved revision stays fixed. A covered disabled account's eligible grant yields deny with the candidate retained, and conflicting directory states yield unknown. | Test |
+| FR-270-AC-5 | A partially observed, stale or absent export leaves a previous allowance's removal unproven. Omitting required directory authorities is rejected. Changed asset bindings and account restrictions cannot establish a withdrawal. Fresh complete evidence proves removal at the exact revocation boundary only after the last independent path stops. The original revoked row remains in the report. | Test |
+| FR-270-AC-6 | A release consumer validates the offline CLI report against the report schema and distinguishes proven removal, unproven withdrawal, unknown configured decisions and changed bindings. The CLI includes source identifiers and path witnesses and returns no report for an invalid request. | Test |
 
 ## Dependencies
 
