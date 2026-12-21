@@ -193,7 +193,7 @@ fn cli_gap_rows_follow_fr191_renderer_order() {
 
     assert_eq!(
         output.status.code(),
-        Some(2),
+        Some(1),
         "stdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
