@@ -557,6 +557,7 @@ mod tests {
         .unwrap();
         let inputs = Inputs {
             scope: temp.path().to_owned(),
+            scope_identity: None,
             modules: Vec::new(),
             clause_bindings: Vec::new(),
             security_control_clauses: Vec::new(),

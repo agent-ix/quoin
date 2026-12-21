@@ -24,6 +24,7 @@ fn write(work: &Path, path: &str, text: &str) {
 
 #[trace("FR-249-AC-10")]
 #[trace("FR-249-AC-11")]
+#[trace("FR-249-AC-12")]
 #[test]
 fn submission_generates_security_rows_and_package_status_from_authored_records() {
     let work = tempfile::tempdir().unwrap();
@@ -50,7 +51,7 @@ fn submission_generates_security_rows_and_package_status_from_authored_records()
     write(
         work.path(),
         "spec/role.md",
-        "---\nid: ROLE-1\ntitle: Operator\ntype: role\nrelationships:\n  - {target: PERM-1, type: grants}\n---\n",
+        "---\nid: ROLE-1\ntitle: Operator\ntype: role\nrelationships:\n  - {target: ix://CUSTOMER/APP/spec/permission/PERM-1, type: grants}\n---\n",
     );
     write(
         work.path(),
@@ -70,7 +71,7 @@ fn submission_generates_security_rows_and_package_status_from_authored_records()
     write(
         work.path(),
         "spec/connection.md",
-        "---\nid: CONN-1\ntitle: Service transfer\ntype: connection\nrelationships:\n  - {target: CLASS-1, type: carries}\n---\n",
+        "---\nid: CONN-1\ntitle: Service transfer\ntype: connection\nrelationships:\n  - {target: ix://customer/app/spec/classification/CLASS-1, type: carries}\n---\n",
     );
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args([
@@ -80,6 +81,8 @@ fn submission_generates_security_rows_and_package_status_from_authored_records()
             "1.0",
             "--scope",
             work.path().to_str().unwrap(),
+            "--scope-identity",
+            "customer/app",
             "--module",
             work.path().join("module").to_str().unwrap(),
             "--submission",

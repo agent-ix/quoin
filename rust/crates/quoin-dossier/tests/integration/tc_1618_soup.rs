@@ -68,6 +68,7 @@ impl quoin_dossier::MatrixSource for NoMatrix {
 fn inputs(repo: &Path) -> Inputs {
     Inputs {
         scope: repo.to_path_buf(),
+        scope_identity: None,
         modules: Vec::new(),
         clause_bindings: Vec::new(),
         security_control_clauses: Vec::new(),

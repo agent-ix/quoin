@@ -63,6 +63,8 @@ pub struct SecurityControlsSource {
     /// Typed authored `control`, `role`, `permission`, `audit_event`,
     /// `data_classification`, `connection` and `data_sink` records.
     pub records: quoin_quire::records::Corpus,
+    /// Caller-declared package identity for FR-085 qualified-edge resolution.
+    pub member_identity: Option<String>,
 }
 
 /// The two discharge source forms, preserving their supplied order.

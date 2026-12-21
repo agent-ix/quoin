@@ -67,6 +67,11 @@ fn selectors(command: Command) -> Command {
             "DIR",
             "Repository scope the records are read from",
         ))
+        .arg(one(
+            "scope-identity",
+            "ORG/REPO",
+            "Caller-declared FR-085 identity of the selected one-member source; without it, qualified edges use lexical trailing-ID resolution",
+        ))
         .arg(many(
             "module",
             "PATH",
@@ -499,7 +504,10 @@ fn security_controls_source(
         source: "security-controls records".to_owned(),
         detail: format!("failed to read security records: {error}"),
     })?;
-    Ok(quoin_dossier::SecurityControlsSource { records })
+    Ok(quoin_dossier::SecurityControlsSource {
+        records,
+        member_identity: inputs.scope_identity.clone(),
+    })
 }
 
 /// Run against `registry`; a registry that could not be built is exit 2, so a
@@ -551,6 +559,7 @@ fn execute(
     let out = PathBuf::from(text(arguments, "out").unwrap_or_else(|| DEFAULT_OUT.to_owned()));
     let inputs = Inputs {
         scope: scope_path(arguments),
+        scope_identity: text(arguments, "scope-identity"),
         modules,
         clause_bindings: paths(arguments, "clause-binding"),
         security_control_clauses: Vec::new(),

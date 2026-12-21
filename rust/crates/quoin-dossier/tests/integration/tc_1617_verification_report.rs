@@ -36,6 +36,7 @@ fn fixture() -> PathBuf {
 fn inputs() -> Inputs {
     Inputs {
         scope: fixture(),
+        scope_identity: None,
         modules: vec![fixture()],
         clause_bindings: Vec::new(),
         security_control_clauses: Vec::new(),

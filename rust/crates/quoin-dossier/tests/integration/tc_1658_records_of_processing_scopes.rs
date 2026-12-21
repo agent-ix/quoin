@@ -187,6 +187,7 @@ fn record(id: &str, kind: &str, scope_target: Option<&str>) -> String {
 fn input(work: &std::path::Path, module: &std::path::Path) -> Inputs {
     Inputs {
         scope: work.to_path_buf(),
+        scope_identity: None,
         modules: vec![module.to_path_buf()],
         clause_bindings: Vec::new(),
         security_control_clauses: Vec::new(),

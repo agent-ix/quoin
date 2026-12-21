@@ -19,7 +19,6 @@ use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
 use ix_trace_rs::implements;
 
 const DOCUMENT_ID: &str = "DOS-SEC";
-const REPOSITORY_NAMESPACE: &str = "agent-ix/quoin";
 const NOT_STATED: &str = "not stated";
 const NONE_IN_SCOPE: &str = "None in the selected scope.\n\n";
 
@@ -53,9 +52,14 @@ impl Generator for SecurityControlsGenerator {
     #[implements("FR-249-AC-9")]
     #[implements("FR-249-AC-10")]
     #[implements("FR-249-AC-11")]
+    #[implements("FR-249-AC-12")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         let source = (self.0)(inputs)?;
-        render_security_controls_with_clauses(&source.records, &inputs.security_control_clauses)
+        render_security_controls_with_clauses(
+            &source.records,
+            &inputs.security_control_clauses,
+            source.member_identity.as_deref(),
+        )
     }
 }
 
@@ -67,7 +71,7 @@ impl Generator for SecurityControlsGenerator {
 /// unreadable or malformed inputs.
 #[cfg(test)]
 pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, SourceFailure> {
-    render_security_controls_with_clauses(corpus, &[])
+    render_security_controls_with_clauses(corpus, &[], None)
 }
 
 #[implements("FR-249-AC-1")]
@@ -82,6 +86,7 @@ pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, Sou
 fn render_security_controls_with_clauses(
     corpus: &Corpus,
     required_clauses: &[String],
+    member_identity: Option<&str>,
 ) -> Result<Generated, SourceFailure> {
     if let Some(failure) = unusable_input("security-controls records", corpus) {
         return Err(failure);
@@ -107,11 +112,18 @@ fn render_security_controls_with_clauses(
     let mut body = String::from("# Security controls, access and data flows\n\n");
     let mut gaps = Vec::new();
     render_controls(&controls, &mut body, &mut gaps);
-    render_roles(&roles, &permissions, &mut body, &mut gaps);
-    render_permissions(&permissions, &roles, &mut body, &mut gaps);
+    render_roles(&roles, &permissions, member_identity, &mut body, &mut gaps);
+    render_permissions(&permissions, &roles, member_identity, &mut body, &mut gaps);
     render_audit_events(&audit_events, &mut body, &mut gaps);
     render_classifications(&classifications, &mut body);
-    render_flows(&flows, &controls, &classifications, &mut body, &mut gaps);
+    render_flows(
+        &flows,
+        &controls,
+        &classifications,
+        member_identity,
+        &mut body,
+        &mut gaps,
+    );
     render_unmapped_clauses(&controls, required_clauses, &mut gaps);
     Ok(Generated {
         body,
@@ -196,6 +208,7 @@ fn render_controls(controls: &[&Document], body: &mut String, gaps: &mut Vec<Gap
 fn render_roles(
     roles: &[&Document],
     permissions: &[&Document],
+    member_identity: Option<&str>,
     body: &mut String,
     gaps: &mut Vec<Gap>,
 ) {
@@ -216,7 +229,8 @@ fn render_roles(
         .collect::<BTreeSet<_>>();
     for role in roles {
         let authored_grants = edge_targets(role, "grants");
-        let (grants, unresolved) = resolve_targets(&authored_grants, &permission_ids);
+        let (grants, unresolved) =
+            resolve_targets(&authored_grants, &permission_ids, member_identity);
         let _ = writeln!(
             body,
             "| {} | {} | {} |",
@@ -253,6 +267,7 @@ fn render_roles(
 fn render_permissions(
     permissions: &[&Document],
     roles: &[&Document],
+    member_identity: Option<&str>,
     body: &mut String,
     gaps: &mut Vec<Gap>,
 ) {
@@ -272,7 +287,11 @@ fn render_permissions(
         .collect::<BTreeSet<_>>();
     let mut granted_by: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for role in roles {
-        let (grants, _) = resolve_targets(&edge_targets(role, "grants"), &permission_ids);
+        let (grants, _) = resolve_targets(
+            &edge_targets(role, "grants"),
+            &permission_ids,
+            member_identity,
+        );
         for target in grants {
             granted_by.entry(target).or_default().push(role.id.clone());
         }
@@ -360,6 +379,7 @@ fn render_flows(
     flows: &[&Document],
     controls: &[&Document],
     classifications: &[&Document],
+    member_identity: Option<&str>,
     body: &mut String,
     gaps: &mut Vec<Gap>,
 ) {
@@ -377,9 +397,18 @@ fn render_flows(
         .iter()
         .map(|classification| classification.id.as_str())
         .collect::<BTreeSet<_>>();
+    let flow_ids = flows
+        .iter()
+        .map(|flow| flow.id.as_str())
+        .collect::<BTreeSet<_>>();
     let mut protected_by: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for control in controls {
-        for target in edge_targets(control, "protects") {
+        let (targets, _) = resolve_targets(
+            &edge_targets(control, "protects"),
+            &flow_ids,
+            member_identity,
+        );
+        for target in targets {
             protected_by
                 .entry(target)
                 .or_default()
@@ -391,7 +420,8 @@ fn render_flows(
     );
     for flow in flows {
         let authored_carries = edge_targets(flow, "carries");
-        let (carries, unresolved) = resolve_targets(&authored_carries, &classification_ids);
+        let (carries, unresolved) =
+            resolve_targets(&authored_carries, &classification_ids, member_identity);
         let protecting = protected_by
             .get(&flow.id)
             .map_or_default(|ids| ids.iter().cloned().collect::<Vec<_>>());
@@ -571,11 +601,16 @@ fn edge_targets(document: &Document, relation: &str) -> Vec<String> {
     targets
 }
 
-fn resolve_targets(targets: &[String], available: &BTreeSet<&str>) -> (Vec<String>, Vec<String>) {
+#[implements("FR-249-AC-12")]
+fn resolve_targets(
+    targets: &[String],
+    available: &BTreeSet<&str>,
+    member_identity: Option<&str>,
+) -> (Vec<String>, Vec<String>) {
     let mut resolved = Vec::new();
     let mut unresolved = Vec::new();
     for target in targets {
-        if let Some(id) = local_target_id(target, available) {
+        if let Some(id) = local_target_id(target, available, member_identity) {
             resolved.push(id);
         } else {
             unresolved.push(target.clone());
@@ -584,13 +619,29 @@ fn resolve_targets(targets: &[String], available: &BTreeSet<&str>) -> (Vec<Strin
     (resolved, unresolved)
 }
 
-fn local_target_id(target: &str, available: &BTreeSet<&str>) -> Option<String> {
+#[implements("FR-249-AC-12")]
+fn local_target_id(
+    target: &str,
+    available: &BTreeSet<&str>,
+    member_identity: Option<&str>,
+) -> Option<String> {
     let id = if let Some(uri) = target.strip_prefix("ix://") {
-        let (namespace, id) = uri.rsplit_once('/')?;
-        if namespace != REPOSITORY_NAMESPACE || !valid_target_component(id) {
+        let parts = uri.split('/').collect::<Vec<_>>();
+        if parts.len() < 3 || parts.iter().any(|part| !valid_target_component(part)) {
             return None;
         }
-        id
+        if let Some(identity) = member_identity {
+            let (org, repo) = identity.split_once('/')?;
+            if !valid_target_component(org)
+                || !valid_target_component(repo)
+                || repo.contains('/')
+                || !parts[0].eq_ignore_ascii_case(org)
+                || !parts[1].eq_ignore_ascii_case(repo)
+            {
+                return None;
+            }
+        }
+        parts.last()?
     } else {
         if !valid_target_component(target) {
             return None;
@@ -598,6 +649,17 @@ fn local_target_id(target: &str, available: &BTreeSet<&str>) -> Option<String> {
         target
     };
     available.contains(id).then(|| id.to_owned())
+}
+
+#[cfg(test)]
+#[trace("FR-249-AC-12")]
+#[test]
+fn qualified_target_without_member_identity_uses_lexical_trailing_id() {
+    let available = BTreeSet::from(["PERM-1"]);
+    assert_eq!(
+        local_target_id("ix://foreign/repository/spec/PERM-1", &available, None),
+        Some("PERM-1".to_owned())
+    );
 }
 
 fn valid_target_component(target: &str) -> bool {
@@ -951,6 +1013,7 @@ mod tests {
     }
 
     #[trace("FR-249-AC-8")]
+    #[trace("FR-249-AC-12")]
     #[test]
     fn unresolved_grant_and_flow_targets_are_not_rendered_as_resolved() {
         let generated = render_security_controls(&corpus(vec![
@@ -1011,80 +1074,84 @@ mod tests {
     fn repository_qualified_targets_do_not_collapse_to_same_id_records() {
         let grant = "ix://agent-ix/other-repo/PERM-1";
         let carried = "ix://agent-ix/other-repo/CLASS-1";
-        let local_grant = "ix://agent-ix/quoin/PERM-1";
-        let local_carried = "ix://agent-ix/quoin/CLASS-1";
-        let malformed_grant = "ix://agent-ix/quoin/extra/PERM-1";
-        let malformed_carried = "ix://agent-ix/quoin/extra/CLASS-1";
-        let generated = render_security_controls(&corpus(vec![
-            control(
-                "CTRL-1",
-                &[("s/a@1", "X")],
-                "effective",
-                &[("FR-1", "implements"), ("CONN-2", "protects")],
-            ),
-            audit_event(),
-            document(
-                "ROLE-1",
-                "role",
-                json!({
-                    "title": "Clinician",
-                    "relationships": [{"target": grant, "type": "grants"}]
-                }),
-                &[("PERM-1", "grants")],
-            ),
-            document(
-                "ROLE-2",
-                "role",
-                json!({
-                    "title": "Local clinician",
-                    "relationships": [{"target": local_grant, "type": "grants"}]
-                }),
-                &[("PERM-1", "grants")],
-            ),
-            document(
-                "ROLE-3",
-                "role",
-                json!({
-                    "title": "Malformed clinician",
-                    "relationships": [{"target": malformed_grant, "type": "grants"}]
-                }),
-                &[("PERM-1", "grants")],
-            ),
-            document("PERM-1", "permission", json!({"title": "Read chart"}), &[]),
-            document(
-                "CLASS-1",
-                "data_classification",
-                json!({"title": "Internal"}),
-                &[],
-            ),
-            document(
-                "CONN-1",
-                "connection",
-                json!({
-                    "title": "Guarded",
-                    "relationships": [{"target": carried, "type": "carries"}]
-                }),
-                &[("CLASS-1", "carries")],
-            ),
-            document(
-                "CONN-2",
-                "connection",
-                json!({
-                    "title": "Locally qualified",
-                    "relationships": [{"target": local_carried, "type": "carries"}]
-                }),
-                &[("CLASS-1", "carries")],
-            ),
-            document(
-                "CONN-3",
-                "connection",
-                json!({
-                    "title": "Malformed qualification",
-                    "relationships": [{"target": malformed_carried, "type": "carries"}]
-                }),
-                &[("CLASS-1", "carries")],
-            ),
-        ]))
+        let local_grant = "ix://CUSTOMER/APP/spec/PERM-1";
+        let local_carried = "ix://customer/app/contracts/CLASS-1";
+        let malformed_grant = "ix://customer//PERM-1";
+        let malformed_carried = "ix://customer/app/CLASS-1?query";
+        let generated = render_security_controls_with_clauses(
+            &corpus(vec![
+                control(
+                    "CTRL-1",
+                    &[("s/a@1", "X")],
+                    "effective",
+                    &[("FR-1", "implements"), ("CONN-2", "protects")],
+                ),
+                audit_event(),
+                document(
+                    "ROLE-1",
+                    "role",
+                    json!({
+                        "title": "Clinician",
+                        "relationships": [{"target": grant, "type": "grants"}]
+                    }),
+                    &[("PERM-1", "grants")],
+                ),
+                document(
+                    "ROLE-2",
+                    "role",
+                    json!({
+                        "title": "Local clinician",
+                        "relationships": [{"target": local_grant, "type": "grants"}]
+                    }),
+                    &[("PERM-1", "grants")],
+                ),
+                document(
+                    "ROLE-3",
+                    "role",
+                    json!({
+                        "title": "Malformed clinician",
+                        "relationships": [{"target": malformed_grant, "type": "grants"}]
+                    }),
+                    &[("PERM-1", "grants")],
+                ),
+                document("PERM-1", "permission", json!({"title": "Read chart"}), &[]),
+                document(
+                    "CLASS-1",
+                    "data_classification",
+                    json!({"title": "Internal"}),
+                    &[],
+                ),
+                document(
+                    "CONN-1",
+                    "connection",
+                    json!({
+                        "title": "Guarded",
+                        "relationships": [{"target": carried, "type": "carries"}]
+                    }),
+                    &[("CLASS-1", "carries")],
+                ),
+                document(
+                    "CONN-2",
+                    "connection",
+                    json!({
+                        "title": "Locally qualified",
+                        "relationships": [{"target": local_carried, "type": "carries"}]
+                    }),
+                    &[("CLASS-1", "carries")],
+                ),
+                document(
+                    "CONN-3",
+                    "connection",
+                    json!({
+                        "title": "Malformed qualification",
+                        "relationships": [{"target": malformed_carried, "type": "carries"}]
+                    }),
+                    &[("CLASS-1", "carries")],
+                ),
+            ]),
+            &[],
+            Some("customer/app"),
+        )
         .unwrap();
 
         assert!(
@@ -1155,6 +1222,7 @@ mod tests {
         let generated = render_security_controls_with_clauses(
             &records,
             &["set/a@1 A".to_owned(), "set/a@1 B".to_owned()],
+            None,
         )
         .unwrap();
         assert_eq!(

@@ -32,6 +32,8 @@ pub struct DocumentSpec {
 pub struct Inputs {
     /// The repository scope the records are read from.
     pub scope: PathBuf,
+    /// Caller-declared FR-085 package identity of the selected one-member source.
+    pub scope_identity: Option<String>,
     /// Module roots to resolve record types in.
     pub modules: Vec<PathBuf>,
     /// Clause-binding reports.

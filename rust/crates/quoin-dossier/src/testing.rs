@@ -76,6 +76,7 @@ pub(crate) fn doc(kind: &'static str, id: &'static str, needs_as_of: bool) -> Do
 pub(crate) fn inputs() -> Inputs {
     Inputs {
         scope: PathBuf::from("."),
+        scope_identity: None,
         modules: Vec::new(),
         clause_bindings: Vec::new(),
         security_control_clauses: Vec::new(),
