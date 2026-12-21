@@ -53,9 +53,11 @@ rule requires, whether recovery is complete, or whether an incident is closed.
   record reader SHALL reject a reordered header as a source failure (exit 3), before DOS-INC is written. The renderer
   reads cells by column name after typed validation. An empty value is written `not stated`. With no incident the
   sections say `None in the selected scope.` and with no rows `None recorded.`; no incident in scope is not a gap.
-- A corrective-action relationship addresses an incident only when its target is exactly the incident's bare id.
-  A repository-qualified target is not reduced to its final path segment; a reference to an external incident with the
-  same id SHALL NOT be attributed to a local incident.
+- A corrective-action relationship addresses an incident when its target is exactly the incident's bare id, or when
+  it is `ix://<organization>/<repository>/<incident-id>` and `<organization>/<repository>` exactly matches the
+  selected scope's Git `origin` repository path. A repository-qualified target is not reduced to its final path
+  segment; a reference to an external repository's incident with the same id SHALL NOT be attributed to a local
+  incident.
 
 ### Gaps
 
@@ -78,7 +80,7 @@ rule requires, whether recovery is complete, or whether an incident is closed.
 |----|----------|--------------|
 | FR-251-AC-1 | An incident with a sent notice, a passed recovery step and a corrective action that addresses it renders all of them and adds no gap. | Test |
 | FR-251-AC-2 | A scope with no incident renders the empty sections and adds no gap. | Test |
-| FR-251-AC-3 | A notice with no sent time, a step with no check and result `passed`, a checked step with result `pending`, and a step with no check and result `pending` yield exactly one gap each in that order: notice not sent, recovery unchecked, recovery not passed, recovery unchecked. | Test |
+| FR-251-AC-3 | A notice with no sent time, a step with no check and result `passed`, a checked step with result `pending`, and a step with no check and result `pending` yield exactly one gap each. The generated gap list follows FR-191's order: notice not sent, recovery unchecked for both steps in row order, then recovery not passed. | Test |
 | FR-251-AC-4 | A corrective action that addresses another incident is not listed. | Test |
 | FR-251-AC-5 | Records with the exact Notices and Recovery header sequences from operational FR-007 render their values in the corresponding columns; a reordered header fails typed source validation with exit 3 and writes no DOS-INC file. | Test |
 | FR-251-AC-6 | Two runs give byte-identical bodies, and a malformed record is a source failure. | Test |

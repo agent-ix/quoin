@@ -7,8 +7,10 @@
 //! notices a regulation requires, or whether recovery is complete.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use ix_trace_rs::implements;
+use quoin_store::trusted_git;
 use quoin_quire::records::{Corpus, Document, Table};
 
 use crate::error::SourceFailure;
@@ -43,7 +45,8 @@ impl Generator for IncidentsGenerator {
 
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         let corpus = (self.0)(inputs)?;
-        render_incidents(&corpus)
+        let origin = git_origin(&inputs.scope);
+        render_incidents(&corpus, origin.as_deref())
     }
 }
 
@@ -59,7 +62,10 @@ impl Generator for IncidentsGenerator {
 #[implements("FR-251-AC-4")]
 #[implements("FR-251-AC-5")]
 #[implements("FR-251-AC-6")]
-pub(crate) fn render_incidents(corpus: &Corpus) -> Result<Generated, SourceFailure> {
+pub(crate) fn render_incidents(
+    corpus: &Corpus,
+    origin: Option<&str>,
+) -> Result<Generated, SourceFailure> {
     if let Some(failure) = unusable_input("incident records", corpus) {
         return Err(failure);
     }
@@ -77,7 +83,7 @@ pub(crate) fn render_incidents(corpus: &Corpus) -> Result<Generated, SourceFailu
 
     let mut body = String::from("# Incidents, notices and recovery\n\n");
     let mut gaps = Vec::new();
-    render_summary(&incidents, &actions, &mut body);
+    render_summary(&incidents, &actions, origin, &mut body);
     render_notices(&incidents, &mut body, &mut gaps);
     render_recovery(&incidents, &mut body, &mut gaps);
     render_timelines(&incidents, &mut body);
@@ -88,7 +94,12 @@ pub(crate) fn render_incidents(corpus: &Corpus) -> Result<Generated, SourceFailu
     })
 }
 
-fn render_summary(incidents: &[&Document], actions: &[&Document], body: &mut String) {
+fn render_summary(
+    incidents: &[&Document],
+    actions: &[&Document],
+    origin: Option<&str>,
+    body: &mut String,
+) {
     body.push_str("## Incidents\n\n");
     if incidents.is_empty() {
         body.push_str(NONE_IN_SCOPE);
@@ -101,7 +112,7 @@ fn render_summary(incidents: &[&Document], actions: &[&Document], body: &mut Str
     for incident in incidents {
         let addressing: Vec<String> = actions
             .iter()
-            .filter(|action| addresses(action, &incident.id))
+            .filter(|action| addresses(action, &incident.id, origin))
             .map(|action| match text(action, "stage") {
                 Some(stage) => format!("{} ({stage})", action.id),
                 None => action.id.clone(),
@@ -275,10 +286,12 @@ fn row_count(table: Option<&Table>) -> String {
 
 /// Whether a corrective action names this incident with `addresses`, in its
 /// frontmatter relationships or its `## Relationships` table. A target
-/// must be the exact bare incident id; repository-qualified references retain
-/// their identity and cannot accidentally match a local incident by suffix.
-fn addresses(action: &Document, incident: &str) -> bool {
-    let names = |target: &str| target.trim() == incident;
+/// must be the exact bare incident id or a repository-qualified reference to
+/// this repository's exact Git origin.
+fn addresses(action: &Document, incident: &str, origin: Option<&str>) -> bool {
+    let names = |target: &str| {
+        target.trim() == incident || qualified_target_matches(target, incident, origin)
+    };
     if action
         .frontmatter
         .get("relationships")
@@ -302,6 +315,49 @@ fn addresses(action: &Document, incident: &str) -> bool {
         column_value(table, row, "Verb") == "addresses"
             && names(&column_value(table, row, "Target"))
     })
+}
+
+fn git_origin(scope: &Path) -> Option<String> {
+    let origin = trusted_git::read(scope, &["config", "--local", "--get", "remote.origin.url"])?;
+    let origin = String::from_utf8(origin).ok()?;
+    let origin = origin.trim();
+    (!origin.is_empty() && !origin.contains('\r') && !origin.contains('\n'))
+        .then(|| origin.to_owned())
+}
+
+fn qualified_target_matches(target: &str, incident: &str, origin: Option<&str>) -> bool {
+    let Some(target) = target.trim().strip_prefix("ix://") else {
+        return false;
+    };
+    let Some((target_repo, target_id)) = target.rsplit_once('/') else {
+        return false;
+    };
+    target_id == incident
+        && origin
+            .and_then(git_origin_repo_path)
+            .is_some_and(|origin_repo| target_repo == origin_repo)
+}
+
+fn git_origin_repo_path(origin: &str) -> Option<&str> {
+    let path = if let Some((scheme, remainder)) = origin.split_once("://") {
+        if !matches!(scheme, "https" | "http" | "ssh" | "git") {
+            return None;
+        }
+        remainder.split_once('/')?.1
+    } else {
+        let (host, path) = origin.split_once(':')?;
+        if !host.contains('@') || host.contains('/') {
+            return None;
+        }
+        path
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let mut components = path.split('/');
+    let organization = components.next()?;
+    let repository = components.next()?;
+    (!organization.is_empty() && !repository.is_empty() && components.next().is_none())
+        .then_some(path)
 }
 
 fn text(document: &Document, field: &str) -> Option<String> {
@@ -437,8 +493,8 @@ mod tests {
                     "passed",
                 ]],
             ),
-            corrective_action("INC-1"),
-        ]))
+            corrective_action("ix://example-org/example-kb/INC-1"),
+        ]), Some("https://github.com/example-org/example-kb.git"))
         .unwrap();
         assert!(
             generated
@@ -464,7 +520,7 @@ mod tests {
     #[trace("FR-251-AC-2")]
     #[test]
     fn an_empty_scope_renders_none_and_raises_no_gap() {
-        let generated = render_incidents(&corpus(Vec::new())).unwrap();
+        let generated = render_incidents(&corpus(Vec::new()), None).unwrap();
         assert!(
             generated
                 .body
@@ -483,7 +539,7 @@ mod tests {
     #[trace("FR-251-AC-3")]
     #[test]
     fn an_unsent_notice_and_unchecked_or_unpassed_steps_raise_their_gaps() {
-        let generated = render_incidents(&corpus(vec![incident(
+        let mut generated = render_incidents(&corpus(vec![incident(
             &[&["Regulator", "regulator", "2026-01-15T09:00Z", "", "Filing"]],
             &[
                 &["Restart workers", "2026-01-14T09:40Z", "", "passed"],
@@ -495,8 +551,9 @@ mod tests {
                 ],
                 &["Rebuild index", "2026-01-14T12:00Z", "", "pending"],
             ],
-        )]))
+        )]), None)
         .unwrap();
+        crate::gap::sort_gaps(&mut generated.gaps);
         assert_eq!(
             kinds_and_subjects(&generated),
             [
@@ -506,12 +563,12 @@ mod tests {
                     "INC-1: Restart workers".to_owned()
                 ),
                 (
-                    "incident_recovery_not_passed",
-                    "INC-1: Replay uploads".to_owned()
-                ),
-                (
                     "incident_recovery_unchecked",
                     "INC-1: Rebuild index".to_owned()
+                ),
+                (
+                    "incident_recovery_not_passed",
+                    "INC-1: Replay uploads".to_owned()
                 ),
             ]
         );
@@ -546,7 +603,7 @@ mod tests {
             incident(&[], &[]),
             external_action,
             external_frontmatter,
-        ]))
+        ], Some("https://github.com/example-org/example-kb.git"))
         .unwrap();
         assert!(
             generated
@@ -567,7 +624,7 @@ mod tests {
             "relationships".to_owned(),
             json!([{"target": "INC-1", "type": "addresses"}]),
         );
-        let generated = render_incidents(&corpus(vec![incident(&[], &[]), action])).unwrap();
+        let generated = render_incidents(&corpus(vec![incident(&[], &[]), action]), None).unwrap();
         assert!(
             generated
                 .body
@@ -592,7 +649,7 @@ mod tests {
                 ]],
             ),
         );
-        let generated = render_incidents(&corpus(vec![ordered])).unwrap();
+        let generated = render_incidents(&corpus(vec![ordered]), None).unwrap();
         assert!(generated.body.contains(
             "| INC-1 | Customers | customer | 2026-01-14T15:12Z | 2026-01-14T10:05Z | Post |"
         ));
@@ -603,12 +660,12 @@ mod tests {
     fn rendering_is_deterministic_and_unusable_input_fails() {
         let records = || corpus(vec![incident(&[], &[])]);
         assert_eq!(
-            render_incidents(&records()).unwrap().body,
-            render_incidents(&records()).unwrap().body
+            render_incidents(&records(), None).unwrap().body,
+            render_incidents(&records(), None).unwrap().body
         );
         let mut broken = records();
         broken.malformed.push("spec/INC-2.md".into());
-        let failure = render_incidents(&broken).err().unwrap();
+        let failure = render_incidents(&broken, None).err().unwrap();
         assert_eq!(failure.source, "incident records");
     }
 }

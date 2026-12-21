@@ -175,3 +175,32 @@ fn real_cli_generation_is_deterministic_and_malformed_records_preserve_output() 
         "existing dossier output"
     );
 }
+
+#[trace("FR-251-AC-3")]
+#[test]
+fn cli_gap_rows_follow_fr191_renderer_order() {
+    let work = tempfile::tempdir().unwrap();
+    let module = incident_module(work.path());
+    let scope = work.path().join("scope");
+    prepare_scope(&scope, "Recipient | Kind | Due | Sent | Reference");
+    let record_path = scope.join("spec/INC-001.md");
+    let record = fs::read_to_string(&record_path).unwrap()
+        .replace("| Customers | customer | 2026-01-14T15:12Z | 2026-01-14T10:05Z | Status page |", "| Regulator | regulator | 2026-01-14T15:12Z |  | Filing |")
+        .replace("| Revert change | 2026-01-14T09:33Z | Error rate below target | passed |", "| Restart workers | 2026-01-14T09:33Z |  | passed |\n| Replay uploads | 2026-01-14T11:00Z | Error count zero | pending |\n| Rebuild index | 2026-01-14T12:00Z |  | pending |");
+    fs::write(record_path, record).unwrap();
+
+    let output = quoin(work.path(), &scope, &module);
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document = fs::read_to_string(scope.join("dossier/DOS-INC.md")).unwrap();
+    let gaps = document.split("## Gaps\n\n").nth(1).unwrap();
+    let notice = gaps.find("incident_notice_not_sent INC-001: Regulator").unwrap();
+    let restart = gaps.find("incident_recovery_unchecked INC-001: Restart workers").unwrap();
+    let rebuild = gaps.find("incident_recovery_unchecked INC-001: Rebuild index").unwrap();
+    let replay = gaps.find("incident_recovery_not_passed INC-001: Replay uploads").unwrap();
+    assert!(notice < restart && restart < rebuild && rebuild < replay, "{gaps}");
+}
