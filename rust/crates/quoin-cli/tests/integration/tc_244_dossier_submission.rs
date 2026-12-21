@@ -127,10 +127,13 @@ fn actual_ot_evaluation(work: &Path, root: &Path) -> PathBuf {
     for id in ids {
         if id == "PE-17" {
             clauses.push_str("  - id: PE-17\n    force: mandatory\n    applicability: {op: eq, dimension: clientEvidence, value: provided}\n");
+        } else if id == "AC-3(11)" {
+            clauses.push_str("  - id: AC-3(11)\n    force: mandatory\n    applicability: {op: eq, dimension: baseline, value: low}\n");
         } else {
             clauses.push_str(&format!("  - id: {id}\n    force: mandatory\n"));
         }
     }
+    clauses.push_str("  - id: SC-10\n    force: mandatory\n  - id: SI-8(2)\n    force: mandatory\n  - id: CA-8(1)\n    force: mandatory\n");
     fs::write(
         root.join("manifest.yaml"),
         "name: ot-test-module\nversion: 0.1.0\nclause_sets:\n  - sp800-53.yaml\n",
