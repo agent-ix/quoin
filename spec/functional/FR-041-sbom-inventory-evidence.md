@@ -57,10 +57,12 @@ summarise it and then re-derive what the summary lost.
 
 ### Identity is the purl, from wherever the format keeps it
 
-CycloneDX carries `purl` at the component; SPDX keeps it in
-`externalRefs[referenceType = purl]`. Reading `name` alone would give the same component two
-identities depending on which tool produced the document, and a binding is only as good as the
-identity it names.
+CycloneDX carries `purl` at the component; SPDX 2.3 keeps it in
+`externalRefs[referenceType = purl]`, while SPDX 3.0 JSON-LD carries it in
+`software_packageUrl` or an `externalIdentifier` of type `packageUrl`. Reading
+`name` alone would give the same component two identities depending on which
+tool produced the document, and a binding is only as good as the identity it
+names.
 
 Where a component carries neither purl nor name it is **dropped, not given one**. A fabricated symbol
 binds to nothing *and* inflates the count that proves the inventory is non-empty — it would make an
@@ -89,6 +91,18 @@ carry, and stating an obligation on one would let a failing suite discharge it.
 ### quoin does not generate the SBOM
 
 The consumer's CI produces it (ADR-0011 invariant 1). This reads what was produced.
+
+### SPDX 3.0 JSON-LD package declarations
+
+The reader accepts SPDX 3.0 JSON-LD with the versioned SPDX global context and
+reads `software_Package` elements from `@graph`. Package URL, package name and
+version are read from the package element. `suppliedBy` references an Agent
+element whose authored `name` is the supplier name. A package's declared
+licence is read from its `hasDeclaredLicense` relationship to a licensing
+element. Unresolved identities are not invented, and missing optional values
+remain absent. The resulting components have the same shape as the matching
+SPDX 2.3 packages, so the run adapter and SOUP promoter continue using this
+single reader.
 
 ### The reader exposes declared licences, and judges none
 
@@ -119,7 +133,7 @@ callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-041-AC-1 | A CycloneDX document yields one passing entry per component, identified by purl. | Test |
-| FR-041-AC-2 | An SPDX document is read through its purl external refs, not its package names. | Test |
+| FR-041-AC-2 | An SPDX 2.3 document is read through its purl external refs, and SPDX 3.0 JSON-LD through `software_packageUrl` or an `externalIdentifier` whose type is `packageUrl`, not package names. | Test |
 | FR-041-AC-3 | An inventory listing nothing yields no entries, so the existing vacuity check names it. | Test |
 | FR-041-AC-4 | A document that is neither format is refused, not read as empty. | Test |
 | FR-041-AC-5 | A component with neither purl nor name is dropped rather than given an invented identity. | Test |
@@ -127,8 +141,8 @@ callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run
 | FR-041-AC-7 | `--discharges` on an SBOM recording binds the stated obligation to the components it listed; without `--discharges` the SBOM binds nothing. | Test |
 | FR-041-AC-8 | A `--discharges` id that no obligation states is reported `unmatched` and binds nothing, including when the inventory lists no component. | Test |
 | FR-041-AC-9 | `--discharges` on a run adapter other than sbom and differential-report is refused with an error naming the adapter, and records nothing. | Test |
-| FR-041-AC-10 | For a CycloneDX component with a `license.id`, one with a `license.name`, one with an `expression` and one with no `licenses`, the reader exposes the declared text as written for the first three and nothing for the last; an SPDX package declaring `MIT`, one declaring `MIT OR Apache-2.0` and one declaring `NOASSERTION` expose an `id`, an `expression` and nothing respectively; the run entries emitted for the same documents are byte-identical to those emitted before the licences were exposed. | Test |
-| FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others; SPDX packages declaring `Organization: Example Corp`, `Person: Jane Doe (jane.doe@example.com)` and `Organization: Acme (UK)` expose `Example Corp`, `Jane Doe` and `Acme (UK)`, and ones declaring `NOASSERTION`, `NONE` and a prefix with no name expose nothing; the run entries emitted for the same documents are byte-identical to those emitted before the supplier was exposed. | Test |
+| FR-041-AC-10 | For a CycloneDX component with a `license.id`, one with a `license.name`, one with an `expression` and one with no `licenses`, the reader exposes the declared text as written for the first three and nothing for the last; SPDX 2.3 declared-licence values and SPDX 3.0 JSON-LD `hasDeclaredLicense` relationships expose equivalent id, expression and absent values; the run entries emitted for the same documents are byte-identical to those emitted before the licences were exposed. | Test |
+| FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others; SPDX 2.3 `supplier` values and SPDX 3.0 JSON-LD `suppliedBy` Agent references expose equivalent supplier names and absent values; the run entries emitted for the same documents are byte-identical to those emitted before the supplier was exposed. | Test |
 | FR-041-AC-12 | A CycloneDX component whose `licenses` entry is `{"license":{"url":"https://example.org/l"}}`, and one whose entry is `{"license":{"name":""}}`, each expose one licence of kind `unreadable` with no text, and a component with one readable and one unreadable entry exposes both, in document order. | Test |
 
 ## Constraints

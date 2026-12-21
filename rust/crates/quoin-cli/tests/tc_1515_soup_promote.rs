@@ -205,6 +205,80 @@ fn a_cyclonedx_and_an_spdx_inventory_promote_to_valid_records_with_no_fact_refer
     }
 }
 
+#[trace("FR-141-AC-18", "FR-141-AC-19")]
+#[test]
+fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
+    let work = tempfile::tempdir().unwrap();
+    let spdx23 = write(
+        work.path(),
+        "spdx23.json",
+        &json!({"spdxVersion": "SPDX-2.3", "packages": [
+            {"name": "widget", "versionInfo": "1.2.3", "supplier": "Organization: Acme Corp",
+             "licenseDeclared": "MIT OR Apache-2.0",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/widget@1.2.3"}]},
+            {"name": "bare", "versionInfo": "4.5.6",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:cargo/bare@4.5.6"}]},
+            {"name": "plain", "versionInfo": "7.8.9", "licenseDeclared": "MIT",
+             "externalRefs": [{"referenceType": "purl", "referenceLocator": "pkg:npm/plain@7.8.9"}]},
+            {"name": "", "versionInfo": "1"}
+        ]}),
+    );
+    let spdx3 = write(
+        work.path(),
+        "spdx3.json",
+        &json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type": "Organization", "spdxId": "urn:acme", "name": "Acme Corp"},
+                {"type": "simplelicensing_LicenseExpression", "spdxId": "urn:widget-license",
+                 "simplelicensing_licenseExpression": "MIT OR Apache-2.0"},
+                {"type": "software_Package", "spdxId": "urn:widget", "name": "widget",
+                 "software_packageVersion": "1.2.3", "software_packageUrl": "pkg:npm/widget@1.2.3",
+                 "suppliedBy": "urn:acme"},
+                {"type": "Relationship", "spdxId": "urn:declared-license", "from": "urn:widget",
+                 "relationshipType": "hasDeclaredLicense", "to": ["urn:widget-license"]},
+                {"type": "simplelicensing_LicenseExpression", "spdxId": "urn:plain-license",
+                 "simplelicensing_licenseExpression": "MIT"},
+                {"type": "software_Package", "spdxId": "urn:plain", "name": "plain",
+                 "software_packageVersion": "7.8.9", "software_packageUrl": "pkg:npm/plain@7.8.9"},
+                {"type": "Relationship", "spdxId": "urn:plain-license-relation", "from": "urn:plain",
+                 "relationshipType": "hasDeclaredLicense", "to": ["urn:plain-license"]},
+                {"type": "software_Package", "spdxId": "urn:bare", "name": "bare",
+                 "software_packageVersion": "4.5.6",
+                 "externalIdentifier": [{"type": "ExternalIdentifier", "externalIdentifierType": "packageUrl",
+                                          "identifier": "pkg:cargo/bare@4.5.6"}]},
+                {"type": "software_Package", "spdxId": "urn:anonymous", "name": "",
+                 "software_packageVersion": "1"}
+            ]
+        }),
+    );
+    let out23 = work.path().join("out-23");
+    let out3 = work.path().join("out-3");
+    for (sbom, out) in [(&spdx23, &out23), (&spdx3, &out3)] {
+        let run = with_module(sbom, out, &[]);
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        for record in files(out) {
+            validates(&record);
+        }
+    }
+    let record_texts = |dir: &Path| {
+        files(dir)
+            .into_iter()
+            .map(|path| {
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(path).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(record_texts(&out3), record_texts(&out23));
+}
+
 #[trace("FR-141-AC-2", "FR-141-AC-3")]
 #[test]
 fn the_report_accounts_for_every_component_and_names_a_skipped_one() {

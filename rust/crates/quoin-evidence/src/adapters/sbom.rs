@@ -89,8 +89,10 @@ pub fn parse_sbom(raw: &str) -> Result<AdapterResult, EvidenceError> {
 }
 
 /// Read every component of a `CycloneDX` or SPDX JSON inventory, with the
-/// licences it declares (FR-041-AC-10). The one SBOM reader: [`parse_sbom`] and
-/// the licence-policy adapter (FR-150-CON-1) both go through it.
+/// licences it declares (FR-041-AC-10). SPDX 2.3 packages and SPDX 3 JSON-LD
+/// software packages use their format's package URL property when present. The
+/// one SBOM reader: [`parse_sbom`] and the licence-policy adapter (FR-150-CON-1)
+/// both go through it.
 ///
 /// # Errors
 ///
@@ -112,7 +114,9 @@ pub fn read_components(raw: &str) -> Result<Vec<SbomComponent>, EvidenceError> {
     }
     match cyclone_dx_components(&document) {
         Some(components) => Ok(components),
-        None => spdx_components(&document).ok_or_else(|| unrecognised(&document)),
+        None => spdx3_components(&document)
+            .or_else(|| spdx_components(&document))
+            .ok_or_else(|| unrecognised(&document)),
     }
 }
 
@@ -213,6 +217,157 @@ fn spdx_components(root: &Value) -> Option<Vec<SbomComponent>> {
             })
             .collect(),
     )
+}
+
+/// SPDX 3 JSON-LD: package elements in the flat `@graph`.
+fn spdx3_components(root: &Value) -> Option<Vec<SbomComponent>> {
+    let context = root.get("@context")?;
+    if !spdx3_context(context) {
+        return None;
+    }
+    let graph = root.get("@graph")?.as_array()?;
+    let elements: std::collections::BTreeMap<&str, &Value> = graph
+        .iter()
+        .filter_map(|element| Some((spdx3_id(element)?, element)))
+        .collect();
+    Some(
+        graph
+            .iter()
+            .filter(|element| string_member(element, "type") == Some("software_Package"))
+            .filter_map(|package| {
+                let purl = spdx3_package_url(package);
+                let name = string_member(package, "name");
+                let version = string_member(package, "software_packageVersion")
+                    .or_else(|| string_member(package, "packageVersion"));
+                let id = spdx3_id(package);
+                Some(SbomComponent {
+                    symbol: symbol(purl, name, version)?,
+                    purl: purl.filter(|value| !value.is_empty()).map(str::to_owned),
+                    licences: id.map_or_else(Vec::new, |id| spdx3_licences(graph, &elements, id)),
+                    supplier: spdx3_supplier(graph, &elements, package),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The SPDX 3 global context URL is versioned independently of the package
+/// properties. JSON-LD permits multiple context URLs, so accept an array that
+/// contains the SPDX context as well as the usual single string.
+fn spdx3_context(context: &Value) -> bool {
+    let is_spdx_context = |value: &str| {
+        value.starts_with("https://spdx.org/rdf/3.") && value.ends_with("/spdx-context.jsonld")
+    };
+    match context {
+        Value::String(value) => is_spdx_context(value),
+        Value::Array(values) => values
+            .iter()
+            .any(|value| value.as_str().is_some_and(is_spdx_context)),
+        _ => false,
+    }
+}
+
+/// The identifier alias used by SPDX 3 JSON-LD, or its native JSON-LD key.
+fn spdx3_id(element: &Value) -> Option<&str> {
+    string_member(element, "spdxId").or_else(|| string_member(element, "@id"))
+}
+
+/// A package URL is a direct package property in SPDX 3. An SPDX 3
+/// `ExternalIdentifier` of type `packageUrl` is also a valid representation.
+fn spdx3_package_url(package: &Value) -> Option<&str> {
+    string_member(package, "software_packageUrl")
+        .or_else(|| string_member(package, "packageUrl"))
+        .or_else(|| {
+            package
+                .get("externalIdentifier")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|identifier| {
+                    string_member(identifier, "externalIdentifierType") == Some("packageUrl")
+                })
+                .and_then(|identifier| string_member(identifier, "identifier"))
+        })
+}
+
+/// Resolve a package's `suppliedBy` Agent reference to its authored name.
+fn spdx3_supplier(
+    graph: &[Value],
+    elements: &std::collections::BTreeMap<&str, &Value>,
+    package: &Value,
+) -> Option<String> {
+    let reference = package.get("suppliedBy")?;
+    let id = reference
+        .as_str()
+        .or_else(|| reference.get("@id").and_then(Value::as_str))
+        .or_else(|| reference.get("spdxId").and_then(Value::as_str))?;
+    let supplier = elements
+        .get(id)
+        .copied()
+        .or_else(|| graph.iter().find(|element| spdx3_id(element) == Some(id)))?;
+    string_member(supplier, "name")
+        .filter(|name| !name.trim().is_empty())
+        .map(str::to_owned)
+}
+
+/// Read each declared licence reached by a package's SPDX 3 relationship.
+/// A missing or unreadable target stays visible as an unreadable declaration.
+fn spdx3_licences(
+    graph: &[Value],
+    elements: &std::collections::BTreeMap<&str, &Value>,
+    package_id: &str,
+) -> Vec<DeclaredLicence> {
+    graph
+        .iter()
+        .filter(|element| {
+            string_member(element, "type") == Some("Relationship")
+                && string_member(element, "relationshipType") == Some("hasDeclaredLicense")
+                && string_member(element, "from") == Some(package_id)
+        })
+        .flat_map(|relationship| {
+            let targets = relationship.get("to");
+            let targets: Vec<&Value> = match targets {
+                Some(Value::Array(values)) => values.iter().collect(),
+                Some(value) => vec![value],
+                None => Vec::new(),
+            };
+            if targets.is_empty() {
+                return vec![DeclaredLicence::Unreadable];
+            }
+            targets
+                .into_iter()
+                .map(|target| {
+                    let Some(id) = target
+                        .as_str()
+                        .or_else(|| target.get("@id").and_then(Value::as_str))
+                        .or_else(|| target.get("spdxId").and_then(Value::as_str))
+                    else {
+                        return DeclaredLicence::Unreadable;
+                    };
+                    let Some(licence) = elements.get(id) else {
+                        return DeclaredLicence::Unreadable;
+                    };
+                    let expression = string_member(licence, "simplelicensing_licenseExpression")
+                        .or_else(|| string_member(licence, "licenseExpression"));
+                    if let Some(text) = expression.filter(|text| !text.is_empty()) {
+                        let single = !text
+                            .contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '+'));
+                        return if single {
+                            DeclaredLicence::Id(text.to_owned())
+                        } else {
+                            DeclaredLicence::Expression(text.to_owned())
+                        };
+                    }
+                    let text = string_member(licence, "simplelicensing_licenseText")
+                        .or_else(|| string_member(licence, "licenseText"));
+                    text.filter(|text| !text.is_empty())
+                        .map_or(DeclaredLicence::Unreadable, |text| {
+                            DeclaredLicence::Name(text.to_owned())
+                        })
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// The name in a package's `supplier` value. SPDX writes it as `Person:` or
@@ -330,6 +485,135 @@ fn unrecognised(root: &Value) -> EvidenceError {
 mod tests {
     use super::{DeclaredLicence, parse_sbom, read_components};
     use ix_trace_rs::trace;
+
+    #[trace("FR-041-AC-2", "FR-041-AC-10", "FR-041-AC-11", "FR-141-AC-18")]
+    #[test]
+    fn tc_2436_spdx3_json_ld_exposes_the_same_soup_component_facts_as_spdx23() {
+        let spdx23 = serde_json::json!({
+            "spdxVersion": "SPDX-2.3",
+            "packages": [
+                {
+                    "name": "widget",
+                    "versionInfo": "1.2.3",
+                    "supplier": "Organization: Acme Corp",
+                    "licenseDeclared": "MIT OR Apache-2.0",
+                    "externalRefs": [{
+                        "referenceType": "purl",
+                        "referenceLocator": "pkg:npm/widget@1.2.3"
+                    }]
+                },
+                {
+                    "name": "bare",
+                    "versionInfo": "4.5.6",
+                    "externalRefs": [{
+                        "referenceType": "purl",
+                        "referenceLocator": "pkg:cargo/bare@4.5.6"
+                    }]
+                },
+                {
+                    "name": "plain",
+                    "versionInfo": "7.8.9",
+                    "licenseDeclared": "MIT",
+                    "externalRefs": [{
+                        "referenceType": "purl",
+                        "referenceLocator": "pkg:npm/plain@7.8.9"
+                    }]
+                },
+                {"name": "", "versionInfo": "1"}
+            ]
+        });
+        let spdx3 = serde_json::json!({
+            "@context": [
+                "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+                {"example": "https://example.invalid/"}
+            ],
+            "@graph": [
+                {
+                    "type": "Organization",
+                    "spdxId": "urn:acme",
+                    "name": "Acme Corp"
+                },
+                {
+                    "type": "simplelicensing_LicenseExpression",
+                    "spdxId": "urn:widget-license",
+                    "simplelicensing_licenseExpression": "MIT OR Apache-2.0"
+                },
+                {
+                    "type": "software_Package",
+                    "spdxId": "urn:widget",
+                    "name": "widget",
+                    "software_packageVersion": "1.2.3",
+                    "software_packageUrl": "pkg:npm/widget@1.2.3",
+                    "suppliedBy": "urn:acme"
+                },
+                {
+                    "type": "Relationship",
+                    "spdxId": "urn:widget-license-relation",
+                    "from": "urn:widget",
+                    "relationshipType": "hasDeclaredLicense",
+                    "to": ["urn:widget-license"]
+                },
+                {
+                    "type": "simplelicensing_LicenseExpression",
+                    "spdxId": "urn:plain-license",
+                    "simplelicensing_licenseExpression": "MIT"
+                },
+                {
+                    "type": "software_Package",
+                    "spdxId": "urn:plain",
+                    "name": "plain",
+                    "software_packageVersion": "7.8.9",
+                    "software_packageUrl": "pkg:npm/plain@7.8.9"
+                },
+                {
+                    "type": "Relationship",
+                    "spdxId": "urn:plain-license-relation",
+                    "from": "urn:plain",
+                    "relationshipType": "hasDeclaredLicense",
+                    "to": ["urn:plain-license"]
+                },
+                {
+                    "type": "software_Package",
+                    "spdxId": "urn:bare",
+                    "name": "bare",
+                    "software_packageVersion": "4.5.6",
+                    "externalIdentifier": [{
+                        "type": "ExternalIdentifier",
+                        "externalIdentifierType": "packageUrl",
+                        "identifier": "pkg:cargo/bare@4.5.6"
+                    }]
+                },
+                {
+                    "type": "software_Package",
+                    "spdxId": "urn:anonymous",
+                    "name": "",
+                    "software_packageVersion": "1"
+                }
+            ]
+        });
+
+        let mut spdx3_components = read_components(&spdx3.to_string()).unwrap();
+        let mut spdx23_components = read_components(&spdx23.to_string()).unwrap();
+        spdx3_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        spdx23_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        assert_eq!(spdx3_components, spdx23_components);
+
+        let mut spdx3_symbols: Vec<_> = parse_sbom(&spdx3.to_string())
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|entry| entry.symbol.to_string())
+            .collect();
+        let mut spdx23_symbols: Vec<_> = parse_sbom(&spdx23.to_string())
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|entry| entry.symbol.to_string())
+            .collect();
+        spdx3_symbols.sort();
+        spdx23_symbols.sort();
+        assert_eq!(spdx3_symbols, spdx23_symbols);
+    }
 
     #[trace("FR-041-AC-11")]
     #[test]
