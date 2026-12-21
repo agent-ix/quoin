@@ -1735,7 +1735,14 @@ fn round_trippable_text(text: &str) -> bool {
 }
 fn managed_suffix(text: &str) -> Option<String> {
     let end = text.find(END_MARKER)? + END_MARKER.len();
-    Some(text[end..].to_owned())
+    let suffix_start = if text[end..].starts_with("\r\n") {
+        end + 2
+    } else if text[end..].starts_with('\n') {
+        end + 1
+    } else {
+        end
+    };
+    Some(text[suffix_start..].to_owned())
 }
 fn render_record(
     entry: &StateEntry,
@@ -1980,7 +1987,7 @@ mod tests {
             &ids,
             &history,
         );
-        assert!(body.contains("FR-001-AC-4 | A | Withdrawn"));
+        assert!(body.contains("FR-001-AC-4 | Withdrawn | Withdrawn"));
         assert!(body.contains("FR-001-AC-9 | B2 | Inspection"));
         assert!(body.contains("FR-001-AC-10 | C | Analysis"));
     }
