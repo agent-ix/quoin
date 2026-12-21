@@ -189,21 +189,21 @@ fn actual_profile_evaluation(work: &Path, root: &Path, profile_name: &str, level
 }
 
 fn process_artifacts_module() -> PathBuf {
-    let root = std::env::var_os("SPEC_ARTIFACTS_PROCESS_DIR")
-        .map(PathBuf::from)
+    let explicit = std::env::var_os("SPEC_ARTIFACTS_PROCESS_DIR").map(PathBuf::from);
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let candidates = explicit.into_iter().chain([
+        manifest_dir.join("../../../../spec-artifacts-process/spec_artifacts_process"),
+        manifest_dir.join("../../../../../../spec-artifacts-process/spec_artifacts_process"),
+    ]);
+    candidates
+        .filter_map(|candidate| fs::canonicalize(candidate).ok())
+        .find(|candidate| candidate.join("manifest.yaml").is_file())
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../../spec-artifacts-process/spec_artifacts_process")
-        });
-    let root = fs::canonicalize(&root).unwrap_or_else(|error| {
-        panic!("spec-artifacts-process module {}: {error}", root.display())
-    });
-    assert!(
-        root.join("manifest.yaml").is_file(),
-        "spec-artifacts-process module manifest is missing at {}",
-        root.display()
-    );
-    root
+            panic!(
+                "the spec-artifacts-process module is not available through SPEC_ARTIFACTS_PROCESS_DIR or next to the checkout at {}",
+                manifest_dir.display()
+            )
+        })
 }
 
 fn ids(report: &Value) -> Vec<String> {
