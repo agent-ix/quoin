@@ -1,5 +1,10 @@
 # Evidence adapter fixtures
 
+`spdx-example8-23.json` and `spdx-example8-30.json` are the SPDX 2.3 and SPDX
+3.0.1 outputs for the same Maven example build, from
+[`spdx/spdx-examples` software/example8](https://github.com/spdx/spdx-examples/tree/master/software/example8).
+SPDX documents in that repository are CC0-1.0.
+
 The three `contract-conformance-*.jsonl` fixtures are unedited rows from the output of
 `filament-contract-conformance run --corpus corpus/contract-v0.1 --schemas schemas`
 (`cargo run --features conformance-cli`, as `make corpus` does) in

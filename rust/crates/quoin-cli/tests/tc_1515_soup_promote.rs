@@ -297,31 +297,13 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
 #[test]
 fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
     let work = tempfile::tempdir().unwrap();
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../docs/examples/regulated-baseline/project/sample-sbom.json");
-    let spdx23 = write(
-        work.path(),
-        "spdx23.json",
-        &json!({"spdxVersion":"SPDX-2.3","packages":[
-            {"name":"sample-temperature-parser","versionInfo":"1.0.0","supplier":"Organization: Example Supplier",
-             "licenseDeclared":"Example License","externalRefs":[{"referenceType":"purl","referenceLocator":"pkg:generic/sample-temperature-parser@1.0.0"}]}
-        ]}),
-    );
-    let spdx3 = write(
-        work.path(),
-        "spdx3.json",
-        &json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","@graph":[
-            {"type":"Organization","spdxId":"urn:example-supplier","name":"Example Supplier"},
-            {"type":"software_Package","spdxId":"urn:sample","name":"sample-temperature-parser","software_packageVersion":"1.0.0",
-             "software_packageUrl":"pkg:generic/sample-temperature-parser@1.0.0","suppliedBy":"urn:example-supplier"},
-            {"type":"Relationship","spdxId":"urn:example-license","from":"urn:sample","relationshipType":"hasDeclaredLicense","to":["urn:license"]},
-            {"type":"simplelicensing_LicenseExpression","spdxId":"urn:license","simplelicensing_licenseExpression":"Example License"}
-        ]}),
-    );
-    let out_example = work.path().join("out-example");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/evidence");
+    let spdx23 = work.path().join("spdx23.json");
+    std::fs::copy(fixtures.join("spdx-example8-23.json"), &spdx23).unwrap();
+    let spdx3 = work.path().join("spdx3.json");
+    std::fs::copy(fixtures.join("spdx-example8-30.json"), &spdx3).unwrap();
     let out23 = work.path().join("out-23");
     let out3 = work.path().join("out-3");
-    assert!(with_module(&sample, &out_example, &[]).status.success());
     assert!(with_module(&spdx23, &out23, &[]).status.success());
     assert!(with_module(&spdx3, &out3, &[]).status.success());
     let record_texts = |dir: &Path| {
@@ -335,8 +317,34 @@ fn tc_2436_spdx3_example_build_matches_the_spdx23_soup_result() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(record_texts(&out_example), record_texts(&out23));
     assert_eq!(record_texts(&out23), record_texts(&out3));
+}
+
+#[trace("FR-041-AC-13", "FR-141-AC-9")]
+#[test]
+fn tc_2436_spdx3_graph_refusal_matches_cli_refusal_without_writes() {
+    let work = tempfile::tempdir().unwrap();
+    let spdx3 = write(
+        work.path(),
+        "invalid-spdx3.json",
+        &json!({"@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld","spdxVersion":"SPDX-2.3",
+        "packages":[{"name":"fallback-must-not-be-used","versionInfo":"1"}],
+        "@graph":[
+            {"type":"software_Package","spdxId":"urn:duplicate","name":"one"},
+            {"type":"Organization","spdxId":"urn:duplicate","name":"ambiguous"}
+        ]}),
+    );
+    let spdx23 = write(
+        work.path(),
+        "invalid-spdx23.json",
+        &json!({"message":"not an SBOM"}),
+    );
+    for (input, label) in [(&spdx3, "spdx3"), (&spdx23, "spdx23")] {
+        let out = work.path().join(format!("out-{label}"));
+        let run = with_module(input, &out, &[]);
+        assert_eq!(run.status.code(), Some(2), "{}", stdout(&run));
+        assert!(!out.exists(), "{}", out.display());
+    }
 }
 
 #[trace("FR-141-AC-2", "FR-141-AC-3")]

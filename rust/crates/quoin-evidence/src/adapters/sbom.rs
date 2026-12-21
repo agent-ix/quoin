@@ -114,9 +114,9 @@ pub fn read_components(raw: &str) -> Result<Vec<SbomComponent>, EvidenceError> {
     }
     match cyclone_dx_components(&document) {
         Some(components) => Ok(components),
-        None => spdx3_components(&document)
-            .or_else(|| spdx_components(&document))
-            .ok_or_else(|| unrecognised(&document)),
+        None if document.get("@context").is_some_and(spdx3_context) => spdx3_components(&document)
+            .ok_or_else(|| EvidenceError::adapter("sbom", "invalid SPDX 3 JSON-LD document")),
+        None => spdx_components(&document).ok_or_else(|| unrecognised(&document)),
     }
 }
 
@@ -220,7 +220,7 @@ fn spdx_components(root: &Value) -> Option<Vec<SbomComponent>> {
 }
 
 /// SPDX 3 JSON-LD: package elements in the flat `@graph`.
-#[implements("FR-041-AC-2", "FR-041-AC-10", "FR-041-AC-11")]
+#[implements("FR-041-AC-2", "FR-041-AC-10", "FR-041-AC-11", "FR-041-AC-13")]
 fn spdx3_components(root: &Value) -> Option<Vec<SbomComponent>> {
     let context = root.get("@context")?;
     if !spdx3_context(context) {
@@ -321,7 +321,7 @@ fn spdx3_supplier(
     let supplier = *elements.get(id)?;
     if !matches!(
         string_member(supplier, "type"),
-        Some("Person" | "Organization" | "Tool")
+        Some("Agent" | "Person" | "Organization" | "SoftwareAgent")
     ) {
         return None;
     }
@@ -360,6 +360,9 @@ fn spdx3_licences(
                     else {
                         return Some(DeclaredLicence::Unreadable);
                     };
+                    if spdx3_absent_licence(id) {
+                        return None;
+                    }
                     let Some(licence) = elements.get(id) else {
                         return Some(DeclaredLicence::Unreadable);
                     };
@@ -382,6 +385,12 @@ fn spdx3_licences(
                 .collect()
         })
         .collect()
+}
+
+/// SPDX 3 expresses the SPDX 2.3 `NONE` and `NOASSERTION` values as named
+/// Licensing individuals referenced directly by IRI.
+fn spdx3_absent_licence(id: &str) -> bool {
+    id.ends_with("/terms/Licensing/None") || id.ends_with("/terms/Licensing/NoAssertion")
 }
 
 /// The name in a package's `supplier` value. SPDX writes it as `Person:` or
@@ -629,25 +638,30 @@ mod tests {
         assert_eq!(spdx3_symbols, spdx23_symbols);
     }
 
-    #[trace("FR-041-AC-10", "FR-041-AC-11", "FR-141-AC-18")]
+    #[trace("FR-041-AC-10", "FR-041-AC-11", "FR-041-AC-13", "FR-141-AC-18")]
     #[test]
     fn tc_2436_spdx3_absence_unreadable_text_and_invalid_graph_match_spdx23() {
         let spdx23 = serde_json::json!({
             "spdxVersion": "SPDX-2.3",
-            "packages": [{"name":"none","supplier":"NONE","licenseDeclared":"NOASSERTION"}]
+            "packages": [
+                {"name":"none","supplier":"NONE","licenseDeclared":"NONE"},
+                {"name":"noassertion","supplier":"NOASSERTION","licenseDeclared":"NOASSERTION"}
+            ]
         });
         let spdx3_absent = serde_json::json!({
             "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
             "@graph": [
                 {"type":"software_Package","spdxId":"urn:none","name":"none","suppliedBy":"urn:not-agent"},
-                {"type":"Relationship","spdxId":"urn:none-license","from":"urn:none","relationshipType":"hasDeclaredLicense","to":["urn:none-assertion"]},
-                {"type":"simplelicensing_LicenseExpression","spdxId":"urn:none-assertion","simplelicensing_licenseExpression":"NOASSERTION"}
+                {"type":"software_Package","spdxId":"urn:noassertion","name":"noassertion","suppliedBy":"urn:not-agent"},
+                {"type":"Relationship","spdxId":"urn:none-license","from":"urn:none","relationshipType":"hasDeclaredLicense","to":["https://spdx.org/rdf/3.0.1/terms/Licensing/None"]},
+                {"type":"Relationship","spdxId":"urn:noassertion-license","from":"urn:noassertion","relationshipType":"hasDeclaredLicense","to":["https://spdx.org/rdf/3.0.1/terms/Licensing/NoAssertion"]}
             ]
         });
-        assert_eq!(
-            read_components(&spdx23.to_string()).unwrap(),
-            read_components(&spdx3_absent.to_string()).unwrap()
-        );
+        let mut expected = read_components(&spdx23.to_string()).unwrap();
+        let mut actual = read_components(&spdx3_absent.to_string()).unwrap();
+        expected.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        actual.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        assert_eq!(expected, actual);
 
         let spdx3_license_text = serde_json::json!({
             "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
@@ -667,6 +681,8 @@ mod tests {
         );
 
         let duplicate_id = serde_json::json!({
+            "spdxVersion": "SPDX-2.3",
+            "packages": [{"name":"fallback-must-not-be-used","versionInfo":"1"}],
             "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
             "@graph": [
                 {"type":"software_Package","spdxId":"urn:duplicate","name":"a"},
@@ -674,6 +690,108 @@ mod tests {
             ]
         });
         assert!(read_components(&duplicate_id.to_string()).is_err());
+        let missing_id = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [{"type":"software_Package","name":"missing-id"}]
+        });
+        assert!(read_components(&missing_id.to_string()).is_err());
+    }
+
+    #[trace("FR-041-AC-11")]
+    #[test]
+    fn tc_2436_spdx3_supplier_resolves_only_agent_classes() {
+        let spdx3 = serde_json::json!({
+            "@context":"https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph":[
+                {"type":"Agent","spdxId":"urn:agent","name":"Generic Agent"},
+                {"type":"SoftwareAgent","spdxId":"urn:software-agent","name":"Software Agent"},
+                {"type":"Tool","spdxId":"urn:tool","name":"Tool Name"},
+                {"type":"software_Package","spdxId":"urn:p1","name":"one","suppliedBy":"urn:agent"},
+                {"type":"software_Package","spdxId":"urn:p2","name":"two","suppliedBy":"urn:software-agent"},
+                {"type":"software_Package","spdxId":"urn:p3","name":"three","suppliedBy":"urn:tool"}
+            ]
+        });
+        let components = read_components(&spdx3.to_string()).unwrap();
+        assert_eq!(
+            components
+                .iter()
+                .find(|item| item.symbol == "one")
+                .unwrap()
+                .supplier
+                .as_deref(),
+            Some("Generic Agent")
+        );
+        assert_eq!(
+            components
+                .iter()
+                .find(|item| item.symbol == "two")
+                .unwrap()
+                .supplier
+                .as_deref(),
+            Some("Software Agent")
+        );
+        assert_eq!(
+            components
+                .iter()
+                .find(|item| item.symbol == "three")
+                .unwrap()
+                .supplier,
+            None
+        );
+    }
+
+    #[trace(
+        "FR-041-AC-2",
+        "FR-041-AC-10",
+        "FR-041-AC-11",
+        "FR-041-AC-13",
+        "FR-141-AC-18"
+    )]
+    #[test]
+    fn tc_2436_example8_build_spdx23_and_spdx3_have_the_same_exact_components() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/fixtures/evidence");
+        let spdx23 = std::fs::read_to_string(fixtures.join("spdx-example8-23.json")).unwrap();
+        let spdx3 = std::fs::read_to_string(fixtures.join("spdx-example8-30.json")).unwrap();
+        let mut old = read_components(&spdx23).unwrap();
+        let mut new = read_components(&spdx3).unwrap();
+        old.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        new.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        assert_eq!(old.len(), 6);
+        assert_eq!(old, new);
+        assert_eq!(
+            old.iter()
+                .map(|component| component.symbol.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Apache Log4j API",
+                "Apache Log4j Core",
+                "Apache Log4j SLF4J Binding",
+                "JUnit@3.8.1",
+                "SLF4J API Module",
+                "examplemaven@0.0.1"
+            ]
+        );
+        let junit = old
+            .iter()
+            .find(|component| component.symbol == "JUnit@3.8.1")
+            .unwrap();
+        assert_eq!(junit.licences, [DeclaredLicence::Id("CPL-1.0".to_owned())]);
+        let example = old
+            .iter()
+            .find(|component| component.symbol == "examplemaven@0.0.1")
+            .unwrap();
+        assert_eq!(
+            example.licences,
+            [DeclaredLicence::Id("Apache-2.0".to_owned())]
+        );
+        assert_eq!(example.supplier.as_deref(), Some("SPDX"));
+        assert!(
+            old.iter()
+                .filter(|component| component.symbol.starts_with("Apache Log4j")
+                    || component.symbol == "SLF4J API Module")
+                .all(|component| component.licences.is_empty())
+        );
     }
 
     #[trace("FR-041-AC-11")]

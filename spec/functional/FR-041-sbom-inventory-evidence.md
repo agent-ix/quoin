@@ -104,8 +104,9 @@ remain absent. The resulting components have the same shape as the matching
 SPDX 2.3 packages, so the run adapter and SOUP promoter continue using this
 single reader. Every graph element must have a unique SPDX identifier; a
 missing or duplicate identifier refuses the document. A `suppliedBy` target
-that does not resolve to a Person, Organization or Tool contributes no
-supplier.
+that does not resolve to an Agent, Person, Organization or SoftwareAgent
+contributes no supplier. Person, Organization and SoftwareAgent are concrete
+Agent kinds; Tool is not a supplier kind.
 
 ### The reader exposes declared licences, and judges none
 
@@ -150,8 +151,9 @@ callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run
 | FR-041-AC-8 | A `--discharges` id that no obligation states is reported `unmatched` and binds nothing, including when the inventory lists no component. | Test |
 | FR-041-AC-9 | `--discharges` on a run adapter other than sbom and differential-report is refused with an error naming the adapter, and records nothing. | Test |
 | FR-041-AC-10 | For a CycloneDX component with a `license.id`, one with a `license.name`, one with an `expression` and one with no `licenses`, the reader exposes the declared text as written for the first three and nothing for the last; SPDX 2.3 declared-licence values and SPDX 3.0 JSON-LD `hasDeclaredLicense` relationships expose equivalent id, expression and absent values (`NONE` and `NOASSERTION` are absent); SPDX 3 `licenseText` alone is unreadable and never exposed as a name. The run entries emitted for matching documents are byte-identical to those emitted before licences were exposed. | Test |
-| FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others; SPDX 2.3 `supplier` values and SPDX 3.0 JSON-LD `suppliedBy` references to Person, Organization or Tool elements expose equivalent supplier names, while absent, unresolved or wrong-kind targets expose no supplier. The run entries emitted for matching documents are byte-identical to those emitted before supplier was exposed. | Test |
+| FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others; SPDX 2.3 `supplier` values and SPDX 3.0 JSON-LD `suppliedBy` references to Agent, Person, Organization or SoftwareAgent elements expose equivalent supplier names, while absent, unresolved, Tool or other wrong-kind targets expose no supplier. The run entries emitted for matching documents are byte-identical to those emitted before supplier was exposed. | Test |
 | FR-041-AC-12 | A CycloneDX component whose `licenses` entry is `{"license":{"url":"https://example.org/l"}}`, and one whose entry is `{"license":{"name":""}}`, each expose one licence of kind `unreadable` with no text, and a component with one readable and one unreadable entry exposes both, in document order. | Test |
+| FR-041-AC-13 | An SPDX 3 JSON-LD graph with any element missing an identifier or with duplicate identifiers is refused; it does not fall back to SPDX 2.3 parsing when legacy SPDX 2.3 fields are also present. `quoin soup promote` exits 2 and writes no records for this refusal. | Test |
 
 ## Constraints
 
