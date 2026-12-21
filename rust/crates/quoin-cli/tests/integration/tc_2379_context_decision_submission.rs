@@ -167,7 +167,10 @@ fn signed_export_keeps_context_decision_mismatch_incomplete() {
     git(work.path(), &["add", "dossier"]);
     git(work.path(), &["commit", "-qm", "generated dossier"]);
     let approval = work.path().join("signed-approval.json");
-    write(&approval, "{\"fixture\":\"opaque approval input for Quire\"}");
+    write(
+        &approval,
+        "{\"fixture\":\"opaque approval input for Quire\"}",
+    );
     let script = work.path().join("fake-quire");
     let args_file = work.path().join("quire-args");
     quoin_test_support::write_script(

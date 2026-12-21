@@ -1296,7 +1296,10 @@ sections:
         ] {
             let profile = parse_profile(Path::new("p.yaml"), "p", &invalid).unwrap();
             let error = check_kinds(&profile, &registry).unwrap_err().to_string();
-            assert!(error.contains("does not render that source field"), "{error}");
+            assert!(
+                error.contains("does not render that source field"),
+                "{error}"
+            );
         }
     }
 

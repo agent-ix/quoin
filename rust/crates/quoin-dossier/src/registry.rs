@@ -222,10 +222,9 @@ impl Registry {
     ) -> bool {
         self.generators.iter().any(|generator| {
             generator.spec().kind == document
-                && generator
-                    .context_decision_fields()
-                    .iter()
-                    .any(|supported| supported.record_type == record_type && supported.field == field)
+                && generator.context_decision_fields().iter().any(|supported| {
+                    supported.record_type == record_type && supported.field == field
+                })
         })
     }
 

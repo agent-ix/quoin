@@ -10,8 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde_json::Value;
 use ix_trace_rs::implements;
+use serde_json::Value;
 
 use crate::{
     error::SourceFailure,
