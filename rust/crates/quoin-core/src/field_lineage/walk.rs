@@ -100,6 +100,7 @@ pub(super) struct Walk<'a> {
     pub gaps: BTreeSet<LineageGap>,
     pub context: BTreeMap<Address, Vec<PathWitness>>,
     adjacency: BTreeMap<Address, Vec<Mapping>>,
+    checked_mappings: BTreeSet<Address>,
     work: usize,
 }
 
@@ -118,6 +119,7 @@ impl<'a> Walk<'a> {
             gaps: BTreeSet::new(),
             context: BTreeMap::new(),
             adjacency: BTreeMap::new(),
+            checked_mappings: BTreeSet::new(),
             work: 0,
         }
     }
@@ -134,6 +136,15 @@ impl<'a> Walk<'a> {
         seeds: &[Address],
         steps: &[Step],
     ) -> Result<Vec<PathWitness>, LineageError> {
+        let (paths, _) = self.search_with_truncation(seeds, steps)?;
+        Ok(paths)
+    }
+
+    fn search_with_truncation(
+        &mut self,
+        seeds: &[Address],
+        steps: &[Step],
+    ) -> Result<(Vec<PathWitness>, bool), LineageError> {
         let report = self.corpus.search(&Search {
             policy: &self.policy,
             scope: &self.request.scope,
@@ -142,10 +153,11 @@ impl<'a> Walk<'a> {
             steps,
             limits: self.request.limits.quire(),
         })?;
+        let truncated = !report.truncation.is_empty();
         self.members = report.members;
         self.path_gaps.extend(report.gaps);
         self.truncation.extend(report.truncation);
-        Ok(report.paths)
+        Ok((report.paths, truncated))
     }
 
     pub(super) fn links(
@@ -153,13 +165,23 @@ impl<'a> Walk<'a> {
         seed: &Address,
         step: Step,
     ) -> Result<Vec<PathWitness>, LineageError> {
+        let (paths, _) = self.links_with_truncation(seed, step)?;
+        Ok(paths)
+    }
+
+    pub(super) fn links_with_truncation(
+        &mut self,
+        seed: &Address,
+        step: Step,
+    ) -> Result<(Vec<PathWitness>, bool), LineageError> {
         // Keep per-seed lookups separate so incomplete context remains attributable.
-        let paths = self.search(std::slice::from_ref(seed), std::slice::from_ref(&step))?;
+        let (paths, truncated) =
+            self.search_with_truncation(std::slice::from_ref(seed), std::slice::from_ref(&step))?;
         self.context
             .entry(seed.clone())
             .or_default()
             .extend(paths.iter().cloned());
-        Ok(paths)
+        Ok((paths, truncated))
     }
 
     #[implements("FR-269-AC-1", "FR-269-AC-2", "FR-269-AC-3")]
@@ -212,35 +234,54 @@ impl<'a> Walk<'a> {
         let mapping_ids: BTreeSet<_> = candidates.iter().filter_map(reached).cloned().collect();
         let mut mappings = Vec::new();
         for address in mapping_ids {
-            let sources = self.links(&address, MAPS_FROM)?;
-            let targets = self.links(&address, MAPS_TO)?;
-            let record = self.corpus.record(&address);
-            let ([maps_from], [maps_to]) = (sources.as_slice(), targets.as_slice()) else {
-                self.gap(LineageGapCode::IncompleteMapping, &address);
-                continue;
-            };
-            if declared_count(record, MAPS_FROM.name) != 1
-                || declared_count(record, MAPS_TO.name) != 1
-            {
-                self.gap(LineageGapCode::IncompleteMapping, &address);
-                continue;
+            if let Some(mapping) = self.mapping(&address)? {
+                if !complete_operation(self.corpus.record(&address)) {
+                    self.gap(LineageGapCode::IncompleteTransform, &address);
+                }
+                mappings.push(mapping);
             }
-            let (Some(from), Some(to)) = (reached(maps_from), reached(maps_to)) else {
-                continue;
-            };
-            if !complete_operation(record) {
-                self.gap(LineageGapCode::IncompleteTransform, &address);
-            }
-            mappings.push(Mapping {
-                address,
-                from: from.clone(),
-                to: to.clone(),
-                maps_from: maps_from.clone(),
-                maps_to: maps_to.clone(),
-            });
         }
         self.adjacency.insert(field.clone(), mappings.clone());
         Ok(mappings)
+    }
+
+    pub(super) fn check_mapping_endpoints(
+        &mut self,
+        address: &Address,
+    ) -> Result<(), LineageError> {
+        if !self.checked_mappings.contains(address) {
+            let _ = self.mapping(address)?;
+        }
+        Ok(())
+    }
+
+    #[implements("FR-269-AC-3")]
+    fn mapping(&mut self, address: &Address) -> Result<Option<Mapping>, LineageError> {
+        let (sources, sources_truncated) = self.links_with_truncation(address, MAPS_FROM)?;
+        let (targets, targets_truncated) = self.links_with_truncation(address, MAPS_TO)?;
+        self.checked_mappings.insert(address.clone());
+        let record = self.corpus.record(address);
+        if declared_count(record, MAPS_FROM.name) != 1
+            || declared_count(record, MAPS_TO.name) != 1
+            || invalid_endpoints(&sources, sources_truncated)
+            || invalid_endpoints(&targets, targets_truncated)
+        {
+            self.gap(LineageGapCode::IncompleteMapping, address);
+            return Ok(None);
+        }
+        let ([maps_from], [maps_to]) = (sources.as_slice(), targets.as_slice()) else {
+            return Ok(None);
+        };
+        let (Some(from), Some(to)) = (reached(maps_from), reached(maps_to)) else {
+            return Ok(None);
+        };
+        Ok(Some(Mapping {
+            address: address.clone(),
+            from: from.clone(),
+            to: to.clone(),
+            maps_from: maps_from.clone(),
+            maps_to: maps_to.clone(),
+        }))
     }
 
     #[implements("FR-269-AC-4")]
@@ -318,6 +359,10 @@ impl<'a> Walk<'a> {
             end,
         });
     }
+}
+
+fn invalid_endpoints(paths: &[PathWitness], truncated: bool) -> bool {
+    paths.len() > 1 || (paths.is_empty() && !truncated)
 }
 
 pub(super) fn reached(path: &PathWitness) -> Option<&Address> {
