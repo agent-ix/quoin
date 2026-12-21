@@ -97,3 +97,8 @@ needed to reproduce it. A successful run does not grant a client decision.
 The released interfaces and committed fixtures above are required. Independent
 rehearsal and client acceptance are separately performed activities, with their
 own participants and evidence.
+
+## Replay
+
+See the [customer journey suite replay](../../rust/crates/quoin-workflow-check/fixtures/customer-journey/README.md)
+for the explicit tool paths, CI entry point, evidence retention and defect route.
