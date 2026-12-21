@@ -7,6 +7,7 @@
 //! here is what makes two callers who listed the same scope in a different
 //! order write the same bytes.
 
+use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::model::json::{compare_utf16, sort_utf16, string_values};
@@ -32,6 +33,7 @@ pub fn normalize_record(value: &JsonValue) -> JsonValue {
         normalized.set("subject", JsonValue::Object(subject));
     }
     sort_object_array(&mut normalized, "source_connections", "source_id");
+    sort_change_requests(&mut normalized);
     if let Some(JsonValue::Object(impact)) = normalized.get("impact_snapshot") {
         let mut impact = impact.clone();
         sort_string_member(&mut impact, "gaps");
@@ -59,6 +61,35 @@ pub fn normalize_record(value: &JsonValue) -> JsonValue {
         normalized.set("review_workflow", JsonValue::Object(workflow));
     }
     JsonValue::Object(normalized)
+}
+
+/// Sort `change_requests` by `issue`, then `workspace`, leaving the member
+/// alone if any entry lacks either as a string.
+#[implements("FR-063-AC-19")]
+fn sort_change_requests(owner: &mut quoin_store::JsonObject) {
+    let Some(JsonValue::Array(entries)) = owner.get("change_requests") else {
+        return;
+    };
+    let mut sortable: Vec<((String, String), JsonValue)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let Ok(fields) = entry.as_object() else {
+            return;
+        };
+        let (Some(issue), Some(workspace)) = (
+            fields.get("issue").and_then(JsonValue::as_str),
+            fields.get("workspace").and_then(JsonValue::as_str),
+        ) else {
+            return;
+        };
+        sortable.push(((issue.to_owned(), workspace.to_owned()), entry.clone()));
+    }
+    sortable.sort_by(|left, right| {
+        compare_utf16(&left.0.0, &right.0.0).then_with(|| compare_utf16(&left.0.1, &right.0.1))
+    });
+    owner.set(
+        "change_requests",
+        JsonValue::Array(sortable.into_iter().map(|(_, entry)| entry).collect()),
+    );
 }
 
 fn sort_string_member(owner: &mut quoin_store::JsonObject, member: &str) {
