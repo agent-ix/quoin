@@ -65,9 +65,9 @@ impl Generator for ApprovalTrailGenerator {
             trails.insert(record, (path.clone(), trail));
         }
         let mut ordered = trails.into_iter().collect::<Vec<_>>();
-        if !inputs.expected_approval_records.is_empty() {
+        if let Some(expected_records) = &inputs.expected_approval_records {
             for (record, (path, _)) in &ordered {
-                if !inputs.expected_approval_records.contains(record) {
+                if !expected_records.contains(record) {
                     return Err(SourceFailure {
                         source: path.display().to_string(),
                         detail: format!(
@@ -83,12 +83,12 @@ impl Generator for ApprovalTrailGenerator {
                 .iter()
                 .map(|(record, (_, trail))| (record.as_str(), trail))
                 .collect::<Vec<_>>(),
-            &inputs.expected_approval_records,
+            inputs.expected_approval_records.as_deref(),
         ))
     }
 }
 
-#[implements("FR-250-AC-5")]
+#[implements("FR-250-AC-5", "FR-250-AC-9")]
 fn read_trail(path: &Path) -> Result<Value, SourceFailure> {
     let source = path.display().to_string();
     let failure = |detail: String| SourceFailure {
@@ -134,7 +134,7 @@ fn read_trail(path: &Path) -> Result<Value, SourceFailure> {
     Ok(value)
 }
 
-#[implements("FR-250-AC-5")]
+#[implements("FR-250-AC-5", "FR-250-AC-9")]
 fn valid_entry(entry: &Value) -> bool {
     let Some(status) = entry.get("status").and_then(Value::as_str) else {
         return false;
@@ -151,7 +151,42 @@ fn valid_entry(entry: &Value) -> bool {
                 && entry.get("object").and_then(Value::as_str).is_some()
         }
         "invalid_receipt" => entry.get("commit").and_then(Value::as_str).is_some(),
-        "accepted" => entry.get("tag").is_some() || entry.get("commit").is_some(),
+        "accepted" => {
+            (entry.get("tag").is_some() || entry.get("commit").is_some())
+                && entry.get("finding").and_then(Value::as_str).is_some()
+                && entry.get("accepted_by").and_then(Value::as_str).is_some()
+                && entry
+                    .get("accepted_reason")
+                    .and_then(Value::as_str)
+                    .is_some()
+        }
+        "approved" => {
+            entry.get("tag").and_then(Value::as_str).is_some()
+                && entry.get("object").and_then(Value::as_str).is_some()
+                && entry
+                    .get("approver")
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.is_empty())
+                && entry
+                    .get("meaning")
+                    .and_then(Value::as_array)
+                    .is_some_and(|values| {
+                        !values.is_empty()
+                            && values
+                                .iter()
+                                .all(|value| value.as_str().is_some_and(|text| !text.is_empty()))
+                    })
+                && entry
+                    .get("signature_kind")
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.is_empty())
+                && entry
+                    .get("signature")
+                    .and_then(Value::as_object)
+                    .is_some_and(|signature| {
+                        signature.get("status").and_then(Value::as_str) == Some("signed_valid")
+                    })
+        }
         _ => {
             entry.get("tag").and_then(Value::as_str).is_some()
                 && entry.get("object").and_then(Value::as_str).is_some()
@@ -166,23 +201,26 @@ fn valid_entry(entry: &Value) -> bool {
 }
 
 #[implements("FR-250-AC-2", "FR-250-AC-3", "FR-250-AC-6")]
-fn render(trails: &[(&str, &Value)], expected_records: &[String]) -> Generated {
+fn render(trails: &[(&str, &Value)], expected_records: Option<&[String]>) -> Generated {
     let mut body = String::from("# Approval and signature trail\n\n");
     body.push_str(
         "Each table is the Engineering Assurance approval trail of one record, as it reported it. The claimed time is the signer's own claim. Quoin does not re-verify signatures or decide which approval stands.\n\n",
     );
     let mut gaps = Vec::new();
-    if trails.is_empty() {
+    let no_expected_records = expected_records.is_some_and(|records| records.is_empty());
+    if trails.is_empty() && !no_expected_records {
         body.push_str("No approval trail was supplied.\n\n");
         gaps.push(Gap::new(
             GapKind::NoApprovalTrailInput,
             DOCUMENT_ID,
             "no approval trail was supplied",
         ));
+    } else if trails.is_empty() {
+        body.push_str("No approval trail is required by the applicable submission sections.\n\n");
     }
     let supplied: std::collections::BTreeSet<&str> =
         trails.iter().map(|(record, _)| *record).collect();
-    if !expected_records.is_empty() {
+    if let Some(expected_records) = expected_records {
         for record in expected_records {
             if !supplied.contains(record.as_str()) {
                 gaps.push(
@@ -211,7 +249,13 @@ fn render(trails: &[(&str, &Value)], expected_records: &[String]) -> Generated {
     }
 }
 
-#[implements("FR-250-AC-1", "FR-250-AC-3", "FR-250-AC-6", "FR-250-AC-11")]
+#[implements(
+    "FR-250-AC-1",
+    "FR-250-AC-3",
+    "FR-250-AC-6",
+    "FR-250-AC-8",
+    "FR-250-AC-11"
+)]
 fn render_trail(record: &str, trail: &Value, body: &mut String, gaps: &mut Vec<Gap>) {
     let complete = trail.get("complete").and_then(Value::as_bool) == Some(true);
     let _ = writeln!(body, "## {}\n", line(record));
@@ -282,7 +326,7 @@ fn render_trail(record: &str, trail: &Value, body: &mut String, gaps: &mut Vec<G
 }
 
 /// Writes one row per entry and returns whether any entry is a verified approval.
-#[implements("FR-250-AC-1", "FR-250-AC-3", "FR-250-AC-4")]
+#[implements("FR-250-AC-1", "FR-250-AC-3", "FR-250-AC-4", "FR-250-AC-8")]
 fn render_entries(record: &str, entries: &[Value], body: &mut String, gaps: &mut Vec<Gap>) -> bool {
     let mut approved = false;
     for entry in entries {
@@ -474,7 +518,7 @@ mod tests {
         let entries = json!([
             approved("approve/CAR-3"),
             {"ea_version":"0.14.0", "generated_at":"2026-12-21T00:00:00Z", "tag": "approve/CAR-3-old", "object": "3333", "status": "missing_tag", "reason": "tag_absent", "commit": "c0ffee", "attributed": true},
-            {"ea_version":"0.14.0", "generated_at":"2026-12-21T00:00:00Z", "tag": "approve/CAR-3-x", "object": "4444", "status": "accepted", "finding": "tag_no_receipt", "tag_receipt": "none"}
+            {"ea_version":"0.14.0", "generated_at":"2026-12-21T00:00:00Z", "tag": "approve/CAR-3-x", "object": "4444", "status": "accepted", "finding": "tag_no_receipt", "accepted_by":"operator@example.test", "accepted_reason":"tracked manually", "tag_receipt": "none"}
         ]);
         let path = write(dir.path(), "c.json", &trail("CAR-3", true, &entries));
         let generated = ApprovalTrailGenerator
@@ -491,6 +535,7 @@ mod tests {
     }
 
     #[trace("FR-250-AC-3")]
+    #[trace("FR-250-AC-8")]
     #[test]
     fn a_graded_non_approval_keeps_a_mixed_trail_incomplete() {
         let dir = tempfile::tempdir().unwrap();
@@ -519,7 +564,7 @@ mod tests {
 
     #[trace("FR-250-AC-5")]
     #[test]
-    fn malformed_entry_wire_shape_is_a_path_named_source_failure() {
+    fn approval_trail_malformed_entry_is_a_path_named_source_failure() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(
             dir.path(),
@@ -533,11 +578,62 @@ mod tests {
         assert!(failure.detail.contains("entry 0"));
     }
 
+    #[trace("FR-250-AC-9")]
+    #[test]
+    fn approval_trail_statusless_entry_fails_but_additive_members_are_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            "statusless.json",
+            &trail(
+                "CAR-7",
+                true,
+                &json!([{"ea_version":"0.14.0", "generated_at":"2026-12-21T00:00:00Z", "tag":"approve/CAR-7"}]),
+            ),
+        );
+        let failure = ApprovalTrailGenerator
+            .generate(&inputs(vec![path.clone()]))
+            .unwrap_err();
+        assert_eq!(failure.source, path.display().to_string());
+
+        let mut additive = trail("CAR-7", true, &json!([approved("approve/CAR-7")]));
+        additive["producer_extension"] = json!({"revision": 2});
+        additive["entries"][0]["entry_extension"] = json!("retained producer field");
+        let path = write(dir.path(), "additive.json", &additive);
+        assert!(
+            ApprovalTrailGenerator
+                .generate(&inputs(vec![path]))
+                .unwrap()
+                .gaps
+                .is_empty()
+        );
+    }
+
+    #[trace("FR-250-AC-9")]
+    #[test]
+    fn approval_trail_approved_entry_missing_required_members_is_a_source_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let malformed = json!({
+            "ea_version":"0.14.0", "generated_at":"2026-12-21T00:00:00Z",
+            "tag":"approve/CAR-9", "object":"9999", "status":"approved",
+            "signature":{"status":"signed_valid"}
+        });
+        let path = write(
+            dir.path(),
+            "malformed-approved.json",
+            &trail("CAR-9", true, &json!([malformed])),
+        );
+        let failure = ApprovalTrailGenerator
+            .generate(&inputs(vec![path.clone()]))
+            .unwrap_err();
+        assert_eq!(failure.source, path.display().to_string());
+    }
+
     #[trace("FR-250-AC-2")]
     #[test]
-    fn a_profile_expected_record_without_a_trail_is_named_as_missing() {
+    fn approval_profile_expected_record_without_a_trail_is_named_as_missing() {
         let mut input = inputs(Vec::new());
-        input.expected_approval_records = vec!["CAR-8".to_owned()];
+        input.expected_approval_records = Some(vec!["CAR-8".to_owned()]);
         let generated = ApprovalTrailGenerator.generate(&input).unwrap();
         assert!(
             generated

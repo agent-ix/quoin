@@ -44,7 +44,7 @@ fn inputs(scope: &Path) -> Inputs {
         snapshot: None,
         release_verify: None,
         approval_trails: Vec::new(),
-        expected_approval_records: Vec::new(),
+        expected_approval_records: None,
         as_of: None,
         version: "1.0".to_owned(),
         producer_version: "test-quoin-version".to_owned(),

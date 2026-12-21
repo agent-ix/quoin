@@ -602,7 +602,7 @@ fn execute(
         snapshot: text(arguments, "snapshot").map(PathBuf::from),
         release_verify: text(arguments, "release-verify").map(PathBuf::from),
         approval_trails: paths(arguments, "approval-trail"),
-        expected_approval_records: Vec::new(),
+        expected_approval_records: None,
         as_of: text(arguments, "as-of"),
         // A missing --version is refused by the library, which owns that rule.
         version: text(arguments, "version").unwrap_or_default(),

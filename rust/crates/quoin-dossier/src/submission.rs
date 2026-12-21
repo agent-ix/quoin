@@ -134,29 +134,6 @@ impl SubmissionProfile {
         kinds
     }
 
-    /// Record ids declared by sections that select `approval-trail`, in profile order.
-    #[implements("FR-250-AC-10")]
-    #[must_use]
-    pub fn approval_record_ids(&self) -> Vec<String> {
-        let mut ids = Vec::new();
-        for record in self
-            .sections
-            .iter()
-            .filter(|section| {
-                section
-                    .documents
-                    .iter()
-                    .any(|kind| kind == "approval-trail")
-            })
-            .flat_map(|section| section.approval_records.iter())
-        {
-            if !ids.contains(record) {
-                ids.push(record.clone());
-            }
-        }
-        ids
-    }
-
     /// Every set key the sections name, once, in order of first appearance.
     fn set_keys(&self) -> Vec<&SetKey> {
         let mut keys: Vec<&SetKey> = Vec::new();
@@ -301,6 +278,7 @@ pub fn parse_profile(
     Ok(profile)
 }
 
+#[implements("FR-244-AC-8")]
 fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), String> {
     if section.id.trim().is_empty() || section.title.trim().is_empty() {
         return Err("every section needs a non-empty `id` and `title`".to_owned());
@@ -350,6 +328,39 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
             ));
         }
     }
+    if section
+        .documents
+        .iter()
+        .any(|kind| kind == "approval-trail")
+    {
+        if section.approval_records.is_empty()
+            || section
+                .approval_records
+                .iter()
+                .any(|record| record.trim().is_empty())
+        {
+            return Err(format!(
+                "section `{}` names approval-trail and must list non-empty approvalRecords",
+                section.id
+            ));
+        }
+        let unique: BTreeSet<&str> = section
+            .approval_records
+            .iter()
+            .map(String::as_str)
+            .collect();
+        if unique.len() != section.approval_records.len() {
+            return Err(format!(
+                "section `{}` repeats an approvalRecords id",
+                section.id
+            ));
+        }
+    } else if !section.approval_records.is_empty() {
+        return Err(format!(
+            "section `{}` has approvalRecords but does not name approval-trail",
+            section.id
+        ));
+    }
     let mut items = BTreeSet::new();
     for item in &section.client_provided {
         if item.id.trim().is_empty() || item.description.trim().is_empty() {
@@ -368,43 +379,9 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
     Ok(())
 }
 
-#[implements("FR-250-AC-10")]
 fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), DossierError> {
     let known: Vec<&str> = registry.specs().map(|spec| spec.kind).collect();
     for section in &profile.sections {
-        if section
-            .documents
-            .iter()
-            .any(|kind| kind == "approval-trail")
-        {
-            if section.approval_records.is_empty()
-                || section
-                    .approval_records
-                    .iter()
-                    .any(|record| record.trim().is_empty())
-            {
-                return Err(usage(format!(
-                    "section `{}` names approval-trail and must list non-empty approvalRecords",
-                    section.id
-                )));
-            }
-            let unique: BTreeSet<&str> = section
-                .approval_records
-                .iter()
-                .map(String::as_str)
-                .collect();
-            if unique.len() != section.approval_records.len() {
-                return Err(usage(format!(
-                    "section `{}` repeats an approvalRecords id",
-                    section.id
-                )));
-            }
-        } else if !section.approval_records.is_empty() {
-            return Err(usage(format!(
-                "section `{}` has approvalRecords but does not name approval-trail",
-                section.id
-            )));
-        }
         if let Some(kind) = section
             .documents
             .iter()
@@ -807,6 +784,31 @@ fn section_applies(section: &Section, outcomes: Option<&Outcomes>, gaps: &mut Ve
     }
 }
 
+/// Expected approval-record scope from applicable and undecided profile sections.
+#[implements("FR-250-AC-10", "FR-245-AC-9")]
+pub(crate) fn expected_approval_records(
+    profile: &SubmissionProfile,
+    outcomes: Option<&Outcomes>,
+) -> Vec<String> {
+    let mut records = Vec::new();
+    for section in profile.sections.iter().filter(|section| {
+        section
+            .documents
+            .iter()
+            .any(|kind| kind == "approval-trail")
+    }) {
+        if section_applies(section, outcomes, &mut Vec::new()) == Applies::No {
+            continue;
+        }
+        for record in &section.approval_records {
+            if !records.contains(record) {
+                records.push(record.clone());
+            }
+        }
+    }
+    records
+}
+
 /// Binding clauses of the profile's sets that no section names, in the set's
 /// own order (FR-245 "Coverage").
 fn unmapped_binding(
@@ -961,6 +963,32 @@ sections:
         assert!(
             refuse(&PROFILE.replace("    documents: [stub-a]\n", "")).contains("names no document")
         );
+    }
+
+    #[trace("FR-244-AC-8")]
+    #[test]
+    fn approval_records_validation_uses_the_file_aware_parser_boundary() {
+        let file = Path::new("module/submissions/example-submission.yaml");
+        let base = PROFILE.replace("documents: [stub-a]", "documents: [approval-trail]");
+        let invalid_profiles = [
+            base.clone(),
+            base.replace(
+                "documents: [approval-trail]",
+                "documents: [approval-trail]\n    approvalRecords: []",
+            ),
+            base.replace(
+                "documents: [approval-trail]",
+                "documents: [approval-trail]\n    approvalRecords: [CAR-1, CAR-1]",
+            ),
+        ];
+        for text in invalid_profiles {
+            let error = parse_profile(file, "example-submission", &text)
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(error.contains(&file.display().to_string()), "{error}");
+            assert!(error.contains("approvalRecords"), "{error}");
+        }
     }
 
     #[trace("FR-244-AC-7")]

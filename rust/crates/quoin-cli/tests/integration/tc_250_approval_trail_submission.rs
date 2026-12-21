@@ -48,6 +48,15 @@ fn approved(tag: &str) -> Value {
 }
 
 fn run(work: &Path, out: &Path, trails: &[&Path]) -> Value {
+    run_with_applicability(work, out, trails, None)
+}
+
+fn run_with_applicability(
+    work: &Path,
+    out: &Path,
+    trails: &[&Path],
+    applicability: Option<&Path>,
+) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
     command
         .args(["dossier", "generate", "--version", "1.0", "--module"])
@@ -58,6 +67,9 @@ fn run(work: &Path, out: &Path, trails: &[&Path]) -> Value {
     for trail in trails {
         command.arg("--approval-trail").arg(trail);
     }
+    if let Some(path) = applicability {
+        command.arg("--applicability").arg(path);
+    }
     let output = command.current_dir(work).output().unwrap();
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(
@@ -66,6 +78,57 @@ fn run(work: &Path, out: &Path, trails: &[&Path]) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     report
+}
+
+#[trace("FR-245-AC-9")]
+#[test]
+fn approval_document_ignores_missing_records_from_non_applicable_sections() {
+    let work = tempfile::tempdir().unwrap();
+    let module = work.path().join("module/submissions/regulated.yaml");
+    fs::create_dir_all(module.parent().unwrap()).unwrap();
+    fs::write(
+        module,
+        "schemaVersion: submission-profile-v1\nname: regulated\ntitle: Regulated package\nbundleId: REG-1\ndescription: Approval package\nsections:\n  - id: in-scope\n    title: Applicable approvals\n    clauses:\n      - set: {authority: example, id: package, version: '1'}\n        ids: [A]\n    documents: [approval-trail]\n    approvalRecords: [CAR-1]\n  - id: out-of-scope\n    title: Non-applicable approvals\n    clauses:\n      - set: {authority: example, id: package, version: '1'}\n        ids: [B]\n    documents: [approval-trail]\n    approvalRecords: [CAR-2]\n",
+    )
+    .unwrap();
+    let evaluation = work.path().join("evaluation.json");
+    write(
+        &evaluation,
+        &json!({
+            "schemaVersion":"source-profile-evaluation-v1",
+            "sets":[{"key":{"authority":"example","id":"package","version":"1"},
+                "layer":"profile", "status":"evaluated",
+                "report":{"schemaVersion":"clause-binding-v1", "clauseSet":{"authority":"example","id":"package","version":"1"},
+                    "context":{}, "clauses":[
+                        {"clauseId":"A","force":"recommended","outcome":"binding","reasons":[],"expectedOutputs":[]},
+                        {"clauseId":"B","force":"recommended","outcome":"not_binding","reasons":[],"expectedOutputs":[]}
+                    ]}}]
+        }),
+    );
+    let trail = work.path().join("car-1.json");
+    write(&trail, &result("CAR-1", json!([approved("approve/CAR-1")])));
+
+    let report = run_with_applicability(
+        work.path(),
+        &work.path().join("applicable"),
+        &[&trail],
+        Some(&evaluation),
+    );
+    assert_eq!(report["documents"][0]["id"], "DOS-PKG");
+    assert_eq!(report["documents"][0]["status"], "complete", "{report}");
+    assert_eq!(report["documents"][1]["id"], "DOS-APPR");
+    assert_eq!(report["documents"][1]["status"], "complete", "{report}");
+    let package = fs::read_to_string(work.path().join("applicable/DOS-PKG.md")).unwrap();
+    assert!(
+        package.contains("| out-of-scope | Non-applicable approvals | does not apply |"),
+        "{package}"
+    );
+    assert!(
+        !package.contains("section_document_incomplete"),
+        "{package}"
+    );
+    let approval = fs::read_to_string(work.path().join("applicable/DOS-APPR.md")).unwrap();
+    assert!(!approval.contains("CAR-2"), "{approval}");
 }
 
 #[trace("FR-250-AC-10")]

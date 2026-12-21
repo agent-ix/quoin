@@ -62,8 +62,10 @@ does not evaluate applicability again here, decide a documentation level, or jud
 
 - Each section row SHALL show the section id, title, applicability, the clause ids it answers (as `<authority>/<id>@<version> <clause>`), each answering document id with `complete` or `incomplete (<n> gaps)`, and each client-provided item id with `provided by the client`.
 - For a section that `applies` or is `undecided`, each answering document that is incomplete SHALL add one `section_document_incomplete` gap naming the section and the document id, and each client-provided item SHALL add one `client_item_unconfirmed` gap naming the section and the item id.
-- An `approval-trail` document SHALL be incomplete when a record named by its section's `approvalRecords` is missing a
-  trail; the section's document status and `DOS-PKG` gap SHALL expose that missing record as incomplete.
+- An `approval-trail` document SHALL be incomplete when a record named by an applicable or undecided section's
+  `approvalRecords` is missing a trail; the section's document status and `DOS-PKG` gap SHALL expose that missing
+  record as incomplete. A `does not apply` section contributes no expected approval records and SHALL NOT be made
+  incomplete by their absence.
 - For a section that `does not apply`, no gap SHALL be reported, and the row SHALL still be shown.
 
 ### Coverage

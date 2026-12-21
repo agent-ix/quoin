@@ -55,7 +55,7 @@ pub struct Inputs {
     /// Engineering Assurance approval-trail results, one per record (FR-250).
     pub approval_trails: Vec<PathBuf>,
     /// Record ids explicitly required by submission-profile sections (FR-250).
-    pub expected_approval_records: Vec<String>,
+    pub expected_approval_records: Option<Vec<String>>,
     /// The explicit evaluation instant, an RFC 3339 string.
     pub as_of: Option<String>,
     /// The document version written into every generated file.

@@ -57,16 +57,20 @@ the package is complete. Quoin never constructs the expected set from observed r
   `Signer principal`, `Tag`, `Tag receipt`; multiple meanings are joined by `; `; an absent value is written `not stated`.
 - Signature verdict and signer source, mapping and principal SHALL be read from the producer's nested `signature` and
   `signature.signer` objects; Quoin SHALL preserve those values without interpreting them.
-- In submission mode, every expected `approvalRecords` id SHALL have one trail. An expected id without a trail SHALL have
-  an `approval_trail_missing` gap naming that record. A supplied trail outside the profile's expected ids SHALL be a
-  source failure. This makes a package with one trail for two declared records incomplete in `DOS-APPR` and `DOS-PKG`.
+- In submission mode, expected ids are the `approvalRecords` ids in sections that apply or whose applicability is
+  undecided. Ids in sections evaluated as `does not apply` are out of scope for `DOS-APPR`. An expected id without a
+  trail SHALL have an `approval_trail_missing` gap naming that record. A supplied trail outside the applicable and
+  undecided profile ids SHALL be a source failure. This keeps a non-applicable record from making an applicable section
+  incomplete while keeping a package with a missing applicable record incomplete in `DOS-APPR` and `DOS-PKG`.
 - `unreadable` items SHALL be listed by tag and reason under the table.
 - The document SHALL state, once, that the claimed time is the signer's own claim and that Quoin reports the trail and
   does not decide which approval stands.
 
 ### Gaps
 
-- No `--approval-trail`: one `no_approval_trail_input` gap naming `DOS-APPR`.
+- No `--approval-trail` in a direct run, or in a submission whose applicable and undecided sections expect at least
+  one record: one `no_approval_trail_input` gap naming `DOS-APPR`. A submission with no applicable expected records
+  SHALL have no missing-input gap because the profile declares no trail in scope.
 - A trail whose `complete` is not `true`: `approval_trail_incomplete` naming the record.
 - A trail with no entry of status `approved`: `record_not_approved` naming the record.
 - An entry whose producer-reported status is not `approved` or `accepted` (including FR-097 grades such as
@@ -100,7 +104,7 @@ the package is complete. Quoin never constructs the expected set from observed r
 | FR-250-AC-7 | The shipped registry holds `approval-trail` as `DOS-APPR`. | Test |
 | FR-250-AC-8 | A trail with `approved` and `below_policy` entries remains incomplete and reports the graded entry. | Test |
 | FR-250-AC-9 | A null or status-less entry is a source failure naming its input path; additive producer fields remain accepted. | Test |
-| FR-250-AC-10 | A submission profile's two `approvalRecords` with one supplied trail reports the missing record and leaves both DOS-APPR and DOS-PKG incomplete. | Test |
+| FR-250-AC-10 | A submission profile's two applicable `approvalRecords` with one supplied trail reports the missing record and leaves both DOS-APPR and DOS-PKG incomplete. | Test |
 | FR-250-AC-11 | Producer signer mapping and nested signature verdict fields are rendered, with absent fields written `not stated`. | Test |
 
 ## Dependencies

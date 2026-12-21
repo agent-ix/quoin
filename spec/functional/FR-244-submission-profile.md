@@ -54,8 +54,9 @@ Each section:
 
 A section names at least one document or one client-provided item. No other member is allowed anywhere.
 
-`approvalRecords` is the authoritative record scope for its section's `approval-trail` document. Quoin does not infer
-expected record ids from supplied trail files or repository contents.
+`approvalRecords` is the authoritative record scope for its section's `approval-trail` document when the section applies
+or its applicability is undecided. A section evaluated as `does not apply` contributes no expected record ids. Quoin
+does not infer expected record ids from supplied trail files or repository contents.
 
 ## Inputs
 
