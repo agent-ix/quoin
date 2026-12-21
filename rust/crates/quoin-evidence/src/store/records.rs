@@ -205,7 +205,7 @@ impl StoredRecord for FindingRecord {
     }
 }
 
-#[implements("FR-116-AC-5")]
+#[implements("FR-271-AC-5")]
 fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
     let Some(evidence) = &record.security_test else {
         return Ok(());

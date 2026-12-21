@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::SuiteId;
 
-/// Typed context carried by a security testing scan (FR-116).
+/// Typed context carried by a security testing scan (FR-271).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "testType", rename_all = "kebab-case", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

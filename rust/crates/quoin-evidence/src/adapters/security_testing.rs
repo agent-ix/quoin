@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Penetration-test and fuzzing evidence adapters (FR-116).
+//! Penetration-test and fuzzing evidence adapters (FR-271).
 //!
 //! Each adapter reads only the text supplied by the caller. Campaign metadata
 //! and qualified links are explicit envelope fields; the parser never infers
@@ -51,7 +51,7 @@ struct PenTestFinding {
 /// Refuses malformed JSON, missing or blank context, invalid date order,
 /// duplicate scope or finding identities, unqualified vulnerability refs, or
 /// an unsupported schema version.
-#[implements("FR-116-AC-1")]
+#[implements("FR-271-AC-1")]
 pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
     let document: PenTestDocument = serde_json::from_str(raw).map_err(|error| {
         refused(
@@ -179,7 +179,7 @@ fn parse_fuzz_envelope(raw: &str, adapter: &'static str) -> Result<FuzzDocument,
 ///
 /// Refuses an incomplete envelope, a report without a libFuzzer progress row,
 /// or crash artifacts that do not match the explicit anomaly links.
-#[implements("FR-116-AC-2")]
+#[implements("FR-271-AC-2")]
 pub fn parse_cargo_fuzz(raw: &str) -> Result<FindingResult, EvidenceError> {
     parse_libfuzzer_named(raw, "cargo-fuzz")
 }
@@ -189,7 +189,7 @@ pub fn parse_cargo_fuzz(raw: &str) -> Result<FindingResult, EvidenceError> {
 /// # Errors
 ///
 /// As [`parse_cargo_fuzz`].
-#[implements("FR-116-AC-2")]
+#[implements("FR-271-AC-2")]
 pub fn parse_libfuzzer(raw: &str) -> Result<FindingResult, EvidenceError> {
     parse_libfuzzer_named(raw, "libfuzzer")
 }
@@ -229,7 +229,7 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
 ///
 /// Refuses missing stats, invalid metric values, or a unique crash count that
 /// differs from the explicit anomaly link count.
-#[implements("FR-116-AC-3")]
+#[implements("FR-271-AC-3")]
 pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
     let document = parse_fuzz_envelope(raw, "afl++")?;
     let mut values = BTreeMap::new();
