@@ -602,7 +602,7 @@ fn parse_source_items(
                 let name = start.local_name();
                 match name.as_ref() {
                     "ATTRIBUTE-DEFINITION-STRING" => {
-                        let attrs = xml_attrs(&start, reader.decoder())?;
+                        let attrs = xml_attrs(&start)?;
                         if let Some(id) = attrs.get("IDENTIFIER") {
                             if !definitions.insert(id.clone()) {
                                 return Err(ImportFailure::refused(
@@ -613,7 +613,7 @@ fn parse_source_items(
                         }
                     }
                     "SPEC-OBJECT" => {
-                        let attrs = xml_attrs(&start, reader.decoder())?;
+                        let attrs = xml_attrs(&start)?;
                         if objects.len() >= MAX_OBJECTS {
                             return Err(ImportFailure::refused(
                                 "reqif.object-limit",
@@ -627,7 +627,7 @@ fn parse_source_items(
                         });
                     }
                     "ATTRIBUTE-VALUE-STRING" => {
-                        let attrs = xml_attrs(&start, reader.decoder())?;
+                        let attrs = xml_attrs(&start)?;
                         if let (Some(def), Some(value), Some(object)) = (
                             attrs.get("THE-ATTRIBUTE-DEFINITION-STRING-REF"),
                             attrs.get("THE-VALUE"),
@@ -667,7 +667,7 @@ fn parse_source_items(
             Event::Empty(start) => {
                 let name = start.local_name();
                 if name.as_ref() == "ATTRIBUTE-DEFINITION-STRING" {
-                    let attrs = xml_attrs(&start, reader.decoder())?;
+                    let attrs = xml_attrs(&start)?;
                     if let Some(id) = attrs.get("IDENTIFIER") {
                         if !definitions.insert(id.clone()) {
                             return Err(ImportFailure::refused(
@@ -677,14 +677,14 @@ fn parse_source_items(
                         }
                     }
                 } else if name.as_ref() == "SPEC-OBJECT" {
-                    let attrs = xml_attrs(&start, reader.decoder())?;
+                    let attrs = xml_attrs(&start)?;
                     objects.push(RawObject {
                         reqif_id: attrs.get("IDENTIFIER").cloned().unwrap_or_default(),
                         last_changed: attrs.get("LAST-CHANGE").cloned(),
                         values: BTreeMap::new(),
                     });
                 } else if name.as_ref() == "ATTRIBUTE-VALUE-STRING" {
-                    let attrs = xml_attrs(&start, reader.decoder())?;
+                    let attrs = xml_attrs(&start)?;
                     if let (Some(def), Some(value), Some(object)) = (
                         attrs.get("THE-ATTRIBUTE-DEFINITION-STRING-REF"),
                         attrs.get("THE-VALUE"),
@@ -841,17 +841,14 @@ fn parse_source_items(
     Ok(result)
 }
 
-fn xml_attrs(
-    start: &BytesStart<'_>,
-    decoder: quick_xml::encoding::Decoder,
-) -> Result<BTreeMap<String, String>, ImportFailure> {
+fn xml_attrs(start: &BytesStart<'_>) -> Result<BTreeMap<String, String>, ImportFailure> {
     let mut result = BTreeMap::new();
     for item in start.attributes() {
         let item =
             item.map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?;
         let key = item.key.as_ref().to_owned();
         let value = item
-            .decode_and_unescape_value(decoder)
+            .normalized_value(quick_xml::XmlVersion::V10)
             .map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?
             .into_owned();
         result.insert(key, value);
