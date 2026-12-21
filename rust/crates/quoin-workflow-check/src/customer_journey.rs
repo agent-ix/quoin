@@ -118,9 +118,9 @@ impl Tools {
             })
         };
         Ok(Self {
-            quire: tool(Product::Quire, quire, "quire 0.54.3 (engine 0.64.1)")?,
-            quoin: tool(Product::Quoin, quoin, "0.39.4")?,
-            ea: tool(Product::Ea, ea, "engineering-assurance 0.13.0")?,
+            quire: tool(Product::Quire, quire, "quire 0.57.0 (engine 0.69.0)")?,
+            quoin: tool(Product::Quoin, quoin, "0.43.0")?,
+            ea: tool(Product::Ea, ea, "engineering-assurance 0.17.2")?,
         })
     }
 
@@ -170,6 +170,7 @@ struct Observation {
 
 #[derive(Serialize)]
 struct CaseReport {
+    schema: &'static str,
     case_id: &'static str,
     activity: &'static str,
     independent_rehearsal: &'static str,
@@ -202,7 +203,7 @@ fn stack(tools: &Tools) -> Value {
         "platform": "linux",
         "quire": tools.quire.version,
         "quoin": tools.quoin.version,
-        "dossier": "quoin dossier 0.39.4",
+        "dossier": "quoin dossier 0.43.0",
         "engineering_assurance": tools.ea.version,
     })
 }
@@ -370,7 +371,6 @@ impl Case<'_> {
         }
         Ok(())
     }
-
 }
 
 #[implements(
@@ -409,16 +409,17 @@ fn run_case(spec: CaseSpec, tools: &Tools) -> CaseReport {
             })();
             observations = case.observations;
             observed_gaps = case.observed_gaps;
+            let failure = result.err();
             if root.close().is_ok() {
-                (result.err(), "removed")
+                (failure, "removed")
             } else {
                 (
-                    Some(Failure::new(
+                    failure.or(Some(Failure::new(
                         Outcome::Failed,
                         Product::Suite,
                         "cleanup",
                         "cleanup_failed",
-                    )),
+                    ))),
                     "failed",
                 )
             }
@@ -437,18 +438,24 @@ fn run_case(spec: CaseSpec, tools: &Tools) -> CaseReport {
         .as_ref()
         .map_or(Outcome::Passed, |failure| failure.outcome);
     let matches_expected = match spec.expected_failure {
-        None => actual_result == Outcome::Passed,
-        Some((step, reason)) => failure.as_ref().is_some_and(|failure| {
-            failure.outcome == Outcome::Failed && failure.step == step && failure.reason == reason
-        }) && cleanup == "removed",
+        None => actual_result == Outcome::Passed && cleanup == "removed",
+        Some((step, reason)) => {
+            failure.as_ref().is_some_and(|failure| {
+                failure.outcome == Outcome::Failed
+                    && failure.step == step
+                    && failure.reason == reason
+            }) && cleanup == "removed"
+        }
     };
     CaseReport {
+        schema: "quoin.customer-journey-case/v1",
         case_id: spec.id,
         activity: "automated_regression",
         independent_rehearsal: "not_performed",
         client_acceptance: "not_requested",
         fixture_revision: spec.fixture_revision,
-        input_sha256: spec.fixtures
+        input_sha256: spec
+            .fixtures
             .iter()
             .map(|(path, text)| (*path, sha256(text.as_bytes())))
             .collect(),
@@ -460,7 +467,11 @@ fn run_case(spec: CaseSpec, tools: &Tools) -> CaseReport {
             "synthetic versioned fixture",
             "fresh isolated case directory",
         ],
-        expected_result: if spec.expected_failure.is_some() { Outcome::Failed } else { Outcome::Passed },
+        expected_result: if spec.expected_failure.is_some() {
+            Outcome::Failed
+        } else {
+            Outcome::Passed
+        },
         expected_gaps: spec.expected_gaps,
         observed_gaps,
         actual_result,
@@ -478,7 +489,12 @@ fn write_report(path: &Path, report: &impl Serialize) -> Result<(), String> {
         .map_err(|_| "acceptance: cannot serialize report".to_owned())?;
     // The report is built from fixed labels, boolean assertions and digests.
     // Guard the specific redaction sentinel before publishing any evidence.
-    if CASES.iter().flat_map(|case| case.private_markers).copied().any(|marker| String::from_utf8_lossy(&bytes).contains(marker)) {
+    if CASES
+        .iter()
+        .flat_map(|case| case.private_markers)
+        .copied()
+        .any(|marker| String::from_utf8_lossy(&bytes).contains(marker))
+    {
         return Err("acceptance: customer identifier in report".to_owned());
     }
     quoin_test_support::write_file(path, &bytes)
@@ -526,8 +542,8 @@ pub(crate) fn run(quire: &str, quoin: &str, ea: &str, output: &str) -> Result<()
 )]
 mod tests {
     use super::*;
-    use sample::{CUSTOMER, FIXTURE, RECORD};
     use ix_trace_rs::trace;
+    use sample::{CUSTOMER, FIXTURE, RECORD};
 
     #[trace("IT-004-SC-03")]
     #[test]
@@ -648,7 +664,10 @@ mod tests {
         let second = root.path().join("second");
         for output in [&first, &second] {
             run(&quire, &quoin, &ea, output.to_str().unwrap()).unwrap_or_else(|error| {
-                panic!("{error}: {}", fs::read_to_string(output.join("report.json")).unwrap_or_default())
+                panic!(
+                    "{error}: {}",
+                    fs::read_to_string(output.join("report.json")).unwrap_or_default()
+                )
             });
             let bytes = fs::read(output.join("report.json")).unwrap();
             assert!(!String::from_utf8_lossy(&bytes).contains(CUSTOMER));
@@ -656,10 +675,17 @@ mod tests {
             assert_eq!(report["status"], "passed");
             let positive = &report["cases"][0];
             assert_eq!(positive["actual_result"], "passed");
-            assert_eq!(positive["observed_gaps"], json!(["criticality_unassigned", "safety_class_unassigned"]));
+            assert_eq!(
+                positive["observed_gaps"],
+                json!(["criticality_unassigned", "safety_class_unassigned"])
+            );
             assert_eq!(positive["cleanup"], "removed");
             let observations = positive["observations"].as_array().unwrap();
-            assert!(observations.iter().any(|item| item["step"] == "artifact_identity" && item["matched"] == true));
+            assert!(
+                observations
+                    .iter()
+                    .any(|item| item["step"] == "artifact_identity" && item["matched"] == true)
+            );
             let negative = &report["cases"][1];
             assert_eq!(negative["actual_result"], "failed");
             assert_eq!(negative["failure"]["step"], "retained_record_present");
@@ -667,7 +693,11 @@ mod tests {
             assert_eq!(negative["matches_expected"], true);
             assert_eq!(negative["cleanup"], "removed");
         }
-        for file in ["report.json", "REG11-SAMPLE-01.json", "REG11-SAMPLE-MISSING-01.json"] {
+        for file in [
+            "report.json",
+            "REG11-SAMPLE-01.json",
+            "REG11-SAMPLE-MISSING-01.json",
+        ] {
             let bytes = fs::read(first.join(file)).unwrap();
             assert!(!String::from_utf8_lossy(&bytes).contains(CUSTOMER));
             assert_eq!(bytes, fs::read(second.join(file)).unwrap());
