@@ -2090,16 +2090,33 @@ mod tests {
         .expect("mapping file");
         let input_path = temp.path().join("input.reqif");
         fs::write(&input_path, xml()).expect("ReqIF file");
-        let first = import_reqif(&input_path, &scope, &module, &mapping_path, false)
-            .expect("initial import succeeds");
-        assert_eq!(first.imported, 1);
+        let invoke = || {
+            let arguments = command()
+                .try_get_matches_from([
+                    "import",
+                    "reqif",
+                    "--input",
+                    input_path.to_str().expect("input path UTF-8"),
+                    "--scope",
+                    scope.to_str().expect("scope path UTF-8"),
+                    "--module",
+                    module.to_str().expect("module path UTF-8"),
+                    "--mapping",
+                    mapping_path.to_str().expect("mapping path UTF-8"),
+                ])
+                .expect("command arguments parse");
+            run(&arguments).expect("command dispatch succeeds")
+        };
+        let first = invoke();
+        assert_eq!(first.outcome, Outcome::Partial);
+        assert_eq!(first.diagnostics[0].code, "reqif.unversioned-source");
         let record_path = scope.join("spec/functional/FR-001-a-requirement.md");
         let record = fs::read_to_string(&record_path).expect("generated record");
         assert!(record.contains("sourceNamespace: \"vendor/project\""));
         assert!(record.contains("FR-001-AC-1 | it works | Test"));
-        let replay = import_reqif(&input_path, &scope, &module, &mapping_path, false)
-            .expect("replay succeeds");
-        assert_eq!(replay.unchanged, 1);
+        let replay = invoke();
+        assert_eq!(replay.outcome, Outcome::Partial);
+        assert!(replay.payload.to_string().contains("1 unchanged"));
     }
 
     #[test]
