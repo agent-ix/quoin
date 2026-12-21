@@ -94,6 +94,9 @@ pub struct Section {
     /// The dossier document kinds that answer them.
     #[serde(default)]
     pub documents: Vec<String>,
+    /// Exact change-assurance record ids whose trails this section requires.
+    #[serde(default, rename = "approvalRecords")]
+    pub approval_records: Vec<String>,
     /// Items the client supplies.
     #[serde(default)]
     pub client_provided: Vec<ClientItem>,
@@ -129,6 +132,29 @@ impl SubmissionProfile {
             }
         }
         kinds
+    }
+
+    /// Record ids declared by sections that select `approval-trail`, in profile order.
+    #[implements("FR-250-AC-10")]
+    #[must_use]
+    pub fn approval_record_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        for record in self
+            .sections
+            .iter()
+            .filter(|section| {
+                section
+                    .documents
+                    .iter()
+                    .any(|kind| kind == "approval-trail")
+            })
+            .flat_map(|section| section.approval_records.iter())
+        {
+            if !ids.contains(record) {
+                ids.push(record.clone());
+            }
+        }
+        ids
     }
 
     /// Every set key the sections name, once, in order of first appearance.
@@ -342,9 +368,43 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
     Ok(())
 }
 
+#[implements("FR-250-AC-10")]
 fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), DossierError> {
     let known: Vec<&str> = registry.specs().map(|spec| spec.kind).collect();
     for section in &profile.sections {
+        if section
+            .documents
+            .iter()
+            .any(|kind| kind == "approval-trail")
+        {
+            if section.approval_records.is_empty()
+                || section
+                    .approval_records
+                    .iter()
+                    .any(|record| record.trim().is_empty())
+            {
+                return Err(usage(format!(
+                    "section `{}` names approval-trail and must list non-empty approvalRecords",
+                    section.id
+                )));
+            }
+            let unique: BTreeSet<&str> = section
+                .approval_records
+                .iter()
+                .map(String::as_str)
+                .collect();
+            if unique.len() != section.approval_records.len() {
+                return Err(usage(format!(
+                    "section `{}` repeats an approvalRecords id",
+                    section.id
+                )));
+            }
+        } else if !section.approval_records.is_empty() {
+            return Err(usage(format!(
+                "section `{}` has approvalRecords but does not name approval-trail",
+                section.id
+            )));
+        }
         if let Some(kind) = section
             .documents
             .iter()

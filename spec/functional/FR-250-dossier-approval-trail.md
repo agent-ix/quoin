@@ -7,6 +7,10 @@ relationships:
     type: extends
   - target: "ix://agent-ix/engineering-assurance/FR-043"
     type: depends_on
+  - target: "ix://agent-ix/quoin/FR-244"
+    type: depends_on
+  - target: "ix://agent-ix/quoin/FR-245"
+    type: depends_on
   - target: "ix://agent-ix/spec-artifacts-process/FR-018"
     type: depends_on
 ---
@@ -23,9 +27,16 @@ When `quoin dossier generate` selects `approval-trail` (document id `DOS-APPR`),
 trail result as Engineering Assurance reported it. Quoin SHALL NOT re-verify a signature, decide which approval stands,
 attach meaning to a `Signed-off-meaning` value, or decide whether a record is currently approved.
 
+Engineering Assurance owns verification and the producer-reported status of each tag. The submission profile owns the
+expected set of record ids, while Quoin reports whether the supplied trail results cover that declared set and whether
+the package is complete. Quoin never constructs the expected set from observed repository data.
+
 ## Inputs
 
 - `--approval-trail <PATH>`, repeatable: an `engineering-assurance.approval-trail-result/v1` JSON document per record.
+- In a submission run, `approvalRecords` on the section that names `approval-trail` is the authoritative expected record
+  scope. Quoin SHALL NOT infer expected records from supplied files, repository contents or other documents. A
+  non-submission run has no expected-record list and reports only supplied trails.
 - `DossierDocument` with `document_kind: approval-trail` (spec-artifacts-process FR-018).
 
 ## Outputs
@@ -42,8 +53,13 @@ attach meaning to a `Signed-off-meaning` value, or decide whether a record is cu
 - Each section SHALL state the record digest, the allowed-signers digest from `trust.allowed_signers_sha256`, the
   producer `ea_version`, `generated_at`, and whether the trail is `complete`.
 - Each section SHALL hold one table row per entry, in the trail's order, with the columns `Claimed at`, `Status`,
-  `Reason`, `Approver`, `Meaning`, `Signature`, `Tag`, `Tag receipt`; multiple meanings are joined by `; `; an absent
-  value is written `not stated`.
+  `Reason`, `Approver`, `Meaning`, `Signature kind`, `Signature verdict`, `Signer source`, `Signer mapping`,
+  `Signer principal`, `Tag`, `Tag receipt`; multiple meanings are joined by `; `; an absent value is written `not stated`.
+- Signature verdict and signer source, mapping and principal SHALL be read from the producer's nested `signature` and
+  `signature.signer` objects; Quoin SHALL preserve those values without interpreting them.
+- In submission mode, every expected `approvalRecords` id SHALL have one trail. An expected id without a trail SHALL have
+  an `approval_trail_missing` gap naming that record. A supplied trail outside the profile's expected ids SHALL be a
+  source failure. This makes a package with one trail for two declared records incomplete in `DOS-APPR` and `DOS-PKG`.
 - `unreadable` items SHALL be listed by tag and reason under the table.
 - The document SHALL state, once, that the claimed time is the signer's own claim and that Quoin reports the trail and
   does not decide which approval stands.
@@ -53,16 +69,22 @@ attach meaning to a `Signed-off-meaning` value, or decide whether a record is cu
 - No `--approval-trail`: one `no_approval_trail_input` gap naming `DOS-APPR`.
 - A trail whose `complete` is not `true`: `approval_trail_incomplete` naming the record.
 - A trail with no entry of status `approved`: `record_not_approved` naming the record.
-- An entry whose status is `missing_tag`, `invalid_receipt`, `signed_bad`, `untrusted_signer`, `unsigned`,
-  `unverifiable`, `wrong_record`, `meaning_missing` or `tag_no_receipt`: `approval_entry_not_verified` naming the record
-  and the tag (or the receipt commit when there is no tag). `approved` and `accepted` entries add no gap.
-- The new gap kinds SHALL follow `connection_unclassified` in the FR-191 order: `no_approval_trail_input`,
-  `approval_trail_incomplete`, `record_not_approved`, `approval_entry_not_verified`.
+- An entry whose producer-reported status is not `approved` or `accepted` (including FR-097 grades such as
+  `below_policy` and `second_signature_missing`): `approval_entry_not_verified` naming the record and the tag (or the
+  receipt commit when there is no tag). `approved` and `accepted` entries add no entry gap. A trail with one approved
+  entry and any graded or otherwise non-approval entry still has the entry gap.
+- `approval_trail_missing` names an expected record with no supplied trail.
+- The FR-250 gap kinds SHALL follow the entire FR-249 sequence in the FR-191 order, after `clause_without_control`:
+  `no_approval_trail_input`, `approval_trail_incomplete`, `record_not_approved`, `approval_entry_not_verified`,
+  `approval_trail_missing`.
 
 ### Shared rules
 
 - An unreadable file, invalid JSON, a `protocol` other than `engineering-assurance.approval-trail-result/v1`, or a trail
-  without `record_id`, `entries` or `complete` SHALL be a source failure naming the path (exit 3).
+  without correctly typed required producer members (`record_id`, `record_digest`, `ea_version`, `generated_at`,
+  `trust`, `entries`, boolean `complete`) SHALL be a source failure naming the path (exit 3). Every entry SHALL be an
+  object with a non-empty string `status`; malformed entries are source failures naming the path. Additional producer
+  members are allowed by the versioned protocol and SHALL be ignored unless listed above.
 - The document carries the run's `--version`. The output SHALL be deterministic.
 
 ## Acceptance Criteria
@@ -76,8 +98,13 @@ attach meaning to a `Signed-off-meaning` value, or decide whether a record is cu
 | FR-250-AC-5 | A file with another `protocol`, and two trails for one record, are source failures. | Test |
 | FR-250-AC-6 | Trails render in dossier id order of `record_id`, and two runs give byte-identical bodies. | Test |
 | FR-250-AC-7 | The shipped registry holds `approval-trail` as `DOS-APPR`. | Test |
+| FR-250-AC-8 | A trail with `approved` and `below_policy` entries remains incomplete and reports the graded entry. | Test |
+| FR-250-AC-9 | A null or status-less entry is a source failure naming its input path; additive producer fields remain accepted. | Test |
+| FR-250-AC-10 | A submission profile's two `approvalRecords` with one supplied trail reports the missing record and leaves both DOS-APPR and DOS-PKG incomplete. | Test |
+| FR-250-AC-11 | Producer signer mapping and nested signature verdict fields are rendered, with absent fields written `not stated`. | Test |
 
 ## Dependencies
 
-- **Upstream**: [FR-191](./FR-191-dossier-command.md); engineering-assurance FR-043 and FR-041.
+- **Upstream**: [FR-191](./FR-191-dossier-command.md), [FR-244](./FR-244-submission-profile.md),
+  [FR-245](./FR-245-submission-package-document.md); engineering-assurance FR-043 and FR-041.
 - **Related**: [FR-201](./FR-201-dossier-release-record-content.md) (release approval), [FR-249](./FR-249-dossier-security-controls.md).

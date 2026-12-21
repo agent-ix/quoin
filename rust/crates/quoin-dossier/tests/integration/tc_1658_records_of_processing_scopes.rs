@@ -198,6 +198,7 @@ fn input(work: &std::path::Path, module: &std::path::Path) -> Inputs {
         snapshot: None,
         release_verify: None,
         approval_trails: Vec::new(),
+        expected_approval_records: Vec::new(),
         as_of: None,
         version: String::new(),
         producer_version: "test-quoin-version".to_owned(),

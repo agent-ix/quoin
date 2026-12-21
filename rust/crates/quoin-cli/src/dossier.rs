@@ -553,7 +553,7 @@ fn text(arguments: &ArgMatches, name: &str) -> Option<String> {
     arguments.get_one::<String>(name).cloned()
 }
 
-#[implements("FR-191-AC-36")]
+#[implements("FR-191-AC-36", "FR-250-AC-10")]
 fn execute(
     registry: &Registry,
     mode: Mode,
@@ -575,6 +575,7 @@ fn execute(
         snapshot: text(arguments, "snapshot").map(PathBuf::from),
         release_verify: text(arguments, "release-verify").map(PathBuf::from),
         approval_trails: paths(arguments, "approval-trail"),
+        expected_approval_records: Vec::new(),
         as_of: text(arguments, "as-of"),
         // A missing --version is refused by the library, which owns that rule.
         version: text(arguments, "version").unwrap_or_default(),

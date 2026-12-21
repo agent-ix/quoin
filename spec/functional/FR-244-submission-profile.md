@@ -49,9 +49,13 @@ Each section:
 | `title` | string | non-empty |
 | `clauses` | list | zero or more `{set: {authority, id, version}, ids: [clause id, ...]}`; each `ids` non-empty, no clause repeated in a section |
 | `documents` | list | zero or more dossier document kinds, each registered (FR-191), none repeated in a section |
+| `approvalRecords` | list | optional exact change-assurance record ids; required and non-empty when `documents` names `approval-trail`; ids unique in the section |
 | `clientProvided` | list | zero or more `{id, description}` items the client supplies; `id` unique in the section |
 
 A section names at least one document or one client-provided item. No other member is allowed anywhere.
+
+`approvalRecords` is the authoritative record scope for its section's `approval-trail` document. Quoin does not infer
+expected record ids from supplied trail files or repository contents.
 
 ## Inputs
 
@@ -87,6 +91,7 @@ A section names at least one document or one client-provided item. No other memb
 | FR-244-AC-5 | A section naming an unregistered document kind exits 2 naming the section and the kind. | Test |
 | FR-244-AC-6 | `--submission p --doc srs` exits 2 and writes nothing. | Test |
 | FR-244-AC-7 | `--submission ../p` exits 2 without reading any file. | Test |
+| FR-244-AC-8 | A section naming `approval-trail` must declare unique, non-empty `approvalRecords`; those ids define the expected trail scope. | Test |
 
 ## Dependencies
 

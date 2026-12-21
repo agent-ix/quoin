@@ -62,6 +62,8 @@ does not evaluate applicability again here, decide a documentation level, or jud
 
 - Each section row SHALL show the section id, title, applicability, the clause ids it answers (as `<authority>/<id>@<version> <clause>`), each answering document id with `complete` or `incomplete (<n> gaps)`, and each client-provided item id with `provided by the client`.
 - For a section that `applies` or is `undecided`, each answering document that is incomplete SHALL add one `section_document_incomplete` gap naming the section and the document id, and each client-provided item SHALL add one `client_item_unconfirmed` gap naming the section and the item id.
+- An `approval-trail` document SHALL be incomplete when a record named by its section's `approvalRecords` is missing a
+  trail; the section's document status and `DOS-PKG` gap SHALL expose that missing record as incomplete.
 - For a section that `does not apply`, no gap SHALL be reported, and the row SHALL still be shown.
 
 ### Coverage
@@ -87,6 +89,7 @@ does not evaluate applicability again here, decide a documentation level, or jud
 | FR-245-AC-6 | A `binding` clause of a named set that no section lists is shown under `Clauses not in this package` and adds `clause_not_in_package`. | Test |
 | FR-245-AC-7 | An evaluation file that is not `source-profile-evaluation-v1` exits 3 naming the source `applicability`, and writes nothing. | Test |
 | FR-245-AC-8 | Two runs give byte-identical `DOS-PKG`, and `check` reports `matches` on the second. | Test |
+| FR-245-AC-9 | When an approval section expects two records and only one trail is supplied, its approval document and package section are incomplete. | Test |
 
 ## Dependencies
 

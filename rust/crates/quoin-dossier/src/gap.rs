@@ -170,6 +170,12 @@ pub enum GapKind {
     NoDataFlow,
     /// A connection carries no data classification.
     ConnectionUnclassified,
+    /// A data sink carries no data classification.
+    DataSinkUnclassified,
+    /// A flow carries a target outside the selected data-classification records.
+    FlowClassificationUnresolved,
+    /// A binding clause named by a security-controls submission section has no control mapping.
+    ClauseWithoutControl,
     /// No approval-trail result was supplied (FR-250).
     NoApprovalTrailInput,
     /// An approval trail is not complete.
@@ -178,18 +184,14 @@ pub enum GapKind {
     RecordNotApproved,
     /// An approval-trail entry is neither approved nor accepted.
     ApprovalEntryNotVerified,
-    /// A data sink carries no data classification.
-    DataSinkUnclassified,
-    /// A flow carries a target outside the selected data-classification records.
-    FlowClassificationUnresolved,
-    /// A binding clause named by a security-controls submission section has no control mapping.
-    ClauseWithoutControl,
+    /// A submission profile expects an approval trail that was not supplied.
+    ApprovalTrailMissing,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 83] = [
+    pub(crate) const ALL: [Self; 84] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -266,13 +268,14 @@ impl GapKind {
         Self::NoAuditEvent,
         Self::NoDataFlow,
         Self::ConnectionUnclassified,
+        Self::DataSinkUnclassified,
+        Self::FlowClassificationUnresolved,
+        Self::ClauseWithoutControl,
         Self::NoApprovalTrailInput,
         Self::ApprovalTrailIncomplete,
         Self::RecordNotApproved,
         Self::ApprovalEntryNotVerified,
-        Self::DataSinkUnclassified,
-        Self::FlowClassificationUnresolved,
-        Self::ClauseWithoutControl,
+        Self::ApprovalTrailMissing,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -366,6 +369,7 @@ impl GapKind {
             Self::DataSinkUnclassified => "data_sink_unclassified",
             Self::FlowClassificationUnresolved => "flow_classification_unresolved",
             Self::ClauseWithoutControl => "clause_without_control",
+            Self::ApprovalTrailMissing => "approval_trail_missing",
         }
     }
 
@@ -575,13 +579,14 @@ mod tests {
                 "no_audit_event",
                 "no_data_flow",
                 "connection_unclassified",
+                "data_sink_unclassified",
+                "flow_classification_unresolved",
+                "clause_without_control",
                 "no_approval_trail_input",
                 "approval_trail_incomplete",
                 "record_not_approved",
                 "approval_entry_not_verified",
-                "data_sink_unclassified",
-                "flow_classification_unresolved",
-                "clause_without_control",
+                "approval_trail_missing",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

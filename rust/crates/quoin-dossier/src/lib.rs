@@ -166,10 +166,16 @@ mod tests {
     #[cfg(not(feature = "test-stubs"))]
     #[trace("FR-191-AC-23")]
     #[trace("FR-249-AC-7")]
+    #[trace("FR-250-AC-7")]
     #[test]
     fn the_shipped_registry_holds_the_nineteen_documents() {
         let registry = builtin_registry(crate::testing::sources()).unwrap();
         assert_eq!(registry.specs().count(), 19);
+        assert!(
+            registry
+                .specs()
+                .any(|spec| spec.kind == "approval-trail" && spec.id == "DOS-APPR")
+        );
         let kinds: Vec<_> = registry.specs().map(|spec| spec.kind).collect();
         assert_eq!(
             kinds,
@@ -277,6 +283,7 @@ mod tests {
             snapshot: None,
             release_verify: None,
             approval_trails: Vec::new(),
+            expected_approval_records: Vec::new(),
             as_of: Some("2026-11-26T00:00:00Z".to_owned()),
             version: "1.0".to_owned(),
             producer_version: "test-quoin-version".to_owned(),
