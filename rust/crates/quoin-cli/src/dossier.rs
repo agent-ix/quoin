@@ -1072,17 +1072,23 @@ relationships: []
 "#,
         )
         .unwrap();
-        for (name, title) in [("one", "Submission One"), ("two", "Submission Two")] {
+        for (name, title, bundle_id) in [
+            ("one", "Submission One", "ONE"),
+            ("two", "Submission Two", "TWO"),
+        ] {
             std::fs::write(
                 module.join(format!("submissions/{name}.yaml")),
                 format!(
-                    "schemaVersion: submission-profile-v1\nname: {name}\ntitle: {title}\nbundleId: {name}\ndescription: test\nsections:\n  - id: section\n    title: {title} section\n    documents: [trace-matrix]\n"
+                    "schemaVersion: submission-profile-v1\nname: {name}\ntitle: {title}\nbundleId: {bundle_id}\ndescription: test\nsections:\n  - id: section\n    title: {title} section\n    documents: [trace-matrix]\n"
                 ),
             )
             .unwrap();
         }
         let matrix: Arc<dyn quoin_dossier::MatrixSource> = Arc::new(EmptyMatrix);
-        for (name, title) in [("one", "Submission One"), ("two", "Submission Two")] {
+        for (name, title, _) in [
+            ("one", "Submission One", "ONE"),
+            ("two", "Submission Two", "TWO"),
+        ] {
             let registry = builtin_registry(quoin_dossier::Sources {
                 matrix: Arc::clone(&matrix),
                 rmm: rmm_source,
