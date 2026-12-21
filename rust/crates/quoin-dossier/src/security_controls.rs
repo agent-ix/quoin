@@ -643,7 +643,7 @@ fn local_target_id(
                 return None;
             }
         }
-        parts.last()?.to_owned()
+        (*parts.last()?).to_owned()
     } else {
         if !valid_target_component(target) {
             return None;
