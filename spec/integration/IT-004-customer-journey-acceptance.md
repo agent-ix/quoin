@@ -29,8 +29,9 @@ is the `quoin dossier` command in the Quoin release.
 
 The supported initial stack is Linux, Quire 0.57.0 (engine 0.69.0), Quoin
 0.43.0 (including Dossier), and Engineering Assurance 0.17.2. Each case uses
-explicit tool executables; a missing tool, unavailable version probe or a
-version mismatch blocks the case. A run requires a new evidence directory.
+explicit tool executables. A missing tool, unavailable or timed-out version
+probe, or a version mismatch blocks the case. Each version probe has a
+five-second deadline. A replay requires a new evidence directory.
 The input module and records are committed synthetic files at fixture
 revision 1. No customer repository, customer record, credential or ambient
 module configuration is required. Delivery owns the case definition,
@@ -55,18 +56,20 @@ run's fixed sample observation instant is 2026-12-01T00:00:00Z.
      the report records the pinned stack, fixture revision and input digests,
      roles, prerequisites, expected and actual observations, known gaps,
      outcome, source-project route and evidence pointers.
-2. Run the same suite again with a fresh evidence directory.
+2. The replay entry point runs the same suite twice in fresh evidence
+   directories, then compares both sets of retained semantic reports.
    - IT-004-SC-02: the semantic reports and their redacted case evidence agree
      across the fresh runs. Each case has separate working and configuration
      directories, starts without pre-existing case artifacts, and removes
-     these directories on completion, failure or blocking.
+     these directories on completion, failure or blocking. The replay retains
+     both runs and fails if either fails or if their semantic evidence differs.
 3. Run `REG11-SAMPLE-MISSING-01` with the same fixture and deliberately remove
    the run record after recording it, before checking the retained record.
    - IT-004-SC-03: the retained-record assertion fails for the missing record.
      The report retains that failure as an expected negative control; a
      different failure, or a successful assertion, fails the suite.
-4. Run with an unavailable required executable or a release other than the
-   pinned version.
+4. Run with an unavailable required executable, an executable whose version
+   probe times out, or a release other than the pinned version.
    - IT-004-SC-04: the affected case is explicitly blocked, with the
      prerequisite and a safe replay instruction. The suite returns failure to
      the caller after retaining the blocked evidence.
@@ -80,9 +83,11 @@ run's fixed sample observation instant is 2026-12-01T00:00:00Z.
 
 ## Expected Results
 
-A successful replay contains a passing sample and exactly the expected failed
-assertion in the negative control. Any unexpected failure, cleanup failure or
-blocked case makes the CI entry point fail. The retained report identifies
+A successful replay contains two agreeing runs, each with a passing sample
+and exactly the expected failed assertion in the negative control. Each
+matching outcome must also disclose exactly its declared gap set. Any
+unexpected failure, gap mismatch, cleanup failure, blocked case or unequal
+reports makes the CI entry point fail. The retained report identifies
 which source project should receive a defect and supplies the case and step
 needed to reproduce it. A successful run does not grant a client decision.
 
