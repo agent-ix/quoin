@@ -1019,4 +1019,107 @@ mod tests {
             );
         }
     }
+
+    #[trace("FR-249-AC-2", "FR-249-AC-6")]
+    #[test]
+    fn trace_matrix_mapping_is_reused_by_two_submission_profiles() {
+        use serde_json::json;
+        use std::sync::Arc;
+
+        struct EmptyMatrix;
+        impl quoin_dossier::MatrixSource for EmptyMatrix {
+            fn matrix(
+                &self,
+                _inputs: &quoin_dossier::Inputs,
+            ) -> Result<quoin_assurance::matrix::MatrixOutput, quoin_dossier::SourceFailure>
+            {
+                serde_json::from_value(json!({
+                    "requirements": [],
+                    "parented_target_groups": [],
+                    "reason": "no requirements"
+                }))
+                .map_err(|error| quoin_dossier::SourceFailure {
+                    source: "test matrix".to_owned(),
+                    detail: error.to_string(),
+                })
+            }
+        }
+
+        let work = tempfile::tempdir().unwrap();
+        let scope = work.path().join("scope");
+        std::fs::create_dir_all(scope.join("spec")).unwrap();
+        let module = work.path().join("module");
+        std::fs::create_dir_all(module.join("trace-matrices")).unwrap();
+        std::fs::create_dir_all(module.join("submissions")).unwrap();
+        std::fs::write(
+            module.join("manifest.yaml"),
+            "name: profile-test\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n  - name: NFR\n    grammar_ref: iso-spec-core\n  - name: StR\n    grammar_ref: iso-spec-core\n  - name: Review\n    grammar_ref: iso-spec-core\n",
+        )
+        .unwrap();
+        std::fs::write(
+            module.join("trace-matrices/fda.yaml"),
+            r#"schemaVersion: trace-matrix-profile-v1
+name: fda
+roles:
+  userNeed: {label: User need, source: records, recordKinds: [StR]}
+  designInput: {label: Design input, source: records, recordKinds: [FR, NFR]}
+  designOutput: {label: Design output, source: matrix_design_elements}
+  verification: {label: Verification, source: matrix_criteria, recordKinds: [FR, NFR]}
+  validation: {label: Validation, source: matrix_criteria, recordKinds: [StR]}
+  designReview: {label: Design review, source: records, recordKinds: [Review]}
+  designTransfer: {label: Design transfer, source: release_snapshot}
+relationships: []
+"#,
+        )
+        .unwrap();
+        for (name, title) in [("one", "Submission One"), ("two", "Submission Two")] {
+            std::fs::write(
+                module.join(format!("submissions/{name}.yaml")),
+                format!(
+                    "schemaVersion: submission-profile-v1\nname: {name}\ntitle: {title}\nbundleId: {name}\ndescription: test\nsections:\n  - id: section\n    title: {title} section\n    documents: [trace-matrix]\n"
+                ),
+            )
+            .unwrap();
+        }
+        let matrix = Arc::new(EmptyMatrix);
+        for (name, title) in [("one", "Submission One"), ("two", "Submission Two")] {
+            let registry = builtin_registry(quoin_dossier::Sources {
+                matrix: Arc::clone(&matrix),
+                rmm: rmm_source,
+                soup: soup_source,
+                policy: policy_source,
+                threat_model: threat_model_source,
+                records_of_processing: records_of_processing_source,
+            });
+            let out = work.path().join(format!("out-{name}"));
+            let matches = command()
+                .try_get_matches_from([
+                    "dossier",
+                    "generate",
+                    "--scope",
+                    scope.to_str().unwrap(),
+                    "--module",
+                    module.to_str().unwrap(),
+                    "--submission",
+                    name,
+                    "--trace-matrix-profile",
+                    "fda",
+                    "--version",
+                    "1",
+                    "--out",
+                    out.to_str().unwrap(),
+                ])
+                .unwrap();
+            let response = run_with(registry, &matches, Ok(vec![module.clone()])).unwrap();
+            assert_eq!(
+                response.outcome.code(),
+                0,
+                "{name}: {:?}",
+                response.diagnostics
+            );
+            let package = std::fs::read_to_string(out.join("DOS-PKG.md")).unwrap();
+            assert!(package.contains(title));
+            assert!(package.contains("User need"));
+        }
+    }
 }

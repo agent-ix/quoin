@@ -358,7 +358,7 @@ relationships:
 
     #[trace("FR-249-AC-1")]
     #[test]
-    fn parses_seven_roles_and_directed_relationship_selectors() {
+    fn trace_matrix_profile_parses_seven_roles_and_directed_relationship_selectors() {
         let profile = parse_trace_matrix_profile(
             Path::new("fda-design-controls.yaml"),
             "fda-design-controls",
@@ -376,7 +376,7 @@ relationships:
 
     #[trace("FR-249-AC-1")]
     #[test]
-    fn refuses_an_incomplete_role_set_unknown_members_or_wrong_source() {
+    fn trace_matrix_profile_refuses_incomplete_roles_unknown_members_or_wrong_source() {
         let incomplete = valid_text().replace(
             "  designTransfer: {label: Design transfer, source: release_snapshot}\n",
             "",
@@ -430,7 +430,7 @@ relationships:
 
     #[trace("FR-249-AC-1")]
     #[test]
-    fn rejects_role_record_kinds_outside_the_role_contract_and_duplicates() {
+    fn trace_matrix_profile_rejects_role_record_kinds_outside_the_contract_and_duplicates() {
         for invalid in [
             valid_text().replace("recordKinds: [FR, NFR]", "recordKinds: [StR]"),
             valid_text().replace("recordKinds: [StR]", "recordKinds: [StR, StR]"),
@@ -447,7 +447,35 @@ relationships:
 
     #[trace("FR-249-AC-1")]
     #[test]
-    fn loader_rejects_missing_and_duplicate_profile_artifacts() {
+    fn trace_matrix_profile_rejects_invalid_direction_and_duplicate_selectors() {
+        let bad_direction = valid_text().replace("source_to_target", "sideways");
+        assert!(
+            parse_trace_matrix_profile(
+                Path::new("fda-design-controls.yaml"),
+                "fda-design-controls",
+                &bad_direction
+            )
+            .is_err()
+        );
+        let duplicate = valid_text().replace(
+            "  - {from: designReview, to: designInput, name: reviewed_by, direction: target_to_source}\n",
+            "  - {from: designReview, to: designInput, name: reviews, direction: source_to_target}\n",
+        );
+        assert!(
+            parse_trace_matrix_profile(
+                Path::new("fda-design-controls.yaml"),
+                "fda-design-controls",
+                &duplicate
+            )
+            .unwrap_err()
+            .message()
+            .contains("duplicate directed relationship selector")
+        );
+    }
+
+    #[trace("FR-249-AC-1")]
+    #[test]
+    fn trace_matrix_profile_loader_rejects_missing_and_duplicate_artifacts() {
         let first = tempfile::tempdir().unwrap();
         assert!(
             load_trace_matrix_profile("fda-design-controls", &[first.path().to_owned()])
@@ -475,7 +503,7 @@ relationships:
 
     #[trace("FR-249-AC-1")]
     #[test]
-    fn loader_reads_only_a_plain_name_under_one_selected_module_root() {
+    fn trace_matrix_profile_loader_reads_a_plain_name_under_one_module_root() {
         let root = tempfile::tempdir().unwrap();
         let profiles = root.path().join("trace-matrices");
         std::fs::create_dir(&profiles).unwrap();

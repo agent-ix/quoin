@@ -828,6 +828,16 @@ mod tests {
         build(&input).unwrap()
     }
 
+    fn empty_profile_matrix() -> MatrixOutput {
+        let input: MatrixInput = serde_json::from_value(json!({
+            "design_coverage": [],
+            "bindings": {"schemaVersion": 1, "bindings": []},
+            "audit": {"findings": [], "healthy": [], "unevaluated": []}
+        }))
+        .unwrap();
+        build(&input).unwrap()
+    }
+
     fn profile_document(id: &str, kind: &str, edges: Vec<(String, String)>) -> Document {
         let frontmatter = serde_json::Map::from_iter([(
             "relationships".to_owned(),
@@ -1127,6 +1137,7 @@ mod tests {
                     "satisfies".to_owned(),
                 )],
             ),
+            profile_document("FR-2", "FR", vec![]),
             profile_document(
                 "Review-1",
                 "Review",
@@ -1167,6 +1178,12 @@ mod tests {
         assert!(!generated.body.contains("Review-2"));
         assert!(
             generated
+                .gaps
+                .iter()
+                .any(|gap| { gap.subject == "FR-2" && gap.detail.contains("no linked User need") })
+        );
+        assert!(
+            generated
                 .body
                 .contains("No design-output-to-release relationship")
         );
@@ -1196,13 +1213,36 @@ mod tests {
             None,
         );
         assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
-        assert!(
-            generated
-                .body
-                .contains("No stakeholder validation criteria are present.")
-        );
+        assert!(generated.body.contains("Validation"));
+        assert!(generated.body.contains("no validation matrix output"));
         assert!(generated.gaps.iter().any(|gap| {
             gap.gap_kind == GapKind::TraceLinkMissing && gap.detail.contains("StR-1")
+        }));
+    }
+
+    #[trace("FR-249-AC-3", "FR-249-AC-4")]
+    #[test]
+    fn review_is_processed_even_when_the_design_input_has_no_matrix_output() {
+        let documents = vec![
+            profile_document("FR-99", "FR", vec![]),
+            profile_document(
+                "Review-99",
+                "Review",
+                vec![("FR-99".to_owned(), "reviews".to_owned())],
+            ),
+        ];
+        let generated = render_profile(
+            &empty_profile_matrix(),
+            &documents,
+            &profile(),
+            None,
+            None,
+            None,
+        );
+        assert!(generated.body.contains("No matrix output is available"));
+        assert!(generated.body.contains("Review-99"));
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::TraceLinkMissing && gap.detail.contains("no matrix output")
         }));
     }
 }

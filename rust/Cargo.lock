@@ -3388,6 +3388,7 @@ dependencies = [
  "quire-rs",
  "quoin-anomaly",
  "quoin-assurance",
+ "quoin-config",
  "quoin-core",
  "quoin-evidence",
  "quoin-jsonschema",
