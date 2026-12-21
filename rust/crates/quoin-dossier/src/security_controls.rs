@@ -19,6 +19,7 @@ use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
 use ix_trace_rs::implements;
 
 const DOCUMENT_ID: &str = "DOS-SEC";
+const REPOSITORY_NAMESPACE: &str = "agent-ix/quoin";
 const NOT_STATED: &str = "not stated";
 const NONE_IN_SCOPE: &str = "None in the selected scope.\n\n";
 
@@ -265,9 +266,14 @@ fn render_permissions(
         ));
         return;
     }
+    let permission_ids = permissions
+        .iter()
+        .map(|permission| permission.id.as_str())
+        .collect::<BTreeSet<_>>();
     let mut granted_by: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for role in roles {
-        for target in edge_targets(role, "grants") {
+        let (grants, _) = resolve_targets(&edge_targets(role, "grants"), &permission_ids);
+        for target in grants {
             granted_by.entry(target).or_default().push(role.id.clone());
         }
     }
@@ -569,13 +575,36 @@ fn resolve_targets(targets: &[String], available: &BTreeSet<&str>) -> (Vec<Strin
     let mut resolved = Vec::new();
     let mut unresolved = Vec::new();
     for target in targets {
-        if available.contains(target.as_str()) {
-            resolved.push(target.clone());
+        if let Some(id) = local_target_id(target, available) {
+            resolved.push(id);
         } else {
             unresolved.push(target.clone());
         }
     }
     (resolved, unresolved)
+}
+
+fn local_target_id(target: &str, available: &BTreeSet<&str>) -> Option<String> {
+    let id = if let Some(uri) = target.strip_prefix("ix://") {
+        let (namespace, id) = uri.rsplit_once('/')?;
+        if namespace != REPOSITORY_NAMESPACE || !valid_target_component(id) {
+            return None;
+        }
+        id
+    } else {
+        if !valid_target_component(target) {
+            return None;
+        }
+        target
+    };
+    available.contains(id).then(|| id.to_owned())
+}
+
+fn valid_target_component(target: &str) -> bool {
+    !target.is_empty()
+        && !target
+            .chars()
+            .any(|character| matches!(character, '/' | '?' | '#') || character.is_whitespace())
 }
 
 fn title(document: &Document) -> String {
@@ -982,12 +1011,16 @@ mod tests {
     fn repository_qualified_targets_do_not_collapse_to_same_id_records() {
         let grant = "ix://agent-ix/other-repo/PERM-1";
         let carried = "ix://agent-ix/other-repo/CLASS-1";
+        let local_grant = "ix://agent-ix/quoin/PERM-1";
+        let local_carried = "ix://agent-ix/quoin/CLASS-1";
+        let malformed_grant = "ix://agent-ix/quoin/extra/PERM-1";
+        let malformed_carried = "ix://agent-ix/quoin/extra/CLASS-1";
         let generated = render_security_controls(&corpus(vec![
             control(
                 "CTRL-1",
                 &[("s/a@1", "X")],
                 "effective",
-                &[("FR-1", "implements")],
+                &[("FR-1", "implements"), ("CONN-2", "protects")],
             ),
             audit_event(),
             document(
@@ -996,6 +1029,24 @@ mod tests {
                 json!({
                     "title": "Clinician",
                     "relationships": [{"target": grant, "type": "grants"}]
+                }),
+                &[("PERM-1", "grants")],
+            ),
+            document(
+                "ROLE-2",
+                "role",
+                json!({
+                    "title": "Local clinician",
+                    "relationships": [{"target": local_grant, "type": "grants"}]
+                }),
+                &[("PERM-1", "grants")],
+            ),
+            document(
+                "ROLE-3",
+                "role",
+                json!({
+                    "title": "Malformed clinician",
+                    "relationships": [{"target": malformed_grant, "type": "grants"}]
                 }),
                 &[("PERM-1", "grants")],
             ),
@@ -1015,6 +1066,24 @@ mod tests {
                 }),
                 &[("CLASS-1", "carries")],
             ),
+            document(
+                "CONN-2",
+                "connection",
+                json!({
+                    "title": "Locally qualified",
+                    "relationships": [{"target": local_carried, "type": "carries"}]
+                }),
+                &[("CLASS-1", "carries")],
+            ),
+            document(
+                "CONN-3",
+                "connection",
+                json!({
+                    "title": "Malformed qualification",
+                    "relationships": [{"target": malformed_carried, "type": "carries"}]
+                }),
+                &[("CLASS-1", "carries")],
+            ),
         ]))
         .unwrap();
 
@@ -1026,20 +1095,46 @@ mod tests {
         assert!(
             generated
                 .body
-                .contains("| PERM-1 | Read chart | not stated | not stated | not stated |")
+                .contains("| ROLE-2 | Local clinician | PERM-1 |")
+        );
+        assert!(
+            generated
+                .body
+                .contains("| ROLE-3 | Malformed clinician | not stated |")
+        );
+        assert!(
+            generated
+                .body
+                .contains("| PERM-1 | Read chart | not stated | not stated | ROLE-2 |")
         );
         assert!(
             generated
                 .body
                 .contains("| CONN-1 | connection | Guarded | not stated | not stated |")
         );
+        assert!(
+            generated
+                .body
+                .contains("| CONN-2 | connection | Locally qualified | CLASS-1 | CTRL-1 |")
+        );
+        assert!(generated.body.contains(
+            "| CONN-3 | connection | Malformed qualification | not stated | not stated |"
+        ));
         assert!(generated.gaps.iter().any(|gap| {
             gap.gap_kind == GapKind::RolePermissionUnresolved
                 && gap.subject == format!("ROLE-1 -> {grant}")
         }));
         assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::RolePermissionUnresolved
+                && gap.subject == format!("ROLE-3 -> {malformed_grant}")
+        }));
+        assert!(generated.gaps.iter().any(|gap| {
             gap.gap_kind == GapKind::FlowClassificationUnresolved
                 && gap.subject == format!("CONN-1 -> {carried}")
+        }));
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::FlowClassificationUnresolved
+                && gap.subject == format!("CONN-3 -> {malformed_carried}")
         }));
     }
 
