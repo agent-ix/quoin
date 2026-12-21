@@ -53,6 +53,7 @@ fn registry() -> quoin_dossier::Registry {
         threat_model: |_| panic!("unexpected threat-model source"),
         records_of_processing: |_| panic!("unexpected records-of-processing source"),
         security_controls: |_| panic!("unexpected security-controls source"),
+        incidents: |_| panic!("unexpected incident source"),
     })
     .unwrap()
 }
@@ -78,6 +79,8 @@ fn inputs(repo: &Path) -> Inputs {
         soup_support: None,
         snapshot: None,
         release_verify: None,
+        approval_trails: Vec::new(),
+        expected_approval_records: None,
         as_of: None,
         version: "1".to_owned(),
         producer_version: "test-quoin-version".to_owned(),

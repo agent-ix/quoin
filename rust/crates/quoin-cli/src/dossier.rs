@@ -107,6 +107,11 @@ fn selectors(command: Command) -> Command {
             "FILE",
             "EA release-verify result for release-record",
         ))
+        .arg(many(
+            "approval-trail",
+            "FILE",
+            "EA approval-trail result for approval-trail, one per record; repeat to add",
+        ))
         .arg(
             one(
                 "pack",
@@ -211,6 +216,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         threat_model: threat_model_source,
         records_of_processing: records_of_processing_source,
         security_controls: security_controls_source,
+        incidents: incidents_source,
     });
     let modules = match (&registry, arguments.subcommand()) {
         (Ok(registry), Some((_, selected))) => selection_modules(registry, selected),
@@ -510,6 +516,32 @@ fn security_controls_source(
     })
 }
 
+#[implements("FR-251-AC-5")]
+#[implements("FR-251-AC-6")]
+fn incidents_source(
+    inputs: &quoin_dossier::Inputs,
+) -> Result<quoin_quire::records::Corpus, quoin_dossier::SourceFailure> {
+    let modules = inputs
+        .modules
+        .iter()
+        .map(quoin_quire::ids::ModuleRoot::open)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| quoin_dossier::SourceFailure {
+            source: "incident records".to_owned(),
+            detail: format!("failed to open module: {error}"),
+        })?;
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
+    quoin_quire::records::read_documents(
+        &inputs.scope,
+        &selection,
+        &["incident", "corrective_action"],
+    )
+    .map_err(|error| quoin_dossier::SourceFailure {
+        source: "incident records".to_owned(),
+        detail: format!("failed to read incident records: {error}"),
+    })
+}
+
 /// Run against `registry`; a registry that could not be built is exit 2, so a
 /// generator that collides is reported rather than silently missing.
 fn run_with(
@@ -548,7 +580,7 @@ fn text(arguments: &ArgMatches, name: &str) -> Option<String> {
     arguments.get_one::<String>(name).cloned()
 }
 
-#[implements("FR-191-AC-36")]
+#[implements("FR-191-AC-36", "FR-250-AC-10")]
 fn execute(
     registry: &Registry,
     mode: Mode,
@@ -569,6 +601,8 @@ fn execute(
         soup_support: text(arguments, "soup-support").map(PathBuf::from),
         snapshot: text(arguments, "snapshot").map(PathBuf::from),
         release_verify: text(arguments, "release-verify").map(PathBuf::from),
+        approval_trails: paths(arguments, "approval-trail"),
+        expected_approval_records: None,
         as_of: text(arguments, "as-of"),
         // A missing --version is refused by the library, which owns that rule.
         version: text(arguments, "version").unwrap_or_default(),

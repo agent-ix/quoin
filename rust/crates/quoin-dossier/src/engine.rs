@@ -160,7 +160,7 @@ pub(crate) fn render_for(
 /// Render a submission (FR-245): every document the profile's sections name,
 /// in order of first appearance, preceded by the package document computed
 /// from their in-memory results.
-#[implements("FR-249-AC-11")]
+#[implements("FR-249-AC-11", "FR-250-AC-10", "FR-245-AC-9")]
 pub(crate) fn render_submission(
     registry: &Registry,
     submission: &Submission,
@@ -180,6 +180,10 @@ pub(crate) fn render_submission(
     let mut document_inputs = inputs.clone();
     document_inputs.security_control_clauses =
         crate::submission::security_control_clauses(submission, outcomes.as_ref());
+    document_inputs.expected_approval_records = Some(crate::submission::expected_approval_records(
+        &submission.profile,
+        outcomes.as_ref(),
+    ));
     let mut rendered = if kinds.is_empty() {
         Vec::new()
     } else {
@@ -197,6 +201,7 @@ pub(crate) fn render_submission(
             kind: document.spec.kind.to_owned(),
             id: document.spec.id.to_owned(),
             gaps: document.gaps.len(),
+            gap_details: document.gaps.clone(),
         })
         .collect();
     let mut generated =
