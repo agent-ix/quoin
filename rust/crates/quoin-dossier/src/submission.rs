@@ -476,14 +476,14 @@ pub(crate) fn submission_outcomes(
         .as_deref()
         .map(read_applicability)
         .transpose()?;
-    if submission.profile.name == "nist-sp800-82r3-ot-submission"
+    if submission.profile.name == "nist-sp800-82r3-ot"
         && outcomes
             .as_ref()
             .is_none_or(|result| result.ot_overlay.is_none())
     {
         return Err(SourceFailure {
             source: "applicability".to_owned(),
-            detail: "the nist-sp800-82r3-ot-submission requires a matching OT overlay evaluation"
+            detail: "the nist-sp800-82r3-ot submission requires a matching OT overlay evaluation"
                 .to_owned(),
         });
     }
@@ -1265,7 +1265,7 @@ sections:
 
     #[trace("FR-245-AC-11")]
     #[test]
-    fn plat2487_ot_profile_rejects_baseline_only_applicability_input() {
+    fn ot_submission_identity_rejects_ordinary_only_applicability_input() {
         let dir = tempfile::tempdir().unwrap();
         let path = evaluation(dir.path(), &[("A", "binding")]);
         let mut input: serde_json::Value =
@@ -1274,7 +1274,7 @@ sections:
         input["context"] = serde_json::json!({"baseline": "high"});
         std::fs::write(&path, input.to_string()).unwrap();
         let mut profile = profile();
-        profile.name = "nist-sp800-82r3-ot-submission".to_owned();
+        profile.name = "nist-sp800-82r3-ot".to_owned();
         let failure = package(
             &Submission {
                 profile,
@@ -1285,12 +1285,16 @@ sections:
         .err()
         .expect("baseline-only input must not masquerade as OT");
         assert_eq!(failure.source, "applicability");
-        assert!(failure.detail.contains("profile"), "{}", failure.detail);
+        assert!(
+            failure.detail.contains("requires a matching OT overlay"),
+            "{}",
+            failure.detail
+        );
     }
 
     #[trace("FR-245-AC-11")]
     #[test]
-    fn plat2487_ordinary_submission_accepts_legacy_evaluation_without_profile_context() {
+    fn ot_submission_identity_preserves_ordinary_legacy_applicability() {
         let dir = tempfile::tempdir().unwrap();
         let path = evaluation(dir.path(), &[("A", "binding")]);
         let mut input: serde_json::Value =

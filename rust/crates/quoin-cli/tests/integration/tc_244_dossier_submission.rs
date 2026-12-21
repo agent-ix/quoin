@@ -279,7 +279,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
         &["config", "user.email", "dossier@example.invalid"],
     );
     let ot_profile = PROFILE
-        .replace("example-submission", "nist-sp800-82r3-ot-submission")
+        .replace("example-submission", "nist-sp800-82r3-ot")
         .replace("Example submission", "OT submission")
         .replace(
             "set: {authority: example-authority, id: example-set, version: \"1\"}",
@@ -291,12 +291,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "documents: [stub-a]",
             "documents: [stub-a]\n    clientProvided:\n      - id: ot-evidence\n        description: Provide OT system evidence.\n  - id: \"3\"\n    title: Excluded client evidence\n    clauses:\n      - set: {authority: nist, id: sp800-53, version: \"5.2.0\"}\n        ids: [SI-8(2)]\n    documents: [stub-b]\n    clientProvided:\n      - id: excluded-evidence\n        description: Do not request this for the excluded section.",
         );
-    let root = module(
-        work.path(),
-        "module",
-        "nist-sp800-82r3-ot-submission",
-        &ot_profile,
-    );
+    let root = module(work.path(), "module", "nist-sp800-82r3-ot", &ot_profile);
     let path = actual_profile_evaluation(work.path(), &root, "nist-sp800-82r3-ot", "high");
     let ordinary = actual_profile_evaluation(work.path(), &root, "ordinary-sp800-53", "moderate");
     let rejected = quoin(
@@ -308,7 +303,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "--module",
             root.to_str().unwrap(),
             "--submission",
-            "nist-sp800-82r3-ot-submission",
+            "nist-sp800-82r3-ot",
             "--applicability",
             ordinary.to_str().unwrap(),
         ],
@@ -328,7 +323,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "--module",
             root.to_str().unwrap(),
             "--submission",
-            "nist-sp800-82r3-ot-submission",
+            "nist-sp800-82r3-ot",
             "--applicability",
             path.to_str().unwrap(),
             "--json",
@@ -397,7 +392,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "--module",
             root.to_str().unwrap(),
             "--submission",
-            "nist-sp800-82r3-ot-submission",
+            "nist-sp800-82r3-ot",
             "--applicability",
             path.to_str().unwrap(),
             "--to",
@@ -449,7 +444,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "--module",
             process_artifacts_module().to_str().unwrap(),
             "--submission",
-            "nist-sp800-82r3-ot-submission",
+            "nist-sp800-82r3-ot",
             "--applicability",
             path.to_str().unwrap(),
             "--to",
