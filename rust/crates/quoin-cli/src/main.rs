@@ -100,15 +100,6 @@ impl ShellError {
         }
     }
 
-    /// A parsed command could not contact one of its required host tools.
-    pub(crate) fn unavailable(message: impl Into<String>) -> Self {
-        Self {
-            message: format!("    Error: {}", message.into()),
-            exit: Outcome::Refused.code(),
-            stream: ShellOutput::Stderr,
-        }
-    }
-
     /// A host tool or its document operation failed under a contract that
     /// reserves exit 3 for refusal/unavailability.
     pub(crate) fn unavailable_invalid(message: impl Into<String>) -> Self {
@@ -124,16 +115,6 @@ impl ShellError {
         Self {
             message: format!("    Error: {}", message.into()),
             exit: EXIT_INVALID,
-            stream: ShellOutput::Stderr,
-        }
-    }
-
-    /// A command-specific usage refusal whose contract uses the shell's
-    /// refusal status rather than its general invalid-document status.
-    pub(crate) fn usage_refused(message: impl Into<String>) -> Self {
-        Self {
-            message: format!("    Error: {}", message.into()),
-            exit: Outcome::Refused.code(),
             stream: ShellOutput::Stderr,
         }
     }

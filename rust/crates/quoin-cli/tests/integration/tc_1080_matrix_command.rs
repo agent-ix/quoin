@@ -462,6 +462,22 @@ fn assert_architecture_relation_rows(manifest: &Value) {
     }
 }
 
+const ARCHITECTURE_BINDER_PATH: &str = "tests/quoin_matrix_data_sink_fixture.rs";
+const ARCHITECTURE_BINDER_SOURCE: &str = r#"
+use ix_trace_rs::trace;
+
+#[trace("FR-015-AC-4", "FR-015-AC-5")]
+#[test]
+fn fixture_links_both_criteria() {}
+
+#[trace("FR-015-AC-5")]
+#[test]
+fn fixture_links_only_ac_5() {}
+
+#[test]
+fn fixture_has_no_trace_marker() {}
+"#;
+
 fn assert_fr015_matrix_bindings(matrix: &Value) {
     let requirements = matrix["requirements"].as_array().unwrap();
     let fr_015 = requirements
@@ -469,39 +485,28 @@ fn assert_fr015_matrix_bindings(matrix: &Value) {
         .find(|requirement| requirement["id"] == "FR-015")
         .expect("the current architecture matrix preserves FR-015");
     let criteria = fr_015["criteria"].as_array().unwrap();
-    let criterion_ids: Vec<&str> = criteria
-        .iter()
-        .map(|criterion| criterion["id"].as_str().unwrap())
-        .collect();
-    assert!(criterion_ids.contains(&"FR-015-AC-4"), "{criterion_ids:?}");
-    assert!(criterion_ids.contains(&"FR-015-AC-5"), "{criterion_ids:?}");
-    let ac_4 = criteria
-        .iter()
-        .find(|criterion| criterion["id"] == "FR-015-AC-4")
-        .unwrap();
-    let ac_4_binders = ac_4["binders"].as_array().unwrap();
-    assert!(
-        ac_4_binders.iter().any(|binder| {
-            binder["path"] == "tests/test_data_sink.py"
-                && binder["qualified_name"]
-                    == "test_delivers_to_and_carries_validate_and_refuse_wrong_or_dangling_targets"
-        }),
-        "FR-015-AC-4 binders: {ac_4_binders:?}"
-    );
-    let ac_5 = criteria
-        .iter()
-        .find(|criterion| criterion["id"] == "FR-015-AC-5")
-        .unwrap();
-    let ac_5_binders = ac_5["binders"].as_array().unwrap();
-    for expected in [
-        "test_delivers_to_and_carries_validate_and_refuse_wrong_or_dangling_targets",
-        "test_data_sink_is_exported_and_declares_only_the_supported_links",
+    for (id, expected) in [
+        ("FR-015-AC-4", &["fixture_links_both_criteria"][..]),
+        (
+            "FR-015-AC-5",
+            &["fixture_links_both_criteria", "fixture_links_only_ac_5"][..],
+        ),
     ] {
-        assert!(
-            ac_5_binders
-                .iter()
-                .any(|binder| binder["qualified_name"] == expected),
-            "FR-015-AC-5 binders: {ac_5_binders:?}"
+        let criterion = criteria
+            .iter()
+            .find(|criterion| criterion["id"] == id)
+            .expect(id);
+        let binders = criterion["binders"].as_array().unwrap();
+        let mut fixture_symbols: Vec<_> = binders
+            .iter()
+            .filter(|binder| binder["path"] == ARCHITECTURE_BINDER_PATH)
+            .map(|binder| binder["qualified_name"].as_str().expect("binder symbol"))
+            .collect();
+        fixture_symbols.sort_unstable();
+        assert_eq!(
+            fixture_symbols.as_slice(),
+            expected,
+            "{id} binders: {binders:?}"
         );
     }
 }
@@ -1647,8 +1652,9 @@ fn tc_1080_209_matrix_loads_required_relation_record_keys() {
 /// The production matrix loads the released architecture module and the current
 /// architecture repository using only the clean Quoin defaults. This covers
 /// the real relation declaration whose `record_keys` field previously made
-/// Quoin refuse the module (FR-206-AC-5).
-#[trace("FR-206-AC-5")]
+/// Quoin refuse the module (FR-206-AC-5). The fixture also checks that the
+/// loaded traceability model binds the exact Rust test symbols to each row.
+#[trace("FR-206-AC-5", "FR-115-AC-7")]
 #[test]
 fn tc_1080_210_matrix_computes_current_architecture_with_record_keys() {
     let scratch = tempfile::tempdir().unwrap();
@@ -1658,6 +1664,9 @@ fn tc_1080_210_matrix_computes_current_architecture_with_record_keys() {
     install_module_package(&home, "@agent-ix/spec-objects-architecture");
     install_module_package(&home, "@agent-ix/spec-objects-security");
     clone_current_architecture(&repository);
+    let binder_path = repository.join(ARCHITECTURE_BINDER_PATH);
+    std::fs::create_dir_all(binder_path.parent().unwrap()).unwrap();
+    std::fs::write(binder_path, ARCHITECTURE_BINDER_SOURCE).unwrap();
     let manifest_path = home.join("filament/modules/spec-objects-architecture/manifest.yaml");
     let manifest: Value = quoin_yaml::from_str(&std::fs::read_to_string(&manifest_path).unwrap())
         .expect("the current installed architecture module manifest parses");

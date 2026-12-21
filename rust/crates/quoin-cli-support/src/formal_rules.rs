@@ -2089,17 +2089,19 @@ mod tests {
         let package_path = repo.path().join("checked-package.json");
         write_consumer_package(&package_path, start, end);
         let output_path = repo.path().join("consumer-report.json");
+        let false_path = fs::canonicalize("/usr/bin/false").expect("system false executable");
+        let false_path = false_path.to_str().expect("system false path is UTF-8");
         let arguments = [
             "--package",
             package_path.to_str().expect("package path"),
             "--output",
             output_path.to_str().expect("output path"),
             "--z3",
-            "/usr/bin/false",
+            false_path,
             "--cvc5",
-            "/usr/bin/false",
+            false_path,
             "--producer-execute",
-            "/usr/bin/false",
+            false_path,
             "--select",
             selection_path.to_str().expect("selection path"),
         ]

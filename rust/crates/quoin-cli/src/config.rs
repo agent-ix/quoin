@@ -9,7 +9,6 @@ use quoin_config::{
     ConfigService, DoctorStatus, IncidentLog, ProcessEnvironment, QuoinConfig, RuntimeContext,
 };
 use quoin_core::protocol::Response;
-use std::path::Path;
 
 use quoin_cli_support::config::context_for_repo;
 
