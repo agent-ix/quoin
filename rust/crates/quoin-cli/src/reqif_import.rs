@@ -2101,4 +2101,82 @@ mod tests {
             .expect("replay succeeds");
         assert_eq!(replay.unchanged, 1);
     }
+
+    #[test]
+    #[trace("FR-250-AC-6")]
+    fn refuses_excessive_depth_and_selected_attribute_size() {
+        let open = "<X>".repeat(MAX_XML_DEPTH);
+        let close = "</X>".repeat(MAX_XML_DEPTH);
+        let source = format!("<REQ-IF xmlns=\"{REQIF_NAMESPACE}\">{open}{close}</REQ-IF>");
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect_err("excessive nesting is rejected")
+                .code,
+            "reqif.xml-depth"
+        );
+        let oversized = "x".repeat(MAX_ATTRIBUTE_BYTES + 1);
+        let source = xml().replace("it works", &oversized);
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect_err("selected text is bounded")
+                .code,
+            "reqif.attribute-limit"
+        );
+    }
+
+    #[test]
+    #[trace("FR-250-AC-5")]
+    fn recovery_refuses_files_matching_neither_projection() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let scope = temp.path();
+        let relative_path = "spec/functional/FR-001-requirement.md".to_owned();
+        let record_path = scope.join(&relative_path);
+        fs::create_dir_all(record_path.parent().expect("parent")).expect("directory");
+        let entry = StateEntry {
+            source_namespace: "vendor/project".to_owned(),
+            item_id: "item-1".to_owned(),
+            local_id: "FR-001".to_owned(),
+            relative_path,
+            current: None,
+            pending: None,
+        };
+        let pending = StoredProjection {
+            revision: "2".to_owned(),
+            revision_kind: Some(RevisionKind::Integer),
+            last_changed: None,
+            pulled_at: "2026-01-01T00:00:00Z".to_owned(),
+            digest: "sha256:new".to_owned(),
+            content: Projection {
+                source_namespace: entry.source_namespace.clone(),
+                item_id: entry.item_id.clone(),
+                requirement_kind: "FR".to_owned(),
+                title: "Requirement".to_owned(),
+                description: "New description".to_owned(),
+                why: "Rationale".to_owned(),
+                dependencies: Vec::new(),
+                criteria: vec![Criterion {
+                    key: "accept".to_owned(),
+                    text: "works".to_owned(),
+                    verification: "Test".to_owned(),
+                }],
+            },
+            criterion_ids: BTreeMap::from([("accept".to_owned(), 1)]),
+            criterion_history: BTreeMap::new(),
+        };
+        fs::write(&record_path, "local divergent content").expect("existing edit");
+        let mut state = ImportState {
+            schema_version: STATE_SCHEMA.to_owned(),
+            items: vec![StateEntry {
+                pending: Some(pending),
+                ..entry
+            }],
+        };
+        let error = reconcile_pending(scope, &scope.join(STATE_RELATIVE_PATH), &mut state)
+            .expect_err("recovery refuses divergent record");
+        assert_eq!(error.code, "reqif.recovery-diverged");
+        assert_eq!(
+            fs::read_to_string(record_path).expect("record unchanged"),
+            "local divergent content"
+        );
+    }
 }
