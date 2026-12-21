@@ -84,6 +84,7 @@ pub(super) fn table22_ids(level: ImpactLevel) -> Result<BTreeSet<String>, Evalua
     Ok(ids)
 }
 
+#[cfg(test)]
 pub(super) fn all_table22_ids() -> Result<BTreeSet<String>, EvaluateError> {
     let mut ids = table22_ids(ImpactLevel::Low)?;
     ids.extend(table22_ids(ImpactLevel::Moderate)?);
@@ -156,7 +157,7 @@ mod tests {
     use quoin_quire_types::ClauseBindingReport;
 
     fn report() -> ClauseBindingReport {
-        serde_json::from_value(json!({
+        let mut value = json!({
             "schemaVersion": "clause-binding-v1",
             "clauseSet": {"authority": "nist", "id": "sp800-53", "version": "5.2.0"},
             "context": {"baseline": "high"},
@@ -168,7 +169,14 @@ mod tests {
                 {"clauseId": "SC-10", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []},
                 {"clauseId": "IA-11", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []}
             ]
-        })).expect("valid clause-binding-v1")
+        });
+        let clauses = value["clauses"].as_array_mut().expect("clause rows");
+        for id in super::all_table22_ids().expect("Table 22 identifiers") {
+            if !clauses.iter().any(|clause| clause["clauseId"] == id) {
+                clauses.push(json!({"clauseId": id, "force": "mandatory", "outcome": "not_binding", "reasons": [], "expectedOutputs": []}));
+            }
+        }
+        serde_json::from_value(value).expect("valid clause-binding-v1")
     }
 
     #[trace("FR-181-AC-12")]
