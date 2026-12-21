@@ -294,7 +294,7 @@ pub fn parse_profile(
     }
     let mut ids = BTreeSet::new();
     for section in &profile.sections {
-        check_section(section, &mut ids).map_err(&bad)?;
+        check_section(section, &mut ids).map_err(|detail| bad(detail))?;
     }
     let mut dimensions = BTreeSet::new();
     for decision in &profile.context_decisions {
@@ -381,33 +381,7 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
             ));
         }
     }
-    if !section.required_asset_fields.is_empty()
-        && !section
-            .documents
-            .iter()
-            .any(|kind| kind == "security-controls")
-    {
-        return Err(format!(
-            "section `{}` has requiredAssetFields but does not name security-controls",
-            section.id
-        ));
-    }
-    let allowed_asset_fields = BTreeSet::from(["asset_kind", "criticality", "lifecycle"]);
-    let mut required_asset_fields = BTreeSet::new();
-    for field in &section.required_asset_fields {
-        if !allowed_asset_fields.contains(field.as_str()) {
-            return Err(format!(
-                "section `{}` has unknown requiredAssetFields value `{field}`",
-                section.id
-            ));
-        }
-        if !required_asset_fields.insert(field) {
-            return Err(format!(
-                "section `{}` repeats requiredAssetFields value `{field}`",
-                section.id
-            ));
-        }
-    }
+    check_required_asset_fields(section)?;
     if section
         .documents
         .iter()
@@ -453,6 +427,38 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
             return Err(format!(
                 "section `{}` names client-provided item `{}` twice",
                 section.id, item.id
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[implements("FR-244-AC-10")]
+fn check_required_asset_fields(section: &Section) -> Result<(), String> {
+    if !section.required_asset_fields.is_empty()
+        && !section
+            .documents
+            .iter()
+            .any(|kind| kind == "security-controls")
+    {
+        return Err(format!(
+            "section `{}` has requiredAssetFields but does not name security-controls",
+            section.id
+        ));
+    }
+    let allowed = BTreeSet::from(["asset_kind", "criticality", "lifecycle"]);
+    let mut required = BTreeSet::new();
+    for field in &section.required_asset_fields {
+        if !allowed.contains(field.as_str()) {
+            return Err(format!(
+                "section `{}` has unknown requiredAssetFields value `{field}`",
+                section.id
+            ));
+        }
+        if !required.insert(field) {
+            return Err(format!(
+                "section `{}` repeats requiredAssetFields value `{field}`",
+                section.id
             ));
         }
     }

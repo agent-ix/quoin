@@ -133,7 +133,7 @@ fn render_security_controls_with_clauses(
     render_audit_events(&audit_events, &mut body, &mut gaps);
     render_classifications(&classifications, &mut body);
     render_assets(
-        AssetInventory {
+        &AssetInventory {
             assets: &assets,
             security_assets: &security_assets,
             owner_units: &owner_units,
@@ -401,12 +401,7 @@ fn render_classifications(classifications: &[&Document], body: &mut String) {
 }
 
 /// The asset inventory joins only explicit Security `inventory_record`
-/// SemanticIds to governed assets and keeps governance ownership authoritative.
-#[implements("FR-249-AC-13")]
-#[implements("FR-249-AC-14")]
-#[implements("FR-249-AC-15")]
-#[implements("FR-249-AC-16")]
-#[implements("FR-249-AC-17")]
+/// `SemanticIds` to governed assets and keeps governance ownership authoritative.
 struct AssetInventory<'a> {
     assets: &'a [&'a Document],
     security_assets: &'a [&'a Document],
@@ -416,7 +411,16 @@ struct AssetInventory<'a> {
     member_identity: Option<&'a str>,
 }
 
-fn render_assets(inventory: AssetInventory<'_>, body: &mut String, gaps: &mut Vec<Gap>) {
+#[implements("FR-249-AC-13")]
+#[implements("FR-249-AC-14")]
+#[implements("FR-249-AC-15")]
+#[implements("FR-249-AC-16")]
+#[implements("FR-249-AC-17")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the report section keeps inventory joining and rendering in one ordered pass"
+)]
+fn render_assets(inventory: &AssetInventory<'_>, body: &mut String, gaps: &mut Vec<Gap>) {
     let AssetInventory {
         assets,
         security_assets,
@@ -590,24 +594,22 @@ fn render_assets(inventory: AssetInventory<'_>, body: &mut String, gaps: &mut Ve
                 .frontmatter
                 .get("owner")
                 .and_then(Value::as_str)
-            {
-                if normalized_targets(std::iter::once(owner), &available_units, member_identity)
+                && normalized_targets(std::iter::once(owner), &available_units, member_identity)
                     != normalized_targets(
                         authoritative_owners.iter().map(String::as_str),
                         &available_units,
                         member_identity,
                     )
-                {
-                    gaps.push(Gap::new(
-                        GapKind::AssetOwnerConflict,
-                        &asset.id,
-                        format!(
-                            "governed owner [{}] disagrees with linked Security asset {} owner {owner}",
-                            authoritative_owners.join(", "),
-                            security_asset.id
-                        ),
-                    ));
-                }
+            {
+                gaps.push(Gap::new(
+                    GapKind::AssetOwnerConflict,
+                    &asset.id,
+                    format!(
+                        "governed owner [{}] disagrees with linked Security asset {} owner {owner}",
+                        authoritative_owners.join(", "),
+                        security_asset.id
+                    ),
+                ));
             }
         }
         security_labels.sort_by(|left, right| crate::order::dossier_cmp(left, right));
@@ -711,14 +713,14 @@ fn exact_asset_target_matches(
     let Some((org, repo)) = identity.split_once('/') else {
         return false;
     };
-    let components = uri.split('/').collect::<Vec<_>>();
-    if components.len() < 3
-        || !components[0].eq_ignore_ascii_case(org)
-        || !components[1].eq_ignore_ascii_case(repo)
-    {
+    let mut components = uri.split('/');
+    let (Some(org_target), Some(repo_target)) = (components.next(), components.next()) else {
+        return false;
+    };
+    if !org_target.eq_ignore_ascii_case(org) || !repo_target.eq_ignore_ascii_case(repo) {
         return false;
     }
-    let target_path = components[2..].join("/");
+    let target_path = components.collect::<Vec<_>>().join("/");
     semantic_document_path(asset).is_some_and(|path| path == target_path)
 }
 
@@ -727,8 +729,9 @@ fn semantic_document_path(document: &Document) -> Option<String> {
     let spec_index = components
         .iter()
         .rposition(|component| component.as_os_str() == "spec")?;
-    let mut path = components[spec_index..]
+    let mut path = components
         .iter()
+        .skip(spec_index)
         .map(|component| component.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>();
     let file_name = path.last_mut()?;
@@ -980,29 +983,31 @@ fn edge_targets(document: &Document, relation: &str) -> Vec<String> {
         .frontmatter
         .get("relationships")
         .and_then(Value::as_array)
-        .map(|relationships| {
-            relationships
-                .iter()
-                .filter_map(|edge| {
-                    let edge_relation = edge
-                        .get("type")
-                        .and_then(Value::as_str)
-                        .unwrap_or("references");
-                    (edge_relation == relation)
-                        .then(|| edge.get("target").and_then(Value::as_str))
-                        .flatten()
-                        .map(str::to_owned)
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_else(|| {
-            document
-                .edges
-                .iter()
-                .filter(|(_, edge)| edge == relation)
-                .map(|(target, _)| target.clone())
-                .collect()
-        });
+        .map_or_else(
+            || {
+                document
+                    .edges
+                    .iter()
+                    .filter(|(_, edge)| edge == relation)
+                    .map(|(target, _)| target.clone())
+                    .collect()
+            },
+            |relationships| {
+                relationships
+                    .iter()
+                    .filter_map(|edge| {
+                        let edge_relation = edge
+                            .get("type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("references");
+                        (edge_relation == relation)
+                            .then(|| edge.get("target").and_then(Value::as_str))
+                            .flatten()
+                            .map(str::to_owned)
+                    })
+                    .collect::<Vec<_>>()
+            },
+        );
     targets.sort_by(|left, right| crate::order::dossier_cmp(left, right));
     targets.dedup();
     targets
@@ -1043,12 +1048,16 @@ fn local_target_id(
         }
         if let Some(identity) = member_identity {
             let (org, repo) = identity.split_once('/')?;
+            let mut parts = parts.iter();
+            let (Some(org_target), Some(repo_target)) = (parts.next(), parts.next()) else {
+                return None;
+            };
             if !valid_target_component(org)
                 || !valid_target_component(repo)
                 || repo.contains('/')
-                || parts.len() < 3
-                || !parts[0].eq_ignore_ascii_case(org)
-                || !parts[1].eq_ignore_ascii_case(repo)
+                || parts.next().is_none()
+                || !org_target.eq_ignore_ascii_case(org)
+                || !repo_target.eq_ignore_ascii_case(repo)
             {
                 return None;
             }
