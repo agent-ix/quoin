@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use quoin_quire_types::{ClauseBindingOutcome, ClauseBindingReport, ClauseSetKey};
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +215,7 @@ fn validate(
 }
 
 /// Evaluate every set of `profile` against its context.
+#[implements("FR-181-AC-12", "FR-181-AC-13")]
 pub(crate) fn evaluate(
     profile: &EffectiveProfile,
     modules: &[ModuleRef],

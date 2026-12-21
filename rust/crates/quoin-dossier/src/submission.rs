@@ -432,7 +432,9 @@ struct EvaluatedSet {
 #[serde(rename_all = "camelCase")]
 struct Evaluation {
     schema_version: String,
-    profile: String,
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
     context: BTreeMap<String, String>,
     sets: Vec<EvaluatedSet>,
     #[serde(default)]
@@ -465,14 +467,27 @@ pub(crate) struct Outcomes {
 /// A source failure named `applicability` when the evaluation cannot be read
 /// or does not have the supported schema.
 #[implements("FR-249-AC-11")]
+#[implements("FR-245-AC-11")]
 pub(crate) fn submission_outcomes(
     submission: &Submission,
 ) -> Result<Option<Outcomes>, SourceFailure> {
-    submission
+    let outcomes = submission
         .applicability
         .as_deref()
         .map(read_applicability)
-        .transpose()
+        .transpose()?;
+    if submission.profile.name == "nist-sp800-82r3-ot-submission"
+        && outcomes
+            .as_ref()
+            .is_none_or(|result| result.ot_overlay.is_none())
+    {
+        return Err(SourceFailure {
+            source: "applicability".to_owned(),
+            detail: "the nist-sp800-82r3-ot-submission requires a matching OT overlay evaluation"
+                .to_owned(),
+        });
+    }
+    Ok(outcomes)
 }
 
 /// Binding clauses assigned by a security-controls section in the run's
@@ -512,6 +527,7 @@ pub(crate) fn security_control_clauses(
 }
 
 /// Read `--applicability` (FR-245 "Applicability").
+#[implements("FR-245-AC-11")]
 fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
     let failure = |detail: String| SourceFailure {
         source: "applicability".to_owned(),
@@ -532,7 +548,7 @@ fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
             evaluation.schema_version
         )));
     }
-    let is_ot_profile = evaluation.profile == "nist-sp800-82r3-ot";
+    let is_ot_profile = evaluation.profile.as_deref() == Some("nist-sp800-82r3-ot");
     if is_ot_profile != evaluation.ot_overlay.is_some() {
         return Err(failure(format!(
             "{} has profile {:?} but {} OT overlay evaluation",
@@ -1254,7 +1270,7 @@ sections:
         let path = evaluation(dir.path(), &[("A", "binding")]);
         let mut input: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        input["profile"] = serde_json::json!("nist-sp800-82r3-ot");
+        input["profile"] = serde_json::json!("nist-sp800-53-ordinary");
         input["context"] = serde_json::json!({"baseline": "high"});
         std::fs::write(&path, input.to_string()).unwrap();
         let mut profile = profile();
@@ -1270,6 +1286,55 @@ sections:
         .expect("baseline-only input must not masquerade as OT");
         assert_eq!(failure.source, "applicability");
         assert!(failure.detail.contains("profile"), "{}", failure.detail);
+    }
+
+    #[trace("FR-245-AC-11")]
+    #[test]
+    fn plat2487_ordinary_submission_accepts_legacy_evaluation_without_profile_context() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = evaluation(dir.path(), &[("A", "binding")]);
+        let mut input: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        input.as_object_mut().unwrap().remove("profile");
+        input.as_object_mut().unwrap().remove("context");
+        std::fs::write(&path, input.to_string()).unwrap();
+        let outcomes = submission_outcomes(&Submission {
+            profile: profile(),
+            applicability: Some(path),
+        })
+        .expect("legacy ordinary evaluation is accepted")
+        .expect("applicability is present");
+        assert!(outcomes.ot_overlay.is_none());
+    }
+
+    #[trace("FR-245-AC-11")]
+    #[test]
+    fn plat2487_ot_evaluation_refuses_a_context_mismatched_overlay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = evaluation(dir.path(), &[("A", "binding")]);
+        let mut input: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        input["profile"] = serde_json::json!("nist-sp800-82r3-ot");
+        input["context"] = serde_json::json!({"baseline": "high"});
+        input["sets"][0]["key"] = serde_json::json!({
+            "authority": "nist", "id": "sp800-53", "version": "5.2.0"
+        });
+        input["sets"][0]["report"]["clauseSet"] = serde_json::json!({
+            "authority": "nist", "id": "sp800-53", "version": "5.2.0"
+        });
+        input["otOverlay"] = serde_json::json!({
+            "source": "NIST SP 800-82 Rev. 3 Appendix F Table 22",
+            "level": "moderate",
+            "selectedControls": ["A"],
+            "addedControls": [],
+            "removedControls": [],
+            "selectedEnhancements": [],
+            "unresolvedControls": []
+        });
+        std::fs::write(&path, input.to_string()).unwrap();
+        let failure = read_applicability(&path).expect_err("mismatched overlay is refused");
+        assert_eq!(failure.source, "applicability");
+        assert!(failure.detail.contains("baseline context"), "{failure:?}");
     }
 
     #[trace("FR-245-AC-8")]
