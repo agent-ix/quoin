@@ -7,10 +7,10 @@ revision 1 is:
 
 | Tool | Release source | Exact version probe |
 | --- | --- | --- |
-| Quire | npmjs `@agent-ix/quire-cli@0.54.3` | `quire 0.54.3 (engine 0.64.1)` |
-| Quoin | npmjs `@agent-ix/quoin@0.39.4` | `0.39.4` |
-| Dossier | `quoin dossier` from the same Quoin distribution | `0.39.4` |
-| Engineering Assurance | `agent-ix/engineering-assurance` release `v0.13.0`, asset `engineering-assurance` | `engineering-assurance 0.13.0` |
+| Quire | npmjs `@agent-ix/quire-cli@0.57.0` | `quire 0.57.0 (engine 0.69.0)` |
+| Quoin | npmjs `@agent-ix/quoin@0.43.0` | `0.43.0` |
+| Dossier | `quoin dossier` from the same Quoin distribution | `0.43.0` |
+| Engineering Assurance | `agent-ix/engineering-assurance` release `v0.17.2`, asset `engineering-assurance` | `engineering-assurance 0.17.2` |
 
 This reference stack supports Linux. Install the exact releases into an
 isolated tool directory using the published packages or release asset. Dossier

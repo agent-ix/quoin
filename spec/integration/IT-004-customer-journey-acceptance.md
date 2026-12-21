@@ -27,8 +27,8 @@ is the `quoin dossier` command in the Quoin release.
 
 ## Preconditions
 
-The supported initial stack is Linux, Quire 0.54.3 (engine 0.64.1), Quoin
-0.39.4 (including Dossier), and Engineering Assurance 0.13.0. Each case uses
+The supported initial stack is Linux, Quire 0.57.0 (engine 0.69.0), Quoin
+0.43.0 (including Dossier), and Engineering Assurance 0.17.2. Each case uses
 explicit tool executables; a missing tool, unavailable version probe or a
 version mismatch blocks the case. A run requires a new evidence directory.
 The input module and records are committed synthetic files at fixture
