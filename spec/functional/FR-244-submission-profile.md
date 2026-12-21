@@ -40,6 +40,7 @@ Profiles live in installed modules under `submissions/<name>.yaml`. A caller sel
 | `bundleId` | string | non-empty, matching `^[A-Z][A-Z0-9-]*$`; the bundle id passed to `quire export` |
 | `description` | string | non-empty |
 | `sections` | list | at least one section |
+| `contextDecisions` | list | optional `{dimension, document, recordType, field}` exact source-to-context comparisons; dimensions unique, document selected by a section, all strings non-empty, `recordType` one plain path component |
 
 Each section:
 
@@ -52,11 +53,18 @@ Each section:
 | `approvalRecords` | list | optional exact change-assurance record ids; required and non-empty when `documents` names `approval-trail`; ids unique in the section |
 | `clientProvided` | list | zero or more `{id, description}` items the client supplies; `id` unique in the section |
 
-A section names at least one document or one client-provided item. No other member is allowed anywhere.
+A section names at least one document or one client-provided item. No other member is allowed within a section.
 
 `approvalRecords` is the authoritative record scope for its section's `approval-trail` document when the section applies
 or its applicability is undecided. A section evaluated as `does not apply` contributes no expected record ids. Quoin
 does not infer expected record ids from supplied trail files or repository contents.
+
+An optional top-level `contextDecisions` list declares exact comparisons between a source-profile context dimension and
+an authored source-record field rendered by a selected document. Each item has `dimension`, `document`, `recordType`,
+and `field` string members. The mapped document must be selected by a section, and each dimension may be mapped once.
+The registered document generator must declare that it renders the exact `recordType` and `field`; Quoin rejects a
+mapping for a different source type or an unrendered field. These declarations identify the two sources to compare;
+they do not assign, translate, normalize, or infer a decision.
 
 ## Inputs
 
@@ -93,6 +101,7 @@ does not infer expected record ids from supplied trail files or repository conte
 | FR-244-AC-6 | `--submission p --doc srs` exits 2 and writes nothing. | Test |
 | FR-244-AC-7 | `--submission ../p` exits 2 without reading any file. | Test |
 | FR-244-AC-8 | A section naming `approval-trail` must declare unique, non-empty `approvalRecords`; those ids define the expected trail scope. | Test |
+| FR-244-AC-9 | A `contextDecisions` mapping names a selected document generator that declares its exact recordType and field, and has a non-empty dimension with no repeated dimension; unsupported mappings are rejected. | Test |
 
 ## Dependencies
 

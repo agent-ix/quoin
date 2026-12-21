@@ -195,12 +195,16 @@ pub enum GapKind {
     IncidentRecoveryNotPassed,
     /// A role declared by a trace-matrix profile has no selected relationship.
     TraceLinkMissing,
+    /// An authored decision field or its mapped evaluation context value is absent.
+    ContextDecisionMissing,
+    /// An authored decision field differs from its mapped evaluation context value.
+    ContextDecisionMismatch,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 88] = [
+    pub(crate) const ALL: [Self; 90] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -289,10 +293,13 @@ impl GapKind {
         Self::IncidentRecoveryUnchecked,
         Self::IncidentRecoveryNotPassed,
         Self::TraceLinkMissing,
+        Self::ContextDecisionMissing,
+        Self::ContextDecisionMismatch,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
     #[must_use]
+    #[implements("FR-245-AC-11")]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NoRequirements => "no_requirements",
@@ -383,6 +390,8 @@ impl GapKind {
             Self::IncidentRecoveryUnchecked => "incident_recovery_unchecked",
             Self::IncidentRecoveryNotPassed => "incident_recovery_not_passed",
             Self::TraceLinkMissing => "trace_link_missing",
+            Self::ContextDecisionMissing => "context_decision_missing",
+            Self::ContextDecisionMismatch => "context_decision_mismatch",
             Self::DataSinkUnclassified => "data_sink_unclassified",
             Self::FlowClassificationUnresolved => "flow_classification_unresolved",
             Self::ClauseWithoutControl => "clause_without_control",
@@ -522,7 +531,7 @@ mod tests {
 
     #[trace("FR-191-AC-14")]
     #[test]
-    fn the_closed_list_is_in_the_spec_order() {
+    fn the_closed_list_with_context_decisions_is_in_the_spec_order() {
         let spelled: Vec<_> = GapKind::ALL.iter().map(|kind| kind.as_str()).collect();
         assert_eq!(
             spelled,
@@ -615,6 +624,8 @@ mod tests {
                 "incident_recovery_unchecked",
                 "incident_recovery_not_passed",
                 "trace_link_missing",
+                "context_decision_missing",
+                "context_decision_mismatch",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

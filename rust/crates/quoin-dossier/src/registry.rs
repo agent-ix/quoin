@@ -11,6 +11,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use crate::error::{DossierError, DossierErrorCode, SourceFailure};
 use crate::gap::Gap;
 use crate::trace_matrix_profile::TraceMatrixProfile;
@@ -27,6 +29,15 @@ pub struct DocumentSpec {
     pub title: &'static str,
     /// Whether the document needs `--as-of` (and records it as `as_of`).
     pub needs_as_of: bool,
+}
+
+/// One authored string field a document generator renders for context checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextDecisionField {
+    /// Exact source-record kind.
+    pub record_type: &'static str,
+    /// Exact string member rendered from that source record.
+    pub field: &'static str,
 }
 
 /// Everything a generator may read. A run reads no wall clock: time arrives
@@ -59,12 +70,27 @@ pub struct Inputs {
     pub approval_trails: Vec<PathBuf>,
     /// Record ids explicitly required by submission-profile sections (FR-250).
     pub expected_approval_records: Option<Vec<String>>,
+    /// Authored decision records loaded once for a submission run.
+    #[doc(hidden)]
+    pub context_decision_sources: Option<Vec<ContextDecisionSource>>,
     /// The explicit evaluation instant, an RFC 3339 string.
     pub as_of: Option<String>,
     /// The document version written into every generated file.
     pub version: String,
     /// Exact `quoin --version` output for this running executable.
     pub producer_version: String,
+}
+
+/// One validated authored source record shared by DOS-DL and DOS-PKG.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextDecisionSource {
+    /// The source directory and record type.
+    pub record_type: String,
+    /// The source file used for diagnostics and package gap details.
+    pub path: PathBuf,
+    /// The parsed and schema-validated source record.
+    pub value: Value,
 }
 
 /// What a generator produces: the document body and the gaps it met.
@@ -83,6 +109,11 @@ pub struct Generated {
 pub trait Generator: Send + Sync {
     /// Which document this generator writes.
     fn spec(&self) -> DocumentSpec;
+
+    /// Authored string fields this document actually renders for context checks.
+    fn context_decision_fields(&self) -> &'static [ContextDecisionField] {
+        &[]
+    }
 
     /// Whether this run needs an explicit evaluation instant. A source-backed
     /// document may have no source selected and report that absence as a gap.
@@ -195,6 +226,23 @@ impl Registry {
     /// Every registered spec, in registry order.
     pub(crate) fn specs(&self) -> impl Iterator<Item = DocumentSpec> + '_ {
         self.generators.iter().map(|generator| generator.spec())
+    }
+
+    /// Whether the named generator renders the exact source field.
+    #[must_use]
+    #[implements("FR-244-AC-9")]
+    pub(crate) fn supports_context_decision(
+        &self,
+        document: &str,
+        record_type: &str,
+        field: &str,
+    ) -> bool {
+        self.generators.iter().any(|generator| {
+            generator.spec().kind == document
+                && generator.context_decision_fields().iter().any(|supported| {
+                    supported.record_type == record_type && supported.field == field
+                })
+        })
     }
 
     /// Whether any document `kinds` selects reads modules. A selection that

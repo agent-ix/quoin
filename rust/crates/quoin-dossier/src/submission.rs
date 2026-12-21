@@ -23,7 +23,7 @@ use serde::Deserialize;
 
 use crate::error::{DossierError, DossierErrorCode, SourceFailure};
 use crate::gap::{Gap, GapKind};
-use crate::registry::{DocumentSpec, Generated, Registry};
+use crate::registry::{ContextDecisionSource, DocumentSpec, Generated, Registry};
 
 /// The one accepted `schemaVersion` of a submission profile.
 const PROFILE_SCHEMA: &str = "submission-profile-v1";
@@ -118,6 +118,23 @@ pub struct SubmissionProfile {
     pub description: String,
     /// The sections, in reading order.
     pub sections: Vec<Section>,
+    /// Exact mappings from evaluation context dimensions to authored source fields.
+    #[serde(default, rename = "contextDecisions")]
+    pub context_decisions: Vec<ContextDecision>,
+}
+
+/// A declared comparison between one evaluation dimension and authored records.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ContextDecision {
+    /// Exact key in `source-profile-evaluation-v1.context`.
+    pub dimension: String,
+    /// Selected dossier document that renders the source record.
+    pub document: String,
+    /// Exact authored `record_type` and source directory name.
+    pub record_type: String,
+    /// Exact string member on the authored source record.
+    pub field: String,
 }
 
 impl SubmissionProfile {
@@ -226,7 +243,7 @@ pub fn load_profile(
     let text = read_bounded(&file)
         .map_err(|reason| usage(format!("{}: cannot read: {reason}", file.display())))?;
     let profile = parse_profile(&file, name, &text)?;
-    check_kinds(&profile, registry)?;
+    check_kinds_at(&profile, registry, Some(&file))?;
     Ok(profile)
 }
 
@@ -236,6 +253,7 @@ pub fn load_profile(
 /// # Errors
 ///
 /// [`DossierErrorCode::InvalidSubmission`] naming the file and the broken rule.
+#[implements("FR-244-AC-9")]
 pub fn parse_profile(
     file: &Path,
     stem: &str,
@@ -274,6 +292,38 @@ pub fn parse_profile(
     let mut ids = BTreeSet::new();
     for section in &profile.sections {
         check_section(section, &mut ids).map_err(&bad)?;
+    }
+    let mut dimensions = BTreeSet::new();
+    for decision in &profile.context_decisions {
+        if decision.dimension.trim().is_empty()
+            || decision.document.trim().is_empty()
+            || decision.record_type.trim().is_empty()
+            || decision.field.trim().is_empty()
+        {
+            return Err(bad("every contextDecisions mapping needs non-empty dimension, document, recordType and field".to_owned()));
+        }
+        if !is_plain_name(&decision.record_type) {
+            return Err(bad(format!(
+                "contextDecisions recordType `{}` must be one plain path component",
+                decision.record_type
+            )));
+        }
+        if !dimensions.insert(decision.dimension.as_str()) {
+            return Err(bad(format!(
+                "contextDecisions repeats dimension `{}`",
+                decision.dimension
+            )));
+        }
+        if !profile
+            .sections
+            .iter()
+            .any(|section| section.documents.contains(&decision.document))
+        {
+            return Err(bad(format!(
+                "contextDecisions document `{}` is not selected by a section",
+                decision.document
+            )));
+        }
     }
     Ok(profile)
 }
@@ -379,7 +429,18 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
     Ok(())
 }
 
+#[implements("FR-244-AC-9")]
+#[cfg(test)]
 fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), DossierError> {
+    check_kinds_at(profile, registry, None)
+}
+
+#[implements("FR-244-AC-9")]
+fn check_kinds_at(
+    profile: &SubmissionProfile,
+    registry: &Registry,
+    profile_file: Option<&Path>,
+) -> Result<(), DossierError> {
     let known: Vec<&str> = registry.specs().map(|spec| spec.kind).collect();
     for section in &profile.sections {
         if let Some(kind) = section
@@ -395,6 +456,25 @@ fn check_kinds(profile: &SubmissionProfile, registry: &Registry) -> Result<(), D
             ))
             .with_context("section", section.id.as_str())
             .with_context("kind", kind.as_str()));
+        }
+    }
+    for mapping in &profile.context_decisions {
+        if !registry.supports_context_decision(
+            &mapping.document,
+            &mapping.record_type,
+            &mapping.field,
+        ) {
+            let mut error = usage(format!(
+                "contextDecisions maps {}.{} to `{}`, but that document does not render that source field",
+                mapping.record_type, mapping.field, mapping.document
+            ))
+            .with_context("document", mapping.document.as_str())
+            .with_context("record_type", mapping.record_type.as_str())
+                .with_context("field", mapping.field.as_str());
+            if let Some(file) = profile_file {
+                error = error.with_context("file", file.display().to_string());
+            }
+            return Err(error);
         }
     }
     Ok(())
@@ -432,12 +512,19 @@ struct EvaluatedSet {
 #[serde(rename_all = "camelCase")]
 struct Evaluation {
     schema_version: String,
+    #[serde(default)]
+    context: BTreeMap<String, String>,
     sets: Vec<EvaluatedSet>,
 }
 
-/// Outcomes by set key and clause id; a set the evaluation did not evaluate
-/// is absent.
-pub(crate) type Outcomes = BTreeMap<SetKey, Vec<(String, Outcome)>>;
+/// The exact evaluation context and clause outcomes from one source profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Outcomes {
+    /// Authored context dimensions and their exact values.
+    pub(crate) context: BTreeMap<String, String>,
+    /// Outcomes by set key and clause id; an unevaluated set is absent.
+    clauses: BTreeMap<SetKey, Vec<(String, Outcome)>>,
+}
 
 /// Read the optional evaluation once for every document in a submission run.
 ///
@@ -445,7 +532,7 @@ pub(crate) type Outcomes = BTreeMap<SetKey, Vec<(String, Outcome)>>;
 ///
 /// A source failure named `applicability` when the evaluation cannot be read
 /// or does not have the supported schema.
-#[implements("FR-249-AC-11")]
+#[implements("FR-249-AC-11", "FR-245-AC-11")]
 pub(crate) fn submission_outcomes(
     submission: &Submission,
 ) -> Result<Option<Outcomes>, SourceFailure> {
@@ -476,7 +563,7 @@ pub(crate) fn security_control_clauses(
             continue;
         }
         for refs in &section.clauses {
-            let Some(rows) = outcomes.get(&refs.set) else {
+            let Some(rows) = outcomes.clauses.get(&refs.set) else {
                 continue;
             };
             for clause in &refs.ids {
@@ -493,6 +580,7 @@ pub(crate) fn security_control_clauses(
 }
 
 /// Read `--applicability` (FR-245 "Applicability").
+#[implements("FR-245-AC-11")]
 fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
     let failure = |detail: String| SourceFailure {
         source: "applicability".to_owned(),
@@ -513,10 +601,10 @@ fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
             evaluation.schema_version
         )));
     }
-    let mut outcomes = Outcomes::new();
+    let mut clauses_by_set = BTreeMap::new();
     for set in evaluation.sets {
         if let Some(report) = set.report {
-            outcomes.insert(
+            clauses_by_set.insert(
                 set.key,
                 report
                     .clauses
@@ -526,7 +614,10 @@ fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
             );
         }
     }
-    Ok(outcomes)
+    Ok(Outcomes {
+        context: evaluation.context,
+        clauses: clauses_by_set,
+    })
 }
 
 /// The applicability of one section.
@@ -583,16 +674,20 @@ pub(crate) fn package(
         submission,
         documents,
         outcomes.as_ref(),
-    ))
+        Path::new(""),
+        None,
+    )?)
 }
 
 /// Compute DOS-PKG using the submission evaluation already read for this run.
-#[implements("FR-249-AC-11")]
+#[implements("FR-249-AC-11", "FR-245-AC-11")]
 pub(crate) fn package_with_outcomes(
     submission: &Submission,
     documents: &[DocumentResult],
     outcomes: Option<&Outcomes>,
-) -> Generated {
+    scope: &Path,
+    decision_sources: Option<&[ContextDecisionSource]>,
+) -> Result<Generated, SourceFailure> {
     let profile = &submission.profile;
     let mut gaps = Vec::new();
     if outcomes.is_none()
@@ -607,6 +702,12 @@ pub(crate) fn package_with_outcomes(
             "no source-profile evaluation was supplied with --applicability, so no section's applicability is known",
         ));
     }
+    gaps.extend(context_decision_gaps(
+        &profile.context_decisions,
+        outcomes.map(|value| &value.context),
+        scope,
+        decision_sources,
+    )?);
     let mut body = String::new();
     let _ = writeln!(body, "# {}\n", cell(&profile.title));
     let _ = writeln!(body, "{}\n", profile.description.trim());
@@ -648,10 +749,215 @@ pub(crate) fn package_with_outcomes(
             );
         }
     }
-    Generated {
+    Ok(Generated {
         body,
         document_version: None,
         gaps,
+    })
+}
+
+#[implements("FR-245-AC-11")]
+fn context_decision_gaps(
+    mappings: &[ContextDecision],
+    context: Option<&BTreeMap<String, String>>,
+    scope: &Path,
+    decision_sources: Option<&[ContextDecisionSource]>,
+) -> Result<Vec<Gap>, SourceFailure> {
+    let mut gaps = Vec::new();
+    for mapping in mappings {
+        if let Some(sources) = decision_sources {
+            let mut found = false;
+            for source in sources
+                .iter()
+                .filter(|source| source.record_type == mapping.record_type)
+            {
+                found = true;
+                decision_value_gap(
+                    &mut gaps,
+                    mapping,
+                    Some((&source.value, &source.path)),
+                    context.and_then(|values| values.get(&mapping.dimension)),
+                );
+            }
+            if !found {
+                decision_value_gap(
+                    &mut gaps,
+                    mapping,
+                    None,
+                    context.and_then(|values| values.get(&mapping.dimension)),
+                );
+            }
+            continue;
+        }
+        let directory = scope.join("dossier/sources").join(&mapping.record_type);
+        let mut directory_missing = false;
+        for parent in [
+            scope.join("dossier"),
+            scope.join("dossier/sources"),
+            directory.clone(),
+        ] {
+            match std::fs::symlink_metadata(&parent) {
+                Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                    return Err(SourceFailure {
+                        source: parent.display().to_string(),
+                        detail:
+                            "mapped source directory must be a directory within the selected scope"
+                                .to_owned(),
+                    });
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    directory_missing = true;
+                    break;
+                }
+                Err(error) => {
+                    return Err(SourceFailure {
+                        source: parent.display().to_string(),
+                        detail: format!("cannot inspect mapped source directory: {error}"),
+                    });
+                }
+            }
+        }
+        if directory_missing {
+            decision_value_gap(
+                &mut gaps,
+                mapping,
+                None,
+                context.and_then(|values| values.get(&mapping.dimension)),
+            );
+            continue;
+        }
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                return Err(SourceFailure {
+                    source: directory.display().to_string(),
+                    detail: format!("cannot read mapped decision records: {error}"),
+                });
+            }
+        };
+        let mut files = entries
+            .map(|entry| {
+                entry
+                    .map(|entry| entry.path())
+                    .map_err(|error| SourceFailure {
+                        source: directory.display().to_string(),
+                        detail: format!("cannot read mapped decision record path: {error}"),
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        files.sort();
+        let mut found = false;
+        for file in files {
+            let metadata = std::fs::symlink_metadata(&file).map_err(|error| SourceFailure {
+                source: file.display().to_string(),
+                detail: format!("cannot inspect mapped decision record: {error}"),
+            })?;
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err(SourceFailure {
+                    source: file.display().to_string(),
+                    detail:
+                        "mapped decision source must be a regular file within the selected scope"
+                            .to_owned(),
+                });
+            }
+            if file.extension().and_then(|extension| extension.to_str()) != Some("json") {
+                return Err(SourceFailure {
+                    source: file.display().to_string(),
+                    detail: "mapped decision source must be a .json file".to_owned(),
+                });
+            }
+            let text = std::fs::read_to_string(&file).map_err(|error| SourceFailure {
+                source: file.display().to_string(),
+                detail: format!("cannot read mapped decision record: {error}"),
+            })?;
+            let value: serde_json::Value =
+                serde_json::from_str(&text).map_err(|error| SourceFailure {
+                    source: file.display().to_string(),
+                    detail: format!("mapped decision record is not valid JSON: {error}"),
+                })?;
+            if value.get("record_type").and_then(serde_json::Value::as_str)
+                != Some(mapping.record_type.as_str())
+            {
+                return Err(SourceFailure {
+                    source: file.display().to_string(),
+                    detail: format!("record_type must be `{}`", mapping.record_type),
+                });
+            }
+            let id = value.get("id").and_then(serde_json::Value::as_str);
+            if id.is_none_or(|id| file.file_stem().and_then(|stem| stem.to_str()) != Some(id)) {
+                return Err(SourceFailure {
+                    source: file.display().to_string(),
+                    detail: "source file stem must equal its non-empty string id".to_owned(),
+                });
+            }
+            found = true;
+            decision_value_gap(
+                &mut gaps,
+                mapping,
+                Some((&value, &file)),
+                context.and_then(|values| values.get(&mapping.dimension)),
+            );
+        }
+        if !found {
+            decision_value_gap(
+                &mut gaps,
+                mapping,
+                None,
+                context.and_then(|values| values.get(&mapping.dimension)),
+            );
+        }
+    }
+    Ok(gaps)
+}
+
+#[implements("FR-245-AC-11")]
+fn decision_value_gap(
+    gaps: &mut Vec<Gap>,
+    mapping: &ContextDecision,
+    record: Option<(&serde_json::Value, &Path)>,
+    context_value: Option<&String>,
+) {
+    let record_label = record.map_or_else(
+        || {
+            format!(
+                "{} source {}/<missing>.{}",
+                mapping.document, mapping.record_type, mapping.field
+            )
+        },
+        |(value, _file)| {
+            let id = value
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("<unknown>");
+            format!(
+                "{} source {}/{}.{}",
+                mapping.document, mapping.record_type, id, mapping.field
+            )
+        },
+    );
+    let authored = record.and_then(|(value, _)| {
+        value
+            .get(&mapping.field)
+            .and_then(serde_json::Value::as_str)
+    });
+    let context_label = format!("source-profile-evaluation.context.{}", mapping.dimension);
+    match (authored, context_value) {
+        (Some(authored), Some(context)) if authored == context => {}
+        (Some(authored), Some(context)) => gaps.push(Gap::new(
+            GapKind::ContextDecisionMismatch,
+            &mapping.dimension,
+            format!("{record_label} is {authored:?}; {context_label} is {context:?}"),
+        )),
+        (authored, context) => gaps.push(Gap::new(
+            GapKind::ContextDecisionMissing,
+            &mapping.dimension,
+            format!(
+                "{record_label} is {}; {context_label} is {}",
+                authored.map_or_else(|| "missing".to_owned(), |value| format!("{value:?}")),
+                context.map_or_else(|| "missing".to_owned(), |value| format!("{value:?}")),
+            ),
+        )),
     }
 }
 
@@ -763,7 +1069,7 @@ fn section_applies(section: &Section, outcomes: Option<&Outcomes>, gaps: &mut Ve
     let mut any_binding = false;
     let mut all_not_binding = true;
     for refs in &section.clauses {
-        let set = outcomes.get(&refs.set);
+        let set = outcomes.clauses.get(&refs.set);
         for clause in &refs.ids {
             let outcome = set.and_then(|rows| {
                 rows.iter()
@@ -846,7 +1152,7 @@ fn unmapped_binding(
         .collect();
     let mut unmapped = Vec::new();
     for key in profile.set_keys() {
-        let Some(rows) = outcomes.get(key) else {
+        let Some(rows) = outcomes.clauses.get(key) else {
             continue;
         };
         for (clause, outcome) in rows {
@@ -985,6 +1291,69 @@ sections:
         assert!(
             refuse(&PROFILE.replace("    documents: [stub-a]\n", "")).contains("names no document")
         );
+    }
+
+    #[trace("FR-244-AC-9")]
+    #[test]
+    fn context_decision_mappings_require_unique_dimensions_and_selected_documents() {
+        let mapping = "contextDecisions:\n  - dimension: documentation_level\n    document: stub-a\n    recordType: documentation_level_decision\n    field: level\n";
+        let valid = PROFILE.replace("sections:\n", &format!("{mapping}sections:\n"));
+        assert!(parse_profile(Path::new("p.yaml"), "example-submission", &valid).is_ok());
+        let repeated = valid.replace(
+            "sections:\n",
+            "  - dimension: documentation_level\n    document: stub-b\n    recordType: documentation_level_decision\n    field: level\nsections:\n",
+        );
+        assert!(
+            parse_profile(Path::new("p.yaml"), "example-submission", &repeated)
+                .unwrap_err()
+                .to_string()
+                .contains("repeats dimension")
+        );
+        let unselected = valid.replace("document: stub-a", "document: stub-c");
+        assert!(
+            parse_profile(Path::new("p.yaml"), "example-submission", &unselected)
+                .unwrap_err()
+                .to_string()
+                .contains("not selected")
+        );
+    }
+
+    #[trace("FR-244-AC-9")]
+    #[test]
+    fn context_decision_mapping_must_match_a_field_rendered_by_its_document() {
+        let mut registry = crate::registry::Registry::new();
+        registry
+            .register(Box::new(crate::product::DocumentationDecision))
+            .unwrap();
+        let text = "schemaVersion: submission-profile-v1\nname: p\ntitle: Package\nbundleId: REG-1\ndescription: Package\ncontextDecisions:\n  - dimension: documentation_level\n    document: documentation-level-decision\n    recordType: documentation_level_decision\n    field: level\nsections:\n  - id: decision\n    title: Decision\n    documents: [documentation-level-decision]\n";
+        let profile = parse_profile(Path::new("p.yaml"), "p", text).unwrap();
+        assert!(check_kinds(&profile, &registry).is_ok());
+
+        for invalid in [
+            text.replace("field: level", "field: unrendered"),
+            text.replace(
+                "recordType: documentation_level_decision",
+                "recordType: software_description",
+            ),
+        ] {
+            let profile = parse_profile(Path::new("p.yaml"), "p", &invalid).unwrap();
+            let error = check_kinds_at(
+                &profile,
+                &registry,
+                Some(Path::new("/module/submissions/p.yaml")),
+            )
+            .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("does not render that source field"),
+                "{error}"
+            );
+            assert_eq!(
+                error.context().get("file").map(String::as_str),
+                Some("/module/submissions/p.yaml")
+            );
+        }
     }
 
     #[trace("FR-244-AC-8")]

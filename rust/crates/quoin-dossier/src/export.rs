@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use ix_trace_rs::implements;
 use quoin_store::trusted_git::{self, work_tree_root};
 
 use crate::engine::{Operation, Rendered, render_for, render_submission, report_with_comparison};
@@ -88,6 +89,7 @@ pub fn export(
 /// # Errors
 ///
 /// As [`export`], and as [`crate::submission::load_profile`] for the package.
+#[implements("FR-246-AC-4")]
 pub fn export_submission(
     registry: &Registry,
     submission: &Submission,

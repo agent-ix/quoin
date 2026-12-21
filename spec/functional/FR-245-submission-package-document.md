@@ -34,6 +34,8 @@ does not evaluate applicability again here, decide a documentation level, or jud
 - The profile of [FR-244](./FR-244-submission-profile.md).
 - The other selectors of [FR-191](./FR-191-dossier-command.md), passed to every selected generator unchanged.
 - Optional `--applicability <PATH>`: a `source-profile-evaluation-v1` document.
+- Optional `contextDecisions` mappings from the selected submission profile, comparing exact authored fields with exact
+  values in the evaluation's `context` object.
 
 ## Outputs
 
@@ -79,8 +81,13 @@ does not evaluate applicability again here, decide a documentation level, or jud
 
 - The package SHALL write clause ids only, never clause titles or text, whatever the evaluation carries.
 - The package SHALL be deterministic: two runs over the same inputs give byte-identical files.
-- The new gap kinds SHALL follow `design_relation_dropped` in the FR-191 order: `no_applicability_input`, `profile_clause_unresolved`, `section_applicability_undecided`, `section_document_incomplete`, `client_item_unconfirmed`, `clause_not_in_package`.
+- The FR-245 gap kinds SHALL follow `design_relation_dropped` in the FR-191 order: `no_applicability_input`, `profile_clause_unresolved`, `section_applicability_undecided`, `section_document_incomplete`, `client_item_unconfirmed`, `clause_not_in_package`. The context-decision gap kinds SHALL follow the entire existing FR-191 order.
 - `DOS-PKG` SHALL use the run's `--version`.
+- For every declared `contextDecisions` mapping, Quoin SHALL compare each mapped authored source-record field with the
+  exact evaluation context value for its dimension. Missing values on either side SHALL add `context_decision_missing`;
+  unequal present values SHALL add `context_decision_mismatch`. Each gap SHALL name both the document/source-record field
+  and the source-profile context dimension, preserving their exact values when present. Quoin SHALL NOT infer or
+  normalize a value. Any such gap makes `DOS-PKG` incomplete, including during export.
 
 ## Acceptance Criteria
 
@@ -96,6 +103,7 @@ does not evaluate applicability again here, decide a documentation level, or jud
 | FR-245-AC-8 | Two runs give byte-identical `DOS-PKG`, and `check` reports `matches` on the second. | Test |
 | FR-245-AC-9 | With two applicable approval sections expecting separate records and only the first trail supplied, the first section's approval cell is complete and the second is incomplete; DOS-APPR and DOS-PKG are incomplete. | Test |
 | FR-245-AC-10 | A missing record from a non-applicable approval section does not make DOS-APPR, DOS-PKG, or another section incomplete. | Test |
+| FR-245-AC-11 | A mapped context decision matches only on exact authored and evaluation values; either missing side and both unequal-value directions each produce a DOS-PKG gap naming both sources, and a successful signed export leaves DOS-PKG incomplete. | Test |
 
 ## Dependencies
 
