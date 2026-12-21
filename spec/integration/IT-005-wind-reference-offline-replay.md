@@ -31,11 +31,12 @@ receipts. Core replay uses local files and installed binaries.
 
 ## Preconditions
 
-The run starts from a clean directory with the exact versions declared for
-the case and no ambient tool configuration or network. The reviewer verifies
-that the fixture digests and eligible evidence are present and records the
-actual executable versions. Optional monitor and lab tooling can be absent.
-Supplier signer and local operator trust material have distinct identities.
+The [IT-004](./IT-004-customer-journey-acceptance.md) entry point supplies tool
+admission and the supported stack. The run starts from a clean directory
+with no ambient tool configuration or network. The reviewer checks that the
+fixture and eligible evidence are present. Optional monitor and lab tooling
+can be absent. Supplier signer and local operator trust material have distinct
+identities.
 
 ## Inputs
 
@@ -43,9 +44,7 @@ Use the immutable [FR-266](../functional/FR-266-wind-reference-scenario.md)
 fixture revision 1, [FR-267](../functional/FR-267-wind-reference-replay.md)
 case IDs and clocks, normalized records from two implemented offline inventory
 profiles, and their retained raw evidence and rejected-row reports. Use
-two isolated runs and the following one-at-a-time mutations. A mutated
-variant updates the manifest digest to exercise its intended validation
-layer except where the vector intentionally corrupts a referenced digest.
+two isolated runs and the following one-at-a-time mutations.
 
 | Vector | Independent change | Expected evidence |
 | --- | --- | --- |
@@ -53,10 +52,16 @@ layer except where the vector intentionally corrupts a referenced digest.
 | `WIND-NEG-COLLISION` | Replay an inventory record twice, then change its installed digest under the same record ID. | One record for the exact repeat. `record_id_collision` for changed content with the original retained. |
 | `WIND-NEG-STALE` | At fleet 10:00, compare inventory stamped at 09:44:59 and 09:45:00, holding all other valid inputs fixed. | Earlier result `unknown` with `stale_inventory`. Later result admits the inventory for an affected-release join. |
 | `WIND-NEG-PARTIAL` | Remove one coverage unit from T7 post-removal access and a sample or action segment from the observation export. Mark both exports partial. | Access closure becomes unknown. Missing events or samples surface as a coverage gap. No execution or recipient is inferred from the access path. |
+| `WIND-NEG-ROW-ISSUE` | During T7 closure, retain a rejected or conflicting relevant row while the expected and seen coverage counts stay equal and the source declares the export full. Separately remove the validation result. | The scoped issue makes the export partial and closure unknown. The absent validation result yields `coverage_unverified`, with no absence claim. |
+| `WIND-AUDIT-EMPTY` | Query the same event-free interval first with a validated full action export, then with a partial export. Keep the audit cutoff explicit and use the same decision consumer. | Both audit objects carry an empty `event_ids` list and cite the corresponding source, interval and cutoff. `full` supports an empty observation; `partial` retains a coverage gap. |
 | `WIND-NEG-MISSING` | Remove T-03 inventory input and retain the missing coverage in its import record. | `unknown` and `missing_evidence`; distinct from T-04's `excluded` result. |
+| `WIND-NEG-TRANSITION` | Point T-01 rollback at a superseded instance. Separately add two distinct install transitions for one equipment key at the same effective instant. | `installation_conflict` retains both history and conflicting input, and the current release join and rollout become unknown. |
 | `WIND-NEG-RELEASE` | Verify a package against a different release. Repeat with changed disclosed bytes, with no admitted signer, and with a scope absent from the package. | Each case withholds acceptance and retains a reason naming the rejected binding. The withheld T-02 decision remains visible. |
-| `WIND-NEG-VERSION` | Give the reader manifest schema version 2, then separately an unsupported fixture revision, corrupt referenced bytes and select a missing or wrong version of a required executable. | `unsupported_replay`, `unsupported_replay`, `content_mismatch`, and a blocked case respectively, with no passing assertion. |
-| `WIND-NEG-DISCLOSURE` | Place a distinct operator-only synthetic marker in source contents, an input filename, a digest reference, a private source identity, an error and nested metadata. | The operator can trace its admitted evidence. Supplier/public outputs and signatures contain neither the marker nor attributes referencing excluded content. |
+| `WIND-NEG-LOCAL-APPROVAL` | Use a local review tag bound to the other site equipment or different evidence or release, then use a signer admitted for the supplier export but outside the operator signer list. | `WF-D032` retains eligibility and reports `local_approval_unverified`. No `accepted` result is present. The same subject and evidence with `OP-REVIEWER` trusted must pass. |
+| `WIND-NEG-CLOCK-BINDING` | Pair a revised advisory with the old incident review. Separately present a receipt for a different incident. | `clock_input_unverified` with no stage claim and unchanged equipment impact. Replay original and correctly bound revised inputs and compare retained early-warning times and receipt status. |
+| `WIND-NEG-VERSION` | Give the reader manifest schema version 2, then an unsupported fixture revision. In separate suite invocations make a required executable missing or install the wrong version. | Unsupported fixtures give `unsupported_replay`, `actual_result: failed`, and `matches_expected: true` only for the declared reason and gaps. The prerequisite variants report `actual_result: blocked`, `matches_expected: false`, and a failing suite. |
+| `WIND-NEG-DISCLOSURE` | Place a distinct operator-only synthetic marker in source contents, an input filename, a digest reference, a private source identity, an error and nested metadata. | The operator can trace its evidence. Supplier maintenance, signed supplier release and public outputs exclude the markers and references to excluded content. |
+| `WIND-JSON-UNICODE` | Pass a semantic tool label containing `Français` literally through one consumer and with `\u00e7` through another, and retain the qualified tool identity `agent-ix/quire-rs` in the registry handoff. | Both canonical decision objects contain the same literal UTF-8 bytes and retain the qualified identity. The registry identifies the source repository without conversion. |
 
 ## Test Procedure
 
@@ -71,21 +76,28 @@ layer except where the vector intentionally corrupts a referenced digest.
    IDs and expected evidence.
    - IT-005-SC-02: all worked decisions agree. T7 closure requires full
      revocation evidence, T-02 requires local retest evidence, T-03 remains
-     unknown, and T-04's old release is excluded from the advisory. Stale,
-     partial and missing input vectors give their named gaps.
+     unknown, and T-04's otherwise eligible old release is withheld against
+     its FW-2 baseline and excluded from the advisory. T-01 becomes eligible
+     once its approved rollback baseline names FW-1. Stale, partial, missing,
+     row issue, empty audit, transition and clock binding vectors give their
+     specified results.
 3. Verify the signed supplier view offline with its admitted signer
    material. Independently evaluate local operator acceptance and render
    both plus the public view.
    - IT-005-SC-03: altered bytes, wrong release, missing signer and
      unsupported scope fail verification or binding. The supplier view
-     verifies after removing operator-only material. Canary checks pass
-     across content, names, references and nested metadata.
+     verifies after removing operator-only material. The T7 supplier view
+     retains its approved vibration window without release information.
+     Local acceptance has its own operator verification negatives. Canary
+     checks cover both supplier projections and the public view.
 4. Replay on a second clean installation without a monitor or lab. Compare
    semantic decisions and retained per-case evidence, including expected
    and actual results, against the first run. Exercise version negatives.
    - IT-005-SC-04: the two decision outputs agree byte for byte with
-     distinct local run IDs. Existing released-tool cases run independently.
-     Version and prerequisite failures remain visible and nonpassing.
+     distinct local run IDs, including the Unicode vector. Existing
+     released-tool cases run independently. Unsupported fixture negatives
+     retain their actual failure and expected match. Executable blockers
+     fail the suite.
 5. Where the optional monitor demonstration is selected, replay its
    captured driver output and compare with a real local execution using the
    rule, samples and versions pinned by QSL-4958.
@@ -96,8 +108,9 @@ layer except where the vector intentionally corrupts a referenced digest.
 
 ## Expected Results
 
-Every core assertion has the specified outcome. An expected negative passes
-only when the targeted failure is observed. Report per-case scope, known
+Every core assertion has the specified outcome. The registry retains an
+expected negative's actual failure separately from its expected match and
+the suite result. Report per-case scope, known
 gaps, versions, evidence and outcome using the released-tool registry. Record
 the independent reviewer, review evidence and actual result separately from
 expected examples. No declaration of client acceptance follows from a

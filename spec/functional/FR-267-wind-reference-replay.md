@@ -2,6 +2,7 @@
 id: FR-267
 title: "Replay wind reference decisions with scoped evidence"
 type: FR
+object: data_schema
 relationships:
   - target: "ix://agent-ix/quoin/US-016"
     type: implements
@@ -9,6 +10,12 @@ relationships:
     type: depends_on
   - target: "ix://agent-ix/quoin/FR-060"
     type: references
+  - target: "ix://agent-ix/quoin/FR-098"
+    type: references
+  - target: "ix://agent-ix/quoin/FR-262"
+    type: references
+  - target: "ix://agent-ix/engineering-assurance/FR-041"
+    type: depends_on
 ---
 
 # FR-267: Replay wind reference decisions with scoped evidence
@@ -16,20 +23,19 @@ relationships:
 ## Description
 
 When an isolated consumer replays a named wind reference case, it SHALL
-produce the same semantic decisions from the same fixture bytes, case clock
-and tool stack. Decisions remain scoped to that case, its evidence and its
+produce the same semantic decisions from the same fixture, case clock and
+admitted tool stack. Decisions remain scoped to that case, its evidence and its
 audience. The replay runs offline against synthetic inputs.
 
 ## Inputs
 
 The [FR-266 manifest](./FR-266-wind-reference-scenario.md) supplies the fixture
-and the exact record IDs for each case. The caller selects a case, exact tool
-versions and an audience. The manifest supplies `as_of` (domain time) and
-`known_at` (evidence cutoff). The caller also supplies the installed
-tool identities when reproducing real tool output. The fixture authors pin
-the supported stack for each runnable case. The runner probes the pin using
-the respective tool's public interface and reports `blocked` if an executable
-is missing or its version differs.
+and the exact record IDs for each case. The caller selects a case and audience.
+The manifest supplies `as_of` (domain time) and `known_at` (evidence cutoff).
+[IT-004](../integration/IT-004-customer-journey-acceptance.md) selects the
+supported stack and owns executable prerequisite and admission decisions.
+The wind cases use its registry and entry point. Captured tool data identifies
+the tool that produced it.
 
 ## Behavior
 
@@ -44,8 +50,9 @@ is missing or its version differs.
   decision input and leaves the earlier case and its outputs intact.
 - A point snapshot is fresh when its age at `as_of` is 0–900 seconds inclusive.
   The end of event coverage is exclusive. A full snapshot requires matching
-  expected and seen coverage counts and zero rejected or conflicting rows
-  within the requested scope. Counts measure source-declared coverage units
+  expected and seen coverage counts and the FR-266 validation result for the
+  snapshot, with zero rejected or conflicting rows within the requested scope.
+  An unverified binding produces `coverage_unverified`. Counts measure source-declared coverage units
   such as site partitions or fixed observation segments, including explicit
   empty units. Counts of retained events alone cannot establish coverage.
   A partial, stale or absent snapshot can supply an attributed observation,
@@ -61,34 +68,73 @@ is missing or its version differs.
   needs a fresh full snapshot after the relevant removal showing no active
   path, with the old grant and its administrator still traceable. Attempts,
   recorded denials and executions come from their own events. The replay
-  keeps potential destinations and observed recipients separate.
+  keeps potential destinations and observed recipients separate. A full audit
+  result requires independently validated action exports that cover the whole
+  requested interval and were observed and known by its cutoff. Retain partial
+  evidence, including events seen, when full coverage cannot be shown.
 - An installation digest joins a supplier release only on an exact, unique
-  digest. A named or expected release identifies the baseline. A signed
+  digest. Select the unique effective baseline and its approval at `as_of`.
+  Missing, stale or conflicting inventory, or a missing or ambiguous baseline,
+  yields `unknown` before any release comparison. If both releases are known
+  and differ, yield `withheld` with `prior_release` even when the installed
+  release was independently approved or other eligibility evidence is missing.
+  Once the releases match, evaluate the remaining evidence. A signed
   supplier package verifies release, issuer, tested configuration, included
   requirements, assumptions, limitations and disclosed evidence under the
   existing signed export contract. Local rollout eligibility additionally
-  requires a fresh full inventory, matching installed and tested
-  configuration, an active installation approval for the installed release,
+  requires matching installed and tested configuration, an active installation approval for the installed release,
   and a fresh full access snapshot without an out-of-condition action.
   Missing or stale inputs yield `unknown`. A fresh known mismatch yields
   `withheld` with the conflicting input and the responsible actor. A
   confirmed correction requires new full exports and a review record tied
   to that release and those exports. `eligible` records a testable match
-  to conditions. Only a separate signed operator review can record
-  `accepted`. A verified supplier package alone yields no local acceptance.
+  to conditions. Record `accepted` only after verifying a separate signed
+  operator review against that eligible decision.
   A rollback is a new instance on the earlier release, and current
   eligibility is evaluated again against its baseline and evidence.
 - For a covered equipment identity, a fresh uniquely identified installed
   release in the advisory's affected set yields `confirmed`, another known
   release yields `excluded`, and incomplete, missing, stale or conflicting
-  inventory yields `unknown`. The source pack revision, immutable awareness
-  time, mitigation owner, corrective release, incident review and staged
-  receipt evidence join the existing reporting-clock exercise. Only a
-  deliberate new awareness record recomputes that exercise. Duplicate input
-  keeps one advisory fact and one per-unit result. Receipt delivery uses a
-  local stub. A current decision records its earlier evidence when
+  inventory yields `unknown`. Duplicate input keeps one advisory fact and one
+  per-unit result. A current decision records its earlier evidence when
   superseded. The advisory replay leaves the original PLAT-2463 journey
   independently runnable.
+
+### Local operator acceptance
+
+Verify the `accepted` review through Engineering Assurance
+[FR-041](ix://agent-ix/engineering-assurance/FR-041), using `approval-verify`
+with the selected local tag and an operator-controlled allowed-signers source
+from the isolated case. The request's `record_id` is the review's `record_id`.
+Its `record_digest` binds the RFC 8785 canonical JSON review with `approval_tag`
+omitted and `snapshot_ids` and `requirement_ids` sorted. This binds the site and
+equipment, release, review outcome and time, reviewer, both evidence lists and
+the review's source reference. Accept only an `approved` result with matching
+ID, digest and tag, exactly the signed meaning `wind-site-rollout-accepted`,
+and a verified principal mapped to the recorded `operator_reviewer`. Use the
+same admitted release, requirements and evidence as the eligible decision.
+Verification failure, a mismatch, or a missing or untrusted signer leaves
+eligibility intact and records `local_approval_unverified` without acceptance.
+The supplier trust source grants no operator authority.
+
+### Advisory clock binding
+
+The Quoin [FR-262](ix://agent-ix/quoin/FR-262) `quoin clock` contract owns the
+calculation and stage vocabulary. Use the case-listed `advisory_clock` whose `advisory_record_id`
+identifies the exact eligible advisory revision. It must bind its incident
+artifact and ID, operator review, declared applicability, and the source pack
+ID and revision recorded by that review. `receipt_ids` select the only Notices
+rows, each identified by the same incident ID and its FR-262 stage label and
+visible at the cutoff and `as_of`. Build `--case` from `incident_id` as `case`,
+`regime`, that advisory's `awareness_at` as `aware_at` and the optional
+`fix_available_at`. Build `--incident` from the same incident with these
+Notices rows, using their stage labels as Recipient and stub `sent_at` as Sent.
+Pass the case clock as `--as-of`. Call only for a unique, applicable, bound
+review. Otherwise withhold clock results with `clock_input_unverified` and
+retain equipment impact separately. Return FR-262's stages unchanged with
+the IDs of the selected advisory, clock and receipt records. An awareness
+correction requires a succeeding advisory row and a new review binding that
+row. Each case retains its own selected review and outcome. No notice is sent.
 
 ### Revision 1 worked decisions
 
@@ -111,11 +157,13 @@ observed at its query time with distinct IDs `ACCESS-T7-BEFORE`,
 | `WIND-T7-EXPIRED` | `WF-D003` at 11:00:00 | The original permission expires and `residual_access` cites `RESIDUAL-DIAGNOSTICS`, its administrator and the observation gap from the partial action export. |
 | `WIND-T7-CLOSED` | `WF-D004` at 11:15:00 | Fresh full access after the removal yields `closed`. A fresh partial export would leave closure `unknown`. |
 
-For `WIND-T7-OPEN`, the listed audit snapshot covers 09:00:00 through
-09:05:00 UTC and is known by 09:05:00. The access decision remains at 09:00:00.
+For `WIND-T7-OPEN`, the listed audit snapshot covers [09:00:00, 09:05:00)
+UTC and is known by 09:05:00. The access decision remains at 09:00:00.
 Audit rows are presented as subsequently observed events in that stated
 interval, with a separate audit coverage claim and case cutoff of 09:05:00.
-Other T7 cases have cutoff equal to their decision time.
+For `WIND-T7-EXPIRED`, use an action export for [10:55:00, 11:00:00) UTC
+that omits at least one coverage unit. All other T7 cases have cutoff equal
+to their decision time.
 
 The fleet uses `2026-12-21` UTC. The initial decision and cutoff are
 `10:00:00Z`. Both sites have an approved expected baseline of `FW-2`.
@@ -127,8 +175,10 @@ freshness at the decision. At `09:45:00Z` the same observation would be fresh.
 T-01 has matching access and an active installation approval. T-02 has an
 operator-local override that gives the supplier effective `change_settings`
 and conflicts with the tested configuration. `OP-GROUP-ADMIN` owns
-the access path. T-04 has `FW-1` still installed, with its earlier
-installation retained in history. Marks on the shared fixture timeline
+the access path. T-04 has `FW-1` still installed, with matching `FW-1`
+configuration, active `FW-1` installation approval and fresh clean access.
+It would be eligible under a current `FW-1` baseline. T-01 also has an earlier
+`FW-1` installation retained in history. Marks on the shared fixture timeline
 describe read-only assurance decisions.
 
 | Case ID | Decision ID | Expected result |
@@ -138,7 +188,16 @@ describe read-only assurance decisions.
 | `WIND-FLEET-RETEST` | `WF-D031` (T-02) at 10:31:00 | Preserve `WF-D012`. New full access and inventory exports at 10:30:00 show that the override is removed and the installed configuration matches. A 10:31:00 operator retest cites both exports and `REQ-BRAKE-VIEW`. The decision is `eligible`. |
 | `WIND-FLEET-ACCEPTED` | `WF-D032` (T-02) at 10:32:00 | `OP-REVIEWER` supplies a signed `accepted` review of the same subject, release, requirement and exports as `WF-D031`. The decision is `accepted` with `WF-D031` as its previous decision. |
 | `WIND-FLEET-ROLLBACK` | `WF-D041` (T-01) at 10:46:00 | A new operator-approved baseline effective at 10:45:00 names `FW-1`. The new rollback instance at 10:45:00 references the prior T-01 instance. Inventory and access observed at 10:46:00 confirm eligibility for the old release. `WF-D011` and the historical confirmed advisory result remain replayable at the initial cutoff. |
-| `WIND-FLEET-ADVISORY-UPDATE` | `WF-D051` (T-02) at 11:00:00 | A corrected advisory known at 10:40:00 replaces awareness time 09:55:00 with 09:50:00. The existing clock derives stages using the corrected time and the same pinned source pack and local-stub receipts. T-02 has installed the corrective `FW-3` according to a full 10:59:00 snapshot, so the current impact is `excluded`. The amended clock and original staged results retain their own cutoff and source records. |
+| `WIND-FLEET-ADVISORY-UPDATE` | `WF-D051` (T-02) at 11:00:00 | A corrected advisory known at 10:40:00 replaces awareness time 09:55:00 with 09:50:00. T-02 has installed the corrective `FW-3` according to a full 10:59:00 snapshot, so the current impact is `excluded`. The amended clock and original stages retain their own cutoff and source records. |
+
+The initial advisory case binds `ADV-FW-2-INITIAL` to `CLOCK-INITIAL`, incident
+`INC-FW-2`, and synthetic source pack `CLOCK-EXAMPLE` revision `1`. Its early
+warning is `due` at 09:55:00 UTC on December 22, with an empty receipt list at
+the initial cutoff. The update binds `ADV-FW-2-CORRECTED` to `CLOCK-CORRECTED`
+for the same incident and source pack. Its only receipt is `RECEIPT-EARLY`,
+which records the December 21 10:10:00 UTC local-stub receipt for `CRA early warning`.
+The updated stage is `sent_on_time` with a due instant of December 22 at
+09:50:00 UTC. Each profile applicability decision concerns this synthetic case.
 
 The optional `WIND-BRAKE-EXAMPLE` cases use driver
 [FR-025](ix://agent-ix/filament-driver/FR-025). The synthetic example expects
@@ -147,21 +206,24 @@ Samples at 17 with no brake and at 18 and 19 with brake leave that
 infinite-trace rule pending. A valid sample at 18 or 19 with no brake settles a
 violation. A delayed, malformed, or interrupted stream keeps an explicit
 coverage gap with its captured tool events and summary. Timing expectations
-come from the pinned local input and its interval, including the explicit
+come from the committed local input and its interval, including the explicit
 dropped observation. Replay preserves the reported logical verdict
-independently of completeness. QSL-4958 owns the pinned rule, captured bytes
+independently of completeness. QSL-4958 owns the versioned rule, captured bytes
 and detailed monitor vectors. These readings and verdicts concern synthetic
 records and carry no physical safety claim.
 
 ### Decision records and replay compatibility
 
 The operator replay returns one JSON object with `schema_version: 1`,
-`scenario_id`, `fixture_revision`, `fixture_digest` (the manifest bytes),
+`scenario_id`, `fixture_revision`,
 `case_id`, `as_of`, `known_at`, `decisions` (sorted by decision ID) and
-`tools` (0–16 entries sorted by repository and version). Each tool entry
-records `repository` as a local ID, exact `version` as a text label, and
+`tools` (0–16 entries sorted by repository, version, mode and artifact ID, with
+absent IDs before present IDs). Each tool entry
+records `repository` as `<org>/<repo>` with each part a local ID, exact
+`version` as a text label, and
 `mode` = `simulated`, `recorded`, or `live_local`. Captured output
-retains its original mode and tool identity with its artifact reference.
+retains its original mode and tool identity and requires `artifact_id`.
+The field is omitted for observations with no capture.
 Each decision has these fields.
 
 | Field | Wire value |
@@ -170,26 +232,30 @@ Each decision has these fields.
 | `subject` | Object with `site_id` and `equipment_id` |
 | `kind` | `access`, `rollout`, `advisory`, or `monitor` |
 | `outcome` | `allowed`, `out_of_scope`, `residual_access`, `closed`, `eligible`, `accepted`, `withheld`, `confirmed`, `excluded`, `pending`, `violation`, or `unknown` |
-| `basis_ids`, `gap_codes` | Sorted lists of record IDs and local IDs. Gap codes include `missing_evidence`, `partial_coverage`, `stale_inventory`, `stale_access`, `conflicting_evidence`, `scope_override`, `prior_release` and `retest_required`. |
+| `basis_ids`, `gap_codes` | Sorted lists of record IDs and local IDs. Gap codes include `missing_evidence`, `partial_coverage`, `coverage_unverified`, `stale_inventory`, `stale_access`, `conflicting_evidence`, `installation_conflict`, `scope_override`, `prior_release`, `retest_required`, `local_approval_unverified` and `clock_input_unverified`. |
 | `owner_id` | Actor responsible for the decision or the visible corrective action |
 | `release_id`, `previous_decision_id` | Optional local IDs. Required release ID for a known joined release, optional ID of the superseded decision where present. |
-| `access` | Required for kind `access`, forbidden otherwise. Object with `declared` = `allowed` or `out_of_scope`, `configured` = `present`, `absent`, or `unknown`, and sorted `event_ids` and `grant_ids`. |
+| `access` | Required for kind `access`, forbidden otherwise. Object with `declared` = `allowed` or `out_of_scope`, `configured` = `present`, `absent`, or `unknown`, and sorted `grant_ids`. |
+| `audit` | Required for any decision evaluating action activity, omitted otherwise. Object with requested `interval`, evidence `known_at` (the case cutoff), sorted `snapshot_ids`, `completeness` = `full`, `partial`, or `unknown`, and sorted `event_ids`. The snapshot IDs resolve to the action exports for the decision subject, including a verified full empty interval. With no admissible audit source, keep the requested interval, empty references and `unknown`. |
+| `clock` | Present on an advisory decision with a bound and evaluated clock. Object with `advisory_record_id`, `clock_record_id`, sorted `receipt_ids`, and `result` (the complete FR-262 `quoin.reporting-clock/v1` output). |
 
-A missing required decision input produces a case result with a named gap or
-the runner's `blocked` state for an unmet executable prerequisite. An
-unsupported version, digest mismatch and invalid fixture are admission
-errors. A declared, expected negative fixture assertion is a regressible
-check. A skipped, blocked or unexpected assertion failure yields a
-nonpassing run and retains its explicit reason.
+A missing decision input produces the domain outcome and its named gap.
+In IT-004, a declared bad-fixture negative has `actual_result: failed`.
+Its `matches_expected` is `true` only when the failure step, reason and gaps
+match the registry declaration. It can contribute to a passing suite while
+its actual result stays `failed`. An unmet executable prerequisite has
+`actual_result: blocked` and `matches_expected: false` and fails the suite.
+`WIND-NEG-VERSION` uses separate bad-fixture and prerequisite invocations so
+the two actual results remain distinct.
 
 The replay SHALL preserve the meaning of revision 1 outputs. A revised
-fixture uses a new revision and digest, keeps existing identities for the
+fixture uses a new revision, keeps existing identities for the
 same subjects and cases, and never reuses a decision ID for a changed
 meaning. Consumers report unsupported versions or revisions before producing a
-decision. The cases are additive to the released customer journey registry
-(PLAT-2459) and use its case IDs, pinned stack, fixture revision and digest,
-per-assertion expected/actual/coverage/results, safe evidence references and
-source-project routing. The manifest case IDs above are new registry entries.
+decision. Wind cases are additive to the released customer journey registry
+(IT-004). The registry owns stack selection, input identity, per-assertion
+results, safe evidence references and source-project routing. The manifest
+case IDs above are new registry entries.
 Each registry outcome keeps independent rehearsal and client acceptance
 separate from the automated observation. Existing journey fixtures, release
 gates and operational evidence records can still be read and exercised.
@@ -205,15 +271,16 @@ gates and operational evidence records can still be read and exercised.
 | QSL / `filament-driver` and `filament-spec-language` | Own the optional monitor, native request, rule and output. Replay is possible from admitted captured bytes. |
 | OBS / isolated observability lab (`ix-local-observability` conventions) | Own local-only collection, optional dashboards, exception demonstration and teardown. Core acceptance works with no monitor, lab or external service. |
 
-The run envelope retains a local `run_id` (a fresh local ID per execution)
-and the stable case ID, fixture digest, tool identities and artifact digests.
-Structured logs and events can include this `run_id`. Metric labels may
+Local structured logs and events can correlate a fresh `run_id` per execution
+with the stable case ID and fixture revision. Metric labels may
 use the bounded case-domain and outcome vocabularies only. Run IDs,
 subject IDs and content digests are excluded from labels. The semantic
-comparison excludes the run envelope, timing diagnostics and local paths.
+comparison excludes execution IDs, timing diagnostics and local paths.
 Independent runs from clean directories with identical inputs compare equal
-on the serialized decision object, using UTF-8 JSON with object keys sorted
-in ASCII order, no insignificant whitespace and a single terminal LF.
+on the decision object serialized using [FR-098](./FR-098-semantic-and-identity-parity.md)
+RFC 8785 encoding through `quire-canonical`. Compare the encoded bytes without
+a terminal newline. A version label containing `Français` retains the UTF-8
+character `ç` even when an input encodes it as `\u00e7`.
 Arrays preserve only declared semantic order. A recorded tool output is
 labeled as recorded even when consumed by an actual local replay.
 
@@ -223,7 +290,8 @@ allowlist before signing or release.
 | Audience | Admitted scenario data |
 | --- | --- |
 | Operator | The decision object, typed case records and cited source artifacts the operator may read, including local identity, approvals, inventory, grant paths and incident evidence. |
-| Supplier | The existing signed export fields for issuer, disclosed release identity and digest, scope, requirements, tested assumptions, limitations and references to included evidence bytes. Only artifacts marked `shared` or `public` may be included, and their subject and scope must match the disclosed release. |
+| Supplier release | The existing signed export fields for issuer, disclosed release identity and digest, scope, requirements, tested assumptions, limitations and references to included evidence bytes. Only artifacts marked `shared` or `public` may be included, and their subject and scope must match the disclosed release. |
+| Supplier maintenance | The Quoin Dossier projection owned by PLAT-2457. A closed object with `scenario_id`, `fixture_revision`, `equipment_id: T7`, `action: read_vibration`, the approved `interval`, `as_of`, `outcome`, `gap_codes` drawn from the public set below, and `evidence_refs` of IDs resolving only to included `shared` or `public` artifacts approved for T7 maintenance. Omit operator roles, identities, group paths, nonapproved commands and fleet or release data. The supplier approval window is visible even when a closure gap remains. |
 | Public | A closed JSON object with `schema_version: 1`, `scenario_id`, `fixture_revision` and `observations`. Each observation has `label` (approved public text label), `outcome` (decision outcome enum) and `gap_codes` (sorted subset of `missing_evidence`, `partial_coverage`, `stale_inventory`, `stale_access`, `conflicting_evidence`, `retest_required`). The project supplies an explicit mapping of public labels to approved synthetic decisions. Observations are sorted by label. |
 
 Reject references that would require excluded bytes to verify. Content paths,
@@ -234,6 +302,182 @@ signed local decision under operator access. Local processing uses synthetic
 files and local stubs and cannot connect to production equipment or issue
 commands.
 
+## Schema
+
+`WindReplayV1` specifies the operator decision object. FR-262 defines the
+payload under `clock.result`. The decision and audience constraints above
+also apply.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-ix.github.io/quoin/schemas/wind-replay-v1.schema.json",
+  "title": "WindReplayV1",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const":1},
+    "scenario_id": {"const":"wind-reference"},
+    "fixture_revision": {"type":"integer","minimum":1,"maximum":2147483647},
+    "case_id": {"$ref":"#/$defs/local_id"},
+    "as_of": {"$ref":"#/$defs/instant"},
+    "known_at": {"$ref":"#/$defs/instant"},
+    "decisions": {
+      "type": "array",
+      "items": {"$ref":"#/$defs/decision"},
+      "minItems": 1,
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "tools": {
+      "type": "array",
+      "items": {"$ref":"#/$defs/tool"},
+      "minItems": 0,
+      "maxItems": 16,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schema_version",
+    "scenario_id",
+    "fixture_revision",
+    "case_id",
+    "as_of",
+    "known_at",
+    "decisions",
+    "tools"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "local_id": {"type":"string","maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "instant": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "format": "date-time"
+    },
+    "interval": {
+      "type": "object",
+      "properties": {"from":{"$ref":"#/$defs/instant"},"until":{"$ref":"#/$defs/instant"}},
+      "required": ["from","until"],
+      "additionalProperties": false
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+      "minLength": 1
+    },
+    "ids": {
+      "type": "array",
+      "items": {"$ref":"#/$defs/local_id"},
+      "minItems": 0,
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "nonempty_ids": {
+      "type": "array",
+      "items": {"$ref":"#/$defs/local_id"},
+      "minItems": 1,
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "outcome": {
+      "enum": [
+        "allowed",
+        "out_of_scope",
+        "residual_access",
+        "closed",
+        "eligible",
+        "accepted",
+        "withheld",
+        "confirmed",
+        "excluded",
+        "pending",
+        "violation",
+        "unknown"
+      ]
+    },
+    "subject": {
+      "type": "object",
+      "properties": {"site_id":{"$ref":"#/$defs/local_id"},"equipment_id":{"$ref":"#/$defs/local_id"}},
+      "required": ["site_id","equipment_id"],
+      "additionalProperties": false
+    },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 129,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "version": {"$ref":"#/$defs/label"},
+        "mode": {"enum":["simulated","recorded","live_local"]},
+        "artifact_id": {"$ref":"#/$defs/local_id"}
+      },
+      "required": ["repository","version","mode"],
+      "additionalProperties": false
+    },
+    "access": {
+      "type": "object",
+      "properties": {
+        "declared": {"enum":["allowed","out_of_scope"]},
+        "configured": {"enum":["present","absent","unknown"]},
+        "grant_ids": {"$ref":"#/$defs/ids"}
+      },
+      "required": ["declared","configured","grant_ids"],
+      "additionalProperties": false
+    },
+    "audit": {
+      "type": "object",
+      "properties": {
+        "interval": {"$ref":"#/$defs/interval"},
+        "known_at": {"$ref":"#/$defs/instant"},
+        "snapshot_ids": {"$ref":"#/$defs/ids"},
+        "completeness": {"enum":["full","partial","unknown"]},
+        "event_ids": {"$ref":"#/$defs/ids"}
+      },
+      "required": ["interval","known_at","snapshot_ids","completeness","event_ids"],
+      "additionalProperties": false
+    },
+    "clock": {
+      "type": "object",
+      "properties": {
+        "advisory_record_id": {"$ref":"#/$defs/local_id"},
+        "clock_record_id": {"$ref":"#/$defs/local_id"},
+        "receipt_ids": {"$ref":"#/$defs/ids"},
+        "result": {
+          "type": "object",
+          "properties": {"schema":{"const":"quoin.reporting-clock/v1"}},
+          "required": ["schema"]
+        }
+      },
+      "required": ["advisory_record_id","clock_record_id","receipt_ids","result"],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "decision_id": {"$ref":"#/$defs/local_id"},
+        "subject": {"$ref":"#/$defs/subject"},
+        "kind": {"enum":["access","rollout","advisory","monitor"]},
+        "outcome": {"$ref":"#/$defs/outcome"},
+        "basis_ids": {"$ref":"#/$defs/ids"},
+        "gap_codes": {"$ref":"#/$defs/ids"},
+        "owner_id": {"$ref":"#/$defs/local_id"},
+        "release_id": {"$ref":"#/$defs/local_id"},
+        "previous_decision_id": {"$ref":"#/$defs/local_id"},
+        "access": {"$ref":"#/$defs/access"},
+        "audit": {"$ref":"#/$defs/audit"},
+        "clock": {"$ref":"#/$defs/clock"}
+      },
+      "required": ["decision_id","subject","kind","outcome","basis_ids","gap_codes","owner_id"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
@@ -242,8 +486,8 @@ commands.
 | FR-267-AC-2 | An absent, stale, partial or conflicting source prevents claims of absence or closure. An authorization record without matching events never supplies an event or recipient. | Test |
 | FR-267-AC-3 | The four initial rollout decisions and the retest and rollback match the expected results, with immutable prior decisions. Wrong-release, missing-signer or unsupported-scope evidence never supplies eligibility or acceptance. | Test |
 | FR-267-AC-4 | Advisory classifications match all four expected units. A duplicate is idempotent and the corrected awareness produces a separately attributable recomputation using only local receipt evidence. | Test |
-| FR-267-AC-5 | Two clean offline runs produce byte-identical decisions from the pinned stack while giving distinct local run IDs. An unsupported input, absent required executable or mismatched version never yields a passing case. | Test |
-| FR-267-AC-6 | Operator-only canary values in contents, nested metadata, filenames, identifiers and digests are absent from supplier and public outputs. The supplier's included evidence verifies offline using the existing signature contract. | Test |
+| FR-267-AC-5 | Two clean offline runs admitted by IT-004 produce byte-identical decisions, including a non-ASCII label, with distinct local run IDs. An intentionally refused fixture stays failed with an expected match. A missing or wrong executable stays blocked and fails the suite. | Test |
+| FR-267-AC-6 | Operator-only canary values in contents, metadata, filenames, identifiers and digests are absent from both supplier projections and the public output. The signed supplier release verifies with its own included evidence. A wrong local subject or untrusted operator signer leaves acceptance unavailable. | Test |
 | FR-267-AC-7 | Recorded, simulated and live-local provenance survive replay. Missing samples leave a coverage gap and a pending verdict stays distinct from a violation. Offline core acceptance succeeds without the optional monitor or lab. | Test |
 
 ## Dependencies
