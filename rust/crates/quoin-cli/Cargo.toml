@@ -91,6 +91,7 @@ quoin-compliance = { workspace = true, features = ["schema"] }
 quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }
 quire-fixtures = { workspace = true }
+quire-rs = { version = "=0.72.0", git = "https://github.com/agent-ix/quire-rs", tag = "v0.72.0" }
 quire-canonical = { workspace = true }
 filament-analyze = { workspace = true }
 quoin-semantic = { workspace = true }
