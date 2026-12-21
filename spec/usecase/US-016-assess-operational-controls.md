@@ -11,6 +11,10 @@ relationships:
     type: "traces_to"
   - target: "ix://agent-ix/quoin/FR-061"
     type: "traces_to"
+  - target: "ix://agent-ix/quoin/FR-266"
+    type: "traces_to"
+  - target: "ix://agent-ix/quoin/FR-267"
+    type: "traces_to"
 ---
 
 # US-016: Assess operational controls and their exercises
@@ -89,3 +93,7 @@ most directly drives remediation.
   defines storage, clocked discharge, and reporting; and
   [FR-061](../functional/FR-061-github-actions-release-operational-producer.md)
   defines the first real deployment-surface producer.
+- The [wind reference scenario](../functional/FR-266-wind-reference-scenario.md)
+  and [offline replay](../functional/FR-267-wind-reference-replay.md) let a
+  practitioner reproduce synthetic decisions with explicit authority,
+  configuration, activity and observation coverage.

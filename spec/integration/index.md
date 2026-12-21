@@ -13,3 +13,4 @@ description: "Index of integration tests (IT) for the boundaries quoin owns."
 - [IT-003: Quoin consumes filament-core-data published types across Rust and TypeScript](./IT-003-filament-core-data-published-types.md)
 - [IT-004: Replay the regulated customer journey acceptance suite](./IT-004-customer-journey-acceptance.md)
 - [IT-005: Rehearse sales handoff and onboarding approval before access](./IT-005-onboarding-handoff-rehearsal.md)
+- [IT-006: Reproduce wind reference decisions offline](./IT-006-wind-reference-offline-replay.md)
