@@ -45,6 +45,7 @@ mod tc_217_validation_report;
 mod tc_218_validation_signoff;
 mod tc_224_tool_confidence_report;
 mod tc_234_gsn_schema;
+mod tc_2379_context_decision_submission;
 mod tc_239_assurance_report;
 mod tc_244_dossier_submission;
 mod tc_249_security_controls_submission;

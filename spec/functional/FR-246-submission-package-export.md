@@ -32,6 +32,8 @@ release chain and approvals.
 - With `--submission`, `export` SHALL pass `--bundle-title` with the profile `title` and `--bundle-id` with the profile `bundleId`.
 - With `--submission`, the FR-191 currency checks SHALL apply to `DOS-PKG` as to every other document: a missing, stale or uncommitted `DOS-PKG` fails before `quire export` starts.
 - `export` SHALL NOT refuse a submission because `DOS-PKG` or another document is `incomplete`.
+- A supplied `--approval <PATH>` SHALL be passed unchanged to Quire as FR-191 requires. Quire owns approval processing;
+  a successful Quire export SHALL NOT change Quoin's generated document status or remove a DOS-PKG gap.
 - Without `--submission`, `export` SHALL behave exactly as FR-191 states.
 
 ## Acceptance Criteria
@@ -41,6 +43,7 @@ release chain and approvals.
 | FR-246-AC-1 | With a profile naming `stub-b` before `stub-a`, `export --submission` invokes `quire export` once with `DOS-PKG`, `DOS-STUB-B`, `DOS-STUB-A` in that order. | Test |
 | FR-246-AC-2 | The invocation carries `--bundle-title` equal to the profile `title` and `--bundle-id` equal to its `bundleId`. | Test |
 | FR-246-AC-3 | A stale `DOS-PKG` makes `export` exit 1 without starting `quire export`. | Test |
+| FR-246-AC-4 | With a context-decision mismatch and a supplied `--approval` input, Quoin forwards the path unchanged, a successful Quire export produces its output, and DOS-PKG remains incomplete. | Test |
 
 ## Dependencies
 

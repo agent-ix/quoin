@@ -160,7 +160,7 @@ pub(crate) fn render_for(
 /// Render a submission (FR-245): every document the profile's sections name,
 /// in order of first appearance, preceded by the package document computed
 /// from their in-memory results.
-#[implements("FR-249-AC-11", "FR-250-AC-10", "FR-245-AC-9")]
+#[implements("FR-249-AC-11", "FR-250-AC-10", "FR-245-AC-9", "FR-245-AC-11")]
 pub(crate) fn render_submission(
     registry: &Registry,
     submission: &Submission,
@@ -204,8 +204,13 @@ pub(crate) fn render_submission(
             gap_details: document.gaps.clone(),
         })
         .collect();
-    let mut generated =
-        crate::submission::package_with_outcomes(submission, &results, outcomes.as_ref());
+    let mut generated = crate::submission::package_with_outcomes(
+        submission,
+        &results,
+        outcomes.as_ref(),
+        &inputs.scope,
+    )
+    .map_err(DossierError::source_failed)?;
     sort_gaps(&mut generated.gaps);
     let text = compose(
         &PACKAGE_SPEC,

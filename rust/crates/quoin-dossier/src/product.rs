@@ -11,12 +11,13 @@ use std::{
 };
 
 use serde_json::Value;
+use ix_trace_rs::implements;
 
 use crate::{
     error::SourceFailure,
     gap::{Gap, GapKind},
     markdown::{cell, prose},
-    registry::{DocumentSpec, Generated, Generator, Inputs},
+    registry::{ContextDecisionField, DocumentSpec, Generated, Generator, Inputs},
 };
 
 const SW_SCHEMA: &str = include_str!("../schemas/software-description-source-v1.schema.json");
@@ -283,6 +284,36 @@ impl Generator for DocumentationDecision {
             title: "Documentation level decision",
             needs_as_of: false,
         }
+    }
+    #[implements("FR-244-AC-9")]
+    fn context_decision_fields(&self) -> &'static [ContextDecisionField] {
+        const FIELDS: [ContextDecisionField; 6] = [
+            ContextDecisionField {
+                record_type: "documentation_level_decision",
+                field: "id",
+            },
+            ContextDecisionField {
+                record_type: "documentation_level_decision",
+                field: "software_id",
+            },
+            ContextDecisionField {
+                record_type: "documentation_level_decision",
+                field: "level",
+            },
+            ContextDecisionField {
+                record_type: "documentation_level_decision",
+                field: "decided_by",
+            },
+            ContextDecisionField {
+                record_type: "documentation_level_decision",
+                field: "decided_on",
+            },
+            ContextDecisionField {
+                record_type: "documentation_level_decision",
+                field: "rationale",
+            },
+        ];
+        &FIELDS
     }
     fn generate(&self, i: &Inputs) -> Result<Generated, SourceFailure> {
         let r = read_records(&i.scope, true, true, true)?;
