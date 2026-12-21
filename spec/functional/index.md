@@ -234,4 +234,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-251: Render incidents with their notices, recovery steps and corrective actions](./FR-251-dossier-incidents.md)
 - [FR-253: Select a reusable module profile for the dossier trace matrix](./FR-253-generic-trace-matrix-profiles.md)
 - [FR-268: Explain effective access and its administrators](./FR-268-effective-access.md)
+- [FR-250: Import bounded ReqIF requirements as source-owned FR records](./FR-250-import-reqif-requirements.md)
 - [FR-270: Compare dated entitlement evidence with approved access](./FR-270-entitlement-snapshots.md)
