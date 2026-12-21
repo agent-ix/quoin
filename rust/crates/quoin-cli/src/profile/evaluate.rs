@@ -14,6 +14,7 @@ use quoin_quire_types::{ClauseBindingOutcome, ClauseBindingReport, ClauseSetKey}
 use serde::{Deserialize, Serialize};
 
 use super::model::{EffectiveProfile, Layer, ModuleRef};
+use super::ot_overlay::{self, ImpactLevel, OverlayEvaluation};
 
 /// The engine, as this module needs it. The production implementation links
 /// `quoin-quire`; a test can stand in a failing or malformed engine.
@@ -77,6 +78,24 @@ pub(crate) enum EvaluateError {
         /// Why validation failed.
         reason: String,
     },
+    /// The OT profile needs an explicit supported baseline context.
+    #[error(
+        "the NIST SP 800-82 Rev. 3 OT profile requires context.baseline to be low, moderate or high; received `{0}`"
+    )]
+    UnsupportedOverlayLevel(String),
+    /// The OT profile did not evaluate its exact 800-53 base set.
+    #[error(
+        "the NIST SP 800-82 Rev. 3 OT profile requires an evaluated nist/sp800-53@5.2.0 base set"
+    )]
+    OverlayBaseSetUnavailable,
+    /// A Table 22 identifier is absent from the 800-53 clause-binding report.
+    #[error(
+        "the evaluated nist/sp800-53@5.2.0 report has no clause row for Table 22 identifier `{0}`"
+    )]
+    OverlayClauseMissing(String),
+    /// The built-in Table 22 identifier data is malformed.
+    #[error("the built-in NIST SP 800-82 Rev. 3 Table 22 identifier data is invalid")]
+    OverlayDataInvalid,
 }
 
 impl EvaluateError {
@@ -87,6 +106,10 @@ impl EvaluateError {
             Self::PackInProject { .. } => "profile.pack_in_project",
             Self::Engine { .. } => "profile.engine_failed",
             Self::NotBinding { .. } => "profile.report_invalid",
+            Self::UnsupportedOverlayLevel(_) => "profile.overlay_context_invalid",
+            Self::OverlayBaseSetUnavailable => "profile.overlay_base_set_unavailable",
+            Self::OverlayClauseMissing(_) => "profile.overlay_clause_missing",
+            Self::OverlayDataInvalid => "profile.overlay_data_invalid",
         }
     }
 }
@@ -160,6 +183,9 @@ pub(crate) struct Evaluation {
     pub(crate) context: BTreeMap<String, String>,
     /// The listed sets, in profile order.
     pub(crate) sets: Vec<SetEntry>,
+    /// Present only when the named NIST SP 800-82 Rev. 3 OT profile was evaluated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ot_overlay: Option<OverlayEvaluation>,
     /// Counts.
     pub(crate) summary: Summary,
 }
@@ -273,11 +299,28 @@ pub(crate) fn evaluate(
             }
         }
     }
+    let ot_overlay = if profile.name == ot_overlay::PROFILE_NAME {
+        let level = ImpactLevel::parse(profile.context.get("baseline"))?
+            .ok_or_else(|| EvaluateError::UnsupportedOverlayLevel("missing".to_owned()))?;
+        let base = sets.iter().find(|entry| {
+            entry.key.authority == ot_overlay::SET_AUTHORITY
+                && entry.key.id == ot_overlay::SET_ID
+                && entry.key.version == ot_overlay::SET_VERSION
+                && entry.status == SetStatus::Evaluated
+        });
+        let report = base
+            .and_then(|entry| entry.report.as_ref())
+            .ok_or(EvaluateError::OverlayBaseSetUnavailable)?;
+        Some(ot_overlay::evaluate(level, report)?)
+    } else {
+        None
+    };
     Ok(Evaluation {
         schema_version: EvaluationSchema::V1,
         profile: profile.name.clone(),
         context: profile.context.clone(),
         sets,
+        ot_overlay,
         summary,
     })
 }

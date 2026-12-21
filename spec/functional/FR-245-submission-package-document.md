@@ -28,6 +28,9 @@ items still to supply.
 Applicability comes from the source-profile evaluation of [FR-181](./FR-181-source-profile-evaluation.md), supplied as a
 file with `--applicability <PATH>` (the JSON `quoin profile evaluate` prints, `source-profile-evaluation-v1`). Quoin
 does not evaluate applicability again here, decide a documentation level, or judge whether a document is sufficient.
+For the named NIST SP 800-82 Rev. 3 OT profile, the evaluation's explicit `otOverlay` selection is the section
+applicability source. The package retains its source, impact level, selected controls, additions, removals, selected
+enhancements and unresolved selected controls; it does not treat the ordinary 800-53 baseline report as OT selection.
 
 ## Inputs
 
@@ -51,6 +54,7 @@ does not evaluate applicability again here, decide a documentation level, or jud
 ### Applicability
 
 - A clause's outcome SHALL be read from the evaluation's set entry with the exact key, and from that entry's report row with the exact clause id.
+- When `otOverlay` is present for `nist/sp800-53@5.2.0`, the package SHALL use its selected controls and unresolved controls for those clause outcomes, and SHALL show the overlay source, level, selected controls, additions, removals, selected enhancements and unresolved selected controls in `DOS-PKG`.
 - A section SHALL be `applies` when any of its clauses is `binding`, `does not apply` when all of its clauses are `not_binding`, and `undecided` otherwise.
 - A section with no clauses SHALL be `applies`.
 - Without `--applicability`, every section with clauses SHALL be `undecided` and the document SHALL carry one `no_applicability_input` gap.
@@ -96,6 +100,7 @@ does not evaluate applicability again here, decide a documentation level, or jud
 | FR-245-AC-8 | Two runs give byte-identical `DOS-PKG`, and `check` reports `matches` on the second. | Test |
 | FR-245-AC-9 | With two applicable approval sections expecting separate records and only the first trail supplied, the first section's approval cell is complete and the second is incomplete; DOS-APPR and DOS-PKG are incomplete. | Test |
 | FR-245-AC-10 | A missing record from a non-applicable approval section does not make DOS-APPR, DOS-PKG, or another section incomplete. | Test |
+| FR-245-AC-11 | An evaluation carrying `otOverlay` uses its selected and unresolved identifiers for the matching NIST set and the package contains the overlay source, level, additions, removals and enhancement membership. | Test |
 
 ## Dependencies
 

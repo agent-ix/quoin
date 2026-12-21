@@ -175,6 +175,76 @@ fn generate_writes_the_package_first_and_the_documents_in_profile_order() {
     );
 }
 
+#[trace("FR-245-AC-9")]
+#[trace("FR-181-AC-12")]
+#[test]
+fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
+    let work = tempfile::tempdir().unwrap();
+    let ot_profile = PROFILE
+        .replace("example-submission", "nist-sp800-82r3-ot-submission")
+        .replace("Example submission", "OT submission")
+        .replace(
+            "set: {authority: example-authority, id: example-set, version: \"1\"}",
+            "set: {authority: nist, id: sp800-53, version: \"5.2.0\"}",
+        )
+        .replace("ids: [A]", "ids: [AC-3(11)]")
+        .replace("ids: [B]", "ids: [IA-11]");
+    let root = module(
+        work.path(),
+        "module",
+        "nist-sp800-82r3-ot-submission",
+        &ot_profile,
+    );
+    let path = work.path().join("ot-evaluation.json");
+    let clause = |id: &str, outcome: &str| serde_json::json!({"clauseId": id, "force": "mandatory", "outcome": outcome, "reasons": [], "expectedOutputs": []});
+    fs::write(&path, serde_json::json!({
+        "schemaVersion": "source-profile-evaluation-v1",
+        "profile": "nist-sp800-82r3-ot",
+        "context": {"baseline": "high"},
+        "sets": [{
+            "key": {"authority": "nist", "id": "sp800-53", "version": "5.2.0"},
+            "layer": "profile", "status": "evaluated",
+            "report": {"clauses": [clause("AC-3(11)", "not_binding"), clause("IA-11", "binding")]}
+        }],
+        "summary": {"setsEvaluated": 1, "setsUnavailable": 0, "clauses": {"binding": 1, "not_binding": 1, "unresolved": 0}},
+        "otOverlay": {
+            "source": "NIST SP 800-82 Rev. 3 Appendix F Table 22", "level": "high",
+            "selectedControls": ["AC-3(11)"], "addedControls": ["AC-3(11)"],
+            "removedControls": ["IA-11"], "selectedEnhancements": ["AC-3(11)"],
+            "unresolvedControls": []
+        }
+    }).to_string()).unwrap();
+    let output = quoin(
+        work.path(),
+        &[
+            "generate",
+            "--version",
+            "1.0",
+            "--module",
+            root.to_str().unwrap(),
+            "--submission",
+            "nist-sp800-82r3-ot-submission",
+            "--applicability",
+            path.to_str().unwrap(),
+        ],
+    );
+    assert!(code(&output) <= 1, "{}", stderr(&output));
+    let package = fs::read_to_string(work.path().join("dossier/DOS-PKG.md")).unwrap();
+    assert!(package.contains("| 1 | First | applies |"), "{package}");
+    assert!(
+        package.contains("| 2 | Second | does not apply |"),
+        "{package}"
+    );
+    assert!(package.contains("## Overlay applicability"), "{package}");
+    assert!(package.contains("Impact level: high"), "{package}");
+    assert!(package.contains("Added controls: AC-3(11)"), "{package}");
+    assert!(package.contains("Removed controls: IA-11"), "{package}");
+    assert!(
+        package.contains("Selected enhancements: AC-3(11)"),
+        "{package}"
+    );
+}
+
 #[trace("FR-244-AC-2")]
 #[trace("FR-244-AC-3")]
 #[trace("FR-244-AC-5")]

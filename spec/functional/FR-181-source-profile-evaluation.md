@@ -26,6 +26,14 @@ visible unresolved clauses rather than silently dropping them. When two sets use
 fact in the context; a value one set does not admit is reported `unresolved` for that set by the engine, and Quoin does
 not translate values between sets.
 
+The named `nist-sp800-82r3-ot` profile is an explicit overlay evaluation over `nist/sp800-53@5.2.0`. It requires
+`context.baseline` to be `low`, `moderate` or `high`. Quoin evaluates the 800-53 set as usual and additionally applies
+NIST SP 800-82 Rev. 3 Appendix F Table 22 for that level. The `otOverlay` result identifies the source and level,
+lists the selected control and enhancement identifiers, and gives additions, removals and still-unresolved selected
+controls relative to the ordinary 800-53 result. The ordinary 800-53 engine report remains unchanged and is not an OT
+applicability result. Missing base-set evaluation, unsupported levels or malformed Table 22 data refuse the OT run.
+Profiles with any other name do not emit `otOverlay`.
+
 A listed set that no installed module declares is reported as `unavailable`, with its key. This is how a default
 profile that lists a pack not yet installed degrades: the other sets are still evaluated and the gap is stated. An
 unavailable set is not a failure and is not counted as binding, not-binding or unresolved.
@@ -38,8 +46,10 @@ The report is JSON with `schemaVersion: source-profile-evaluation-v1` and these 
 (`authority`, `id`, `version`), `layer` (`profile`, `project` or `user`, per [FR-182](./FR-182-local-pack-joins-a-profile.md)),
 `status` (`evaluated` or `unavailable`) and, when evaluated, `report` (the engine's `clause-binding-v1` document).
 `summary` holds `setsEvaluated`, `setsUnavailable` and `clauses` (a count for each of `binding`, `not_binding`,
-`unresolved`). The document has no other field. With `--out-dir` Quoin also writes each engine report unchanged to its
-own file, so each can be given to `quoin discharge` ([FR-046](./FR-046-clause-discharge.md)) as a binding input.
+`unresolved`). Only the named OT profile adds optional `otOverlay`, containing `source`, `level`, `selectedControls`,
+`addedControls`, `removedControls`, `selectedEnhancements` and `unresolvedControls`. The document has no other field.
+With `--out-dir` Quoin also writes each engine report unchanged to its own file, so each can be given to `quoin
+discharge` ([FR-046](./FR-046-clause-discharge.md)) as a binding input.
 
 ## Inputs
 
@@ -61,6 +71,13 @@ own file, so each can be given to `quoin discharge` ([FR-046](./FR-046-clause-di
 - Quoin SHALL include the summary counts and no score or percentage.
 - When the engine fails to evaluate a set that a module declares, Quoin SHALL exit non-zero without reporting the set as unavailable.
 - Quoin SHALL NOT modify any module, selection file or requirement; it writes to stdout and `--out-dir` only.
+- For profile `nist-sp800-82r3-ot`, Quoin SHALL require `context.baseline` to be exactly `low`, `moderate` or `high`.
+- For profile `nist-sp800-82r3-ot`, Quoin SHALL require an evaluated `nist/sp800-53@5.2.0` set.
+- For profile `nist-sp800-82r3-ot`, Quoin SHALL emit `otOverlay` with the selected Table 22 control and enhancement identifiers for the requested baseline, and explicit additions, removals and unresolved selected identifiers relative to the standard baseline report.
+- Quoin SHALL leave each ordinary `clause-binding-v1` report unchanged.
+- Quoin SHALL NOT emit `otOverlay` for a profile with another name.
+- Quoin SHALL refuse an OT evaluation whose selected baseline is missing or unsupported or whose base set is unavailable.
+- Quoin SHALL NOT report the ordinary 800-53 evaluation as OT applicability.
 
 ## Acceptance Criteria
 
@@ -77,8 +94,10 @@ own file, so each can be given to `quoin discharge` ([FR-046](./FR-046-clause-di
 | FR-181-AC-9 | The output validates against the closed `source-profile-evaluation-v1` shape named above, and a document with an extra or missing top-level field fails it. | Test |
 | FR-181-AC-10 | With a value in the context that one set admits and another does not, the first set reports the clause resolved and the second reports it `unresolved`; the value is not rewritten. | Test |
 | FR-181-AC-11 | When a selected set's declaring module uses an edge type registered by another installed module, the set is reported as `evaluated` and no `UnknownEdgeType` failure is returned. | Test |
+| FR-181-AC-12 | The named OT profile at each of `low`, `moderate` and `high` emits the corresponding Table 22 selected IDs, exact additions/removals against the standard 800-53 report, selected enhancement IDs, and unresolved selected IDs; named included and excluded witnesses match Table 22 in each level. | Test |
+| FR-181-AC-13 | The OT profile with missing/unsupported baseline context, or without an evaluated `nist/sp800-53@5.2.0` set, exits non-zero and emits no ordinary baseline-only result as OT applicability. A different profile with a baseline context emits no `otOverlay`. | Test |
 
 ## Dependencies
 
-- **Upstream**: [FR-180](./FR-180-source-profile-selection.md), [FR-029](./FR-029-consume-the-quire-json-contract.md); `agent-ix/quire-rs` clause-set evaluation
+- **Upstream**: [FR-180](./FR-180-source-profile-selection.md), [FR-029](./FR-029-consume-the-quire-json-contract.md); `agent-ix/quire-rs` clause-set evaluation; NIST SP 800-82 Rev. 3 Appendix F Table 22
 - **Downstream**: [FR-046](./FR-046-clause-discharge.md) consumes the per-set binding files

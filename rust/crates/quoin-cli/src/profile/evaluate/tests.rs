@@ -13,9 +13,17 @@ use crate::profile::model::{EffectiveProfile, Layer, ModuleRef};
 
 fn key(id: &str) -> ClauseSetKey {
     ClauseSetKey {
-        authority: "example.invalid".to_owned(),
+        authority: if id == "sp800-53" {
+            "nist".to_owned()
+        } else {
+            "example.invalid".to_owned()
+        },
         id: id.to_owned(),
-        version: "1".to_owned(),
+        version: if id == "sp800-53" {
+            "5.2.0".to_owned()
+        } else {
+            "1".to_owned()
+        },
     }
 }
 
@@ -77,6 +85,18 @@ impl Engine for Fake {
                  "reasons": [], "expectedOutputs": []}
             ]
         });
+        if key.id == "sp800-53" {
+            let clauses = report["clauses"]
+                .as_array_mut()
+                .expect("fake report clauses");
+            for id in
+                super::super::ot_overlay::all_table22_ids().map_err(|error| error.to_string())?
+            {
+                if !clauses.iter().any(|clause| clause["clauseId"] == id) {
+                    clauses.push(json!({"clauseId": id, "force": "mandatory", "outcome": "not_binding", "reasons": [], "expectedOutputs": []}));
+                }
+            }
+        }
         if self.malformed {
             report["unexpected"] = json!(true);
         }
@@ -223,4 +243,44 @@ fn the_document_shape_is_closed_and_has_no_verdict_field() {
     assert!(serde_json::from_value::<Evaluation>(extra).is_err());
     value.as_object_mut().expect("object").remove("summary");
     assert!(serde_json::from_value::<Evaluation>(value).is_err());
+}
+
+#[trace("FR-181-AC-13")]
+#[test]
+fn plat2487_ot_profile_requires_supported_context_and_an_evaluated_base_set() {
+    let mut profile = profile(&["sp800-53"]);
+    profile.name = "nist-sp800-82r3-ot".to_owned();
+    profile
+        .context
+        .insert("baseline".to_owned(), "high".to_owned());
+    let engine = Fake {
+        declared: vec![("mod-a", vec!["sp800-53"])],
+        ..Fake::default()
+    };
+    let evaluated = evaluate(&profile, &[module("mod-a")], &engine).expect("valid OT run");
+    let overlay = evaluated.ot_overlay.as_ref().expect("explicit OT result");
+    assert_eq!(overlay.level, super::super::ot_overlay::ImpactLevel::High);
+    assert!(overlay.selected_controls.contains(&"AC-3(11)".to_owned()));
+    let json = serde_json::to_value(&evaluated).expect("serializes OT result");
+    assert_eq!(json["otOverlay"]["level"], "high");
+
+    profile.context.remove("baseline");
+    assert!(matches!(
+        evaluate(&profile, &[module("mod-a")], &engine),
+        Err(EvaluateError::UnsupportedOverlayLevel(_))
+    ));
+    profile
+        .context
+        .insert("baseline".to_owned(), "critical".to_owned());
+    assert!(matches!(
+        evaluate(&profile, &[module("mod-a")], &engine),
+        Err(EvaluateError::UnsupportedOverlayLevel(_))
+    ));
+    profile
+        .context
+        .insert("baseline".to_owned(), "high".to_owned());
+    assert!(matches!(
+        evaluate(&profile, &[module("mod-b")], &engine),
+        Err(EvaluateError::OverlayBaseSetUnavailable)
+    ));
 }

@@ -433,11 +433,28 @@ struct EvaluatedSet {
 struct Evaluation {
     schema_version: String,
     sets: Vec<EvaluatedSet>,
+    #[serde(default)]
+    ot_overlay: Option<EvaluatedOtOverlay>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EvaluatedOtOverlay {
+    source: String,
+    level: String,
+    selected_controls: Vec<String>,
+    added_controls: Vec<String>,
+    removed_controls: Vec<String>,
+    selected_enhancements: Vec<String>,
+    unresolved_controls: Vec<String>,
 }
 
 /// Outcomes by set key and clause id; a set the evaluation did not evaluate
 /// is absent.
-pub(crate) type Outcomes = BTreeMap<SetKey, Vec<(String, Outcome)>>;
+pub(crate) struct Outcomes {
+    sets: BTreeMap<SetKey, Vec<(String, Outcome)>>,
+    ot_overlay: Option<EvaluatedOtOverlay>,
+}
 
 /// Read the optional evaluation once for every document in a submission run.
 ///
@@ -476,7 +493,7 @@ pub(crate) fn security_control_clauses(
             continue;
         }
         for refs in &section.clauses {
-            let Some(rows) = outcomes.get(&refs.set) else {
+            let Some(rows) = outcomes.sets.get(&refs.set) else {
                 continue;
             };
             for clause in &refs.ids {
@@ -513,20 +530,43 @@ fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
             evaluation.schema_version
         )));
     }
-    let mut outcomes = Outcomes::new();
-    for set in evaluation.sets {
+    let Evaluation {
+        sets, ot_overlay, ..
+    } = evaluation;
+    let mut outcomes = BTreeMap::new();
+    for set in sets {
         if let Some(report) = set.report {
-            outcomes.insert(
-                set.key,
-                report
-                    .clauses
-                    .into_iter()
-                    .map(|clause| (clause.clause_id, clause.outcome))
-                    .collect(),
-            );
+            let overlay_set = ot_overlay.is_some()
+                && set.key.authority == "nist"
+                && set.key.id == "sp800-53"
+                && set.key.version == "5.2.0";
+            let rows = report
+                .clauses
+                .into_iter()
+                .map(|clause| {
+                    let outcome = if overlay_set {
+                        ot_overlay.as_ref().map_or(clause.outcome, |overlay| {
+                            if overlay.unresolved_controls.contains(&clause.clause_id) {
+                                Outcome::Unresolved
+                            } else if overlay.selected_controls.contains(&clause.clause_id) {
+                                Outcome::Binding
+                            } else {
+                                Outcome::NotBinding
+                            }
+                        })
+                    } else {
+                        clause.outcome
+                    };
+                    (clause.clause_id, outcome)
+                })
+                .collect();
+            outcomes.insert(set.key, rows);
         }
     }
-    Ok(outcomes)
+    Ok(Outcomes {
+        sets: outcomes,
+        ot_overlay,
+    })
 }
 
 /// The applicability of one section.
@@ -564,6 +604,14 @@ pub(crate) struct DocumentResult {
 /// Escape a table cell.
 fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
+}
+
+fn joined_ids(ids: &[String]) -> String {
+    if ids.is_empty() {
+        "none".to_owned()
+    } else {
+        cell(&ids.join(", "))
+    }
 }
 
 /// Compute `DOS-PKG` from the profile, the optional evaluation and the other
@@ -628,6 +676,36 @@ pub(crate) fn package_with_outcomes(
             );
         }
         body.push_str(&section_row(section, applies, documents, &mut gaps));
+    }
+    if let Some(overlay) = outcomes.and_then(|value| value.ot_overlay.as_ref()) {
+        body.push_str("\n## Overlay applicability\n\n");
+        let _ = writeln!(body, "Source: {}", cell(&overlay.source));
+        let _ = writeln!(body, "Impact level: {}", cell(&overlay.level));
+        let _ = writeln!(
+            body,
+            "Selected controls: {}",
+            joined_ids(&overlay.selected_controls)
+        );
+        let _ = writeln!(
+            body,
+            "Added controls: {}",
+            joined_ids(&overlay.added_controls)
+        );
+        let _ = writeln!(
+            body,
+            "Removed controls: {}",
+            joined_ids(&overlay.removed_controls)
+        );
+        let _ = writeln!(
+            body,
+            "Selected enhancements: {}",
+            joined_ids(&overlay.selected_enhancements)
+        );
+        let _ = writeln!(
+            body,
+            "Unresolved selected controls: {}",
+            joined_ids(&overlay.unresolved_controls)
+        );
     }
     body.push_str("\n## Clauses not in this package\n\n");
     let unmapped = unmapped_binding(profile, outcomes);
@@ -763,7 +841,7 @@ fn section_applies(section: &Section, outcomes: Option<&Outcomes>, gaps: &mut Ve
     let mut any_binding = false;
     let mut all_not_binding = true;
     for refs in &section.clauses {
-        let set = outcomes.get(&refs.set);
+        let set = outcomes.sets.get(&refs.set);
         for clause in &refs.ids {
             let outcome = set.and_then(|rows| {
                 rows.iter()
@@ -846,7 +924,7 @@ fn unmapped_binding(
         .collect();
     let mut unmapped = Vec::new();
     for key in profile.set_keys() {
-        let Some(rows) = outcomes.get(key) else {
+        let Some(rows) = outcomes.sets.get(key) else {
             continue;
         };
         for (clause, outcome) in rows {

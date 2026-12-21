@@ -9,6 +9,7 @@
 
 mod evaluate;
 mod model;
+mod ot_overlay;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
