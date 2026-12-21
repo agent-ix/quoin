@@ -51,9 +51,11 @@ Each section:
 | `clauses` | list | zero or more `{set: {authority, id, version}, ids: [clause id, ...]}`; each `ids` non-empty, no clause repeated in a section |
 | `documents` | list | zero or more dossier document kinds, each registered (FR-191), none repeated in a section |
 | `approvalRecords` | list | optional exact change-assurance record ids; required and non-empty when `documents` names `approval-trail`; ids unique in the section |
-| `clientProvided` | list | zero or more `{id, description}` items the client supplies; `id` unique in the section |
+| `clientProvided` | list | zero or more `{id, description, confirmation?}` items the client supplies; `id` unique in the section |
 
 A section names at least one document or one client-provided item. No other member is allowed within a section.
+
+An optional `confirmation` is `{path, revision}`. `path` is one plain repository-relative file path, and `revision` is a full commit object id. This records which committed item the client supplied; it does not claim that the item's content is adequate, substantively verified, or an accepted exception.
 
 `approvalRecords` is the authoritative record scope for its section's `approval-trail` document when the section applies
 or its applicability is undecided. A section evaluated as `does not apply` contributes no expected record ids. Quoin
@@ -102,6 +104,7 @@ they do not assign, translate, normalize, or infer a decision.
 | FR-244-AC-7 | `--submission ../p` exits 2 without reading any file. | Test |
 | FR-244-AC-8 | A section naming `approval-trail` must declare unique, non-empty `approvalRecords`; those ids define the expected trail scope. | Test |
 | FR-244-AC-9 | A `contextDecisions` mapping names a selected document generator that declares its exact recordType and field, and has a non-empty dimension with no repeated dimension; unsupported mappings are rejected. | Test |
+| FR-244-AC-10 | A clientProvided confirmation names one safe repository-relative path and a full commit object id; malformed paths or revision strings are rejected. | Test |
 
 ## Dependencies
 

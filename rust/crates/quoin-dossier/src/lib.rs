@@ -61,8 +61,8 @@ pub use sources::{
     ThreatModelSource,
 };
 pub use submission::{
-    ClauseRefs, ClientItem, PACKAGE_SPEC, Section, SetKey, Submission, SubmissionProfile,
-    load_profile, parse_profile,
+    ClauseRefs, ClientItem, ClientItemConfirmation, PACKAGE_SPEC, Section, SetKey, Submission,
+    SubmissionProfile, load_profile, parse_profile,
 };
 pub use threat_model::render_threat_model;
 pub use trace_matrix_profile::{

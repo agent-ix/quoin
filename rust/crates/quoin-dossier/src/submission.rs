@@ -78,6 +78,19 @@ pub struct ClientItem {
     pub id: String,
     /// What the client supplies.
     pub description: String,
+    /// The committed repository file the client confirms as this item.
+    #[serde(default)]
+    pub confirmation: Option<ClientItemConfirmation>,
+}
+
+/// The exact repository version a client confirms for one supplied item.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientItemConfirmation {
+    /// One repository-relative file path.
+    pub path: String,
+    /// Full commit object id containing the confirmed file bytes.
+    pub revision: String,
 }
 
 /// One section of a submission.
@@ -186,6 +199,28 @@ fn is_plain_name(name: &str) -> bool {
     ) && !name.contains('\\')
         && !name.starts_with('.')
         && !name.is_empty()
+}
+
+/// Whether a client confirmation names one plain repository-relative file.
+#[implements("FR-244-AC-10")]
+fn is_client_item_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.starts_with(':')
+        && !path.contains('\\')
+        && !path.bytes().any(|byte| byte.is_ascii_control())
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".." && part != ".git")
+}
+
+/// Whether `revision` is a full lower-case Git commit object id.
+#[implements("FR-244-AC-10")]
+fn is_full_commit_id(revision: &str) -> bool {
+    matches!(revision.len(), 40 | 64)
+        && revision
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn read_bounded(file: &Path) -> Result<String, String> {
@@ -328,7 +363,7 @@ pub fn parse_profile(
     Ok(profile)
 }
 
-#[implements("FR-244-AC-8")]
+#[implements("FR-244-AC-8", "FR-244-AC-10")]
 fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), String> {
     if section.id.trim().is_empty() || section.title.trim().is_empty() {
         return Err("every section needs a non-empty `id` and `title`".to_owned());
@@ -424,6 +459,20 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
                 "section `{}` names client-provided item `{}` twice",
                 section.id, item.id
             ));
+        }
+        if let Some(confirmation) = &item.confirmation {
+            if !is_client_item_path(&confirmation.path) {
+                return Err(format!(
+                    "section `{}` client item `{}` confirmation path must be one safe repository-relative file path",
+                    section.id, item.id
+                ));
+            }
+            if !is_full_commit_id(&confirmation.revision) {
+                return Err(format!(
+                    "section `{}` client item `{}` confirmation revision must be a full lowercase commit object id",
+                    section.id, item.id
+                ));
+            }
         }
     }
     Ok(())
@@ -680,7 +729,7 @@ pub(crate) fn package(
 }
 
 /// Compute DOS-PKG using the submission evaluation already read for this run.
-#[implements("FR-249-AC-11", "FR-245-AC-11")]
+#[implements("FR-249-AC-11", "FR-245-AC-11", "FR-245-AC-12")]
 pub(crate) fn package_with_outcomes(
     submission: &Submission,
     documents: &[DocumentResult],
@@ -728,7 +777,7 @@ pub(crate) fn package_with_outcomes(
                 .for_requirement(section.id.as_str()),
             );
         }
-        body.push_str(&section_row(section, applies, documents, &mut gaps));
+        body.push_str(&section_row(section, applies, documents, scope, &mut gaps));
     }
     body.push_str("\n## Clauses not in this package\n\n");
     let unmapped = unmapped_binding(profile, outcomes);
@@ -961,13 +1010,133 @@ fn decision_value_gap(
     }
 }
 
+/// The blob object recorded for `path` in a committed tree.
+#[implements("FR-245-AC-12")]
+fn client_item_blob(root: &Path, revision: &str, path: &str) -> Result<Option<String>, String> {
+    let listing = quoin_store::trusted_git::read(
+        root,
+        &[
+            "--literal-pathspecs",
+            "ls-tree",
+            "-r",
+            "-z",
+            revision,
+            "--",
+            path,
+        ],
+    )
+    .ok_or_else(|| format!("could not read repository tree at {revision}"))?;
+    let rows: Vec<&[u8]> = listing
+        .split(|byte| *byte == 0)
+        .filter(|row| !row.is_empty())
+        .collect();
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    if rows.len() != 1 {
+        return Err(format!("repository path `{path}` is ambiguous"));
+    }
+    let tab = row
+        .iter()
+        .position(|byte| *byte == b'\t')
+        .ok_or_else(|| format!("could not parse repository tree entry for `{path}`"))?;
+    if &row[tab + 1..] != path.as_bytes() {
+        return Ok(None);
+    }
+    let metadata = std::str::from_utf8(&row[..tab])
+        .map_err(|_| format!("could not parse repository tree entry for `{path}`"))?;
+    let fields: Vec<&str> = metadata.split(' ').collect();
+    let [_, object_type, object_id] = fields.as_slice() else {
+        return Err(format!(
+            "could not parse repository tree entry for `{path}`"
+        ));
+    };
+    if *object_type != "blob" {
+        return Ok(None);
+    }
+    Ok(Some((*object_id).to_owned()))
+}
+
+/// Whether the client's path still identifies the exact committed item.
+#[implements("FR-245-AC-12")]
+fn client_item_status(scope: &Path, item: &ClientItem) -> Result<String, String> {
+    let confirmation = item
+        .confirmation
+        .as_ref()
+        .ok_or_else(|| "no client confirmation was recorded".to_owned())?;
+    let root = quoin_store::trusted_git::work_tree_root(scope)
+        .ok_or_else(|| "repository state is unavailable".to_owned())?;
+    let revision_spec = format!("{}^{{commit}}", confirmation.revision);
+    let revision = quoin_store::trusted_git::read(
+        &root,
+        &["rev-parse", "--verify", "--end-of-options", &revision_spec],
+    )
+    .and_then(|output| String::from_utf8(output).ok())
+    .map(|output| output.trim().to_owned())
+    .filter(|output| output == &confirmation.revision)
+    .ok_or_else(|| {
+        format!(
+            "confirmed revision {} is unavailable",
+            confirmation.revision
+        )
+    })?;
+    let ancestor = quoin_store::trusted_git::command(
+        &root,
+        &["merge-base", "--is-ancestor", &revision, "HEAD"],
+    )
+    .status()
+    .map_err(|_| "could not compare the confirmed revision with HEAD".to_owned())?;
+    if !ancestor.success() {
+        return Err(format!(
+            "confirmed revision {} is not in the current repository history",
+            confirmation.revision
+        ));
+    }
+    let confirmed_blob =
+        client_item_blob(&root, &revision, &confirmation.path)?.ok_or_else(|| {
+            format!(
+                "confirmed path `{}` is missing at its revision",
+                confirmation.path
+            )
+        })?;
+    let head_blob = client_item_blob(&root, "HEAD", &confirmation.path)?.ok_or_else(|| {
+        format!(
+            "confirmed path `{}` is missing from current HEAD",
+            confirmation.path
+        )
+    })?;
+    if confirmed_blob != head_blob {
+        return Err(format!(
+            "confirmed path `{}` changed after revision {}",
+            confirmation.path, confirmation.revision
+        ));
+    }
+    if quoin_store::trusted_git::matches_head(
+        &root,
+        &[&confirmation.path],
+        quoin_store::trusted_git::Untracked::Ignored,
+        quoin_store::trusted_git::Content::Exact,
+    ) != Some(true)
+    {
+        return Err(format!(
+            "confirmed path `{}` has uncommitted changes",
+            confirmation.path
+        ));
+    }
+    Ok(format!(
+        "{} at commit {} (content not substantively verified)",
+        confirmation.path, confirmation.revision
+    ))
+}
+
 /// One row of the `Sections` table, adding the section's document and client
 /// gaps to `gaps` (FR-245 "Section rows").
-#[implements("FR-245-AC-9", "FR-245-AC-10")]
+#[implements("FR-245-AC-9", "FR-245-AC-10", "FR-245-AC-12")]
 fn section_row(
     section: &Section,
     applies: Applies,
     documents: &[DocumentResult],
+    scope: &Path,
     gaps: &mut Vec<Gap>,
 ) -> String {
     let clauses: Vec<String> = section
@@ -1017,25 +1186,42 @@ fn section_row(
             }
         }
     }
+    let client_statuses: Vec<Result<String, String>> = section
+        .client_provided
+        .iter()
+        .map(|item| client_item_status(scope, item))
+        .collect();
     let client: Vec<String> = section
         .client_provided
         .iter()
-        .map(|item| format!("{}: {}", item.id, item.description.trim()))
+        .zip(&client_statuses)
+        .map(|(item, status)| match status {
+                Ok(confirmation) => format!(
+                    "{}: {} — supplied at {}; accepted exception: none recorded; substantive verification: not assessed",
+                    item.id,
+                    item.description.trim(),
+                    confirmation
+                ),
+                Err(reason) => format!(
+                    "{}: {} — unconfirmed ({reason}); accepted exception: none recorded; substantive verification: not assessed",
+                    item.id,
+                    item.description.trim(),
+                ),
+        })
         .collect();
     if applies != Applies::No {
-        for item in &section.client_provided {
-            gaps.push(
-                Gap::new(
-                    GapKind::ClientItemUnconfirmed,
-                    section.id.as_str(),
-                    format!(
-                        "{} is provided by the client and is not checked here",
-                        item.id
-                    ),
-                )
-                .for_requirement(section.id.as_str())
-                .for_element(item.id.as_str()),
-            );
+        for (item, status) in section.client_provided.iter().zip(&client_statuses) {
+            if let Err(reason) = status {
+                gaps.push(
+                    Gap::new(
+                        GapKind::ClientItemUnconfirmed,
+                        section.id.as_str(),
+                        format!("{} is not confirmed: {reason}", item.id),
+                    )
+                    .for_requirement(section.id.as_str())
+                    .for_element(item.id.as_str()),
+                );
+            }
         }
     }
     let joined = |items: &[String]| {
@@ -1389,6 +1575,49 @@ sections:
         assert!(!is_plain_name("a/b"));
         assert!(!is_plain_name(".hidden"));
         assert!(is_plain_name("example-submission"));
+    }
+
+    #[trace("FR-244-AC-10")]
+    #[test]
+    fn client_confirmations_require_a_safe_relative_path_and_full_commit_id() {
+        assert!(is_client_item_path("evidence/plan.md"));
+        assert!(!is_client_item_path("../plan.md"));
+        assert!(!is_client_item_path("/plan.md"));
+        assert!(!is_client_item_path(".git/config"));
+        assert!(!is_client_item_path(":(glob)**/*.md"));
+        assert!(is_full_commit_id(
+            "0123456789abcdef0123456789abcdef01234567"
+        ));
+        assert!(is_full_commit_id(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
+        assert!(!is_full_commit_id("0123456"));
+        assert!(!is_full_commit_id(
+            "0123456789ABCDEF0123456789ABCDEF01234567"
+        ));
+    }
+
+    #[trace("FR-244-AC-10")]
+    #[test]
+    fn a_profile_rejects_malformed_client_confirmation_paths_and_revisions() {
+        let template = |path: &str, revision: &str| {
+            format!(
+                "schemaVersion: submission-profile-v1\nname: example-submission\ntitle: Example\nbundleId: EX-1\ndescription: Example\nsections:\n  - id: docs\n    title: Documents\n    clientProvided:\n      - id: plan\n        description: Client plan\n        confirmation:\n          path: \"{path}\"\n          revision: \"{revision}\"\n"
+            )
+        };
+        for (path, revision) in [
+            ("../plan.md", "0123456789abcdef0123456789abcdef01234567"),
+            ("evidence/plan.md", "short"),
+        ] {
+            assert!(
+                parse_profile(
+                    Path::new("example-submission.yaml"),
+                    "example-submission",
+                    &template(path, revision),
+                )
+                .is_err()
+            );
+        }
     }
 
     #[trace("FR-245-AC-4")]
