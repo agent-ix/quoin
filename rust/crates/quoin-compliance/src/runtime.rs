@@ -64,14 +64,19 @@ mod tests {
     #[trace("FR-100-AC-13")]
     #[test]
     fn composed_unknown_operation_keeps_the_compliance_vocabulary() {
-        let error = super::dispatch(
+        let error_result = super::dispatch(
             "assurance.not_an_operation",
             &serde_json::json!({}),
             &quoin_core::runtime::RuntimeSettings::default(),
-        )
-        .unwrap_err();
+        );
+        let error = error_result
+            .err()
+            .expect("an unknown operation must be refused");
         assert_eq!(error.code, quoin_core::error::CoreErrorCode::UnknownOp);
-        let known = &error.context["known"];
+        let known = error
+            .context
+            .get("known")
+            .expect("known operations are listed");
         assert!(known.contains("core.ping"), "{known}");
         assert!(known.contains("assurance.build_case"), "{known}");
     }

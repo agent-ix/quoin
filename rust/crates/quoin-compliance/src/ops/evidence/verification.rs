@@ -245,3 +245,280 @@ pub fn check_supplied_report(
         ),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "policy fixtures intentionally fail if an unused host path is reached"
+    )]
+
+    use super::policy_for_binding;
+    use crate::capabilities::{Capabilities, EvidenceHost, ModuleHost};
+    use crate::error::CoreError;
+    use crate::ops::evidence::{pack_matrix, record_discharge};
+    use ix_trace_rs::trace;
+    use quoin_evidence::{EvidenceSource, MemoryEvidence};
+    use quoin_modules::{
+        InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, ModulesError,
+        ReconcileMode, ReconcileReport, Source,
+    };
+    use quoin_quire::{ClauseSetAuthority, ClauseSetId, ClauseSetRef, ClauseSetVersion};
+    use quoin_quire_types::{ClausePolicy, ClauseSetKey, SetPolicy};
+    use serde_json::json;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::path::PathBuf;
+
+    struct SelectedModule(RefCell<SetPolicy>);
+
+    struct TestEvidence(RefCell<MemoryEvidence>);
+
+    impl TestEvidence {
+        fn new() -> Self {
+            Self(RefCell::new(MemoryEvidence::new()))
+        }
+    }
+
+    impl EvidenceHost for TestEvidence {
+        fn with_store(
+            &self,
+            _repo: &Path,
+            action: &mut dyn FnMut(&mut dyn EvidenceSource) -> Result<serde_json::Value, CoreError>,
+        ) -> Result<serde_json::Value, CoreError> {
+            action(&mut *self.0.borrow_mut())
+        }
+
+        fn store_root(&self, _repo: &Path) -> PathBuf {
+            PathBuf::from("/evidence")
+        }
+    }
+
+    impl SelectedModule {
+        fn clause_set() -> ClauseSetRef {
+            ClauseSetRef {
+                authority: ClauseSetAuthority::new("example.invalid").unwrap(),
+                id: ClauseSetId::new("rules").unwrap(),
+                version: ClauseSetVersion::new("1").unwrap(),
+            }
+        }
+
+        fn installed() -> InstalledModule {
+            InstalledModule {
+                name: ModuleName::new("rules-pack").unwrap(),
+                source: Source::Path {
+                    path: "/module".to_owned(),
+                },
+                r#ref: None,
+                resolved_path: "/cache/rules-pack".to_owned(),
+                target_path: "/home/modules/rules-pack".to_owned(),
+                installed_at: "2026-01-01T00:00:00Z".to_owned(),
+            }
+        }
+    }
+
+    impl ModuleHost for SelectedModule {
+        fn list(&self, _home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError> {
+            Ok(vec![Self::installed()])
+        }
+
+        fn is_pack(&self, _module: &InstalledModule) -> Result<bool, String> {
+            Ok(true)
+        }
+
+        fn evaluate_clause_sets(
+            &self,
+            _module: &InstalledModule,
+            _context: &quoin_quire::clauses::Context,
+        ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String> {
+            Ok(vec![
+                serde_json::from_value(json!({
+                    "schemaVersion": "clause-binding-v1",
+                    "clauseSet": {
+                        "authority": "example.invalid", "id": "rules", "version": "1"
+                    },
+                    "context": {},
+                    "clauses": [{
+                        "clauseId": "C-1", "force": "mandatory", "outcome": "binding",
+                        "reasons": [], "expectedOutputs": []
+                    }]
+                }))
+                .unwrap(),
+            ])
+        }
+
+        fn clause_policies(
+            &self,
+            _module: &InstalledModule,
+            _installed_modules: &[InstalledModule],
+        ) -> Result<BTreeMap<ClauseSetRef, SetPolicy>, String> {
+            Ok(BTreeMap::from([(
+                Self::clause_set(),
+                self.0.borrow().clone(),
+            )]))
+        }
+
+        fn install(
+            &self,
+            _home: Option<&Path>,
+            _source: &Source,
+        ) -> Result<InstallOutcome, ModulesError> {
+            Err(ModulesError::InvalidManifest {
+                detail: "unused in this test".to_owned(),
+            })
+        }
+
+        fn remove(&self, _home: Option<&Path>, _name: &ModuleName) -> Result<(), ModulesError> {
+            Ok(())
+        }
+
+        fn ensure_defaults(
+            &self,
+            _home: Option<&Path>,
+            _manifest: &MarketplaceManifest,
+            _mode: ReconcileMode,
+        ) -> Result<ReconcileReport, ModulesError> {
+            Ok(ReconcileReport::default())
+        }
+
+        fn validate_installed(&self, _home: Option<&Path>) -> Result<(), ModulesError> {
+            Ok(())
+        }
+    }
+
+    #[trace("FR-100-AC-13")]
+    #[test]
+    fn selected_module_policy_transition_applies_to_the_same_clause() {
+        let selected = SelectedModule(RefCell::new(SetPolicy::from([(
+            "C-1".to_owned(),
+            ClausePolicy::default(),
+        )])));
+        let binding_set = ClauseSetKey {
+            authority: "example.invalid".to_owned(),
+            id: "rules".to_owned(),
+            version: "1".to_owned(),
+        };
+
+        let unprotected = policy_for_binding(
+            Some(&selected),
+            &binding_set,
+            "evidence.pack_requirements_matrix",
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            unprotected
+                .get("C-1")
+                .expect("selected policy contains C-1")
+                .approval_roles
+                .is_empty()
+        );
+
+        selected
+            .0
+            .borrow_mut()
+            .get_mut("C-1")
+            .expect("selected policy contains C-1")
+            .approval_roles = vec!["privacy-officer".to_owned()];
+        let protected = policy_for_binding(
+            Some(&selected),
+            &binding_set,
+            "evidence.pack_requirements_matrix",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            protected
+                .get("C-1")
+                .expect("selected policy contains C-1")
+                .approval_roles,
+            ["privacy-officer".to_owned()]
+        );
+
+        let evidence = TestEvidence::new();
+        evidence
+            .0
+            .borrow_mut()
+            .write("runs/SUITE-1/one.json", b"{}")
+            .unwrap();
+        selected
+            .0
+            .borrow_mut()
+            .get_mut("C-1")
+            .unwrap()
+            .approval_roles
+            .clear();
+        let capabilities = Capabilities {
+            evidence: Some(&evidence),
+            modules: Some(&selected),
+            ..Capabilities::none()
+        };
+        let binding = json!({
+            "schemaVersion": "clause-binding-v1",
+            "clauseSet": {"authority": "example.invalid", "id": "rules", "version": "1"},
+            "context": {},
+            "clauses": [{
+                "clauseId": "C-1", "force": "mandatory", "outcome": "binding",
+                "reasons": [], "expectedOutputs": []
+            }]
+        });
+        let fact = json!({
+            "kind": "direct", "clauseId": "C-1", "evidenceRefs": ["evidence://runs/SUITE-1/one"],
+            "attestation": {
+                "attestedBy": "alice", "authority": "lead",
+                "attestedAt": "2026-08-01T00:00:00Z", "expiresAt": "2026-09-01T00:00:00Z"
+            }
+        });
+        record_discharge(
+            &json!({"repo": "/r", "binding": binding, "facts": [fact]}),
+            &capabilities,
+        )
+        .unwrap();
+        let unprotected_report = pack_matrix(
+            &json!({"pack": "rules-pack", "repo": "/r", "asOf": "2026-08-15T00:00:00Z"}),
+            &capabilities,
+        )
+        .unwrap();
+        let unprotected = unprotected_report
+            .payload
+            .get("report")
+            .and_then(|report| report.get("matrices"))
+            .and_then(serde_json::Value::as_array)
+            .and_then(|matrices| matrices.first())
+            .and_then(|matrix| matrix.get("rows"))
+            .and_then(serde_json::Value::as_array)
+            .and_then(|rows| rows.first())
+            .and_then(|row| row.get("compliance"))
+            .cloned()
+            .expect("the selected module has one C-1 matrix row");
+        assert_eq!(unprotected, "compliant");
+
+        selected
+            .0
+            .borrow_mut()
+            .get_mut("C-1")
+            .unwrap()
+            .approval_roles = vec!["privacy-officer".to_owned()];
+        let protected_report = pack_matrix(
+            &json!({"pack": "rules-pack", "repo": "/r", "asOf": "2026-08-15T00:00:00Z"}),
+            &capabilities,
+        )
+        .unwrap();
+        let protected = protected_report
+            .payload
+            .get("report")
+            .and_then(|report| report.get("matrices"))
+            .and_then(serde_json::Value::as_array)
+            .and_then(|matrices| matrices.first())
+            .and_then(|matrix| matrix.get("rows"))
+            .and_then(serde_json::Value::as_array)
+            .and_then(|rows| rows.first())
+            .and_then(|row| row.get("compliance"))
+            .cloned()
+            .expect("the selected module has one C-1 matrix row");
+        assert_eq!(protected, "undischarged");
+    }
+}
