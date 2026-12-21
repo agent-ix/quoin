@@ -562,7 +562,7 @@ mod tests {
         assert!(generated.body.contains("| below_policy |"));
     }
 
-    #[trace("FR-250-AC-5")]
+    #[trace("FR-250-AC-9")]
     #[test]
     fn approval_trail_malformed_entry_is_a_path_named_source_failure() {
         let dir = tempfile::tempdir().unwrap();

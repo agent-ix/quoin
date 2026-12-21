@@ -80,7 +80,7 @@ fn run_with_applicability(
     report
 }
 
-#[trace("FR-245-AC-9")]
+#[trace("FR-245-AC-10")]
 #[test]
 fn approval_document_ignores_missing_records_from_non_applicable_sections() {
     let work = tempfile::tempdir().unwrap();
@@ -129,6 +129,38 @@ fn approval_document_ignores_missing_records_from_non_applicable_sections() {
     );
     let approval = fs::read_to_string(work.path().join("applicable/DOS-APPR.md")).unwrap();
     assert!(!approval.contains("CAR-2"), "{approval}");
+}
+
+#[trace("FR-245-AC-9")]
+#[test]
+fn approval_document_completeness_is_scoped_to_each_applicable_section() {
+    let work = tempfile::tempdir().unwrap();
+    let module = work.path().join("module/submissions/regulated.yaml");
+    fs::create_dir_all(module.parent().unwrap()).unwrap();
+    fs::write(
+        module,
+        "schemaVersion: submission-profile-v1\nname: regulated\ntitle: Regulated package\nbundleId: REG-1\ndescription: Approval package\nsections:\n  - id: car-1\n    title: First approval\n    documents: [approval-trail]\n    approvalRecords: [CAR-1]\n  - id: car-2\n    title: Second approval\n    documents: [approval-trail]\n    approvalRecords: [CAR-2]\n",
+    )
+    .unwrap();
+    let first = work.path().join("car-1.json");
+    write(&first, &result("CAR-1", json!([approved("approve/CAR-1")])));
+
+    let report = run(work.path(), &work.path().join("scoped"), &[&first]);
+    assert_eq!(report["documents"][0]["id"], "DOS-PKG");
+    assert_eq!(report["documents"][1]["id"], "DOS-APPR");
+    assert_eq!(report["documents"][0]["status"], "incomplete", "{report}");
+    assert_eq!(report["documents"][1]["status"], "incomplete", "{report}");
+    let package = fs::read_to_string(work.path().join("scoped/DOS-PKG.md")).unwrap();
+    assert!(
+        package.contains("| car-1 | First approval | applies | none | DOS-APPR complete |"),
+        "{package}"
+    );
+    assert!(
+        package.contains(
+            "| car-2 | Second approval | applies | none | DOS-APPR incomplete (1 gaps) |"
+        ),
+        "{package}"
+    );
 }
 
 #[trace("FR-250-AC-10")]

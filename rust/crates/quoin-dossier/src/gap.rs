@@ -9,6 +9,7 @@
 
 use std::cmp::Ordering;
 
+use ix_trace_rs::implements;
 use serde::Serialize;
 
 use crate::order::optional_cmp;
@@ -445,6 +446,13 @@ impl Gap {
     pub fn for_element(mut self, id: impl Into<String>) -> Self {
         self.key.element = Some(id.into());
         self
+    }
+
+    /// The element this gap belongs to, when one was declared.
+    #[must_use]
+    #[implements("FR-245-AC-9", "FR-250-AC-10")]
+    pub(crate) fn element_id(&self) -> Option<&str> {
+        self.key.element.as_deref()
     }
 
     /// Name the clause this gap belongs to.

@@ -201,6 +201,7 @@ pub(crate) fn render_submission(
             kind: document.spec.kind.to_owned(),
             id: document.spec.id.to_owned(),
             gaps: document.gaps.len(),
+            gap_details: document.gaps.clone(),
         })
         .collect();
     let mut generated =

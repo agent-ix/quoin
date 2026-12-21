@@ -556,6 +556,9 @@ pub(crate) struct DocumentResult {
     pub(crate) id: String,
     /// How many gaps it carries.
     pub(crate) gaps: usize,
+    /// The gap rows, retained so section-specific documents can be projected
+    /// onto the records named by one profile section.
+    pub(crate) gap_details: Vec<Gap>,
 }
 
 /// Escape a table cell.
@@ -654,6 +657,7 @@ pub(crate) fn package_with_outcomes(
 
 /// One row of the `Sections` table, adding the section's document and client
 /// gaps to `gaps` (FR-245 "Section rows").
+#[implements("FR-245-AC-9", "FR-245-AC-10")]
 fn section_row(
     section: &Section,
     applies: Applies,
@@ -674,16 +678,32 @@ fn section_row(
         let Some(result) = documents.iter().find(|result| &result.kind == kind) else {
             continue;
         };
-        if result.gaps == 0 {
+        let section_gaps = if kind == "approval-trail" {
+            result
+                .gap_details
+                .iter()
+                .filter(|gap| {
+                    gap.element_id().is_some_and(|element| {
+                        section
+                            .approval_records
+                            .iter()
+                            .any(|record| record == element)
+                    })
+                })
+                .count()
+        } else {
+            result.gaps
+        };
+        if section_gaps == 0 {
             document_cells.push(format!("{} complete", result.id));
         } else {
-            document_cells.push(format!("{} incomplete ({} gaps)", result.id, result.gaps));
+            document_cells.push(format!("{} incomplete ({} gaps)", result.id, section_gaps));
             if applies != Applies::No {
                 gaps.push(
                     Gap::new(
                         GapKind::SectionDocumentIncomplete,
                         section.id.as_str(),
-                        format!("{} carries {} gap(s)", result.id, result.gaps),
+                        format!("{} carries {} gap(s)", result.id, section_gaps),
                     )
                     .for_requirement(section.id.as_str())
                     .for_element(result.id.as_str()),
@@ -889,11 +909,13 @@ sections:
                 kind: "stub-a".to_owned(),
                 id: "DOS-STUB-A".to_owned(),
                 gaps: 0,
+                gap_details: Vec::new(),
             },
             DocumentResult {
                 kind: "stub-b".to_owned(),
                 id: "DOS-STUB-B".to_owned(),
                 gaps: 1,
+                gap_details: Vec::new(),
             },
         ]
     }
