@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Penetration-test and fuzzing evidence adapters (FR-116).
+//!
+//! Each adapter reads only the text supplied by the caller. Campaign metadata
+//! and qualified links are explicit envelope fields; the parser never infers
+//! an anomaly or vulnerability identity from an artifact name.
+
+use std::collections::BTreeMap;
+
+use ix_trace_rs::implements;
+use serde::Deserialize;
+
+use super::FindingResult;
+use crate::error::EvidenceError;
+use crate::timestamp::parse_timestamp;
+use crate::types::{
+    CoverageMetric, Finding, FuzzCrashEvidence, PenTestFindingEvidence, RetestState,
+    SecurityTestEvidence,
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PenTestDocument {
+    schema_version: String,
+    scope: Vec<String>,
+    tester: String,
+    independent: bool,
+    started_at: String,
+    ended_at: String,
+    findings: Vec<PenTestFinding>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PenTestFinding {
+    finding_id: String,
+    vulnerability_ref: String,
+    retest: RetestState,
+    #[serde(default)]
+    severity: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
+}
+
+/// Parse a structured penetration-test report.
+///
+/// # Errors
+///
+/// Refuses malformed JSON, missing or blank context, invalid date order,
+/// duplicate scope or finding identities, unqualified vulnerability refs, or
+/// an unsupported schema version.
+#[implements("FR-116-AC-1")]
+pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
+    let document: PenTestDocument = serde_json::from_str(raw).map_err(|error| {
+        refused(
+            "pen-test",
+            format!("input is not a pen-test report: {error}"),
+        )
+    })?;
+    if document.schema_version != "pen-test-evidence-v1" {
+        return Err(refused("pen-test", "unsupported schemaVersion"));
+    }
+    if document.scope.is_empty()
+        || document.scope.iter().any(|value| blank(value))
+        || document
+            .scope
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != document.scope.len()
+        || blank(&document.tester)
+    {
+        return Err(refused(
+            "pen-test",
+            "scope and tester must be non-empty and scope entries distinct",
+        ));
+    }
+    let started = parse_timestamp(&document.started_at);
+    let ended = parse_timestamp(&document.ended_at);
+    if !matches!((started, ended), (Some(start), Some(end)) if start < end) {
+        return Err(refused(
+            "pen-test",
+            "startedAt and endedAt must be valid increasing UTC instants",
+        ));
+    }
+    let mut findings = Vec::with_capacity(document.findings.len());
+    let mut evidence = Vec::with_capacity(document.findings.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for report in document.findings {
+        if blank(&report.finding_id)
+            || !qualified_ref(&report.vulnerability_ref)
+            || !seen.insert(report.finding_id.clone())
+        {
+            return Err(refused(
+                "pen-test",
+                "each finding requires a distinct findingId and qualified vulnerabilityRef",
+            ));
+        }
+        findings.push(Finding {
+            rule_id: report.finding_id.clone(),
+            severity: report.severity,
+            message: report.message,
+            ..Finding::new("")
+        });
+        evidence.push(PenTestFindingEvidence {
+            finding_id: report.finding_id,
+            vulnerability_ref: report.vulnerability_ref,
+            retest: report.retest,
+        });
+    }
+    Ok(FindingResult {
+        findings,
+        tool: Some("pen-test".to_owned()),
+        ruleset: Some("penetration-test".to_owned()),
+        rules_evaluated: None,
+        evaluated: None,
+        security_test: Some(SecurityTestEvidence::PenTest {
+            scope: document.scope,
+            tester: document.tester,
+            independent: document.independent,
+            started_at: document.started_at,
+            ended_at: document.ended_at,
+            findings: evidence,
+        }),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FuzzDocument {
+    schema_version: String,
+    target: String,
+    harness: String,
+    duration_seconds: u64,
+    corpus: String,
+    anomaly_refs: Vec<FuzzCrashEvidence>,
+    output: String,
+}
+
+fn parse_fuzz_envelope(raw: &str, adapter: &'static str) -> Result<FuzzDocument, EvidenceError> {
+    let document: FuzzDocument = serde_json::from_str(raw).map_err(|error| {
+        refused(
+            adapter,
+            format!("input is not a fuzzing evidence envelope: {error}"),
+        )
+    })?;
+    if document.schema_version != "fuzzing-evidence-v1" {
+        return Err(refused(adapter, "unsupported schemaVersion"));
+    }
+    if blank(&document.target)
+        || blank(&document.harness)
+        || document.duration_seconds == 0
+        || blank(&document.corpus)
+    {
+        return Err(refused(
+            adapter,
+            "target, harness, positive durationSeconds, and corpus are required",
+        ));
+    }
+    let mut artifacts = std::collections::BTreeSet::new();
+    if document.anomaly_refs.iter().any(|link| {
+        blank(&link.artifact)
+            || !qualified_ref(&link.anomaly_ref)
+            || !artifacts.insert(link.artifact.as_str())
+    }) {
+        return Err(refused(
+            adapter,
+            "anomalyRefs requires distinct artifacts and qualified anomalyRef values",
+        ));
+    }
+    Ok(document)
+}
+
+/// Parse cargo-fuzz output (native libFuzzer text) and an explicit campaign envelope.
+///
+/// # Errors
+///
+/// Refuses an incomplete envelope, a report without a libFuzzer progress row,
+/// or crash artifacts that do not match the explicit anomaly links.
+#[implements("FR-116-AC-2")]
+pub fn parse_cargo_fuzz(raw: &str) -> Result<FindingResult, EvidenceError> {
+    parse_libfuzzer_named(raw, "cargo-fuzz")
+}
+
+/// Parse native libFuzzer output and an explicit campaign envelope.
+///
+/// # Errors
+///
+/// As [`parse_cargo_fuzz`].
+#[implements("FR-116-AC-2")]
+pub fn parse_libfuzzer(raw: &str) -> Result<FindingResult, EvidenceError> {
+    parse_libfuzzer_named(raw, "libfuzzer")
+}
+
+fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult, EvidenceError> {
+    let document = parse_fuzz_envelope(raw, "libfuzzer")?;
+    let mut coverage = None;
+    let mut artifacts = Vec::new();
+    for line in document.output.lines() {
+        if line.contains("cov:") && line.contains("ft:") {
+            let values = tokens(line);
+            if let (Some(cov), Some(features)) = (
+                values
+                    .get("cov")
+                    .and_then(|value| value.parse::<u64>().ok()),
+                values.get("ft").and_then(|value| value.parse::<u64>().ok()),
+            ) {
+                coverage = Some(vec![metric("edges", cov), metric("features", features)]);
+            }
+        }
+        if let Some((_, artifact)) = line.split_once("Test unit written to ") {
+            let artifact = artifact.trim();
+            if !artifact.is_empty() {
+                artifacts.push(artifact.to_owned());
+            }
+        }
+    }
+    let coverage = coverage
+        .ok_or_else(|| refused("libfuzzer", "output has no libFuzzer cov/ft progress row"))?;
+    let findings = linked_crashes(&artifacts, &document.anomaly_refs, "libfuzzer")?;
+    Ok(fuzz_result(tool, document, findings, coverage))
+}
+
+/// Parse an AFL++ `fuzzer_stats` document carried in a campaign envelope.
+///
+/// # Errors
+///
+/// Refuses missing stats, invalid metric values, or a unique crash count that
+/// differs from the explicit anomaly link count.
+#[implements("FR-116-AC-3")]
+pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
+    let document = parse_fuzz_envelope(raw, "afl++")?;
+    let mut values = BTreeMap::new();
+    for line in document.output.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if values.insert(key.trim(), value.trim()).is_some() {
+            return Err(refused("afl++", format!("fuzzer_stats repeats {key}")));
+        }
+    }
+    let read_count = |key: &str| {
+        values
+            .get(key)
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or_else(|| refused("afl++", format!("fuzzer_stats has no valid {key}")))
+    };
+    let crashes = read_count("unique_crashes")?;
+    let crashes = usize::try_from(crashes)
+        .map_err(|_| refused("afl++", "unique_crashes exceeds supported count"))?;
+    if crashes != document.anomaly_refs.len() {
+        return Err(refused(
+            "afl++",
+            "unique_crashes does not match anomalyRefs",
+        ));
+    }
+    let edges = read_count("edges_found")?;
+    let paths = read_count("paths_total")?;
+    let findings = document
+        .anomaly_refs
+        .iter()
+        .map(|link| {
+            let mut finding = Finding::new(format!("afl-crash:{}", link.artifact));
+            finding.path = Some(link.artifact.clone());
+            finding
+        })
+        .collect();
+    let coverage = vec![metric("edges", edges), metric("paths", paths)];
+    Ok(fuzz_result("afl++", document, findings, coverage))
+}
+
+fn fuzz_result(
+    tool: &'static str,
+    document: FuzzDocument,
+    findings: Vec<Finding>,
+    coverage: Vec<CoverageMetric>,
+) -> FindingResult {
+    let crashes = document.anomaly_refs;
+    FindingResult {
+        findings,
+        tool: Some(tool.to_owned()),
+        ruleset: Some(document.target.clone()),
+        rules_evaluated: None,
+        evaluated: None,
+        security_test: Some(SecurityTestEvidence::Fuzzing {
+            target: document.target,
+            harness: document.harness,
+            duration_seconds: document.duration_seconds,
+            corpus: document.corpus,
+            coverage,
+            crashes,
+        }),
+    }
+}
+
+fn linked_crashes(
+    artifacts: &[String],
+    links: &[FuzzCrashEvidence],
+    adapter: &'static str,
+) -> Result<Vec<Finding>, EvidenceError> {
+    if artifacts.len() != links.len() {
+        return Err(refused(
+            adapter,
+            "reported crash artifacts do not match anomalyRefs",
+        ));
+    }
+    let by_artifact: BTreeMap<&str, &str> = links
+        .iter()
+        .map(|link| (link.artifact.as_str(), link.anomaly_ref.as_str()))
+        .collect();
+    artifacts
+        .iter()
+        .map(|artifact| {
+            if !by_artifact.contains_key(artifact.as_str()) {
+                return Err(refused(
+                    adapter,
+                    format!("crash {artifact:?} has no anomalyRef"),
+                ));
+            }
+            let mut finding = Finding::new(format!("libfuzzer-crash:{artifact}"));
+            finding.path = Some(artifact.clone());
+            Ok(finding)
+        })
+        .collect()
+}
+
+fn tokens(line: &str) -> BTreeMap<&str, &str> {
+    let mut words = line.split_ascii_whitespace();
+    let mut values = BTreeMap::new();
+    while let Some(token) = words.next() {
+        let Some((key, value)) = token.split_once(':') else {
+            continue;
+        };
+        let value = if value.is_empty() {
+            words.next().unwrap_or("")
+        } else {
+            value
+        };
+        if !value.is_empty() {
+            values.insert(key, value);
+        }
+    }
+    values
+}
+
+fn metric(name: &str, value: u64) -> CoverageMetric {
+    CoverageMetric {
+        name: name.to_owned(),
+        value,
+    }
+}
+
+fn qualified_ref(value: &str) -> bool {
+    value
+        .strip_prefix("ix://")
+        .is_some_and(|target| !blank(target) && target.trim() == target)
+}
+
+fn blank(value: &str) -> bool {
+    value.trim().is_empty()
+}
+
+fn refused(adapter: &'static str, reason: impl Into<String>) -> EvidenceError {
+    EvidenceError::adapter(adapter, reason)
+}

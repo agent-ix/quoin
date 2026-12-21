@@ -28,6 +28,7 @@ mod osv_scanner;
 mod registry;
 mod sarif;
 mod sbom;
+mod security_testing;
 
 pub use agent_eval::parse_agent_eval;
 pub use audit_script::parse_audit_script;
@@ -48,6 +49,9 @@ pub use registry::{
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
 pub use sbom::{DeclaredLicence, SbomComponent, parse_sbom, read_components};
+pub use security_testing::{
+    parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
+};
 
 use crate::types::RunEntry;
 
@@ -128,4 +132,6 @@ pub struct FindingResult {
     /// The symbols of the components the scan evaluated, set by an adapter whose
     /// tool evaluates a stated inventory (FR-034-AC-27). `None` claims nothing.
     pub evaluated: Option<Vec<String>>,
+    /// Typed penetration-test or fuzzing campaign context.
+    pub security_test: Option<crate::types::SecurityTestEvidence>,
 }

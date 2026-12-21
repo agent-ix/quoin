@@ -415,6 +415,9 @@ pub enum RecordPayload {
         /// How many rules the scanner reported evaluating.
         #[serde(skip_serializing_if = "Option::is_none")]
         rules_evaluated: Option<u64>,
+        /// Penetration-test or fuzzing campaign details and record links.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        security_test: Option<quoin_evidence::types::SecurityTestEvidence>,
     },
 }
 

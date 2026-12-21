@@ -332,27 +332,22 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .map_or(0, Vec::len);
     let findings = reported.as_array().map_or(0, Vec::len);
     let rendered = if arguments.get_flag("json") {
-        let mut output = serde_json::json!({
-            "findings": reported,
-            "healthy": report.get("healthy"),
-            "unevaluated": report.get("unevaluated"),
-            "independence": audited.payload.get("independence"),
-        });
-        // Present only under `--class-policy` (FR-160-AC-1).
-        if let (Some(object), Some(class)) = (output.as_object_mut(), report.get("classReport")) {
-            object.insert("classReport".to_owned(), class.clone());
-            object.insert(
-                "unclassified".to_owned(),
-                serde_json::json!(unassigned(class)),
-            );
-            object.insert(
-                "classIndependence".to_owned(),
-                report.get("classIndependence").cloned().unwrap_or_default(),
-            );
-        }
-        serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+        serde_json::to_string_pretty(&json_report(
+            report,
+            reported,
+            audited
+                .payload
+                .get("independence")
+                .unwrap_or(&serde_json::Value::Null),
+            &assembled.store_inputs,
+        ))
+        .map_err(|error| error.to_string())?
     } else {
-        render_text(report, reported)?
+        let mut rendered = render_text(report, reported)?;
+        rendered.push_str(&render_security_tests(&security_test_records(
+            &assembled.store_inputs,
+        )));
+        rendered
     };
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
@@ -365,6 +360,76 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
             audited.outcome
         },
     })
+}
+
+#[implements("FR-271-AC-4")]
+fn json_report(
+    report: &serde_json::Value,
+    findings: &serde_json::Value,
+    independence: &serde_json::Value,
+    store_inputs: &serde_json::Value,
+) -> serde_json::Value {
+    let mut output = serde_json::json!({
+        "findings": findings,
+        "healthy": report.get("healthy"),
+        "unevaluated": report.get("unevaluated"),
+        "independence": independence,
+        "securityTests": security_test_records(store_inputs),
+    });
+    // Present only under `--class-policy` (FR-160-AC-1).
+    if let (Some(object), Some(class)) = (output.as_object_mut(), report.get("classReport")) {
+        object.insert("classReport".to_owned(), class.clone());
+        object.insert("unclassified".to_owned(), serde_json::json!(unassigned(class)));
+        object.insert(
+            "classIndependence".to_owned(),
+            report.get("classIndependence").cloned().unwrap_or_default(),
+        );
+    }
+    output
+}
+
+#[implements("FR-271-AC-4")]
+fn security_test_records(store_inputs: &serde_json::Value) -> Vec<serde_json::Value> {
+    store_inputs
+        .get("scans")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|scan| scan.get("securityTest").is_some_and(|test| !test.is_null()))
+        .map(|scan| {
+            serde_json::json!({
+                "suite": scan.get("suite"),
+                "tool": scan.get("tool"),
+                "timestamp": scan.get("timestamp"),
+                "securityTest": scan.get("securityTest"),
+                "findings": scan.get("findings"),
+            })
+        })
+        .collect()
+}
+
+#[implements("FR-271-AC-4")]
+fn render_security_tests(records: &[serde_json::Value]) -> String {
+    if records.is_empty() {
+        return String::new();
+    }
+    let mut rendered = String::from("\nSecurity testing evidence:\n");
+    for record in records {
+        let suite = record
+            .get("suite")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown suite");
+        let Some(test) = record.get("securityTest") else {
+            continue;
+        };
+        let kind = test
+            .get("testType")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown");
+        rendered.push_str(&format!("- {suite}: {kind}\n"));
+        rendered.push_str(&format!("  {}\n", test));
+    }
+    rendered
 }
 
 /// Whether the class policy the audit ran under asks for class findings to

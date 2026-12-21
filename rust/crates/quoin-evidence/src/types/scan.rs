@@ -13,6 +13,91 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::SuiteId;
 
+/// Typed context carried by a security testing scan (FR-116).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "testType", rename_all = "kebab-case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SecurityTestEvidence {
+    /// A penetration-test engagement and its linked finding records.
+    PenTest {
+        /// The systems or boundaries in scope.
+        scope: Vec<String>,
+        /// The person or organization that performed the test.
+        tester: String,
+        /// Whether the tester was independent of the implementation team.
+        independent: bool,
+        /// Zoned UTC start instant.
+        started_at: String,
+        /// Zoned UTC end instant, strictly after `started_at`.
+        ended_at: String,
+        /// Vulnerability references and the retest state for each finding.
+        findings: Vec<PenTestFindingEvidence>,
+    },
+    /// A fuzzing campaign and its reported metrics and anomaly links.
+    Fuzzing {
+        /// Fuzz target under test.
+        target: String,
+        /// Harness used by the target.
+        harness: String,
+        /// Positive wall-clock duration in seconds.
+        duration_seconds: u64,
+        /// Corpus identifier or immutable artifact reference.
+        corpus: String,
+        /// Coverage values exactly as the producer reported them.
+        coverage: Vec<CoverageMetric>,
+        /// Crash artifact to anomaly record link.
+        crashes: Vec<FuzzCrashEvidence>,
+    },
+}
+
+/// One penetration-test finding and its explicitly declared vulnerability link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PenTestFindingEvidence {
+    /// Finding identity in the report.
+    pub finding_id: String,
+    /// Qualified vulnerability record reference.
+    pub vulnerability_ref: String,
+    /// Retest state from the report.
+    pub retest: RetestState,
+}
+
+/// One producer-reported fuzz coverage metric.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CoverageMetric {
+    /// Metric name, such as `edges` or `features`.
+    pub name: String,
+    /// Non-negative count reported by the fuzzer.
+    pub value: u64,
+}
+
+/// One fuzz crash artifact and its explicitly declared anomaly link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FuzzCrashEvidence {
+    /// Crash artifact name as reported by the producer.
+    pub artifact: String,
+    /// Qualified anomaly record reference.
+    pub anomaly_ref: String,
+}
+
+/// Retest state reported for a penetration-test finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum RetestState {
+    /// No retest has been recorded.
+    NotRetested,
+    /// The finding remains open after retest.
+    Open,
+    /// The finding was closed by retest.
+    Closed,
+}
+
 /// One scanner result, transcribed.
 ///
 /// `severity` is the scanner's own word, never normalized (FR-034-CON-2).
@@ -86,6 +171,9 @@ pub struct FindingRecord {
     /// nothing about coverage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evaluated: Option<Vec<String>>,
+    /// Penetration-test or fuzzing campaign context, when applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_test: Option<SecurityTestEvidence>,
 }
 
 #[cfg(test)]

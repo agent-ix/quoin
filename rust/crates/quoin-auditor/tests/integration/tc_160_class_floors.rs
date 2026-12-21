@@ -795,6 +795,7 @@ fn a_bound_scan_record_of_the_kind_satisfies_a_required_method() {
         rules_evaluated: Some(3),
         findings: Vec::new(),
         evaluated: None,
+        security_test: None,
     };
     input.scans = Some(vec![scan("mutation-run")]);
     assert_eq!(

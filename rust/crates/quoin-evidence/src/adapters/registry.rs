@@ -11,7 +11,7 @@
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
     contract_conformance, differential_report, entries, junit, licence_policy, osv_scanner, sarif,
-    sbom,
+    sbom, security_testing,
 };
 use crate::error::EvidenceError;
 
@@ -211,6 +211,30 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
         parse: FindingParser::Results(sarif::parse_cargo_audit),
     },
     FindingAdapter {
+        name: "pen-test",
+        summary: "Structured penetration-test evidence with scope, independence, dates and vulnerability-linked retests.",
+        tools: &["penetration test", "pen-test"],
+        parse: FindingParser::Results(security_testing::parse_pen_test),
+    },
+    FindingAdapter {
+        name: "cargo-fuzz",
+        summary: "cargo-fuzz campaign envelope with native libFuzzer output and explicit anomaly links.",
+        tools: &["cargo-fuzz", "cargo fuzz"],
+        parse: FindingParser::Results(security_testing::parse_cargo_fuzz),
+    },
+    FindingAdapter {
+        name: "libfuzzer",
+        summary: "libFuzzer campaign envelope with native output and explicit anomaly links.",
+        tools: &["libfuzzer"],
+        parse: FindingParser::Results(security_testing::parse_libfuzzer),
+    },
+    FindingAdapter {
+        name: "afl++",
+        summary: "AFL++ campaign envelope with native fuzzer_stats and explicit anomaly links.",
+        tools: &["afl++", "aflplusplus", "afl-fuzz"],
+        parse: FindingParser::Results(security_testing::parse_afl_plus_plus),
+    },
+    FindingAdapter {
         name: "cargo-deny",
         summary: "cargo deny --format json check — advisory, ban, licence and source diagnostics.",
         tools: &["cargo-deny", "cargo deny"],
@@ -342,6 +366,10 @@ mod tests {
                 "sarif",
                 "audit-script",
                 "cargo-audit",
+                "pen-test",
+                "cargo-fuzz",
+                "libfuzzer",
+                "afl++",
                 "cargo-deny",
                 "osv-scanner",
                 "licence-policy",

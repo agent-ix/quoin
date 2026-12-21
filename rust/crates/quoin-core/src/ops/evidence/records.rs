@@ -161,6 +161,7 @@ fn recording_warning(
 
 /// The finding-shaped half of [`record`]: write the scan, then bind what it
 /// discharges unless the scan was vacuous.
+#[implements("FR-116-AC-4")]
 fn record_scan(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::FindingAdapter,
@@ -210,6 +211,7 @@ fn record_scan(
                 rules_evaluated: result.rules_evaluated,
                 findings: result.findings.clone(),
                 evaluated: result.evaluated.clone(),
+                security_test: result.security_test.clone(),
             },
         )
         .map_err(|e| map_error(&e, op))?;
@@ -254,6 +256,7 @@ fn record_scan(
             unknown,
             vacuous,
             rules_evaluated: result.rules_evaluated,
+            security_test: result.security_test,
         })
     })
 }

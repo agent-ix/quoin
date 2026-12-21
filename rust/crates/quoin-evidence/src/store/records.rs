@@ -10,6 +10,7 @@
 //! would have three places for the ordering defect agent-ix/quoin#104 fixed to
 //! come back to.
 
+use ix_trace_rs::implements;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -21,7 +22,9 @@ use crate::paths::{
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::timestamp::{TimestampKey, parse_timestamp};
-use crate::types::{FindingRecord, MockInspectionRecord, RunRecord, STORE_SCHEMA_VERSION};
+use crate::types::{
+    FindingRecord, MockInspectionRecord, RunRecord, STORE_SCHEMA_VERSION, SecurityTestEvidence,
+};
 
 /// What the store orders records by: the caller's timestamp, then the file name.
 ///
@@ -197,8 +200,104 @@ impl StoredRecord for FindingRecord {
                 identity(Self::LABEL, &format!("evaluated[{index}]"), symbol)?;
             }
         }
+        validate_security_test(self)?;
         Ok(())
     }
+}
+
+#[implements("FR-116-AC-5")]
+fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
+    let Some(evidence) = &record.security_test else {
+        return Ok(());
+    };
+    match evidence {
+        SecurityTestEvidence::PenTest {
+            scope,
+            tester,
+            started_at,
+            ended_at,
+            findings,
+            ..
+        } => {
+            if scope.is_empty()
+                || scope.iter().any(|value| value.trim().is_empty())
+                || scope
+                    .iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    != scope.len()
+                || tester.trim().is_empty()
+                || !matches!(
+                    (parse_timestamp(started_at), parse_timestamp(ended_at)),
+                    (Some(start), Some(end)) if start < end
+                )
+                || findings.len() != record.findings.len()
+            {
+                return Err(invalid(
+                    "scan record",
+                    "securityTest.penTest: incomplete context, invalid date order, or finding count mismatch",
+                ));
+            }
+            let mut ids = std::collections::BTreeSet::new();
+            for finding in findings {
+                if finding.finding_id.trim().is_empty()
+                    || !finding.vulnerability_ref.starts_with("ix://")
+                    || !ids.insert(&finding.finding_id)
+                    || !record
+                        .findings
+                        .iter()
+                        .any(|scan_finding| scan_finding.rule_id == finding.finding_id)
+                {
+                    return Err(invalid(
+                        "scan record",
+                        "securityTest.penTest.findings: invalid or unmatched vulnerability link",
+                    ));
+                }
+            }
+        }
+        SecurityTestEvidence::Fuzzing {
+            target,
+            harness,
+            duration_seconds,
+            corpus,
+            coverage,
+            crashes,
+        } => {
+            let mut metric_names = std::collections::BTreeSet::new();
+            let mut artifacts = std::collections::BTreeSet::new();
+            if target.trim().is_empty()
+                || harness.trim().is_empty()
+                || *duration_seconds == 0
+                || corpus.trim().is_empty()
+                || coverage.is_empty()
+                || coverage.iter().any(|metric| {
+                    metric.name.trim().is_empty() || !metric_names.insert(&metric.name)
+                })
+                || crashes.len() != record.findings.len()
+            {
+                return Err(invalid(
+                    "scan record",
+                    "securityTest.fuzzing: incomplete context, duplicate metric, or crash count mismatch",
+                ));
+            }
+            for crash in crashes {
+                if crash.artifact.trim().is_empty()
+                    || !crash.anomaly_ref.starts_with("ix://")
+                    || !artifacts.insert(&crash.artifact)
+                    || !record
+                        .findings
+                        .iter()
+                        .any(|finding| finding.path.as_deref() == Some(crash.artifact.as_str()))
+                {
+                    return Err(invalid(
+                        "scan record",
+                        "securityTest.fuzzing.crashes: invalid or unmatched anomaly link",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 impl StoredRecord for MockInspectionRecord {

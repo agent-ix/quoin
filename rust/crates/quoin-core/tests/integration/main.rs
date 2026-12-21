@@ -22,6 +22,7 @@ mod tc_961_measurement_verify;
 mod tc_fr050_quoin_decision_reconciliation;
 mod tc_fr096_boundary_constraints;
 mod tc_fr096_refusals;
+mod tc_fr116_security_testing;
 mod tc_fr117_semantic_module_architecture;
 mod tc_fr188_verifier_stdin_broken_pipe;
 mod tc_library_containment;

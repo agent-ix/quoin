@@ -760,6 +760,7 @@ fn tc_plat_1794_record_intake_refuses_dirty_ids_and_writes_healthy_run_scan_and_
         rules_evaluated: Some(1),
         findings: vec![Finding::new("")],
         evaluated: None,
+        security_test: None,
     };
     let mut store = MemoryEvidence::new();
     assert!(write_scan(&mut store, &invalid_scan).is_err());
