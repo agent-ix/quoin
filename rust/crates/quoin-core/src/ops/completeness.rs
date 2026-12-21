@@ -12,7 +12,7 @@
 //! which frontmatter schemas a manifest names before it reads them, rather than
 //! guessing at the module layout — that layout is a rule this crate owns.
 //!
-//! [`read_frontmatter`] is here and not in `ops::assurance` for the reason
+//! [`read_frontmatter`] is here and not in `quoin-compliance` for the reason
 //! `bundle.rs` gives: ONE reader serves both the completeness sweep (FR-037) and
 //! the assurance case view (FR-040), and a second reader over the same files
 //! would drift.
@@ -149,7 +149,7 @@ pub fn read_frontmatter(request: &serde_json::Value) -> Result<Response, CoreErr
 /// roughly 350 markdown files — plus every module manifest and the frontmatter
 /// schemas it names. 16 MiB is past anything a real corpus produces and still
 /// refuses a stream. Deliberately the same ceiling as
-/// [`MAX_BUILD_CASE_BYTES`](crate::ops::assurance::MAX_BUILD_CASE_BYTES): the
+/// same ceiling as the compliance case reader's `MAX_BUILD_CASE_BYTES`: the
 /// two operations read the same bundle, and a bundle that one accepted and the
 /// other refused would be a boundary that contradicts itself.
 pub const MAX_ASSESS_BUNDLE_BYTES: usize = 16 * 1024 * 1024;

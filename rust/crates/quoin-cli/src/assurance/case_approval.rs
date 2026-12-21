@@ -8,7 +8,7 @@ use std::process::Output;
 
 use clap::{Arg, ArgMatches};
 use ix_trace_rs::implements;
-use quoin_assurance::gsn::{GsnCase, SignedAcceptance};
+use quoin_compliance::gsn::{GsnCase, SignedAcceptance};
 use quoin_core::protocol::canonical_json;
 use quoin_core::runtime::engineering_assurance_call_offline;
 use quoin_store::attachment::sha256_hex;

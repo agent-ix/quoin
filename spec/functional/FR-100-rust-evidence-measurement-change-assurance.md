@@ -64,9 +64,12 @@ measurement model and consuming shared assurance capability from
 - `quoin-change-assurance` SHALL preserve record integrity checking, proof
   attestation and verification verdicts, including each refusal for a stale,
   tampered or mismatched record.
-- `quoin-auditor` SHALL carry both audit and advisory behaviour in one crate,
-  and `quoin-assurance` and `quoin-graph-analysis` SHALL preserve the assurance
-  case view and the read-only graph analysis.
+- `quoin-auditor` SHALL carry both audit and advisory behaviour in one crate.
+- `quoin-assurance` SHALL preserve approval checking, matrix construction and
+  generic evidence verification. `quoin-compliance` SHALL preserve the
+  assurance-case view, authored-argument operations, clause-discharge
+  operations and verification that consumes a discharge report.
+- `quoin-graph-analysis` SHALL preserve the read-only graph analysis.
 - The measurement crates SHALL preserve the existing measurement-record
   capability: collection validation against an active MeasurementPlan, the
   retained record envelopes, comparison, reporting, portfolio rendering and the
@@ -123,6 +126,8 @@ successful report.
 | FR-100-AC-9 | An interrupted record write leaves no torn record readable and no orphaned temporary file after the next run, and concurrent writes to one store root produce a readable store with every completed record intact. | Test |
 | FR-100-AC-10 | The store JCS adapter and native boundary encoder emit the literal RFC 8785 bytes for supplementary-plane versus BMP member names, integer-shaped names, negative zero, integral floats, and exponent thresholds; their output is unchanged by `serde_json/preserve_order`. | Test |
 | FR-100-AC-11 | Existing RFC 8785 serialization vectors remain byte-identical after encoder adoption. Assurance-record identifiers are opaque UUIDs, with all affected stored identifiers, paths and citations listed before landing. The pretty form remains display/storage only. | Test |
+| FR-100-AC-12 | Every Rust workspace crate has exactly one role in the workspace role map, and a check fails when any spec or evidence crate reaches a compliance crate through the all-features dependency graph; `quoin-cli` is the named exception until Split 2. | Test |
+| FR-100-AC-13 | The core runtime exposes a typed caller-supplied operation extension, and both `quoin-cli` and `quoin-soup` compose compliance operations through the same extension while preserving each operation's existing payloads, diagnostics and exit status. | Test |
 
 ## Dependencies
 

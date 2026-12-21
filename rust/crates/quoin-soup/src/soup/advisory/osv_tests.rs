@@ -329,7 +329,7 @@ fn osv_dispositions_resolve_only_when_attested_after_the_scan() {
     };
     assert_eq!(
         fact.decision,
-        quoin_assurance::DispositionDecision::AcceptedRisk
+        quoin_compliance::DispositionDecision::AcceptedRisk
     );
     assert_eq!(fact.rationale, "no reachable path");
     assert_eq!(fact.approval_ref, "approval://CAB-7");

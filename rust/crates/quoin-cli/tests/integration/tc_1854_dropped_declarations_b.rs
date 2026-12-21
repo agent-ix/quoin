@@ -394,7 +394,7 @@ fn assurance(scope: &Scope) -> Output {
         .unwrap()
 }
 
-#[trace("FR-029-AC-21")]
+#[trace("FR-029-AC-21", "FR-100-AC-13")]
 #[test]
 fn assurance_over_a_dropped_declaration_is_refused() {
     let scope = Scope::new();
@@ -402,7 +402,7 @@ fn assurance_over_a_dropped_declaration_is_refused() {
     assert_refused(&assurance(&scope));
 }
 
-#[trace("FR-029-AC-23")]
+#[trace("FR-029-AC-23", "FR-100-AC-13")]
 #[test]
 fn assurance_without_a_dropped_declaration_answers_its_case() {
     let scope = Scope::new();

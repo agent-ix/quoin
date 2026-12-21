@@ -8,9 +8,10 @@
 //! Rust-to-Rust subprocess and its JSON reparse.
 
 use ix_trace_rs::implements;
+use quoin_compliance::runtime::dispatch;
 use quoin_core::error::{CoreError, CoreErrorCode};
 use quoin_core::protocol::Response;
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_core::runtime::RuntimeSettings;
 
 use crate::invocation;
 

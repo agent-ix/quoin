@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use ix_trace_rs::implements;
-use quoin_assurance::{RequirementsMapping, RmmCompliance};
+use quoin_compliance::{RequirementsMapping, RmmCompliance};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -206,7 +206,7 @@ fn render(source: &RmmSource) -> Result<Generated, SourceFailure> {
 mod tests {
     use super::*;
     use ix_trace_rs::trace;
-    use quoin_assurance::{
+    use quoin_compliance::{
         DischargeChecks, PackIndexEntry, PackRequirementsMapping,
         PackRequirementsMappingSchemaVersion, build_requirements_mapping,
         discharge_report_from_store,

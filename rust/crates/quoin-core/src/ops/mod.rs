@@ -7,7 +7,6 @@
 //! function (quoin#373). One module per domain; one entry per operation in
 //! [`crate::dispatch`].
 
-pub mod assurance;
 pub mod auditor;
 pub mod catalog;
 pub mod change_assurance;
@@ -34,7 +33,7 @@ use crate::error::{CoreError, CoreErrorCode};
 /// # Errors
 ///
 /// [`CoreErrorCode::Io`] when the parsed request cannot be re-serialised.
-pub(crate) fn request_size(request: &serde_json::Value) -> Result<usize, CoreError> {
+pub fn request_size(request: &serde_json::Value) -> Result<usize, CoreError> {
     Ok(serde_json::to_vec(request)
         .map_err(|e| CoreError::new(CoreErrorCode::Io, e.to_string()))?
         .len())
@@ -42,14 +41,11 @@ pub(crate) fn request_size(request: &serde_json::Value) -> Result<usize, CoreErr
 
 /// The one refusal shape every whole-request bound raises.
 ///
-/// The LIMIT is a parameter and not a constant baked in per domain: this
-/// function stood twice, once in `ops::assurance` and once in
-/// `ops::completeness`, identical but for the constant each closed over, and a
-/// third domain would have written it a third time. The context keys are the
-/// caller-visible contract — `tc_445_103` asserts `observed_bytes` is present
+/// The limit is a parameter instead of a constant baked into each domain.
+/// The context keys are caller-visible: `tc_445_103` asserts `observed_bytes` is present
 /// and `stream` is not, because a domain refusal is not a stream refusal — so
 /// there is one place they are spelled.
-pub(crate) fn refusal(op: &'static str, limit: usize, size: usize) -> CoreError {
+pub fn refusal(op: &'static str, limit: usize, size: usize) -> CoreError {
     CoreError::new(CoreErrorCode::Refused, "request exceeds the accepted size")
         .with_context("op", op)
         .with_context("limit_bytes", limit.to_string())

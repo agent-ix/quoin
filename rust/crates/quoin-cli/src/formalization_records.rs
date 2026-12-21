@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use engineering_assurance::evidence::EvidenceEnvelope;
 use filament_contract_model::{PackageId, SourceIdentity, SourceLocation, SourceSpan};
-use quoin_assurance::FormalizationRecordView;
+use quoin_compliance::FormalizationRecordView;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -391,7 +391,7 @@ fn text_field<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
 mod tests {
     use super::read_and_join;
     use ix_trace_rs::trace;
-    use quoin_assurance::FormalizationRecordView;
+    use quoin_compliance::FormalizationRecordView;
     use serde_json::json;
 
     fn item<T>(items: &[T], index: usize) -> &T {
@@ -418,7 +418,7 @@ mod tests {
     }
 
     fn rendered(records: &[FormalizationRecordView]) -> String {
-        let case: quoin_assurance::RenderableCase = serde_json::from_value(json!({
+        let case: quoin_compliance::RenderableCase = serde_json::from_value(json!({
             "claims": [],
             "unreachable": [],
             "unreadable": [],
@@ -426,7 +426,7 @@ mod tests {
             "formalizationRecords": records
         }))
         .expect("validated formalization records render");
-        quoin_assurance::render_case(&case)
+        quoin_compliance::render_case(&case)
     }
 
     fn join(

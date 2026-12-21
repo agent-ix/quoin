@@ -10,24 +10,35 @@
 
 use std::io::Read;
 
+use ix_trace_rs::implements;
+
 use crate::capabilities::Capabilities;
 use crate::error::{CoreError, CoreErrorCode};
-use crate::ops::evidence;
 use crate::protocol::{MAX_REQUEST_BYTES, Response};
 
-/// Every operation this build answers, in the wire spelling.
+/// A caller-supplied operation set composed with the core dispatcher.
+///
+/// Compliance operations live outside `quoin-core`, while the shared runtime
+/// owns the capability grant and protocol types. An extension declares the
+/// operation spellings it handles and receives the same request and grant.
+pub trait OperationExtension {
+    /// Operation spellings handled by this extension.
+    fn operations(&self) -> &'static [&'static str];
+
+    /// Dispatch one spelling declared by [`OperationExtension::operations`].
+    fn dispatch(
+        &self,
+        operation: &str,
+        request: &serde_json::Value,
+        capabilities: &Capabilities<'_>,
+    ) -> Result<Response, CoreError>;
+}
+
+/// Every operation spelling the native build exposes, including extensions.
 ///
 /// Exposed so a caller — and the native fixture suite — can enumerate the surface
 /// rather than discover it by trying names.
 pub const OPERATIONS: &[&str] = &[
-    "assurance.build_authored_argument",
-    "assurance.build_case",
-    "assurance.build_discharge",
-    "assurance.parse_argument",
-    "assurance.render_authored_argument",
-    "assurance.render_case",
-    "assurance.render_discharge",
-    "assurance.requirement_of",
     "auditor.advise",
     "auditor.audit",
     "auditor.vocabulary",
@@ -47,7 +58,6 @@ pub const OPERATIONS: &[&str] = &[
     "config.resolve_org",
     "config.unresolved_org_message",
     "core.ping",
-    "evidence.approval_subject",
     "evidence.audit_inputs",
     "evidence.gc",
     "evidence.inspect_mocks",
@@ -55,15 +65,10 @@ pub const OPERATIONS: &[&str] = &[
     "evidence.parse_policy",
     "evidence.parse_results",
     "evidence.record",
-    "evidence.discharge_report",
-    "evidence.inward_completeness",
     "evidence.record_customer_artifact",
-    "evidence.record_discharge",
     "evidence.record_experiment",
     "evidence.record_operational",
     "evidence.record_scenario",
-    "evidence.pack_requirements_matrix",
-    "evidence.requirements_matrix",
     "evidence.store_facts",
     "evidence.trust_assessments",
     "evidence.trust_decision",
@@ -123,26 +128,32 @@ pub fn dispatch(
     request: &serde_json::Value,
     capabilities: &Capabilities<'_>,
 ) -> Result<Response, CoreError> {
+    dispatch_core(op, request, capabilities)
+}
+
+/// Route a request through a caller-supplied extension, then the core table.
+#[implements("FR-100-AC-13")]
+pub fn dispatch_with_extension(
+    op: &str,
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+    extension: &dyn OperationExtension,
+) -> Result<Response, CoreError> {
+    if extension.operations().contains(&op) {
+        return extension.dispatch(op, request, capabilities);
+    }
+    dispatch_core(op, request, capabilities)
+}
+
+fn dispatch_core(
+    op: &str,
+    request: &serde_json::Value,
+    capabilities: &Capabilities<'_>,
+) -> Result<Response, CoreError> {
     match op {
-        "assurance.requirement_of" => crate::ops::assurance::requirement_of(request),
-        "assurance.build_case" => crate::ops::assurance::build_case(request),
         "matrix.build" => crate::ops::matrix::build(request),
-        "assurance.render_case" => crate::ops::assurance::render_case(request),
-        "assurance.parse_argument" => crate::ops::assurance::parse_argument(request),
         "config.resolve_org" => crate::ops::config::resolve_org(request),
         "config.unresolved_org_message" => crate::ops::config::unresolved_org_message(request),
-        "assurance.build_authored_argument" => {
-            crate::ops::assurance::build_authored_argument(request, capabilities)
-        }
-        "assurance.render_authored_argument" => {
-            crate::ops::assurance::render_authored_argument(request)
-        }
-        "assurance.build_discharge" => {
-            crate::ops::assurance::build_discharge(request, capabilities)
-        }
-        "assurance.render_discharge" => {
-            crate::ops::assurance::render_discharge(request, capabilities)
-        }
         "change_assurance.intake" => crate::ops::change_assurance::intake(request, capabilities),
         "change_assurance.prepare_attestation" => {
             crate::ops::change_assurance::prepare_attestation(request)
@@ -183,12 +194,6 @@ pub fn dispatch(
         "evidence.record_experiment" => {
             crate::ops::evidence::record_experiment(request, capabilities)
         }
-        "evidence.approval_subject" => evidence::approval_subject(request),
-        "evidence.record_discharge" => evidence::record_discharge(request, capabilities),
-        "evidence.discharge_report" => evidence::discharge_report(request, capabilities),
-        "evidence.inward_completeness" => evidence::inward_completeness(request, capabilities),
-        "evidence.pack_requirements_matrix" => evidence::pack_matrix(request, capabilities),
-        "evidence.requirements_matrix" => evidence::requirements_matrix(request, capabilities),
         "evidence.record_customer_artifact" => {
             crate::ops::evidence::record_customer_artifact(request, capabilities)
         }

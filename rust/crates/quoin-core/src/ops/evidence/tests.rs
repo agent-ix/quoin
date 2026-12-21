@@ -298,17 +298,11 @@ fn a_store_that_cannot_be_read_is_refused_not_reported_as_empty() {
 
 ///
 /// A missing host is this build's fault, not the caller's: Internal (4), never
-/// Refused (2). Every host-taking operation is driven, because the mapping is
-/// per-operation code.
+/// Refused (2). Every core-owned host-taking operation is driven, because the
+/// mapping is per-operation code.
 #[test]
 fn an_operation_dispatched_without_a_host_is_an_internal_fault_not_a_refusal() {
     let none = Capabilities::none();
-    let binding = json!({
-        "schemaVersion": "clause-binding-v1",
-        "clauseSet": {"authority": "quire", "id": "spec", "version": "1"},
-        "context": {},
-        "clauses": []
-    });
     let cases: Vec<(&str, Result<Response, CoreError>)> = vec![
         ("evidence.gc", gc(&json!({"repo": "/r"}), &none)),
         (
@@ -342,34 +336,6 @@ fn an_operation_dispatched_without_a_host_is_an_internal_fault_not_a_refusal() {
             record_operational(&json!({"repo": "/r", "document": {}}), &none),
         ),
         (
-            "evidence.record_discharge",
-            record_discharge(
-                &json!({"repo": "/r", "binding": binding, "facts": []}),
-                &none,
-            ),
-        ),
-        (
-            "evidence.inward_completeness",
-            inward_completeness(
-                &json!({"repo": "/r", "binding": binding, "asOf": "2026-01-01T00:00:00Z"}),
-                &none,
-            ),
-        ),
-        (
-            "evidence.discharge_report",
-            discharge_report(
-                &json!({"repo": "/r", "binding": binding, "asOf": "2026-01-01T00:00:00Z"}),
-                &none,
-            ),
-        ),
-        (
-            "evidence.requirements_matrix",
-            requirements_matrix(
-                &json!({"repo": "/r", "binding": binding, "asOf": "2026-01-01T00:00:00Z"}),
-                &none,
-            ),
-        ),
-        (
             "evidence.record_scenario",
             record_scenario(&json!({"repo": "/r", "document": {}}), &none),
         ),
@@ -383,9 +349,9 @@ fn an_operation_dispatched_without_a_host_is_an_internal_fault_not_a_refusal() {
 }
 
 ///
-/// Every bound refuses BEFORE the host is consulted. The host panics if it is
-/// reached, so a bound applied after the store was opened fails here rather
-/// than passing with a remark.
+/// Every core-owned evidence bound refuses BEFORE the host is consulted. The
+/// host panics if it is reached, so a bound applied after the store was opened
+/// fails here rather than passing with a remark.
 #[test]
 fn tc_412_each_bound_refuses_before_the_host_is_consulted() {
     let host = RefusingHost;
@@ -419,26 +385,6 @@ fn tc_412_each_bound_refuses_before_the_host_is_consulted() {
                 &json!({"repo": filler(MAX_AUDIT_INPUTS_BYTES)}),
                 &capabilities,
             ),
-        ),
-        (
-            "evidence.record_discharge",
-            MAX_DISCHARGE_BYTES,
-            record_discharge(&json!({"repo": filler(MAX_DISCHARGE_BYTES)}), &capabilities),
-        ),
-        (
-            "evidence.inward_completeness",
-            MAX_DISCHARGE_BYTES,
-            inward_completeness(&json!({"repo": filler(MAX_DISCHARGE_BYTES)}), &capabilities),
-        ),
-        (
-            "evidence.discharge_report",
-            MAX_DISCHARGE_BYTES,
-            discharge_report(&json!({"repo": filler(MAX_DISCHARGE_BYTES)}), &capabilities),
-        ),
-        (
-            "evidence.requirements_matrix",
-            MAX_DISCHARGE_BYTES,
-            requirements_matrix(&json!({"repo": filler(MAX_DISCHARGE_BYTES)}), &capabilities),
         ),
         (
             "evidence.record_customer_artifact",
@@ -609,37 +555,6 @@ fn tc_458_the_assurance_family_round_trips_through_its_wire_spelling() {
     assert_eq!(AssuranceFamily::from_op("evidence.record"), None);
 }
 
-/// A pack that passes the pack check but fails to load when its sets are
-/// evaluated is refused with the refusal status, naming the set and the load
-/// error, and nothing is read from the store (FR-140-AC-8).
-#[trace("FR-140-AC-8")]
-#[test]
-fn tc_1488_101_a_pack_that_fails_to_load_after_the_pack_check_is_refused_whole() {
-    use crate::capabilities::Capabilities;
-    use crate::error::CoreErrorCode;
-    use crate::ops::modules::FakeHost;
-
-    let mut modules = FakeHost::with_module("alpha");
-    modules.packs = vec![("alpha", Ok(true))];
-    modules.evaluation_error = Some("example.invalid/rules@2: malformed clause");
-    let capabilities = Capabilities {
-        modules: Some(&modules),
-        evidence: Some(&RefusingHost),
-        ..Capabilities::none()
-    };
-    let error = pack_matrix(
-        &json!({"pack": "alpha", "repo": "/r", "asOf": "2026-08-15T00:00:00Z"}),
-        &capabilities,
-    )
-    .unwrap_err();
-    assert_eq!(error.code, CoreErrorCode::Refused);
-    assert_eq!(error.outcome().code(), 2);
-    let message = error.to_string();
-    assert!(message.contains("example.invalid/rules@2"), "{message}");
-    assert!(message.contains("alpha"), "{message}");
-    assert!(!message.contains("SENTINEL"), "{message}");
-}
-
 const SYFT_LICENCES: &str =
     include_str!("../../../../quoin-evidence/tests/fixtures/licence-npm.syft.cdx.json");
 const LICENCE_POLICY: &str = "format: licence-policy-v1\nallow: [MIT]\ndeny: [GPL-3.0-only]\nban:\n  - purl: pkg:npm/fx-vale\n";
@@ -761,233 +676,4 @@ fn tc_1671_032_policy_on_any_other_adapter_is_refused() {
         );
     }
     assert_eq!(stored_paths(&host), [] as [std::string::String; 0]);
-}
-
-fn discharge_binding() -> serde_json::Value {
-    json!({
-        "schemaVersion": "clause-binding-v1",
-        "clauseSet": {"authority": "example.invalid", "id": "rules", "version": "1"},
-        "context": {},
-        "clauses": [{"clauseId": "C-1", "force": "mandatory", "outcome": "binding",
-                     "reasons": [], "expectedOutputs": []}],
-    })
-}
-
-fn run_fact(reference: &str) -> serde_json::Value {
-    json!({
-        "kind": "direct", "clauseId": "C-1", "evidenceRefs": [reference],
-        "attestation": {"attestedBy": "alice", "authority": "lead",
-                        "attestedAt": "2026-08-01T00:00:00Z",
-                        "expiresAt": "2026-09-01T00:00:00Z"},
-    })
-}
-
-/// An installed module declaring the clause set of [`discharge_binding`]:
-/// `C-1` expects nothing and needs no approval.
-fn module_declaring_the_rules() -> crate::ops::modules::FakeHost {
-    let mut modules = crate::ops::modules::FakeHost::with_module("rules-pack");
-    modules.policies = vec![(
-        quoin_quire::ClauseSetRef {
-            authority: quoin_quire::ClauseSetAuthority::new("example.invalid").unwrap(),
-            id: quoin_quire::ClauseSetId::new("rules").unwrap(),
-            version: quoin_quire::ClauseSetVersion::new("1").unwrap(),
-        },
-        quoin_quire_types::SetPolicy::from([(
-            "C-1".to_owned(),
-            quoin_quire_types::ClausePolicy::default(),
-        )]),
-    )];
-    modules
-}
-
-fn store_with_run() -> TestHost {
-    let mut store = MemoryEvidence::new();
-    store.write("runs/SUITE-1/one.json", b"{}").unwrap();
-    TestHost::new(store)
-}
-
-/// `--facts` beside `--repo`: the request's facts are the facts, the stored
-/// ones are ignored, and the store resolves what they cite.
-#[trace("FR-211-AC-1", "FR-211-AC-14", "FR-211-AC-21")]
-#[test]
-fn a_report_from_supplied_facts_resolves_their_refs_against_the_store() {
-    let host = store_with_run();
-    let modules = module_declaring_the_rules();
-    let capabilities = Capabilities {
-        evidence: Some(&host),
-        modules: Some(&modules),
-        ..Capabilities::none()
-    };
-    let report = |facts: serde_json::Value| {
-        discharge_report(
-            &json!({"repo": "/r", "binding": discharge_binding(),
-                    "asOf": "2026-08-15T00:00:00Z", "facts": facts}),
-            &capabilities,
-        )
-        .unwrap()
-        .payload
-    };
-    let held = report(json!([run_fact("evidence://runs/SUITE-1/one")]));
-    assert_eq!(held["binding"]["direct"][0]["clauseId"], "C-1");
-
-    let missing = report(json!([run_fact("evidence://runs/SUITE-1/gone")]));
-    assert_eq!(
-        missing["binding"]["direct"].as_array().unwrap().as_slice(),
-        [] as [serde_json::Value; 0]
-    );
-    let reason = missing["binding"]["open"][0]["reason"].as_str().unwrap();
-    assert!(
-        reason.starts_with("unresolved: evidence://runs/SUITE-1/gone"),
-        "{reason}"
-    );
-
-    let none = report(json!([]));
-    assert_eq!(none["binding"]["open"][0]["reason"], "no discharge fact");
-}
-
-/// The pack matrix judges each set by the selected module's own approval
-/// policy: a recorded direct fact with no `approvalRef` is compliant while the
-/// clause needs no approval, and stops being so once the selected module
-/// declares an approval role for it.
-#[trace("FR-208-AC-1")]
-#[test]
-fn the_pack_matrix_applies_the_selected_modules_approval_policy() {
-    let host = store_with_run();
-    let mut modules = module_declaring_the_rules();
-    modules.bindings = vec![serde_json::from_value(discharge_binding()).unwrap()];
-    record_discharge(
-        &json!({"repo": "/r", "binding": discharge_binding(),
-                "facts": [run_fact("evidence://runs/SUITE-1/one")]}),
-        &Capabilities {
-            evidence: Some(&host),
-            modules: Some(&modules),
-            ..Capabilities::none()
-        },
-    )
-    .unwrap();
-
-    let row = |modules: &crate::ops::modules::FakeHost| {
-        let capabilities = Capabilities {
-            evidence: Some(&host),
-            modules: Some(modules),
-            ..Capabilities::none()
-        };
-        pack_matrix(
-            &json!({"pack": "rules-pack", "repo": "/r", "asOf": "2026-08-15T00:00:00Z"}),
-            &capabilities,
-        )
-        .unwrap()
-        .payload["report"]["matrices"][0]["rows"][0]
-            .clone()
-    };
-    assert_eq!(row(&modules)["compliance"], "compliant");
-
-    modules.policies[0].1.get_mut("C-1").unwrap().approval_roles =
-        vec!["privacy-officer".to_owned()];
-    let unapproved = row(&modules);
-    assert_eq!(unapproved["compliance"], "undischarged", "{unapproved}");
-}
-
-/// The discharge request bound is 8 MiB, written here as a number so that a
-/// change to the constant is seen: a request of exactly that size passes the
-/// bound and is judged on its content, and one byte more is refused.
-#[test]
-fn the_discharge_request_bound_is_eight_mebibytes_inclusive() {
-    const LIMIT: usize = 8_388_608;
-    let envelope = serde_json::to_vec(&json!({"fact": ""})).unwrap().len();
-    let sized = |bytes: usize| approval_subject(&json!({"fact": filler(bytes - envelope)}));
-
-    let at_limit = sized(LIMIT).unwrap_err();
-    assert_eq!(
-        at_limit.code,
-        CoreErrorCode::BadRequest,
-        "{}",
-        at_limit.message
-    );
-
-    let over = sized(LIMIT + 1).unwrap_err();
-    assert_eq!(over.code, CoreErrorCode::Refused);
-    assert_eq!(over.context["limit_bytes"], "8388608");
-    assert_eq!(over.context["observed_bytes"], "8388609");
-}
-
-/// A list holding one fact whose ref does not resolve is refused whole and
-/// nothing is written.
-#[trace("FR-211-AC-15")]
-#[test]
-fn record_discharge_refuses_the_whole_list_when_a_ref_does_not_resolve() {
-    let host = store_with_run();
-    let modules = module_declaring_the_rules();
-    let capabilities = Capabilities {
-        evidence: Some(&host),
-        modules: Some(&modules),
-        ..Capabilities::none()
-    };
-    let error = record_discharge(
-        &json!({"repo": "/r", "binding": discharge_binding(),
-                "facts": [run_fact("evidence://runs/SUITE-1/gone")]}),
-        &capabilities,
-    )
-    .unwrap_err();
-    assert_eq!(error.code, CoreErrorCode::BadRequest);
-    assert_eq!(error.context["refusal"], "discharge-facts-failed");
-    assert!(error.to_string().contains("C-1: unresolved"), "{error}");
-    assert_eq!(
-        host.store.borrow().list_directories("discharge").unwrap(),
-        [] as [std::string::String; 0]
-    );
-
-    let written = record_discharge(
-        &json!({"repo": "/r", "binding": discharge_binding(),
-                "facts": [run_fact("evidence://runs/SUITE-1/one")]}),
-        &capabilities,
-    )
-    .unwrap();
-    assert_eq!(written.payload["recorded"][0]["clauseId"], "C-1");
-}
-
-/// Verification inputs without an approval host, or with a relative path, are
-/// refused rather than ignored.
-#[trace("FR-211-AC-11")]
-#[test]
-fn approval_inputs_are_validated_and_never_silently_dropped() {
-    let host = store_with_run();
-    let capabilities = Capabilities::with_evidence(&host);
-    let request = |approval: serde_json::Value| {
-        discharge_report(
-            &json!({"repo": "/r", "binding": discharge_binding(),
-                    "asOf": "2026-08-15T00:00:00Z", "approval": approval}),
-            &capabilities,
-        )
-        .unwrap_err()
-    };
-    let relative = request(json!({"engineeringAssurance": "ea", "allowedSigners": "/s"}));
-    assert_eq!(relative.code, CoreErrorCode::BadRequest);
-    let ungranted = request(json!({"engineeringAssurance": "/ea", "allowedSigners": "/s"}));
-    assert_eq!(ungranted.code, CoreErrorCode::Io);
-}
-
-/// The subject a person signs: record id and the RFC 8785 digest of the fact
-/// without its `approvalRef`.
-#[trace("FR-211-AC-17", "FR-211-AC-18")]
-#[test]
-fn approval_subject_names_the_record_and_refuses_what_it_cannot_name() {
-    let mut fact = run_fact("evidence://runs/SUITE-1/one");
-    let plain = approval_subject(&json!({"binding": discharge_binding(), "fact": fact}))
-        .unwrap()
-        .payload;
-    assert_eq!(plain["record_id"], "example.invalid/rules/1/C-1");
-    fact["approvalRef"] = "tag-1".into();
-    let tagged = approval_subject(&json!({"binding": discharge_binding(), "fact": fact}))
-        .unwrap()
-        .payload;
-    assert_eq!(tagged["record_digest"], plain["record_digest"]);
-
-    let mut absent = run_fact("evidence://runs/SUITE-1/one");
-    absent["clauseId"] = "C-9".into();
-    for bad in [absent, json!({"kind": "direct"})] {
-        let error =
-            approval_subject(&json!({"binding": discharge_binding(), "fact": bad})).unwrap_err();
-        assert_eq!(error.code, CoreErrorCode::BadRequest);
-    }
 }

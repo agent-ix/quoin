@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
-use quoin_assurance::{
+use quoin_compliance::{
     DischargeAttestation, DischargeFact, DispositionDecision, RecordDischargeRequest,
     read_discharge_facts, validate_discharge_facts,
 };

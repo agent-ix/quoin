@@ -16,6 +16,8 @@
 
 use std::collections::HashMap;
 
+pub(crate) use quoin_assurance::ApprovalVerifier;
+use quoin_assurance::{ApprovalRefusal, ApprovalRequest};
 use quoin_evidence::customer_artifact::read_customer_artifact;
 use quoin_evidence::source::EvidenceSource;
 use quoin_quire_types::{ClauseBinding, ClausePolicy, ClauseSetKey, SetPolicy};
@@ -28,49 +30,6 @@ use crate::argument::js_trim_is_empty;
 
 /// The longest `record_id` engineering-assurance accepts, in bytes.
 pub const MAX_RECORD_ID_BYTES: usize = 256;
-
-/// The approval member of the `approval-verify` result Quoin reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApprovalVerdict {
-    /// The result's `status`.
-    pub status: String,
-    /// The result's `meaning` array; empty for a status that carries none.
-    pub meaning: Vec<String>,
-    /// The result's `approver`; absent for a status other than `approved`.
-    pub approver: Option<String>,
-}
-
-/// What one `approval-verify` call is asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ApprovalRequest<'a> {
-    /// The signed annotated tag, the fact's `approvalRef`.
-    pub tag: &'a str,
-    /// `<authority>/<set id>/<version>/<clauseId>`.
-    pub record_id: &'a str,
-    /// `sha256:` and the lowercase hex of the RFC 8785 digest of the fact.
-    pub record_digest: &'a str,
-}
-
-/// Why an approval verification produced no verdict.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApprovalRefusal {
-    /// engineering-assurance refused the allowed-signers file. A usage error.
-    AllowedSignersInvalid(String),
-    /// engineering-assurance or git is unavailable, or the call was refused
-    /// for another reason.
-    Unavailable(String),
-}
-
-/// Verifies a signed approval. Implemented over engineering-assurance's
-/// `approval-verify`; Quoin supplies no implementation that checks a
-/// signature itself.
-pub trait ApprovalVerifier {
-    /// Verify the approval named by `request`.
-    ///
-    /// # Errors
-    /// [`ApprovalRefusal`] when no verdict was produced.
-    fn verify(&self, request: &ApprovalRequest<'_>) -> Result<ApprovalVerdict, ApprovalRefusal>;
-}
 
 /// What a check run is given besides the report and the store.
 pub struct DischargeChecks<'a> {
@@ -627,9 +586,10 @@ mod tests {
     use super::super::fixtures::{StubVerifier, binding, direct, request, store};
     use super::super::report::DischargeFact;
     use super::{
-        ApprovalRefusal, ApprovalVerdict, ApprovalVerifier, CheckError, CheckedReport,
-        DischargeChecks, approval_subject, check_report, record_digest, record_id,
+        ApprovalRefusal, ApprovalVerifier, CheckError, CheckedReport, DischargeChecks,
+        approval_subject, check_report, record_digest, record_id,
     };
+    use quoin_assurance::ApprovalVerdict;
 
     fn policy(approval_roles: &[&str], outputs: Vec<OutputPolicy>) -> SetPolicy {
         SetPolicy::from([(

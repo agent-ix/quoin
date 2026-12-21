@@ -155,7 +155,7 @@ fn tc_2606_recorded_facts_are_read_back_by_the_discharge_command() {
     assert_eq!(json["binding"]["direct"][0]["clauseId"], "C-1");
 }
 
-#[trace("FR-133-AC-5")]
+#[trace("FR-133-AC-5", "FR-100-AC-13")]
 #[test]
 fn tc_2604_a_doubled_binding_clause_is_refused_not_counted_twice() {
     let dir = tempfile::tempdir().unwrap();
@@ -562,7 +562,7 @@ fn tc_211_a_collected_record_reopens_the_clause_and_leaves_the_stored_fact_alone
 
 /// The engineering-assurance flags need `--repo` on the JSON and the text path
 /// alike (FR-211-AC-21).
-#[trace("FR-211-AC-21")]
+#[trace("FR-211-AC-21", "FR-100-AC-13")]
 #[test]
 fn tc_211_approval_flags_without_repo_are_refused_on_both_paths() {
     let dir = tempfile::tempdir().unwrap();

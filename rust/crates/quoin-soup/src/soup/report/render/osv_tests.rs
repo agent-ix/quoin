@@ -36,7 +36,7 @@ fn synthetic_npm_and_pypi_advisories_render_on_their_rows_with_resolution_state(
         package: npm_purl.to_owned(),
         scan_timestamp: "2026-08-01T00:00:00.000Z".to_owned(),
         resolution: Resolution::Resolved(Disposition {
-            decision: quoin_assurance::DispositionDecision::AcceptedRisk,
+            decision: quoin_compliance::DispositionDecision::AcceptedRisk,
             rationale: "synthetic approved rationale".to_owned(),
             approval_ref: "synthetic-approval".to_owned(),
             attested_by: "security-reviewer".to_owned(),

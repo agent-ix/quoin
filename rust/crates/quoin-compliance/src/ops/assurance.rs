@@ -8,6 +8,7 @@
 //! is compared against the retained `src/assurance/` itself, which is the
 //! whole reason that module is retained rather than deleted.
 
+use crate as quoin_assurance;
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
@@ -63,7 +64,7 @@ pub fn requirement_of(request: &serde_json::Value) -> Result<Response, CoreError
     }
 
     let payload = serde_json::to_value(RequirementOfPayload {
-        requirement: quoin_assurance::requirement_of(&request.obligation_id).to_owned(),
+        requirement: quoin_quire_types::requirement_of(&request.obligation_id).to_owned(),
     })
     .map_err(|e| CoreError::new(CoreErrorCode::Io, e.to_string()))?;
 
@@ -419,12 +420,101 @@ mod tests {
     #![allow(
         clippy::unwrap_used,
         clippy::indexing_slicing,
+        clippy::panic,
         reason = "in a test, a panic IS the failure report; the production lints stand"
     )]
+
+    use std::path::Path;
 
     use super::*;
     use ix_cli_kit::exit::Outcome;
     use ix_trace_rs::trace;
+    use quoin_core::capabilities::ModuleHost;
+    use quoin_modules::{
+        InstallOutcome, InstalledModule, MarketplaceManifest, ModuleName, ModulesError,
+        ReconcileMode, ReconcileReport, Source,
+    };
+
+    struct TestModuleHost {
+        module: InstalledModule,
+        policies:
+            std::collections::BTreeMap<quoin_quire::ClauseSetRef, quoin_quire_types::SetPolicy>,
+    }
+
+    impl ModuleHost for TestModuleHost {
+        fn list(&self, _home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError> {
+            Ok(vec![self.module.clone()])
+        }
+
+        fn is_pack(&self, _module: &InstalledModule) -> Result<bool, String> {
+            Ok(false)
+        }
+
+        fn evaluate_clause_sets(
+            &self,
+            _module: &InstalledModule,
+            _context: &quoin_quire::clauses::Context,
+        ) -> Result<Vec<quoin_quire_types::ClauseBindingReport>, String> {
+            Ok(Vec::new())
+        }
+
+        fn clause_policies(
+            &self,
+            _module: &InstalledModule,
+            _installed_modules: &[InstalledModule],
+        ) -> Result<
+            std::collections::BTreeMap<quoin_quire::ClauseSetRef, quoin_quire_types::SetPolicy>,
+            String,
+        > {
+            Ok(self.policies.clone())
+        }
+
+        fn install(
+            &self,
+            _home: Option<&Path>,
+            _source: &Source,
+        ) -> Result<InstallOutcome, ModulesError> {
+            panic!("the discharge test does not install modules")
+        }
+
+        fn remove(&self, _home: Option<&Path>, _name: &ModuleName) -> Result<(), ModulesError> {
+            panic!("the discharge test does not remove modules")
+        }
+
+        fn ensure_defaults(
+            &self,
+            _home: Option<&Path>,
+            _manifest: &MarketplaceManifest,
+            _mode: ReconcileMode,
+        ) -> Result<ReconcileReport, ModulesError> {
+            panic!("the discharge test does not reconcile modules")
+        }
+
+        fn validate_installed(&self, _home: Option<&Path>) -> Result<(), ModulesError> {
+            panic!("the discharge test does not validate installed modules")
+        }
+    }
+
+    fn module_host(
+        policies: std::collections::BTreeMap<
+            quoin_quire::ClauseSetRef,
+            quoin_quire_types::SetPolicy,
+        >,
+    ) -> TestModuleHost {
+        TestModuleHost {
+            module: InstalledModule {
+                name: ModuleName::new("spec-pack").unwrap(),
+                source: Source::Path {
+                    path: "/m".to_owned(),
+                },
+                r#ref: None,
+                resolved_path: "/cache/m".to_owned(),
+                target_path: "/home/filament/modules/m".to_owned(),
+                installed_at: "2026-01-01T00:00:00Z".to_owned(),
+            },
+            policies,
+        }
+    }
 
     /// The smallest `clause-binding-v1` report the retained reader accepts.
     ///
@@ -626,8 +716,7 @@ mod tests {
         );
 
         // The clause set is declared, so only the missing store holds it open.
-        let mut modules = crate::ops::modules::FakeHost::with_module("spec-pack");
-        modules.policies = vec![(
+        let modules = module_host(std::collections::BTreeMap::from([(
             quoin_quire::ClauseSetRef {
                 authority: quoin_quire::ClauseSetAuthority::new("quire").unwrap(),
                 id: quoin_quire::ClauseSetId::new("spec").unwrap(),
@@ -637,7 +726,7 @@ mod tests {
                 "C-1".to_owned(),
                 quoin_quire_types::ClausePolicy::default(),
             )]),
-        )];
+        )]));
         let capabilities = Capabilities {
             modules: Some(&modules),
             ..Capabilities::none()

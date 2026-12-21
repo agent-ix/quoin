@@ -30,7 +30,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_core::runtime::RuntimeSettings;
 use serde_json::{Value, json};
 
 struct Run {
@@ -65,7 +65,7 @@ fn empty_home() -> PathBuf {
             ix_home: Some(home.clone()),
             semantic_root: Some(semantic_root()),
         };
-        let installed = dispatch(
+        let installed = quoin_compliance::runtime::dispatch(
             "modules.install",
             &json!({ "source": format!("path:{}", source.display()) }),
             &settings,
@@ -97,11 +97,14 @@ fn run(op: &str, request: &Value) -> Run {
         ix_home: Some(empty_home()),
         semantic_root: Some(semantic_root()),
     };
-    let response = dispatch(op, request, &settings).unwrap_or_else(|error| Response {
-        payload: Value::Null,
-        diagnostics: vec![Diagnostic::from(&error)],
-        outcome: error.outcome(),
-    });
+    let response =
+        quoin_compliance::runtime::dispatch(op, request, &settings).unwrap_or_else(|error| {
+            Response {
+                payload: Value::Null,
+                diagnostics: vec![Diagnostic::from(&error)],
+                outcome: error.outcome(),
+            }
+        });
     let stdout = if response.outcome.carries_payload() {
         canonical_json(&response.payload).unwrap()
     } else {

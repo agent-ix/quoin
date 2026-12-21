@@ -47,12 +47,11 @@
 //! one place an `EvidenceError` becomes an exit status, and this file holds the
 //! operations and the helpers they share.
 
-mod discharge;
+pub mod boundary;
 mod documents;
 mod records;
 mod store;
-mod taxonomy;
-mod verification;
+pub mod taxonomy;
 mod wire;
 
 #[cfg(test)]
@@ -64,7 +63,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
-use crate::ops::{refusal, request_size};
 use crate::protocol::Response;
 
 pub use self::wire::{
@@ -80,20 +78,12 @@ pub use self::wire::{
     TrustAssessmentsPayload, TrustDecisionPayload, TrustDecisionRequest, UnrepresentedView,
 };
 
-pub use self::discharge::{
-    ApprovalSubjectRequest, DischargeReportRequest, InwardCompletenessPayload, MAX_DISCHARGE_BYTES,
-    PackRequirementsMatrixPayload, PackRequirementsMatrixRequest, RecordDischargeOpRequest,
-    RecordDischargePayload, RecordedDischargeFact, RequirementsMatrixPayload, approval_subject,
-    discharge_report, inward_completeness, pack_matrix, record_discharge, requirements_matrix,
-};
 pub use self::documents::{parse_lineage, parse_policy, parse_results, store_facts};
 pub use self::records::{
     inspect_mocks, record, record_customer_artifact, record_experiment, record_operational,
     record_scenario, trust_decision,
 };
 pub use self::store::{audit_inputs, gc, trust_assessments};
-pub(crate) use self::verification::policy_for_binding;
-pub use self::verification::{ApprovalInputs, GitsignInputs, check_supplied_report};
 
 /// One store-relative path as the caller must see it: absolute.
 ///
@@ -103,16 +93,12 @@ pub use self::verification::{ApprovalInputs, GitsignInputs, check_supplied_repor
 /// here — once, in one function, against the root the host reports. Doing it
 /// per operation is how one of them ends up relative.
 fn absolute(root: &Path, relative: impl AsRef<Path>) -> String {
-    root.join(relative).to_string_lossy().into_owned()
+    boundary::absolute(root, relative)
 }
 
 /// Refuse an oversized request before it is deserialised.
 fn bound(request: &serde_json::Value, op: &'static str, limit: usize) -> Result<(), CoreError> {
-    let size = request_size(request)?;
-    if size > limit {
-        return Err(refusal(op, limit, size));
-    }
-    Ok(())
+    boundary::bound(request, op, limit)
 }
 
 /// Parse a request, naming the operation on the refusal.
@@ -120,9 +106,7 @@ fn parse<T: for<'de> Deserialize<'de>>(
     request: &serde_json::Value,
     op: &'static str,
 ) -> Result<T, CoreError> {
-    serde_json::from_value(request.clone()).map_err(|e| {
-        CoreError::new(CoreErrorCode::BadRequest, e.to_string()).with_context("op", op)
-    })
+    boundary::parse(request, op)
 }
 
 /// Serialise a payload into a clean success.
@@ -135,7 +119,7 @@ fn ok<T: Serialize>(payload: &T) -> Result<Response, CoreError> {
 /// Separate from [`ok`] because the host seam returns a `Value`: the borrow of
 /// the store has to end before the response leaves the closure.
 fn value<T: Serialize>(payload: &T) -> Result<serde_json::Value, CoreError> {
-    serde_json::to_value(payload).map_err(|e| CoreError::new(CoreErrorCode::Io, e.to_string()))
+    boundary::value(payload)
 }
 
 /// The granted evidence host, or the internal fault of having none.
@@ -143,21 +127,15 @@ fn host<'a>(
     capabilities: &Capabilities<'a>,
     op: &'static str,
 ) -> Result<&'a dyn EvidenceHost, CoreError> {
-    capabilities.evidence.ok_or_else(|| {
-        // Internal (4), not Refused (2): the caller did nothing wrong. This is
-        // `main.rs` having failed to grant a capability the operation table
-        // says this operation needs, and it must read as a build fault rather
-        // than as "quoin declined to read your store".
-        CoreError::new(
-            CoreErrorCode::Io,
-            "this build dispatched an evidence operation without granting an evidence host",
-        )
-        .with_context("op", op)
-    })
+    boundary::host(
+        capabilities,
+        op,
+        "this build dispatched an evidence operation without granting an evidence host",
+    )
 }
 
 /// Refuse an oversized field before any work is done on it.
-fn check_scalar(op: &'static str, field: &str, value: &str) -> Result<(), CoreError> {
+pub fn check_scalar(op: &'static str, field: &str, value: &str) -> Result<(), CoreError> {
     if value.len() > MAX_SCALAR_BYTES {
         return Err(CoreError::new(
             CoreErrorCode::Refused,

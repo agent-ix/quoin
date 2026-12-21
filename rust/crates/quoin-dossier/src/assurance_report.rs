@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tempfile::Builder;
 
+use ::quoin_assurance::matrix;
+
 use crate::{DossierError, DossierErrorCode};
 
 const REQUEST_PROTOCOL: &str = "quoin.assurance-report-request/v1";
@@ -198,9 +200,9 @@ struct AssuranceReportModel {
     scope: String,
     population_completeness: PopulationCompleteness,
     #[serde(skip_serializing_if = "Option::is_none")]
-    matrix: Option<quoin_assurance::matrix::MatrixOutput>,
+    matrix: Option<matrix::MatrixOutput>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    assurance_argument: Option<quoin_assurance::AuthoredArgumentView>,
+    assurance_argument: Option<quoin_compliance::AuthoredArgumentView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     anomalies: Option<Vec<crate::release_snapshot::SnapshotAnomaly>>,
     test_activities: Vec<TestActivityView>,
@@ -1383,8 +1385,8 @@ fn render_html_domain_summaries(html: &mut String, model: &AssuranceReportModel)
     }
     if let Some(argument) = &model.assurance_argument {
         let top_status = match argument.top_claim.status {
-            quoin_assurance::authored::ViewStatus::Supported => "supported",
-            quoin_assurance::authored::ViewStatus::Open => "open",
+            quoin_compliance::authored::ViewStatus::Supported => "supported",
+            quoin_compliance::authored::ViewStatus::Open => "open",
         };
         let _ = write!(
             html,
@@ -1440,7 +1442,7 @@ fn render_html_domain_summaries(html: &mut String, model: &AssuranceReportModel)
 )]
 fn render_html_argument_details(
     html: &mut String,
-    argument: &quoin_assurance::AuthoredArgumentView,
+    argument: &quoin_compliance::AuthoredArgumentView,
 ) {
     html.push_str("<h3>Assumptions, decisions, and participants</h3><ul>");
     for assumption in &argument.assumptions {
@@ -1555,8 +1557,8 @@ fn render_html_argument_details(
 #[implements("FR-239-AC-22")]
 fn render_html_discharge(
     html: &mut String,
-    argument: &quoin_assurance::AuthoredArgumentView,
-    discharge: &quoin_assurance::DischargeReport,
+    argument: &quoin_compliance::AuthoredArgumentView,
+    discharge: &quoin_compliance::DischargeReport,
 ) {
     html.push_str("<h3>Clause attestations</h3><ul>");
     for clause in discharge
@@ -1570,7 +1572,7 @@ fn render_html_discharge(
     {
         let Some(fact) = &clause.fact else { continue };
         match fact {
-            quoin_assurance::DischargeFact::Direct(fact) => {
+            quoin_compliance::DischargeFact::Direct(fact) => {
                 let attestation = &fact.attestation;
                 let _ = write!(
                     html,
@@ -1594,7 +1596,7 @@ fn render_html_discharge(
                         .unwrap_or_default()
                 );
             }
-            quoin_assurance::DischargeFact::Disposition(fact) => {
+            quoin_compliance::DischargeFact::Disposition(fact) => {
                 let attestation = &fact.attestation;
                 let _ = write!(
                     html,
@@ -1627,47 +1629,47 @@ fn render_html_discharge(
     html.push_str("</ul>");
 }
 
-fn view_status(status: quoin_assurance::authored::ViewStatus) -> &'static str {
+fn view_status(status: quoin_compliance::authored::ViewStatus) -> &'static str {
     match status {
-        quoin_assurance::authored::ViewStatus::Supported => "supported",
-        quoin_assurance::authored::ViewStatus::Open => "open",
+        quoin_compliance::authored::ViewStatus::Supported => "supported",
+        quoin_compliance::authored::ViewStatus::Open => "open",
     }
 }
 
-fn assumption_status(status: quoin_assurance::argument::AssumptionStatus) -> &'static str {
+fn assumption_status(status: quoin_compliance::argument::AssumptionStatus) -> &'static str {
     match status {
-        quoin_assurance::argument::AssumptionStatus::Open => "open",
-        quoin_assurance::argument::AssumptionStatus::Confirmed => "confirmed",
-        quoin_assurance::argument::AssumptionStatus::Invalid => "invalid",
+        quoin_compliance::argument::AssumptionStatus::Open => "open",
+        quoin_compliance::argument::AssumptionStatus::Confirmed => "confirmed",
+        quoin_compliance::argument::AssumptionStatus::Invalid => "invalid",
     }
 }
 
-fn authored_challenge_status(status: quoin_assurance::argument::ChallengeStatus) -> &'static str {
+fn authored_challenge_status(status: quoin_compliance::argument::ChallengeStatus) -> &'static str {
     match status {
-        quoin_assurance::argument::ChallengeStatus::Open => "open",
-        quoin_assurance::argument::ChallengeStatus::Resolved => "resolved",
-        quoin_assurance::argument::ChallengeStatus::Accepted => "accepted",
+        quoin_compliance::argument::ChallengeStatus::Open => "open",
+        quoin_compliance::argument::ChallengeStatus::Resolved => "resolved",
+        quoin_compliance::argument::ChallengeStatus::Accepted => "accepted",
     }
 }
 
-fn relationship_type(kind: quoin_assurance::argument::RelationshipType) -> &'static str {
+fn relationship_type(kind: quoin_compliance::argument::RelationshipType) -> &'static str {
     match kind {
-        quoin_assurance::argument::RelationshipType::Supports => "supports",
-        quoin_assurance::argument::RelationshipType::References => "references",
+        quoin_compliance::argument::RelationshipType::Supports => "supports",
+        quoin_compliance::argument::RelationshipType::References => "references",
     }
 }
 
-fn decision_state(state: quoin_assurance::authored::DecisionState) -> &'static str {
+fn decision_state(state: quoin_compliance::authored::DecisionState) -> &'static str {
     match state {
-        quoin_assurance::authored::DecisionState::Satisfied => "satisfied",
-        quoin_assurance::authored::DecisionState::Open => "open",
+        quoin_compliance::authored::DecisionState::Satisfied => "satisfied",
+        quoin_compliance::authored::DecisionState::Open => "open",
     }
 }
 
-fn challenge_status(status: quoin_assurance::authored::ChallengeViewStatus) -> &'static str {
+fn challenge_status(status: quoin_compliance::authored::ChallengeViewStatus) -> &'static str {
     match status {
-        quoin_assurance::authored::ChallengeViewStatus::Resolved => "resolved",
-        quoin_assurance::authored::ChallengeViewStatus::Open => "open",
+        quoin_compliance::authored::ChallengeViewStatus::Resolved => "resolved",
+        quoin_compliance::authored::ChallengeViewStatus::Open => "open",
     }
 }
 
@@ -1678,7 +1680,7 @@ fn challenge_status(status: quoin_assurance::authored::ChallengeViewStatus) -> &
 )]
 fn render_markdown_argument_details(
     out: &mut String,
-    argument: &quoin_assurance::AuthoredArgumentView,
+    argument: &quoin_compliance::AuthoredArgumentView,
 ) {
     for assumption in &argument.assumptions {
         let _ = writeln!(
@@ -1773,7 +1775,7 @@ fn render_markdown_argument_details(
         {
             let Some(fact) = &clause.fact else { continue };
             match fact {
-                quoin_assurance::DischargeFact::Direct(fact) => {
+                quoin_compliance::DischargeFact::Direct(fact) => {
                     let attestation = &fact.attestation;
                     let _ = writeln!(
                         out,
@@ -1797,7 +1799,7 @@ fn render_markdown_argument_details(
                             .unwrap_or_default()
                     );
                 }
-                quoin_assurance::DischargeFact::Disposition(fact) => {
+                quoin_compliance::DischargeFact::Disposition(fact) => {
                     let attestation = &fact.attestation;
                     let _ = writeln!(
                         out,
@@ -2188,8 +2190,8 @@ fn render_markdown_domain_summaries(out: &mut String, model: &AssuranceReportMod
     }
     if let Some(argument) = &model.assurance_argument {
         let status = match argument.top_claim.status {
-            quoin_assurance::authored::ViewStatus::Supported => "supported",
-            quoin_assurance::authored::ViewStatus::Open => "open",
+            quoin_compliance::authored::ViewStatus::Supported => "supported",
+            quoin_compliance::authored::ViewStatus::Open => "open",
         };
         let _ = writeln!(
             out,
@@ -2208,8 +2210,8 @@ fn render_markdown_domain_summaries(out: &mut String, model: &AssuranceReportMod
                 "- Reasoning `{}` ({}): {}",
                 md_code(&reasoning.id),
                 match reasoning.status {
-                    quoin_assurance::authored::ViewStatus::Supported => "supported",
-                    quoin_assurance::authored::ViewStatus::Open => "open",
+                    quoin_compliance::authored::ViewStatus::Supported => "supported",
+                    quoin_compliance::authored::ViewStatus::Open => "open",
                 },
                 md_cell(&reasoning.statement)
             );
@@ -2219,8 +2221,8 @@ fn render_markdown_domain_summaries(out: &mut String, model: &AssuranceReportMod
                     "  - Criterion: {} ({}){}",
                     md_cell(&criterion.criterion),
                     match criterion.status {
-                        quoin_assurance::authored::ViewStatus::Supported => "supported",
-                        quoin_assurance::authored::ViewStatus::Open => "open",
+                        quoin_compliance::authored::ViewStatus::Supported => "supported",
+                        quoin_compliance::authored::ViewStatus::Open => "open",
                     },
                     criterion
                         .reason
@@ -2233,8 +2235,8 @@ fn render_markdown_domain_summaries(out: &mut String, model: &AssuranceReportMod
                         out,
                         "    - Decision: {} by `{}` under {} · decided {} · expires {} · evidence {}{}",
                         match decision.state {
-                            quoin_assurance::authored::DecisionState::Satisfied => "satisfied",
-                            quoin_assurance::authored::DecisionState::Open => "open",
+                            quoin_compliance::authored::DecisionState::Satisfied => "satisfied",
+                            quoin_compliance::authored::DecisionState::Open => "open",
                         },
                         md_code(&decision.decided_by),
                         md_cell(&decision.authority),
@@ -2707,7 +2709,7 @@ mod tests {
                 }]
             }]
         });
-        let argument_request = quoin_assurance::BuildAuthoredArgumentRequest {
+        let argument_request = quoin_compliance::BuildAuthoredArgumentRequest {
             argument: serde_json::json!({
                 "id":"AA-900",
                 "title":"Pilot release argument",
@@ -2750,7 +2752,7 @@ mod tests {
             ),
             evidence: Vec::new(),
         };
-        let argument = quoin_assurance::build_authored_argument_view(&argument_request).unwrap();
+        let argument = quoin_compliance::build_authored_argument_view(&argument_request).unwrap();
         let records = [
             (
                 "matrix",

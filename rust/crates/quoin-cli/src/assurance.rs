@@ -219,7 +219,7 @@ fn authored(arguments: &ArgMatches) -> Result<Response, String> {
         return Ok(view);
     }
     if exports_gsn_model(arguments) {
-        let model = quoin_assurance::gsn::from_authored(&view.payload)?;
+        let model = quoin_compliance::gsn::from_authored(&view.payload)?;
         return render_case_export(model, Path::new(&repo), arguments);
     }
     present(
@@ -328,8 +328,9 @@ fn export_derived_case(
     repo: &str,
     arguments: &ArgMatches,
 ) -> Result<Response, String> {
-    let assurance: quoin_assurance::AssuranceCase = serde_json::from_value(case.payload.clone())
-        .map_err(|error| format!("assurance.build_case returned an invalid case: {error}"))?;
+    let assurance: quoin_compliance::AssuranceCase =
+        serde_json::from_value(case.payload.clone())
+            .map_err(|error| format!("assurance.build_case returned an invalid case: {error}"))?;
     let validation_report = arguments
         .get_one::<String>("validation-report")
         .map(|path| json_file(path, "TVK validation report").map(|report| (path, report)))
@@ -338,11 +339,11 @@ fn export_derived_case(
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let model = quoin_assurance::gsn::from_case_with_validation_report(
+    let model = quoin_compliance::gsn::from_case_with_validation_report(
         &assurance,
         &run_records,
         validation_report.as_ref().map(|(path, report)| {
-            quoin_assurance::gsn::ValidationReportSource {
+            quoin_compliance::gsn::ValidationReportSource {
                 reference: path,
                 report,
             }
@@ -358,7 +359,7 @@ fn exports_gsn_model(arguments: &ArgMatches) -> bool {
 }
 
 fn render_case_export(
-    mut model: quoin_assurance::GsnCase,
+    mut model: quoin_compliance::GsnCase,
     repo: &Path,
     arguments: &ArgMatches,
 ) -> Result<Response, String> {
@@ -387,14 +388,14 @@ fn render_case_export(
 }
 
 fn render_sacm_response(
-    model: &quoin_assurance::GsnCase,
+    model: &quoin_compliance::GsnCase,
     repo: &Path,
     report_path: Option<&Path>,
 ) -> Result<Response, String> {
     use quoin_evidence::source::DiskEvidence;
     use quoin_store::store::{Content, StorePath, publish};
 
-    let export = quoin_assurance::sacm::export(model, &DiskEvidence::new(repo))
+    let export = quoin_compliance::sacm::export(model, &DiskEvidence::new(repo))
         .map_err(|error| error.to_string())?;
     let rendered = String::from_utf8(export.xmi).map_err(|error| error.to_string())?;
     let diagnostics: Vec<_> = export.report.diagnostics().collect();
@@ -413,12 +414,12 @@ fn render_sacm_response(
 }
 
 fn render_gsn_response(
-    model: &quoin_assurance::GsnCase,
+    model: &quoin_compliance::GsnCase,
     diagram: bool,
 ) -> Result<Response, String> {
-    quoin_assurance::validate_gsn(model)?;
+    quoin_compliance::validate_gsn(model)?;
     let rendered = if diagram {
-        quoin_assurance::render_gsn_diagram(model)?
+        quoin_compliance::render_gsn_diagram(model)?
     } else {
         serde_json::to_string_pretty(model).map_err(|error| error.to_string())?
     };
@@ -433,7 +434,7 @@ fn render_gsn_response(
 mod gsn_refusal_tests {
     use super::{render_gsn_response, render_sacm_response};
     use ix_trace_rs::trace;
-    use quoin_assurance::{GsnCase, GsnEdge, GsnNode};
+    use quoin_compliance::{GsnCase, GsnEdge, GsnNode};
 
     fn node(id: &str, kind: &str) -> GsnNode {
         GsnNode {
@@ -523,7 +524,7 @@ mod gsn_refusal_tests {
     fn sacm_renders_one_sorted_diagnostic_and_json_item_per_omitted_source() {
         let repo = tempfile::tempdir().expect("scratch repository");
         let report_path = repo.path().join("sacm-report.json");
-        let unmapped = quoin_assurance::Unmapped {
+        let unmapped = quoin_compliance::Unmapped {
             source: "unmapped-source".to_owned(),
             reason: "no defined mapping".to_owned(),
         };
@@ -624,7 +625,7 @@ struct CaseRequestInputs<'a> {
     host: &'a crate::analysis_evidence::HostInputs,
     modules: &'a [String],
     coverage: &'a serde_json::Value,
-    formalization_records: &'a [quoin_assurance::FormalizationRecordView],
+    formalization_records: &'a [quoin_compliance::FormalizationRecordView],
     store: &'a serde_json::Value,
     audit: &'a serde_json::Value,
     frontmatter: &'a serde_json::Value,
@@ -691,7 +692,7 @@ fn read_formalization_records(
     modules: &[String],
     obligations: &serde_json::Value,
     coverage: &serde_json::Value,
-) -> Result<Vec<quoin_assurance::FormalizationRecordView>, Failure> {
+) -> Result<Vec<quoin_compliance::FormalizationRecordView>, Failure> {
     let Some(path) = path else {
         return Ok(Vec::new());
     };

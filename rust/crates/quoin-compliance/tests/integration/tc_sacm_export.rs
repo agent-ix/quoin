@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::trace;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use quoin_assurance::gsn::{GsnCase, GsnEdge, GsnNode};
-use quoin_assurance::sacm::{Export, export};
+use quoin_compliance::gsn::{GsnCase, GsnEdge, GsnNode};
+use quoin_compliance::sacm::{Export, export};
 use quoin_evidence::source::{DiskEvidence, MemoryEvidence};
 use serde_json::json;
 
@@ -222,7 +222,7 @@ fn sacm_keeps_an_open_challenge_and_top_claim_open_with_or_without_acceptance() 
 #[test]
 fn sacm_retains_an_open_strategy_challenge_as_an_unmapped_diagnostic() {
     for signed_acceptance in [false, true] {
-        let mut fixture = quoin_assurance::gsn::from_authored(&json!({
+        let mut fixture = quoin_compliance::gsn::from_authored(&json!({
             "topClaim": { "id": "TOP", "statement": "Top claim", "status": "open",
                 "reasons": ["Open authored challenge"] },
             "reasoning": [{ "id": "ARG", "statement": "Strategy", "supports": "TOP",
@@ -653,7 +653,7 @@ fn sacm_does_not_approximate_unmapped_nested_reasoning() {
               "criteria": [{ "criterion": "Subclaim", "status": "open" }] },
         ],
     });
-    let fixture = quoin_assurance::gsn::from_authored(&authored).expect("valid nested GSN");
+    let fixture = quoin_compliance::gsn::from_authored(&authored).expect("valid nested GSN");
     let exported = export(&fixture, &MemoryEvidence::default()).expect("export with omissions");
     let parsed = parse_xml(&exported.xmi);
     let argument = parsed.child("argumentPackage");

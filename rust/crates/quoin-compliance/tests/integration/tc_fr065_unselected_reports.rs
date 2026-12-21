@@ -11,13 +11,13 @@
 
 use ix_trace_rs::trace;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
-use quoin_core::runtime::{RuntimeSettings, dispatch};
+use quoin_core::runtime::RuntimeSettings;
 use serde_json::{Value, json};
 use std::path::Path;
 
 fn invoke(op: &str, input: &Value) -> String {
-    let response =
-        dispatch(op, input, &RuntimeSettings::default()).unwrap_or_else(|error| Response {
+    let response = quoin_compliance::runtime::dispatch(op, input, &RuntimeSettings::default())
+        .unwrap_or_else(|error| Response {
             payload: Value::Null,
             diagnostics: vec![Diagnostic::from(&error)],
             outcome: error.outcome(),

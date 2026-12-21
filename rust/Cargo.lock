@@ -3178,9 +3178,7 @@ version = "0.44.0"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
- "quick-xml",
  "quoin-evidence",
- "quoin-evidence-types",
  "quoin-finding-types",
  "quoin-quire-types",
  "quoin-store",
@@ -3256,6 +3254,7 @@ dependencies = [
  "quoin-assurance",
  "quoin-auditor",
  "quoin-completeness",
+ "quoin-compliance",
  "quoin-config",
  "quoin-core",
  "quoin-delivery",
@@ -3307,6 +3306,33 @@ version = "0.44.0"
 dependencies = [
  "ix-trace-rs",
  "quoin-yaml",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "quoin-compliance"
+version = "0.44.0"
+dependencies = [
+ "engineering-assurance",
+ "ix-cli-kit",
+ "ix-trace-rs",
+ "quick-xml",
+ "quoin-assurance",
+ "quoin-completeness",
+ "quoin-core",
+ "quoin-evidence",
+ "quoin-evidence-types",
+ "quoin-finding-types",
+ "quoin-modules",
+ "quoin-quire",
+ "quoin-quire-types",
+ "quoin-semantic",
+ "quoin-store",
+ "quoin-validators",
  "schemars 1.2.2",
  "serde",
  "serde_json",
@@ -3388,6 +3414,7 @@ dependencies = [
  "quire-rs",
  "quoin-anomaly",
  "quoin-assurance",
+ "quoin-compliance",
  "quoin-config",
  "quoin-core",
  "quoin-evidence",
@@ -3631,6 +3658,7 @@ dependencies = [
  "ix-trace-rs",
  "packageurl",
  "quoin-assurance",
+ "quoin-compliance",
  "quoin-core",
  "quoin-evidence",
  "quoin-quire",

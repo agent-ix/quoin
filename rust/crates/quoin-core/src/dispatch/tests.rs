@@ -3,6 +3,8 @@
 
 //! Tests for the operation router and its self-census.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use ix_trace_rs::trace;
 
@@ -18,11 +20,6 @@ use ix_trace_rs::trace;
 /// `mod.rs` by [`the_bound_census_can_see_every_ops_module`], which are
 /// different files, so the two cannot go stale together.
 const OPS_SOURCES: &[(&str, &str, &str)] = &[
-    (
-        "assurance",
-        "assurance.rs",
-        include_str!("../ops/assurance.rs"),
-    ),
     (
         "auditor",
         "auditor/mod.rs",
@@ -87,8 +84,8 @@ const OPS_SOURCES: &[(&str, &str, &str)] = &[
     ("core", "core.rs", include_str!("../ops/core.rs")),
     (
         "evidence",
-        "evidence/discharge.rs",
-        include_str!("../ops/evidence/discharge.rs"),
+        "evidence/boundary.rs",
+        include_str!("../ops/evidence/boundary.rs"),
     ),
     (
         "evidence",
@@ -119,11 +116,6 @@ const OPS_SOURCES: &[(&str, &str, &str)] = &[
         "evidence",
         "evidence/tests.rs",
         include_str!("../ops/evidence/tests.rs"),
-    ),
-    (
-        "evidence",
-        "evidence/verification.rs",
-        include_str!("../ops/evidence/verification.rs"),
     ),
     (
         "evidence",
@@ -349,7 +341,7 @@ fn the_bound_census_can_see_every_ops_module() {
     }
 }
 
-/// Every `"…" =>` arm of `dispatch`'s match, read out of this file's own
+/// Every `"…" =>` arm of the core dispatch match, read out of this file's own
 /// source.
 ///
 /// `OPERATIONS` is a hand-written list standing beside an exhaustive
@@ -367,8 +359,8 @@ fn the_bound_census_can_see_every_ops_module() {
 fn routed_operations() -> Vec<String> {
     let source = include_str!("../dispatch.rs");
     let body = source
-        .split_once("pub fn dispatch(")
-        .expect("dispatch is defined in this file")
+        .split_once("fn dispatch_core(")
+        .expect("dispatch_core is defined in this file")
         .1
         .split_once("\n}")
         .expect("dispatch's body is brace-terminated")
@@ -383,17 +375,58 @@ fn routed_operations() -> Vec<String> {
     routed
 }
 
+#[trace("FR-100-AC-13")]
 #[test]
-fn the_operations_const_is_every_operation_dispatch_routes() {
-    let mut declared: Vec<String> = OPERATIONS.iter().map(|op| (*op).to_owned()).collect();
-    declared.sort();
+fn the_operations_const_includes_every_core_routed_operation() {
+    let declared: BTreeSet<String> = OPERATIONS.iter().map(|op| (*op).to_owned()).collect();
+    let routed: BTreeSet<String> = routed_operations().into_iter().collect();
     assert_eq!(
-        declared,
-        routed_operations(),
-        "`OPERATIONS` and `dispatch`'s match disagree. Whichever was edited, \
-         edit the other: the const is what a caller and the native fixture suite \
-         enumerate, and the unknown-op error reports it to the user."
+        declared, routed,
+        "the core operation list must exactly match active core match arms; \
+         extension-owned spellings are declared by their extension"
     );
+}
+
+#[trace("FR-100-AC-13")]
+#[test]
+fn a_caller_extension_routes_declared_operations_and_falls_back_to_core() {
+    struct TestExtension;
+
+    impl OperationExtension for TestExtension {
+        fn operations(&self) -> &'static [&'static str] {
+            &["compliance.test"]
+        }
+
+        fn dispatch(
+            &self,
+            operation: &str,
+            request: &serde_json::Value,
+            _capabilities: &crate::capabilities::Capabilities<'_>,
+        ) -> Result<Response, CoreError> {
+            assert_eq!(operation, "compliance.test");
+            Ok(Response::ok(serde_json::json!({"echo": request["echo"]})))
+        }
+    }
+
+    let capabilities = crate::capabilities::Capabilities::none();
+    let extension = TestExtension;
+    let extended = dispatch_with_extension(
+        "compliance.test",
+        &serde_json::json!({"echo": "from-extension"}),
+        &capabilities,
+        &extension,
+    )
+    .unwrap();
+    assert_eq!(extended.payload["echo"], "from-extension");
+
+    let core = dispatch_with_extension(
+        "core.ping",
+        &serde_json::json!({"echo": "from-core"}),
+        &capabilities,
+        &extension,
+    )
+    .unwrap();
+    assert_eq!(core.payload["echo"], "from-core");
 }
 
 #[test]
@@ -415,8 +448,8 @@ fn an_unknown_operation_names_the_ones_that_exist() {
     // reads off a mistyped operation, and `dispatch` builds the string
     // itself. The value is pinned by the drift guard, not by this test.
     assert!(
-        error.context["known"].contains("assurance.build_case"),
-        "known: {}",
+        !error.context["known"].contains("assurance.build_case"),
+        "core-only diagnostics must omit extension-owned operations: {}",
         error.context["known"]
     );
 }
@@ -516,16 +549,8 @@ const CENSUS_OF_THE_OLDER_DOMAINS: &[(&str, usize)] = &[
         crate::ops::core::MAX_ECHO_BYTES,
     ),
     (
-        "ops::assurance::MAX_BUILD_CASE_BYTES",
-        crate::ops::assurance::MAX_BUILD_CASE_BYTES,
-    ),
-    (
         "ops::validators::MAX_RUN_REQUEST_BYTES",
         crate::ops::validators::MAX_RUN_REQUEST_BYTES,
-    ),
-    (
-        "ops::assurance::MAX_OBLIGATION_ID_BYTES",
-        crate::ops::assurance::MAX_OBLIGATION_ID_BYTES,
     ),
     (
         "ops::auditor::MAX_AUDITOR_REQUEST_BYTES",
@@ -662,10 +687,6 @@ fn census_of_the_evidence_domain() -> Vec<(&'static str, usize)> {
         (
             "ops::evidence::MAX_AUDIT_INPUTS_BYTES",
             crate::ops::evidence::MAX_AUDIT_INPUTS_BYTES,
-        ),
-        (
-            "ops::evidence::MAX_DISCHARGE_BYTES",
-            crate::ops::evidence::MAX_DISCHARGE_BYTES,
         ),
         (
             "ops::evidence::MAX_GC_BYTES",

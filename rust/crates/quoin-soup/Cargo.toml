@@ -21,6 +21,7 @@ clap = { workspace = true }
 ix-cli-kit = { workspace = true }
 quoin-core = { workspace = true }
 quoin-assurance = { workspace = true }
+quoin-compliance = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-store = { workspace = true }
 quoin-quire = { workspace = true }
