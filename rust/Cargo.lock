@@ -18,6 +18,11 @@ dependencies = [
 
 [[package]]
 name = "agent-ix-semantic-schema"
+version = "0.3.0"
+source = "git+https://github.com/agent-ix/filament-core-data?rev=ebd2d68a0d7016080be615cf3cfaf8d73feefe71#ebd2d68a0d7016080be615cf3cfaf8d73feefe71"
+
+[[package]]
+name = "agent-ix-semantic-schema"
 version = "0.3.1"
 source = "git+https://github.com/agent-ix/filament-core-data?rev=fb2f6ccdd8a24ad50821ddf60db39d04d31d18af#fb2f6ccdd8a24ad50821ddf60db39d04d31d18af"
 
@@ -3141,7 +3146,7 @@ name = "quire-rs"
 version = "0.72.0"
 source = "git+https://github.com/agent-ix/quire-rs?tag=v0.72.0#eeb122d58f7ebf1023e50d7890d76696f8447687"
 dependencies = [
- "agent-ix-semantic-schema",
+ "agent-ix-semantic-schema 0.3.1",
  "globset",
  "ignore",
  "indexmap",
@@ -3640,7 +3645,8 @@ dependencies = [
 name = "quoin-semantic"
 version = "0.45.0"
 dependencies = [
- "agent-ix-semantic-schema",
+ "agent-ix-semantic-schema 0.3.0",
+ "agent-ix-semantic-schema 0.3.1",
  "ix-trace-rs",
  "quire-fixtures",
  "quoin-jsonschema",

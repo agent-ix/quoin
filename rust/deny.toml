@@ -188,6 +188,11 @@ allow-wildcard-paths = true
 # of the same crate — still fails. This concedes these resolutions, not the
 # check.
 skip = [
+    # Quoin's runtime contract preserves semantic-core 0.4.3 and the common
+    # and package-manifest bytes from npm. Quire's engine pin still supplies
+    # the module manifest. Remove this exception when the runtime bundle migrates.
+    { crate = "agent-ix-semantic-schema@0.3.0", reason = "Preserves the existing runtime contract while the engine uses 0.3.1" },
+
     # --- The filament-analyze validator entries (VER-80). ---
     #
     # `quoin-evidence` links filament-analyze's `validate_report_document`, which

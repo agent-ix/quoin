@@ -37,19 +37,9 @@ use quoin_semantic::manifest::{SemanticValidators, read_manifest_yaml};
 use quoin_semantic::{SemanticDiagnostic, SemanticReadResult, read_module_semantic};
 use serde_json::Value;
 
-/// The semantic contract's root: quoin's own `sweep-report.schema.json` plus
-/// the module-manifest schema from the pinned Rust contract crate, plus the
-/// common/package-manifest and semantic-core schemas quoin depends on from
-/// `agent-ix/filament-core-data`'s published `@agent-ix/semantic-schema` and
-/// `@agent-ix/semantic-core` packages, read out of `node_modules` (PLAT-887's
-/// de-vendoring) -- not git submodules.
-///
-/// Materialized from [`quoin_semantic::materialize_embedded_contract`] --
-/// the exact bytes `build.rs` embedded into this test binary -- rather than
-/// read from a committed copy in the source tree. That is the same function
-/// the production binary calls at run time, so a test judging against this
-/// root is judging against the real embedded contract, not a directory a
-/// test wrote for itself.
+/// The semantic contract's root, materialized with
+/// [`quoin_semantic::materialize_embedded_contract`]. Tests use the same
+/// embedded sweep-report and Rust schema exports as the production binary.
 ///
 /// One directory per **process**, cached in a `OnceLock` rather than shared
 /// `OUT_DIR` state: `OUT_DIR` is one physical directory reused across every

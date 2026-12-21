@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The vendored semantic contract, criterion by criterion (quoin#452).
-//!
-//! These restate what `tests/semantic-contract.test.ts` carried before the
-//! cutover deleted it. The subject is the 35 JSON files under `src/semantic/`,
-//! which are DATA and stay there: the TypeScript that read them is gone, this
-//! crate reads them now.
+//! The compiled semantic contract (FR-070, FR-073, FR-075).
 
 #![allow(
     clippy::unwrap_used,
@@ -19,15 +14,63 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use ix_trace_rs::trace;
 use std::collections::BTreeMap;
 use std::fs;
 
+use agent_ix_semantic_schema::MODULE_MANIFEST;
+use agent_ix_semantic_schema_legacy::{COMMON, PACKAGE_MANIFEST, SEMANTIC_CORE_SCHEMAS};
+use ix_trace_rs::trace;
+
 use common::semantic_root;
-use quoin_semantic::SEMANTIC_CONTRACT;
 use quoin_semantic::contract::{common_schema_path, module_manifest_schema_path};
 use quoin_semantic::schema::{SchemaValidator, SchemaValidatorExt};
+use quoin_semantic::{SEMANTIC_CONTRACT, materialize_embedded_contract};
 use serde_json::{Value, json};
+
+#[trace("FR-073-AC-6")]
+#[test]
+fn tc_2492_materializes_exact_contract_at_runtime_paths() {
+    let directory = tempfile::tempdir().expect("create empty contract root");
+    let root = directory.path();
+    materialize_embedded_contract(root).expect("materialize embedded contract");
+
+    for (path, expected) in [
+        (
+            "schemas/filament-core-data/common.schema.json",
+            COMMON.as_bytes(),
+        ),
+        (
+            "schemas/filament-core-data/package-manifest.schema.json",
+            PACKAGE_MANIFEST.as_bytes(),
+        ),
+        ("schemas/module-manifest.schema.json", MODULE_MANIFEST.as_bytes()),
+        (
+            "sweep-report.schema.json",
+            include_bytes!("../../../../../src/semantic/sweep-report.schema.json").as_slice(),
+        ),
+    ] {
+        assert_eq!(fs::read(root.join(path)).expect(path), expected, "{path}");
+    }
+
+    let core = root.join("schemas/semantic-core");
+    assert_eq!(fs::read_dir(&core).expect("semantic-core bundle").count(), 37);
+    for (name, expected) in SEMANTIC_CORE_SCHEMAS {
+        assert_eq!(
+            fs::read(core.join(name)).expect(name),
+            expected.as_bytes(),
+            "{name}"
+        );
+    }
+    let language = core.join("ClauseLanguage.json");
+    let schema = read_json(&language);
+    assert_eq!(
+        schema["$id"],
+        "https://schemas.agent-ix.org/semantic-core/0.4.3/ClauseLanguage.json"
+    );
+    let validator = SchemaValidator::compile(&language, &schema, &[]).expect("compile ClauseLanguage");
+    assert!(validator.errors(&json!("quire")).is_empty());
+    assert!(!validator.errors(&json!("filament")).is_empty());
+}
 
 /// Parse one JSON file.
 fn read_json(path: &std::path::Path) -> Value {
