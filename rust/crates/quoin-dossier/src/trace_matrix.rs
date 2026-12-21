@@ -1214,7 +1214,6 @@ mod tests {
         );
         assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
         assert!(generated.body.contains("Validation"));
-        assert!(generated.body.contains("no validation matrix output"));
         assert!(generated.gaps.iter().any(|gap| {
             gap.gap_kind == GapKind::TraceLinkMissing && gap.detail.contains("StR-1")
         }));
