@@ -1081,7 +1081,7 @@ relationships: []
             )
             .unwrap();
         }
-        let matrix = Arc::new(EmptyMatrix);
+        let matrix: Arc<dyn quoin_dossier::MatrixSource> = Arc::new(EmptyMatrix);
         for (name, title) in [("one", "Submission One"), ("two", "Submission Two")] {
             let registry = builtin_registry(quoin_dossier::Sources {
                 matrix: Arc::clone(&matrix),
