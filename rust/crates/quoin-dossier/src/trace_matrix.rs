@@ -20,6 +20,7 @@ use crate::{RelationshipDirection, TraceMatrixProfile, TraceRelationship, TraceR
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ResolvedRelation {
+    resolved: bool,
     source: String,
     target: String,
     name: String,
@@ -171,11 +172,45 @@ fn render_profile(
             gaps.push(trace_gap(
                 &input.id,
                 format!(
-                    "{} has no linked {}",
+                    "{} has no linked {} or validation criterion",
                     input.id,
                     role_label(profile, TraceRole::UserNeed)
                 ),
             ));
+            let missing_need_ids = profile
+                .relationships
+                .iter()
+                .filter(|selector| {
+                    selector.from == TraceRole::DesignInput && selector.to == TraceRole::UserNeed
+                })
+                .flat_map(|selector| {
+                    relations.iter().filter_map(move |relation| {
+                        if relation.resolved || relation.name != selector.name {
+                            return None;
+                        }
+                        let missing_id = match selector.direction {
+                            RelationshipDirection::SourceToTarget
+                                if relation.source == input.id =>
+                            {
+                                &relation.target
+                            }
+                            RelationshipDirection::TargetToSource
+                                if relation.target == input.id =>
+                            {
+                                &relation.source
+                            }
+                            _ => return None,
+                        };
+                        Some(missing_id.clone())
+                    })
+                })
+                .collect::<std::collections::BTreeSet<_>>();
+            for need_id in missing_need_ids {
+                gaps.push(trace_gap(
+                    &need_id,
+                    format!("linked user need {need_id} has no validation criterion"),
+                ));
+            }
         } else {
             for need in linked_needs {
                 let _ = writeln!(
@@ -209,15 +244,20 @@ fn render_profile(
             body.push_str("\n\n");
             for criterion in &requirement.criteria {
                 let elements = design_cell(requirement, criterion);
-                if elements.is_empty() {
+                if elements.is_empty() || elements == "n/a" {
                     let _ = writeln!(
                         body,
-                        "- {}: no design output reference",
-                        line(&criterion.id)
+                        "- {}: no design output reference ({})",
+                        line(&criterion.id),
+                        line(if elements == "n/a" { "n/a" } else { "none" })
                     );
                     gaps.push(trace_gap(
                         &criterion.id,
-                        format!("{} has no associated design output", criterion.id),
+                        format!(
+                            "{} has no design evidence (matrix design is {})",
+                            criterion.id,
+                            if elements == "n/a" { "n/a" } else { "empty" }
+                        ),
                     ));
                 } else {
                     let _ = writeln!(body, "- {}: {}", line(&criterion.id), line(&elements));
@@ -552,11 +592,12 @@ fn matching_relation<'a>(
             && relation.target_repo.as_deref().is_none_or(|repo| {
                 own_package.is_some_and(|package| repo.eq_ignore_ascii_case(package))
             })
+            && relation.resolved
             && (own_package.is_some()
                 || relation
                     .references
                     .iter()
-                    .any(|reference| reference == &relation.target))
+                    .any(|reference| resolved_local_reference(reference, &relation.target)))
     })
 }
 
@@ -576,10 +617,13 @@ fn relationship_evidence(
         .filter_map(|selector| {
             let relation = matching_relation(selector, from, to, relations, own_package)?;
             let source_id = qualified_id(&relation.source, relation.source_repo.as_deref());
-            let target_id =
-                relation.references.first().cloned().unwrap_or_else(|| {
-                    qualified_id(&relation.target, relation.target_repo.as_deref())
-                });
+            let target_id = relation
+                .references
+                .iter()
+                .find(|reference| reference.starts_with("ix://"))
+                .or_else(|| relation.references.first())
+                .cloned()
+                .unwrap_or_else(|| qualified_id(&relation.target, relation.target_repo.as_deref()));
             Some(format!(
                 "{source_id} --{} ({:?})--> {target_id}",
                 selector.name, selector.direction
@@ -593,6 +637,18 @@ fn qualified_id(id: &str, repository: Option<&str>) -> String {
         || id.to_owned(),
         |repository| format!("ix://{repository}/{id}"),
     )
+}
+
+fn resolved_local_reference(reference: &str, target_id: &str) -> bool {
+    if reference == target_id {
+        return true;
+    }
+    let Some(rest) = reference.strip_prefix("ix://") else {
+        return false;
+    };
+    let mut segments = rest.split('/');
+    matches!((segments.next(), segments.next(), segments.next()),
+        (Some(_organization), Some(id), None) if id == target_id)
 }
 
 fn read_resolved_relations(
@@ -612,8 +668,8 @@ fn read_resolved_relations(
     Ok(spec
         .edges()
         .iter()
-        .filter(|edge| edge.resolution == quire_rs::corpus::Resolution::Resolved)
         .map(|edge| ResolvedRelation {
+            resolved: edge.resolution == quire_rs::corpus::Resolution::Resolved,
             source: edge.source.clone(),
             target: edge.target.clone(),
             name: edge.edge_type.clone(),
@@ -952,6 +1008,7 @@ mod tests {
                             (id.to_owned(), Some(repo.to_owned()))
                         });
                     ResolvedRelation {
+                        resolved: true,
                         source: document.id.clone(),
                         target,
                         name: name.clone(),
@@ -1386,6 +1443,212 @@ mod tests {
         assert_eq!(relations[0].references, ["ix://example/project/StR-1"]);
     }
 
+    #[trace("FR-249-AC-3")]
+    #[test]
+    fn resolved_two_segment_local_link_survives_without_git_origin() {
+        let work = tempfile::tempdir().unwrap();
+        let spec = work.path().join("spec");
+        std::fs::create_dir_all(&spec).unwrap();
+        std::fs::write(
+            spec.join("StR-1.md"),
+            "---\nid: StR-1\ntype: StR\n---\n# Need\n",
+        )
+        .unwrap();
+        std::fs::write(spec.join("FR-1.md"), "---\nid: FR-1\ntype: FR\nrelationships:\n  - target: ix://local/StR-1\n    type: satisfies\n---\n# Input\n").unwrap();
+        std::fs::write(spec.join("FR-2.md"), "---\nid: FR-2\ntype: FR\nrelationships:\n  - target: ix://outside/repo/StR-1\n    type: satisfies\n---\n# Input\n").unwrap();
+        let relations = read_resolved_relations(work.path(), None).unwrap();
+        assert!(
+            relations
+                .iter()
+                .any(|relation| relation.source == "FR-1" && relation.resolved)
+        );
+        assert!(
+            relations
+                .iter()
+                .any(|relation| relation.source == "FR-2" && relation.resolved)
+        );
+        let documents = vec![
+            profile_document("StR-1", "StR", vec![]),
+            profile_document(
+                "FR-1",
+                "FR",
+                vec![("ix://local/StR-1".to_owned(), "satisfies".to_owned())],
+            ),
+            profile_document(
+                "FR-2",
+                "FR",
+                vec![("ix://outside/repo/StR-1".to_owned(), "satisfies".to_owned())],
+            ),
+        ];
+        let generated = render_profile(
+            &empty_profile_matrix(),
+            &documents,
+            &profile(),
+            None,
+            None,
+            &relations,
+            None,
+        );
+        assert!(
+            !generated
+                .gaps
+                .iter()
+                .any(|gap| gap.subject == "FR-1" && gap.detail.contains("no linked User need"))
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.subject == "FR-2" && gap.detail.contains("no linked User need"))
+        );
+    }
+
+    #[trace("FR-249-AC-3")]
+    #[test]
+    fn inverse_relationships_match_and_wrong_direction_links_do_not() {
+        let documents = vec![
+            profile_document(
+                "StR-2",
+                "StR",
+                vec![("FR-3".to_owned(), "satisfied_by".to_owned())],
+            ),
+            profile_document("FR-3", "FR", vec![]),
+            profile_document("StR-3", "StR", vec![]),
+            profile_document(
+                "FR-4",
+                "FR",
+                vec![("StR-3".to_owned(), "satisfied_by".to_owned())],
+            ),
+            profile_document(
+                "FR-5",
+                "FR",
+                vec![("Review-5".to_owned(), "reviewed_by".to_owned())],
+            ),
+            profile_document("Review-5", "Review", vec![]),
+            profile_document("FR-6", "FR", vec![]),
+            profile_document(
+                "Review-6",
+                "Review",
+                vec![("FR-6".to_owned(), "reviewed_by".to_owned())],
+            ),
+        ];
+        let relations = resolved_relations(&documents);
+        let generated = render_profile(
+            &empty_profile_matrix(),
+            &documents,
+            &profile(),
+            None,
+            None,
+            &relations,
+            None,
+        );
+        assert!(
+            generated
+                .body
+                .contains("StR-2 --satisfied_by (TargetToSource)--> FR-3")
+        );
+        assert!(
+            generated
+                .body
+                .contains("FR-5 --reviewed_by (TargetToSource)--> Review-5")
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.subject == "FR-4" && gap.detail.contains("no linked User need"))
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.subject == "FR-6" && gap.detail.contains("no linked design review"))
+        );
+    }
+
+    #[trace("FR-249-AC-4")]
+    #[test]
+    fn missing_validation_records_create_a_gap_for_the_referenced_need() {
+        let input = profile_document(
+            "FR-8",
+            "FR",
+            vec![("StR-8".to_owned(), "satisfies".to_owned())],
+        );
+        let relation = ResolvedRelation {
+            resolved: false,
+            source: "FR-8".to_owned(),
+            target: "StR-8".to_owned(),
+            name: "satisfies".to_owned(),
+            source_repo: None,
+            target_repo: None,
+            references: vec!["StR-8".to_owned()],
+        };
+        let generated = render_profile(
+            &profile_matrix(false),
+            &[input],
+            &profile(),
+            None,
+            None,
+            &[relation],
+            None,
+        );
+        assert!(generated.gaps.iter().any(|gap| gap.subject == "StR-8" && gap.detail.contains("no validation criterion")));
+    }
+
+    #[trace("FR-249-AC-4")]
+    #[test]
+    fn n_a_design_cells_create_design_evidence_gaps() {
+        let mut matrix = profile_matrix(false);
+        let requirement = matrix
+            .requirements
+            .iter_mut()
+            .find(|requirement| requirement.id == "FR-1")
+            .unwrap();
+        requirement.design = None;
+        requirement.criteria[0].design_elements = None;
+        let generated = render_profile(
+            &matrix,
+            &[profile_document("FR-1", "FR", vec![])],
+            &profile(),
+            None,
+            None,
+            &[],
+            None,
+        );
+        assert!(
+            generated
+                .gaps
+                .iter()
+                .any(|gap| gap.subject == "FR-1-AC-1" && gap.detail.contains("design is n/a"))
+        );
+    }
+
+    #[trace("FR-249-AC-5")]
+    #[test]
+    fn supplied_release_verify_evidence_is_rendered_in_the_profile() {
+        let work = tempfile::tempdir().unwrap();
+        let path = work.path().join("release-verify.json");
+        std::fs::write(&path, serde_json::json!({
+            "protocol": "engineering-assurance.release-verify-result/v1", "status": "released",
+            "tag": "v1.2.3", "reasons": [], "approval": {"status":"approved","tag":"v1.2.3"},
+            "release": {"id":"REL-12","name":"Release 12","snapshot_path":"release/snapshot.json"},
+            "baseline_commit": "baseline-commit-12", "approver": "Ada Example",
+            "meaning": ["release authorization"], "signed_at": "2026-11-02T03:04:05Z",
+            "signed_at_source": "tagger_date", "accepted_anomalies": []
+        }).to_string()).unwrap();
+        let transfer = crate::release_record::read_verify(&path).unwrap();
+        let generated = render_profile(
+            &empty_profile_matrix(),
+            &[],
+            &profile(),
+            Some(&transfer),
+            None,
+            &[],
+            None,
+        );
+        assert!(generated.body.contains("Release id: REL-12"));
+    }
+
     #[trace("FR-249-AC-2")]
     #[test]
     fn default_generator_output_matches_the_legacy_renderer() {
@@ -1399,6 +1662,11 @@ mod tests {
         let work = tempfile::tempdir().unwrap();
         let scope = work.path().join("scope");
         std::fs::create_dir_all(scope.join("spec")).unwrap();
+        std::fs::write(
+            scope.join("spec/Review-draft.md"),
+            "---\nid: Review-draft\ntype: Review\nstatus: draft\n---\n# Draft review\n",
+        )
+        .unwrap();
         let module = work.path().join("module");
         std::fs::create_dir_all(&module).unwrap();
         std::fs::write(module.join("manifest.yaml"), "name: default-parity\n").unwrap();

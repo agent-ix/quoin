@@ -1099,7 +1099,43 @@ relationships: []
             )
             .unwrap();
         }
+        std::fs::write(
+            module.join("submissions/no-trace.yaml"),
+            "schemaVersion: submission-profile-v1\nname: no-trace\ntitle: No trace matrix\nbundleId: NO-TRACE\ndescription: test\nsections:\n  - id: section\n    title: Section\n    documents: [srs]\n",
+        )
+        .unwrap();
         let matrix: Arc<dyn quoin_dossier::MatrixSource> = Arc::new(EmptyMatrix);
+        let refused_out = scope.join("refused-output");
+        let refused_matches = command()
+            .try_get_matches_from([
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--submission",
+                "no-trace",
+                "--trace-matrix-profile",
+                "fda",
+                "--version",
+                "1",
+                "--out",
+                refused_out.to_str().unwrap(),
+            ])
+            .unwrap();
+        let refused_registry = builtin_registry(quoin_dossier::Sources {
+            matrix: Arc::clone(&matrix),
+            rmm: rmm_source,
+            soup: soup_source,
+            policy: policy_source,
+            threat_model: threat_model_source,
+            records_of_processing: records_of_processing_source,
+        });
+        let refused =
+            run_with(refused_registry, &refused_matches, Ok(vec![module.clone()])).unwrap();
+        assert_eq!(refused.outcome.code(), 2);
+        assert!(!refused_out.exists());
         for (name, title, bundle_id, clause_id) in [
             ("one", "Submission One", "ONE", "CL-ONE"),
             ("two", "Submission Two", "TWO", "CL-TWO"),
