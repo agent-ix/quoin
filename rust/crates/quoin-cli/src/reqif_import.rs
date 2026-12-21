@@ -323,12 +323,38 @@ fn import_reqif(
     let mut state = read_state(&state_path)?;
     reconcile_pending(&scope, &state_path, &mut state)?;
     ensure_existing_imports_have_state(&records_dir, &state)?;
-    let present: BTreeSet<(String, String)> = items.iter().map(|item| (item.content.source_namespace.clone(), item.content.item_id.clone())).chain(state.items.iter().map(|entry| (entry.source_namespace.clone(), entry.item_id.clone()))).collect();
+    let present: BTreeSet<(String, String)> = items
+        .iter()
+        .map(|item| {
+            (
+                item.content.source_namespace.clone(),
+                item.content.item_id.clone(),
+            )
+        })
+        .chain(
+            state
+                .items
+                .iter()
+                .map(|entry| (entry.source_namespace.clone(), entry.item_id.clone())),
+        )
+        .collect();
     for item in &items {
         for dependency in &item.content.dependencies {
-            if !present.contains(&(item.content.source_namespace.clone(), dependency.clone())) { return Err(ImportFailure::refused("reqif.dependency-unresolved", format!("{} depends on missing source item {dependency}", item.content.item_id))); }
+            if !present.contains(&(item.content.source_namespace.clone(), dependency.clone())) {
+                return Err(ImportFailure::refused(
+                    "reqif.dependency-unresolved",
+                    format!(
+                        "{} depends on missing source item {dependency}",
+                        item.content.item_id
+                    ),
+                ));
+            }
         }
-        if let Some(timestamp) = item.last_changed.as_deref() { OffsetDateTime::parse(timestamp, &Rfc3339).map_err(|error| ImportFailure::refused("reqif.timestamp-invalid", error.to_string()))?; }
+        if let Some(timestamp) = item.last_changed.as_deref() {
+            OffsetDateTime::parse(timestamp, &Rfc3339).map_err(|error| {
+                ImportFailure::refused("reqif.timestamp-invalid", error.to_string())
+            })?;
+        }
     }
 
     let mut result = ImportResult::default();
@@ -739,10 +765,13 @@ fn parse_source_items(
             .cloned()
             .unwrap_or_else(|| object.reqif_id.clone());
         let dependency_text = get("IX_REQUIREMENT_DEPENDENCIES")?;
-        let dependencies: Vec<String> = if dependency_text.trim().eq_ignore_ascii_case("none") { Vec::new() } else { serde_json::from_str(dependency_text)
-            .map_err(|error| {
-            ImportFailure::refused("reqif.dependencies-invalid", error.to_string())
-        })? };
+        let dependencies: Vec<String> = if dependency_text.trim().eq_ignore_ascii_case("none") {
+            Vec::new()
+        } else {
+            serde_json::from_str(dependency_text).map_err(|error| {
+                ImportFailure::refused("reqif.dependencies-invalid", error.to_string())
+            })?
+        };
         let mut criteria: Vec<Criterion> = serde_json::from_str(get("IX_CRITERIA_JSON")?)
             .map_err(|error| ImportFailure::refused("reqif.criteria-invalid", error.to_string()))?;
         criteria.sort_by(|left, right| left.key.cmp(&right.key));
@@ -812,7 +841,10 @@ fn parse_source_items(
     Ok(result)
 }
 
-fn xml_attrs(start: &BytesStart<'_>, decoder: quick_xml::encoding::Decoder) -> Result<BTreeMap<String, String>, ImportFailure> {
+fn xml_attrs(
+    start: &BytesStart<'_>,
+    decoder: quick_xml::encoding::Decoder,
+) -> Result<BTreeMap<String, String>, ImportFailure> {
     let mut result = BTreeMap::new();
     for item in start.attributes() {
         let item =
@@ -1047,8 +1079,12 @@ fn compare_version(
         return Ok(());
     }
     if let (Some(old), Some(new)) = (current.last_changed.as_deref(), last_changed) {
-        let old_time = OffsetDateTime::parse(old, &Rfc3339).map_err(|error| ImportFailure::refused("reqif.state-timestamp-invalid", error.to_string()))?;
-        let new_time = OffsetDateTime::parse(new, &Rfc3339).map_err(|error| ImportFailure::refused("reqif.timestamp-invalid", error.to_string()))?;
+        let old_time = OffsetDateTime::parse(old, &Rfc3339).map_err(|error| {
+            ImportFailure::refused("reqif.state-timestamp-invalid", error.to_string())
+        })?;
+        let new_time = OffsetDateTime::parse(new, &Rfc3339).map_err(|error| {
+            ImportFailure::refused("reqif.timestamp-invalid", error.to_string())
+        })?;
         if new_time < old_time {
             return Err(ImportFailure::refused(
                 "reqif.stale-revision",
@@ -1076,8 +1112,18 @@ fn verify_record_matches_state(
     let path = scope.join(&entry.relative_path);
     let text = fs::read_to_string(&path)
         .map_err(|error| ImportFailure::refused("reqif.record-unreadable", error.to_string()))?;
-    let suffix = managed_suffix(&text).ok_or_else(|| ImportFailure::refused("reqif.local-edit", format!("{} lost its managed source markers", entry.local_id)))?;
-    let expected_body = render_body(&entry.local_id, &stored.content, &stored.criterion_ids, &stored.criterion_history);
+    let suffix = managed_suffix(&text).ok_or_else(|| {
+        ImportFailure::refused(
+            "reqif.local-edit",
+            format!("{} lost its managed source markers", entry.local_id),
+        )
+    })?;
+    let expected_body = render_body(
+        &entry.local_id,
+        &stored.content,
+        &stored.criterion_ids,
+        &stored.criterion_history,
+    );
     let expected = render_record(entry, stored, &expected_body, &suffix);
     if text != expected {
         return Err(ImportFailure::refused(
@@ -1133,7 +1179,8 @@ fn render_body(
 ) -> String {
     let mut out = format!(
         "{START_MARKER}\n## Description\n{}\n\n### Rationale\n{}\n\n## Dependencies\n",
-        markdown_text(&content.description), markdown_text(&content.why)
+        markdown_text(&content.description),
+        markdown_text(&content.why)
     );
     if content.dependencies.is_empty() {
         out.push_str("None\n");
@@ -1198,15 +1245,39 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ImportFailure> {
         .map_err(|error| ImportFailure::refused("reqif.write-failed", error.to_string()))
 }
 fn markdown_cell(text: &str) -> String {
-    markdown_text(text).replace('|', "\\|")
+    markdown_text(text)
+        .replace('|', "\\|")
         .replace('\n', " ")
         .replace('\r', " ")
 }
 fn markdown_text(text: &str) -> String {
     let mut rendered = String::with_capacity(text.len());
     for character in text.chars() {
-        if matches!(character, '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '-' | '.' | '!' | '>') { rendered.push('\\'); }
-        if character == '\n' { rendered.push_str("<br>"); } else if character != '\r' { rendered.push(character); }
+        if matches!(
+            character,
+            '\\' | '`'
+                | '*'
+                | '_'
+                | '{'
+                | '}'
+                | '['
+                | ']'
+                | '('
+                | ')'
+                | '#'
+                | '+'
+                | '-'
+                | '.'
+                | '!'
+                | '>'
+        ) {
+            rendered.push('\\');
+        }
+        if character == '\n' {
+            rendered.push_str("<br>");
+        } else if character != '\r' {
+            rendered.push(character);
+        }
     }
     rendered
 }
