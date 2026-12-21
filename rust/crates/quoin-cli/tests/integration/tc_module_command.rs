@@ -12,8 +12,12 @@
 )]
 
 use ix_trace_rs::trace;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+#[path = "../pack_support/mod.rs"]
+mod pack_support;
 
 fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(destination)?;
@@ -182,6 +186,191 @@ fn consumer(text: &str) -> String {
             "package: agent-ix/spec-objects-consumer\n  imports:\n    agent-ix/spec-objects-fixture: 0.1.0",
         )
         .replace("targets: [json-schema, markdown]", "targets: [json-schema, rust]")
+}
+
+const PATH_MODULE: &str = r#"
+name: spec-objects-paths
+manifest_version: 1.0.0
+version: 0.1.0
+semantic:
+  contract_version: 1.0.0
+  package: agent-ix/spec-objects-paths
+  exports: [node]
+  imports:
+    agent-ix/spec-objects-fixture: 0.1.0
+  targets: [json-schema, markdown]
+object_types:
+  - name: node
+    data_schema: {type: object}
+    allowed_links: {connects: [entity]}
+edge_types:
+  connects: {description: A link to an entity, category: structural}
+clause_sets: [rules.yaml]
+traceability:
+  path_families:
+    agent-ix/spec-objects-paths:connection:
+      verb: connects
+      from_types: [node]
+      to_types: [entity]
+      declarations: [frontmatter]
+      edge_fields: {}
+  path_policies:
+    - id: connecting
+      version: '1'
+      families:
+        agent-ix/spec-objects-paths:connection: {directions: [forward], minimum_confidence: declared}
+"#;
+
+fn path_module(root: &Path, manifest: &str) -> PathBuf {
+    let source = pack_support::write_module(root, "spec-objects-paths", "none");
+    fs::write(source.join("manifest.yaml"), manifest).expect("path module manifest");
+    source
+}
+
+fn connection_report(registry: &quire_rs::Registry) -> quire_rs::path_query::PathQueryReport {
+    use quire_rs::corpus::walk::load_documents;
+    use quire_rs::corpus::{CorpusMember, Spec};
+    use quire_rs::path_query::{PathQueryCorpus, PathQueryModules, PathQueryRequest, query_paths};
+
+    let request = PathQueryRequest::from_json(br#"{
+        "schema": "quire.path-query/v1",
+        "policy": {"id":"connecting", "version":"1"},
+        "members": [{"repo":"acme/example", "revision":"revision-1", "coverage":"complete"}],
+        "scope":"fixture", "as_of":"2026-01-01T00:00:00Z",
+        "seeds":["ix://acme/example/SOURCE"],
+        "steps":[{
+            "name":"connect", "family":"agent-ix/spec-objects-paths:connection", "direction":"forward",
+            "from_types":["node"], "to_types":["entity"], "repeat":{"min":1,"max":1}
+        }],
+        "limits":{"max_depth":2, "max_paths":4, "max_work":12}
+    }"#).expect("valid path request");
+    let spec = Spec::from_members(vec![CorpusMember {
+        identity: Some("acme/example".to_owned()),
+        load: load_documents(vec![
+            (
+                PathBuf::from("spec/source.md"),
+                "---\nid: SOURCE\nobject: node\nrelationships:\n  - type: connects\n    target: ix://acme/example/TARGET\n---\n# Source\n".to_owned(),
+            ),
+            (
+                PathBuf::from("spec/target.md"),
+                "---\nid: TARGET\nobject: entity\n---\n# Target\n".to_owned(),
+            ),
+        ]),
+    }])
+    .expect("one identified member");
+    let modules = PathQueryModules::from_registry(registry);
+    let corpus = PathQueryCorpus::from_spec(&spec, registry, request.members())
+        .expect("path corpus indexes the sample documents");
+    query_paths(Some(&corpus), &modules, &request).expect("the loaded modules admit the path")
+}
+
+/// Provenance: PLAT-2488
+#[trace("FR-019-AC-1", "FR-124-AC-1")]
+#[test]
+fn tc_2488_installed_path_policy_reloads_with_a_legacy_provider_and_matches_direct_quire() {
+    use quire_rs::path_query::ReportStatus;
+    use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
+
+    let scratch = tempfile::tempdir().expect("scratch root");
+    let home = scratch.path().join("ix-home");
+    let provider = module_source(scratch.path(), "provider", |text| text);
+    let paths = path_module(scratch.path(), PATH_MODULE);
+    install(&home, &provider);
+    install(&home, &paths);
+
+    let listed = invoke(&home, &["module", "list"]);
+    assert!(listed.status.success(), "{listed:?}");
+    let registry: serde_json::Value =
+        serde_json::from_slice(&listed.stdout).expect("registry JSON");
+    let plugins = registry["plugins"].as_array().expect("installed modules");
+    let installed_roots = ["spec-objects-fixture", "spec-objects-paths"]
+        .into_iter()
+        .map(|name| {
+            let plugin = plugins.iter().find(|p| p["name"] == name).expect(name);
+            assert_eq!(plugin["pack"], false, "{plugin}");
+            let target = plugin["targetPath"].as_str().expect("installed root");
+            assert!(Path::new(target).starts_with(&home), "{target}");
+            ModuleRoot::open(Path::new(target)).expect("the installed root exists")
+        })
+        .collect();
+    let (output, report) = inspect(&home);
+    assert!(output.status.success(), "{output:?}");
+    let consumer = entry(&report, "spec-objects-paths");
+    assert_eq!(
+        consumer["semantic"]["imports"]["agent-ix/spec-objects-fixture"],
+        "0.1.0"
+    );
+
+    let scope = ScopeRoot::open(scratch.path()).expect("scope root");
+    let mut notices = Vec::new();
+    let reloaded = ModuleSelection::Closed(installed_roots)
+        .resolve(&scope, &mut notices)
+        .expect("Quoin reloads the installed module roots");
+    reloaded
+        .require_complete_model()
+        .expect("every declaration loads");
+    let direct = quire_rs::Registry::load_module_set(&[&provider, &paths])
+        .expect("Quire loads the source manifest roots");
+
+    let installed_graph = connection_report(&reloaded);
+    assert_eq!(installed_graph.status, ReportStatus::Complete);
+    assert_eq!(installed_graph.paths.len(), 1, "{installed_graph:?}");
+    assert_eq!(
+        installed_graph.paths[0].hops[0].reached.as_str(),
+        "ix://acme/example/TARGET"
+    );
+    assert_eq!(installed_graph, connection_report(&direct));
+}
+
+/// Provenance: PLAT-2488
+#[trace("FR-070-AC-3")]
+#[test]
+fn tc_2488_bad_path_keys_and_bad_semantic_keys_keep_their_own_install_errors() {
+    let scratch = tempfile::tempdir().expect("scratch root");
+    let home = scratch.path().join("ix-home");
+    install(
+        &home,
+        &module_source(scratch.path(), "provider", |text| text),
+    );
+    let original = invoke(&home, &["module", "list"]);
+    assert!(original.status.success(), "{original:?}");
+
+    for (field, bad_field, expected_code, expected_detail) in [
+        (
+            "edge_fields:",
+            "bad_edge_fields:",
+            "QM026_PACK_LOAD_FAILED",
+            "unknown field `bad_edge_fields`",
+        ),
+        (
+            "minimum_confidence:",
+            "bad_confidence:",
+            "QM026_PACK_LOAD_FAILED",
+            "unknown field `bad_confidence`",
+        ),
+        (
+            "  exports:",
+            "  foo: true\n  exports:",
+            "QM020_SEMANTIC_CONTRACT_VIOLATION",
+            "semantic.foo",
+        ),
+    ] {
+        let source = path_module(scratch.path(), &PATH_MODULE.replace(field, bad_field));
+        let refused = invoke(
+            &home,
+            &["module", "install", &format!("path:{}", source.display())],
+        );
+        assert!(!refused.status.success(), "{refused:?}");
+        let diagnostic = String::from_utf8_lossy(&refused.stderr);
+        assert!(diagnostic.contains(expected_code), "{diagnostic}");
+        assert!(diagnostic.contains(expected_detail), "{diagnostic}");
+        let after = invoke(&home, &["module", "list"]);
+        assert!(after.status.success(), "{after:?}");
+        assert_eq!(
+            after.stdout, original.stdout,
+            "the refused module stays out of the registry"
+        );
+    }
 }
 
 /// Dynamic-only and compiled modules sit in one installed set, each reported
