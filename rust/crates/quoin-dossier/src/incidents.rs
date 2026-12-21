@@ -610,6 +610,15 @@ mod tests {
                 .body
                 .contains("| INC-1 | Store outage | 0 | 0 | none |")
         );
+        let same_qualified_target_different_origin = corrective_action(
+            "ix://example-org/example-kb/INC-1",
+        );
+        let generated = render_incidents(
+            &corpus(vec![incident(&[], &[]), same_qualified_target_different_origin]),
+            Some("https://github.com/other-org/other-kb.git"),
+        )
+        .unwrap();
+        assert!(generated.body.contains("| INC-1 | Store outage | 0 | 0 | none |"));
     }
 
     #[trace("FR-251-AC-1")]
