@@ -302,7 +302,10 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
     assert!(package.contains("SI-8(2)"), "{package}");
     assert!(package.contains("Selected enhancements:"), "{package}");
     assert!(package.contains("AC-3(11)"), "{package}");
-    assert!(package.contains("Unresolved controls: PE-17"), "{package}");
+    assert!(
+        package.contains("Unresolved selected controls: PE-17"),
+        "{package}"
+    );
     let gaps = report["documents"][0]["gaps"].as_array().unwrap();
     assert!(
         gaps.iter()
@@ -353,7 +356,7 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
         "{archive_input}"
     );
     assert!(
-        archive_input.contains("Unresolved controls: PE-17"),
+        archive_input.contains("Unresolved selected controls: PE-17"),
         "{archive_input}"
     );
     assert!(work.path().join("out.docx").is_file());
