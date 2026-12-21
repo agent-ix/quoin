@@ -32,8 +32,7 @@ Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059
   asset, as FR-059 identities.
 
 The version selector is the JSON number whose mathematical value is `2`; JSON spellings such as `2` and `2.0` select the
-same schema. Quoin SHALL keep the authored document unchanged when retaining it, even when its version uses an equivalent
-numeric spelling. The typed record exposes that value as schema version `2`.
+same schema. The typed record exposes either spelling as schema version `2`.
 
 Every other rule of FR-059 holds unchanged, including the two record shapes, the producer tuple, raw evidence, and
 `strength` closed to `observed`. A `source` says what was pulled and a `supports` entry says what the evidence is about;
