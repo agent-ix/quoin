@@ -218,6 +218,8 @@ description: "Index of functional requirements (FR) for quoin."
 
 - [FR-240: Produce a revision-bound Lean proof observation](./FR-240-lean-proof-observation.md)
 - [FR-241: Retain authenticated Lean proof evidence](./FR-241-retain-lean-proof-evidence.md)
+- [FR-242: A person adds clause text from their own licensed copy, kept under the user config root and shown only to them](./FR-242-client-clause-text.md)
+- [FR-243: Related clauses beside the requirements mapping matrix, from crosswalks, never counted as discharge](./FR-243-related-clauses-view.md)
 - [FR-244: Map a submission's sections onto dossier documents with a submission profile](./FR-244-submission-profile.md)
 - [FR-245: Generate the submission package document](./FR-245-submission-package-document.md)
 - [FR-246: Export a submission in profile order](./FR-246-submission-package-export.md)
