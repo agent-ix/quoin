@@ -24,6 +24,8 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 use time::{Date, Month, PrimitiveDateTime, Time};
 
+mod packs;
+
 /// The result schema and its major version.
 pub const SCHEMA: &str = "quoin.reporting-clock/v1";
 
@@ -84,6 +86,8 @@ pub struct Case {
 /// One notice row of an incident record's `## Notices` table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NoticeRow {
+    /// The report stage recorded by the incident record.
+    pub stage: String,
     /// The Recipient cell.
     pub recipient: String,
     /// The Kind cell.
@@ -155,6 +159,34 @@ pub struct Clock {
     pub stages: Vec<Stage>,
     /// Notes the person should read, such as a date the rule does not cover.
     pub notes: Vec<String>,
+}
+
+/// Whether the record has enough person-authored facts to calculate deadlines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordStatus {
+    /// Applicability and awareness are recorded and the clock was calculated.
+    Resolved,
+    /// Applicability or awareness is absent; no regime was inferred.
+    Unresolved,
+}
+
+/// The clock result for a complete incident record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecordClock {
+    /// Always [`SCHEMA`].
+    pub schema: &'static str,
+    /// The incident record id.
+    pub incident: String,
+    /// The instant the clock was read at.
+    pub as_of: String,
+    /// Whether the record supplied the facts needed to calculate deadlines.
+    pub status: RecordStatus,
+    /// Missing person-authored facts, when unresolved.
+    pub unresolved: Vec<String>,
+    /// The calculated reporting stages, absent while unresolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clock: Option<Clock>,
 }
 
 /// Why the clock gave no answer.
@@ -263,11 +295,6 @@ fn optional(field: &str, value: Option<&String>) -> Result<Option<PrimitiveDateT
     value.map(|value| instant(field, value)).transpose()
 }
 
-const CRA_RECIPIENT: &str = "The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform (CRA Art 14(1), (3), (7), Art 16)";
-const NIS2_RECIPIENT: &str =
-    "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))";
-const CIP_RECIPIENT: &str = "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)";
-
 struct Plan {
     label: &'static str,
     basis: &'static str,
@@ -286,174 +313,42 @@ fn plans(case: &Case, aware: PrimitiveDateTime) -> Result<Vec<Plan>, ClockError>
     let sent = optional("notification_sent_at", case.notification_sent_at.as_ref())?;
     let fix = optional("fix_available_at", case.fix_available_at.as_ref())?;
     let handled = optional("handled_at", case.handled_at.as_ref())?;
-    let after_notification = |label: &'static str| {
-        sent.map_or(Due::WaitsOn(label), |sent| Due::At(one_month_after(sent)))
-    };
-    Ok(match case.regime {
-        Regime::CraExploitedVulnerability => vec![
-            Plan {
-                label: "CRA early warning",
-                basis: "CRA Art 14(2)(a)",
-                recipient: CRA_RECIPIENT,
-                contents: &[
-                    "Where applicable, the Member States where the manufacturer knows the product is available",
-                ],
-                due: Due::At(hours(aware, 24)),
+    let mut stages = Vec::new();
+    for record in packs::RECORDS
+        .iter()
+        .filter(|record| record.regime == case.regime)
+    {
+        let due = match record.deadline {
+            packs::Deadline::AwareHours(count) => Due::At(hours(aware, count)),
+            packs::Deadline::FixDays(count) => fix.map_or(
+                Due::WaitsOn("the time a corrective or mitigating measure is available"),
+                |fix| Due::At(days(fix, count)),
+            ),
+            packs::Deadline::AfterNotificationMonth => sent
+                .map_or(Due::WaitsOn("the time the notification is sent"), |sent| {
+                    Due::At(one_month_after(sent))
+                }),
+            packs::Deadline::TrustAwareHours { ordinary, trust } => Due::At(hours(
+                aware,
+                if case.trust_service { trust } else { ordinary },
+            )),
+            packs::Deadline::OnRequest => Due::None,
+            packs::Deadline::HandledMonth => match handled {
+                Some(handled) => Due::At(one_month_after(handled)),
+                None => continue,
             },
-            Plan {
-                label: "CRA notification",
-                basis: "CRA Art 14(2)(b)",
-                recipient: CRA_RECIPIENT,
-                contents: &[
-                    "General information about the product",
-                    "The general nature of the exploit and of the vulnerability",
-                    "Corrective or mitigating measures taken, and those users can take",
-                    "Where applicable, how sensitive the manufacturer considers the information",
-                ],
-                due: Due::At(hours(aware, 72)),
-            },
-            Plan {
-                label: "CRA final report",
-                basis: "CRA Art 14(2)(c)",
-                recipient: CRA_RECIPIENT,
-                contents: &[
-                    "A description of the vulnerability, with its severity and impact",
-                    "Where available, information on any malicious actor exploiting it",
-                    "Details of the security update or other corrective measures made available",
-                ],
-                due: fix.map_or(
-                    Due::WaitsOn("the time a corrective or mitigating measure is available"),
-                    |fix| Due::At(days(fix, 14)),
-                ),
-            },
-            cra_user_notice(),
-        ],
-        Regime::CraSevereIncident => vec![
-            Plan {
-                label: "CRA early warning",
-                basis: "CRA Art 14(4)(a)",
-                recipient: CRA_RECIPIENT,
-                contents: &[
-                    "At least whether the incident is suspected to be caused by unlawful or malicious acts",
-                    "Where applicable, the Member States where the product is known to be available",
-                ],
-                due: Due::At(hours(aware, 24)),
-            },
-            Plan {
-                label: "CRA notification",
-                basis: "CRA Art 14(4)(b)",
-                recipient: CRA_RECIPIENT,
-                contents: &[
-                    "General information on the nature of the incident",
-                    "An initial assessment of the incident",
-                    "Corrective or mitigating measures taken, and those users can take",
-                    "Where applicable, how sensitive the manufacturer considers the information",
-                ],
-                due: Due::At(hours(aware, 72)),
-            },
-            Plan {
-                label: "CRA final report",
-                basis: "CRA Art 14(4)(c)",
-                recipient: CRA_RECIPIENT,
-                contents: &[
-                    "A detailed description of the incident, with its severity and impact",
-                    "The type of threat or root cause likely to have triggered it",
-                    "Applied and ongoing mitigation measures",
-                ],
-                due: after_notification("the time the notification is sent"),
-            },
-            cra_user_notice(),
-        ],
-        Regime::Nis2SignificantIncident => {
-            let mut stages = vec![
-                Plan {
-                    label: "NIS2 early warning",
-                    basis: "NIS2 Art 23(4)(a)",
-                    recipient: NIS2_RECIPIENT,
-                    contents: &[
-                        "Whether the incident is suspected to be caused by unlawful or malicious acts",
-                        "Whether it could have a cross-border impact",
-                    ],
-                    due: Due::At(hours(aware, 24)),
-                },
-                Plan {
-                    label: "NIS2 notification",
-                    basis: "NIS2 Art 23(4)(b)",
-                    recipient: NIS2_RECIPIENT,
-                    contents: &[
-                        "An update of the early warning",
-                        "An initial assessment, with severity and impact",
-                        "Indicators of compromise, where available",
-                    ],
-                    due: Due::At(hours(aware, if case.trust_service { 24 } else { 72 })),
-                },
-                Plan {
-                    label: "NIS2 intermediate report",
-                    basis: "NIS2 Art 23(4)(c)",
-                    recipient: NIS2_RECIPIENT,
-                    contents: &["Relevant status updates, when the CSIRT or authority asks"],
-                    due: Due::None,
-                },
-                Plan {
-                    label: "NIS2 final report",
-                    basis: "NIS2 Art 23(4)(d)",
-                    recipient: NIS2_RECIPIENT,
-                    contents: &[
-                        "A detailed description of the incident, with severity and impact",
-                        "The type of threat or root cause likely to have triggered it",
-                        "Applied and ongoing mitigation measures",
-                        "Where applicable, the cross-border impact",
-                    ],
-                    due: after_notification("the time the notification is sent"),
-                },
-            ];
-            if let Some(handled) = handled {
-                stages.push(Plan {
-                    label: "NIS2 final report after handling",
-                    basis: "NIS2 Art 23(4)(e)",
-                    recipient: NIS2_RECIPIENT,
-                    contents: &[
-                        "The final report, when the incident was still ongoing when it first fell due; a progress report is due at that first date",
-                    ],
-                    due: Due::At(one_month_after(handled)),
-                });
-            }
-            stages
-        }
-        Regime::Cip008Reportable => vec![Plan {
-            label: "CIP-008 initial notification",
-            basis: "CIP-008-6 R4 Part 4.2",
-            recipient: CIP_RECIPIENT,
-            contents: CIP_CONTENTS,
-            due: Due::At(hours(aware, 1)),
-        }],
-        Regime::Cip008Attempt => vec![Plan {
-            label: "CIP-008 initial notification",
-            basis: "CIP-008-6 R4 Part 4.2",
-            recipient: CIP_RECIPIENT,
-            contents: CIP_CONTENTS,
-            due: Due::At(end_of_next_day(aware)),
-        }],
-    })
-}
-
-const CIP_CONTENTS: &[&str] = &[
-    "Functional impact, to the extent known",
-    "Attack vector used, to the extent known",
-    "Level of intrusion achieved or attempted, to the extent known",
-];
-
-fn cra_user_notice() -> Plan {
-    Plan {
-        label: "CRA user notice",
-        basis: "CRA Art 14(8)",
-        recipient: "The impacted users and, where appropriate, all users; machine-readable where appropriate",
-        contents: &[
-            "The vulnerability or incident",
-            "Risk-mitigation and corrective measures users can deploy",
-        ],
-        due: Due::None,
+            packs::Deadline::CipAttemptNextDay => Due::At(end_of_next_day(aware)),
+            packs::Deadline::InformationDays(_) => continue,
+        };
+        stages.push(Plan {
+            label: record.label,
+            basis: record.clause,
+            recipient: record.recipient,
+            contents: record.contents,
+            due,
+        });
     }
+    Ok(stages)
 }
 
 /// Read the clock for a case at `as_of`, against the notice rows of its
@@ -474,19 +369,27 @@ pub fn read(case: &Case, notices: &[NoticeRow], as_of: &str) -> Result<Clock, Cl
         case.regime,
         Regime::Cip008Reportable | Regime::Cip008Attempt
     ) {
+        let update_pack = packs::RECORDS.iter().find(|record| {
+            record.regime == case.regime
+                && matches!(record.deadline, packs::Deadline::InformationDays(_))
+        });
         for (index, at) in case.new_information_at.iter().enumerate() {
             let determined = instant(&format!("new_information_at[{index}]"), at)?;
-            stages.push(stage(
-                Plan {
-                    label: "CIP-008 update",
-                    basis: "CIP-008-6 R4 Part 4.3",
-                    recipient: CIP_RECIPIENT,
-                    contents: CIP_CONTENTS,
-                    due: Due::At(days(determined, 7)),
-                },
-                &notices_after(notices, determined),
-                now,
-            ));
+            if let Some(pack) = update_pack {
+                if let packs::Deadline::InformationDays(count) = pack.deadline {
+                    stages.push(stage(
+                        Plan {
+                            label: pack.label,
+                            basis: pack.clause,
+                            recipient: pack.recipient,
+                            contents: pack.contents,
+                            due: Due::At(days(determined, count)),
+                        },
+                        &notices_after(notices, determined),
+                        now,
+                    ));
+                }
+            }
         }
     }
     let mut notes = Vec::new();
@@ -513,6 +416,113 @@ pub fn read(case: &Case, notices: &[NoticeRow], as_of: &str) -> Result<Clock, Cl
     })
 }
 
+/// Read the reporting facts from the incident's `## Reporting clock` table.
+/// The table has `Field | Value` columns and uses the fields `Regime`,
+/// `Applicability decided by`, `Aware at`, `Notification sent at`, `Fix
+/// available at`, `Handled at`, `Trust service`, and `New information at`.
+/// Missing `Regime` or `Aware at` yields an explicit unresolved result.
+#[implements("FR-262")]
+pub fn read_record(record: &str, as_of: &str) -> Result<RecordClock, ClockError> {
+    let incident = record
+        .lines()
+        .find_map(|line| line.strip_prefix("id: ").map(str::trim))
+        .unwrap_or("unknown")
+        .to_owned();
+    let fields = reporting_fields(record);
+    let mut unresolved = Vec::new();
+    let regime = fields.get("regime").and_then(|value| parse_regime(value));
+    if regime.is_none() {
+        unresolved.push("Regime applicability decision".to_owned());
+    }
+    let aware_at = fields.get("aware at").filter(|value| !value.is_empty());
+    if aware_at.is_none() {
+        unresolved.push("Aware at".to_owned());
+    }
+    let now = format_instant(instant("as_of", as_of)?);
+    if !unresolved.is_empty() {
+        return Ok(RecordClock {
+            schema: SCHEMA,
+            incident,
+            as_of: now,
+            status: RecordStatus::Unresolved,
+            unresolved,
+            clock: None,
+        });
+    }
+    let case = Case {
+        case: incident.clone(),
+        regime: regime.unwrap_or(Regime::CraSevereIncident),
+        aware_at: aware_at.cloned().unwrap_or_default(),
+        notification_sent_at: optional_field(&fields, "notification sent at"),
+        fix_available_at: optional_field(&fields, "fix available at"),
+        handled_at: optional_field(&fields, "handled at"),
+        trust_service: fields
+            .get("trust service")
+            .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+        new_information_at: fields
+            .get("new information at")
+            .map_or_else(Vec::new, |value| {
+                value
+                    .split(',')
+                    .map(|item| item.trim().to_owned())
+                    .filter(|item| !item.is_empty())
+                    .collect()
+            }),
+    };
+    let clock = read(&case, &notice_rows(record), as_of)?;
+    Ok(RecordClock {
+        schema: SCHEMA,
+        incident,
+        as_of: clock.as_of.clone(),
+        status: RecordStatus::Resolved,
+        unresolved,
+        clock: Some(clock),
+    })
+}
+
+fn optional_field(
+    fields: &std::collections::BTreeMap<String, String>,
+    name: &str,
+) -> Option<String> {
+    fields
+        .get(name)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("none"))
+        .cloned()
+}
+
+fn parse_regime(value: &str) -> Option<Regime> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "cra-exploited-vulnerability" => Some(Regime::CraExploitedVulnerability),
+        "cra-severe-incident" => Some(Regime::CraSevereIncident),
+        "nis2-significant-incident" => Some(Regime::Nis2SignificantIncident),
+        "cip008-reportable" => Some(Regime::Cip008Reportable),
+        "cip008-attempt" => Some(Regime::Cip008Attempt),
+        _ => None,
+    }
+}
+
+fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> {
+    let lines = record
+        .lines()
+        .skip_while(|line| line.trim() != "## Reporting clock");
+    let Some((_, lines)) = lines.enumerate().next() else {
+        return std::collections::BTreeMap::new();
+    };
+    lines
+        .skip_while(|line| line.trim().is_empty())
+        .take_while(|line| line.trim_start().starts_with('|'))
+        .skip(2)
+        .filter_map(|line| {
+            let mut cells = line
+                .trim()
+                .trim_matches('|')
+                .split('|')
+                .map(|cell| cell.trim().trim_matches('`').trim());
+            Some((cells.next()?.to_ascii_lowercase(), cells.next()?.to_owned()))
+        })
+        .collect()
+}
+
 /// Notice rows sent at or after `at`, so an update counts only once its
 /// information exists.
 fn notices_after(notices: &[NoticeRow], at: PrimitiveDateTime) -> Vec<NoticeRow> {
@@ -526,7 +536,7 @@ fn notices_after(notices: &[NoticeRow], at: PrimitiveDateTime) -> Vec<NoticeRow>
 fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
     let sent = notices
         .iter()
-        .filter(|row| row.recipient.contains(plan.label))
+        .filter(|row| row.stage == plan.label)
         .filter_map(|row| parse_instant(&row.sent).map(|at| (at, row.sent.clone())))
         .min_by_key(|(at, _)| *at);
     let (due, waits_on) = match plan.due {
@@ -562,7 +572,7 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
     }
 }
 
-/// The rows of a record's `## Notices` table, read by the headings
+/// The rows of a record's `## Notices` table, read by the headings `Stage`,
 /// `Recipient`, `Kind`, `Due`, `Sent` and `Reference` (spec-objects-operational
 /// FR-007). Backticks around a cell are removed.
 #[must_use]
@@ -610,6 +620,7 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
                 .all(|cell| !cell.is_empty() && cell.chars().all(|c| matches!(c, '-' | ':')))
         })
         .map(|row| NoticeRow {
+            stage: cell(row, "stage"),
             recipient: cell(row, "recipient"),
             kind: cell(row, "kind"),
             due: cell(row, "due"),
@@ -674,13 +685,14 @@ pub fn render_markdown(clock: &Clock) -> String {
     if !unsent.is_empty() {
         let _ = writeln!(
             out,
-            "\n## Notice rows to add to the incident record\n\nAdd the Sent time and Reference when each report is filed.\n\n| Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|"
+            "\n## Notice rows to add to the incident record\n\nAdd the Sent time and Reference when each report is filed.\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|"
         );
         for stage in unsent {
             let _ = writeln!(
                 out,
-                "| {} | regulator | {} |  |  |",
+                "| {} | {} | regulator | {} |  |  |",
                 escape(&stage.label),
+                escape(&stage.recipient),
                 escape(stage.due.as_deref().unwrap_or_default())
             );
         }
@@ -772,10 +784,11 @@ mod tests {
     #[test]
     #[trace("FR-262-AC-4")]
     fn notice_rows_are_read_by_heading() {
-        let record = "# INC\n\n## Notices\n\n| Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|\n| CRA early warning to ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1 |\n\n## Recovery\n";
+        let record = "# INC\n\n## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1 |\n\n## Recovery\n";
         let rows = notice_rows(record);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].recipient, "CRA early warning to ENISA");
+        assert_eq!(rows[0].stage, "CRA early warning");
+        assert_eq!(rows[0].recipient, "ENISA");
         assert_eq!(rows[0].sent, "2026-12-01T20:00Z");
         assert!(notice_rows("# INC\n").is_empty());
     }

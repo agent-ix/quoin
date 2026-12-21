@@ -12,7 +12,10 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_clock::{Case, ClockError, Regime, Stage, Status, notice_rows, read, render_markdown};
+use quoin_clock::{
+    Case, ClockError, RecordStatus, Regime, Stage, Status, notice_rows, read, read_record,
+    render_markdown,
+};
 
 fn case(regime: Regime, aware_at: &str) -> Case {
     Case {
@@ -31,7 +34,7 @@ fn stage<'a>(stages: &'a [Stage], label: &str) -> &'a Stage {
     stages.iter().find(|stage| stage.label == label).unwrap()
 }
 
-const RECORD: &str = "---\nid: INC-900\ntype: incident\n---\n# INC-900\n\n## Notices\n\n| Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|\n| CRA early warning, coordinator CSIRT and ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP ref 1 |\n| CRA notification, coordinator CSIRT and ENISA | regulator | 2026-12-04T09:00Z | 2026-12-04T12:30Z | SRP ref 1 |\n";
+const RECORD: &str = "---\nid: INC-900\ntype: incident\n---\n# INC-900\n\n## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | coordinator CSIRT and ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP ref 1 |\n| CRA notification | coordinator CSIRT and ENISA | regulator | 2026-12-04T09:00Z | 2026-12-04T12:30Z | SRP ref 1 |\n";
 
 #[test]
 #[trace("FR-262-AC-1")]
@@ -82,6 +85,39 @@ fn notice_rows_in_the_incident_record_count_for_their_stage() {
         stage(&clock.stages, "CRA notification").status,
         Status::SentLate
     );
+}
+
+#[test]
+#[trace("FR-262-AC-4", "FR-262-AC-7")]
+fn record_fields_resolve_and_same_recipient_notices_use_stage() {
+    let result = read_record(include_str!("fixtures/incident-v1.md"), "2026-12-04T11:00Z").unwrap();
+    assert_eq!(result.status, RecordStatus::Resolved);
+    let clock = result.clock.unwrap();
+    assert_eq!(
+        stage(&clock.stages, "CRA early warning").status,
+        Status::SentOnTime
+    );
+    assert_eq!(
+        stage(&clock.stages, "CRA notification").status,
+        Status::SentLate
+    );
+}
+
+#[test]
+#[trace("FR-262-AC-7")]
+fn missing_applicability_or_awareness_is_unresolved() {
+    let result = read_record(
+        "---\nid: INC-7\ntype: incident\n---\n# INC-7\n",
+        "2026-12-01T00:00Z",
+    )
+    .unwrap();
+    assert_eq!(result.status, RecordStatus::Unresolved);
+    assert!(
+        result
+            .unresolved
+            .contains(&"Regime applicability decision".to_owned())
+    );
+    assert!(result.unresolved.contains(&"Aware at".to_owned()));
 }
 
 #[test]

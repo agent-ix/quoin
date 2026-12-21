@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
-use quoin_clock::{Case, notice_rows, read, render_markdown};
+use quoin_clock::{RecordStatus, read_record, render_markdown};
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 
 /// The one-line summary, shared by the grammar and the root help catalogue.
@@ -23,25 +23,21 @@ pub(crate) fn command() -> Command {
         .about(ABOUT)
         .arg(
             Arg::new("case")
-                .long("case")
-                .value_name("FILE")
+                .value_name("INCIDENT")
+                .index(1)
                 .required(true)
-                .help(
-                    "JSON case file: case, regime, aware_at and the later instants as they happen",
-                ),
+                .help("Incident id; reads spec/incidents/<id>.md from the current directory"),
         )
         .arg(
             Arg::new("incident")
                 .long("incident")
                 .value_name("FILE")
-                .help("The incident record whose Notices table says what was sent"),
+                .help("Incident record file (defaults to spec/incidents/<id>.md)"),
         )
         .arg(
-            Arg::new("as-of")
-                .long("as-of")
-                .value_name("INSTANT")
-                .required(true)
-                .help("The instant to read the clock at, YYYY-MM-DDTHH:MM[:SS]Z"),
+            Arg::new("as-of").long("as-of").value_name("INSTANT").help(
+                "Override the read instant, YYYY-MM-DDTHH:MM[:SS]Z (defaults to current UTC)",
+            ),
         )
         .arg(
             Arg::new("json")
@@ -75,33 +71,58 @@ fn read_file(path: &str) -> Result<String, String> {
 
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let text = |name: &str| arguments.get_one::<String>(name).map(String::as_str);
-    let case_text = match read_file(text("case").unwrap_or_default()) {
+    let incident_id = text("case").unwrap_or_default();
+    let default_path = format!("spec/incidents/{incident_id}.md");
+    let incident_path = text("incident").unwrap_or(&default_path);
+    let record_text = match read_file(incident_path) {
         Ok(text) => text,
         Err(message) => return Ok(refused("clock.bad_input", message)),
     };
-    let case: Case = match serde_json::from_str(&case_text) {
-        Ok(case) => case,
-        Err(error) => return Ok(refused("clock.bad_input", format!("case: {error}"))),
-    };
-    let notices = match text("incident") {
-        Some(path) => match read_file(path) {
-            Ok(record) => notice_rows(&record),
-            Err(message) => return Ok(refused("clock.bad_input", message)),
-        },
-        None => Vec::new(),
-    };
-    match read(&case, &notices, text("as-of").unwrap_or_default()) {
-        Ok(clock) => {
+    let as_of = text("as-of").map(str::to_owned).unwrap_or_else(current_utc);
+    match read_record(&record_text, &as_of) {
+        Ok(result) => {
+            if result.status == RecordStatus::Unresolved {
+                let rendered = if arguments.get_flag("json") {
+                    format!(
+                        "{}\n",
+                        canonical_json(&result).map_err(|error| error.to_string())?
+                    )
+                } else {
+                    format!(
+                        "# Reporting clock for {}\n\nUnresolved: {}. Record the regime applicability decision and aware-at time in `## Reporting clock`.\n",
+                        result.incident,
+                        result.unresolved.join(", ")
+                    )
+                };
+                return Ok(Response::ok(serde_json::json!({ "rendered": rendered })));
+            }
             let rendered = if arguments.get_flag("json") {
                 format!(
                     "{}\n",
-                    canonical_json(&clock).map_err(|error| error.to_string())?
+                    canonical_json(&result).map_err(|error| error.to_string())?
                 )
             } else {
-                render_markdown(&clock)
+                result
+                    .clock
+                    .as_ref()
+                    .map(render_markdown)
+                    .unwrap_or_default()
             };
             Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
         }
         Err(error) => Ok(refused(error.code(), error.to_string())),
     }
+}
+
+fn current_utc() -> String {
+    let now = time::OffsetDateTime::now_utc();
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    )
 }

@@ -35,14 +35,19 @@ is adequate. It files nothing.
 
 ## Inputs
 
-- `--case <file>`: a JSON object with `case` (the record id), `regime`
-  (`cra-exploited-vulnerability`, `cra-severe-incident`,
-  `nis2-significant-incident`, `cip008-reportable` or `cip008-attempt`),
-  `aware_at`, and, as they happen, `notification_sent_at`,
-  `fix_available_at`, `handled_at`, `trust_service` and `new_information_at`
-  (a list). Unknown members are refused.
-- `--incident <file>`, optional: the incident record whose Notices table is
-  read.
+- `quoin clock <incident-id>` reads `spec/incidents/<incident-id>.md` relative
+  to the current directory. `--incident <file>` may override that path.
+- The incident record's `## Reporting clock` table has `Field | Value`
+  columns and rows for `Regime`, `Applicability decided by`, `Aware at`,
+  `Notification sent at`, `Fix available at`, `Handled at`, `Trust service`
+  and `New information at`. Regime values are the explicit rule keys listed
+  below; instants use UTC. The regime choice and its named decision maker are
+  person-authored and reviewed as ordinary incident record edits.
+- Missing or unrecognized `Regime`, or missing `Aware at`, SHALL produce an
+  `unresolved` result naming the missing facts. The clock SHALL neither infer
+  applicability nor refuse the whole record.
+- `--as-of <instant>` overrides the read instant; absent it, current UTC is
+  used.
 - `--as-of <instant>` and `--json`.
 
 Instants are `YYYY-MM-DDTHH:MM[:SS[.fff]]Z`, the form incident records use.
@@ -85,10 +90,14 @@ Deadlines, each from the stated instant:
   reporting platform; for NIS2 the national CSIRT or competent authority; for
   CIP-008 E-ISAC and, under US jurisdiction, CISA.
 - Each report SHALL carry the contents its paragraph names, in our own words.
-- A notice row counts for a report when its Recipient cell contains the
-  report's label (for example `CRA early warning`) and its Sent cell is an
-  instant; the earliest such row counts. A CIP-008 update counts only a row
-  sent at or after its information was determined.
+- The regulation pack for each regime carries its clause reference, report
+  stage key, deadline rule, recipients and required contents. Deadline
+  calculation consumes those pack records rather than embedding rule facts in
+  the clock algorithm.
+- A notice row counts for a report when its `Stage` cell exactly matches the
+  pack's stage key and its `Sent` cell is an instant; the earliest such row
+  counts. Recipient wording is not used for matching. A CIP-008 update counts
+  only a row sent at or after its information was determined.
 - Status at `--as-of`: `sent_on_time`, `sent_late`, `overdue`, `due` (with
   minutes left), `waiting` (with what it waits on) or `no_deadline`.
 - A CRA case whose `aware_at` is before 2026-09-11 SHALL carry a note saying
@@ -104,9 +113,10 @@ Deadlines, each from the stated instant:
 | FR-262-AC-1 | For an exploited vulnerability the early warning, notification and final report fall 24 hours, 72 hours and 14 days after the fix, the final report waits without a fix, and the user notice has no deadline. | Test |
 | FR-262-AC-2 | A CRA severe incident and a NIS2 incident give a final report one month after the notification (end of month clamped), a NIS2 trust service a 24-hour notification, and a handled date adds the later final report. | Test |
 | FR-262-AC-3 | CIP-008 gives 1 hour for a reportable incident, the end of the next UTC day for an attempt, and 7 days for an update. | Test |
-| FR-262-AC-4 | Notice rows read from an incident record's Notices table mark a report sent on time or late. | Test |
+| FR-262-AC-4 | Notice rows read from an incident record's Notices table use exact Stage keys to mark reports sent on time or late, including two rows with the same recipient and different stages. | Test |
 | FR-262-AC-5 | Instants with and without seconds parse, malformed ones are refused with `clock.bad_instant`, and the Markdown is deterministic with the rows to add. | Test |
 | FR-262-AC-6 | A CRA case from before 2026-09-11 carries a note. | Test |
+| FR-262-AC-7 | `quoin clock INC-7` reads the conventional record path and current UTC; missing applicability or awareness returns unresolved with named missing facts. | Test |
 
 ## Constraints
 
