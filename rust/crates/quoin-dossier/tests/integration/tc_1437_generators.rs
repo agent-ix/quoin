@@ -255,6 +255,7 @@ fn registry() -> quoin_dossier::Registry {
         threat_model: |_| panic!("unexpected threat-model source"),
         records_of_processing: |_| panic!("unexpected records-of-processing source"),
         security_controls: |_| panic!("unexpected security-controls source"),
+        incidents: |_| panic!("unexpected incident source"),
     })
     .unwrap()
 }

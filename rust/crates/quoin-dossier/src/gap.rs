@@ -186,12 +186,18 @@ pub enum GapKind {
     ApprovalEntryNotVerified,
     /// A submission profile expects an approval trail that was not supplied.
     ApprovalTrailMissing,
+    /// An incident notice records no time it was sent (FR-251).
+    IncidentNoticeNotSent,
+    /// An incident recovery step records no check or no result.
+    IncidentRecoveryUnchecked,
+    /// An incident recovery step's check result is not `passed`.
+    IncidentRecoveryNotPassed,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 84] = [
+    pub(crate) const ALL: [Self; 87] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -276,6 +282,9 @@ impl GapKind {
         Self::RecordNotApproved,
         Self::ApprovalEntryNotVerified,
         Self::ApprovalTrailMissing,
+        Self::IncidentNoticeNotSent,
+        Self::IncidentRecoveryUnchecked,
+        Self::IncidentRecoveryNotPassed,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -355,17 +364,20 @@ impl GapKind {
             Self::ControlEffectivenessUnassessed => "control_effectiveness_unassessed",
             Self::ControlWithoutRequirement => "control_without_requirement",
             Self::RoleWithoutPermission => "role_without_permission",
+            Self::RolePermissionUnresolved => "role_permission_unresolved",
             Self::PermissionUngranted => "permission_ungranted",
+            Self::NoRole => "no_role",
+            Self::NoPermission => "no_permission",
             Self::NoAuditEvent => "no_audit_event",
+            Self::NoDataFlow => "no_data_flow",
             Self::ConnectionUnclassified => "connection_unclassified",
             Self::NoApprovalTrailInput => "no_approval_trail_input",
             Self::ApprovalTrailIncomplete => "approval_trail_incomplete",
             Self::RecordNotApproved => "record_not_approved",
             Self::ApprovalEntryNotVerified => "approval_entry_not_verified",
-            Self::RolePermissionUnresolved => "role_permission_unresolved",
-            Self::NoRole => "no_role",
-            Self::NoPermission => "no_permission",
-            Self::NoDataFlow => "no_data_flow",
+            Self::IncidentNoticeNotSent => "incident_notice_not_sent",
+            Self::IncidentRecoveryUnchecked => "incident_recovery_unchecked",
+            Self::IncidentRecoveryNotPassed => "incident_recovery_not_passed",
             Self::DataSinkUnclassified => "data_sink_unclassified",
             Self::FlowClassificationUnresolved => "flow_classification_unresolved",
             Self::ClauseWithoutControl => "clause_without_control",
@@ -587,6 +599,9 @@ mod tests {
                 "record_not_approved",
                 "approval_entry_not_verified",
                 "approval_trail_missing",
+                "incident_notice_not_sent",
+                "incident_recovery_unchecked",
+                "incident_recovery_not_passed",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

@@ -49,6 +49,7 @@ mod tc_239_assurance_report;
 mod tc_244_dossier_submission;
 mod tc_249_security_controls_submission;
 mod tc_250_approval_trail_submission;
+mod tc_251_incidents;
 mod tc_2606_discharge_store_command;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
