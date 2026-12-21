@@ -8,8 +8,6 @@ relationships:
     type: implements
   - target: "ix://agent-ix/quoin/FR-059"
     type: references
-  - target: "ix://agent-ix/quoin/FR-262"
-    type: references
 ---
 
 # FR-266: Identify the shared synthetic wind scenario and evidence sources
@@ -52,7 +50,21 @@ The manifest has at most 64 KiB and these fields.
 | `synthetic` | Boolean `true` |
 | `records` | Relative path to the normalized record file |
 | `artifacts` | 0–256 entries, each with local `id`, `path`, and `audience` of `operator`, `shared`, or `public` |
-| `cases` | 1–64 entries, each with local `case_id`, case `domain` of `t7`, `fleet_rollout`, `fleet_advisory`, or `brake_example`, `as_of` and `known_at` instants, `input_ids` of normalized records and `expected_decision_ids` of decision IDs. Both lists are nonempty. |
+| `cases` | 1–64 entries, each with local `case_id`, case `domain` of `t7`, `fleet_rollout`, `fleet_advisory`, or `brake_example`, `as_of` and `known_at` instants, nonempty `input_ids` of normalized records, nonempty `expected_decision_ids`, `audit_requests`, and optional `operator_approval`. |
+
+`audit_requests` is an array of 0–256 objects with `decision_id`, `site_id`,
+`equipment_id` and `interval`. A request names one expected decision and its
+subject. Each decision has at most one request and the interval's `until`
+is at or before the case `known_at`. Use an empty array if the case has no
+action audit. The request is independent of the presence of action exports.
+
+`operator_approval` is an object with `repository_bundle_artifact_id` and
+`allowed_signers_artifact_id`. Both IDs resolve to distinct `operator` artifacts
+selected by the operator's case author. The first identifies a local Git bundle
+carrying the annotated approval tag and its objects. The second identifies the
+operator's separately provisioned OpenSSH allowed-signers file. Neither is
+selected by a supplier package or a review row. Only cases evaluating signed
+local acceptance need this binding.
 
 Record files contain a single array of 1–4,096 records. The record file and
 each artifact have a limit of 8 MiB and the total manifest-referenced input has
@@ -94,8 +106,9 @@ prior record of that kind for the same subject. It requires a strictly later
 | `row_issue` | `snapshot_id`, `site_id`, optional `equipment_id` when identifiable, `source_row_key` (text label), `reason` = `rejected` or `conflicting` | Registered export source for the dataset, through its normalizer |
 | `action_event` | `snapshot_id`, `site_id`, `equipment_id`, `actor_id`, `action`, `occurred_at`, `event` = `attempted`, `denied`, or `executed`, local `attempt_id`. Optional `recipient` for an executed read only, one of `HISTORIAN` or `SUPPLIER-ANALYTICS`. | Action or telemetry audit export |
 | `advisory` | `advisory_id`, supplier `organisation_id`, issuer `actor_id`, `affected_release_ids`, `awareness_at`, `mitigation_owner_id`, optional `corrective_release_id`, optional `supersedes_id` | Supplier advisory |
-| `advisory_clock` | `advisory_record_id`, `incident_id`, `reviewer_actor_id`, `reviewed_at`, `applicability` = `applicable`, `excluded`, or `undecided`, `source_pack_id`, `source_pack_revision` (text label), `source_pack_artifact_id`, `receipt_ids`, optional `fix_available_at`, `regime` = `cra-exploited-vulnerability`. The common `artifact_id` names the reviewed incident record. | Operator incident review |
-| `clock_receipt` | `incident_id`, `stage_label` (FR-262 report label), `sent_at`, `recipient` = `LOCAL-STUB` | Local recipient stub |
+| `advisory_clock` | `advisory_record_id`, `incident_id`, `reviewer_actor_id`, `reviewed_at`, `applicability` = `applicable`, `excluded`, or `undecided`, `source_pack_id`, `source_pack_revision` (text label), `source_pack_artifact_id`, `receipt_ids`. The common `artifact_id` names the reviewed incident record. | Operator incident review |
+| `clock_receipt` | `incident_id`, `stage_id` = `early_warning`, `sent_at`, `recipient` = `LOCAL-STUB` | Local recipient stub |
+| `clock_result` | `case_id`, `clock_record_id`, `advisory_record_id`, `incident_id`, `source_pack_id`, `source_pack_revision` (text label), `awareness_at`, `as_of`, `case_known_at`, `receipt_ids`, and `stages`. The common `artifact_id` names the committed supplied clock result. | Scenario manifest steward |
 | `review` | `actor_id`, `site_id`, `equipment_id`, `release_id`, `snapshot_ids`, `requirement_ids`, `result` = `retested` or `accepted`, `reviewed_at`, optional `approval_tag` (local ID). The actor is an operator reviewer, both lists are nonempty, and requirement IDs are drawn from the named release. `approval_tag` is required for `accepted` and forbidden for `retested`. | Operator retest or acceptance record |
 | `monitor_capture` | `snapshot_id`, local `rule_id`, local `rule_revision`, `request_artifact_id`, `input_artifact_id`, `output_artifact_id`, local `tool_version`, `mode` = `simulated`, `recorded`, or `live_local` | Simulator for synthetic samples or Filament driver for captured tool output |
 
@@ -145,6 +158,11 @@ brake sample snapshots. `FILAMENT` owns captured real tool output
 `INCIDENTS` owns reviewed advisory clock cases and `LOCAL-STUB` owns local
 clock receipt records. A receipt belongs to the named incident, is available
 by its own `known_at`, and has `sent_at <= known_at`.
+`SCENARIO` supplies `clock_result`. In revision 1, `stages` contains exactly one
+object with `stage_id: early_warning`, `due_at`, `status` = `due`, `overdue`,
+`sent_on_time`, or `sent_late`, and optional `receipt_id`. The receipt ID is
+required for a sent stage and forbidden for an unsent stage. The results are
+synthetic observations supplied for offline replay.
 Every input is synthetic, including inputs to a real local tool.
 
 ### Revision 1 identifiers
@@ -269,9 +287,35 @@ also apply. A publisher can implement them outside schema validation.
         "as_of": {"$ref":"#/$defs/instant"},
         "known_at": {"$ref":"#/$defs/instant"},
         "input_ids": {"$ref":"#/$defs/nonempty_ids"},
-        "expected_decision_ids": {"$ref":"#/$defs/nonempty_ids"}
+        "expected_decision_ids": {"$ref":"#/$defs/nonempty_ids"},
+        "audit_requests": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {"$ref":"#/$defs/audit_request"}
+        },
+        "operator_approval": {"$ref":"#/$defs/operator_approval"}
       },
-      "required": ["case_id","domain","as_of","known_at","input_ids","expected_decision_ids"],
+      "required": ["case_id","domain","as_of","known_at","input_ids","expected_decision_ids","audit_requests"],
+      "additionalProperties": false
+    },
+    "audit_request": {
+      "type": "object",
+      "properties": {
+        "decision_id": {"$ref":"#/$defs/local_id"},
+        "site_id": {"$ref":"#/$defs/local_id"},
+        "equipment_id": {"$ref":"#/$defs/local_id"},
+        "interval": {"$ref":"#/$defs/interval"}
+      },
+      "required": ["decision_id","site_id","equipment_id","interval"],
+      "additionalProperties": false
+    },
+    "operator_approval": {
+      "type": "object",
+      "properties": {
+        "repository_bundle_artifact_id": {"$ref":"#/$defs/local_id"},
+        "allowed_signers_artifact_id": {"$ref":"#/$defs/local_id"}
+      },
+      "required": ["repository_bundle_artifact_id","allowed_signers_artifact_id"],
       "additionalProperties": false
     },
     "snapshot_validation": {
@@ -733,9 +777,7 @@ also apply. A publisher can implement them outside schema validation.
         "reviewed_at": {"$ref":"#/$defs/instant"},
         "applicability": {"enum":["applicable","excluded","undecided"]},
         "source_pack_revision": {"$ref":"#/$defs/label"},
-        "receipt_ids": {"$ref":"#/$defs/ids"},
-        "fix_available_at": {"$ref":"#/$defs/instant"},
-        "regime": {"const":"cra-exploited-vulnerability"}
+        "receipt_ids": {"$ref":"#/$defs/ids"}
       },
       "required": [
         "kind",
@@ -751,8 +793,7 @@ also apply. A publisher can implement them outside schema validation.
         "reviewed_at",
         "applicability",
         "source_pack_revision",
-        "receipt_ids",
-        "regime"
+        "receipt_ids"
       ],
       "additionalProperties": false
     },
@@ -765,7 +806,7 @@ also apply. A publisher can implement them outside schema validation.
         "artifact_id": {"$ref":"#/$defs/local_id"},
         "known_at": {"$ref":"#/$defs/instant"},
         "incident_id": {"$ref":"#/$defs/local_id"},
-        "stage_label": {"$ref":"#/$defs/label"},
+        "stage_id": {"const":"early_warning"},
         "sent_at": {"$ref":"#/$defs/instant"},
         "recipient": {"const":"LOCAL-STUB"}
       },
@@ -776,10 +817,48 @@ also apply. A publisher can implement them outside schema validation.
         "artifact_id",
         "known_at",
         "incident_id",
-        "stage_label",
+        "stage_id",
         "sent_at",
         "recipient"
       ],
+      "additionalProperties": false
+    },
+    "clock_result": {
+      "type": "object",
+      "properties": {
+        "kind": {"const":"clock_result"},
+        "record_id": {"$ref":"#/$defs/local_id"},
+        "source_id": {"$ref":"#/$defs/local_id"},
+        "artifact_id": {"$ref":"#/$defs/local_id"},
+        "known_at": {"$ref":"#/$defs/instant"},
+        "case_id": {"$ref":"#/$defs/local_id"},
+        "clock_record_id": {"$ref":"#/$defs/local_id"},
+        "advisory_record_id": {"$ref":"#/$defs/local_id"},
+        "incident_id": {"$ref":"#/$defs/local_id"},
+        "source_pack_id": {"$ref":"#/$defs/local_id"},
+        "source_pack_revision": {"$ref":"#/$defs/label"},
+        "awareness_at": {"$ref":"#/$defs/instant"},
+        "as_of": {"$ref":"#/$defs/instant"},
+        "case_known_at": {"$ref":"#/$defs/instant"},
+        "receipt_ids": {"$ref":"#/$defs/ids"},
+        "stages": {"type":"array","minItems":1,"maxItems":1,"items":{"$ref":"#/$defs/clock_stage"}}
+      },
+      "required": [
+        "kind", "record_id", "source_id", "artifact_id", "known_at", "case_id",
+        "clock_record_id", "advisory_record_id", "incident_id", "source_pack_id",
+        "source_pack_revision", "awareness_at", "as_of", "case_known_at", "receipt_ids", "stages"
+      ],
+      "additionalProperties": false
+    },
+    "clock_stage": {
+      "type": "object",
+      "properties": {
+        "stage_id": {"const":"early_warning"},
+        "due_at": {"$ref":"#/$defs/instant"},
+        "status": {"enum":["due","overdue","sent_on_time","sent_late"]},
+        "receipt_id": {"$ref":"#/$defs/local_id"}
+      },
+      "required": ["stage_id","due_at","status"],
       "additionalProperties": false
     },
     "review": {
@@ -872,6 +951,7 @@ also apply. A publisher can implement them outside schema validation.
           {"$ref":"#/$defs/advisory"},
           {"$ref":"#/$defs/advisory_clock"},
           {"$ref":"#/$defs/clock_receipt"},
+          {"$ref":"#/$defs/clock_result"},
           {"$ref":"#/$defs/review"},
           {"$ref":"#/$defs/monitor_capture"}
         ]

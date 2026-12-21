@@ -12,8 +12,6 @@ relationships:
     type: references
   - target: "ix://agent-ix/quoin/FR-098"
     type: references
-  - target: "ix://agent-ix/quoin/FR-262"
-    type: references
   - target: "ix://agent-ix/engineering-assurance/FR-041"
     type: depends_on
 ---
@@ -68,10 +66,14 @@ the tool that produced it.
   needs a fresh full snapshot after the relevant removal showing no active
   path, with the old grant and its administrator still traceable. Attempts,
   recorded denials and executions come from their own events. The replay
-  keeps potential destinations and observed recipients separate. A full audit
-  result requires independently validated action exports that cover the whole
-  requested interval and were observed and known by its cutoff. Retain partial
-  evidence, including events seen, when full coverage cannot be shown.
+  keeps potential destinations and observed recipients separate. For each
+  case `audit_requests` entry, join the expected decision ID and equipment
+  subject, and report the declared interval at the case `known_at` cutoff.
+  A full audit result requires validated action exports that cover the whole
+  interval and were observed and known by its cutoff. Retain partial evidence,
+  including events seen, when full coverage cannot be shown. If no export is
+  admissible, retain the same interval and cutoff with `unknown`, empty
+  `snapshot_ids` and `event_ids`, and `missing_evidence`.
 - An installation digest joins a supplier release only on an exact, unique
   digest. Select the unique effective baseline and its approval at `as_of`.
   Missing, stale or conflicting inventory, or a missing or ambiguous baseline,
@@ -103,38 +105,56 @@ the tool that produced it.
 ### Local operator acceptance
 
 Verify the `accepted` review through Engineering Assurance
-[FR-041](ix://agent-ix/engineering-assurance/FR-041), using `approval-verify`
-with the selected local tag and an operator-controlled allowed-signers source
-from the isolated case. The request's `record_id` is the review's `record_id`.
-Its `record_digest` binds the RFC 8785 canonical JSON review with `approval_tag`
-omitted and `snapshot_ids` and `requirement_ids` sorted. This binds the site and
-equipment, release, review outcome and time, reviewer, both evidence lists and
-the review's source reference. Accept only an `approved` result with matching
-ID, digest and tag, exactly the signed meaning `wind-site-rollout-accepted`,
-and a verified principal mapped to the recorded `operator_reviewer`. Use the
-same admitted release, requirements and evidence as the eligible decision.
+[FR-041](ix://agent-ix/engineering-assurance/FR-041), using `approval-verify --request -`
+with its `engineering-assurance.approval-verify-request/v1` JSON request.
+Materialize the case's `operator_approval.repository_bundle_artifact_id` as a
+fresh local Git repository inside the isolated run. Pass its absolute path as
+`repository` and select the normalized review's `approval_tag` there as `tag`.
+Pass the absolute file path of `operator_approval.allowed_signers_artifact_id`
+as `allowed_signers`. The operator case author supplies these two distinct
+operator artifacts outside the supplier disclosure. Use only local objects,
+without Git transport or inherited signer configuration.
+
+The request's `record_id` is the review's `record_id`. For `record_digest`,
+remove `approval_tag`, sort `snapshot_ids` and `requirement_ids` by ASCII ID,
+and compute SHA-256 over the RFC 8785 canonical UTF-8 JSON bytes of the remaining
+review, without a terminal newline. Encode the result as `sha256:` followed by
+64 lowercase hexadecimal digits. This binds the site and equipment, release,
+review outcome and time, reviewer, both evidence lists and the review's source
+reference. Accept only a successful `approved` result that matches the selected
+tag, ID, digest and allowed-signers source, with exactly the signed meaning
+`wind-site-rollout-accepted`. The verified principal must equal the `actor_id`
+of the recorded `operator_reviewer`. Use the same admitted release, requirements
+and evidence as the eligible decision.
 Verification failure, a mismatch, or a missing or untrusted signer leaves
 eligibility intact and records `local_approval_unverified` without acceptance.
 The supplier trust source grants no operator authority.
 
 ### Advisory clock binding
 
-The Quoin [FR-262](ix://agent-ix/quoin/FR-262) `quoin clock` contract owns the
-calculation and stage vocabulary. Use the case-listed `advisory_clock` whose `advisory_record_id`
-identifies the exact eligible advisory revision. It must bind its incident
-artifact and ID, operator review, declared applicability, and the source pack
-ID and revision recorded by that review. `receipt_ids` select the only Notices
-rows, each identified by the same incident ID and its FR-262 stage label and
-visible at the cutoff and `as_of`. Build `--case` from `incident_id` as `case`,
-`regime`, that advisory's `awareness_at` as `aware_at` and the optional
-`fix_available_at`. Build `--incident` from the same incident with these
-Notices rows, using their stage labels as Recipient and stub `sent_at` as Sent.
-Pass the case clock as `--as-of`. Call only for a unique, applicable, bound
-review. Otherwise withhold clock results with `clock_input_unverified` and
-retain equipment impact separately. Return FR-262's stages unchanged with
-the IDs of the selected advisory, clock and receipt records. An awareness
-correction requires a succeeding advisory row and a new review binding that
-row. Each case retains its own selected review and outcome. No notice is sent.
+Core replay uses the fixture's supplied `clock_result` records on the IT-004
+stack. Select the unique case-listed applicable `advisory_clock` binding that
+references the eligible advisory revision and its operator-reviewed incident and
+source pack. Its `reviewed_at` must be at or before the case `as_of`. Select a
+unique case-listed `clock_result` known by the cutoff.
+Its `case_id`, `as_of` and `case_known_at` must equal the manifest case values.
+Its advisory record and awareness instant must match the selected advisory.
+Its `clock_record_id`, incident ID, source pack ID and revision, and set of
+receipt IDs must match the selected review. Every receipt must belong to that
+incident and be known by the case cutoff, with `sent_at <= as_of`.
+
+For the `early_warning` stage, a sent status requires one receipt in the
+selected set, with its stage and ID matching the result. `sent_on_time`
+requires `sent_at <= due_at` and
+`sent_late` requires `sent_at > due_at`. With no receipt, `due` applies at or
+before `due_at` and `overdue` after it. If a binding or status check fails,
+withhold the stage with `clock_input_unverified` and keep the equipment impact.
+Copy the supplied stage and cite the result, review, advisory and receipt
+records. An awareness correction selects a new advisory revision, review and
+supplied result. Earlier case inputs and outcomes remain replayable. Core
+acceptance records a replay of the supplied result. A future released-tool
+clock adapter can calculate and compare an independent result in a separate
+case once its release is admitted. Receipt delivery is local-stub only.
 
 ### Revision 1 worked decisions
 
@@ -157,13 +177,18 @@ observed at its query time with distinct IDs `ACCESS-T7-BEFORE`,
 | `WIND-T7-EXPIRED` | `WF-D003` at 11:00:00 | The original permission expires and `residual_access` cites `RESIDUAL-DIAGNOSTICS`, its administrator and the observation gap from the partial action export. |
 | `WIND-T7-CLOSED` | `WF-D004` at 11:15:00 | Fresh full access after the removal yields `closed`. A fresh partial export would leave closure `unknown`. |
 
-For `WIND-T7-OPEN`, the listed audit snapshot covers [09:00:00, 09:05:00)
-UTC and is known by 09:05:00. The access decision remains at 09:00:00.
-Audit rows are presented as subsequently observed events in that stated
-interval, with a separate audit coverage claim and case cutoff of 09:05:00.
-For `WIND-T7-EXPIRED`, use an action export for [10:55:00, 11:00:00) UTC
-that omits at least one coverage unit. All other T7 cases have cutoff equal
-to their decision time.
+Use these manifest audit requests. The T7 access decision stays at the named
+instant even when its action evidence has a later cutoff.
+
+| Case and decision | Subject | Interval (UTC) | Evidence cutoff (UTC) |
+| --- | --- | --- | --- |
+| `WIND-T7-OPEN`, `WF-D002` | `LEGACY/T7` | 2026-02-10 [09:00:00, 09:05:00) | 2026-02-10 09:05:00 |
+| `WIND-T7-EXPIRED`, `WF-D003` | `LEGACY/T7` | 2026-02-10 [10:55:00, 11:00:00) | 2026-02-10 11:00:00 |
+| `WIND-FLEET-ROLLOUT`, `WF-D012` | `NORTH/T-02` | 2026-12-21 [09:50:00, 10:00:00) | 2026-12-21 10:00:00 |
+
+Use a full action export for `WF-D002`. Omit one or more coverage units from
+the action export for `WF-D003`. Other T7 cases have cutoff equal to their
+decision time.
 
 The fleet uses `2026-12-21` UTC. The initial decision and cutoff are
 `10:00:00Z`. Both sites have an approved expected baseline of `FW-2`.
@@ -186,18 +211,22 @@ describe read-only assurance decisions.
 | `WIND-FLEET-ROLLOUT` | `WF-D011` (T-01), `WF-D012` (T-02), `WF-D013` (T-03), `WF-D014` (T-04) | In order, `eligible`, `withheld` with `scope_override` and retest required, `unknown` with `stale_inventory`, and `withheld` with `prior_release`. The T-02 permission is a configured path. Its separate audit rows report an attempted and denied settings action, with no execution claim. |
 | `WIND-FLEET-ADVISORY` | `WF-D021` through `WF-D024` in equipment order | `ADV-FW-2` confirms T-01 and T-02, keeps T-03 unknown, and excludes T-04. The local T-02 override changes rollout eligibility without changing installed-release impact. Missing inventory stays unknown. |
 | `WIND-FLEET-RETEST` | `WF-D031` (T-02) at 10:31:00 | Preserve `WF-D012`. New full access and inventory exports at 10:30:00 show that the override is removed and the installed configuration matches. A 10:31:00 operator retest cites both exports and `REQ-BRAKE-VIEW`. The decision is `eligible`. |
-| `WIND-FLEET-ACCEPTED` | `WF-D032` (T-02) at 10:32:00 | `OP-REVIEWER` supplies a signed `accepted` review of the same subject, release, requirement and exports as `WF-D031`. The decision is `accepted` with `WF-D031` as its previous decision. |
+| `WIND-FLEET-ACCEPTED` | `WF-D032` (T-02) at 10:32:00 | `OP-REVIEWER` supplies a signed `accepted` review of the same subject, release, requirement and exports as `WF-D031`. The case uses `OP-REVIEW-REPO` as its repository bundle artifact and `OP-LOCAL-SIGNERS` as its separate trust artifact. The decision is `accepted` with `WF-D031` as its previous decision. |
 | `WIND-FLEET-ROLLBACK` | `WF-D041` (T-01) at 10:46:00 | A new operator-approved baseline effective at 10:45:00 names `FW-1`. The new rollback instance at 10:45:00 references the prior T-01 instance. Inventory and access observed at 10:46:00 confirm eligibility for the old release. `WF-D011` and the historical confirmed advisory result remain replayable at the initial cutoff. |
 | `WIND-FLEET-ADVISORY-UPDATE` | `WF-D051` (T-02) at 11:00:00 | A corrected advisory known at 10:40:00 replaces awareness time 09:55:00 with 09:50:00. T-02 has installed the corrective `FW-3` according to a full 10:59:00 snapshot, so the current impact is `excluded`. The amended clock and original stages retain their own cutoff and source records. |
 
 The initial advisory case binds `ADV-FW-2-INITIAL` to `CLOCK-INITIAL`, incident
-`INC-FW-2`, and synthetic source pack `CLOCK-EXAMPLE` revision `1`. Its early
-warning is `due` at 09:55:00 UTC on December 22, with an empty receipt list at
-the initial cutoff. The update binds `ADV-FW-2-CORRECTED` to `CLOCK-CORRECTED`
-for the same incident and source pack. Its only receipt is `RECEIPT-EARLY`,
-which records the December 21 10:10:00 UTC local-stub receipt for `CRA early warning`.
-The updated stage is `sent_on_time` with a due instant of December 22 at
-09:50:00 UTC. Each profile applicability decision concerns this synthetic case.
+`INC-FW-2`, and synthetic source pack `CLOCK-EXAMPLE` revision `1`. Supplied
+result `CLOCK-RESULT-INITIAL` carries awareness at 2026-12-21T09:55:00Z, `as_of`
+and `case_known_at` at 2026-12-21T10:00:00Z, and an empty receipt list. Its
+`early_warning` stage is `due` at 2026-12-22T09:55:00Z. The update binds
+`ADV-FW-2-CORRECTED` to `CLOCK-CORRECTED` for the same incident and source pack.
+Supplied result `CLOCK-RESULT-CORRECTED` carries awareness at
+2026-12-21T09:50:00Z and both case times at 2026-12-21T11:00:00Z. Its
+`early_warning` stage is `sent_on_time` with a due instant of
+2026-12-22T09:50:00Z. Its only receipt is `RECEIPT-EARLY`, which records the
+local-stub receipt at 2026-12-21T10:10:00Z. The supplied results apply only to
+these synthetic cases.
 
 The optional `WIND-BRAKE-EXAMPLE` cases use driver
 [FR-025](ix://agent-ix/filament-driver/FR-025). The synthetic example expects
@@ -236,8 +265,8 @@ Each decision has these fields.
 | `owner_id` | Actor responsible for the decision or the visible corrective action |
 | `release_id`, `previous_decision_id` | Optional local IDs. Required release ID for a known joined release, optional ID of the superseded decision where present. |
 | `access` | Required for kind `access`, forbidden otherwise. Object with `declared` = `allowed` or `out_of_scope`, `configured` = `present`, `absent`, or `unknown`, and sorted `grant_ids`. |
-| `audit` | Required for any decision evaluating action activity, omitted otherwise. Object with requested `interval`, evidence `known_at` (the case cutoff), sorted `snapshot_ids`, `completeness` = `full`, `partial`, or `unknown`, and sorted `event_ids`. The snapshot IDs resolve to the action exports for the decision subject, including a verified full empty interval. With no admissible audit source, keep the requested interval, empty references and `unknown`. |
-| `clock` | Present on an advisory decision with a bound and evaluated clock. Object with `advisory_record_id`, `clock_record_id`, sorted `receipt_ids`, and `result` (the complete FR-262 `quoin.reporting-clock/v1` output). |
+| `audit` | Required for a decision with a matching manifest audit request, omitted otherwise. Object with the request's `interval`, evidence `known_at` (the case cutoff), sorted `snapshot_ids`, `completeness` = `full`, `partial`, or `unknown`, and sorted `event_ids`. The snapshot IDs resolve to action exports for the requested subject. |
+| `clock` | Present on an advisory decision with an admitted supplied result. Object with `advisory_record_id`, `clock_record_id`, `clock_result_id`, sorted `receipt_ids` and `stages` copied from that result. |
 
 A missing decision input produces the domain outcome and its named gap.
 In IT-004, a declared bad-fixture negative has `actual_result: failed`.
@@ -304,9 +333,9 @@ commands.
 
 ## Schema
 
-`WindReplayV1` specifies the operator decision object. FR-262 defines the
-payload under `clock.result`. The decision and audience constraints above
-also apply.
+`WindReplayV1` specifies the operator decision object. `clock.stages` copies
+the supplied FR-266 stage records. The decision and audience constraints
+above also apply.
 
 ```json
 {
@@ -445,14 +474,22 @@ also apply.
       "properties": {
         "advisory_record_id": {"$ref":"#/$defs/local_id"},
         "clock_record_id": {"$ref":"#/$defs/local_id"},
+        "clock_result_id": {"$ref":"#/$defs/local_id"},
         "receipt_ids": {"$ref":"#/$defs/ids"},
-        "result": {
-          "type": "object",
-          "properties": {"schema":{"const":"quoin.reporting-clock/v1"}},
-          "required": ["schema"]
-        }
+        "stages": {"type":"array","minItems":1,"maxItems":1,"items":{"$ref":"#/$defs/clock_stage"}}
       },
-      "required": ["advisory_record_id","clock_record_id","receipt_ids","result"],
+      "required": ["advisory_record_id","clock_record_id","clock_result_id","receipt_ids","stages"],
+      "additionalProperties": false
+    },
+    "clock_stage": {
+      "type": "object",
+      "properties": {
+        "stage_id": {"const":"early_warning"},
+        "due_at": {"$ref":"#/$defs/instant"},
+        "status": {"enum":["due","overdue","sent_on_time","sent_late"]},
+        "receipt_id": {"$ref":"#/$defs/local_id"}
+      },
+      "required": ["stage_id","due_at","status"],
       "additionalProperties": false
     },
     "decision": {
@@ -483,9 +520,9 @@ also apply.
 | ID | Criteria | Verification |
 | --- | --- | --- |
 | FR-267-AC-1 | At 09:00 and 11:00 UTC the T7 declared decision changes exactly at the boundaries and the residual configured path remains visible through its administrator until full fresh closure evidence. | Test |
-| FR-267-AC-2 | An absent, stale, partial or conflicting source prevents claims of absence or closure. An authorization record without matching events never supplies an event or recipient. | Test |
+| FR-267-AC-2 | An absent, stale, partial or conflicting source prevents claims of absence or closure. With every action export removed, the decision retains the requested audit interval and cutoff with unknown coverage and empty references. | Test |
 | FR-267-AC-3 | The four initial rollout decisions and the retest and rollback match the expected results, with immutable prior decisions. Wrong-release, missing-signer or unsupported-scope evidence never supplies eligibility or acceptance. | Test |
-| FR-267-AC-4 | Advisory classifications match all four expected units. A duplicate is idempotent and the corrected awareness produces a separately attributable recomputation using only local receipt evidence. | Test |
+| FR-267-AC-4 | Advisory classifications match all four expected units. A duplicate is idempotent and the original and corrected cases replay their bound supplied stages and local receipts on the IT-004 stack. A result bound to different inputs yields `clock_input_unverified` and leaves equipment impact visible. | Test |
 | FR-267-AC-5 | Two clean offline runs admitted by IT-004 produce byte-identical decisions, including a non-ASCII label, with distinct local run IDs. An intentionally refused fixture stays failed with an expected match. A missing or wrong executable stays blocked and fails the suite. | Test |
 | FR-267-AC-6 | Operator-only canary values in contents, metadata, filenames, identifiers and digests are absent from both supplier projections and the public output. The signed supplier release verifies with its own included evidence. A wrong local subject or untrusted operator signer leaves acceptance unavailable. | Test |
 | FR-267-AC-7 | Recorded, simulated and live-local provenance survive replay. Missing samples leave a coverage gap and a pending verdict stays distinct from a violation. Offline core acceptance succeeds without the optional monitor or lab. | Test |
