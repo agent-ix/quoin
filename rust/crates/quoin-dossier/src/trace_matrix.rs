@@ -77,12 +77,12 @@ impl Generator for TraceMatrixGenerator {
                 let transfer = inputs
                     .release_verify
                     .as_ref()
-                    .map(crate::release_record::read_verify)
+                    .map(|path| crate::release_record::read_verify(path))
                     .transpose()?;
                 let snapshot = inputs
                     .snapshot
                     .as_ref()
-                    .map(crate::release_record::read_snapshot)
+                    .map(|path| crate::release_record::read_snapshot(path))
                     .transpose()?;
                 Ok(render_profile(
                     &matrix,
