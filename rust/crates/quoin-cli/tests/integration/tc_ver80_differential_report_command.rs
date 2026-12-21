@@ -499,6 +499,7 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
     assert!(version.status.success(), "{}", stderr(&version));
     let reported_version = stdout(&version);
     assert!(!reported_version.trim().is_empty());
+    let false_path = std::fs::canonicalize("/usr/bin/false").expect("system false executable");
     let produced = Command::new(binary)
         .current_dir(fixture.repo.path())
         .args([
@@ -508,9 +509,9 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
             "--output",
             report_path.to_str().unwrap(),
             "--z3",
-            "/usr/bin/false",
+            false_path.to_str().unwrap(),
             "--cvc5",
-            "/usr/bin/false",
+            false_path.to_str().unwrap(),
             "--producer-execute",
             producer_execute.to_str().unwrap(),
         ])
