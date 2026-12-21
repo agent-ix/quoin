@@ -22,7 +22,8 @@ pub struct AccessRequest {
     pub as_of: UtcTime,
     /// Query direction and seed.
     pub query: AccessQuery,
-    /// Bounds on each constituent Quire traversal.
+    /// Bounds on each constituent Quire traversal. The report combines the
+    /// witnesses and truncation from those traversals.
     #[serde(deserialize_with = "read_limits")]
     pub limits: QueryLimits,
     /// Optional request-scoped evaluations of opaque grant conditions.
@@ -180,7 +181,9 @@ pub enum Reason {
     UnverifiedScope,
     /// The authored decision could not be read.
     InvalidDecision,
-    /// A reached permission has no usable action verb.
+    /// A grant has the wrong number of recipients or conferred permissions.
+    InvalidGrant,
+    /// A typed permission has a malformed verb or resource declaration.
     InvalidPermission,
     /// No matching opaque-condition evaluation was supplied.
     UnsupportedCondition,

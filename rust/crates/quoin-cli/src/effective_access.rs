@@ -45,7 +45,7 @@ pub(crate) fn command() -> Command {
             "  evaluation: { scope, as_of, query, limits, conditions? }\n",
             "  query: { kind: \"from_principal\", principal } or { kind: \"to_resource\", resource }\n",
             "         or { kind: \"administrators\", target, action }\n",
-            "  limits: { max_depth, max_paths, max_work }\n",
+            "  limits: { max_depth, max_paths, max_work } for each Quire traversal\n",
             "  members: [{ snapshot: { repo, revision, coverage }, root? }]\n",
             "  Use qualified ix:// addresses and YYYY-MM-DDTHH:MM:SSZ for as_of.\n",
             "  Omit root for unavailable snapshots. Relative roots are resolved from the request file.",

@@ -19,7 +19,7 @@ pub use types::{
     Reason,
 };
 
-use self::policy::{Conditions, Policy, has_approvals, text};
+use self::policy::{Conditions, Policy, has_approvals, permission_verb};
 use self::walk::{
     APPROVAL, ASSET, ASSIGNMENT_SCOPE, ASSIGNMENT_SUBJECT, DELEGATE, DELEGATION_SCOPE,
     DELEGATION_SOURCE, GRANT_RECIPIENT, GRANT_SCOPE, RESOURCE, SUBJECTS, Walk, administration,
@@ -171,7 +171,7 @@ fn operational(
     let permission =
         origin(&path, RESOURCE.name).and_then(|address| policy.walk.corpus.record(address));
     let action = permission
-        .and_then(|record| text(record, "verb"))
+        .and_then(permission_verb)
         .map_or(Action::Unspecified, |verb| {
             Action::Operational(verb.to_owned())
         });
@@ -181,13 +181,7 @@ fn operational(
         .cloned()?;
     let key = (principal.clone(), target.clone(), action);
     let is_grant = grant.is_some();
-    let candidate = policy.operational(
-        path,
-        &source,
-        &key.1,
-        is_grant,
-        key.2 != Action::Unspecified,
-    );
+    let candidate = policy.operational(path, &source, &key.1, is_grant, permission);
     Some((key, candidate))
 }
 
@@ -297,6 +291,8 @@ fn decision_input(record: &Record) -> DecisionInput {
         "validity_interval",
         "revoked_at",
         "administrative_action",
+        "relationships",
+        "resource",
     ]
     .into_iter()
     .filter_map(|name| Some((name.to_owned(), record.fields.get(name)?.clone())))

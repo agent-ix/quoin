@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Acceptance tests with the published module roots in QUOIN_ACCESS_TEST_MODULE_ROOT.
+//! Acceptance tests with fixture or explicitly supplied published module roots.
 
 #![allow(clippy::expect_used, reason = "fixture and result assertions")]
 
-use std::{collections::BTreeMap, fmt::Write as _, fs, path::PathBuf, process::Command};
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use ix_trace_rs::trace;
 use quoin_core::effective_access::{
@@ -13,11 +19,13 @@ use quoin_core::effective_access::{
     ConditionInput, Decision, Reason, evaluate,
 };
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, GapCode, QueryLimits, QueryMember, SnapshotDocuments, Truncation,
-    UtcTime,
+    Address, Corpus, Coverage, GapCode, Occurrence, QueryLimits, QueryMember, SnapshotDocuments,
+    Truncation, UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
+
+mod access_modules;
 
 const ID: &str = "example/identity";
 const PLANT: &str = "example/facility";
@@ -54,7 +62,12 @@ fn member(repo: &str, coverage: Coverage) -> SnapshotDocuments {
     SnapshotDocuments {
         snapshot: QueryMember {
             repo: repo.to_owned(),
-            revision: "export-21".to_owned(),
+            revision: if repo == ID {
+                "directory-21"
+            } else {
+                "facility-7"
+            }
+            .to_owned(),
             coverage,
         },
         documents: Vec::new(),
@@ -62,6 +75,10 @@ fn member(repo: &str, coverage: Coverage) -> SnapshotDocuments {
 }
 
 #[derive(Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent fixture changes are combined by scenarios"
+)]
 struct Facts {
     remove_nested: bool,
     deny: bool,
@@ -144,6 +161,11 @@ fn fixture(coverage: Coverage, facts: &Facts) -> Vec<SnapshotDocuments> {
         ],
     );
     grants(&mut identity, facts);
+    delegations(&mut identity);
+    vec![identity, plant]
+}
+
+fn delegations(identity: &mut SnapshotDocuments) {
     for (id, action, verb, target, revoked) in [
         ("ISSUE", "issue_grant", "administers_grant", "DIRECT", ""),
         (
@@ -162,7 +184,7 @@ fn fixture(coverage: Coverage, facts: &Facts) -> Vec<SnapshotDocuments> {
         ),
     ] {
         record(
-            &mut identity,
+            identity,
             "delegation",
             id,
             &format!("tenant: cedar\nadministrative_action: {action}\n{INTERVAL}{revoked}"),
@@ -174,7 +196,6 @@ fn fixture(coverage: Coverage, facts: &Facts) -> Vec<SnapshotDocuments> {
             ],
         );
     }
-    vec![identity, plant]
 }
 
 fn grants(identity: &mut SnapshotDocuments, facts: &Facts) {
@@ -240,36 +261,21 @@ fn grants(identity: &mut SnapshotDocuments, facts: &Facts) {
     }
 }
 
-fn roots() -> Vec<PathBuf> {
-    let root = PathBuf::from(
-        std::env::var_os("QUOIN_ACCESS_TEST_MODULE_ROOT")
-            .expect("stage published modules and set QUOIN_ACCESS_TEST_MODULE_ROOT"),
-    );
-    [
-        "spec_artifacts_iso",
-        "spec_artifacts_process",
-        "spec_objects_architecture",
-        "spec_objects_business",
-        "spec_objects_governance",
-        "spec_objects_safety",
-        "spec_objects_security",
-    ]
-    .iter()
-    .map(|name| root.join(name))
-    .collect()
+fn corpus(coverage: Coverage, facts: &Facts) -> Corpus {
+    load(fixture(coverage, facts))
 }
 
-fn corpus(coverage: Coverage, facts: &Facts) -> Corpus {
+fn load(sources: Vec<SnapshotDocuments>) -> Corpus {
     let scratch = tempfile::tempdir().expect("scope");
-    let modules = roots()
+    let modules = access_modules::roots(scratch.path(), &[])
         .iter()
         .map(ModuleRoot::open)
         .collect::<Result<Vec<_>, _>>()
-        .expect("published roots");
+        .expect("fixture module roots");
     Corpus::from_documents(
         &ModuleSelection::Closed(modules),
         &ScopeRoot::open(scratch.path()).expect("open scope"),
-        fixture(coverage, facts),
+        sources,
     )
     .expect("load module-backed corpus")
 }
@@ -314,11 +320,152 @@ fn decisions(report: &AccessReport) -> BTreeMap<&str, Decision> {
         .collect()
 }
 
+fn occurrence(
+    sources: &[SnapshotDocuments],
+    repo: &str,
+    id: &str,
+    verb: &str,
+    target: &str,
+    family: &str,
+) -> Occurrence {
+    let path = format!("spec/{id}.md");
+    let source = sources
+        .iter()
+        .find(|source| source.snapshot.repo == repo)
+        .expect("authoring member");
+    let (_, raw) = source
+        .documents
+        .iter()
+        .find(|(file, _)| file == Path::new(&path))
+        .expect("authoring file");
+    let declaration = format!("- type: {verb}\n    target: '{target}'");
+    let start = raw.find(&declaration).expect("authored edge");
+    let package = if repo == ID { "governance" } else { "security" };
+    Occurrence {
+        repo: repo.to_owned(),
+        revision: source.snapshot.revision.clone(),
+        path,
+        span: [
+            u64::try_from(start).expect("start offset"),
+            u64::try_from(start + declaration.len()).expect("end offset"),
+        ],
+        family: format!("agent-ix/spec-objects-{package}:{family}"),
+    }
+}
+
+fn expected_paths(sources: &[SnapshotDocuments]) -> BTreeMap<&'static str, Vec<Vec<Occurrence>>> {
+    let governance = |id, verb, target| occurrence(sources, ID, id, verb, target, verb);
+    let security = |id, verb, target, family| occurrence(sources, PLANT, id, verb, target, family);
+    let nested = [
+        governance("VENDORS", "has_member", "VENDOR"),
+        governance("DUTY", "has_member", "VENDORS"),
+    ];
+    let grant = |id, subject, permission, resource| {
+        vec![
+            governance(id, "granted_to", subject),
+            governance(id, "confers_permission", permission),
+            resource,
+        ]
+    };
+    let read = security("PERM-read", "acts_on", "TURBINE", "acts_on");
+    let configure = security("PERM-configure", "acts_on", "TURBINE", "acts_on");
+    let operate = security("PERM-operate", "acts_on", "TURBINE", "acts_on");
+    BTreeMap::from([
+        (
+            "read",
+            vec![
+                grant(
+                    "DIRECT",
+                    "VENDOR",
+                    "ix://example/facility/PERM-read",
+                    read.clone(),
+                ),
+                nested
+                    .iter()
+                    .cloned()
+                    .chain(grant(
+                        "NESTED",
+                        "DUTY",
+                        "ix://example/facility/PERM-read",
+                        read,
+                    ))
+                    .collect(),
+            ],
+        ),
+        (
+            "configure",
+            vec![
+                nested
+                    .into_iter()
+                    .chain([
+                        governance("ASSIGNMENT", "assigned_principal", "DUTY"),
+                        governance(
+                            "ASSIGNMENT",
+                            "assigned_role",
+                            "ix://example/facility/SERVICE",
+                        ),
+                        security("SERVICE", "grants", "PERM-configure", "grants_permission"),
+                        configure,
+                    ])
+                    .collect(),
+            ],
+        ),
+        (
+            "operate",
+            vec![grant(
+                "COMMAND",
+                "VENDOR",
+                "ix://example/facility/PERM-operate",
+                operate,
+            )],
+        ),
+    ])
+}
+
+fn assert_paths(
+    report: &AccessReport,
+    paths: &BTreeMap<&str, Vec<Vec<Occurrence>>>,
+    reverse: bool,
+) {
+    for (verb, expected) in paths {
+        let decision = report
+            .decisions
+            .iter()
+            .find(|entry| {
+                entry.principal == addr(ID, "VENDOR")
+                    && entry.target == addr(PLANT, "TURBINE")
+                    && entry.action == Action::Operational((*verb).to_owned())
+            })
+            .expect("decision for vendor, asset and verb");
+        let mut actual: Vec<_> = decision
+            .candidates
+            .iter()
+            .map(|candidate| {
+                let mut occurrences: Vec<_> = candidate
+                    .path
+                    .hops
+                    .iter()
+                    .map(|hop| hop.occurrence.clone())
+                    .collect();
+                if reverse {
+                    occurrences.reverse();
+                }
+                occurrences
+            })
+            .collect();
+        actual.sort();
+        let mut expected = expected.clone();
+        expected.sort();
+        assert_eq!(actual, expected, "{verb}, reverse={reverse}");
+    }
+}
+
 #[test]
-#[ignore = "requires the published access modules"]
 #[trace("FR-268-AC-1", "FR-268-AC-2")]
 fn both_directions_preserve_independent_grants_and_conflicts() {
-    let loaded = corpus(Coverage::Complete, &Facts::default());
+    let sources = fixture(Coverage::Complete, &Facts::default());
+    let expected = expected_paths(&sources);
+    let loaded = load(sources);
     let forward = evaluate(&loaded, &vendor(AT)).expect("forward access");
     let reverse = evaluate(
         &loaded,
@@ -341,22 +488,8 @@ fn both_directions_preserve_independent_grants_and_conflicts() {
         ])
     );
     assert_eq!(decisions(&forward), decisions(&reverse));
-    let read = forward
-        .decisions
-        .iter()
-        .find(|entry| entry.action == Action::Operational("read".to_owned()))
-        .expect("read decision");
-    assert_eq!(read.candidates.len(), 2);
-    assert!(
-        read.candidates
-            .iter()
-            .all(|candidate| candidate.path.hops.iter().all(|hop| {
-                let occurrence = &hop.occurrence;
-                matches!(occurrence.span, [start, end] if start < end)
-                    && occurrence.path.starts_with("spec/")
-                    && occurrence.revision == "export-21"
-            }))
-    );
+    assert_paths(&forward, &expected, false);
+    assert_paths(&reverse, &expected, true);
 
     for (facts, expected) in [
         (
@@ -382,7 +515,6 @@ fn both_directions_preserve_independent_grants_and_conflicts() {
 }
 
 #[test]
-#[ignore = "requires the published access modules"]
 #[trace("FR-268-AC-3", "FR-268-AC-6")]
 fn honors_exact_time_boundaries_and_keeps_authority_separate() {
     let loaded = corpus(Coverage::Complete, &Facts::default());
@@ -471,10 +603,27 @@ fn honors_exact_time_boundaries_and_keeps_authority_separate() {
     .expect("owner without an operational path");
     assert!(owner.decisions.is_empty());
     assert_eq!(owner.absence, Decision::Deny);
+    let ownership_only = evaluate(
+        &loaded,
+        &request(
+            AccessQuery::Administrators {
+                target: addr(ID, "VENDORS"),
+                action: AdministrativeAction::MaintainMembership,
+            },
+            AT,
+        ),
+    )
+    .expect("group with an owner and no delegation");
+    let subjects: Vec<_> = ownership_only
+        .decisions
+        .iter()
+        .map(|entry| &entry.principal)
+        .collect();
+    assert!(subjects.is_empty(), "{subjects:?}");
+    assert_eq!(ownership_only.absence, Decision::Deny);
 }
 
 #[test]
-#[ignore = "requires the published access modules"]
 #[trace("FR-268-AC-4", "FR-268-AC-5")]
 fn handles_conditions_tenant_isolation_and_incomplete_searches() {
     let loaded = corpus(
@@ -551,7 +700,6 @@ fn handles_conditions_tenant_isolation_and_incomplete_searches() {
 }
 
 #[test]
-#[ignore = "requires the published access modules"]
 #[trace("FR-268-AC-8")]
 fn verifies_approval_in_authored_order_and_requires_asset_scope() {
     let loaded = corpus(
@@ -589,6 +737,14 @@ fn verifies_approval_in_authored_order_and_requires_asset_scope() {
         (
             Facts {
                 end_direct: true,
+                approval: Some("ADMIN"),
+                ..Facts::default()
+            },
+            Reason::UnverifiedApproval,
+        ),
+        (
+            Facts {
+                end_direct: true,
                 approval: Some("ix://EXAMPLE/identity/VENDOR"),
                 ..Facts::default()
             },
@@ -617,7 +773,6 @@ fn verifies_approval_in_authored_order_and_requires_asset_scope() {
 }
 
 #[test]
-#[ignore = "requires the published access modules"]
 #[trace("FR-268-AC-7")]
 fn cli_uses_the_same_evaluator_on_named_local_roots() {
     let scratch = tempfile::tempdir().expect("snapshot directory");
@@ -643,7 +798,7 @@ fn cli_uses_the_same_evaluator_on_named_local_roots() {
     .expect("write request file");
     let mut cli = Command::new(env!("CARGO_BIN_EXE_quoin"));
     cli.arg("effective-access").arg("--request").arg(&path);
-    for root in roots() {
+    for root in access_modules::roots(scratch.path(), &[]) {
         cli.arg("--module").arg(root);
     }
     let output = cli.output().expect("run Quoin");
@@ -682,4 +837,219 @@ fn cli_declines_an_invalid_request_without_a_report() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid Quire UTC time"));
+}
+
+fn edit(sources: &mut [SnapshotDocuments], repo: &str, id: &str, before: &str, after: &str) {
+    let path = PathBuf::from(format!("spec/{id}.md"));
+    let source = sources
+        .iter_mut()
+        .find(|source| source.snapshot.repo == repo)
+        .expect("fixture member");
+    let (_, raw) = source
+        .documents
+        .iter_mut()
+        .find(|(file, _)| *file == path)
+        .expect("fixture declaration");
+    assert!(raw.contains(before), "cannot alter {id}: {before}");
+    *raw = raw.replacen(before, after, 1);
+}
+
+fn has_reason(report: &AccessReport, reason: &Reason) -> bool {
+    report
+        .decisions
+        .iter()
+        .flat_map(|entry| &entry.candidates)
+        .any(|candidate| {
+            candidate.outcome == CandidateOutcome::Unknown && candidate.reasons.contains(reason)
+        })
+}
+
+#[test]
+#[trace("FR-268-AC-3", "FR-268-AC-4")]
+fn refuses_malformed_tenant_and_timestamp_inputs() {
+    for (before, after, reason) in [
+        (
+            "tenant: cedar",
+            "tenant: \"cedar\\nother\"",
+            Reason::UnverifiedTenant,
+        ),
+        (
+            "2026-12-21T01:00:00-08:00",
+            "2026-12-21T01:00:00.1234567-08:00",
+            Reason::InvalidTime,
+        ),
+        (
+            "2026-12-21T11:00:00.000000Z",
+            "2026-12-21T11:00:60Z",
+            Reason::InvalidTime,
+        ),
+        (
+            "relationships:",
+            "revoked_at: '2026-12-21T10:30:00.1234567Z'\nrelationships:",
+            Reason::InvalidTime,
+        ),
+    ] {
+        let mut sources = fixture(
+            Coverage::Complete,
+            &Facts {
+                remove_nested: true,
+                ..Facts::default()
+            },
+        );
+        edit(&mut sources, ID, "DIRECT", before, after);
+        let report = evaluate(&load(sources), &vendor(AT)).expect("malformed decision input");
+        assert_eq!(
+            decisions(&report).get("read"),
+            Some(&Decision::Unknown),
+            "{after}"
+        );
+        assert!(has_reason(&report, &reason), "{after}: {reason:?}");
+        assert_eq!(decisions(&report).get("configure"), Some(&Decision::Allow));
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-3", "FR-268-AC-6")]
+fn requires_validity_for_roles_and_the_assignments_that_source_delegations() {
+    let mut sources = fixture(Coverage::Complete, &Facts::default());
+    edit(&mut sources, ID, "ASSIGNMENT", INTERVAL, "");
+    let loaded = load(sources);
+    let operational = evaluate(&loaded, &vendor(AT)).expect("undated operational assignment");
+    assert_eq!(
+        decisions(&operational).get("configure"),
+        Some(&Decision::Unknown)
+    );
+    assert!(has_reason(&operational, &Reason::InvalidTime));
+    let administrative = evaluate(
+        &loaded,
+        &request(
+            AccessQuery::Administrators {
+                target: addr(ID, "DIRECT"),
+                action: AdministrativeAction::IssueGrant,
+            },
+            AT,
+        ),
+    )
+    .expect("undated delegation source assignment");
+    let candidate = administrative
+        .decisions
+        .first()
+        .expect("retained delegation");
+    assert_eq!(candidate.principal, addr(ID, "ADMIN"));
+    assert_eq!(candidate.decision, Decision::Unknown);
+    assert!(has_reason(&administrative, &Reason::InvalidTime));
+}
+
+#[test]
+#[trace("FR-268-AC-5")]
+fn path_budget_applies_to_each_constituent_traversal() {
+    let mut sources = fixture(
+        Coverage::Complete,
+        &Facts {
+            remove_nested: true,
+            ..Facts::default()
+        },
+    );
+    let identity = sources
+        .iter_mut()
+        .find(|source| source.snapshot.repo == ID)
+        .expect("directory export");
+    identity
+        .documents
+        .retain(|(path, _)| path != Path::new("spec/COMMAND.md"));
+    let mut query = vendor(AT);
+    query.limits.max_paths = 1;
+    let report = evaluate(&load(sources), &query).expect("per-traversal budget");
+    assert_eq!(report.request.limits.max_paths, 1);
+    assert_eq!(
+        decisions(&report),
+        BTreeMap::from([("read", Decision::Allow), ("configure", Decision::Allow)])
+    );
+    assert_eq!(
+        report
+            .decisions
+            .iter()
+            .map(|entry| entry.candidates.len())
+            .sum::<usize>(),
+        2
+    );
+    assert!(report.truncation.is_empty(), "{:?}", report.truncation);
+    assert_eq!(report.absence, Decision::Deny);
+}
+
+#[test]
+#[trace("FR-268-AC-9")]
+fn rejects_multiple_authored_grant_recipients_or_permissions() {
+    for (verb, target) in [
+        ("granted_to", "ADMIN"),
+        ("confers_permission", "ix://example/facility/PERM-configure"),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        edit(
+            &mut sources,
+            ID,
+            "DIRECT",
+            "relationships:",
+            &format!("relationships:\n  - type: {verb}\n    target: '{target}'"),
+        );
+        let report = evaluate(&load(sources), &vendor(AT)).expect("invalid grant cardinality");
+        assert_eq!(
+            decisions(&report).get("read"),
+            Some(&Decision::Unknown),
+            "{verb}"
+        );
+        assert!(has_reason(&report, &Reason::InvalidGrant), "{verb}");
+        if verb == "confers_permission" {
+            assert_eq!(
+                decisions(&report).get("configure"),
+                Some(&Decision::Unknown)
+            );
+        }
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-9")]
+fn rejects_malformed_typed_permission_declarations() {
+    for (before, after, valid_verb) in [
+        (
+            "relationships:",
+            "relationships:\n  - type: acts_on\n    target: 'SECOND'",
+            true,
+        ),
+        ("relationships:", "resource: legacy\nrelationships:", true),
+        ("verb: read", "verb: 'read data'", false),
+    ] {
+        let mut sources = fixture(Coverage::Complete, &Facts::default());
+        let plant = sources
+            .iter_mut()
+            .find(|source| source.snapshot.repo == PLANT)
+            .expect("facility export");
+        record(
+            plant,
+            "asset",
+            "SECOND",
+            "tenant: cedar\nasset_type: hardware",
+            &[],
+        );
+        edit(&mut sources, PLANT, "PERM-read", before, after);
+        let report = evaluate(&load(sources), &vendor(AT)).expect("invalid typed permission");
+        assert!(has_reason(&report, &Reason::InvalidPermission), "{after}");
+        if valid_verb {
+            assert_eq!(
+                decisions(&report).get("read"),
+                Some(&Decision::Unknown),
+                "{after}"
+            );
+        } else {
+            assert_eq!(report.absence, Decision::Unknown);
+            assert!(
+                report
+                    .decisions
+                    .iter()
+                    .any(|entry| entry.action == Action::Unspecified
+                        && entry.decision == Decision::Unknown)
+            );
+        }
+    }
 }

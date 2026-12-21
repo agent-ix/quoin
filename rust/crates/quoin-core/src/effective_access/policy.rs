@@ -23,16 +23,36 @@ pub(super) fn text<'a>(record: &'a Record, field: &str) -> Option<&'a str> {
         .filter(|value| !value.trim().is_empty())
 }
 
-pub(super) fn has_approvals(record: &Record) -> bool {
+fn declarations<'a>(record: &'a Record, verb: &'a str) -> impl Iterator<Item = &'a Value> {
     record
         .fields
         .get("relationships")
         .and_then(Value::as_array)
-        .is_some_and(|relations| {
-            relations.iter().any(|relation| {
-                relation.get("type").and_then(Value::as_str) == Some("approval_participant")
-            })
-        })
+        .into_iter()
+        .flatten()
+        .filter(move |relation| relation.get("type").and_then(Value::as_str) == Some(verb))
+}
+
+pub(super) fn has_approvals(record: &Record) -> bool {
+    declarations(record, "approval_participant")
+        .next()
+        .is_some()
+}
+
+#[implements("FR-268-AC-9")]
+pub(super) fn permission_verb(record: &Record) -> Option<&str> {
+    let verb = text(record, "verb")?;
+    let mut bytes = verb.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_')).then_some(())?;
+    bytes
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        .then_some(verb)
+}
+
+fn single_line(value: &str) -> bool {
+    !value.contains([
+        '\r', '\n', '\u{0085}', '\u{2028}', '\u{2029}', '\u{000b}', '\u{000c}',
+    ])
 }
 
 struct Assessment {
@@ -73,7 +93,9 @@ impl Assessment {
 
     #[implements("FR-268-AC-4")]
     fn tenant(&mut self, record: &Record, tenant: &str) {
-        match text(record, "tenant") {
+        match text(record, "tenant").filter(|value| {
+            matches!(record.kind(), Some("asset" | "permission")) || single_line(value)
+        }) {
             Some(value) if value == tenant => (),
             Some(_) => self.exclude(Reason::TenantMismatch),
             None => self.unknown(Reason::UnverifiedTenant),
@@ -81,26 +103,12 @@ impl Assessment {
     }
 
     #[implements("FR-268-AC-3")]
-    fn validity(&mut self, record: &Record, as_of: OffsetDateTime, required: bool) {
-        match record.fields.get("validity_interval") {
-            Some(interval) => {
-                let start = interval.get("start").and_then(timestamp);
-                let end = interval.get("end");
-                match (start, end.and_then(timestamp)) {
-                    (Some(start), end_time)
-                        if end.is_none() || end_time.is_some_and(|end| start < end) =>
-                    {
-                        if as_of < start {
-                            self.exclude(Reason::NotYetActive);
-                        } else if end_time.is_some_and(|end| as_of >= end) {
-                            self.exclude(Reason::Expired);
-                        }
-                    }
-                    _ => self.unknown(Reason::InvalidTime),
-                }
-            }
-            None if required => self.unknown(Reason::InvalidTime),
-            None => (),
+    fn validity(&mut self, record: &Record, as_of: OffsetDateTime) {
+        match interval(record) {
+            Some((start, _)) if as_of < start => self.exclude(Reason::NotYetActive),
+            Some((_, Some(end))) if as_of >= end => self.exclude(Reason::Expired),
+            Some(_) => (),
+            None => self.unknown(Reason::InvalidTime),
         }
         if let Some(revoked) = record.fields.get("revoked_at") {
             match timestamp(revoked) {
@@ -112,8 +120,45 @@ impl Assessment {
     }
 }
 
+fn interval(record: &Record) -> Option<(OffsetDateTime, Option<OffsetDateTime>)> {
+    let value = record.fields.get("validity_interval")?.as_object()?;
+    if value
+        .keys()
+        .any(|key| !matches!(key.as_str(), "start" | "end"))
+    {
+        return None;
+    }
+    let start = timestamp(value.get("start")?)?;
+    let Some(end) = value.get("end") else {
+        return Some((start, None));
+    };
+    let end = timestamp(end)?;
+    (start < end).then_some((start, Some(end)))
+}
+
 fn timestamp(value: &Value) -> Option<OffsetDateTime> {
-    OffsetDateTime::parse(value.as_str()?, &Rfc3339).ok()
+    let text = value.as_str()?;
+    let (date, clock) = text.split_once('T')?;
+    let [_, _, b':', _, _, b':', b'0'..=b'5', _, suffix @ ..] = clock.as_bytes() else {
+        return None;
+    };
+    let offset = if let Some(fraction) = suffix.strip_prefix(b".") {
+        let digits = fraction
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        if !(1..=6).contains(&digits) {
+            return None;
+        }
+        fraction.get(digits..)?
+    } else {
+        suffix
+    };
+    if date.len() == 10 && matches!(offset, b"Z" | [b'+' | b'-', _, _, b':', _, _]) {
+        OffsetDateTime::parse(text, &Rfc3339).ok()
+    } else {
+        None
+    }
 }
 
 pub(super) struct Policy<'a, 'b> {
@@ -124,17 +169,27 @@ pub(super) struct Policy<'a, 'b> {
 }
 
 impl Policy<'_, '_> {
-    #[implements("FR-268-AC-2", "FR-268-AC-3", "FR-268-AC-4", "FR-268-AC-8")]
-    pub fn operational(
+    #[implements(
+        "FR-268-AC-2",
+        "FR-268-AC-3",
+        "FR-268-AC-4",
+        "FR-268-AC-8",
+        "FR-268-AC-9"
+    )]
+    pub(super) fn operational(
         &self,
         path: PathWitness,
         origin: &Address,
         target: &Address,
         grant: bool,
-        valid_action: bool,
+        permission: Option<&Record>,
     ) -> Candidate {
         let mut assessment = Assessment::new(CandidateOutcome::Allow);
-        if !valid_action {
+        if !permission.is_some_and(|record| {
+            permission_verb(record).is_some()
+                && !record.fields.contains_key("resource")
+                && declarations(record, "acts_on").count() == 1
+        }) {
             assessment.unknown(Reason::InvalidPermission);
         }
         for address in std::iter::once(&path.root).chain(path.hops.iter().map(|hop| &hop.reached)) {
@@ -151,7 +206,7 @@ impl Policy<'_, '_> {
             if grant {
                 self.grant(&mut assessment, origin, record);
             }
-            assessment.validity(record, self.as_of, grant);
+            assessment.validity(record, self.as_of);
         } else {
             assessment.unknown(Reason::InvalidDecision);
         }
@@ -159,7 +214,13 @@ impl Policy<'_, '_> {
         assessment.finish(path)
     }
 
+    #[implements("FR-268-AC-9")]
     fn grant(&self, assessment: &mut Assessment, origin: &Address, record: &Record) {
+        if declarations(record, "confers_permission").count() != 1
+            || declarations(record, "granted_to").count() != 1
+        {
+            assessment.unknown(Reason::InvalidGrant);
+        }
         match text(record, "decision") {
             Some("deny") if assessment.outcome == CandidateOutcome::Allow => {
                 assessment.outcome = CandidateOutcome::Deny;
@@ -177,19 +238,31 @@ impl Policy<'_, '_> {
                 None => assessment.unknown(Reason::UnsupportedCondition),
             }
         }
-        if has_approvals(record) && !self.valid_approval(origin) {
+        if has_approvals(record) && !self.valid_approval(origin, record) {
             assessment.unknown(Reason::UnverifiedApproval);
         }
     }
 
-    fn valid_approval(&self, grant: &Address) -> bool {
-        let mut approvals = self.support(grant, APPROVAL.name);
-        match (approvals.next(), approvals.next(), approvals.next()) {
-            (Some(first), Some(second), None) => {
-                self.approvals_complete && first.reached != second.reached
-            }
-            _ => false,
+    #[implements("FR-268-AC-8")]
+    fn valid_approval(&self, grant: &Address, record: &Record) -> bool {
+        if !self.approvals_complete {
+            return false;
         }
+        let mut authored = declarations(record, "approval_participant");
+        let mut approvals = self.support(grant, APPROVAL.name);
+        let (Some(first), Some(second), None) =
+            (approvals.next(), approvals.next(), approvals.next())
+        else {
+            return false;
+        };
+        let (Some(first_ref), Some(second_ref), None) =
+            (authored.next(), authored.next(), authored.next())
+        else {
+            return false;
+        };
+        first.reached != second.reached
+            && approval_has_authority(first_ref, &first.reached)
+            && approval_has_authority(second_ref, &second.reached)
     }
 
     fn access_scope(
@@ -220,7 +293,7 @@ impl Policy<'_, '_> {
     }
 
     #[implements("FR-268-AC-3", "FR-268-AC-6")]
-    pub fn administrator(
+    pub(super) fn administrator(
         &self,
         path: PathWitness,
         delegation: &Address,
@@ -234,7 +307,7 @@ impl Policy<'_, '_> {
             _ => assessment.unknown(Reason::InvalidAdministrativeAction),
         }
         assessment.tenant(record, &self.walk.request.scope);
-        assessment.validity(record, self.as_of, true);
+        assessment.validity(record, self.as_of);
         if action != AdministrativeAction::EditPolicy {
             if let Some(target) = self.walk.corpus.record(&path.root) {
                 assessment.tenant(target, &self.walk.request.scope);
@@ -258,7 +331,7 @@ impl Policy<'_, '_> {
         match (sources.next(), sources.next()) {
             (Some(source), None) => {
                 if let Some(source) = self.walk.corpus.record(&source.reached) {
-                    assessment.validity(source, self.as_of, false);
+                    assessment.validity(source, self.as_of);
                 } else {
                     assessment.unknown(Reason::UnverifiedDelegationSource);
                 }
@@ -280,4 +353,26 @@ impl Policy<'_, '_> {
             .flatten()
             .filter_map(move |path| path.hops.first().filter(|hop| hop.step == name))
     }
+}
+
+fn approval_has_authority(declaration: &Value, reached: &Address) -> bool {
+    let Some((scheme, reference)) = declaration
+        .get("target")
+        .and_then(Value::as_str)
+        .and_then(|target| target.split_once("://"))
+    else {
+        return false;
+    };
+    let (Some((org, rest)), Some((reached_org, reached_repo))) =
+        (reference.split_once('/'), reached.repo().split_once('/'))
+    else {
+        return false;
+    };
+    let Some((repo, record)) = rest.split_once('/') else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case("ix")
+        && org.eq_ignore_ascii_case(reached_org)
+        && repo.eq_ignore_ascii_case(reached_repo)
+        && !record.is_empty()
 }

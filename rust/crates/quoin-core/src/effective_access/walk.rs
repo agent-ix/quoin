@@ -173,7 +173,7 @@ pub(super) struct Walk<'a> {
 }
 
 impl<'a> Walk<'a> {
-    pub fn new(corpus: &'a Corpus, request: &'a AccessRequest) -> Self {
+    pub(super) fn new(corpus: &'a Corpus, request: &'a AccessRequest) -> Self {
         Self {
             corpus,
             request,
@@ -208,7 +208,7 @@ impl<'a> Walk<'a> {
     }
 
     #[implements("FR-268-AC-1", "FR-268-AC-2", "FR-268-AC-5", "FR-268-AC-6")]
-    pub fn primary(&mut self) -> Result<Vec<PathWitness>, PathQueryError> {
+    pub(super) fn primary(&mut self) -> Result<Vec<PathWitness>, PathQueryError> {
         let request = self.request;
         match &request.query {
             AccessQuery::FromPrincipal { principal } => self.operational(principal, false),
@@ -242,7 +242,7 @@ impl<'a> Walk<'a> {
     }
 
     #[implements("FR-268-AC-6", "FR-268-AC-8")]
-    pub fn support(
+    pub(super) fn support(
         &mut self,
         seeds: BTreeSet<Address>,
         step: Step,
