@@ -1,0 +1,546 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! The incidents generator (FR-251): each incident with its notices, its
+//! recovery steps and the corrective actions that address it, rendered from
+//! authored records only. It never decides whether a notice was late, which
+//! notices a regulation requires, or whether recovery is complete.
+
+use std::fmt::Write as _;
+
+use quoin_quire::records::{Corpus, Document, Table};
+
+use crate::error::SourceFailure;
+use crate::gap::{Gap, GapKind};
+use crate::markdown::{cell, line, prose, unusable_input};
+use crate::registry::{DocumentSpec, Generated, Generator, Inputs};
+
+const DOCUMENT_ID: &str = "DOS-INC";
+const NOT_STATED: &str = "not stated";
+const NONE_IN_SCOPE: &str = "None in the selected scope.\n\n";
+const NONE_RECORDED: &str = "None recorded.\n\n";
+const NOTICE_COLUMNS: [&str; 5] = ["Recipient", "Kind", "Due", "Sent", "Reference"];
+const RECOVERY_COLUMNS: [&str; 4] = ["Step", "Done At", "Check", "Result"];
+
+/// Reads the selected incident and corrective-action records.
+pub(crate) struct IncidentsGenerator(pub(crate) fn(&Inputs) -> Result<Corpus, SourceFailure>);
+
+impl Generator for IncidentsGenerator {
+    fn reads_modules(&self) -> bool {
+        true
+    }
+
+    fn spec(&self) -> DocumentSpec {
+        DocumentSpec {
+            kind: "incidents",
+            id: DOCUMENT_ID,
+            title: "Incidents, notices and recovery",
+            needs_as_of: false,
+        }
+    }
+
+    fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
+        let corpus = (self.0)(inputs)?;
+        render_incidents(&corpus)
+    }
+}
+
+/// Render DOS-INC from the selected records.
+///
+/// # Errors
+///
+/// Returns the corpus source failure when the selected records include
+/// unreadable or malformed inputs.
+pub(crate) fn render_incidents(corpus: &Corpus) -> Result<Generated, SourceFailure> {
+    if let Some(failure) = unusable_input("incident records", corpus) {
+        return Err(failure);
+    }
+    let by_kind = |kind: &str| -> Vec<&Document> {
+        let mut documents = corpus
+            .documents
+            .iter()
+            .filter(|document| document.kind == kind)
+            .collect::<Vec<_>>();
+        documents.sort_by(|left, right| crate::order::dossier_cmp(&left.id, &right.id));
+        documents
+    };
+    let incidents = by_kind("incident");
+    let actions = by_kind("corrective_action");
+
+    let mut body = String::from("# Incidents, notices and recovery\n\n");
+    let mut gaps = Vec::new();
+    render_summary(&incidents, &actions, &mut body);
+    render_notices(&incidents, &mut body, &mut gaps);
+    render_recovery(&incidents, &mut body, &mut gaps);
+    render_timelines(&incidents, &mut body);
+    Ok(Generated {
+        body,
+        document_version: None,
+        gaps,
+    })
+}
+
+fn render_summary(incidents: &[&Document], actions: &[&Document], body: &mut String) {
+    body.push_str("## Incidents\n\n");
+    if incidents.is_empty() {
+        body.push_str(NONE_IN_SCOPE);
+        return;
+    }
+    body.push_str(
+        "| Incident | Title | Notices | Recovery steps | Corrective actions |\n\
+         | --- | --- | --- | --- | --- |\n",
+    );
+    for incident in incidents {
+        let addressing: Vec<String> = actions
+            .iter()
+            .filter(|action| addresses(action, &incident.id))
+            .map(|action| match text(action, "stage") {
+                Some(stage) => format!("{} ({stage})", action.id),
+                None => action.id.clone(),
+            })
+            .collect();
+        let _ = writeln!(
+            body,
+            "| {} | {} | {} | {} | {} |",
+            cell(&incident.id),
+            cell(&title(incident)),
+            row_count(incident.tables.get("Notices")),
+            row_count(incident.tables.get("Recovery")),
+            cell(&join_or_none(&addressing)),
+        );
+    }
+    body.push('\n');
+}
+
+fn render_notices(incidents: &[&Document], body: &mut String, gaps: &mut Vec<Gap>) {
+    body.push_str("## Notices\n\n");
+    let rows = table_rows(incidents, "Notices", &NOTICE_COLUMNS);
+    if rows.is_empty() {
+        body.push_str(NONE_RECORDED);
+        return;
+    }
+    body.push_str(
+        "| Incident | Recipient | Kind | Due | Sent | Reference |\n\
+         | --- | --- | --- | --- | --- | --- |\n",
+    );
+    for (incident, values) in rows {
+        let [recipient, kind, due, sent, reference] = [0, 1, 2, 3, 4].map(|i| shown(&values, i));
+        let _ = writeln!(
+            body,
+            "| {} | {} | {} | {} | {} | {} |",
+            cell(incident),
+            cell(&recipient),
+            cell(&kind),
+            cell(&due),
+            cell(&sent),
+            cell(&reference),
+        );
+        if blank(&values, 3) {
+            gaps.push(Gap::new(
+                GapKind::IncidentNoticeNotSent,
+                format!("{incident}: {recipient}"),
+                "the notice records no time it was sent",
+            ));
+        }
+    }
+    body.push('\n');
+}
+
+fn render_recovery(incidents: &[&Document], body: &mut String, gaps: &mut Vec<Gap>) {
+    body.push_str("## Recovery\n\n");
+    let rows = table_rows(incidents, "Recovery", &RECOVERY_COLUMNS);
+    if rows.is_empty() {
+        body.push_str(NONE_RECORDED);
+        return;
+    }
+    body.push_str(
+        "| Incident | Step | Done at | Check | Result |\n\
+         | --- | --- | --- | --- | --- |\n",
+    );
+    for (incident, values) in rows {
+        let [step, done_at, check, result] = [0, 1, 2, 3].map(|i| shown(&values, i));
+        let _ = writeln!(
+            body,
+            "| {} | {} | {} | {} | {} |",
+            cell(incident),
+            cell(&step),
+            cell(&done_at),
+            cell(&check),
+            cell(&result),
+        );
+        let subject = format!("{incident}: {step}");
+        if blank(&values, 2) || blank(&values, 3) {
+            gaps.push(Gap::new(
+                GapKind::IncidentRecoveryUnchecked,
+                subject,
+                "the recovery step records no check or no result",
+            ));
+        } else if result != "passed" {
+            gaps.push(Gap::new(
+                GapKind::IncidentRecoveryNotPassed,
+                subject,
+                format!("the recovery step's check result is {result}"),
+            ));
+        }
+    }
+    body.push('\n');
+}
+
+fn render_timelines(incidents: &[&Document], body: &mut String) {
+    body.push_str("## Timelines\n\n");
+    if incidents.is_empty() {
+        body.push_str(NONE_IN_SCOPE);
+        return;
+    }
+    for incident in incidents {
+        let _ = writeln!(
+            body,
+            "### {} {}\n",
+            line(&incident.id),
+            line(&title(incident))
+        );
+        match incident.sections.get("Timeline").map(|text| text.trim()) {
+            Some(text) if !text.is_empty() => {
+                body.push_str(&prose(text));
+                body.push_str("\n\n");
+            }
+            _ => {
+                body.push_str(NOT_STATED);
+                body.push_str("\n\n");
+            }
+        }
+    }
+}
+
+/// Each row of one section's table across the incidents, in incident order
+/// then row order, with its cells read by column name so a reordered header
+/// still lands each value in its own column.
+fn table_rows<'a>(
+    incidents: &[&'a Document],
+    section: &str,
+    columns: &[&str],
+) -> Vec<(&'a str, Vec<String>)> {
+    let mut rows = Vec::new();
+    for incident in incidents {
+        let Some(table) = incident.tables.get(section) else {
+            continue;
+        };
+        for row in &table.rows {
+            let values = columns
+                .iter()
+                .map(|column| column_value(table, row, column))
+                .collect();
+            rows.push((incident.id.as_str(), values));
+        }
+    }
+    rows
+}
+
+fn column_value(table: &Table, row: &[String], column: &str) -> String {
+    let value = table
+        .headers
+        .iter()
+        .position(|header| header.trim().eq_ignore_ascii_case(column))
+        .and_then(|index| row.get(index));
+    match value {
+        Some(value) => value.trim().to_owned(),
+        None => String::new(),
+    }
+}
+
+fn blank(values: &[String], index: usize) -> bool {
+    values
+        .get(index)
+        .is_none_or(|value| value.trim().is_empty())
+}
+
+fn shown(values: &[String], index: usize) -> String {
+    match values.get(index).map(|value| value.trim()) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => NOT_STATED.to_owned(),
+    }
+}
+
+fn row_count(table: Option<&Table>) -> String {
+    table.map_or(0, |table| table.rows.len()).to_string()
+}
+
+/// Whether a corrective action names this incident with `addresses`, in its
+/// frontmatter relationships or its `## Relationships` table. A target
+/// matches on its last path segment, so `ix://org/repo/INC-1` and `INC-1`
+/// both name `INC-1`.
+fn addresses(action: &Document, incident: &str) -> bool {
+    let names = |target: &str| target.trim().rsplit('/').next() == Some(incident);
+    if action
+        .edges
+        .iter()
+        .any(|(target, relation)| relation == "addresses" && names(target))
+    {
+        return true;
+    }
+    let Some(table) = action.tables.get("Relationships") else {
+        return false;
+    };
+    table.rows.iter().any(|row| {
+        column_value(table, row, "Verb") == "addresses"
+            && names(&column_value(table, row, "Target"))
+    })
+}
+
+fn text(document: &Document, field: &str) -> Option<String> {
+    document
+        .frontmatter
+        .get(field)
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn title(document: &Document) -> String {
+    text(document, "title").unwrap_or_else(|| NOT_STATED.to_owned())
+}
+
+fn join_or_none(values: &[String]) -> String {
+    if values.is_empty() {
+        "none".to_owned()
+    } else {
+        values.join(", ")
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+mod tests {
+    use super::*;
+    use ix_trace_rs::trace;
+    use serde_json::{Map, Value, json};
+    use std::collections::BTreeMap;
+
+    fn document(id: &str, kind: &str, fields: Value) -> Document {
+        Document {
+            path: format!("spec/{id}.md").into(),
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            frontmatter: match fields {
+                Value::Object(fields) => fields,
+                _ => Map::new(),
+            },
+            edges: Vec::new(),
+            tables: BTreeMap::new(),
+            sections: BTreeMap::new(),
+            raw: String::new(),
+            contract: quoin_quire::records::Contract::NotChecked,
+        }
+    }
+
+    fn table(headers: &[&str], rows: &[&[&str]]) -> Table {
+        Table {
+            headers: headers.iter().map(|&header| header.to_owned()).collect(),
+            rows: rows
+                .iter()
+                .map(|row| row.iter().map(|&value| value.to_owned()).collect())
+                .collect(),
+        }
+    }
+
+    fn incident(notices: &[&[&str]], recovery: &[&[&str]]) -> Document {
+        let mut incident = document("INC-1", "incident", json!({"title": "Store outage"}));
+        incident.sections.insert(
+            "Timeline".to_owned(),
+            "- 09:12 UTC alert fires.\n- 09:50 UTC service restored.".to_owned(),
+        );
+        if !notices.is_empty() {
+            incident
+                .tables
+                .insert("Notices".to_owned(), table(&NOTICE_COLUMNS, notices));
+        }
+        if !recovery.is_empty() {
+            incident
+                .tables
+                .insert("Recovery".to_owned(), table(&RECOVERY_COLUMNS, recovery));
+        }
+        incident
+    }
+
+    fn corrective_action(target: &str) -> Document {
+        let mut action = document(
+            "CA-2",
+            "corrective_action",
+            json!({"title": "Fix reload", "stage": "implementing"}),
+        );
+        action.tables.insert(
+            "Relationships".to_owned(),
+            table(
+                &["Name", "Verb", "Target", "Multiplicity"],
+                &[&["outage", "addresses", target, "0..*"]],
+            ),
+        );
+        action
+    }
+
+    fn corpus(documents: Vec<Document>) -> Corpus {
+        Corpus {
+            documents,
+            unreadable: Vec::new(),
+            malformed: Vec::new(),
+        }
+    }
+
+    fn kinds_and_subjects(generated: &Generated) -> Vec<(&'static str, String)> {
+        generated
+            .gaps
+            .iter()
+            .map(|gap| (gap.gap_kind.as_str(), gap.subject.clone()))
+            .collect()
+    }
+
+    #[trace("FR-251-AC-1")]
+    #[test]
+    fn an_incident_with_sent_notices_and_passed_recovery_renders_without_gaps() {
+        let generated = render_incidents(&corpus(vec![
+            incident(
+                &[&[
+                    "Affected customers",
+                    "customer",
+                    "2026-01-14T15:12Z",
+                    "2026-01-14T10:05Z",
+                    "Status page post",
+                ]],
+                &[&[
+                    "Revert the change",
+                    "2026-01-14T09:33Z",
+                    "Success ratio above target",
+                    "passed",
+                ]],
+            ),
+            corrective_action("ix://example-org/example-kb/INC-1"),
+        ]))
+        .unwrap();
+        assert!(
+            generated
+                .body
+                .contains("| INC-1 | Store outage | 1 | 1 | CA-2 (implementing) |"),
+            "{}",
+            generated.body
+        );
+        assert!(generated.body.contains(
+            "| INC-1 | Affected customers | customer | 2026-01-14T15:12Z | 2026-01-14T10:05Z | Status page post |"
+        ));
+        assert!(generated.body.contains(
+            "| INC-1 | Revert the change | 2026-01-14T09:33Z | Success ratio above target | passed |"
+        ));
+        assert!(
+            generated
+                .body
+                .contains("### INC-1 Store outage\n\n- 09:12 UTC alert fires.")
+        );
+        assert!(generated.gaps.is_empty(), "{:?}", generated.gaps);
+    }
+
+    #[trace("FR-251-AC-2")]
+    #[test]
+    fn an_empty_scope_renders_none_and_raises_no_gap() {
+        let generated = render_incidents(&corpus(Vec::new())).unwrap();
+        assert!(
+            generated
+                .body
+                .contains("## Incidents\n\nNone in the selected scope.")
+        );
+        assert!(generated.body.contains("## Notices\n\nNone recorded."));
+        assert_eq!(generated.gaps.len(), 0, "{:?}", generated.gaps);
+    }
+
+    #[trace("FR-251-AC-3")]
+    #[test]
+    fn an_unsent_notice_and_unchecked_or_unpassed_steps_raise_their_gaps() {
+        let generated = render_incidents(&corpus(vec![incident(
+            &[&["Regulator", "regulator", "2026-01-15T09:00Z", "", "Filing"]],
+            &[
+                &["Restart workers", "2026-01-14T09:40Z", "", "passed"],
+                &[
+                    "Replay uploads",
+                    "2026-01-14T11:00Z",
+                    "Error count zero",
+                    "pending",
+                ],
+            ],
+        )]))
+        .unwrap();
+        assert_eq!(
+            kinds_and_subjects(&generated),
+            [
+                ("incident_notice_not_sent", "INC-1: Regulator".to_owned()),
+                (
+                    "incident_recovery_unchecked",
+                    "INC-1: Restart workers".to_owned()
+                ),
+                (
+                    "incident_recovery_not_passed",
+                    "INC-1: Replay uploads".to_owned()
+                ),
+            ]
+        );
+        assert!(generated.body.contains(
+            "| INC-1 | Regulator | regulator | 2026-01-15T09:00Z | not stated | Filing |"
+        ));
+    }
+
+    #[trace("FR-251-AC-4")]
+    #[test]
+    fn a_corrective_action_for_another_incident_is_not_listed() {
+        let generated = render_incidents(&corpus(vec![
+            incident(&[], &[]),
+            corrective_action("ix://example-org/example-kb/INC-10"),
+        ]))
+        .unwrap();
+        assert!(
+            generated
+                .body
+                .contains("| INC-1 | Store outage | 0 | 0 | none |")
+        );
+    }
+
+    #[trace("FR-251-AC-5")]
+    #[test]
+    fn a_reordered_header_keeps_each_value_in_its_column() {
+        let mut reordered = incident(&[], &[]);
+        reordered.tables.insert(
+            "Notices".to_owned(),
+            table(
+                &["Sent", "Recipient", "Reference", "Kind", "Due"],
+                &[&[
+                    "2026-01-14T10:05Z",
+                    "Customers",
+                    "Post",
+                    "customer",
+                    "2026-01-14T15:12Z",
+                ]],
+            ),
+        );
+        let generated = render_incidents(&corpus(vec![reordered])).unwrap();
+        assert!(generated.body.contains(
+            "| INC-1 | Customers | customer | 2026-01-14T15:12Z | 2026-01-14T10:05Z | Post |"
+        ));
+    }
+
+    #[trace("FR-251-AC-6")]
+    #[test]
+    fn rendering_is_deterministic_and_unusable_input_fails() {
+        let records = || corpus(vec![incident(&[], &[])]);
+        assert_eq!(
+            render_incidents(&records()).unwrap().body,
+            render_incidents(&records()).unwrap().body
+        );
+        let mut broken = records();
+        broken.malformed.push("spec/INC-2.md".into());
+        let failure = render_incidents(&broken).err().unwrap();
+        assert_eq!(failure.source, "incident records");
+    }
+}

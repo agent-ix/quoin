@@ -40,6 +40,8 @@ pub struct Sources {
     pub records_of_processing: fn(&Inputs) -> Result<RecordsOfProcessingSource, SourceFailure>,
     /// Read controls, roles, permissions, audit events, classifications and flows (FR-249).
     pub security_controls: fn(&Inputs) -> Result<SecurityControlsSource, SourceFailure>,
+    /// Read incident and corrective-action records (FR-251).
+    pub incidents: fn(&Inputs) -> Result<quoin_quire::records::Corpus, SourceFailure>,
 }
 
 /// The selected records and engine-produced flow findings for DOS-TM.

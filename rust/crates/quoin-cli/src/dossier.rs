@@ -216,6 +216,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         threat_model: threat_model_source,
         records_of_processing: records_of_processing_source,
         security_controls: security_controls_source,
+        incidents: incidents_source,
     });
     let modules = match (&registry, arguments.subcommand()) {
         (Ok(registry), Some((_, selected))) => selection_modules(registry, selected),
@@ -512,6 +513,30 @@ fn security_controls_source(
     Ok(quoin_dossier::SecurityControlsSource {
         records,
         member_identity: inputs.scope_identity.clone(),
+    })
+}
+
+fn incidents_source(
+    inputs: &quoin_dossier::Inputs,
+) -> Result<quoin_quire::records::Corpus, quoin_dossier::SourceFailure> {
+    let modules = inputs
+        .modules
+        .iter()
+        .map(quoin_quire::ids::ModuleRoot::open)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| quoin_dossier::SourceFailure {
+            source: "incident records".to_owned(),
+            detail: format!("failed to open module: {error}"),
+        })?;
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
+    quoin_quire::records::read_documents(
+        &inputs.scope,
+        &selection,
+        &["incident", "corrective_action"],
+    )
+    .map_err(|error| quoin_dossier::SourceFailure {
+        source: "incident records".to_owned(),
+        detail: format!("failed to read incident records: {error}"),
     })
 }
 
