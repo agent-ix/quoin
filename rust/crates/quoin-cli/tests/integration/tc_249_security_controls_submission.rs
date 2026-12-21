@@ -27,6 +27,10 @@ fn write(work: &Path, path: &str, text: &str) {
 #[trace("FR-249-AC-12")]
 #[trace("FR-249-AC-17")]
 #[trace("FR-244-AC-10")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the test drives profile parsing and DOS-SEC through one real CLI workspace"
+)]
 #[test]
 fn submission_generates_security_rows_and_package_status_from_authored_records() {
     let work = tempfile::tempdir().unwrap();
@@ -227,6 +231,10 @@ fn submission_generates_security_rows_and_package_status_from_authored_records()
 }
 
 #[trace("FR-249-AC-14", "FR-249-AC-15", "FR-249-AC-16")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the fixture combines identity, ownership, duplicate and protection cases in one CLI run"
+)]
 #[test]
 fn assets_join_by_qualified_inventory_link_and_report_identity_owner_and_reference_conflicts() {
     let work = tempfile::tempdir().unwrap();
