@@ -384,8 +384,16 @@ fn spdx3_licences(
 /// SPDX 3 expresses the SPDX 2.3 `NONE` and `NOASSERTION` values as named
 /// Licensing individuals referenced directly by IRI.
 fn spdx3_absent_licence(id: &str) -> bool {
-    id.starts_with("https://spdx.org/rdf/3.")
-        && (id.ends_with("/terms/Licensing/None") || id.ends_with("/terms/Licensing/NoAssertion"))
+    let Some(versioned_target) = id.strip_prefix("https://spdx.org/rdf/3.") else {
+        return false;
+    };
+    let Some((version, individual)) = versioned_target.split_once("/terms/Licensing/") else {
+        return false;
+    };
+    version
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        && matches!(individual, "None" | "NoAssertion")
 }
 
 /// The name in a package's `supplier` value. SPDX writes it as `Person:` or
@@ -685,6 +693,19 @@ mod tests {
             mixed
                 .iter()
                 .all(|component| component.licences == [DeclaredLicence::Id("MIT".to_owned())])
+        );
+
+        let lookalike_iri = serde_json::json!({
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [
+                {"type":"software_Package","spdxId":"urn:lookalike","name":"lookalike"},
+                {"type":"Relationship","spdxId":"urn:lookalike-rel","from":"urn:lookalike","relationshipType":"hasDeclaredLicense","to":["https://spdx.org/rdf/3.0.1.evil/terms/Licensing/None"]},
+                {"type":"simplelicensing_LicenseExpression","spdxId":"https://spdx.org/rdf/3.0.1.evil/terms/Licensing/None","simplelicensing_licenseExpression":"MIT"}
+            ]
+        });
+        assert_eq!(
+            read_components(&lookalike_iri.to_string()).unwrap()[0].licences,
+            [DeclaredLicence::Id("MIT".to_owned())]
         );
 
         let spdx3_license_text = serde_json::json!({

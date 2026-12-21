@@ -295,7 +295,7 @@ fn tc_2436_spdx3_json_ld_and_spdx23_promote_to_identical_soup_records() {
     "FR-141-AC-19"
 )]
 #[test]
-fn tc_2436_spdx3_example8_build_matches_with_equivalent_generic_purls() {
+fn tc_2436_spdx2_spdx3_promotion_parity_fixture_has_equal_six_record_projections() {
     let work = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/evidence");
     let mut spdx23: Value = serde_json::from_str(
@@ -307,9 +307,10 @@ fn tc_2436_spdx3_example8_build_matches_with_equivalent_generic_purls() {
     )
     .unwrap();
     // The upstream example8 outputs contain no PURLs. Enrich only these test
-    // copies with standards-shaped `pkg:generic` identities derived from each
-    // shared package name and version; the untouched source fixtures remain
-    // the same upstream Maven build on both sides.
+    // copies with valid PURLs of type `generic`: lowercase hyphenated package
+    // names and source versions copied verbatim. Apply the same mapping to
+    // both serializations of each package. This is a promotion parity fixture,
+    // not a claim that the upstream build outputs themselves carried PURLs.
     let purl_for = |name: &str, version: Option<&str>| {
         let slug = name
             .to_ascii_lowercase()
