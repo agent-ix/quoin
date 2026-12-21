@@ -12,7 +12,7 @@ use gate::{Denial, Gate, Phase};
 use ix_trace_rs::implements;
 use serde_json::json;
 
-pub(super) use account::CUSTOMER;
+pub(super) const CUSTOMER: &str = "SyntheticOnboarding-REDACT-001";
 const ACCOUNT: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/account.json");
 const MANIFEST: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/manifest.yaml");
 const REQUIREMENT: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/FR-001.md");
@@ -249,8 +249,7 @@ fn close<'a>(
     account: &'a Account,
 ) -> CaseResult<()> {
     gate.withdraw();
-    // Even a receipt with the old scope's matching date cannot reopen closeout.
-    // The current scope's approved receipt is also refused after withdrawal.
+    // The current scope's approved receipt is refused after withdrawal.
     receipt(case, gate, account.prerequisite(Kind::Scope, 2)?, 7, false)?;
     attempt(case, gate, tools, 7, Some(Denial::Withdrawn))?;
     case.check(

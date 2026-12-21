@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
 
-pub(super) const CUSTOMER: &str = "SyntheticOnboarding-REDACT-001";
+use super::CUSTOMER;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
