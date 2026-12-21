@@ -236,3 +236,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-268: Explain effective access and its administrators](./FR-268-effective-access.md)
 - [FR-254: Import bounded ReqIF requirements as source-owned FR records](./FR-254-import-reqif-requirements.md)
 - [FR-270: Compare dated entitlement evidence with approved access](./FR-270-entitlement-snapshots.md)
+- [FR-271: Import API and schema definitions as source-owned contracts](./FR-271-import-api-and-schema-contracts.md)
+- [FR-272: Report pull request changes against imported and written contracts](./FR-272-report-pull-request-contract-impact.md)

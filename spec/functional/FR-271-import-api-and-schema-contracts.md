@@ -1,0 +1,61 @@
+---
+id: FR-271
+title: "Import API and schema definitions as source-owned contracts"
+type: FR
+---
+
+# FR-271: Import API and schema definitions as source-owned contracts
+
+## Description
+
+Quoin SHALL project declared interfaces from OpenAPI 3, protobuf and JSON
+Schema into a source-owned inventory. Teams can use the source files they
+already maintain as specifications for the FR-272 pull request check.
+
+## Inputs
+
+The caller SHALL select a local Git repository and a commit through
+`quoin import contracts --repo <DIR> --revision <COMMIT>`. An omitted
+repository or revision defaults to the current directory or HEAD,
+respectively. The command SHALL resolve the commit and read its Git objects.
+
+## Outputs
+
+The command SHALL emit a deterministic, versioned JSON inventory with the
+resolved commit, records and coverage gaps. A record SHALL carry the format,
+repo-relative source path, native locator, contract kind, any declared
+service, the normalized source definition and its declared references.
+
+## Behavior
+
+- Quoin SHALL identify an OpenAPI operation by its method and path, a
+  protobuf declaration by its qualified symbol, and a JSON Schema resource
+  or named definition by its document or pointer location. Quoin SHALL
+  also retain reusable OpenAPI components and protobuf service declarations.
+- Quoin SHALL discover tracked protobuf files by extension and OpenAPI
+  and JSON Schema documents by recognized names or root format markers.
+  Quoin SHALL accept OpenAPI in YAML or JSON, protobuf source, and JSON
+  Schema in JSON. A source with a recognized name and invalid contents,
+  unsupported dialect, or unreadable data SHALL produce a source gap.
+- Quoin SHALL resolve repo-relative references within the selected revision.
+  A remote reference, unsupported reference form, invalid local path or
+  unresolved target SHALL produce a coverage gap. Quoin SHALL bound source
+  reads and parsing, treat source metadata as data, and make no network
+  requests.
+- When invoked, Quoin SHALL regenerate the inventory from the
+  selected commit. When a definition changes, Quoin SHALL preserve its
+  identity and update its content. When a definition is absent in a
+  successfully parsed source, Quoin SHALL omit it. Quoin SHALL perform no
+  writes to the source tree.
+
+## Dependencies
+
+FR-271 reads the local Git object store and supplies the inventory to FR-272.
+
+## Acceptance Criteria
+
+| ID | Criteria | Verification |
+|----|----------|--------------|
+| FR-271-AC-1 | The importer emits stable source records for OpenAPI operations and components, protobuf declarations, and JSON Schema resources and definitions. Updating each format changes the relevant normalized records, removing a definition removes its record, and unrelated records keep their identities. | Test |
+| FR-271-AC-2 | Local references resolve against the selected commit. Remote or unresolved references report a gap and cause no network reads. | Test |
+| FR-271-AC-3 | Malformed, unsupported or oversized recognized inputs are named as unavailable. Running the command twice on the same commit produces byte-identical output even when the checkout has uncommitted edits. | Test |

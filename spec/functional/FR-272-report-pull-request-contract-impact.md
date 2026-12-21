@@ -1,0 +1,82 @@
+---
+id: FR-272
+title: "Report pull request changes against imported and written contracts"
+type: FR
+relationships:
+  - target: "ix://agent-ix/quoin/FR-271"
+    type: depends_on
+  - target: "ix://agent-ix/quoin/FR-062"
+    type: depends_on
+  - target: "ix://agent-ix/quire-rs/FR-099"
+    type: depends_on
+---
+
+# FR-272: Report pull request changes against imported and written contracts
+
+## Description
+
+When a pull request changes an imported contract or a written specification,
+Quoin SHALL report the affected contracts, requirements and services to the
+reviewer. When the configured actor metadata identifies a coding agent, Quoin
+SHALL flag the review with that attribution and apply the same analysis.
+
+## Inputs
+
+The caller SHALL supply a local Git repository, comparison base and exact
+head to `quoin import impact --repo <DIR> --base <COMMIT> --head <COMMIT>`.
+The caller MAY set the repository's qualified specification namespace and
+supply actor identity and maintainer-configured agent account identifiers.
+The written specification source is Markdown under `spec/`. The caller MAY
+supply accepted FR-062 export, premises and audit paths for additional
+requirement reach.
+
+## Outputs
+
+Quoin SHALL emit a deterministic versioned JSON report by default or a
+Markdown check summary with `--markdown`. Both views SHALL include the
+resolved revision pair, attribution, evidence for each reported impact,
+and coverage gaps. The comparison SHALL provide a partial result if part
+of a successfully resolved revision pair is unavailable. Invalid revision
+arguments SHALL yield an error.
+
+## Behavior
+
+- Quoin SHALL compare FR-271 inventories by source identity and normalized
+  definition, report confirmed additions, alterations and removals, and
+  follow reverse reference reachability on both revisions. When a source
+  could not be read or parsed on either side, Quoin SHALL report a gap and
+  withhold that source's unconfirmed differences. A successful tree read
+  with an absent source establishes source removal. An unavailable tree
+  SHALL never establish absence.
+- Quoin SHALL join changed Git paths and ranges to their Quire-parsed
+  written artifacts and use the Quire FR-099 impact engine to collect bound
+  trace ids for changed source symbols. Quoin SHALL resolve criterion ids
+  to their declared owner on the matching revision. Quoin SHALL retain the path,
+  side and reason for each seed, including deleted requirements on the
+  base side. Quoin SHALL surface unavailable or unlinked inputs as gaps.
+- Quoin SHALL use repository-qualified written artifact identities and
+  explicit, revision-matched links to find written contracts and services,
+  and any linked native records. Quoin SHALL use accepted FR-062 inputs
+  for further requirement reach when supplied. Quoin SHALL preserve
+  unresolved links and SHALL NOT infer a binding from a shared name.
+- Quoin SHALL provide a consumer GitHub workflow example that reads PR
+  event actor data against maintainer-controlled agent account identifiers
+  and runs a trusted Quoin executable using read-only permissions. Quoin
+  SHALL show unknown attribution when actor evidence is insufficient and
+  display coverage gaps in the check summary. The check SHALL neither
+  approve changes nor enforce a merge rule.
+
+## Dependencies
+
+FR-272 uses the FR-271 inventory, Quire FR-099 source impact, and optional
+FR-062 evidence graph inputs.
+
+## Acceptance Criteria
+
+| ID | Criteria | Verification |
+|----|----------|--------------|
+| FR-272-AC-1 | With only an OpenAPI file in the two revisions, the check summary reports the changed endpoint and declared service without listing an untouched operation or inventing a requirement. Configured agent and ordinary authors receive identical impact with distinct attribution; absent actor evidence is unknown. | Test |
+| FR-272-AC-2 | An edit to a shared local definition reports its dependent operations. A malformed source in the head yields a gap without removing its base records; a separate source confirmed absent still reports removal. | Test |
+| FR-272-AC-3 | With identical native inventories, a changed traced symbol, a changed written requirement and a removed written requirement each report their linked requirement, contract and service at the relevant revision, retaining path and reason. | Test |
+| FR-272-AC-4 | An optional accepted FR-062 input expands the requirement results; unavailable and unlinked evidence remains visible and an unbound artifact with the same name supplies no relationship. | Test |
+| FR-272-AC-5 | The documented GitHub check displays the report as a job summary from the trusted native command and supplies the base, head and author data via GitHub's pull request event. | Inspection |
