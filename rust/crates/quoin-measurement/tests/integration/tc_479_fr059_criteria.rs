@@ -303,9 +303,12 @@ fn tc_479_301_every_declared_control_kind_validates_and_no_other_does() {
         "reporting",
     ];
 
+    // FR-252 appends version-2 kinds after these; version 1 keeps exactly
+    // these eleven, in this order.
     let declared: Vec<&'static str> = OperationalControlKind::all()
         .iter()
         .map(|kind| kind.as_str())
+        .take(KINDS.len())
         .collect();
     assert_eq!(
         declared.as_slice(),

@@ -37,4 +37,5 @@ mod tc_968_portfolio_ranking;
 mod tc_975_protected_apparatus;
 mod tc_fr100_readonly_corpus;
 mod tc_fr100_single_domain_sources;
+mod tc_fr252_evidence_v2;
 mod tc_nfr023_figure_provenance;

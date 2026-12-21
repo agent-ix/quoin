@@ -1,0 +1,62 @@
+---
+id: FR-252
+title: "Operational evidence schema version 2: general control kinds, a system-of-record source and supported records"
+type: FR
+object: data_schema
+relationships:
+  - target: "ix://agent-ix/quoin/FR-059"
+    type: "extends"
+  - target: "ix://agent-ix/quoin/FR-060"
+    type: "references"
+---
+
+# FR-252: Operational evidence schema version 2
+
+## Description
+
+Many clauses are answered by proof that lives in a client's own systems: a monitoring setup, a backup restore test, an
+access review, identity proofing, build settings, a vulnerability scan, a threat intelligence feed, a configuration
+baseline. An integration that pulls such an item writes an operational evidence record so that it joins the one evidence
+family of [FR-059](./FR-059-operational-evidence-records.md) instead of starting a second one.
+
+Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059 schema with `schema_version` fixed at
+`2`, and three additions:
+
+- `control_kind` also admits `monitoring`, `backup_restore`, `access_control`, `identity_proofing`,
+  `build_configuration`, `vulnerability_scanning`, `threat_intelligence` and `configuration_baseline`.
+- An optional `source` names where the evidence was pulled from: `system` (the system of record, as the producer names
+  it), `item_id` (the item's identity there), an optional `item_revision`, `pulled_at` (an RFC 3339 instant) and
+  `digest` (`algorithm` `sha256` or `sha512`, and its lowercase hex `value` of the matching length). No other member is
+  allowed.
+- An optional `supports` lists, once each, the records the evidence supports, such as a control, a policy revision or an
+  asset, as FR-059 identities.
+
+Every other rule of FR-059 holds unchanged, including the two record shapes, the producer tuple, raw evidence, and
+`strength` closed to `observed`. A `source` says what was pulled and a `supports` entry says what the evidence is about;
+neither is a claim that a control works, and no report SHALL render either as one.
+
+Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or a `supports` member is refused.
+
+## Behavior
+
+- Quoin SHALL validate a candidate whose `schema_version` is `2` against the version-2 schema, and every other candidate
+  against the version-1 schema, whose `const` refuses any other version.
+- Intake, the store, reading, clocked discharge and the report treat a version-2 record exactly as a version-1 record of
+  the same shape ([FR-060](./FR-060-operational-evidence-intake-report.md)).
+- The report SHALL add to a version-2 record's evidence one line naming the source system, the item, its revision when
+  present, the pull time and the digest, and one line listing the supported records.
+
+## Acceptance Criteria
+
+| ID | Criteria | Verification |
+|----|----------|--------------|
+| FR-252-AC-1 | A version-2 record with a `source` and `supports` validates, and its typed record keeps both. | Test |
+| FR-252-AC-2 | Each of the eight version-2 kinds validates in version 2 and is refused in version 1; a version-1 record with `source` or `supports`, and a record with `schema_version` 3, are refused. | Test |
+| FR-252-AC-3 | A source without a digest, a digest of the wrong length or case, an impossible pull time, an undeclared source member, and an empty or repeated `supports` are refused; a source without a revision is admitted. | Test |
+| FR-252-AC-4 | The report lists the source and the supported records for a version-2 record, and neither line for a version-1 record. | Test |
+| FR-252-AC-5 | A version-2 record written through intake reads back byte for byte, and writing it again is idempotent. | Test |
+
+## Dependencies
+
+- **Upstream**: [FR-059](./FR-059-operational-evidence-records.md), [FR-060](./FR-060-operational-evidence-intake-report.md).
+- **Downstream**: integrations that pull evidence from a client's systems (PLAT-2399, P-PLAT-275).

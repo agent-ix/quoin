@@ -46,7 +46,9 @@ fn is_rfc3339_date_time(value: &str) -> bool {
 fn retained_base(schema: MeasurementSchema) -> Value {
     let strength = match schema {
         MeasurementSchema::InterventionExperimentV1 => "tested",
-        MeasurementSchema::OperationalEvidenceV1 => "observed",
+        MeasurementSchema::OperationalEvidenceV1 | MeasurementSchema::OperationalEvidenceV2 => {
+            "observed"
+        }
         other => panic!("no retained base recorded for {other}"),
     };
     let store = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -68,6 +70,17 @@ fn retained_base(schema: MeasurementSchema) -> Value {
             "../../../../../tests/fixtures/operational-date-time-probe.json"
         ))
         .expect("operational record fixture is JSON"),
+        MeasurementSchema::OperationalEvidenceV2 => {
+            let mut document: Value = serde_json::from_str(include_str!(
+                "../../../../../tests/fixtures/operational-date-time-probe.json"
+            ))
+            .expect("operational record fixture is JSON");
+            document
+                .as_object_mut()
+                .expect("a record is an object")
+                .insert("schema_version".to_owned(), json!(2));
+            document
+        }
         other => panic!("no retained base recorded for {other}"),
     };
     document

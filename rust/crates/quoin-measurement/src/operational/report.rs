@@ -132,6 +132,27 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
         }
     }
 
+    // FR-252: where a version-2 record's evidence was pulled from and what it
+    // supports are evidence lines; neither is a claim that a control works.
+    if let Some(source) = &base.source {
+        let revision = source
+            .item_revision
+            .as_deref()
+            .map_or_else(String::new, |revision| format!(" revision {revision}"));
+        evidence.push(format!(
+            "pulled from {} item {}{revision} at {}; {} {}",
+            source.system,
+            source.item_id,
+            source.pulled_at,
+            source.digest.algorithm,
+            source.digest.value
+        ));
+    }
+    if let Some(supports) = &base.supports {
+        let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
+        evidence.push(format!("supports {}", ids.join(", ")));
+    }
+
     let mut raw_evidence = base.raw_evidence.clone();
     raw_evidence.sort_by(|left, right| left.path.as_str().cmp(right.path.as_str()));
 

@@ -17,7 +17,9 @@
 //!
 //! # One schema, and it is the vendored one
 //!
-//! The schema document is [`MeasurementSchema::OperationalEvidenceV1`], compiled
+//! The schema document is [`MeasurementSchema::OperationalEvidenceV1`], or
+//! [`MeasurementSchema::OperationalEvidenceV2`] for a record that says
+//! `schema_version: 2` (FR-252), compiled
 //! with this crate's one RFC 3339 grammar registered as `format: "date-time"` —
 //! the same wiring the retained `ajv.addFormat` does at
 //! `operational.ts:31-34`. It is not re-vendored here, and the
@@ -93,16 +95,34 @@ impl ValidOperationalRecord {
 /// A committed schema that does not compile is a defect in this repository,
 /// never ordinary data, so it is reported as a refusal naming the schema rather
 /// than panicking in a library.
-fn validator() -> Result<&'static MeasurementValidator, InterventionIntakeError> {
-    static COMPILED: OnceLock<Result<MeasurementValidator, String>> = OnceLock::new();
-    COMPILED
-        .get_or_init(|| {
-            MeasurementSchema::OperationalEvidenceV1
-                .compile(|text| Rfc3339DateTime::parse(text).is_ok())
-                .map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .map_err(|detail| refusal(vec![detail.clone()]))
+fn validator(
+    schema: MeasurementSchema,
+) -> Result<&'static MeasurementValidator, InterventionIntakeError> {
+    static V1: OnceLock<Result<MeasurementValidator, String>> = OnceLock::new();
+    static V2: OnceLock<Result<MeasurementValidator, String>> = OnceLock::new();
+    let cell = if schema == MeasurementSchema::OperationalEvidenceV2 {
+        &V2
+    } else {
+        &V1
+    };
+    cell.get_or_init(|| {
+        schema
+            .compile(|text| Rfc3339DateTime::parse(text).is_ok())
+            .map_err(|error| error.to_string())
+    })
+    .as_ref()
+    .map_err(|detail| refusal(vec![detail.clone()]))
+}
+
+/// The schema a candidate is read against: version 2 (FR-252) when it says
+/// `schema_version: 2`, otherwise version 1 (FR-059), whose `const` then
+/// refuses any other version by name.
+fn schema_for(candidate: &Value) -> MeasurementSchema {
+    if candidate.get("schema_version").and_then(Value::as_u64) == Some(2) {
+        MeasurementSchema::OperationalEvidenceV2
+    } else {
+        MeasurementSchema::OperationalEvidenceV1
+    }
 }
 
 /// Read a candidate as an operational evidence record.
@@ -118,7 +138,7 @@ pub fn validate_operational_record(
     // The rendering and the ordering are `common::schema`'s, shared with the
     // intervention family: a caller splits `/<pointer>: <sentence>` on the
     // first colon and must not have to learn which family wrote it.
-    let mut findings = schema_findings(validator()?, candidate);
+    let mut findings = schema_findings(validator(schema_for(candidate))?, candidate);
     semantic_findings(candidate, &mut findings);
     if !findings.is_empty() {
         return Err(refusal(sorted_unique(findings)));
