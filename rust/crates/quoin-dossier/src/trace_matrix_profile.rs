@@ -249,21 +249,23 @@ pub fn parse_trace_matrix_profile(
                 role.as_str()
             )));
         }
-        let allowed_kinds: &[&str] = match role {
+        let required_kinds: &[&str] = match role {
             TraceRole::UserNeed | TraceRole::Validation => &["StR"],
             TraceRole::DesignInput | TraceRole::Verification => &["FR", "NFR"],
             TraceRole::DesignReview => &["Review"],
             TraceRole::DesignOutput | TraceRole::DesignTransfer => &[],
         };
-        if role_profile
+        let expected_kinds: BTreeSet<_> = required_kinds.iter().copied().collect();
+        let actual_kinds: BTreeSet<_> = role_profile
             .record_kinds
             .iter()
-            .any(|kind| !allowed_kinds.contains(&kind.as_str()))
-        {
+            .map(String::as_str)
+            .collect();
+        if actual_kinds != expected_kinds {
             return Err(bad(format!(
-                "role `{}` recordKinds must be drawn from {}",
+                "role `{}` recordKinds must be exactly {}",
                 role.as_str(),
-                allowed_kinds.join(", ")
+                required_kinds.join(", ")
             )));
         }
         let unique: BTreeSet<_> = role_profile.record_kinds.iter().collect();
@@ -282,6 +284,15 @@ pub fn parse_trace_matrix_profile(
         if relationship.from == relationship.to {
             return Err(bad("a relationship must connect distinct roles".to_owned()));
         }
+        if !supported_relationship(relationship) {
+            return Err(bad(format!(
+                "unsupported relationship selector {} --{} ({:?})--> {}",
+                relationship.from.as_str(),
+                relationship.name,
+                relationship.direction,
+                relationship.to.as_str()
+            )));
+        }
         let key = (
             relationship.from,
             relationship.to,
@@ -293,6 +304,38 @@ pub fn parse_trace_matrix_profile(
         }
     }
     Ok(profile)
+}
+
+fn supported_relationship(relationship: &TraceRelationship) -> bool {
+    matches!(
+        (
+            relationship.from,
+            relationship.to,
+            relationship.name.as_str(),
+            relationship.direction,
+        ),
+        (
+            TraceRole::DesignInput,
+            TraceRole::UserNeed,
+            "satisfies",
+            RelationshipDirection::SourceToTarget
+        ) | (
+            TraceRole::DesignInput,
+            TraceRole::UserNeed,
+            "satisfied_by",
+            RelationshipDirection::TargetToSource
+        ) | (
+            TraceRole::DesignReview,
+            TraceRole::DesignInput,
+            "reviews",
+            RelationshipDirection::SourceToTarget
+        ) | (
+            TraceRole::DesignReview,
+            TraceRole::DesignInput,
+            "reviewed_by",
+            RelationshipDirection::TargetToSource
+        )
+    )
 }
 
 fn invalid(message: String) -> DossierError {
@@ -433,6 +476,7 @@ relationships:
     fn trace_matrix_profile_rejects_role_record_kinds_outside_the_contract_and_duplicates() {
         for invalid in [
             valid_text().replace("recordKinds: [FR, NFR]", "recordKinds: [StR]"),
+            valid_text().replace("recordKinds: [FR, NFR]", "recordKinds: [FR]"),
             valid_text().replace("recordKinds: [StR]", "recordKinds: [StR, StR]"),
         ] {
             let error = parse_trace_matrix_profile(
@@ -457,6 +501,27 @@ relationships:
             )
             .is_err()
         );
+        for invalid in [
+            valid_text().replace(
+                "from: designReview, to: designInput, name: reviews",
+                "from: designReview, to: userNeed, name: reviews",
+            ),
+            valid_text().replace(
+                "name: satisfies, direction: source_to_target",
+                "name: mentions, direction: source_to_target",
+            ),
+        ] {
+            assert!(
+                parse_trace_matrix_profile(
+                    Path::new("fda-design-controls.yaml"),
+                    "fda-design-controls",
+                    &invalid
+                )
+                .unwrap_err()
+                .message()
+                .contains("unsupported relationship selector")
+            );
+        }
         let duplicate = valid_text().replace(
             "  - {from: designReview, to: designInput, name: reviewed_by, direction: target_to_source}\n",
             "  - {from: designReview, to: designInput, name: reviews, direction: source_to_target}\n",

@@ -50,17 +50,26 @@ The role keys are `userNeed`, `designInput`, `designOutput`, `verification`,
 
 | Role | Source |
 |---|---|
-| `userNeed` | `records` |
-| `designInput` | `records` |
-| `designOutput` | `matrix_design_elements` |
-| `verification` | `matrix_criteria` |
-| `validation` | `matrix_criteria` |
-| `designReview` | `records` |
-| `designTransfer` | `release_snapshot` |
+| `userNeed` | `records`, exactly `[StR]` |
+| `designInput` | `records`, exactly `[FR, NFR]` |
+| `designOutput` | `matrix_design_elements`, no `recordKinds` |
+| `verification` | `matrix_criteria`, exactly `[FR, NFR]` |
+| `validation` | `matrix_criteria`, exactly `[StR]` |
+| `designReview` | `records`, exactly `[Review]` |
+| `designTransfer` | `release_snapshot`, no `recordKinds` |
 
-Each relationship has `from`, `to`, `name`, and `direction`. The endpoints
-must be distinct known role keys; `name` is non-empty; `direction` is
-`source_to_target` or `target_to_source`. A repeated selector is invalid.
+The only supported relationship selectors are:
+
+| From | To | Name | Direction |
+|---|---|---|---|
+| `designInput` | `userNeed` | `satisfies` | `source_to_target` |
+| `designInput` | `userNeed` | `satisfied_by` | `target_to_source` |
+| `designReview` | `designInput` | `reviews` | `source_to_target` |
+| `designReview` | `designInput` | `reviewed_by` | `target_to_source` |
+
+Each relationship has `from`, `to`, `name`, and `direction`. Any other
+endpoint, name, or direction combination is invalid. A repeated selector is
+invalid.
 
 ## Behavior
 
@@ -75,6 +84,10 @@ must be distinct known role keys; `name` is non-empty; `direction` is
   the caller selects `--trace-matrix-profile` with `--submission`.
 - Quoin SHALL preserve FR-194's trace-matrix bytes and gaps when no profile is
   selected.
+- A profile rendering SHALL retain FR-194's criterion rows and applicable
+  evidence gaps, including statement, design cell, method, static and evidence
+  status, criticality, software safety class, and their unassigned or missing
+  evidence gaps.
 - Quoin SHALL preserve each source and target identity, the profile-selected
   direction, and MatrixOutput's static and evidence statuses in each profile
   rendering.
@@ -95,6 +108,11 @@ must be distinct known role keys; `name` is non-empty; `direction` is
   current release snapshot has no such relationship.
 - Quoin SHALL NOT describe the release as a transferred design without that
   relationship.
+- When trace-matrix is selected with a supplied `--snapshot` or
+  `--release-verify`, Quoin SHALL use FR-201's closed readers and refuse with
+  the source path and no selected document output when the supplied source is
+  unreadable or invalid, including when trace-matrix is the only selected
+  document.
 - The trace matrix SHALL show each missing declared link.
 - The trace matrix SHALL report each missing declared link as a
   `trace_link_missing` gap.
@@ -103,17 +121,19 @@ must be distinct known role keys; `name` is non-empty; `direction` is
 
 | ID | Criteria | Verification |
 |---|---|---|
-| FR-249-AC-1 | A valid profile with all seven roles and directed selectors loads from one module root; an unsafe name, missing or duplicate file, missing/extra role, wrong source, empty label/kind/name, duplicate selector, invalid direction or unknown member refuses before output is written. | Test |
+| FR-249-AC-1 | A valid profile with all seven roles, exact role source and record-kind sets, and supported directed selectors loads from one module root; an unsafe name, missing or duplicate file, missing/extra role, wrong source/kinds, unsupported endpoint/name/direction combination, empty label/name, duplicate selector or unknown member refuses before output is written. | Test |
 | FR-249-AC-2 | Without `--trace-matrix-profile`, the FR-194 trace-matrix body and gaps are byte-identical to the existing renderer. | Test |
 | FR-249-AC-3 | A profile render follows `satisfies` and its declared inverse `satisfied_by` in the configured direction, preserving both endpoint ids; an unlinked design input renders a `trace_link_missing` gap. | Test |
 | FR-249-AC-4 | FR-165 design blocks and design-element ids remain visible; FR/NFR criterion methods, test binders, static status and evidence status appear under verification, separately from StR validation criteria and binders. When verification evidence exists but no StR validation criterion or binder exists, validation remains a visible gap. | Test |
 | FR-249-AC-5 | A Review document appears only when a declared directed `reviews` or `reviewed_by` edge connects it; an unrelated review does not appear and a missing review is a gap. A release id and snapshot baseline remain visible as standalone evidence, and a related or unrelated release still has the explicit unbound transfer gap. | Test |
 | FR-249-AC-6 | `generate`, `check` and `export` accept the same selected trace-matrix profile; using one profile with two different submission profiles leaves each submission's section and clause selection unchanged. Selecting a profile without selecting `trace-matrix` refuses before output is written. | Test |
+| FR-249-AC-7 | Profile mode retains the applicable FR-194 rows and gaps. If trace-matrix is the only selected document, each supplied unreadable or invalid snapshot or release-verify source is refused by the FR-201 reader with no selected output. A foreign-first merged relation still displays only its matched local endpoint and direction. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-194](./FR-194-dossier-trace-matrix-content.md),
   [FR-165](./FR-165-matrix-design-column.md),
+  [FR-201](./FR-201-dossier-release-record-content.md),
   [FR-244](./FR-244-submission-profile.md).
 - **Downstream**: module-owned profiles such as the FDA design-controls
   profile may select the generic contract without adding engine vocabulary.

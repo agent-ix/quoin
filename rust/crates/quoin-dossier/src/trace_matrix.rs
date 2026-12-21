@@ -57,7 +57,7 @@ impl Generator for TraceMatrixGenerator {
         }
     }
 
-    #[implements("FR-249-AC-2", "FR-249-AC-6")]
+    #[implements("FR-249-AC-2", "FR-249-AC-6", "FR-249-AC-7")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         let matrix = self.source.matrix(inputs)?;
         let modules = inputs
@@ -118,7 +118,7 @@ impl Generator for TraceMatrixGenerator {
     }
 }
 
-#[implements("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5")]
+#[implements("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5", "FR-249-AC-7")]
 fn render_profile(
     matrix: &MatrixOutput,
     documents: &[Document],
@@ -519,6 +519,15 @@ fn render_profile(
         "DOS-TRACE",
         "no design-output-to-release relationship is recorded".to_owned(),
     ));
+
+    let matrix_render = render(matrix, documents);
+    body.push_str("## FR-194 matrix criteria and gaps\n\n");
+    if let Some(matrix_body) = matrix_render.body.strip_prefix("# Trace matrix\n\n") {
+        body.push_str(matrix_body);
+    } else {
+        body.push_str(&matrix_render.body);
+    }
+    gaps.extend(matrix_render.gaps);
 
     Generated {
         body,
@@ -1301,7 +1310,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5")]
+    #[trace("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5", "FR-249-AC-7")]
     #[test]
     fn profile_keeps_validation_separate_and_uses_only_directed_review_and_need_links() {
         let documents = vec![
@@ -1342,6 +1351,9 @@ mod tests {
         assert!(generated.body.contains("DE-1"));
         assert!(generated.body.contains("elements: example/DE-1"));
         assert!(generated.body.contains("FR-1-AC-1"));
+        assert!(generated.body.contains("| Criterion | Statement | Design | Method | Static status | Evidence status | Software safety class |"));
+        assert!(generated.body.contains("Criticality: unassigned"));
+        assert!(generated.body.contains("| FR-1-AC-1 |"));
         assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
         assert!(generated.body.contains("StR-1-VC-1"));
         assert!(
@@ -1375,6 +1387,31 @@ mod tests {
         assert!(generated.gaps.iter().any(|gap| {
             gap.gap_kind == GapKind::TraceLinkMissing
                 && gap.detail.contains("design-output-to-release")
+        }));
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::CriticalityUnassigned && gap.subject == "FR-1"
+        }));
+        assert!(
+            generated.gaps.iter().any(|gap| {
+                gap.subject == "FR-1" && gap.detail.contains("software safety class")
+            })
+        );
+    }
+
+    #[trace("FR-249-AC-7")]
+    #[test]
+    fn profile_mode_retains_fr194_empty_matrix_reason_and_gap() {
+        let mut matrix = empty_profile_matrix();
+        matrix.reason = Some("the selected scope has no criteria".to_owned());
+        let generated = render_profile(&matrix, &[], &profile(), None, None, &[], None);
+        assert!(
+            generated
+                .body
+                .contains("the selected scope has no criteria")
+        );
+        assert!(generated.gaps.iter().any(|gap| {
+            gap.gap_kind == GapKind::NoRequirements
+                && gap.detail.contains("the selected scope has no criteria")
         }));
     }
 
@@ -1434,7 +1471,7 @@ mod tests {
         }));
     }
 
-    #[trace("FR-249-AC-3")]
+    #[trace("FR-249-AC-3", "FR-249-AC-7")]
     #[test]
     fn resolved_relationships_reject_foreign_qualified_id_collisions() {
         let work = tempfile::tempdir().unwrap();
@@ -1483,18 +1520,19 @@ mod tests {
                 "FR-1",
                 "FR",
                 vec![
+                    ("ix://outside/repo/StR-1".to_owned(), "satisfies".to_owned()),
                     (
                         "ix://example/project/StR-1".to_owned(),
                         "satisfies".to_owned(),
                     ),
-                    ("ix://outside/repo/StR-1".to_owned(), "satisfies".to_owned()),
                 ],
             ),
         ];
         let mut merged_relation = resolved[0].clone();
-        merged_relation
-            .references
-            .push("ix://outside/repo/StR-1".to_owned());
+        merged_relation.references = vec![
+            "ix://outside/repo/StR-1".to_owned(),
+            "ix://example/project/StR-1".to_owned(),
+        ];
         let generated = render_profile(
             &empty_profile_matrix(),
             &documents,

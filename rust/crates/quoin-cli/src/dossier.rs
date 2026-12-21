@@ -1020,7 +1020,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-249-AC-2", "FR-249-AC-6")]
+    #[trace("FR-249-AC-2", "FR-249-AC-6", "FR-249-AC-7", "FR-201-AC-6")]
     #[test]
     fn trace_matrix_mapping_is_reused_by_two_submission_profiles() {
         use serde_json::json;
@@ -1178,6 +1178,65 @@ relationships: []
                 .any(|diagnostic| { diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE" })
         );
         assert!(!invalid_out.exists());
+        let invalid_release = scope.join("invalid-release-verify.json");
+        std::fs::write(&invalid_release, "{ not valid JSON").unwrap();
+        let invalid_snapshot = scope.join("invalid-snapshot.json");
+        std::fs::write(&invalid_snapshot, "{ not valid JSON").unwrap();
+        for (kind, evidence_path, label) in [
+            ("--release-verify", invalid_release, "invalid-release"),
+            (
+                "--release-verify",
+                scope.join("missing-release-verify.json"),
+                "missing-release-verify",
+            ),
+            ("--snapshot", invalid_snapshot, "invalid-snapshot"),
+            (
+                "--snapshot",
+                scope.join("missing-snapshot.json"),
+                "missing-snapshot",
+            ),
+        ] {
+            let out = scope.join(format!("{label}-trace-output"));
+            let args = [
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--doc",
+                "trace-matrix",
+                "--trace-matrix-profile",
+                "fda",
+                "--version",
+                "1",
+                kind,
+                evidence_path.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+            ];
+            let matches = command().try_get_matches_from(args).unwrap();
+            let registry = builtin_registry(quoin_dossier::Sources {
+                matrix: Arc::clone(&matrix),
+                rmm: rmm_source,
+                soup: soup_source,
+                policy: policy_source,
+                threat_model: threat_model_source,
+                records_of_processing: records_of_processing_source,
+            });
+            let response = run_with(registry, &matches, Ok(vec![module.clone()])).unwrap();
+            assert_eq!(
+                response.outcome.code(),
+                3,
+                "{label}: {:?}",
+                response.diagnostics
+            );
+            assert!(response.diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == "DOSSIER_SOURCE_FAILED"
+                    && diagnostic.message.contains(evidence_path.to_str().unwrap())
+            }));
+            assert!(!out.exists(), "{label} wrote dossier output");
+        }
         for (name, title, bundle_id, clause_id) in [
             ("one", "Submission One", "ONE", "CL-ONE"),
             ("two", "Submission Two", "TWO", "CL-TWO"),
