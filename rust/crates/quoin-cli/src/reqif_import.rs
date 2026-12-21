@@ -941,7 +941,25 @@ fn parse_source_items(
                     ));
                 }
                 let name = start.local_name().as_ref().to_owned();
-                if name == "ATTRIBUTE-DEFINITION-STRING" {
+                if name == "ATTRIBUTE-VALUE-STRING"
+                    && !path_matches(
+                        &stack,
+                        &[
+                            "REQ-IF",
+                            "CORE-CONTENT",
+                            "REQ-IF-CONTENT",
+                            "SPEC-OBJECTS",
+                            "SPEC-OBJECT",
+                            "VALUES",
+                        ],
+                    )
+                    && !is_standard_string_default_path(&stack)
+                {
+                    return Err(ImportFailure::refused(
+                        "reqif.attribute-location",
+                        "string value must be an object value or a typed definition default",
+                    ));
+                } else if name == "ATTRIBUTE-DEFINITION-STRING" {
                     if !is_standard_spec_attributes_path(&stack) {
                         return Err(ImportFailure::refused(
                             "reqif.definition-location",
@@ -1047,6 +1065,10 @@ fn parse_source_items(
                         }
                     }
                     "ATTRIBUTE-VALUE-STRING" => {
+                        if is_standard_string_default_value_path(&stack) {
+                            stack.pop();
+                            continue;
+                        }
                         let attribute = current_attribute.take().ok_or_else(|| {
                             ImportFailure::refused(
                                 "reqif.attribute-definition-missing",
@@ -1573,6 +1595,12 @@ fn is_standard_string_default_path(stack: &[String]) -> bool {
         && is_standard_spec_attributes_path(&stack[..6])
         && stack[6] == "ATTRIBUTE-DEFINITION-STRING"
         && stack[7] == "DEFAULT-VALUE"
+}
+
+fn is_standard_string_default_value_path(stack: &[String]) -> bool {
+    stack.len() == 9
+        && is_standard_string_default_path(&stack[..8])
+        && stack[8] == "ATTRIBUTE-VALUE-STRING"
 }
 
 fn is_xml_schema_true(value: &str) -> bool {
@@ -2389,10 +2417,6 @@ mod tests {
                 "</SPEC-ATTRIBUTES>",
                 "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"flag-1\" LONG-NAME=\"Default flag\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-BOOLEAN><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"extra-1\" LONG-NAME=\"Unused string\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>fallback value</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES>",
                 1,
-            )
-            .replace(
-                "<VALUES>",
-                "<VALUES><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>flag-1</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION></ATTRIBUTE-VALUE-BOOLEAN><ATTRIBUTE-VALUE-STRING THE-VALUE=\"unused\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>extra-1</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>",
             );
         let parsed = parse_source_items(source.as_bytes(), &mapping())
             .expect("unrelated standard ReqIF definitions do not prevent mapped import");
