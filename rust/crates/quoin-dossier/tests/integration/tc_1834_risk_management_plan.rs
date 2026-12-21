@@ -58,6 +58,7 @@ fn registry() -> quoin_dossier::Registry {
         policy: policy_source,
         threat_model: |_| panic!("unexpected threat-model source"),
         records_of_processing: |_| panic!("unexpected records-of-processing source"),
+        security_controls: |_| panic!("unexpected security-controls source"),
     })
     .unwrap()
 }
@@ -80,8 +81,10 @@ impl quoin_dossier::MatrixSource for NoMatrix {
 fn input(scope: &Path) -> Inputs {
     Inputs {
         scope: scope.to_path_buf(),
+        scope_identity: None,
         modules: vec![module_root()],
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,

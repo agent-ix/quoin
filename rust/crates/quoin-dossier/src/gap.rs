@@ -146,12 +146,42 @@ pub enum GapKind {
     ClientItemUnconfirmed,
     /// A binding clause of a profile's clause set is in no section.
     ClauseNotInPackage,
+    /// The selected scope has no control record (FR-249).
+    NoSecurityControl,
+    /// A control maps to no clause.
+    ControlUnmapped,
+    /// A control's effectiveness is absent or not assessed.
+    ControlEffectivenessUnassessed,
+    /// A control implements no requirement or policy.
+    ControlWithoutRequirement,
+    /// A role grants no permission.
+    RoleWithoutPermission,
+    /// A role grants a permission outside the selected scope.
+    RolePermissionUnresolved,
+    /// A permission is granted by no role.
+    PermissionUngranted,
+    /// The selected scope has no role record.
+    NoRole,
+    /// The selected scope has no permission record.
+    NoPermission,
+    /// The selected scope has no audit event record.
+    NoAuditEvent,
+    /// The selected scope has no connection or data-sink record.
+    NoDataFlow,
+    /// A connection carries no data classification.
+    ConnectionUnclassified,
+    /// A data sink carries no data classification.
+    DataSinkUnclassified,
+    /// A flow carries a target outside the selected data-classification records.
+    FlowClassificationUnresolved,
+    /// A binding clause named by a security-controls submission section has no control mapping.
+    ClauseWithoutControl,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 64] = [
+    pub(crate) const ALL: [Self; 79] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -216,6 +246,21 @@ impl GapKind {
         Self::SectionDocumentIncomplete,
         Self::ClientItemUnconfirmed,
         Self::ClauseNotInPackage,
+        Self::NoSecurityControl,
+        Self::ControlUnmapped,
+        Self::ControlEffectivenessUnassessed,
+        Self::ControlWithoutRequirement,
+        Self::RoleWithoutPermission,
+        Self::RolePermissionUnresolved,
+        Self::PermissionUngranted,
+        Self::NoRole,
+        Self::NoPermission,
+        Self::NoAuditEvent,
+        Self::NoDataFlow,
+        Self::ConnectionUnclassified,
+        Self::DataSinkUnclassified,
+        Self::FlowClassificationUnresolved,
+        Self::ClauseWithoutControl,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -290,6 +335,21 @@ impl GapKind {
             Self::SectionDocumentIncomplete => "section_document_incomplete",
             Self::ClientItemUnconfirmed => "client_item_unconfirmed",
             Self::ClauseNotInPackage => "clause_not_in_package",
+            Self::NoSecurityControl => "no_security_control",
+            Self::ControlUnmapped => "control_unmapped",
+            Self::ControlEffectivenessUnassessed => "control_effectiveness_unassessed",
+            Self::ControlWithoutRequirement => "control_without_requirement",
+            Self::RoleWithoutPermission => "role_without_permission",
+            Self::PermissionUngranted => "permission_ungranted",
+            Self::NoAuditEvent => "no_audit_event",
+            Self::ConnectionUnclassified => "connection_unclassified",
+            Self::RolePermissionUnresolved => "role_permission_unresolved",
+            Self::NoRole => "no_role",
+            Self::NoPermission => "no_permission",
+            Self::NoDataFlow => "no_data_flow",
+            Self::DataSinkUnclassified => "data_sink_unclassified",
+            Self::FlowClassificationUnresolved => "flow_classification_unresolved",
+            Self::ClauseWithoutControl => "clause_without_control",
         }
     }
 
@@ -487,6 +547,21 @@ mod tests {
                 "section_document_incomplete",
                 "client_item_unconfirmed",
                 "clause_not_in_package",
+                "no_security_control",
+                "control_unmapped",
+                "control_effectiveness_unassessed",
+                "control_without_requirement",
+                "role_without_permission",
+                "role_permission_unresolved",
+                "permission_ungranted",
+                "no_role",
+                "no_permission",
+                "no_audit_event",
+                "no_data_flow",
+                "connection_unclassified",
+                "data_sink_unclassified",
+                "flow_classification_unresolved",
+                "clause_without_control",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {

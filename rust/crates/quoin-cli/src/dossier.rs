@@ -67,6 +67,11 @@ fn selectors(command: Command) -> Command {
             "DIR",
             "Repository scope the records are read from",
         ))
+        .arg(one(
+            "scope-identity",
+            "ORG/REPO",
+            "Caller-declared FR-085 identity of the selected one-member source; without it, qualified edges use lexical trailing-ID resolution",
+        ))
         .arg(many(
             "module",
             "PATH",
@@ -205,6 +210,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         policy: policy_source,
         threat_model: threat_model_source,
         records_of_processing: records_of_processing_source,
+        security_controls: security_controls_source,
     });
     let modules = match (&registry, arguments.subcommand()) {
         (Ok(registry), Some((_, selected))) => selection_modules(registry, selected),
@@ -467,6 +473,43 @@ fn records_of_processing_source(
     Ok(quoin_dossier::RecordsOfProcessingSource { records, flow })
 }
 
+#[implements("FR-249-AC-11")]
+fn security_controls_source(
+    inputs: &quoin_dossier::Inputs,
+) -> Result<quoin_dossier::SecurityControlsSource, quoin_dossier::SourceFailure> {
+    let modules = inputs
+        .modules
+        .iter()
+        .map(quoin_quire::ids::ModuleRoot::open)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| quoin_dossier::SourceFailure {
+            source: "security-controls records".to_owned(),
+            detail: format!("failed to open module: {error}"),
+        })?;
+    let selection = quoin_quire::ModuleSelection::Closed(modules);
+    let records = quoin_quire::records::read_documents(
+        &inputs.scope,
+        &selection,
+        &[
+            "control",
+            "role",
+            "permission",
+            "audit_event",
+            "data_classification",
+            "connection",
+            "data_sink",
+        ],
+    )
+    .map_err(|error| quoin_dossier::SourceFailure {
+        source: "security-controls records".to_owned(),
+        detail: format!("failed to read security records: {error}"),
+    })?;
+    Ok(quoin_dossier::SecurityControlsSource {
+        records,
+        member_identity: inputs.scope_identity.clone(),
+    })
+}
+
 /// Run against `registry`; a registry that could not be built is exit 2, so a
 /// generator that collides is reported rather than silently missing.
 fn run_with(
@@ -516,8 +559,10 @@ fn execute(
     let out = PathBuf::from(text(arguments, "out").unwrap_or_else(|| DEFAULT_OUT.to_owned()));
     let inputs = Inputs {
         scope: scope_path(arguments),
+        scope_identity: text(arguments, "scope-identity"),
         modules,
         clause_bindings: paths(arguments, "clause-binding"),
+        security_control_clauses: Vec::new(),
         pack: text(arguments, "pack"),
         soup_binding: text(arguments, "soup-binding").map(PathBuf::from),
         soup_records: text(arguments, "soup-records").map(PathBuf::from),

@@ -134,6 +134,7 @@ fn registry() -> quoin_dossier::Registry {
         policy: |_| panic!("unexpected policy source"),
         threat_model: |_| panic!("unexpected threat-model source"),
         records_of_processing: processing_records,
+        security_controls: |_| panic!("unexpected security-controls source"),
     })
     .unwrap()
 }
@@ -186,8 +187,10 @@ fn record(id: &str, kind: &str, scope_target: Option<&str>) -> String {
 fn input(work: &std::path::Path, module: &std::path::Path) -> Inputs {
     Inputs {
         scope: work.to_path_buf(),
+        scope_identity: None,
         modules: vec![module.to_path_buf()],
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,

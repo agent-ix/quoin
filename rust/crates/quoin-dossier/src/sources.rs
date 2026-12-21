@@ -38,6 +38,8 @@ pub struct Sources {
     pub threat_model: fn(&Inputs) -> Result<ThreatModelSource, SourceFailure>,
     /// Read processing activities and authored model facts from quire's flow report.
     pub records_of_processing: fn(&Inputs) -> Result<RecordsOfProcessingSource, SourceFailure>,
+    /// Read controls, roles, permissions, audit events, classifications and flows (FR-249).
+    pub security_controls: fn(&Inputs) -> Result<SecurityControlsSource, SourceFailure>,
 }
 
 /// The selected records and engine-produced flow findings for DOS-TM.
@@ -54,6 +56,15 @@ pub struct RecordsOfProcessingSource {
     pub records: quoin_quire::records::Corpus,
     /// Authored model facts and resolved relationships from FR-096.
     pub flow: Option<quoin_quire::model::FlowReport>,
+}
+
+/// The selected security records for DOS-SEC (FR-249).
+pub struct SecurityControlsSource {
+    /// Typed authored `control`, `role`, `permission`, `audit_event`,
+    /// `data_classification`, `connection` and `data_sink` records.
+    pub records: quoin_quire::records::Corpus,
+    /// Caller-declared package identity for FR-085 qualified-edge resolution.
+    pub member_identity: Option<String>,
 }
 
 /// The two discharge source forms, preserving their supplied order.

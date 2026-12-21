@@ -32,10 +32,14 @@ pub struct DocumentSpec {
 pub struct Inputs {
     /// The repository scope the records are read from.
     pub scope: PathBuf,
+    /// Caller-declared FR-085 package identity of the selected one-member source.
+    pub scope_identity: Option<String>,
     /// Module roots to resolve record types in.
     pub modules: Vec<PathBuf>,
     /// Clause-binding reports.
     pub clause_bindings: Vec<PathBuf>,
+    /// Binding clauses from submission sections that select `security-controls`.
+    pub security_control_clauses: Vec<String>,
     /// The regulatory pack, where a document needs one.
     pub pack: Option<String>,
     /// Clause binding selecting the SOUP report source.

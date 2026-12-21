@@ -122,8 +122,10 @@ impl Repo {
 fn inputs(repo: &Repo) -> Inputs {
     Inputs {
         scope: repo.path().to_path_buf(),
+        scope_identity: None,
         modules: Vec::new(),
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,
@@ -159,6 +161,7 @@ fn registry() -> quoin_dossier::Registry {
         },
         threat_model: |_| panic!("unexpected threat-model source"),
         records_of_processing: |_| panic!("unexpected records-of-processing source"),
+        security_controls: |_| panic!("unexpected security-controls source"),
     })
     .unwrap()
 }

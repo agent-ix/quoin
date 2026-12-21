@@ -144,7 +144,7 @@ const GENERATE: [&str; 11] = [
 ];
 
 /// Every document whose records are read through modules (FR-191).
-const READS_MODULES: [&str; 10] = [
+const READS_MODULES: [&str; 11] = [
     "srs",
     "architecture",
     "trace-matrix",
@@ -155,6 +155,7 @@ const READS_MODULES: [&str; 10] = [
     "records-of-processing",
     "vulnerability-management-plan",
     "software-design-specification",
+    "security-controls",
 ];
 
 const BROKEN_MANIFEST: &str = "- not\n- a mapping\n";

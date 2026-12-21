@@ -76,8 +76,10 @@ pub(crate) fn doc(kind: &'static str, id: &'static str, needs_as_of: bool) -> Do
 pub(crate) fn inputs() -> Inputs {
     Inputs {
         scope: PathBuf::from("."),
+        scope_identity: None,
         modules: Vec::new(),
         clause_bindings: Vec::new(),
+        security_control_clauses: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,
@@ -118,6 +120,7 @@ pub(crate) fn sources() -> crate::Sources {
         policy: |_| panic!("unexpected policy source"),
         threat_model: |_| panic!("unexpected threat-model source"),
         records_of_processing: |_| panic!("unexpected records-of-processing source"),
+        security_controls: |_| panic!("unexpected security-controls source"),
     }
 }
 
