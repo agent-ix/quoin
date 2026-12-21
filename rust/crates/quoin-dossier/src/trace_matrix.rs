@@ -1468,7 +1468,7 @@ mod tests {
                 .contains(&"ix://example/project/StR-1".to_owned())
         );
         assert!(
-            resolved[0]
+            !resolved[0]
                 .references
                 .contains(&"ix://outside/repo/StR-1".to_owned())
         );
@@ -1491,13 +1491,17 @@ mod tests {
                 ],
             ),
         ];
+        let mut merged_relation = resolved[0].clone();
+        merged_relation
+            .references
+            .push("ix://outside/repo/StR-1".to_owned());
         let generated = render_profile(
             &empty_profile_matrix(),
             &documents,
             &profile(),
             None,
             None,
-            &relations,
+            &[merged_relation],
             Some("example/project".to_owned()),
         );
         assert!(generated.body.contains("ix://example/project/StR-1"));
