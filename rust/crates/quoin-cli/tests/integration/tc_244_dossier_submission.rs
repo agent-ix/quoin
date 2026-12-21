@@ -188,6 +188,24 @@ fn actual_profile_evaluation(work: &Path, root: &Path, profile_name: &str, level
     path
 }
 
+fn process_artifacts_module() -> PathBuf {
+    let root = std::env::var_os("SPEC_ARTIFACTS_PROCESS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../../spec-artifacts-process/spec_artifacts_process")
+        });
+    let root = fs::canonicalize(&root).unwrap_or_else(|error| {
+        panic!("spec-artifacts-process module {}: {error}", root.display())
+    });
+    assert!(
+        root.join("manifest.yaml").is_file(),
+        "spec-artifacts-process module manifest is missing at {}",
+        root.display()
+    );
+    root
+}
+
 fn ids(report: &Value) -> Vec<String> {
     report["documents"]
         .as_array()
@@ -428,6 +446,8 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "1.0",
             "--module",
             root.to_str().unwrap(),
+            "--module",
+            process_artifacts_module().to_str().unwrap(),
             "--submission",
             "nist-sp800-82r3-ot-submission",
             "--applicability",
