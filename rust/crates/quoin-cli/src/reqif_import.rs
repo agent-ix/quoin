@@ -218,7 +218,6 @@ struct ImportState {
 #[derive(Clone, Debug)]
 struct RawObject {
     reqif_id: String,
-    last_changed: Option<String>,
     values: BTreeMap<String, String>,
 }
 
@@ -815,7 +814,6 @@ fn parse_source_items(
                         }
                         current = Some(RawObject {
                             reqif_id: transport_id,
-                            last_changed: attrs.get("LAST-CHANGE").cloned(),
                             values: BTreeMap::new(),
                         });
                     }
@@ -845,7 +843,9 @@ fn parse_source_items(
                                 value_attribute_present: attributes.contains_key("THE-VALUE"),
                                 capture: None,
                             });
-                        } else if !is_standard_string_default_path(&stack) {
+                        } else if !is_standard_string_default_path(&stack)
+                            && !is_standard_non_object_record_path(&stack)
+                        {
                             return Err(ImportFailure::refused(
                                 "reqif.attribute-location",
                                 "string value must be an object value or a typed definition default",
@@ -954,6 +954,7 @@ fn parse_source_items(
                         ],
                     )
                     && !is_standard_string_default_path(&stack)
+                    && !is_standard_non_object_record_path(&stack)
                 {
                     return Err(ImportFailure::refused(
                         "reqif.attribute-location",
@@ -1018,7 +1019,6 @@ fn parse_source_items(
                     }
                     objects.push(RawObject {
                         reqif_id: transport_id,
-                        last_changed: attrs.get("LAST-CHANGE").cloned(),
                         values: BTreeMap::new(),
                     });
                 }
@@ -1065,7 +1065,9 @@ fn parse_source_items(
                         }
                     }
                     "ATTRIBUTE-VALUE-STRING" => {
-                        if is_standard_string_default_value_path(&stack) {
+                        if is_standard_string_default_value_path(&stack)
+                            || is_standard_non_object_record_path(&stack)
+                        {
                             stack.pop();
                             continue;
                         }
@@ -1290,8 +1292,7 @@ fn parse_source_items(
             .attribute_definitions
             .get("IX_SOURCE_LAST_CHANGED")
             .and_then(|def| object.values.get(def))
-            .cloned()
-            .or(object.last_changed);
+            .cloned();
         let revision_kind = revision.as_ref().and(mapping.revision_kind);
         for value in [
             &content.source_namespace,
@@ -1585,9 +1586,24 @@ fn is_standard_spec_attributes_path(stack: &[String]) -> bool {
         && stack[3] == "SPEC-TYPES"
         && matches!(
             stack[4].as_str(),
-            "SPEC-OBJECT-TYPE" | "SPEC-RELATION-TYPE" | "SPECIFICATION-TYPE"
+            "SPEC-OBJECT-TYPE"
+                | "SPEC-RELATION-TYPE"
+                | "SPECIFICATION-TYPE"
+                | "SPEC-RELATION-GROUP-TYPE"
         )
         && stack[5] == "SPEC-ATTRIBUTES"
+}
+
+fn is_standard_non_object_record_path(stack: &[String]) -> bool {
+    stack.len() >= 4
+        && stack[0] == "REQ-IF"
+        && stack[1] == "CORE-CONTENT"
+        && stack[2] == "REQ-IF-CONTENT"
+        && ((stack[3] == "SPECIFICATIONS" && stack[4..].iter().any(|name| name == "SPECIFICATION"))
+            || (stack[3] == "SPEC-RELATIONS"
+                && stack[4..].iter().any(|name| name == "SPEC-RELATION"))
+            || (stack[3] == "SPEC-RELATION-GROUPS"
+                && stack[4..].iter().any(|name| name == "SPEC-RELATION-GROUP")))
 }
 
 fn is_standard_string_default_path(stack: &[String]) -> bool {
@@ -2426,39 +2442,32 @@ mod tests {
 
     #[test]
     #[trace("FR-254-AC-1", "FR-254-AC-6")]
-    fn reqif_refuses_specification_relation_and_relation_group_values() {
-        let specification_value = xml().replace(
-            "</SPEC-OBJECTS>",
-            "</SPEC-OBJECTS><SPECIFICATIONS><SPECIFICATION IDENTIFIER=\"spec-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"outside object\"/></VALUES></SPECIFICATION></SPECIFICATIONS>",
-        );
-        assert_eq!(
-            parse_source_items(specification_value.as_bytes(), &mapping())
-                .expect_err("specification values are outside the supported object projection")
-                .code,
-            "reqif.attribute-location"
-        );
+    fn ignores_unrelated_standard_specification_relation_and_group_data() {
+        let source = xml()
+            .replace(
+                "</SPEC-TYPES>",
+                "<SPEC-RELATION-GROUP-TYPE IDENTIFIER=\"group-type-1\"><SPEC-ATTRIBUTES><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"group-default-1\" LONG-NAME=\"Group note\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>group default</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES></SPEC-RELATION-GROUP-TYPE></SPEC-TYPES>",
+            )
+            .replace(
+                "</SPEC-OBJECTS>",
+                "</SPEC-OBJECTS><SPECIFICATIONS><SPECIFICATION IDENTIFIER=\"spec-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"spec note\"/></VALUES></SPECIFICATION></SPECIFICATIONS><SPEC-RELATIONS><SPEC-RELATION IDENTIFIER=\"relation-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"relation note\"/></VALUES></SPEC-RELATION></SPEC-RELATIONS>",
+            );
+        let parsed = parse_source_items(source.as_bytes(), &mapping())
+            .expect("unrelated standard ReqIF records and definitions are ignored");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].content.title, "A requirement");
+    }
 
-        let relation_value = xml().replace(
-            "</REQ-IF-CONTENT>",
-            "<SPEC-RELATIONS><SPEC-RELATION IDENTIFIER=\"relation-1\"><VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE=\"outside object\"/></VALUES></SPEC-RELATION></SPEC-RELATIONS></REQ-IF-CONTENT>",
+    #[test]
+    #[trace("FR-254-AC-4")]
+    fn reqif_transport_last_change_does_not_become_source_freshness() {
+        let source = xml().replace(
+            "<SPEC-OBJECT IDENTIFIER=\"item-1\"",
+            "<SPEC-OBJECT IDENTIFIER=\"item-1\" LAST-CHANGE=\"2026-12-21T12:00:00Z\"",
         );
-        assert_eq!(
-            parse_source_items(relation_value.as_bytes(), &mapping())
-                .expect_err("relation values are outside the supported object projection")
-                .code,
-            "reqif.attribute-location"
-        );
-
-        let relation_group_type = xml().replace(
-            "</SPEC-TYPES>",
-            "<SPEC-RELATION-GROUP-TYPE IDENTIFIER=\"group-type-1\"><SPEC-ATTRIBUTES><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"group-default-1\" LONG-NAME=\"Group note\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING><THE-VALUE>group default</THE-VALUE></ATTRIBUTE-VALUE-STRING></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES></SPEC-RELATION-GROUP-TYPE></SPEC-TYPES>",
-        );
-        assert_eq!(
-            parse_source_items(relation_group_type.as_bytes(), &mapping())
-                .expect_err("unsupported relation group type definitions are refused")
-                .code,
-            "reqif.definition-location"
-        );
+        let parsed = parse_source_items(source.as_bytes(), &mapping())
+            .expect("transport LAST-CHANGE is not required as native source freshness");
+        assert_eq!(parsed[0].last_changed, None);
     }
 
     #[test]

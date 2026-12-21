@@ -56,14 +56,17 @@ provenance digest.
   `ATTRIBUTE-VALUE-STRING/DEFINITION/ATTRIBUTE-DEFINITION-STRING-REF` path.
   It SHALL read standard ReqIF string content from the `THE-VALUE` attribute
   on `ATTRIBUTE-VALUE-STRING`, and SHALL also accept the nested `THE-VALUE`
-  element encoding. Standard definitions unrelated to this mapping and their
-  typed default values SHALL be ignored without preventing an import.
+  element encoding. Unrelated standard definitions and typed defaults, plus
+  standard specification, relation, and relation-group records, SHALL be
+  ignored without preventing an import. The importer SHALL strictly validate
+  mapped values within `SPEC-OBJECT/VALUES`.
   ReqIF elements SHALL remain in that namespace throughout the document;
   prefixed element names and namespace resets are refused.
-  String definitions SHALL be under
-  a `SPEC-ATTRIBUTES` section under a standard `SPEC-OBJECT-TYPE`,
-  `SPEC-RELATION-TYPE`, or `SPECIFICATION-TYPE` in
-  `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES`.
+  Mapped string definitions SHALL be under a `SPEC-ATTRIBUTES` section under a
+  standard `SPEC-OBJECT-TYPE` in `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES`.
+  Unrelated string definitions under standard `SPEC-RELATION-TYPE`,
+  `SPECIFICATION-TYPE`, and `SPEC-RELATION-GROUP-TYPE` elements SHALL be
+  ignored.
   imported objects SHALL be direct children of
   `CORE-CONTENT/REQ-IF-CONTENT/SPEC-OBJECTS`.
 - The importer SHALL reject DTDs, external entities and external-resource
@@ -84,9 +87,9 @@ provenance digest.
   `external_source` on FR records.
   Standard XML Schema boolean values `true` and `1` for
   `ReqIF.ForeignDeleted` SHALL both be treated as an explicit deletion marker
-  and refused before writes. String defaults are ignored only in standard
-  typed-definition positions; string values in specifications, relations, or
-  unsupported relation-group types SHALL be refused.
+  and refused before writes. The ReqIF transport `LAST-CHANGE` attribute SHALL
+  not supply source freshness; only the mapped `IX_SOURCE_LAST_CHANGED` value
+  SHALL be treated as a native source timestamp.
 - Each imported FR SHALL have at least one acceptance criterion. Each
   verification value SHALL be exactly `Analysis`, `Demonstration`,
   `Inspection`, or `Test`; description, rationale, criterion text, and a
@@ -150,10 +153,10 @@ provenance digest.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-254-AC-1 | A schema-shaped ReqIF fixture with mapped definitions under `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES`, unrelated standard typed definitions/defaults, and nested typed value references imports FR records carrying source namespace, native id/revision kind, pull time, and RFC 8785 canonical mapped digest; a missing native id falls back to the unique ReqIF object identifier. | Test |
+| FR-254-AC-1 | A schema-shaped ReqIF fixture with mapped definitions under `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES`, unrelated standard definitions/defaults and specification/relation/relation-group records, and nested typed value references imports FR records carrying source namespace, native id/revision kind, pull time, and RFC 8785 canonical mapped digest; a missing native id falls back to the unique ReqIF object identifier. | Test |
 | FR-254-AC-2 | The importer refuses before writes on missing/duplicate definitions, malformed criteria JSON, empty criteria, duplicate/empty criterion keys, empty text/version, unknown verification, missing mapped revision, missing fields, unsupported kind, unresolved dependency, invalid timestamp, or malformed/duplicate source and transport identities. | Test |
 | FR-254-AC-3 | Reordering and editing source criteria preserve their local criterion ids; a new key allocates a never-used id; removing a key keeps a `Withdrawn` row whose prior test tag is not live coverage. | Test |
-| FR-254-AC-4 | Same identity/native revision/content is a no-op; same revision with changed content conflicts; an older integer revision or source timestamp is refused even when content is unchanged; missing native revision is refused when a prior comparable revision exists; missing later timestamps retain the last known timestamp; a newer revision with identical content updates metadata; changed opaque or digest-fallback content requires explicit acceptance. | Test |
+| FR-254-AC-4 | Same identity/native revision/content is a no-op; same revision with changed content conflicts; an older integer revision or mapped native source timestamp is refused even when content is unchanged; transport `LAST-CHANGE` does not supply native source freshness; missing native revision is refused when a prior comparable revision exists; missing later mapped timestamps retain the last known timestamp; a newer revision with identical content updates metadata; changed opaque or digest-fallback content requires explicit acceptance. | Test |
 | FR-254-AC-5 | Partial input leaves absent records unchanged, explicitly marked deletion/tombstone objects are refused before writes, source-owned frontmatter and marked body edits are refused, post-marker notes survive re-import, and interrupted recovery refuses a file matching neither current nor pending projection. | Test |
 | FR-254-AC-6 | A ReqIF file with a DTD/external entity, wrong root namespace or typed-definition section, excess bytes, expanded or empty object count, nesting depth, or selected attribute size is refused without resolving external resources or writing files. | Test |
 | FR-254-AC-7 | A pipe-containing criterion round-trips through the Quire matrix with its original text; a value containing inline Markdown or HTML structure is refused before writes. | Test |
