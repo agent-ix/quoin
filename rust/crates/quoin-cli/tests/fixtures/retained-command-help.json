@@ -470,16 +470,6 @@
     {
       "kind": "help",
       "argv": [
-        "report",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "Render QA plans and measurements from the evidence store.\n\nUSAGE\n  $ quoin report [--config-root <value>] [--no-project-config]\n    [--repo <value>] [--portfolio <value>...] [--graph-export <value>...]\n    [--graph-premises <value>...] [--graph-audit <value>...] [--changed\n    <value>...] [--series <value>] [--format human|json]\n\nFLAGS\n  --changed=<value>...         Repository=requirement mapping for graph\n                               change-impact; repeatable.\n  --format=<option>            [default: human] Output format.\n                               <options: human|json>\n  --graph-audit=<value>...     Repository=path mapping for an audit envelope;\n                               repeatable.\n  --graph-export=<value>...    Repository=path mapping for an existing Quire\n                               assurance export; repeatable.\n  --graph-premises=<value>...  Repository=path mapping for accepted graph\n                               premises; repeatable.\n  --portfolio=<value>...       Repository root to include; repeat for a\n                               portfolio view.\n  --repo=<value>               [default: .] Repository root.\n  --series=<value>             Render the history of one metric.\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  Render QA plans and measurements from the evidence store.\n\n  A deterministic store view. It accepts no typed values and runs no\n  measurement producer. Plans with no records remain visible as not_computed.\n\nEXAMPLES\n  $ quoin report\n\n  $ quoin report --series finding_recall --format json\n\n  $ quoin report --portfolio ../quoin --portfolio ../quire-rs\n\n",
-      "stderr": ""
-    },
-    {
-      "kind": "help",
-      "argv": [
         "review",
         "--help"
       ],
@@ -564,7 +554,7 @@
       ],
       "exit": 2,
       "stdout": "",
-      "stderr": " ›   Error: command not-a-command not found\n ›\n ›   Usage: quoin <command> [options]\n ›\n ›   Commands: advise, anomaly, assurance, catalog, change-assurance, class, completeness, \n ›   config, design-gate, discharge, evidence, formalize, formal-rules, graph, matrix, measurement, module, \n ›   release, report, review, risk, risk-summary, semantic, soup, to-plan, update, validate, write\n ›\n ›   Run `quoin <command> --help` for details.\n"
+      "stderr": " ›   Error: command not-a-command not found\n ›\n ›   Usage: quoin <command> [options]\n ›\n ›   Commands: advise, catalog, change-assurance, completeness, config, design-gate, evidence, \n ›   formalize, formal-rules, graph, matrix, measurement, module, review, semantic, to-plan, update, \n ›   validate, write\n ›\n ›   Run `quoin <command> --help` for details.\n"
     },
     {
       "kind": "shell",
@@ -576,7 +566,7 @@
       ],
       "exit": 2,
       "stdout": "",
-      "stderr": " ›   Error: command catalog:not-a-command not found\n ›\n ›   Usage: quoin <command> [options]\n ›\n ›   Commands: advise, anomaly, assurance, catalog, change-assurance, class, completeness, \n ›   config, design-gate, discharge, evidence, formalize, formal-rules, graph, matrix, measurement, module, \n ›   release, report, review, risk, risk-summary, semantic, soup, to-plan, update, validate, write\n ›\n ›   Run `quoin <command> --help` for details.\n"
+      "stderr": " ›   Error: command catalog:not-a-command not found\n ›\n ›   Usage: quoin <command> [options]\n ›\n ›   Commands: advise, catalog, change-assurance, completeness, config, design-gate, evidence, \n ›   formalize, formal-rules, graph, matrix, measurement, module, review, semantic, to-plan, update, \n ›   validate, write\n ›\n ›   Run `quoin <command> --help` for details.\n"
     },
     {
       "kind": "shell",
@@ -615,71 +605,6 @@
       "exit": 1,
       "stdout": "",
       "stderr": "    Error: write requires <repo_dir>\n"
-    },
-    {
-      "kind": "help",
-      "argv": [
-        "anomaly",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "Check anomaly status history and list the anomalies that name an id.\n\nUSAGE\n  $ quoin anomaly [--config-root <value>] [--no-project-config]\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  Check anomaly status history and list the anomalies that name an id.\n\n  Subcommands:\n  quoin anomaly check   check each Anomaly document against its git history\n  quoin anomaly refs    list the anomalies whose assessment names an id\n  quoin anomaly report  report the anomalies a release carries, with a gate\n\nEXAMPLES\n  $ quoin anomaly check spec\n\n  $ quoin anomaly refs FR-001 --json\n\n  $ quoin anomaly report spec --fail-on unassessed\n\nCOMMANDS\n  anomaly check   Check every Anomaly document in the scope against its git\n                  history.\n  anomaly refs    List the anomalies whose assessment names an id.\n  anomaly report  Report the anomalies a release still carries, grouped by\n                  hazard and requirement.\n\n",
-      "stderr": ""
-    },
-    {
-      "kind": "help",
-      "argv": [
-        "anomaly",
-        "check",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "Check every Anomaly document in the scope against its git history.\n\nUSAGE\n  $ quoin anomaly check [SCOPE] [--config-root <value>]\n    [--no-project-config] [--module <value>...]\n\nARGUMENTS\n  [SCOPE]  [default: .] Directory searched for Anomaly documents.\n\nFLAGS\n  --module=<value>...  Module root to look for the `hazard` object type in.\n                       Repeatable. Without it the installed modules are\n                       searched.\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  Check every Anomaly document in the scope against its git history.\n\n  Prints one diagnostic per line and exits 1 when any has severity error.\n\nEXAMPLES\n  $ quoin anomaly check spec\n\n",
-      "stderr": ""
-    },
-    {
-      "kind": "help",
-      "argv": [
-        "anomaly",
-        "report",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "Report the anomalies a release still carries, grouped by hazard and requirement.\n\nUSAGE\n  $ quoin anomaly report [SCOPE] [--config-root <value>]\n    [--no-project-config] [--json] [--fail-on unassessed|unjustified-impacting...]\n\nARGUMENTS\n  [SCOPE]  [default: .] Directory searched for Anomaly documents.\n\nFLAGS\n  --fail-on=<option>...  Exit non-zero when a listed anomaly is unassessed, or a\n                         carried impacting anomaly (not closed, or closed as\n                         wont-fix) has no release rationale. Repeatable to\n                         evaluate both.\n                         <options: unassessed|unjustified-impacting>\n  --json                 Emit one JSON object instead of Markdown.\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  Report the anomalies a release still carries, grouped by hazard and requirement.\n\n  Prints what the Anomaly documents record and what git recorded about their\n  commits. Exits 1 when a document is unreadable or the gate has a failure.\n\nEXAMPLES\n  $ quoin anomaly report spec\n\n  $ quoin anomaly report spec --json --fail-on unjustified-impacting\n\n",
-      "stderr": ""
-    },
-    {
-      "kind": "help",
-      "argv": [
-        "anomaly",
-        "refs",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "List the anomalies whose assessment names an id.\n\nUSAGE\n  $ quoin anomaly refs ID [--config-root <value>] [--no-project-config]\n    [--scope <value>] [--json]\n\nARGUMENTS\n  ID  Requirement, acceptance-criterion or hazard id.\n\nFLAGS\n  --json           Emit one top-level JSON array.\n  --scope=<value>  [default: .] Directory holding the corpus and its anomalies.\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  List the anomalies whose assessment names an id.\n\nEXAMPLES\n  $ quoin anomaly refs FR-001\n\n  $ quoin anomaly refs HAZ-001 --json\n\n",
-      "stderr": ""
-    },
-    {
-      "kind": "help",
-      "argv": [
-        "soup",
-        "promote",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "Write one soup_record per purl of an SBOM, leaving existing records alone.\n\nUSAGE\n  $ quoin soup promote SBOM [--config-root <value>] [--no-project-config]\n    [--repo <value>] [--out <value>] [--records <value>] [--discharges <value>]\n    [--module <value>...]\n\nARGUMENTS\n  SBOM  CycloneDX or SPDX JSON inventory.\n\nFLAGS\n  --discharges=<value>  Obligation id written as disposition_clause on new\n                        records.\n  --module=<value>...   Module root to look for the soup_record type in.\n                        Repeatable. Without it the installed modules are\n                        searched.\n  --out=<value>         Where new records are written.\n  --records=<value>     Where existing records are looked up; defaults to --out.\n  --repo=<value>        [default: .] Repository root; --out defaults to\n                        <repo>/spec/soup.\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  Write one soup_record per purl of an SBOM, leaving existing records alone.\n\nEXAMPLES\n  $ quoin soup promote bom.json --out spec/soup\n\n",
-      "stderr": ""
-    },
-    {
-      "kind": "help",
-      "argv": [
-        "soup",
-        "report",
-        "--help"
-      ],
-      "exit": 0,
-      "stdout": "Render one row per soup_record with its advisories and support status.\n\nUSAGE\n  $ quoin soup report --as-of <value> --binding <value> [--config-root <value>]\n    [--no-project-config] [--repo <value>] [--records <value>]\n    [--support <value>] [--json]\n\nFLAGS\n  --as-of=<value>    (required) Explicit evaluation instant; its UTC date is the\n                     end-of-support comparison date.\n  --binding=<value>  (required) Quire clause-binding-v1 JSON report whose\n                     clauses the records' disposition_clause names.\n  --json             Emit the report as JSON instead of Markdown.\n  --records=<value>  Where the soup_record files are read; defaults to\n                     <repo>/spec/soup.\n  --repo=<value>     [default: .] Repository root.\n  --support=<value>  JSON file of public support statements: [{purl,\n                     support_status, end_of_support, source}].\n\nGLOBAL FLAGS\n  --config-root=<value>  [env: IX_CONFIG_ROOT] Override the user-level config\n                         root for this invocation.\n  --no-project-config    Disable project-local .ix config layering.\n\nDESCRIPTION\n  Render one row per soup_record with its advisories and support status.\n\n  Reads the soup_record files below --records, the retained scans, the stored\n  discharge facts of the --binding report and the optional --support file. It\n  writes nothing, states what no input stated as unknown, and emits no score.\n\nEXAMPLES\n  $ quoin soup report --binding binding.json --as-of 2026-08-15T00:00:00Z\n\n",
-      "stderr": ""
     }
   ]
 }

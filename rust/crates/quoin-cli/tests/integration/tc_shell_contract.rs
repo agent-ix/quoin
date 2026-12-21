@@ -35,7 +35,7 @@ fn tc_1650_root_help_is_a_successful_stdout_catalogue() {
     assert!(stdout.starts_with("Spec-driven development for Claude Code"));
     assert!(stdout.contains("VERSION\n  @agent-ix/quoin/"));
     assert!(stdout.contains("USAGE\n  $ quoin [COMMAND]"));
-    assert!(stdout.contains("TOPICS\n  assurance"));
+    assert!(stdout.contains("TOPICS\n  catalog"));
     assert!(stdout.contains("COMMANDS\n  advise"));
     assert!(!stdout.contains("help            "));
 }
@@ -122,10 +122,7 @@ fn tc_1650_unknown_command_is_a_stderr_refusal_with_the_root_catalogue() {
         stderr.contains("Usage: quoin <command> [options]"),
         "{stderr}"
     );
-    assert!(
-        stderr.contains("validation") && stderr.contains("write"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("validate, write"), "{stderr}");
     assert!(
         stderr.contains("Run `quoin <command> --help` for details."),
         "{stderr}"
@@ -149,12 +146,78 @@ fn tc_1650_nested_unknown_command_keeps_the_oclif_path_identity() {
         stderr.contains("Usage: quoin <command> [options]"),
         "{stderr}"
     );
-    assert!(
-        stderr.contains("validation") && stderr.contains("write"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("validate, write"), "{stderr}");
     assert!(
         stderr.contains("Run `quoin <command> --help` for details."),
         "{stderr}"
+    );
+}
+
+/// The installed binary refuses the transferred commands and no longer serves their help.
+#[trace("FR-003-AC-3", "FR-102-AC-5", "FR-102-AC-8")]
+#[test]
+fn transferred_commands_are_absent_from_the_public_cli() {
+    let root_help = invoke(&["--help"]);
+    assert!(root_help.status.success());
+    let root_text = text(&root_help.stdout);
+    let evidence_help = invoke(&["evidence", "--help"]);
+    assert!(evidence_help.status.success());
+    let evidence_text = text(&evidence_help.stdout);
+
+    for command in [
+        "dossier",
+        "discharge",
+        "profile",
+        "soup",
+        "risk",
+        "risk-summary",
+        "anomaly",
+        "report",
+        "class",
+        "validation",
+        "assurance",
+        "events",
+    ] {
+        assert_unknown(&[command], command);
+        assert!(
+            !root_text.lines().any(|line| {
+                line.strip_prefix("  ")
+                    .filter(|entry| !entry.starts_with(' '))
+                    .and_then(|entry| entry.split_whitespace().next())
+                    == Some(command)
+            }),
+            "root help advertises {command}: {root_text}"
+        );
+        let help = invoke(&[command, "--help"]);
+        assert!(help.status.success(), "{command} --help");
+        assert!(help.stderr.is_empty(), "{command} --help");
+        assert_eq!(help.stdout, root_help.stdout, "{command} --help");
+    }
+
+    for leaf in [
+        "facts-from-mappings",
+        "record-discharge",
+        "approval-subject",
+    ] {
+        let identity = format!("evidence:{leaf}");
+        assert_unknown(&["evidence", leaf], &identity);
+        assert_unknown(&["evidence", leaf, "--help"], &identity);
+        assert!(
+            !evidence_text.contains(leaf),
+            "evidence help advertises {leaf}"
+        );
+    }
+    assert_unknown(&["release", "snapshot"], "release:snapshot");
+    assert_unknown(&["release", "snapshot", "--help"], "release:snapshot");
+}
+
+fn assert_unknown(arguments: &[&str], identity: &str) {
+    let output = invoke(arguments);
+    let diagnostic = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{arguments:?}: {diagnostic}");
+    assert!(output.stdout.is_empty(), "{arguments:?}");
+    assert!(
+        diagnostic.contains(&format!("command {identity} not found")),
+        "{arguments:?}: {diagnostic}"
     );
 }
