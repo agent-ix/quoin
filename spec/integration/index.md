@@ -12,3 +12,4 @@ description: "Index of integration tests (IT) for the boundaries quoin owns."
 - [IT-002: Community plugin installs from a GitHub source into the catalog](./IT-002-github-plugin-install.md)
 - [IT-003: Quoin consumes filament-core-data published types across Rust and TypeScript](./IT-003-filament-core-data-published-types.md)
 - [IT-004: Replay the regulated customer journey acceptance suite](./IT-004-customer-journey-acceptance.md)
+- [IT-005: Rehearse sales handoff and onboarding approval before access](./IT-005-onboarding-handoff-rehearsal.md)
