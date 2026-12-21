@@ -320,6 +320,8 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-40 | `quoin evidence gc` leaves every customer artifact in place, `--dry-run` or not, and its retirement log names none. | Test |
 | FR-030-AC-41 | A stored customer artifact file that is not valid JSON, holds an `artifactId` that, lowercased, differs from its file name (a mixed-case `artifactId` in a lowercase file name is valid), or breaks AC-37 is an error naming the file, and is never read as an absent record. | Test |
 | FR-030-AC-42 | A retained `SUITE-004` record preserves each real tool's version and result-affecting inputs on its corresponding entry; an OSV-Scanner entry carries the exact `osv_mirror_date`. An unavailable required tool is recorded with `outcome: error` and `config.execution_state: not-executed`, never `pass`. | Test |
+| FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
+| FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves an expected test missing from the run as not executed and carries the context's anomaly set with the producer version. | Test |
 
 > **CR note (PLAT-1853, 2026-11-23):** The store gains the `customer-artifacts`
 > family for records and documents the customer supplies, so a pack can list the
@@ -355,6 +357,8 @@ undischarged with the evidence sitting right there.
 > that read and wrote it is removed (FR-032 CR note).
 
 ## Dependencies
+
+- [Dossier FR-217](ix://agent-ix/dossier/FR-217) consumes retained normal-suite evidence in the per-release validation report.
 
 - **Upstream**: [FR-029](./FR-029-consume-the-quire-json-contract.md) (the validated payload the obligations arrive on), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligation records), `spec-artifacts-process` FR-006 (the authored registries) and FR-007-AC-8 (the declared obligation sources, without which the machinery is inert)
 - **Downstream**: the freshness / vacuous-evidence auditor (agent-ix/quoin#80), which reads this store and runs nothing; the evidence adapters (agent-ix/quoin#91), which normalize tool output into the run entries this verb accepts

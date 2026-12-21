@@ -11,7 +11,7 @@ relationships:
     type: "requires"
   - target: "ix://agent-ix/quoin/FR-150"
     type: "references"
-  - target: "ix://agent-ix/quoin/FR-141"
+  - target: "ix://agent-ix/dossier/FR-141"
     type: "references"
 ---
 
@@ -135,7 +135,7 @@ the name is kept. An SPDX value with neither prefix is kept as written. An absen
 whitespace-only value, a prefix with no name, and an SPDX value of `NOASSERTION` or `NONE` are exposed as no
 supplier. The record that receives the supplier has one `supplier` string and no field for its kind or its contact
 address, so neither is exposed. This is data for
-callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run entries it emits are unchanged.
+callers ([FR-141](ix://agent-ix/dossier/FR-141)); the run entries it emits are unchanged.
 
 ## Acceptance Criteria
 
@@ -153,7 +153,7 @@ callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run
 | FR-041-AC-10 | For a CycloneDX component with a `license.id`, one with a `license.name`, one with an `expression` and one with no `licenses`, the reader exposes the declared text as written for the first three and nothing for the last; SPDX 2.3 declared-licence values and SPDX 3.0 JSON-LD `hasDeclaredLicense` relationships expose equivalent id, expression and absent values (`NONE` and `NOASSERTION` are absent); SPDX 3 accepts a `simplelicensing_LicenseExpression` target, while unrelated element kinds are unreadable. SPDX 3 `licenseText` alone is unreadable and never exposed as a name. The run entries emitted for matching documents are byte-identical to those emitted before licences were exposed. | Test |
 | FR-041-AC-11 | For a CycloneDX component with a `supplier.name`, one with an empty `supplier.name` and one with no `supplier`, the reader exposes the name as written for the first and nothing for the others. For SPDX 2.3, it removes a `Person:` or `Organization:` prefix and optional final email group, trims the name's surrounding spaces, keeps a bare value as written, and exposes no supplier for empty/prefix-only, `NONE` or `NOASSERTION` values. SPDX 3.0 JSON-LD `suppliedBy` references to Agent, Person, Organization or SoftwareAgent elements expose equivalent supplier names, while absent, unresolved, Tool or other wrong-kind targets expose no supplier. The run entries emitted for matching documents are byte-identical to those emitted before supplier was exposed. | Test |
 | FR-041-AC-12 | A CycloneDX component whose `licenses` entry is `{"license":{"url":"https://example.org/l"}}`, and one whose entry is `{"license":{"name":""}}`, each expose one licence of kind `unreadable` with no text, and a component with one readable and one unreadable entry exposes both, in document order. | Test |
-| FR-041-AC-13 | An SPDX 3 JSON-LD graph with any element missing an identifier or with duplicate identifiers is refused; it does not fall back to SPDX 2.3 parsing when legacy SPDX 2.3 fields are also present. `quoin soup promote` exits 2 and writes no records for this refusal. | Test |
+| FR-041-AC-13 | `quoin evidence record --adapter sbom` refuses an SPDX 3 JSON-LD graph containing a missing or duplicate element identifier. It writes no run and does not fall back to SPDX 2.3 parsing when legacy SPDX 2.3 fields are present. | Test |
 | FR-041-AC-14 | In an SPDX 3 `hasDeclaredLicense` relationship, only a `simplelicensing_LicenseExpression` graph target is read as an expression; an Organization or other unrelated graph target is unreadable. The standard `/terms/Licensing/None` and `/terms/Licensing/NoAssertion` IRIs mean no declared licence, matching SPDX 2.3 `NONE` and `NOASSERTION`. | Test |
 
 ## Constraints
@@ -167,5 +167,7 @@ callers ([FR-141](./FR-141-promote-sbom-components-to-soup-records.md)); the run
 
 ## Dependencies
 
+- **Downstream**: [Dossier FR-141](ix://agent-ix/dossier/FR-141) uses the parsed inventory for SOUP promotion.
+
 - **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) (the registry), [FR-040](./FR-040-assurance-case-view.md) (the consumer whose rendering settled the record shape), [FR-034](./FR-034-finding-shaped-evidence.md) (where advisory findings land)
-- **Downstream**: [FR-141](./FR-141-promote-sbom-components-to-soup-records.md), [FR-150](./FR-150-licence-and-ban-policy-findings.md). This closes the adapter family opened by `agent-ix/quoin#91`.
+- **Downstream**: [FR-141](ix://agent-ix/dossier/FR-141), [FR-150](./FR-150-licence-and-ban-policy-findings.md). This closes the adapter family opened by `agent-ix/quoin#91`.
