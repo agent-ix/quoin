@@ -8,6 +8,7 @@
 
 mod assurance_handoff;
 mod audit;
+mod customer_journey;
 mod inventory;
 mod platform_evidence;
 mod release_run;
@@ -21,6 +22,7 @@ fn main() -> ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let result = match args.as_slice() {
         [operation, repo] if operation == "inventory" => inventory::run(repo),
+        [operation, quire, quoin, ea, output] if operation == "customer-journey" => customer_journey::run(quire, quoin, ea, output),
         [operation, binary, runner, plugin] if operation == "smoke" => smoke::run(binary, runner, plugin),
         [operation, state, repos @ ..] if operation == "audit" => audit::run(state, repos),
         [operation, request] if operation == "assurance-handoff" => assurance_handoff::run(request),
@@ -57,7 +59,7 @@ fn main() -> ExitCode {
                 output,
             })
         }
-        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output> | assurance-handoff <request.json>".to_owned()),
+        _ => Err("usage: quoin-workflow-check inventory <repo> | smoke <quoin-executable> <ix-flow.js> <quoin-plugin-directory> | audit <state-directory> <repo>... | release-run <run-json> <tag-commit-sha-file> <tag> <run-id> <run-attempt> <repository> <artifact-root> <report-html-output> <expected-workflow-id-file> | platform-evidence <target> <tag> <commit> <run-id> <run-attempt> <binary> <archive> <smoke-status> <smoke-log-or-dash> <selftest-status> <selftest-result-or-dash> <output> | assurance-handoff <request.json> | customer-journey <quire-executable> <quoin-executable> <ea-executable> <new-output-directory>".to_owned()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
