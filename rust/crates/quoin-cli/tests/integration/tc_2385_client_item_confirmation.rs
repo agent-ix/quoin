@@ -186,6 +186,16 @@ fn replaced_client_item_requires_confirmation_of_the_new_revision() {
     assert_unconfirmed(&report);
     assert!(body.contains("changed after revision"));
 
+    write(
+        &work.path().join("evidence/plan.md"),
+        "Client plan revision one\n",
+    );
+    git(work.path(), &["add", "evidence/plan.md"]);
+    git(work.path(), &["commit", "-qm", "restore client plan bytes"]);
+    let (restored_report, restored_body) = generate(work.path());
+    assert_unconfirmed(&restored_report);
+    assert!(restored_body.contains("requires a new confirmation"));
+
     let current_revision = git_output(work.path(), &["rev-parse", "HEAD"]);
     profile(work.path(), "evidence/plan.md", Some(&current_revision));
     let (confirmed_report, confirmed_body) = generate(work.path());
@@ -194,6 +204,169 @@ fn replaced_client_item_requires_confirmation_of_the_new_revision() {
         "{confirmed_report}"
     );
     assert!(confirmed_body.contains(&current_revision));
+}
+
+#[trace("FR-245-AC-12")]
+#[test]
+fn staged_change_invalidates_the_client_confirmation_after_worktree_restore() {
+    let work = repository();
+    let revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    profile(work.path(), "evidence/plan.md", Some(&revision));
+    write(
+        &work.path().join("evidence/plan.md"),
+        "Staged replacement\n",
+    );
+    git(work.path(), &["add", "evidence/plan.md"]);
+    write(
+        &work.path().join("evidence/plan.md"),
+        "Client plan revision one\n",
+    );
+
+    let (report, body) = generate(work.path());
+
+    assert_unconfirmed(&report);
+    assert!(body.contains("has staged changes"));
+}
+
+#[trace("FR-245-AC-12")]
+#[test]
+fn an_unrelated_skip_worktree_entry_does_not_hide_the_confirmed_attachment() {
+    let work = repository();
+    write(&work.path().join("evidence/other.md"), "Unrelated file\n");
+    git(work.path(), &["add", "evidence/other.md"]);
+    git(work.path(), &["commit", "-qm", "add unrelated file"]);
+    let revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    git(
+        work.path(),
+        &["update-index", "--skip-worktree", "evidence/other.md"],
+    );
+    profile(work.path(), "evidence/plan.md", Some(&revision));
+
+    let (report, body) = generate(work.path());
+
+    assert_eq!(report["documents"][0]["status"], "complete", "{report}");
+    assert!(body.contains("supplied at evidence/plan.md"));
+}
+
+#[trace("FR-245-AC-12")]
+#[test]
+fn pathspec_characters_in_an_attachment_path_are_literal() {
+    let work = repository();
+    let path = "evidence/plan[.]md";
+    write(&work.path().join(path), "Literal bracket path\n");
+    git(work.path(), &["add", "--all"]);
+    git(
+        work.path(),
+        &["commit", "-qm", "add literal pathspec characters"],
+    );
+    let revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    profile(work.path(), path, Some(&revision));
+
+    let (report, body) = generate(work.path());
+
+    assert_eq!(report["documents"][0]["status"], "complete", "{report}");
+    assert!(body.contains("supplied at evidence/plan[.]md"));
+}
+
+#[cfg(unix)]
+#[trace("FR-245-AC-12")]
+#[test]
+fn a_symlink_is_not_a_confirmed_client_file() {
+    use std::os::unix::fs::symlink;
+
+    let work = repository();
+    let path = work.path().join("evidence/plan.md");
+    fs::remove_file(&path).unwrap();
+    write(
+        &work.path().join("evidence/plan-target.md"),
+        "Target bytes\n",
+    );
+    symlink("plan-target.md", &path).unwrap();
+    git(work.path(), &["add", "--all"]);
+    git(
+        work.path(),
+        &["commit", "-qm", "replace client plan with symlink"],
+    );
+    let revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    profile(work.path(), "evidence/plan.md", Some(&revision));
+
+    let (report, body) = generate(work.path());
+
+    assert_unconfirmed(&report);
+    assert!(body.contains("not a regular file at its revision"));
+}
+
+#[cfg(unix)]
+#[trace("FR-245-AC-12")]
+#[test]
+fn a_symlink_at_current_head_invalidates_a_regular_confirmed_file() {
+    use std::os::unix::fs::symlink;
+
+    let work = repository();
+    let confirmed_revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    profile(work.path(), "evidence/plan.md", Some(&confirmed_revision));
+    let path = work.path().join("evidence/plan.md");
+    fs::remove_file(&path).unwrap();
+    write(
+        &work.path().join("evidence/plan-target.md"),
+        "Client plan revision one\n",
+    );
+    symlink("plan-target.md", &path).unwrap();
+    git(work.path(), &["add", "--all"]);
+    git(
+        work.path(),
+        &["commit", "-qm", "replace client plan with symlink"],
+    );
+
+    let (report, body) = generate(work.path());
+
+    assert_unconfirmed(&report);
+    assert!(body.contains("not a regular file at current HEAD"));
+}
+
+#[cfg(unix)]
+#[trace("FR-245-AC-12")]
+#[test]
+fn a_symlink_in_the_checkout_is_not_a_confirmed_regular_file() {
+    use std::os::unix::fs::symlink;
+
+    let work = repository();
+    let revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    profile(work.path(), "evidence/plan.md", Some(&revision));
+    let path = work.path().join("evidence/plan.md");
+    fs::remove_file(&path).unwrap();
+    write(
+        &work.path().join("evidence/plan-target.md"),
+        "Client plan revision one\n",
+    );
+    symlink("plan-target.md", &path).unwrap();
+
+    let (report, body) = generate(work.path());
+
+    assert_unconfirmed(&report);
+    assert!(body.contains("not a regular file in the checkout"));
+}
+
+#[cfg(unix)]
+#[trace("FR-245-AC-12")]
+#[test]
+fn a_symlinked_parent_is_not_a_confirmed_checkout_path() {
+    use std::os::unix::fs::symlink;
+
+    let work = repository();
+    let revision = git_output(work.path(), &["rev-parse", "HEAD"]);
+    profile(work.path(), "evidence/plan.md", Some(&revision));
+    fs::rename(
+        work.path().join("evidence"),
+        work.path().join("evidence-real"),
+    )
+    .unwrap();
+    symlink("evidence-real", work.path().join("evidence")).unwrap();
+
+    let (report, body) = generate(work.path());
+
+    assert_unconfirmed(&report);
+    assert!(body.contains("non-directory checkout parent"));
 }
 
 #[trace("FR-245-AC-12")]
@@ -210,5 +383,5 @@ fn worktree_change_invalidates_the_client_confirmation() {
     let (report, body) = generate(work.path());
 
     assert_unconfirmed(&report);
-    assert!(body.contains("uncommitted changes"));
+    assert!(body.contains("unstaged changes"));
 }

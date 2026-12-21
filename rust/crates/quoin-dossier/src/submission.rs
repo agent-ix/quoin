@@ -1010,9 +1010,19 @@ fn decision_value_gap(
     }
 }
 
-/// The blob object recorded for `path` in a committed tree.
+/// The regular-file entry recorded for `path` in a committed tree or index.
+struct ClientItemTreeFile {
+    mode: String,
+    object: String,
+}
+
+/// The exact file recorded for `path` in one committed tree.
 #[implements("FR-245-AC-12")]
-fn client_item_blob(root: &Path, revision: &str, path: &str) -> Result<Option<String>, String> {
+fn client_item_tree_file(
+    root: &Path,
+    revision: &str,
+    path: &str,
+) -> Result<Option<ClientItemTreeFile>, String> {
     let listing = quoin_store::trusted_git::read(
         root,
         &[
@@ -1046,7 +1056,7 @@ fn client_item_blob(root: &Path, revision: &str, path: &str) -> Result<Option<St
     let metadata = std::str::from_utf8(&row[..tab])
         .map_err(|_| format!("could not parse repository tree entry for `{path}`"))?;
     let fields: Vec<&str> = metadata.split(' ').collect();
-    let [_, object_type, object_id] = fields.as_slice() else {
+    let [mode, object_type, object_id] = fields.as_slice() else {
         return Err(format!(
             "could not parse repository tree entry for `{path}`"
         ));
@@ -1054,7 +1064,141 @@ fn client_item_blob(root: &Path, revision: &str, path: &str) -> Result<Option<St
     if *object_type != "blob" {
         return Ok(None);
     }
-    Ok(Some((*object_id).to_owned()))
+    Ok(Some(ClientItemTreeFile {
+        mode: (*mode).to_owned(),
+        object: (*object_id).to_owned(),
+    }))
+}
+
+/// The exact file staged in the index for one literal path.
+#[implements("FR-245-AC-12")]
+fn client_item_index_file(root: &Path, path: &str) -> Result<ClientItemTreeFile, String> {
+    let flags = quoin_store::trusted_git::read(
+        root,
+        &["--literal-pathspecs", "ls-files", "-v", "-z", "--", path],
+    )
+    .ok_or_else(|| "could not inspect the attachment's index flags".to_owned())?;
+    let flag_rows: Vec<&[u8]> = flags
+        .split(|byte| *byte == 0)
+        .filter(|row| !row.is_empty())
+        .collect();
+    if flag_rows.len() != 1 {
+        return Err("could not identify one exact attachment index entry".to_owned());
+    }
+    let flag_row = flag_rows[0];
+    if flag_row.first() != Some(&b'H') {
+        return Err("the attachment's index flags prevent an exact checkout check".to_owned());
+    }
+    if flag_row.get(1) != Some(&b' ') || flag_row.get(2..) != Some(path.as_bytes()) {
+        return Err("the attachment's index entry does not name the literal path".to_owned());
+    }
+
+    let staged = quoin_store::trusted_git::read(
+        root,
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "--stage",
+            "-z",
+            "--",
+            path,
+        ],
+    )
+    .ok_or_else(|| "could not inspect the attachment's index entry".to_owned())?;
+    let rows: Vec<&[u8]> = staged
+        .split(|byte| *byte == 0)
+        .filter(|row| !row.is_empty())
+        .collect();
+    if rows.len() != 1 {
+        return Err("could not identify one exact staged attachment".to_owned());
+    }
+    let row = rows[0];
+    let tab = row
+        .iter()
+        .position(|byte| *byte == b'\t')
+        .ok_or_else(|| "could not parse the attachment's index entry".to_owned())?;
+    if &row[tab + 1..] != path.as_bytes() {
+        return Err("the attachment's index entry does not name the literal path".to_owned());
+    }
+    let metadata = std::str::from_utf8(&row[..tab])
+        .map_err(|_| "could not parse the attachment's index entry".to_owned())?;
+    let fields: Vec<&str> = metadata.split(' ').collect();
+    let [mode, object, stage] = fields.as_slice() else {
+        return Err("could not parse the attachment's index entry".to_owned());
+    };
+    if *stage != "0" {
+        return Err("the attachment has unresolved index stages".to_owned());
+    }
+    Ok(ClientItemTreeFile {
+        mode: (*mode).to_owned(),
+        object: (*object).to_owned(),
+    })
+}
+
+#[cfg(unix)]
+fn is_client_item_mode(metadata: &std::fs::Metadata, mode: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    matches!(mode, "100644" | "100755")
+        && ((metadata.permissions().mode() & 0o100 != 0) == (mode == "100755"))
+}
+
+#[cfg(not(unix))]
+fn is_client_item_mode(_: &std::fs::Metadata, mode: &str) -> bool {
+    mode == "100644"
+}
+
+/// The object id of an unfiltered regular file in the checkout.
+#[implements("FR-245-AC-12")]
+fn client_item_checkout_object(
+    root: &Path,
+    file: &ClientItemTreeFile,
+    path: &str,
+) -> Result<String, String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let mut full_path = root.to_owned();
+    let mut metadata = None;
+    for (index, part) in parts.iter().enumerate() {
+        full_path.push(part);
+        let current = std::fs::symlink_metadata(&full_path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                format!("confirmed path `{path}` is missing from the checkout")
+            } else {
+                format!("could not inspect confirmed path `{path}`: {error}")
+            }
+        })?;
+        if index + 1 == parts.len() {
+            metadata = Some(current);
+        } else if !current.file_type().is_dir() {
+            return Err(format!(
+                "confirmed path `{path}` has a non-directory checkout parent"
+            ));
+        }
+    }
+    let metadata = metadata.ok_or_else(|| format!("confirmed path `{path}` is empty"))?;
+    if !metadata.file_type().is_file() || !is_client_item_mode(&metadata, &file.mode) {
+        return Err(format!(
+            "confirmed path `{path}` is not a regular file in the checkout"
+        ));
+    }
+    let output =
+        quoin_store::trusted_git::command(root, &["hash-object", "--no-filters", "--", path])
+            .output()
+            .map_err(|error| format!("could not hash confirmed path `{path}`: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("could not hash confirmed path `{path}`"));
+    }
+    String::from_utf8(output.stdout)
+        .map(|object| object.trim().to_owned())
+        .map_err(|_| format!("could not parse hash for confirmed path `{path}`"))
+}
+
+/// Capture the repository's current commit once for a confirmation check.
+#[implements("FR-245-AC-12")]
+fn client_item_head(root: &Path) -> Result<String, String> {
+    quoin_store::trusted_git::read(root, &["rev-parse", "--verify", "HEAD"])
+        .and_then(|output| String::from_utf8(output).ok())
+        .map(|output| output.trim().to_owned())
+        .ok_or_else(|| "could not read repository HEAD".to_owned())
 }
 
 /// Whether the client's path still identifies the exact committed item.
@@ -1066,6 +1210,7 @@ fn client_item_status(scope: &Path, item: &ClientItem) -> Result<String, String>
         .ok_or_else(|| "no client confirmation was recorded".to_owned())?;
     let root = quoin_store::trusted_git::work_tree_root(scope)
         .ok_or_else(|| "repository state is unavailable".to_owned())?;
+    let head = client_item_head(&root)?;
     let revision_spec = format!("{}^{{commit}}", confirmation.revision);
     let revision = quoin_store::trusted_git::read(
         &root,
@@ -1082,7 +1227,7 @@ fn client_item_status(scope: &Path, item: &ClientItem) -> Result<String, String>
     })?;
     let ancestor = quoin_store::trusted_git::command(
         &root,
-        &["merge-base", "--is-ancestor", &revision, "HEAD"],
+        &["merge-base", "--is-ancestor", &revision, &head],
     )
     .status()
     .map_err(|_| "could not compare the confirmed revision with HEAD".to_owned())?;
@@ -1092,36 +1237,76 @@ fn client_item_status(scope: &Path, item: &ClientItem) -> Result<String, String>
             confirmation.revision
         ));
     }
-    let confirmed_blob =
-        client_item_blob(&root, &revision, &confirmation.path)?.ok_or_else(|| {
+    let confirmed_file =
+        client_item_tree_file(&root, &revision, &confirmation.path)?.ok_or_else(|| {
             format!(
                 "confirmed path `{}` is missing at its revision",
                 confirmation.path
             )
         })?;
-    let head_blob = client_item_blob(&root, "HEAD", &confirmation.path)?.ok_or_else(|| {
+    if !matches!(confirmed_file.mode.as_str(), "100644" | "100755") {
+        return Err(format!(
+            "confirmed path `{}` is not a regular file at its revision",
+            confirmation.path
+        ));
+    }
+    let head_file = client_item_tree_file(&root, &head, &confirmation.path)?.ok_or_else(|| {
         format!(
             "confirmed path `{}` is missing from current HEAD",
             confirmation.path
         )
     })?;
-    if confirmed_blob != head_blob {
+    if !matches!(head_file.mode.as_str(), "100644" | "100755") {
+        return Err(format!(
+            "confirmed path `{}` is not a regular file at current HEAD",
+            confirmation.path
+        ));
+    }
+    if confirmed_file.object != head_file.object || confirmed_file.mode != head_file.mode {
         return Err(format!(
             "confirmed path `{}` changed after revision {}",
             confirmation.path, confirmation.revision
         ));
     }
-    if quoin_store::trusted_git::matches_head(
+    let changed = quoin_store::trusted_git::command(
         &root,
-        &[&confirmation.path],
-        quoin_store::trusted_git::Untracked::Ignored,
-        quoin_store::trusted_git::Content::Exact,
-    ) != Some(true)
-    {
+        &[
+            "--literal-pathspecs",
+            "log",
+            "--full-history",
+            "--format=%H",
+            &format!("{revision}..{head}"),
+            "--",
+            &confirmation.path,
+        ],
+    )
+    .output()
+    .map_err(|_| "could not inspect attachment history".to_owned())?;
+    if !changed.status.success() {
+        return Err("could not inspect attachment history".to_owned());
+    }
+    if !changed.stdout.is_empty() {
         return Err(format!(
-            "confirmed path `{}` has uncommitted changes",
+            "confirmed path `{}` changed after revision {} and requires a new confirmation",
+            confirmation.path, confirmation.revision
+        ));
+    }
+    let index_file = client_item_index_file(&root, &confirmation.path)?;
+    if index_file.mode != head_file.mode || index_file.object != head_file.object {
+        return Err(format!(
+            "confirmed path `{}` has staged changes",
             confirmation.path
         ));
+    }
+    let checkout_object = client_item_checkout_object(&root, &head_file, &confirmation.path)?;
+    if checkout_object != head_file.object {
+        return Err(format!(
+            "confirmed path `{}` has unstaged changes",
+            confirmation.path
+        ));
+    }
+    if client_item_head(&root)? != head {
+        return Err("repository HEAD changed during the confirmation check".to_owned());
     }
     Ok(format!(
         "{} at commit {} (content not substantively verified)",
