@@ -38,7 +38,9 @@ release tag. A matching `GITHUB_REF_NAME` (`v?X.Y.Z` with an optional
 prerelease or build suffix) stamps the top-level `package.json` version as part
 of the same transaction. Stamping keeps authored JSON object order. If rollback
 cannot restore a destination, the helper keeps its transaction directory and
-reports that recovery path.
+reports that recovery path. Under a release tag, `package.json` is reserved for
+release metadata and cannot be listed as a payload path, even when its version
+already matches the tag.
 
 ```sh
 semantic-module-stage --root . --source spec_objects_quality \

@@ -106,6 +106,12 @@ fn stage_payload_inner(
         None
     };
     if let Some(version) = release_version {
+        let metadata_target = package_root.join("package.json");
+        if plan.iter().any(|item| item.target == metadata_target) {
+            return Err(StageError::new(
+                "package.json is reserved for release metadata and cannot be a payload entry",
+            ));
+        }
         if let Some((target, contents, permissions)) =
             prepare_release_version(&package_root, &version)?
         {
@@ -741,6 +747,8 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    use ix_trace_rs::trace;
+
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
     struct TempDir(PathBuf);
@@ -1042,6 +1050,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    #[trace("FR-249-AC-6")]
     fn release_preparation_rejects_read_only_metadata_before_payload_mutation() -> io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
@@ -1074,6 +1083,7 @@ mod tests {
     }
 
     #[test]
+    #[trace("FR-249-AC-7")]
     fn incomplete_rollback_keeps_backup_and_reports_recovery_directory() -> io::Result<()> {
         let temp = TempDir::new()?;
         let transaction = temp.path().join("stage-transaction");
@@ -1101,6 +1111,34 @@ mod tests {
             "prevent restore\n"
         );
         assert!(transaction.is_dir());
+        Ok(())
+    }
+
+    #[test]
+    #[trace("FR-249-AC-8")]
+    fn matching_release_tag_reserves_package_json_from_payloads() -> io::Result<()> {
+        let temp = TempDir::new()?;
+        let root = temp.path();
+        let source = root.join("source");
+        fs::create_dir(&source)?;
+        let original = "{\"name\":\"original\",\"version\":\"1.2.3\"}\n";
+        fs::write(root.join("package.json"), original)?;
+        fs::write(
+            source.join("package.json"),
+            "{\"name\":\"replacement\",\"version\":\"9.9.9\"}\n",
+        )?;
+
+        assert!(
+            stage_package(
+                root,
+                Some(&source),
+                &[PathBuf::from("package.json")],
+                false,
+                Some("v1.2.3"),
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(root.join("package.json"))?, original);
         Ok(())
     }
 }

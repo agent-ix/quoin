@@ -33,6 +33,9 @@ recovery path.
 - When `GITHUB_REF_NAME` matches a release tag, the helper SHALL fully parse
   `package.json` before staging and prepare a top-level string `version`
   replacement as part of the same transaction as payload changes.
+- When `GITHUB_REF_NAME` matches a release tag, the helper SHALL reserve
+  `package.json` from configured payload entries, including when its version
+  already matches the tag.
 - The helper SHALL require `package.json` to be a regular file inside the
   canonical package root.
 - The helper SHALL refuse read-only metadata before changing payloads.
@@ -59,5 +62,8 @@ recovery path.
 | FR-249-AC-1 | An installed launcher from the packed npm artifact discovers one prefixed module, stages its configured entries, removes stale destination content, stamps a matching release version, and clean mode removes only the configured payload. | Test |
 | FR-249-AC-2 | Missing roots, any source/destination overlap, and symbolic links anywhere in payload trees are refused without changing existing destinations; an absent individual optional source entry removes stale destination content after a successful stage. | Test |
 | FR-249-AC-3 | Malformed package JSON is refused before staging, and the npm tarball excludes a populated local `rust/target` tree. | Test |
-| FR-249-AC-4 | Release stamping preserves authored JSON object order, includes the version update in the payload transaction, and refuses read-only metadata before changing staged output; incomplete rollback leaves its recovery directory intact and reports its path. | Test |
+| FR-249-AC-4 | Release stamping preserves authored JSON object order and includes the version update in the payload transaction. | Test |
 | FR-249-AC-5 | Clean mode succeeds under a matching release tag when `package.json` is absent and removes only configured payload entries. | Test |
+| FR-249-AC-6 | A matching release tag with read-only metadata is refused before the helper changes staged payloads. | Test |
+| FR-249-AC-7 | When rollback cannot restore an earlier destination, the helper keeps the transaction directory and reports its recovery path. | Test |
+| FR-249-AC-8 | A payload entry named `package.json` is refused for a matching release tag even when the existing version already matches. | Test |

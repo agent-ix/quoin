@@ -28,3 +28,6 @@ indexing_slicing = "warn"
 
 [dependencies]
 serde_json = { version = "=1.0.151", features = ["preserve_order"] }
+
+[dev-dependencies]
+ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.3" }
