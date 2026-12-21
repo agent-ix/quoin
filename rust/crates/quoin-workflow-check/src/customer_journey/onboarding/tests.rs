@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Admission and evidence oracles for the IT-005 synthetic rehearsal.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, reason = "test assertions must report the unmet criterion")]
+
+use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase};
+use ix_trace_rs::trace;
+use serde_json::{Value, json};
+use std::cell::Cell;
+
+#[trace("IT-005-SC-02", "IT-005-SC-03", "IT-005-SC-04")]
+#[test]
+fn each_required_receipt_gates_the_query_callback() {
+    let account: Account = serde_json::from_str(ACCOUNT).unwrap();
+    for missing in Kind::ALL {
+        let mut gate = Gate::new();
+        gate.support_environment();
+        let calls = Cell::new(0);
+        let query = |phase| {
+            assert_eq!(phase, Phase::Ready);
+            calls.set(calls.get() + 1);
+        };
+        for present in Kind::ALL.into_iter().filter(|kind| *kind != missing) {
+            assert!(gate.receive(account.prerequisite(present, 1).unwrap(), 5));
+        }
+        let expected = match missing {
+            Kind::Scope => Denial::UnconfirmedScope,
+            Kind::Environment => Denial::UnsupportedEnvironment,
+            Kind::Access => Denial::DelayedAccessApproval,
+        };
+        assert_eq!(gate.attempt(5, query), Err(expected));
+        assert_eq!(calls.get(), 0);
+        assert_eq!(gate.phase, Phase::Blocked);
+        assert!(gate.receive(account.prerequisite(missing, 1).unwrap(), 5));
+        assert_eq!(gate.attempt(5, query), Ok(()));
+        assert_eq!(calls.get(), 1);
+        gate.change_scope();
+        assert_eq!(gate.phase, Phase::Intake);
+        for kind in Kind::ALL {
+            assert!(!gate.receive(account.prerequisite(kind, 1).unwrap(), 6));
+        }
+        assert_eq!(gate.attempt(6, query), Err(Denial::ChangedScope));
+        assert!(gate.receive(account.prerequisite(Kind::Scope, 2).unwrap(), 6));
+        assert!(gate.receive(account.prerequisite(Kind::Environment, 2).unwrap(), 6));
+        assert!(!gate.receive(account.prerequisite(Kind::Access, 2).unwrap(), 6));
+        assert_eq!(gate.attempt(6, query), Err(Denial::ChangedScope));
+        gate.withdraw();
+        assert!(!gate.receive(account.prerequisite(Kind::Scope, 2).unwrap(), 7));
+        assert_eq!(gate.attempt(7, query), Err(Denial::Withdrawn));
+        assert_eq!(calls.get(), 1);
+        assert_eq!(gate.admitted_queries, 1);
+        assert_eq!(gate.blocked_days.len(), 2);
+    }
+}
+
+#[trace("IT-005-SC-02", "IT-005-SC-03")]
+#[test]
+fn incorrect_or_late_receipts_and_unsupported_environment_do_not_authorize() {
+    let account: Account = serde_json::from_str(ACCOUNT).unwrap();
+    let mut gate = Gate::new();
+    assert!(!gate.receive(account.prerequisite(Kind::Environment, 1).unwrap(), 3));
+    gate.support_environment();
+    assert!(gate.receive(account.prerequisite(Kind::Scope, 1).unwrap(), 3));
+    assert!(gate.receive(account.prerequisite(Kind::Environment, 1).unwrap(), 3));
+    assert!(!gate.receive(account.prerequisite(Kind::Access, 1).unwrap(), 4));
+    assert_eq!(gate.attempt(4, |_| ()), Err(Denial::DelayedAccessApproval));
+    for (pointer, wrong) in [
+        ("/prerequisites/2/route", "write access"),
+        ("/prerequisites/2/version", "scope-v2"),
+        ("/prerequisites/2/owner", "Engineering"),
+        ("/prerequisites/2/receipt/id", "unconfirmed"),
+        ("/prerequisites/2/receipt/approver", "Delivery"),
+    ] {
+        let mut raw: Value = serde_json::from_str(ACCOUNT).unwrap();
+        *raw.pointer_mut(pointer).unwrap() = json!(wrong);
+        let corrupted: Account = serde_json::from_value(raw).unwrap();
+        let mut candidate = Gate::new();
+        candidate.support_environment();
+        assert!(candidate.receive(corrupted.prerequisite(Kind::Scope, 1).unwrap(), 5));
+        assert!(candidate.receive(corrupted.prerequisite(Kind::Environment, 1).unwrap(), 5));
+        assert!(!candidate.receive(corrupted.prerequisite(Kind::Access, 1).unwrap(), 5));
+        assert_eq!(candidate.attempt(5, |_| ()), Err(Denial::DelayedAccessApproval));
+        assert_eq!(candidate.admitted_queries, 0);
+    }
+}
+
+fn observations(report: &Value, step: &str) -> Vec<Value> {
+    report["observations"].as_array().unwrap().iter().filter(|item| item["step"] == step).map(|item| {
+        assert_eq!(item["matched"], true, "unmatched {step}");
+        item["actual"].clone()
+    }).collect()
+}
+
+/// Assert the retained output of the actual released-tool replay, including
+/// the distinct query labels, exact gate steps and calendar accounting.
+pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
+    assert_eq!(report["case_id"], "REG11-ONBOARDING-01");
+    assert_eq!(report["actual_result"], "passed");
+    assert_eq!(report["matches_expected"], true);
+    assert_eq!(report["cleanup"], "removed");
+    assert_eq!(report["activity"], "automated_regression");
+    assert_eq!(report["independent_rehearsal"], "not_performed");
+    assert_eq!(report["client_acceptance"], "not_requested");
+    assert!(!report.to_string().contains(super::CUSTOMER));
+    assert_eq!(report["input_sha256"].as_array().unwrap().len(), super::FIXTURE.len());
+    let handoff = observations(report, "handoff_record");
+    assert_eq!(handoff.len(), 1);
+    assert_eq!(handoff[0]["promise_status"], "question_excluded");
+    assert_eq!(handoff[0]["plan"]["criterion"], "FR-001-AC-1");
+    assert_eq!(handoff[0]["plan"]["repository"], "synthetic non-production repository");
+    let prerequisites = observations(report, "prerequisite_plan");
+    let receipts = prerequisites[0].as_array().unwrap();
+    assert_eq!(receipts.len(), 6);
+    assert_eq!(receipts[2]["due_date"], "2026-12-03");
+    assert_eq!(receipts[2]["receipt"]["date"], "2026-12-05");
+    assert_eq!(receipts[5]["receipt"], Value::Null);
+    let gates = observations(report, "access_decision");
+    assert_eq!(gates, vec![
+        json!({"day":1,"scope_revision":1,"phase":"blocked","denial":"unconfirmed_scope","stand_in_queries":0}),
+        json!({"day":2,"scope_revision":1,"phase":"blocked","denial":"unsupported_environment","stand_in_queries":0}),
+        json!({"day":3,"scope_revision":1,"phase":"blocked","denial":"delayed_access_approval","stand_in_queries":0}),
+        json!({"day":4,"scope_revision":1,"phase":"blocked","denial":"delayed_access_approval","stand_in_queries":0}),
+        json!({"day":5,"scope_revision":1,"phase":"ready","denial":null,"stand_in_queries":1}),
+        json!({"day":6,"scope_revision":2,"phase":"blocked","denial":"changed_scope","stand_in_queries":1}),
+        json!({"day":6,"scope_revision":2,"phase":"blocked","denial":"changed_scope","stand_in_queries":1}),
+        json!({"day":7,"scope_revision":2,"phase":"closed","denial":"withdrawn","stand_in_queries":1}),
+    ]);
+    assert_eq!(observations(report, "trace_result"), vec![
+        json!({"repository":"sample","criterion":"FR-001-AC-1","symbol":"sample_link","label":"sample","first_value":"pending"}),
+        json!({"repository":"stand-in","criterion":"FR-001-AC-1","symbol":"stand_in_link","label":"synthetic stand-in","first_value":"pending"}),
+    ]);
+    let steps: Vec<_> = report["observations"].as_array().unwrap().iter().map(|item| item["step"].as_str().unwrap()).collect();
+    let position = |step| steps.iter().position(|candidate| *candidate == step).unwrap();
+    assert!(position("sample_trace") < position("ready_before_query"));
+    assert!(position("ready_before_query") < position("stand_in_trace"));
+    assert_eq!(observations(report, "ready_before_query"), vec![json!(true)]);
+    assert_eq!(observations(report, "stand_in_trace").len(), 1);
+    assert_eq!(observations(report, "sample_trace").len(), 1);
+    assert_eq!(observations(report, "trace_link"), vec![json!(true), json!(true)]);
+    assert_eq!(observations(report, "return_to_intake"), vec![json!(true)]);
+    let close = observations(report, "day_7_decision");
+    assert_eq!(close.len(), 1);
+    assert_eq!(close[0]["kickoff"], "2026-12-01");
+    assert_eq!(close[0]["day_7"], "2026-12-07");
+    assert_eq!(close[0]["blocked_days"], json!({"unconfirmed_scope":1,"unsupported_environment":1,"delayed_access_approval":2,"changed_scope":1}));
+    assert_eq!(close[0]["decision"], "close_withdrawn");
+    assert_eq!(close[0]["first_value"], "pending");
+    assert_eq!(close[0]["handoff"], "not_completed");
+    assert_eq!(close[0]["client_data"], "none");
+    assert_eq!(close[0]["next_owner"], "Delivery");
+    assert_eq!(close[0]["next_date"], "2026-12-07");
+}

@@ -96,3 +96,11 @@ fixture markers. Use the existing case context for tool invocations and
 allowlisted evidence observations. Write the integration contract before
 adding the exercise. Update the pinned stack only when an explicitly selected
 new release pair is under test.
+
+## Onboarding handoff rehearsal
+
+`REG11-ONBOARDING-01` adds IT-005 to both fresh runs. It checks the proposed
+handoff and the seven-day synthetic approval timeline with the pinned Quire
+trace query. Read its [client role card](onboarding-v1/REHEARSAL.md) to
+conduct and record the independent rehearsal separately from the automated
+regression. The actual client acceptance status remains unclaimed.
