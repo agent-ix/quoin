@@ -699,13 +699,20 @@ fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
     Ok(mapping)
 }
 
-#[implements("FR-254-AC-1", "FR-254-AC-2", "FR-254-AC-6", "FR-254-AC-7")]
+#[implements(
+    "FR-254-AC-1",
+    "FR-254-AC-2",
+    "FR-254-AC-5",
+    "FR-254-AC-6",
+    "FR-254-AC-7"
+)]
 fn parse_source_items(
     bytes: &[u8],
     mapping: &MappingFile,
 ) -> Result<Vec<SourceItem>, ImportFailure> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| ImportFailure::refused("reqif.xml-utf8", "ReqIF XML must be UTF-8"))?;
+    reject_foreign_deleted_markers(text)?;
     let mut reader = Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     reader.config_mut().trim_text(false);
@@ -748,20 +755,10 @@ fn parse_source_items(
                         root_seen = true;
                     }
                     "ATTRIBUTE-DEFINITION-STRING" => {
-                        if !path_matches(
-                            &stack,
-                            &[
-                                "REQ-IF",
-                                "CORE-CONTENT",
-                                "REQ-IF-CONTENT",
-                                "SPEC-TYPES",
-                                "SPEC-OBJECT-TYPE",
-                                "SPEC-ATTRIBUTES",
-                            ],
-                        ) {
+                        if !is_standard_spec_attributes_path(&stack) {
                             return Err(ImportFailure::refused(
                                 "reqif.definition-location",
-                                "string definitions must be inside REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES",
+                                "string definitions must be inside a standard REQ-IF-CONTENT/SPEC-TYPES/*-TYPE/SPEC-ATTRIBUTES path",
                             ));
                         }
                         let attrs = xml_attrs(&start)?;
@@ -793,6 +790,7 @@ fn parse_source_items(
                             ));
                         }
                         let attrs = xml_attrs(&start)?;
+                        reject_tombstone_marker(&attrs)?;
                         if objects.len() >= MAX_OBJECTS {
                             return Err(ImportFailure::refused(
                                 "reqif.object-limit",
@@ -822,7 +820,7 @@ fn parse_source_items(
                         });
                     }
                     "ATTRIBUTE-VALUE-STRING" => {
-                        if !path_matches(
+                        let object_value_path = path_matches(
                             &stack,
                             &[
                                 "REQ-IF",
@@ -832,21 +830,27 @@ fn parse_source_items(
                                 "SPEC-OBJECT",
                                 "VALUES",
                             ],
-                        ) || current.is_none()
-                            || current_attribute.is_some()
-                        {
+                        );
+                        if object_value_path {
+                            if current.is_none() || current_attribute.is_some() {
+                                return Err(ImportFailure::refused(
+                                    "reqif.attribute-location",
+                                    "string value must be inside SPEC-OBJECT/VALUES",
+                                ));
+                            }
+                            let attributes = xml_attrs(&start)?;
+                            current_attribute = Some(RawAttributeValue {
+                                definition_id: None,
+                                value: attributes.get("THE-VALUE").cloned().unwrap_or_default(),
+                                value_attribute_present: attributes.contains_key("THE-VALUE"),
+                                capture: None,
+                            });
+                        } else if !is_standard_string_default_path(&stack) {
                             return Err(ImportFailure::refused(
                                 "reqif.attribute-location",
-                                "string value must be inside SPEC-OBJECT/VALUES",
+                                "string value must be an object value or a typed definition default",
                             ));
                         }
-                        let attributes = xml_attrs(&start)?;
-                        current_attribute = Some(RawAttributeValue {
-                            definition_id: None,
-                            value: attributes.get("THE-VALUE").cloned().unwrap_or_default(),
-                            value_attribute_present: attributes.contains_key("THE-VALUE"),
-                            capture: None,
-                        });
                     }
                     "DEFINITION" => {
                         if current_attribute.is_some()
@@ -938,20 +942,10 @@ fn parse_source_items(
                 }
                 let name = start.local_name().as_ref().to_owned();
                 if name == "ATTRIBUTE-DEFINITION-STRING" {
-                    if !path_matches(
-                        &stack,
-                        &[
-                            "REQ-IF",
-                            "CORE-CONTENT",
-                            "REQ-IF-CONTENT",
-                            "SPEC-TYPES",
-                            "SPEC-OBJECT-TYPE",
-                            "SPEC-ATTRIBUTES",
-                        ],
-                    ) {
+                    if !is_standard_spec_attributes_path(&stack) {
                         return Err(ImportFailure::refused(
                             "reqif.definition-location",
-                            "string definitions must be inside REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES",
+                            "string definitions must be inside a standard REQ-IF-CONTENT/SPEC-TYPES/*-TYPE/SPEC-ATTRIBUTES path",
                         ));
                     }
                     let attrs = xml_attrs(&start)?;
@@ -987,6 +981,7 @@ fn parse_source_items(
                         ));
                     }
                     let attrs = xml_attrs(&start)?;
+                    reject_tombstone_marker(&attrs)?;
                     let transport_id = attrs
                         .get("IDENTIFIER")
                         .filter(|id| valid_reqif_identifier(id))
@@ -1326,6 +1321,206 @@ fn xml_attrs(start: &BytesStart<'_>) -> Result<BTreeMap<String, String>, ImportF
     Ok(result)
 }
 
+#[implements("FR-254-AC-5")]
+fn reject_tombstone_marker(attrs: &BTreeMap<String, String>) -> Result<(), ImportFailure> {
+    let deleted = attrs.iter().any(|(name, value)| {
+        matches!(
+            name.as_str(),
+            "IS-DELETED" | "IS_DELETED" | "DELETED" | "ReqIF.ForeignDeleted"
+        ) && value.trim().eq_ignore_ascii_case("true")
+    });
+    if deleted {
+        return Err(ImportFailure::refused(
+            "reqif.tombstone-refused",
+            "explicit ReqIF deletion/tombstone markers are not accepted",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum BooleanCapture {
+    Definition,
+    Value,
+}
+
+struct RawBooleanAttribute {
+    definition_id: String,
+    value: String,
+    capture: Option<BooleanCapture>,
+}
+
+#[implements("FR-254-AC-5")]
+fn reject_foreign_deleted_markers(xml: &str) -> Result<(), ImportFailure> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().check_end_names = true;
+    let mut stack = Vec::<String>::new();
+    let mut deleted_definitions = BTreeSet::new();
+    loop {
+        match reader
+            .read_event()
+            .map_err(|error| ImportFailure::refused("reqif.xml-invalid", error.to_string()))?
+        {
+            Event::Start(start) => {
+                let name = start.local_name().as_ref().to_owned();
+                if name == "ATTRIBUTE-DEFINITION-BOOLEAN"
+                    && is_standard_spec_attributes_path(&stack)
+                {
+                    let attrs = xml_attrs(&start)?;
+                    if attrs
+                        .get("LONG-NAME")
+                        .is_some_and(|name| name.eq_ignore_ascii_case("ReqIF.ForeignDeleted"))
+                    {
+                        if let Some(id) = attrs.get("IDENTIFIER") {
+                            deleted_definitions.insert(id.clone());
+                        }
+                    }
+                }
+                stack.push(name);
+            }
+            Event::Empty(start) => {
+                if start.local_name().as_ref() == "ATTRIBUTE-DEFINITION-BOOLEAN"
+                    && is_standard_spec_attributes_path(&stack)
+                {
+                    let attrs = xml_attrs(&start)?;
+                    if attrs
+                        .get("LONG-NAME")
+                        .is_some_and(|name| name.eq_ignore_ascii_case("ReqIF.ForeignDeleted"))
+                    {
+                        if let Some(id) = attrs.get("IDENTIFIER") {
+                            deleted_definitions.insert(id.clone());
+                        }
+                    }
+                }
+            }
+            Event::End(_) => {
+                stack.pop();
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if deleted_definitions.is_empty() {
+        return Ok(());
+    }
+
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().check_end_names = true;
+    let mut stack = Vec::<String>::new();
+    let mut current: Option<RawBooleanAttribute> = None;
+    loop {
+        match reader
+            .read_event()
+            .map_err(|error| ImportFailure::refused("reqif.xml-invalid", error.to_string()))?
+        {
+            Event::Start(start) => {
+                let name = start.local_name().as_ref().to_owned();
+                match name.as_str() {
+                    "ATTRIBUTE-VALUE-BOOLEAN"
+                        if path_matches(
+                            &stack,
+                            &[
+                                "REQ-IF",
+                                "CORE-CONTENT",
+                                "REQ-IF-CONTENT",
+                                "SPEC-OBJECTS",
+                                "SPEC-OBJECT",
+                                "VALUES",
+                            ],
+                        ) =>
+                    {
+                        let attrs = xml_attrs(&start)?;
+                        current = Some(RawBooleanAttribute {
+                            definition_id: String::new(),
+                            value: attrs.get("THE-VALUE").cloned().unwrap_or_default(),
+                            capture: None,
+                        });
+                    }
+                    "ATTRIBUTE-DEFINITION-BOOLEAN-REF"
+                        if current.is_some()
+                            && path_matches(
+                                &stack,
+                                &[
+                                    "REQ-IF",
+                                    "CORE-CONTENT",
+                                    "REQ-IF-CONTENT",
+                                    "SPEC-OBJECTS",
+                                    "SPEC-OBJECT",
+                                    "VALUES",
+                                    "ATTRIBUTE-VALUE-BOOLEAN",
+                                    "DEFINITION",
+                                ],
+                            ) =>
+                    {
+                        if let Some(value) = current.as_mut() {
+                            value.capture = Some(BooleanCapture::Definition);
+                        }
+                    }
+                    "THE-VALUE"
+                        if current.is_some()
+                            && path_matches(
+                                &stack,
+                                &[
+                                    "REQ-IF",
+                                    "CORE-CONTENT",
+                                    "REQ-IF-CONTENT",
+                                    "SPEC-OBJECTS",
+                                    "SPEC-OBJECT",
+                                    "VALUES",
+                                    "ATTRIBUTE-VALUE-BOOLEAN",
+                                ],
+                            ) =>
+                    {
+                        if let Some(value) = current.as_mut() {
+                            value.capture = Some(BooleanCapture::Value);
+                        }
+                    }
+                    _ => {}
+                }
+                stack.push(name);
+            }
+            Event::Text(text) => {
+                if let Some(value) = current.as_mut() {
+                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
+                    let decoded = quick_xml::escape::unescape(&decoded).map_err(|error| {
+                        ImportFailure::refused("reqif.xml-text", error.to_string())
+                    })?;
+                    match value.capture {
+                        Some(BooleanCapture::Definition) => value.definition_id.push_str(&decoded),
+                        Some(BooleanCapture::Value) => value.value.push_str(&decoded),
+                        None => {}
+                    }
+                }
+            }
+            Event::End(end) => {
+                match end.local_name().as_ref() {
+                    "ATTRIBUTE-DEFINITION-BOOLEAN-REF" | "THE-VALUE" => {
+                        if let Some(value) = current.as_mut() {
+                            value.capture = None;
+                        }
+                    }
+                    "ATTRIBUTE-VALUE-BOOLEAN" => {
+                        if let Some(value) = current.take()
+                            && deleted_definitions.contains(value.definition_id.trim())
+                            && value.value.trim().eq_ignore_ascii_case("true")
+                        {
+                            return Err(ImportFailure::refused(
+                                "reqif.tombstone-refused",
+                                "ReqIF.ForeignDeleted is set to true",
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+                stack.pop();
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn validate_element_namespace(start: &BytesStart<'_>) -> Result<(), ImportFailure> {
     if start.name().as_ref().contains(':') {
         return Err(ImportFailure::refused(
@@ -1358,6 +1553,26 @@ fn path_matches(stack: &[String], expected: &[&str]) -> bool {
             .iter()
             .zip(expected)
             .all(|(actual, expected)| actual == expected)
+}
+
+fn is_standard_spec_attributes_path(stack: &[String]) -> bool {
+    stack.len() == 6
+        && stack[0] == "REQ-IF"
+        && stack[1] == "CORE-CONTENT"
+        && stack[2] == "REQ-IF-CONTENT"
+        && stack[3] == "SPEC-TYPES"
+        && matches!(
+            stack[4].as_str(),
+            "SPEC-OBJECT-TYPE" | "SPEC-RELATION-TYPE" | "SPECIFICATION-TYPE"
+        )
+        && stack[5] == "SPEC-ATTRIBUTES"
+}
+
+fn is_standard_string_default_path(stack: &[String]) -> bool {
+    stack.len() == 8
+        && is_standard_spec_attributes_path(&stack[..6])
+        && stack[6] == "ATTRIBUTE-DEFINITION-STRING"
+        && stack[7] == "DEFAULT-VALUE"
 }
 
 fn valid_reqif_identifier(value: &str) -> bool {
@@ -1944,31 +2159,52 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ImportFailure> {
         .map_err(|error| ImportFailure::refused("reqif.write-failed", error.to_string()))
 }
 fn markdown_cell(text: &str) -> String {
-    markdown_text(text)
+    text.replace('|', "\\|")
 }
 fn markdown_text(text: &str) -> String {
-    let mut rendered = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '&' => rendered.push_str("&amp;"),
-            '<' => rendered.push_str("&lt;"),
-            '>' => rendered.push_str("&gt;"),
-            '\n' => rendered.push_str("&#10;"),
-            '\r' => rendered.push_str("&#13;"),
-            value if value.is_ascii_punctuation() => {
-                rendered.push('\\');
-                rendered.push(value);
-            }
-            value => rendered.push(value),
-        }
-    }
-    rendered
+    text.to_owned()
 }
 fn round_trippable_text(text: &str) -> bool {
     text.trim() == text
-        && text.chars().all(|character| {
-            !character.is_control() && character != '\u{2028}' && character != '\u{2029}'
+        && !text.chars().any(|character| {
+            character.is_control()
+                || matches!(
+                    character,
+                    '\u{2028}' | '\u{2029}' | '<' | '>' | '`' | '*' | '_' | '[' | ']' | '\\' | '~'
+                )
         })
+        && !contains_html_entity(text)
+        && !text.starts_with('#')
+        && !text.starts_with('>')
+        && !text.starts_with("- ")
+        && !text.starts_with("+ ")
+        && !text.starts_with("---")
+        && !starts_ordered_list(text)
+}
+fn contains_html_entity(text: &str) -> bool {
+    text.match_indices('&').any(|(index, _)| {
+        let Some(semicolon) = text[index + 1..].find(';') else {
+            return false;
+        };
+        let entity = &text[index + 1..index + 1 + semicolon];
+        semicolon <= 32
+            && !entity.is_empty()
+            && entity
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '#')
+    })
+}
+fn starts_ordered_list(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let digits = bytes
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    digits > 0
+        && bytes
+            .get(digits)
+            .is_some_and(|marker| matches!(*marker, b'.' | b')'))
+        && bytes.get(digits + 1) == Some(&b' ')
 }
 fn managed_suffix(text: &str) -> Option<String> {
     let end = text.find(END_MARKER)? + END_MARKER.len();
@@ -2126,15 +2362,72 @@ mod tests {
     #[trace("FR-254-AC-1", "FR-254-AC-6")]
     fn accepts_standard_reqif_object_type_definition_path_and_rejects_old_path() {
         assert!(parse_source_items(xml().as_bytes(), &mapping()).is_ok());
-        let old_path = xml().replace(
-            "<REQ-IF-CONTENT><SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\">",
-            "<SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\">",
-        );
+        let old_path = xml()
+            .replace("<SPEC-TYPES>", "")
+            .replace("</SPEC-TYPES>", "");
         assert_eq!(
             parse_source_items(old_path.as_bytes(), &mapping())
                 .expect_err("the nonstandard definition path is refused")
                 .code,
             "reqif.definition-location"
+        );
+    }
+
+    #[test]
+    #[trace("FR-254-AC-1", "FR-254-AC-6")]
+    fn ignores_standard_unrelated_and_default_reqif_definitions() {
+        let source = xml()
+            .replace(
+                "</SPEC-TYPES>",
+                "<SPEC-RELATION-TYPE IDENTIFIER=\"relation-type-1\"><SPEC-ATTRIBUTES><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"relation-note-1\" LONG-NAME=\"Relation note\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING THE-VALUE=\"unrelated default\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES></SPEC-RELATION-TYPE></SPEC-TYPES>",
+            )
+            .replacen(
+                "</SPEC-ATTRIBUTES>",
+                "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"flag-1\" LONG-NAME=\"Default flag\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-BOOLEAN><ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"extra-1\" LONG-NAME=\"Unused string\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-STRING THE-VALUE=\"fallback\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-STRING></SPEC-ATTRIBUTES>",
+                1,
+            )
+            .replace(
+                "<VALUES>",
+                "<VALUES><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>flag-1</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION></ATTRIBUTE-VALUE-BOOLEAN><ATTRIBUTE-VALUE-STRING THE-VALUE=\"unused\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>extra-1</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>",
+            );
+        let parsed = parse_source_items(source.as_bytes(), &mapping())
+            .expect("unrelated standard ReqIF definitions do not prevent mapped import");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].content.title, "A requirement");
+    }
+
+    #[test]
+    #[trace("FR-254-AC-5")]
+    fn refuses_explicit_reqif_deletion_marker() {
+        let source = xml().replace(
+            "<SPEC-OBJECT IDENTIFIER=\"item-1\"",
+            "<SPEC-OBJECT IDENTIFIER=\"item-1\" IS-DELETED=\"true\"",
+        );
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect_err("explicit deletion marker is refused")
+                .code,
+            "reqif.tombstone-refused"
+        );
+    }
+
+    #[test]
+    #[trace("FR-254-AC-5")]
+    fn refuses_standard_reqif_foreign_deleted_attribute() {
+        let source = xml()
+            .replace(
+                "</SPEC-ATTRIBUTES>",
+                "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"foreign-deleted-1\" LONG-NAME=\"ReqIF.ForeignDeleted\"><DEFAULT-VALUE><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"false\"/></DEFAULT-VALUE></ATTRIBUTE-DEFINITION-BOOLEAN></SPEC-ATTRIBUTES>",
+            )
+            .replace(
+                "<VALUES>",
+                "<VALUES><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"true\"><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>foreign-deleted-1</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION></ATTRIBUTE-VALUE-BOOLEAN>",
+            );
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect_err("ReqIF.ForeignDeleted tombstones are refused")
+                .code,
+            "reqif.tombstone-refused"
         );
     }
 
@@ -2281,15 +2574,20 @@ mod tests {
 
     #[test]
     #[trace("FR-254-AC-7")]
-    fn escapes_markdown_delimiters_without_changing_plain_text() {
-        assert_eq!(
-            markdown_text("a | b & <c> *d*"),
-            "a \\| b &amp; &lt;c&gt; \\*d\\*"
-        );
+    fn escapes_table_delimiters_and_refuses_markup_structure() {
+        assert_eq!(markdown_cell("a | b"), "a \\| b");
+        assert_eq!(markdown_text("a | b"), "a | b");
+        assert!(round_trippable_text("a | b & c"));
+        assert!(round_trippable_text("a & b"));
+        assert!(!round_trippable_text("a &amp; b"));
         assert!(!round_trippable_text("line\nbreak"));
         assert!(!round_trippable_text(" trailing"));
         assert!(!round_trippable_text("trailing "));
         assert!(!round_trippable_text("first\u{2028}second"));
+        assert!(!round_trippable_text("<source>"));
+        assert!(!round_trippable_text("*emphasis*"));
+        assert!(!round_trippable_text("`code`"));
+        assert!(!round_trippable_text("1. ordered list"));
     }
 
     #[test]

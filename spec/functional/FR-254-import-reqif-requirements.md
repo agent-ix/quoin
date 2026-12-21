@@ -56,11 +56,14 @@ provenance digest.
   `ATTRIBUTE-VALUE-STRING/DEFINITION/ATTRIBUTE-DEFINITION-STRING-REF` path.
   It SHALL read standard ReqIF string content from the `THE-VALUE` attribute
   on `ATTRIBUTE-VALUE-STRING`, and SHALL also accept the nested `THE-VALUE`
-  element encoding.
+  element encoding. Standard definitions unrelated to this mapping and their
+  typed default values SHALL be ignored without preventing an import.
   ReqIF elements SHALL remain in that namespace throughout the document;
   prefixed element names and namespace resets are refused.
   String definitions SHALL be under
-  `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES`.
+  a `SPEC-ATTRIBUTES` section under a standard `SPEC-OBJECT-TYPE`,
+  `SPEC-RELATION-TYPE`, or `SPECIFICATION-TYPE` in
+  `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES`.
   imported objects SHALL be direct children of
   `CORE-CONTENT/REQ-IF-CONTENT/SPEC-OBJECTS`.
 - The importer SHALL reject DTDs, external entities and external-resource
@@ -68,7 +71,9 @@ provenance digest.
   XML nesting deeper than 64, or a selected attribute value above 64 KiB.
   The importer SHALL treat ReqIF values as data. The importer SHALL reject a
   batch before writes when a source value cannot round-trip through generated
-  Markdown without changing its parsed text. Values with line separators or
+  Markdown without changing its parsed text. Acceptance-criterion table
+  separators SHALL be escaped; values that would create unsupported HTML or
+  inline Markdown structure SHALL be refused. Values with line separators or
   leading/trailing whitespace SHALL be refused because Markdown can normalize
   those boundaries.
 - The importer SHALL validate the whole selected batch before writing. The
@@ -117,7 +122,9 @@ provenance digest.
   edits inside its owned fields. A scope-wide lock SHALL serialize import, id
   allocation, journal, and file replacement.
 - Partial and complete exports leave absent records untouched. V1 rejects
-  source deletion/tombstones and never removes a local record. Before
+  source deletion/tombstones and never removes a local record. The importer
+  SHALL refuse an explicit object deletion marker (`IS-DELETED`, `IS_DELETED`,
+  `DELETED`, or `ReqIF.ForeignDeleted` set to `true`). Before
   replacing an existing source-owned projection, the importer recomputes the
   current projection digest and refuses if a direct edit changed owned fields.
   Non-source-owned annotations are preserved. Each file replacement is atomic.
@@ -138,12 +145,12 @@ provenance digest.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-254-AC-1 | A schema-shaped ReqIF fixture with definitions under `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES` and nested typed value references imports FR records carrying source namespace, native id/revision kind, pull time, and RFC 8785 canonical mapped digest; a missing native id falls back to the unique ReqIF object identifier. | Test |
+| FR-254-AC-1 | A schema-shaped ReqIF fixture with mapped definitions under `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES`, unrelated standard typed definitions/defaults, and nested typed value references imports FR records carrying source namespace, native id/revision kind, pull time, and RFC 8785 canonical mapped digest; a missing native id falls back to the unique ReqIF object identifier. | Test |
 | FR-254-AC-2 | The importer refuses before writes on missing/duplicate definitions, malformed criteria JSON, empty criteria, duplicate/empty criterion keys, empty text/version, unknown verification, missing mapped revision, missing fields, unsupported kind, unresolved dependency, invalid timestamp, or malformed/duplicate source and transport identities. | Test |
 | FR-254-AC-3 | Reordering and editing source criteria preserve their local criterion ids; a new key allocates a never-used id; removing a key keeps a `Withdrawn` row whose prior test tag is not live coverage. | Test |
 | FR-254-AC-4 | Same identity/native revision/content is a no-op; same revision with changed content conflicts; an older integer revision or source timestamp is refused even when content is unchanged; missing native revision is refused when a prior comparable revision exists; missing later timestamps retain the last known timestamp; a newer revision with identical content updates metadata; changed opaque or digest-fallback content requires explicit acceptance. | Test |
-| FR-254-AC-5 | Partial input leaves absent records unchanged, deletion/tombstones are refused, source-owned frontmatter and marked body edits are refused, post-marker notes survive re-import, and interrupted recovery refuses a file matching neither current nor pending projection. | Test |
+| FR-254-AC-5 | Partial input leaves absent records unchanged, explicitly marked deletion/tombstone objects are refused before writes, source-owned frontmatter and marked body edits are refused, post-marker notes survive re-import, and interrupted recovery refuses a file matching neither current nor pending projection. | Test |
 | FR-254-AC-6 | A ReqIF file with a DTD/external entity, wrong root namespace or typed-definition section, excess bytes, expanded or empty object count, nesting depth, or selected attribute size is refused without resolving external resources or writing files. | Test |
-| FR-254-AC-7 | The importer escapes Markdown and HTML punctuation and preserves source text through Markdown parsing; it refuses values it cannot round-trip without changing parsed text or creating Markdown structure. | Test |
+| FR-254-AC-7 | A pipe-containing criterion round-trips through the Quire matrix with its original text; a value containing inline Markdown or HTML structure is refused before writes. | Test |
 | FR-254-AC-8 | The importer refuses before writes when the installed module lacks the required `external_source` FR schema and mapping; generated fixture records validate with the compatible module. | Test |
 | FR-254-AC-9 | A test tagged to an imported criterion produces a `verifies` relation naming that criterion through normal Quire trace and a matrix binder naming the test source before and after same-revision re-import; the reviewable diff shows a changed source requirement on re-import. | Integration |

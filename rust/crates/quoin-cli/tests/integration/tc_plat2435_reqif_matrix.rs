@@ -82,8 +82,21 @@ fn matrix_criterion<'a>(matrix: &'a Value, id: &str) -> Option<&'a Value> {
     }
 }
 
+/// Requires the compatible ISO module and its declared provider closure. Run
+/// with `IX_SPEC_ARTIFACTS_ISO_MODULE=<module-root>` and
+/// `IX_FILAMENT_MODULES_PATH=<provider-roots>` set, then select this test with
+/// `ix-build run --units 2 --memory 6GB -- cargo test --locked -p quoin-cli reqif -j 4 -- --test-threads=4 --include-ignored`.
 #[test]
-#[trace("FR-254-AC-3", "FR-254-AC-9")]
+#[ignore = "real-module probe; run with IX_SPEC_ARTIFACTS_ISO_MODULE and IX_FILAMENT_MODULES_PATH set, using cargo test --include-ignored"]
+#[trace(
+    "FR-254-AC-2",
+    "FR-254-AC-3",
+    "FR-254-AC-5",
+    "FR-254-AC-6",
+    "FR-254-AC-7",
+    "FR-254-AC-8",
+    "FR-254-AC-9"
+)]
 fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     let repo = tempfile::tempdir().expect("repository fixture");
     let home = tempfile::tempdir().expect("isolated IX home");
@@ -140,11 +153,9 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
                     "IX_REQUIREMENT_KIND" => "FR".to_owned(),
                     "IX_REQUIREMENT_TITLE" => "Imported requirement".to_owned(),
                     "IX_REQUIREMENT_DESCRIPTION" => {
-                        "Description | <source> & *literal* `code`.".to_owned()
+                        "Description | source data & context.".to_owned()
                     }
-                    "IX_REQUIREMENT_WHY" => {
-                        "Rationale | <source> & *literal* `code`.".to_owned()
-                    }
+                    "IX_REQUIREMENT_WHY" => "Rationale | source data & context.".to_owned(),
                     "IX_REQUIREMENT_DEPENDENCIES" => dependencies.to_owned(),
                     "IX_CRITERIA_JSON" => {
                         let criteria = if criterion.is_empty() {
@@ -206,7 +217,7 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         run_quoin(&args, home.path(), root)
     };
     let valid_first = source(
-        "Imported text is visible.",
+        "Imported text | source data & context.",
         "None",
         Some("1"),
         Some("2026-12-21T12:00:00Z"),
@@ -242,6 +253,39 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
                 "transport-revision",
             ),
             "reqif.revision-missing",
+        ),
+        (
+            source(
+                "Imported *emphasis*.",
+                "None",
+                Some("1"),
+                Some("2026-12-21T12:00:00Z"),
+                "transport-markdown",
+            ),
+            "reqif.markdown-unroundtrippable",
+        ),
+        (
+            format!("{}{}", valid_first, " ".repeat(16 * 1024 * 1024 + 1)),
+            "reqif.input-invalid",
+        ),
+        (
+            valid_first.replace(
+                "<SPEC-OBJECT IDENTIFIER=\"transport-1\"",
+                "<SPEC-OBJECT IDENTIFIER=\"transport-1\" IS-DELETED=\"true\"",
+            ),
+            "reqif.tombstone-refused",
+        ),
+        (
+            valid_first
+                .replace(
+                    "</SPEC-ATTRIBUTES>",
+                    "<ATTRIBUTE-DEFINITION-BOOLEAN IDENTIFIER=\"foreign-deleted-1\" LONG-NAME=\"ReqIF.ForeignDeleted\"/></SPEC-ATTRIBUTES>",
+                )
+                .replace(
+                    "<VALUES>",
+                    "<VALUES><ATTRIBUTE-VALUE-BOOLEAN THE-VALUE=\"true\"><DEFINITION><ATTRIBUTE-DEFINITION-BOOLEAN-REF>foreign-deleted-1</ATTRIBUTE-DEFINITION-BOOLEAN-REF></DEFINITION></ATTRIBUTE-VALUE-BOOLEAN>",
+                ),
+            "reqif.tombstone-refused",
         ),
     ] {
         let output = import(&invalid, false);
@@ -405,6 +449,10 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     let before = quire_matrix();
     let before_criterion =
         matrix_criterion(&before, "FR-001-AC-1").expect("imported criterion in Quire matrix");
+    assert_eq!(
+        before_criterion["statement"], "Imported text | source data & context.",
+        "ReqIF text is preserved by Markdown rendering and Quire parsing"
+    );
     assert!(
         before_criterion["binders"]
             .as_array()
@@ -431,6 +479,10 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     let matrix_same = quire_matrix();
     let same_criterion = matrix_criterion(&matrix_same, "FR-001-AC-1")
         .expect("same-revision criterion in Quire matrix");
+    assert_eq!(
+        same_criterion["statement"],
+        "Imported text | source data & context."
+    );
     assert!(
         same_criterion["binders"]
             .as_array()
@@ -439,7 +491,7 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
             .any(|binder| binder["path"] == "src/lib.rs")
     );
     let missing_timestamp = source(
-        "Imported text is visible.",
+        "Imported text | source data & context.",
         "None",
         Some("2"),
         None,
@@ -468,11 +520,11 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         "item_id": "native-item-1",
         "requirement_kind": "FR",
         "title": "Imported requirement",
-        "description": "Description | <source> & *literal* `code`.",
-        "why": "Rationale | <source> & *literal* `code`.",
+        "description": "Description | source data & context.",
+        "why": "Rationale | source data & context.",
         "dependencies": [],
         "criteria": [
-            {"key":"accept", "text":"Imported text is visible.", "verification":"Test"},
+            {"key":"accept", "text":"Imported text | source data & context.", "verification":"Test"},
             {"key":"support", "text":"Supporting imported criterion.", "verification":"Test"}
         ]
     });
