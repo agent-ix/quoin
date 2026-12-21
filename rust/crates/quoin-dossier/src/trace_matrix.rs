@@ -18,6 +18,16 @@ use crate::{
 };
 use crate::{RelationshipDirection, TraceMatrixProfile, TraceRelationship, TraceRole, TraceSource};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedRelation {
+    source: String,
+    target: String,
+    name: String,
+    source_repo: Option<String>,
+    target_repo: Option<String>,
+    references: Vec<String>,
+}
+
 pub(crate) struct TraceMatrixGenerator {
     source: Arc<dyn MatrixSource>,
     profile: Option<Arc<TraceMatrixProfile>>,
@@ -74,6 +84,8 @@ impl Generator for TraceMatrixGenerator {
         }
         match &self.profile {
             Some(profile) => {
+                let own_package = quoin_config::package_from_git_config(&inputs.scope);
+                let relations = read_resolved_relations(&inputs.scope, own_package.as_deref())?;
                 let transfer = inputs
                     .release_verify
                     .as_ref()
@@ -90,7 +102,8 @@ impl Generator for TraceMatrixGenerator {
                     profile,
                     transfer.as_ref(),
                     snapshot.as_ref(),
-                    quoin_config::package_from_git_config(&inputs.scope),
+                    &relations,
+                    own_package,
                 ))
             }
             None => Ok(render(&matrix, &corpus.documents)),
@@ -111,6 +124,7 @@ fn render_profile(
     profile: &TraceMatrixProfile,
     transfer: Option<&serde_json::Value>,
     snapshot: Option<&crate::release_snapshot::ReleaseSnapshot>,
+    relations: &[ResolvedRelation],
     own_package: Option<String>,
 ) -> Generated {
     let mut body = format!("# {}\n\n", line(&profile.name));
@@ -143,6 +157,7 @@ fn render_profile(
                     TraceRole::UserNeed,
                     input,
                     need,
+                    relations,
                     own_package.as_deref(),
                 )
             })
@@ -175,6 +190,7 @@ fn render_profile(
                     TraceRole::UserNeed,
                     input,
                     need,
+                    relations,
                     own_package.as_deref(),
                 ) {
                     let _ = writeln!(body, "Trace: {}", line(&evidence));
@@ -199,20 +215,13 @@ fn render_profile(
                         "- {}: no design output reference",
                         line(&criterion.id)
                     );
+                    gaps.push(trace_gap(
+                        &criterion.id,
+                        format!("{} has no associated design output", criterion.id),
+                    ));
                 } else {
                     let _ = writeln!(body, "- {}: {}", line(&criterion.id), line(&elements));
                 }
-            }
-            if requirement
-                .criteria
-                .iter()
-                .all(|criterion| design_cell(requirement, criterion).is_empty())
-            {
-                body.push_str("No design output is associated.\n\n");
-                gaps.push(trace_gap(
-                    &input.id,
-                    format!("{} has no associated design output", input.id),
-                ));
             }
             for block in requirement.design.iter().flatten() {
                 let check = block
@@ -303,6 +312,7 @@ fn render_profile(
                     TraceRole::DesignInput,
                     review,
                     input,
+                    relations,
                     own_package.as_deref(),
                 ) || has_role_link(
                     profile,
@@ -310,6 +320,7 @@ fn render_profile(
                     TraceRole::DesignReview,
                     input,
                     review,
+                    relations,
                     own_package.as_deref(),
                 )
             })
@@ -323,6 +334,28 @@ fn render_profile(
         } else {
             for review in linked_reviews {
                 let _ = writeln!(body, "- {}", line(&review.id));
+                for evidence in relationship_evidence(
+                    profile,
+                    TraceRole::DesignReview,
+                    TraceRole::DesignInput,
+                    review,
+                    input,
+                    relations,
+                    own_package.as_deref(),
+                ) {
+                    let _ = writeln!(body, "Trace: {}", line(&evidence));
+                }
+                for evidence in relationship_evidence(
+                    profile,
+                    TraceRole::DesignInput,
+                    TraceRole::DesignReview,
+                    input,
+                    review,
+                    relations,
+                    own_package.as_deref(),
+                ) {
+                    let _ = writeln!(body, "Trace: {}", line(&evidence));
+                }
             }
             body.push('\n');
         }
@@ -373,6 +406,37 @@ fn render_profile(
                 gaps.push(trace_gap(
                     &criterion.id,
                     format!("{} has no trace-tagged validation source", criterion.id),
+                ));
+            }
+        }
+    }
+    for input in &design_inputs {
+        for need in user_needs.iter().filter(|need| {
+            has_role_link(
+                profile,
+                TraceRole::DesignInput,
+                TraceRole::UserNeed,
+                input,
+                need,
+                relations,
+                own_package.as_deref(),
+            )
+        }) {
+            let has_validation = matrix
+                .requirements
+                .iter()
+                .find(|requirement| requirement.id == need.id)
+                .is_some_and(|requirement| {
+                    requirement.criteria.iter().any(|criterion| {
+                        role_kinds(profile, TraceRole::Validation)
+                            .iter()
+                            .any(|kind| criterion.id.starts_with(&format!("{kind}-")))
+                    })
+                });
+            if !has_validation {
+                gaps.push(trace_gap(
+                    &need.id,
+                    format!("linked user need {} has no validation criterion", need.id),
                 ));
             }
         }
@@ -457,56 +521,43 @@ fn has_role_link(
     to_role: TraceRole,
     from: &Document,
     to: &Document,
+    relations: &[ResolvedRelation],
     own_package: Option<&str>,
 ) -> bool {
     profile.relationships.iter().any(|selector| {
         selector.from == from_role
             && selector.to == to_role
-            && relationship_exists(selector, from, to, own_package)
+            && matching_relation(selector, from, to, relations, own_package).is_some()
     })
 }
 
-fn relationship_exists(
+fn matching_relation<'a>(
     selector: &TraceRelationship,
     from: &Document,
     to: &Document,
+    relations: &'a [ResolvedRelation],
     own_package: Option<&str>,
-) -> bool {
+) -> Option<&'a ResolvedRelation> {
     let (source, target) = match selector.direction {
         RelationshipDirection::SourceToTarget => (from, to),
         RelationshipDirection::TargetToSource => (to, from),
     };
-    source
-        .frontmatter
-        .get("relationships")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|relationships| {
-            relationships.iter().any(|relationship| {
-                let name = relationship.get("type").and_then(serde_json::Value::as_str);
-                let endpoint = relationship
-                    .get("target")
-                    .and_then(serde_json::Value::as_str);
-                name == Some(selector.name.as_str())
-                    && endpoint
-                        .is_some_and(|endpoint| endpoint_matches(endpoint, &target.id, own_package))
+    relations.iter().find(|relation| {
+        relation.name == selector.name
+            && relation.source == source.id
+            && relation.target == target.id
+            && relation.source_repo.as_deref().is_none_or(|repo| {
+                own_package.is_some_and(|package| repo.eq_ignore_ascii_case(package))
             })
-        })
-}
-
-fn endpoint_matches(endpoint: &str, target_id: &str, own_package: Option<&str>) -> bool {
-    if endpoint == target_id {
-        return true;
-    }
-    let Some(rest) = endpoint.strip_prefix("ix://") else {
-        return false;
-    };
-    let Some(package) = own_package else {
-        return false;
-    };
-    let Some((endpoint_package, id)) = rest.rsplit_once('/') else {
-        return false;
-    };
-    id == target_id && endpoint_package.eq_ignore_ascii_case(package)
+            && relation.target_repo.as_deref().is_none_or(|repo| {
+                own_package.is_some_and(|package| repo.eq_ignore_ascii_case(package))
+            })
+            && (own_package.is_some()
+                || relation
+                    .references
+                    .iter()
+                    .any(|reference| reference == &relation.target))
+    })
 }
 
 fn relationship_evidence(
@@ -515,6 +566,7 @@ fn relationship_evidence(
     to_role: TraceRole,
     from: &Document,
     to: &Document,
+    relations: &[ResolvedRelation],
     own_package: Option<&str>,
 ) -> Vec<String> {
     profile
@@ -526,23 +578,54 @@ fn relationship_evidence(
                 RelationshipDirection::SourceToTarget => (from, to),
                 RelationshipDirection::TargetToSource => (to, from),
             };
-            source
-                .frontmatter
-                .get("relationships")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .find_map(|relationship| {
-                    let name = relationship.get("type").and_then(serde_json::Value::as_str);
-                    let endpoint = relationship
-                        .get("target")
-                        .and_then(serde_json::Value::as_str)?;
-                    (name == Some(selector.name.as_str())
-                        && endpoint_matches(endpoint, &target.id, own_package))
-                    .then(|| format!("{} --{}--> {}", source.id, selector.name, endpoint))
-                })
+            let relation = matching_relation(selector, from, to, relations, own_package)?;
+            let source_id = qualified_id(&relation.source, relation.source_repo.as_deref());
+            let target_id =
+                relation.references.first().cloned().unwrap_or_else(|| {
+                    qualified_id(&relation.target, relation.target_repo.as_deref())
+                });
+            Some(format!(
+                "{source_id} --{} ({:?})--> {target_id}",
+                selector.name, selector.direction
+            ))
         })
         .collect()
+}
+
+fn qualified_id(id: &str, repository: Option<&str>) -> String {
+    repository.map_or_else(
+        || id.to_owned(),
+        |repository| format!("ix://{repository}/{id}"),
+    )
+}
+
+fn read_resolved_relations(
+    scope: &std::path::Path,
+    own_package: Option<&str>,
+) -> Result<Vec<ResolvedRelation>, SourceFailure> {
+    let document_root = scope.join("spec");
+    let mut spec = quire_rs::Spec::from_path(&document_root);
+    if let Some(package) = own_package {
+        spec = spec
+            .with_bundle_package(package)
+            .map_err(|error| SourceFailure {
+                source: "requirements relationships".to_owned(),
+                detail: error.to_string(),
+            })?;
+    }
+    Ok(spec
+        .edges()
+        .iter()
+        .filter(|edge| edge.resolution == quire_rs::corpus::Resolution::Resolved)
+        .map(|edge| ResolvedRelation {
+            source: edge.source.clone(),
+            target: edge.target.clone(),
+            name: edge.edge_type.clone(),
+            source_repo: edge.source_repo.clone(),
+            target_repo: edge.target_repo.clone(),
+            references: edge.references.clone(),
+        })
+        .collect())
 }
 
 fn role_kinds(profile: &TraceMatrixProfile, role: TraceRole) -> Vec<&str> {
@@ -861,6 +944,30 @@ mod tests {
         }
     }
 
+    fn resolved_relations(documents: &[Document]) -> Vec<ResolvedRelation> {
+        documents
+            .iter()
+            .flat_map(|document| {
+                document.edges.iter().map(|(endpoint, name)| {
+                    let (target, target_repo) = endpoint
+                        .strip_prefix("ix://")
+                        .and_then(|rest| rest.rsplit_once('/'))
+                        .map_or((endpoint.clone(), None), |(repo, id)| {
+                            (id.to_owned(), Some(repo.to_owned()))
+                        });
+                    ResolvedRelation {
+                        source: document.id.clone(),
+                        target,
+                        name: name.clone(),
+                        source_repo: target_repo.clone(),
+                        target_repo,
+                        references: vec![endpoint.clone()],
+                    }
+                })
+            })
+            .collect()
+    }
+
     fn requirement(id: &str, criticality: Option<&str>) -> Document {
         classed(id, criticality, Some("class-1"))
     }
@@ -1149,12 +1256,14 @@ mod tests {
                 vec![("FR-other".to_owned(), "reviews".to_owned())],
             ),
         ];
+        let relations = resolved_relations(&documents);
         let generated = render_profile(
             &profile_matrix(true),
             &documents,
             &profile(),
             None,
             None,
+            &relations,
             Some("example/project".to_owned()),
         );
         assert!(generated.body.contains("User need: StR-1"));
@@ -1173,7 +1282,12 @@ mod tests {
         assert!(
             generated
                 .body
-                .contains("FR-1 --satisfies--> ix://example/project/StR-1")
+                .contains("FR-1 --satisfies (SourceToTarget)--> ix://example/project/StR-1")
+        );
+        assert!(
+            generated
+                .body
+                .contains("Review-1 --reviews (SourceToTarget)--> FR-1")
         );
         assert!(!generated.body.contains("Review-2"));
         assert!(
@@ -1204,12 +1318,14 @@ mod tests {
                 vec![("StR-1".to_owned(), "satisfies".to_owned())],
             ),
         ];
+        let relations = resolved_relations(&documents);
         let generated = render_profile(
             &profile_matrix(false),
             &documents,
             &profile(),
             None,
             None,
+            &relations,
             None,
         );
         assert!(generated.body.contains("tests/verify.c:4 verifies_input"));
@@ -1230,12 +1346,14 @@ mod tests {
                 vec![("FR-99".to_owned(), "reviews".to_owned())],
             ),
         ];
+        let relations = resolved_relations(&documents);
         let generated = render_profile(
             &empty_profile_matrix(),
             &documents,
             &profile(),
             None,
             None,
+            &relations,
             None,
         );
         assert!(generated.body.contains("No matrix output is available"));
@@ -1243,5 +1361,58 @@ mod tests {
         assert!(generated.gaps.iter().any(|gap| {
             gap.gap_kind == GapKind::TraceLinkMissing && gap.detail.contains("no matrix output")
         }));
+    }
+
+    #[trace("FR-249-AC-3")]
+    #[test]
+    fn resolved_relationships_reject_foreign_qualified_id_collisions() {
+        let work = tempfile::tempdir().unwrap();
+        let spec = work.path().join("spec");
+        std::fs::create_dir_all(&spec).unwrap();
+        std::fs::write(
+            spec.join("StR-1.md"),
+            "---\nid: StR-1\ntype: StR\n---\n# Need\n",
+        )
+        .unwrap();
+        std::fs::write(
+            spec.join("FR-1.md"),
+            "---\nid: FR-1\ntype: FR\nrelationships:\n  - target: ix://example/project/StR-1\n    type: satisfies\n---\n# Input\n",
+        )
+        .unwrap();
+        std::fs::write(
+            spec.join("FR-2.md"),
+            "---\nid: FR-2\ntype: FR\nrelationships:\n  - target: ix://outside/repo/StR-1\n    type: satisfies\n---\n# Input\n",
+        )
+        .unwrap();
+        let relations = read_resolved_relations(work.path(), Some("example/project")).unwrap();
+        assert_eq!(relations.len(), 1);
+        assert_eq!(relations[0].source, "FR-1");
+        assert_eq!(relations[0].references, ["ix://example/project/StR-1"]);
+    }
+
+    #[trace("FR-249-AC-2")]
+    #[test]
+    fn default_generator_output_matches_the_legacy_renderer() {
+        struct TestMatrix(MatrixOutput);
+        impl MatrixSource for TestMatrix {
+            fn matrix(&self, _inputs: &Inputs) -> Result<MatrixOutput, SourceFailure> {
+                Ok(self.0.clone())
+            }
+        }
+
+        let work = tempfile::tempdir().unwrap();
+        let scope = work.path().join("scope");
+        std::fs::create_dir_all(scope.join("spec")).unwrap();
+        let module = work.path().join("module");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("manifest.yaml"), "name: default-parity\n").unwrap();
+        let matrix = matrix();
+        let mut inputs = crate::testing::inputs();
+        inputs.scope = scope;
+        inputs.modules = vec![module];
+        let generator = TraceMatrixGenerator::new(Arc::new(TestMatrix(matrix.clone())));
+        let actual = generator.generate(&inputs).unwrap();
+        let expected = render(&matrix, &[]);
+        assert_eq!(actual, expected);
     }
 }
