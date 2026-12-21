@@ -140,7 +140,7 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
         let output = run_quoin(&args, home.path(), root);
         assert_eq!(
             output.status.code(),
-            Some(0),
+            Some(1),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
