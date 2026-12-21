@@ -38,13 +38,14 @@ description (`device-description`, `DOS-DEV`), specified in
 [FR-232](./FR-232-dossier-device-description.md). The records-of-processing document is
 `records-of-processing` (`DOS-ROP`), specified in [FR-207](./FR-207-dossier-records-of-processing-content.md).
 The security controls document is `security-controls` (`DOS-SEC`), specified in
-[FR-249](./FR-249-dossier-security-controls.md).
+[FR-249](./FR-249-dossier-security-controls.md). The approval trail document is `approval-trail`
+(`DOS-APPR`), specified in [FR-250](./FR-250-dossier-approval-trail.md).
 A document kind becomes selectable for generation when its generator is registered; the command frame can ship before later
 generators. `records-of-processing` carries no version in its own content; `generate`, `check` and `export` all accept it, `generate` and `check` need no `--version` for it, and `export` takes its identity from `--release`: an unfiltered `export` includes it only when `--release` is given, and an explicit selection of it needs `--release`.
 
 ## Inputs
 
-- `generate [--doc <registered-kind>]... [--out <DIR>] [--scope <DIR>] [--module <PATH>]... [--clause-binding <PATH>]... [--pack <PACK>] [--soup-binding <PATH>] [--soup-records <DIR>] [--soup-support <PATH>] [--snapshot <PATH>] [--release-verify <PATH>] [--as-of <RFC-3339>] [--version <TEXT>] [--json]`. `--module` names the module roots; without it modules are chosen as [Module selection](#module-selection) states. `--scope` is the common source selector for anomaly, risk, threat-model, product, software and device records. In addition, `--scope` selects the `dossier/sources/` JSON records defined by [FR-233](./FR-233-dossier-product-source-record-contract.md) and the architecture records `part`, `port`, `connection`, `allocation`, and architecture decision records used by [FR-231](./FR-231-dossier-software-design-specification.md). The SOUP and release flags supply their separate sources. `records-of-processing` does not use `--version`.
+- `generate [--doc <registered-kind>]... [--out <DIR>] [--scope <DIR>] [--module <PATH>]... [--clause-binding <PATH>]... [--pack <PACK>] [--soup-binding <PATH>] [--soup-records <DIR>] [--soup-support <PATH>] [--snapshot <PATH>] [--release-verify <PATH>] [--approval-trail <PATH>]... [--as-of <RFC-3339>] [--version <TEXT>] [--json]`. `--module` names the module roots; without it modules are chosen as [Module selection](#module-selection) states. `--scope` is the common source selector for anomaly, risk, threat-model, product, software and device records. In addition, `--scope` selects the `dossier/sources/` JSON records defined by [FR-233](./FR-233-dossier-product-source-record-contract.md) and the architecture records `part`, `port`, `connection`, `allocation`, and architecture decision records used by [FR-231](./FR-231-dossier-software-design-specification.md). The SOUP, release and approval-trail flags supply their separate sources. `records-of-processing` does not use `--version`.
 - `check` takes the same selectors as `generate`, including `records-of-processing`.
 - `export --to pdf|docx --output <PATH>` takes the selectors for exportable kinds, including `records-of-processing`, and also `[--release <TAG>] [--approval <PATH>]... [--template <PATH>] [--quire <PATH>]`.
 
@@ -112,7 +113,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 
 ### Sources and failure
 
-- A source is one of the record readers named in FR-192 to FR-207 or FR-233: `requirements`, `design-join`, `design-matrix`, `systems-records`, `matrix`, `discharge`, `soup-report`, `anomaly-report`, `risk-summary`, `risk-advise`, `acceptability-policy`, `release-snapshot`, `release-verify`, `threat-model-records`, `flow-findings`, `processing-activities`, `modules` (the module selection), and product-source JSON records. A source is a library operation of the Quoin workspace or an explicitly supplied EA result and gives the same result as its named source command, except as FR-195 states for approval-class clauses.
+- A source is one of the record readers named in FR-192 to FR-207 or FR-233: `requirements`, `design-join`, `design-matrix`, `systems-records`, `matrix`, `discharge`, `soup-report`, `anomaly-report`, `risk-summary`, `risk-advise`, `acceptability-policy`, `release-snapshot`, `release-verify`, `approval-trail`, `threat-model-records`, `flow-findings`, `processing-activities`, `modules` (the module selection), and product-source JSON records. A source is a library operation of the Quoin workspace or an explicitly supplied EA result and gives the same result as its named source command, except as FR-195 states for approval-class clauses.
 - `generate`, `check` and `export` SHALL compute every selected document in memory before they write or compare anything.
 - If a source fails, the command SHALL exit 3, SHALL name the failed source and its error in `source_failure`, and SHALL write nothing.
 - The `threat-model` and `records-of-processing` flow findings SHALL fail their source when an archetype or manifest of a selected module does not load. An advisory module-load diagnostic, such as `UnknownEdgeType` or `semantic.unused-import`, SHALL NOT fail the source.
@@ -124,7 +125,7 @@ The documents that read record types from modules are `srs`, `architecture`, `tr
 - Quoin SHALL compare ids in dossier order: an id is split at `-` into segments; two segments of ASCII digits compare by numeric value, any other two segments compare by byte value, a digit segment sorts before a non-digit segment, and an id that is a prefix of another sorts first. `FR-99` sorts before `FR-100`, and `FR-100-AC-2` before `FR-100-AC-10`.
 - Quoin SHALL sort gaps by the key (requirement id, criterion id, element id, clause id, gap kind position), where an absent id sorts first and the gap kind position is the position of the kind in the closed list below.
 - A gap that names a part, a connection, a sink, a threat, a referenced source record, or a software item uses that id as its element id.
-- A gap with no id (`no_requirements`, `design_relations_unavailable`, `no_clause_binding`, `no_threat_model`, `no_software_description_source`, `no_documentation_level_decision`, `no_software_design_source`, `no_device_description_source`, `no_processing_activity`, `no_overall_evaluation`, `design_relation_dropped`, `no_security_control`, `no_audit_event`) sorts before gaps that name an id.
+- A gap with no id (`no_requirements`, `design_relations_unavailable`, `no_clause_binding`, `no_threat_model`, `no_software_description_source`, `no_documentation_level_decision`, `no_software_design_source`, `no_device_description_source`, `no_processing_activity`, `no_overall_evaluation`, `design_relation_dropped`, `no_security_control`, `no_audit_event`, `no_approval_trail_input`) sorts before gaps that name an id.
 
 ### Document set
 

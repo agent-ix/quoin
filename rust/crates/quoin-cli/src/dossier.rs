@@ -107,6 +107,11 @@ fn selectors(command: Command) -> Command {
             "FILE",
             "EA release-verify result for release-record",
         ))
+        .arg(many(
+            "approval-trail",
+            "FILE",
+            "EA approval-trail result for approval-trail, one per record; repeat to add",
+        ))
         .arg(
             one(
                 "pack",
@@ -569,6 +574,7 @@ fn execute(
         soup_support: text(arguments, "soup-support").map(PathBuf::from),
         snapshot: text(arguments, "snapshot").map(PathBuf::from),
         release_verify: text(arguments, "release-verify").map(PathBuf::from),
+        approval_trails: paths(arguments, "approval-trail"),
         as_of: text(arguments, "as-of"),
         // A missing --version is refused by the library, which owns that rule.
         version: text(arguments, "version").unwrap_or_default(),

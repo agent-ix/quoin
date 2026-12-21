@@ -1778,6 +1778,7 @@ fn generated_frontmatter_validates_and_an_unknown_document_kind_does_not() {
         soup_support: None,
         snapshot: None,
         release_verify: None,
+        approval_trails: Vec::new(),
         as_of: Some("2026-11-15T00:00:00Z".to_owned()),
         version: "1.0".to_owned(),
         producer_version: "test-quoin-version".to_owned(),

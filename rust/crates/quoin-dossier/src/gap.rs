@@ -170,6 +170,14 @@ pub enum GapKind {
     NoDataFlow,
     /// A connection carries no data classification.
     ConnectionUnclassified,
+    /// No approval-trail result was supplied (FR-250).
+    NoApprovalTrailInput,
+    /// An approval trail is not complete.
+    ApprovalTrailIncomplete,
+    /// No entry of a record's approval trail is a verified approval.
+    RecordNotApproved,
+    /// An approval-trail entry is neither approved nor accepted.
+    ApprovalEntryNotVerified,
     /// A data sink carries no data classification.
     DataSinkUnclassified,
     /// A flow carries a target outside the selected data-classification records.
@@ -181,7 +189,7 @@ pub enum GapKind {
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 79] = [
+    pub(crate) const ALL: [Self; 83] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -258,6 +266,10 @@ impl GapKind {
         Self::NoAuditEvent,
         Self::NoDataFlow,
         Self::ConnectionUnclassified,
+        Self::NoApprovalTrailInput,
+        Self::ApprovalTrailIncomplete,
+        Self::RecordNotApproved,
+        Self::ApprovalEntryNotVerified,
         Self::DataSinkUnclassified,
         Self::FlowClassificationUnresolved,
         Self::ClauseWithoutControl,
@@ -343,6 +355,10 @@ impl GapKind {
             Self::PermissionUngranted => "permission_ungranted",
             Self::NoAuditEvent => "no_audit_event",
             Self::ConnectionUnclassified => "connection_unclassified",
+            Self::NoApprovalTrailInput => "no_approval_trail_input",
+            Self::ApprovalTrailIncomplete => "approval_trail_incomplete",
+            Self::RecordNotApproved => "record_not_approved",
+            Self::ApprovalEntryNotVerified => "approval_entry_not_verified",
             Self::RolePermissionUnresolved => "role_permission_unresolved",
             Self::NoRole => "no_role",
             Self::NoPermission => "no_permission",
@@ -559,6 +575,10 @@ mod tests {
                 "no_audit_event",
                 "no_data_flow",
                 "connection_unclassified",
+                "no_approval_trail_input",
+                "approval_trail_incomplete",
+                "record_not_approved",
+                "approval_entry_not_verified",
                 "data_sink_unclassified",
                 "flow_classification_unresolved",
                 "clause_without_control",

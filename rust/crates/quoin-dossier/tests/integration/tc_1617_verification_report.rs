@@ -46,6 +46,7 @@ fn inputs() -> Inputs {
         soup_support: None,
         snapshot: None,
         release_verify: None,
+        approval_trails: Vec::new(),
         as_of: None,
         version: "1.0".to_owned(),
         producer_version: "test-quoin-version".to_owned(),

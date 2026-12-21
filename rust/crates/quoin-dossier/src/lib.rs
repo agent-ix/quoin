@@ -14,6 +14,7 @@
 //! their evidence assembly stays shared.
 
 mod anomalies;
+mod approval_trail;
 mod architecture;
 mod assurance_report;
 mod engine;
@@ -116,6 +117,7 @@ fn builtin_generators(sources: Sources) -> Vec<Box<dyn Generator>> {
         Box::new(security_controls::SecurityControlsGenerator(
             sources.security_controls,
         )),
+        Box::new(approval_trail::ApprovalTrailGenerator),
     ];
     #[cfg(feature = "test-stubs")]
     let generators = {
@@ -165,9 +167,9 @@ mod tests {
     #[trace("FR-191-AC-23")]
     #[trace("FR-249-AC-7")]
     #[test]
-    fn the_shipped_registry_holds_the_eighteen_documents() {
+    fn the_shipped_registry_holds_the_nineteen_documents() {
         let registry = builtin_registry(crate::testing::sources()).unwrap();
-        assert_eq!(registry.specs().count(), 18);
+        assert_eq!(registry.specs().count(), 19);
         let kinds: Vec<_> = registry.specs().map(|spec| spec.kind).collect();
         assert_eq!(
             kinds,
@@ -189,7 +191,8 @@ mod tests {
                 "device-description",
                 "records-of-processing",
                 "vulnerability-management-plan",
-                "security-controls"
+                "security-controls",
+                "approval-trail"
             ]
         );
         let security_controls = registry
@@ -273,6 +276,7 @@ mod tests {
             soup_support: None,
             snapshot: None,
             release_verify: None,
+            approval_trails: Vec::new(),
             as_of: Some("2026-11-26T00:00:00Z".to_owned()),
             version: "1.0".to_owned(),
             producer_version: "test-quoin-version".to_owned(),

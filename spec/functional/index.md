@@ -229,3 +229,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-248: Publish the workflow engine contract for record events and agent steps](./FR-248-workflow-engine-contract.md)
 - [FR-252: Operational evidence schema version 2: general control kinds, a system-of-record source and supported records](./FR-252-operational-evidence-v2.md)
 - [FR-249: Render security controls, access, audit events and data flows](./FR-249-dossier-security-controls.md)
+- [FR-250: Render Engineering Assurance approval trails per record](./FR-250-dossier-approval-trail.md)

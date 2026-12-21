@@ -58,6 +58,7 @@ These documents also read a further input:
 | `rmm` | Requirements mapping matrix | `--clause-binding` or `--pack` |
 | `soup` | SOUP list | `--soup-binding` |
 | `release-record` | Release record | `--snapshot` and `--release-verify` |
+| `approval-trail` | Approval and signature trail | `--approval-trail`, once per record |
 | `software-description` | Software description | [source records](how-to-author-dossier-source-records.md) |
 | `documentation-level-decision` | Documentation level decision | source records |
 | `software-design-specification` | Software design specification | source records |
@@ -106,6 +107,20 @@ quoin dossier generate --scope . "${modules[@]}" \
   --doc release-record \
   --snapshot build/release-snapshot.json \
   --release-verify build/release-verify.json \
+  --version 1.0.0 --as-of 2026-11-25T00:00:00Z
+```
+
+An approval trail reads the output of `engineering-assurance approval-trail`,
+one file per record. It shows each approval tag that names the record, who
+signed it, what the signature means, and whether Engineering Assurance verified
+it. Run `approval-trail` for each record you want in the document, save each
+result, and pass each one:
+
+```sh
+quoin dossier generate --scope . \
+  --doc approval-trail \
+  --approval-trail build/approval-trail-SRS.json \
+  --approval-trail build/approval-trail-ARCH.json \
   --version 1.0.0 --as-of 2026-11-25T00:00:00Z
 ```
 
