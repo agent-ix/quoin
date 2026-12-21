@@ -6,8 +6,8 @@
 //! [`crate::intervention::report`] applies here unchanged — same comparator,
 //! same UTF-16-versus-UTF-8 divergence, recorded once in `DIVERGENCE.md`.
 
-use serde::{Deserialize, Serialize};
 use ix_trace_rs::implements;
+use serde::{Deserialize, Serialize};
 
 use crate::common::identity::{RecordId, WireInstant};
 use crate::common::recorded_evidence::RecordedEvidenceReference;

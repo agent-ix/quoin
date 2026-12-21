@@ -28,8 +28,8 @@
 
 use std::sync::OnceLock;
 
-use quoin_jsonschema::{MeasurementSchema, MeasurementValidator};
 use ix_trace_rs::implements;
+use quoin_jsonschema::{MeasurementSchema, MeasurementValidator};
 use serde_json::Value;
 
 use crate::common::schema::{findings as schema_findings, sorted_unique};
