@@ -13,7 +13,10 @@
   },
   "files": [
     "bin/",
-    "rust/",
+    "rust/Cargo.toml",
+    "rust/Cargo.lock",
+    "rust/rust-toolchain.toml",
+    "rust/src/",
     "src/",
     "README.md"
   ],

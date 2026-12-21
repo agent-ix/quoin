@@ -11,6 +11,9 @@ use std::fmt::{self, Display, Formatter};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TRANSACTION: AtomicU64 = AtomicU64::new(0);
 
 /// Failure while validating or applying a staging request.
 #[derive(Debug)]
@@ -59,33 +62,17 @@ pub fn stage_payload(
             "source root is required unless staging is clean-only",
         ));
     }
-    for entry in payload {
-        validate_payload_path(entry)?;
-    }
-
-    for entry in payload {
-        let target = package_root.join(entry);
-        remove_entry_if_present(&target).map_err(|error| {
-            StageError::new(format!("could not clear {}: {error}", target.display()))
-        })?;
-        if clean {
-            continue;
-        }
-        let Some(source_root) = source_root else {
-            return Err(StageError::new("source root disappeared during staging"));
-        };
-        let source = source_root.join(entry);
-        if source.exists() {
-            copy_entry(&source, &target).map_err(|error| {
-                StageError::new(format!(
-                    "could not stage {} at {}: {error}",
-                    source.display(),
-                    target.display()
-                ))
-            })?;
-        }
-    }
-    Ok(())
+    let package_root = canonical_directory(package_root, "package root")?;
+    let source_root = if clean {
+        None
+    } else {
+        Some(canonical_directory(
+            source_root.ok_or_else(|| StageError::new("source root is required"))?,
+            "source root",
+        )?)
+    };
+    let plan = build_plan(&package_root, source_root.as_deref(), payload, clean)?;
+    apply_plan(&package_root, &plan)
 }
 
 /// Stamp the package version from a release tag when it matches `v?X.Y.Z`.
@@ -110,19 +97,34 @@ pub fn stamp_release_version(
             package_json.display()
         ))
     })?;
-    let Some((start, end, current)) = top_level_version_range(&original)? else {
-        return Err(StageError::new(format!(
-            "{} has no top-level string version field",
+    let mut package: serde_json::Value = serde_json::from_str(&original).map_err(|error| {
+        StageError::new(format!(
+            "{} is not valid JSON: {error}",
             package_json.display()
-        )));
-    };
+        ))
+    })?;
+    let object = package.as_object_mut().ok_or_else(|| {
+        StageError::new(format!(
+            "{} must contain a JSON object",
+            package_json.display()
+        ))
+    })?;
+    let current = object
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| {
+            StageError::new(format!(
+                "{} has no top-level string version field",
+                package_json.display()
+            ))
+        })?;
     if current == version {
         return Ok(false);
     }
-    let mut updated = String::with_capacity(original.len() + version.len());
-    updated.push_str(&original[..start]);
-    updated.push_str(&json_string(&version));
-    updated.push_str(&original[end..]);
+    object.insert("version".to_owned(), serde_json::Value::String(version));
+    let updated = serde_json::to_string_pretty(&package)
+        .map_err(|error| StageError::new(format!("could not encode package JSON: {error}")))?
+        + "\n";
     fs::write(package_json, updated).map_err(|error| {
         StageError::new(format!(
             "could not write {}: {error}",
@@ -130,6 +132,39 @@ pub fn stamp_release_version(
         ))
     })?;
     Ok(true)
+}
+
+/// Validate a release package file before payload staging mutates any output.
+pub fn validate_release_package(
+    package_json: &Path,
+    ref_name: Option<&str>,
+) -> Result<(), StageError> {
+    if release_version(ref_name).is_none() {
+        return Ok(());
+    }
+    let original = fs::read_to_string(package_json).map_err(|error| {
+        StageError::new(format!(
+            "could not read {}: {error}",
+            package_json.display()
+        ))
+    })?;
+    let package: serde_json::Value = serde_json::from_str(&original).map_err(|error| {
+        StageError::new(format!(
+            "{} is not valid JSON: {error}",
+            package_json.display()
+        ))
+    })?;
+    if package
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .is_none()
+    {
+        return Err(StageError::new(format!(
+            "{} has no top-level string version field",
+            package_json.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Return a semantic version only for the package's supported release-tag form.
@@ -157,18 +192,282 @@ pub fn release_version(ref_name: Option<&str>) -> Option<String> {
     Some(version.to_owned())
 }
 
+#[derive(Debug)]
+struct PayloadPlan {
+    source: Option<PathBuf>,
+    target: PathBuf,
+}
+
+fn build_plan(
+    package_root: &Path,
+    source_root: Option<&Path>,
+    payload: &[PathBuf],
+    clean: bool,
+) -> Result<Vec<PayloadPlan>, StageError> {
+    let mut plan = Vec::with_capacity(payload.len());
+    for entry in payload {
+        validate_payload_path(entry)?;
+        let target = package_root.join(entry);
+        validate_entry_path(package_root, entry, "package target")?;
+        let source = if clean {
+            None
+        } else {
+            let source_root =
+                source_root.ok_or_else(|| StageError::new("source root is required"))?;
+            validate_entry_path(source_root, entry, "source payload")?;
+            let source = source_root.join(entry);
+            match fs::symlink_metadata(&source) {
+                Ok(_) => {
+                    validate_tree(&source)?;
+                    let canonical_source = fs::canonicalize(&source).map_err(|error| {
+                        StageError::new(format!(
+                            "could not resolve source payload {}: {error}",
+                            source.display()
+                        ))
+                    })?;
+                    if paths_overlap(&canonical_source, &target) {
+                        return Err(StageError::new(format!(
+                            "source and package target overlap for {}",
+                            entry.display()
+                        )));
+                    }
+                    Some(canonical_source)
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    return Err(StageError::new(format!(
+                        "could not inspect source payload {}: {error}",
+                        source.display()
+                    )));
+                }
+            }
+        };
+        if plan
+            .iter()
+            .any(|existing: &PayloadPlan| paths_overlap(&existing.target, &target))
+        {
+            return Err(StageError::new(format!(
+                "payload destinations overlap at {}",
+                target.display()
+            )));
+        }
+        plan.push(PayloadPlan { source, target });
+    }
+    Ok(plan)
+}
+
 fn validate_payload_path(path: &Path) -> Result<(), StageError> {
-    if path.as_os_str().is_empty()
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
+    let mut components = path.components();
+    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
         return Err(StageError::new(format!(
-            "payload path must be relative and contain no dot segments: {}",
+            "payload path must be one top-level relative name: {}",
             path.display()
         )));
     }
     Ok(())
+}
+
+fn canonical_directory(path: &Path, label: &str) -> Result<PathBuf, StageError> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        env::current_dir()
+            .map_err(|error| {
+                StageError::new(format!("could not resolve current directory: {error}"))
+            })?
+            .join(path)
+    };
+    let mut ancestor = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::RootDir => ancestor.push(component.as_os_str()),
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                ancestor.pop();
+                continue;
+            }
+            Component::Normal(name) => ancestor.push(name),
+            Component::Prefix(prefix) => ancestor.push(prefix.as_os_str()),
+        }
+        match fs::symlink_metadata(&ancestor) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(StageError::new(format!(
+                    "{label} path traverses symbolic link {}",
+                    ancestor.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                return Err(StageError::new(format!(
+                    "could not inspect {label} path {}: {error}",
+                    ancestor.display()
+                )));
+            }
+        }
+    }
+    let canonical = fs::canonicalize(path).map_err(|error| {
+        StageError::new(format!(
+            "could not resolve {label} {}: {error}",
+            path.display()
+        ))
+    })?;
+    if !canonical.is_dir() {
+        return Err(StageError::new(format!(
+            "{label} {} is not a directory",
+            path.display()
+        )));
+    }
+    Ok(canonical)
+}
+
+fn validate_entry_path(root: &Path, entry: &Path, label: &str) -> Result<(), StageError> {
+    let path = root.join(entry);
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(StageError::new(format!(
+            "{label} {} must not be a symbolic link",
+            path.display()
+        ))),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(StageError::new(format!(
+            "could not inspect {label} {}: {error}",
+            path.display()
+        ))),
+    }
+}
+
+fn validate_tree(path: &Path) -> Result<(), StageError> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| {
+        StageError::new(format!("could not inspect {}: {error}", path.display()))
+    })?;
+    if metadata.file_type().is_symlink() {
+        return Err(StageError::new(format!(
+            "staged payload contains symbolic link {}",
+            path.display()
+        )));
+    }
+    if metadata.is_dir() {
+        for child in fs::read_dir(path).map_err(|error| {
+            StageError::new(format!("could not read {}: {error}", path.display()))
+        })? {
+            let child = child.map_err(|error| StageError::new(error.to_string()))?;
+            validate_tree(&child.path())?;
+        }
+    } else if !metadata.is_file() {
+        return Err(StageError::new(format!(
+            "staged payload contains unsupported file {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn paths_overlap(left: &Path, right: &Path) -> bool {
+    left.starts_with(right) || right.starts_with(left)
+}
+
+fn apply_plan(package_root: &Path, plan: &[PayloadPlan]) -> Result<(), StageError> {
+    let transaction = create_transaction_dir(package_root)?;
+    let staged = transaction.join("new");
+    let backups = transaction.join("old");
+    let stage_result = (|| {
+        for (index, item) in plan.iter().enumerate() {
+            if let Some(source) = &item.source {
+                let target = staged.join(index.to_string());
+                copy_entry(source, &target).map_err(|error| {
+                    StageError::new(format!("could not stage {}: {error}", source.display()))
+                })?;
+            }
+        }
+        Ok::<(), StageError>(())
+    })();
+    if let Err(error) = stage_result {
+        let _ = fs::remove_dir_all(&transaction);
+        return Err(error);
+    }
+
+    let mut backed_up = Vec::new();
+    let mut installed = Vec::new();
+    for (index, item) in plan.iter().enumerate() {
+        if item.target.exists() {
+            let backup = backups.join(index.to_string());
+            if let Err(error) =
+                fs::create_dir_all(&backups).and_then(|()| fs::rename(&item.target, &backup))
+            {
+                rollback(&transaction, &backed_up, &installed)?;
+                return Err(StageError::new(format!(
+                    "could not preserve existing destination {}: {error}",
+                    item.target.display()
+                )));
+            }
+            backed_up.push((item.target.clone(), backup));
+        }
+        if item.source.is_some() {
+            let staged_target = staged.join(index.to_string());
+            if let Err(error) = fs::rename(&staged_target, &item.target) {
+                rollback(&transaction, &backed_up, &installed)?;
+                return Err(StageError::new(format!(
+                    "could not install staged destination {}: {error}",
+                    item.target.display()
+                )));
+            }
+            installed.push(item.target.clone());
+        }
+    }
+    // The replacement is committed; cleanup failure can leave hidden backups,
+    // but cannot make the published payload operation fail.
+    let _ = fs::remove_dir_all(&transaction);
+    Ok(())
+}
+
+fn create_transaction_dir(package_root: &Path) -> Result<PathBuf, StageError> {
+    for _ in 0..100 {
+        let serial = NEXT_TRANSACTION.fetch_add(1, Ordering::Relaxed);
+        let candidate = package_root.join(format!(
+            ".semantic-module-stage-{}-{serial}",
+            std::process::id()
+        ));
+        match fs::create_dir(&candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(StageError::new(format!(
+                    "could not create staging transaction in {}: {error}",
+                    package_root.display()
+                )));
+            }
+        }
+    }
+    Err(StageError::new(
+        "could not allocate a unique staging transaction directory",
+    ))
+}
+
+fn rollback(
+    transaction: &Path,
+    backed_up: &[(PathBuf, PathBuf)],
+    installed: &[PathBuf],
+) -> Result<(), StageError> {
+    let mut failures = Vec::new();
+    for target in installed.iter().rev() {
+        if let Err(error) = remove_entry_if_present(target) {
+            failures.push(format!("could not remove {}: {error}", target.display()));
+        }
+    }
+    for (target, backup) in backed_up.iter().rev() {
+        if let Err(error) = fs::rename(backup, target) {
+            failures.push(format!("could not restore {}: {error}", target.display()));
+        }
+    }
+    let _ = fs::remove_dir_all(transaction);
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(StageError::new(format!(
+            "staging failed and rollback was incomplete: {}",
+            failures.join("; ")
+        )))
+    }
 }
 
 fn remove_entry_if_present(path: &Path) -> io::Result<()> {
@@ -201,209 +500,6 @@ fn copy_entry(source: &Path, target: &Path) -> io::Result<()> {
     }
     fs::copy(source, target)?;
     Ok(())
-}
-
-fn top_level_version_range(text: &str) -> Result<Option<(usize, usize, String)>, StageError> {
-    let bytes = text.as_bytes();
-    let mut index = skip_whitespace(bytes, 0);
-    if bytes.get(index) != Some(&b'{') {
-        return Err(StageError::new("package.json must contain a JSON object"));
-    }
-    index += 1;
-    loop {
-        index = skip_whitespace(bytes, index);
-        match bytes.get(index) {
-            Some(b'}') => return Ok(None),
-            Some(b'"') => {}
-            _ => return Err(StageError::new("package.json has an invalid object key")),
-        }
-        let (key, key_end) = parse_json_string(text, index)?;
-        index = skip_whitespace(bytes, key_end);
-        if bytes.get(index) != Some(&b':') {
-            return Err(StageError::new("package.json has a key without a value"));
-        }
-        index = skip_whitespace(bytes, index + 1);
-        if key == "version" {
-            if bytes.get(index) != Some(&b'"') {
-                return Err(StageError::new("package.json version must be a string"));
-            }
-            let (version, end) = parse_json_string(text, index)?;
-            return Ok(Some((index, end, version)));
-        }
-        index = skip_value(bytes, index)?;
-        index = skip_whitespace(bytes, index);
-        match bytes.get(index) {
-            Some(b',') => index += 1,
-            Some(b'}') => return Ok(None),
-            _ => return Err(StageError::new("package.json has an invalid object entry")),
-        }
-    }
-}
-
-fn skip_whitespace(bytes: &[u8], mut index: usize) -> usize {
-    while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
-        index += 1;
-    }
-    index
-}
-
-fn parse_json_string(text: &str, start: usize) -> Result<(String, usize), StageError> {
-    let bytes = text.as_bytes();
-    if bytes.get(start) != Some(&b'"') {
-        return Err(StageError::new("package.json contains an invalid string"));
-    }
-    let mut index = start + 1;
-    let mut output = String::new();
-    while let Some(byte) = bytes.get(index).copied() {
-        match byte {
-            b'"' => return Ok((output, index + 1)),
-            b'\\' => {
-                index += 1;
-                let escaped = bytes
-                    .get(index)
-                    .copied()
-                    .ok_or_else(|| StageError::new("package.json contains an incomplete escape"))?;
-                match escaped {
-                    b'"' => output.push('"'),
-                    b'\\' => output.push('\\'),
-                    b'/' => output.push('/'),
-                    b'b' => output.push('\u{0008}'),
-                    b'f' => output.push('\u{000c}'),
-                    b'n' => output.push('\n'),
-                    b'r' => output.push('\r'),
-                    b't' => output.push('\t'),
-                    b'u' => {
-                        let first = parse_hex_quad(bytes, index + 1)?;
-                        index += 4;
-                        let scalar = if (0xd800..=0xdbff).contains(&first) {
-                            if bytes.get(index + 1) != Some(&b'\\')
-                                || bytes.get(index + 2) != Some(&b'u')
-                            {
-                                return Err(StageError::new(
-                                    "package.json contains an unmatched Unicode surrogate",
-                                ));
-                            }
-                            let second = parse_hex_quad(bytes, index + 3)?;
-                            if !(0xdc00..=0xdfff).contains(&second) {
-                                return Err(StageError::new(
-                                    "package.json contains an invalid Unicode surrogate pair",
-                                ));
-                            }
-                            index += 6;
-                            0x1_0000
-                                + (u32::from(first - 0xd800) << 10)
-                                + u32::from(second - 0xdc00)
-                        } else if (0xdc00..=0xdfff).contains(&first) {
-                            return Err(StageError::new(
-                                "package.json contains an unmatched Unicode surrogate",
-                            ));
-                        } else {
-                            u32::from(first)
-                        };
-                        let character = char::from_u32(scalar).ok_or_else(|| {
-                            StageError::new("package.json contains an invalid Unicode scalar")
-                        })?;
-                        output.push(character);
-                    }
-                    _ => {
-                        return Err(StageError::new(
-                            "package.json contains an unsupported string escape",
-                        ));
-                    }
-                }
-            }
-            0..=31 => return Err(StageError::new("package.json contains a control byte")),
-            _ => {
-                let remainder = text.get(index..).ok_or_else(|| {
-                    StageError::new("package.json contains invalid UTF-8 boundaries")
-                })?;
-                let character = remainder
-                    .chars()
-                    .next()
-                    .ok_or_else(|| StageError::new("package.json contains an invalid string"))?;
-                output.push(character);
-                index += character.len_utf8();
-                continue;
-            }
-        }
-        index += 1;
-    }
-    Err(StageError::new(
-        "package.json contains an unterminated string",
-    ))
-}
-
-fn parse_hex_quad(bytes: &[u8], start: usize) -> Result<u16, StageError> {
-    let mut value = 0_u16;
-    for index in start..start + 4 {
-        let digit = bytes
-            .get(index)
-            .copied()
-            .and_then(|byte| char::from(byte).to_digit(16))
-            .ok_or_else(|| StageError::new("package.json contains an invalid Unicode escape"))?;
-        value = value * 16
-            + u16::try_from(digit).map_err(|error| StageError::new(error.to_string()))?;
-    }
-    Ok(value)
-}
-
-fn skip_value(bytes: &[u8], start: usize) -> Result<usize, StageError> {
-    let mut index = start;
-    let mut stack = Vec::new();
-    let mut in_string = false;
-    let mut escaped = false;
-    while let Some(byte) = bytes.get(index).copied() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            index += 1;
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'{' => stack.push(b'}'),
-            b'[' => stack.push(b']'),
-            b'}' | b']' if stack.last() == Some(&byte) => {
-                stack.pop();
-                if stack.is_empty() {
-                    return Ok(index + 1);
-                }
-            }
-            b',' | b'}' if stack.is_empty() => return Ok(index),
-            _ => {}
-        }
-        index += 1;
-    }
-    if start < bytes.len() {
-        Ok(index)
-    } else {
-        Err(StageError::new("package.json has an incomplete value"))
-    }
-}
-
-fn json_string(value: &str) -> String {
-    let mut output = String::from("\"");
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            other if other <= '\u{001f}' => {
-                use std::fmt::Write;
-                let _ = write!(output, "\\u{:04x}", u32::from(other));
-            }
-            other => output.push(other),
-        }
-    }
-    output.push('"');
-    output
 }
 
 /// Stamp the release version from the process environment, skipping clean mode.
@@ -459,7 +555,10 @@ pub fn find_module_root(package_root: &Path, prefix: &str) -> Result<PathBuf, St
 
 #[cfg(test)]
 mod tests {
-    use super::{find_module_root, release_version, stage_payload, stamp_release_version};
+    use super::{
+        find_module_root, release_version, stage_payload, stamp_release_version,
+        validate_release_package,
+    };
     use std::fs;
     use std::io;
     use std::path::{Path, PathBuf};
@@ -544,6 +643,50 @@ mod tests {
     }
 
     #[test]
+    fn invalid_source_and_overlapping_paths_leave_existing_payload_untouched() -> io::Result<()> {
+        let temp = TempDir::new()?;
+        let root = temp.path().join("package");
+        let missing_source = temp.path().join("missing");
+        fs::create_dir_all(&root)?;
+        fs::write(root.join("manifest.yaml"), "keep\n")?;
+        let payload = [PathBuf::from("manifest.yaml")];
+        assert!(stage_payload(&root, Some(&missing_source), &payload, false).is_err());
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+
+        assert!(stage_payload(&root, Some(&root), &payload, false).is_err());
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_payload_roots_are_rejected_before_mutation() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let temp = TempDir::new()?;
+        let root = temp.path().join("package");
+        let source = temp.path().join("source");
+        let external = temp.path().join("external");
+        fs::create_dir_all(&root)?;
+        fs::create_dir_all(&source)?;
+        fs::create_dir_all(&external)?;
+        fs::write(external.join("manifest.yaml"), "outside\n")?;
+        fs::write(root.join("manifest.yaml"), "keep\n")?;
+        symlink(&external, source.join("manifest.yaml"))?;
+        let payload = [PathBuf::from("manifest.yaml")];
+        assert!(stage_payload(&root, Some(&source), &payload, false).is_err());
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+        let source_link = temp.path().join("source-link");
+        symlink(&source, &source_link)?;
+        assert!(stage_payload(&root, Some(&source_link), &payload, false).is_err());
+        let package_link = temp.path().join("package-link");
+        symlink(&root, &package_link)?;
+        assert!(stage_payload(&package_link, Some(&source), &payload, false).is_err());
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+        Ok(())
+    }
+
+    #[test]
     fn source_prefix_selects_one_manifest_root() -> io::Result<()> {
         let temp = TempDir::new()?;
         let module = temp.path().join("spec_objects_governance");
@@ -581,6 +724,31 @@ mod tests {
         assert_eq!(release_version(Some("v1.2.3")), Some("1.2.3".to_owned()));
         assert_eq!(release_version(Some("1.2")), None);
         assert_eq!(release_version(Some("v1.2.3-")), None);
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_package_json_is_rejected_before_staging() -> io::Result<()> {
+        let temp = TempDir::new()?;
+        let root = temp.path();
+        let package = root.join("package.json");
+        fs::write(&package, "{\"version\":\"0.0.0\"} trailing")?;
+        fs::write(root.join("manifest.yaml"), "keep\n")?;
+        assert!(validate_release_package(&package, Some("v1.2.3")).is_err());
+        assert_eq!(fs::read_to_string(root.join("manifest.yaml"))?, "keep\n");
+        Ok(())
+    }
+
+    #[test]
+    fn release_stamping_uses_effective_top_level_json_version() -> io::Result<()> {
+        let temp = TempDir::new()?;
+        let package = temp.path().join("package.json");
+        fs::write(&package, "{\"version\":\"0.0.0\",\"version\":\"9.9.9\"}\n")?;
+        stamp_release_version(&package, Some("v1.2.3"))
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&fs::read(package)?).map_err(io::Error::other)?;
+        assert_eq!(parsed["version"], "1.2.3");
         Ok(())
     }
 }

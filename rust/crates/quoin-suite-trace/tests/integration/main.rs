@@ -4,3 +4,4 @@
 //! Integration tests for quoin-suite-trace.
 
 mod tc_1854_dropped_declarations;
+mod tc_2483_packed_semantic_module_stage;

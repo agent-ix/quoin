@@ -28,11 +28,14 @@ supplies `@typespec/compiler`, `@typespec/json-schema` and
 ## npm payload staging
 
 `semantic-module-stage` stages the configured payload entries from a module
-directory into its npm package root. It clears each destination first, so a
-removed source file cannot leak into a later package. `--clean` removes only
-the listed staged paths. A matching `GITHUB_REF_NAME` (`v?X.Y.Z` with an
-optional prerelease or build suffix) stamps the top-level `package.json`
-version; non-release refs leave it alone.
+directory into its npm package root. It validates all roots
+and payload paths and prepares replacements before changing destinations, so
+invalid roots, overlapping paths and symbolic links fail without clearing
+existing payloads. A missing individual source entry removes its stale
+destination after validation. `--clean` removes only the listed staged paths.
+A matching `GITHUB_REF_NAME` (`v?X.Y.Z` with an optional prerelease or build
+suffix) stamps the top-level `package.json` version; non-release refs leave it
+alone. The release package JSON is parsed before staging.
 
 ```sh
 semantic-module-stage --root . --source spec_objects_quality \
