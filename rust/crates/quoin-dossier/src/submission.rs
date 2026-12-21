@@ -100,6 +100,9 @@ pub struct Section {
     /// Items the client supplies.
     #[serde(default)]
     pub client_provided: Vec<ClientItem>,
+    /// Asset fields a selected submission section requires from governed-asset records.
+    #[serde(default)]
+    pub required_asset_fields: Vec<String>,
 }
 
 /// A `submission-profile-v1` document.
@@ -328,7 +331,7 @@ pub fn parse_profile(
     Ok(profile)
 }
 
-#[implements("FR-244-AC-8")]
+#[implements("FR-244-AC-8", "FR-244-AC-10")]
 fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), String> {
     if section.id.trim().is_empty() || section.title.trim().is_empty() {
         return Err("every section needs a non-empty `id` and `title`".to_owned());
@@ -374,6 +377,33 @@ fn check_section(section: &Section, ids: &mut BTreeSet<String>) -> Result<(), St
         if !kinds.insert(kind) {
             return Err(format!(
                 "section `{}` names document `{kind}` twice",
+                section.id
+            ));
+        }
+    }
+    if !section.required_asset_fields.is_empty()
+        && !section
+            .documents
+            .iter()
+            .any(|kind| kind == "security-controls")
+    {
+        return Err(format!(
+            "section `{}` has requiredAssetFields but does not name security-controls",
+            section.id
+        ));
+    }
+    let allowed_asset_fields = BTreeSet::from(["asset_kind", "criticality", "lifecycle"]);
+    let mut required_asset_fields = BTreeSet::new();
+    for field in &section.required_asset_fields {
+        if !allowed_asset_fields.contains(field.as_str()) {
+            return Err(format!(
+                "section `{}` has unknown requiredAssetFields value `{field}`",
+                section.id
+            ));
+        }
+        if !required_asset_fields.insert(field) {
+            return Err(format!(
+                "section `{}` repeats requiredAssetFields value `{field}`",
                 section.id
             ));
         }
@@ -577,6 +607,28 @@ pub(crate) fn security_control_clauses(
         }
     }
     clauses.into_iter().collect()
+}
+
+/// Asset fields explicitly required by applicable or undecided security sections.
+#[implements("FR-244-AC-10")]
+pub(crate) fn security_control_asset_fields(
+    submission: &Submission,
+    outcomes: Option<&Outcomes>,
+) -> Vec<String> {
+    let fields = submission
+        .profile
+        .sections
+        .iter()
+        .filter(|section| {
+            section
+                .documents
+                .iter()
+                .any(|kind| kind == "security-controls")
+                && section_applies(section, outcomes, &mut Vec::new()) != Applies::No
+        })
+        .flat_map(|section| section.required_asset_fields.iter().cloned())
+        .collect::<BTreeSet<_>>();
+    fields.into_iter().collect()
 }
 
 /// Read `--applicability` (FR-245 "Applicability").

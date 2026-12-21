@@ -39,7 +39,7 @@ whether access is least privilege, or whether a clause is satisfied.
 ## Inputs
 
 - Records of the types `control`, `role`, `permission`, `audit_event`, `data_classification`, `connection`,
-  `data_sink` and `governed_asset` (spec-objects-governance FR-012) in the selected scope, read through `quoin-quire` with the run's modules.
+  `data_sink`, `asset`, `organizational_unit` and `governed_asset` (spec-objects-governance FR-013) in the selected scope, read through `quoin-quire` with the run's modules.
 - `DossierDocument` with `document_kind: security-controls` (spec-artifacts-process FR-018).
 
 ## Outputs
@@ -54,7 +54,7 @@ rendered `not stated` and do not affect completeness. Nothing is inferred from a
 verification-evidence and audit-retention source contracts are unresolved by the current security record schemas; the
 document SHALL NOT infer either from effectiveness, event fields or unrelated records. PLAT-2470 tracks those upstream
 contracts, so this projection remains partial until that blocker is resolved.
-For the Assets section, an absent value is written `not stated` and adds no gap.
+For the Assets section, an absent optional value is written `not stated` and adds no gap unless an applicable or undecided submission section explicitly lists that field in `requiredAssetFields`.
 
 | Section | Row | Source |
 |---|---|---|
@@ -63,7 +63,7 @@ For the Assets section, an absent value is written `not stated` and adds no gap.
 | Permissions | one row per `permission` | `id`; `title`; frontmatter `resource` and `verb`; in-scope roles whose `grants` edges name it |
 | Audit events | one row per `audit_event` | `id`; `title`; frontmatter `source` |
 | Data classifications | one row per `data_classification` | `id`; `title`; frontmatter `level` and `regulated_categories` |
-| Assets | one row per `governed_asset` | `id`; `title`; frontmatter `asset_kind`, `location`, `criticality` and `lifecycle`; `owned_by_unit` targets from edges or the `Relationships` table |
+| Assets | one row per distinct qualified `governed_asset` identity | `id`; `title`; frontmatter `asset_kind`, `location`, `criticality` and `lifecycle`; authoritative `owned_by_unit` targets; the linked Security `asset` selected by its exact `inventory_record` SemanticId; that record's `classification`; controls whose `protects` targets resolve to it |
 | Data flows | one row per `connection` and `data_sink` | `id`; `title`; only `carries` edges that resolve to an in-scope `data_classification`; in-scope controls whose `protects` edges name it |
 
 For a submission run, the set of applicable clauses is the set of `binding` clauses in the supplied
@@ -80,6 +80,12 @@ For a submission run, the set of applicable clauses is the set of `binding` clau
 - Clause mappings SHALL be written as `<set> <clause>` with the set key exactly as authored, so a reader can match them
   to a clause set. Quoin SHALL NOT write clause titles or text.
 - A missing value SHALL be written `not stated`.
+- A Security `asset` SHALL join one inventory row only when its optional `inventory_record` exactly identifies one `governed_asset` by authority and `spec` path under the selected member identity. A matching trailing id under another authority or path SHALL NOT join.
+- An absent `inventory_record` SHALL leave the security asset unjoined. An authored but unresolved or wrongly qualified `inventory_record` SHALL be retained in a gap.
+- Duplicate `governed_asset` documents with the same qualified identity SHALL produce one inventory row and an identity-conflict gap listing every duplicate source path; a Security `asset` link to that conflicting identity SHALL remain unjoined.
+- `owned_by_unit` on the `governed_asset` SHALL be authoritative. Contradictory governed-asset relationship representations or a linked Security `asset.owner` that differs SHALL add an owner-conflict gap without replacing the governed owner in the row.
+- Every qualified owner target in either owner representation, including targets shadowed by an authoritative representation, that does not resolve to an in-scope `organizational_unit` SHALL remain visible as authored and add an unresolved-reference gap. Unresolved Security `asset.owner` and `inventory_record` targets SHALL also be reported when no governed asset exists.
+- In an applicable or undecided submission section naming `security-controls`, each field in `requiredAssetFields` SHALL add a profile gap for each governed asset that omits it. Omission of an unlisted optional field SHALL not add a gap.
 
 ### Gaps
 
@@ -132,6 +138,10 @@ Each gap names the record it is about.
 | FR-249-AC-11 | A valid authored security-record scope selected through `--submission` reads control, audit, role, permission, classification and flow records, writes their DOS-SEC rows, and reports the document and package status from its gaps. | Test |
 | FR-249-AC-12 | For a one-member security-record source with caller-declared `--scope-identity ORG/REPO`, a well-formed `ix://` relationship resolves only when its repository authority matches that identity using ASCII case folding; its path-qualified trailing artifact ID resolves to the in-scope record. A foreign repository remains unresolved. Without a declared identity, qualified targets follow FR-085-AC-10 lexical trailing-ID resolution. | Test |
 | FR-249-AC-13 | A governed asset renders its kind, location, criticality, life cycle and owning unit as written; an asset with only a kind renders `not stated` for the rest and adds no gap. | Test |
+| FR-249-AC-14 | A Security `asset` joins only the `governed_asset` whose complete authority and `spec` path match its `inventory_record`; a same-trailing-id reference under another authority or path stays unresolved. The linked record's classification and protecting controls render in its row. | Test |
+| FR-249-AC-15 | Duplicate governed-asset identities render once and yield an identity-conflict gap; a linked Security owner that contradicts the governed owner yields an owner-conflict gap while the governed owner remains in the row. | Test |
+| FR-249-AC-16 | An unresolved qualified `inventory_record` or owner reference is preserved in DOS-SEC and reported in both Markdown and JSON gaps, including when the inventory is empty or another owner representation shadows the unresolved reference. A bare in-scope `protects` target still names its linked control. | Test |
+| FR-249-AC-17 | An omitted optional governed-asset field renders `not stated` without a gap by default; when an applicable or undecided submission section lists that field in `requiredAssetFields`, the omission produces a profile gap. | Test |
 
 ## Dependencies
 

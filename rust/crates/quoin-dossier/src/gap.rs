@@ -177,6 +177,14 @@ pub enum GapKind {
     FlowClassificationUnresolved,
     /// A binding clause named by a security-controls submission section has no control mapping.
     ClauseWithoutControl,
+    /// Two governed assets declare the same qualified identity.
+    AssetIdentityConflict,
+    /// Governed and Security asset owner facts disagree.
+    AssetOwnerConflict,
+    /// A qualified asset or owner reference does not resolve in the selected scope.
+    AssetReferenceUnresolved,
+    /// A submission section requires a governed-asset field that is absent.
+    AssetFieldNotStated,
     /// No approval-trail result was supplied (FR-250).
     NoApprovalTrailInput,
     /// An approval trail is not complete.
@@ -204,7 +212,7 @@ pub enum GapKind {
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 90] = [
+    pub(crate) const ALL: [Self; 94] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -284,6 +292,10 @@ impl GapKind {
         Self::DataSinkUnclassified,
         Self::FlowClassificationUnresolved,
         Self::ClauseWithoutControl,
+        Self::AssetIdentityConflict,
+        Self::AssetOwnerConflict,
+        Self::AssetReferenceUnresolved,
+        Self::AssetFieldNotStated,
         Self::NoApprovalTrailInput,
         Self::ApprovalTrailIncomplete,
         Self::RecordNotApproved,
@@ -395,6 +407,10 @@ impl GapKind {
             Self::DataSinkUnclassified => "data_sink_unclassified",
             Self::FlowClassificationUnresolved => "flow_classification_unresolved",
             Self::ClauseWithoutControl => "clause_without_control",
+            Self::AssetIdentityConflict => "asset_identity_conflict",
+            Self::AssetOwnerConflict => "asset_owner_conflict",
+            Self::AssetReferenceUnresolved => "asset_reference_unresolved",
+            Self::AssetFieldNotStated => "asset_field_not_stated",
             Self::ApprovalTrailMissing => "approval_trail_missing",
         }
     }

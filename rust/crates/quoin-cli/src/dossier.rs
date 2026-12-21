@@ -509,6 +509,8 @@ fn security_controls_source(
             "data_classification",
             "connection",
             "data_sink",
+            "asset",
+            "organizational_unit",
             "governed_asset",
         ],
     )
@@ -607,6 +609,7 @@ fn execute(
         modules,
         clause_bindings: paths(arguments, "clause-binding"),
         security_control_clauses: Vec::new(),
+        security_control_asset_fields: Vec::new(),
         pack: text(arguments, "pack"),
         soup_binding: text(arguments, "soup-binding").map(PathBuf::from),
         soup_records: text(arguments, "soup-records").map(PathBuf::from),

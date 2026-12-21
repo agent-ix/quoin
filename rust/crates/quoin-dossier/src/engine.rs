@@ -189,6 +189,8 @@ pub(crate) fn render_submission(
     document_inputs.context_decision_sources = context_decision_sources.clone();
     document_inputs.security_control_clauses =
         crate::submission::security_control_clauses(submission, outcomes.as_ref());
+    document_inputs.security_control_asset_fields =
+        crate::submission::security_control_asset_fields(submission, outcomes.as_ref());
     document_inputs.expected_approval_records = Some(crate::submission::expected_approval_records(
         &submission.profile,
         outcomes.as_ref(),

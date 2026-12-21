@@ -51,6 +51,7 @@ Each section:
 | `clauses` | list | zero or more `{set: {authority, id, version}, ids: [clause id, ...]}`; each `ids` non-empty, no clause repeated in a section |
 | `documents` | list | zero or more dossier document kinds, each registered (FR-191), none repeated in a section |
 | `approvalRecords` | list | optional exact change-assurance record ids; required and non-empty when `documents` names `approval-trail`; ids unique in the section |
+| `requiredAssetFields` | list | optional unique values from `asset_kind`, `criticality`, `lifecycle`; allowed only when `documents` names `security-controls` |
 | `clientProvided` | list | zero or more `{id, description}` items the client supplies; `id` unique in the section |
 
 A section names at least one document or one client-provided item. No other member is allowed within a section.
@@ -65,6 +66,11 @@ and `field` string members. The mapped document must be selected by a section, a
 The registered document generator must declare that it renders the exact `recordType` and `field`; Quoin rejects a
 mapping for a different source type or an unrendered field. These declarations identify the two sources to compare;
 they do not assign, translate, normalize, or infer a decision.
+
+`requiredAssetFields` names the `governed_asset` frontmatter fields a
+`security-controls` section requires. An applicable or undecided section adds
+profile gaps for absent fields; a section evaluated as `does not apply` adds
+none. Quoin does not infer required fields from clause text or identifiers.
 
 ## Inputs
 
@@ -102,6 +108,7 @@ they do not assign, translate, normalize, or infer a decision.
 | FR-244-AC-7 | `--submission ../p` exits 2 without reading any file. | Test |
 | FR-244-AC-8 | A section naming `approval-trail` must declare unique, non-empty `approvalRecords`; those ids define the expected trail scope. | Test |
 | FR-244-AC-9 | A `contextDecisions` mapping names a selected document generator that declares its exact recordType and field, and has a non-empty dimension with no repeated dimension; unsupported mappings are rejected. | Test |
+| FR-244-AC-10 | A section may list unique `requiredAssetFields` only when it names `security-controls`; values are limited to `asset_kind`, `criticality` and `lifecycle`, and unknown, repeated or misplaced values are refused. | Test |
 
 ## Dependencies
 

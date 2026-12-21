@@ -55,11 +55,16 @@ impl Generator for SecurityControlsGenerator {
     #[implements("FR-249-AC-10")]
     #[implements("FR-249-AC-11")]
     #[implements("FR-249-AC-12")]
+    #[implements("FR-249-AC-14")]
+    #[implements("FR-249-AC-15")]
+    #[implements("FR-249-AC-16")]
+    #[implements("FR-249-AC-17")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         let source = (self.0)(inputs)?;
         render_security_controls_with_clauses(
             &source.records,
             &inputs.security_control_clauses,
+            &inputs.security_control_asset_fields,
             source.member_identity.as_deref(),
         )
     }
@@ -73,7 +78,7 @@ impl Generator for SecurityControlsGenerator {
 /// unreadable or malformed inputs.
 #[cfg(test)]
 pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, SourceFailure> {
-    render_security_controls_with_clauses(corpus, &[], None)
+    render_security_controls_with_clauses(corpus, &[], &[], None)
 }
 
 #[implements("FR-249-AC-1")]
@@ -85,9 +90,15 @@ pub(crate) fn render_security_controls(corpus: &Corpus) -> Result<Generated, Sou
 #[implements("FR-249-AC-8")]
 #[implements("FR-249-AC-9")]
 #[implements("FR-249-AC-10")]
+#[implements("FR-249-AC-13")]
+#[implements("FR-249-AC-14")]
+#[implements("FR-249-AC-15")]
+#[implements("FR-249-AC-16")]
+#[implements("FR-249-AC-17")]
 fn render_security_controls_with_clauses(
     corpus: &Corpus,
     required_clauses: &[String],
+    required_asset_fields: &[String],
     member_identity: Option<&str>,
 ) -> Result<Generated, SourceFailure> {
     if let Some(failure) = unusable_input("security-controls records", corpus) {
@@ -108,6 +119,8 @@ fn render_security_controls_with_clauses(
     let audit_events = by_kind("audit_event");
     let classifications = by_kind("data_classification");
     let assets = by_kind("governed_asset");
+    let security_assets = by_kind("asset");
+    let owner_units = by_kind("organizational_unit");
     let mut flows = by_kind("connection");
     flows.extend(by_kind("data_sink"));
     flows.sort_by(|left, right| crate::order::dossier_cmp(&left.id, &right.id));
@@ -119,7 +132,18 @@ fn render_security_controls_with_clauses(
     render_permissions(&permissions, &roles, member_identity, &mut body, &mut gaps);
     render_audit_events(&audit_events, &mut body, &mut gaps);
     render_classifications(&classifications, &mut body);
-    render_assets(&assets, &mut body);
+    render_assets(
+        AssetInventory {
+            assets: &assets,
+            security_assets: &security_assets,
+            owner_units: &owner_units,
+            controls: &controls,
+            required_fields: required_asset_fields,
+            member_identity,
+        },
+        &mut body,
+        &mut gaps,
+    );
     render_flows(
         &flows,
         &controls,
@@ -376,38 +400,359 @@ fn render_classifications(classifications: &[&Document], body: &mut String) {
     body.push('\n');
 }
 
-/// The asset inventory: each governed asset's kind, location, criticality,
-/// life-cycle state and owning unit, exactly as written. An absent value is
-/// `not stated`; DOS-SEC never derives one.
+/// The asset inventory joins only explicit Security `inventory_record`
+/// SemanticIds to governed assets and keeps governance ownership authoritative.
 #[implements("FR-249-AC-13")]
-fn render_assets(assets: &[&Document], body: &mut String) {
+#[implements("FR-249-AC-14")]
+#[implements("FR-249-AC-15")]
+#[implements("FR-249-AC-16")]
+#[implements("FR-249-AC-17")]
+struct AssetInventory<'a> {
+    assets: &'a [&'a Document],
+    security_assets: &'a [&'a Document],
+    owner_units: &'a [&'a Document],
+    controls: &'a [&'a Document],
+    required_fields: &'a [String],
+    member_identity: Option<&'a str>,
+}
+
+fn render_assets(inventory: AssetInventory<'_>, body: &mut String, gaps: &mut Vec<Gap>) {
+    let AssetInventory {
+        assets,
+        security_assets,
+        owner_units,
+        controls,
+        required_fields,
+        member_identity,
+    } = inventory;
     body.push_str("## Assets\n\n");
-    if assets.is_empty() {
-        body.push_str(NONE_IN_SCOPE);
-        return;
-    }
-    body.push_str(
-        "| Asset | Title | Kind | Location | Criticality | Life cycle | Owner |\n\
-         | --- | --- | --- | --- | --- | --- | --- |\n",
-    );
+
+    let mut groups = BTreeMap::<String, Vec<&Document>>::new();
     for asset in assets {
-        let mut owners = edge_targets(asset, "owned_by_unit");
-        owners.extend(table_targets(asset, "owned_by_unit"));
-        owners.sort_by(|left, right| crate::order::dossier_cmp(left, right));
-        owners.dedup();
+        groups.entry(asset.id.clone()).or_default().push(asset);
+    }
+    let mut asset_ids = groups.keys().cloned().collect::<Vec<_>>();
+    asset_ids.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+    let available_security_assets = security_assets
+        .iter()
+        .map(|asset| asset.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let available_units = owner_units
+        .iter()
+        .map(|unit| unit.id.as_str())
+        .collect::<BTreeSet<_>>();
+
+    let mut linked_security = BTreeMap::<String, Vec<&Document>>::new();
+    let mut unresolved_references = Vec::<(String, String)>::new();
+    for security_asset in security_assets {
+        if let Some(owner) = security_asset
+            .frontmatter
+            .get("owner")
+            .and_then(Value::as_str)
+            && exact_qualified_target_id(owner, &available_units, member_identity).is_none()
+        {
+            gaps.push(Gap::new(
+                GapKind::AssetReferenceUnresolved,
+                &security_asset.id,
+                format!("Security asset owner target {owner} does not resolve to an in-scope organizational_unit"),
+            ));
+            unresolved_references.push((security_asset.id.clone(), owner.to_owned()));
+        }
+    }
+    for security_asset in security_assets {
+        let Some(target) = security_asset
+            .frontmatter
+            .get("inventory_record")
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        let matches = assets
+            .iter()
+            .filter(|asset| exact_asset_target_matches(target, asset, member_identity))
+            .map(|asset| asset.id.as_str())
+            .collect::<Vec<_>>();
+        let Some(asset_id) = matches.first().filter(|_| matches.len() == 1) else {
+            gaps.push(Gap::new(
+                GapKind::AssetReferenceUnresolved,
+                &security_asset.id,
+                format!(
+                    "inventory_record target {target} does not resolve to exactly one governed_asset under the selected member identity"
+                ),
+            ));
+            unresolved_references.push((security_asset.id.clone(), target.to_owned()));
+            continue;
+        };
+        linked_security
+            .entry((*asset_id).to_owned())
+            .or_default()
+            .push(security_asset);
+    }
+
+    if asset_ids.is_empty() {
+        body.push_str(NONE_IN_SCOPE);
+    } else {
+        body.push_str(
+            "| Asset | Title | Kind | Location | Criticality | Life cycle | Owner | Security asset | Classification | Protected by |\n\
+             | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+        );
+    }
+    for asset_id in asset_ids {
+        let Some(group) = groups.get(asset_id.as_str()) else {
+            continue;
+        };
+        let Some(asset) = group.first() else {
+            continue;
+        };
+        if group.len() > 1 {
+            let mut source_paths = group
+                .iter()
+                .map(|document| source_path(document))
+                .collect::<Vec<_>>();
+            source_paths.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+            gaps.push(Gap::new(
+                GapKind::AssetIdentityConflict,
+                &asset.id,
+                format!(
+                    "{} governed_asset documents declare the same qualified identity {}; source paths [{}]",
+                    group.len(),
+                    qualified_identity(member_identity, &asset.id),
+                    source_paths.join(", ")
+                ),
+            ));
+        }
+
+        let relationship_owners = edge_targets(asset, "owned_by_unit");
+        let table_owners = table_targets(asset, "owned_by_unit");
+        let authoritative_owners = if table_owners.is_empty() {
+            &relationship_owners
+        } else {
+            &table_owners
+        };
+        let relationship_keys = normalized_targets(
+            relationship_owners.iter().map(String::as_str),
+            &available_units,
+            member_identity,
+        );
+        let table_keys = normalized_targets(
+            table_owners.iter().map(String::as_str),
+            &available_units,
+            member_identity,
+        );
+        if !relationship_owners.is_empty()
+            && !table_owners.is_empty()
+            && relationship_keys != table_keys
+        {
+            gaps.push(Gap::new(
+                GapKind::AssetOwnerConflict,
+                &asset.id,
+                format!(
+                    "governed-asset relationship owners [{}] disagree with its Relationships table [{}]",
+                    relationship_owners.join(", "),
+                    table_owners.join(", ")
+                ),
+            ));
+        }
+        let all_owner_targets = relationship_owners
+            .iter()
+            .chain(&table_owners)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        for target in &all_owner_targets {
+            if exact_qualified_target_id(target, &available_units, member_identity).is_none() {
+                gaps.push(Gap::new(
+                    GapKind::AssetReferenceUnresolved,
+                    &asset.id,
+                    format!("owned_by_unit target {target} does not resolve to an in-scope organizational_unit"),
+                ));
+                unresolved_references.push((asset.id.clone(), target.clone()));
+            }
+        }
+
+        let linked = linked_security
+            .get(asset.id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        let security_ids = linked
+            .iter()
+            .map(|security_asset| security_asset.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let mut security_labels = Vec::new();
+        let mut classifications = Vec::new();
+        let mut protection = Vec::new();
+        for security_asset in &linked {
+            security_labels.push(format!("{} — {}", security_asset.id, title(security_asset)));
+            let classification = field_text(security_asset, "classification");
+            if classification != NOT_STATED {
+                classifications.push(classification);
+            }
+            if let Some(owner) = security_asset
+                .frontmatter
+                .get("owner")
+                .and_then(Value::as_str)
+            {
+                if normalized_targets(std::iter::once(owner), &available_units, member_identity)
+                    != normalized_targets(
+                        authoritative_owners.iter().map(String::as_str),
+                        &available_units,
+                        member_identity,
+                    )
+                {
+                    gaps.push(Gap::new(
+                        GapKind::AssetOwnerConflict,
+                        &asset.id,
+                        format!(
+                            "governed owner [{}] disagrees with linked Security asset {} owner {owner}",
+                            authoritative_owners.join(", "),
+                            security_asset.id
+                        ),
+                    ));
+                }
+            }
+        }
+        security_labels.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+        classifications.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+        for control in controls {
+            let protected = edge_targets(control, "protects");
+            if protected.iter().any(|target| {
+                local_target_id(target, &available_security_assets, member_identity)
+                    .is_some_and(|id| security_ids.contains(id.as_str()))
+            }) {
+                protection.push(control.id.clone());
+            }
+        }
+        protection.sort_by(|left, right| crate::order::dossier_cmp(left, right));
+
+        for field in required_fields {
+            if field_text(asset, field) == NOT_STATED {
+                gaps.push(Gap::new(
+                    GapKind::AssetFieldNotStated,
+                    &asset.id,
+                    format!("{field} is required by an applicable or undecided submission section"),
+                ));
+            }
+        }
         let _ = writeln!(
             body,
-            "| {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             cell(&asset.id),
             cell(&title(asset)),
             cell(&field_text(asset, "asset_kind")),
             cell(&field_text(asset, "location")),
             cell(&field_text(asset, "criticality")),
             cell(&field_text(asset, "lifecycle")),
-            cell(&join_or_not_stated(&owners)),
+            cell(&join_or_not_stated(authoritative_owners)),
+            cell(&join_or_not_stated(&security_labels)),
+            cell(&join_or_not_stated(&classifications)),
+            cell(&join_or_not_stated(&protection)),
         );
     }
     body.push('\n');
+    if !unresolved_references.is_empty() {
+        unresolved_references.sort_by(|left, right| {
+            crate::order::dossier_cmp(&left.0, &right.0)
+                .then_with(|| crate::order::dossier_cmp(&left.1, &right.1))
+        });
+        body.push_str("## Unresolved asset references\n\n");
+        body.push_str("| Source | Target |\n| --- | --- |\n");
+        for (source, target) in unresolved_references {
+            let _ = writeln!(body, "| {} | {} |", cell(&source), cell(&target));
+        }
+        body.push('\n');
+    }
+}
+
+fn qualified_identity(member_identity: Option<&str>, id: &str) -> String {
+    member_identity.map_or_else(
+        || format!("unqualified id {id}"),
+        |identity| format!("ix://{identity}/{id}"),
+    )
+}
+
+fn source_path(document: &Document) -> String {
+    let components = document.path.components().collect::<Vec<_>>();
+    let Some(spec_index) = components
+        .iter()
+        .rposition(|component| component.as_os_str() == "spec")
+    else {
+        return document.path.display().to_string();
+    };
+    components
+        .iter()
+        .skip(spec_index)
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[implements("FR-249-AC-14", "FR-249-AC-16")]
+fn exact_qualified_target_id(
+    target: &str,
+    available: &BTreeSet<&str>,
+    member_identity: Option<&str>,
+) -> Option<String> {
+    if !target.starts_with("ix://") || member_identity.is_none() {
+        return None;
+    }
+    local_target_id(target, available, member_identity)
+}
+
+fn exact_asset_target_matches(
+    target: &str,
+    asset: &Document,
+    member_identity: Option<&str>,
+) -> bool {
+    let Some(uri) = target.strip_prefix("ix://") else {
+        return false;
+    };
+    let Some(identity) = member_identity else {
+        return false;
+    };
+    let Some((org, repo)) = identity.split_once('/') else {
+        return false;
+    };
+    let components = uri.split('/').collect::<Vec<_>>();
+    if components.len() < 3
+        || !components[0].eq_ignore_ascii_case(org)
+        || !components[1].eq_ignore_ascii_case(repo)
+    {
+        return false;
+    }
+    let target_path = components[2..].join("/");
+    semantic_document_path(asset).is_some_and(|path| path == target_path)
+}
+
+fn semantic_document_path(document: &Document) -> Option<String> {
+    let components = document.path.components().collect::<Vec<_>>();
+    let spec_index = components
+        .iter()
+        .rposition(|component| component.as_os_str() == "spec")?;
+    let mut path = components[spec_index..]
+        .iter()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    let file_name = path.last_mut()?;
+    *file_name = std::path::Path::new(file_name)
+        .file_stem()?
+        .to_string_lossy()
+        .into_owned();
+    Some(path.join("/"))
+}
+
+fn normalized_targets<'a>(
+    targets: impl IntoIterator<Item = &'a str>,
+    available: &BTreeSet<&str>,
+    member_identity: Option<&str>,
+) -> BTreeSet<String> {
+    targets
+        .into_iter()
+        .map(|target| {
+            exact_qualified_target_id(target, available, member_identity).map_or_else(
+                || format!("unresolved:{target}"),
+                |id| format!("resolved:{id}"),
+            )
+        })
+        .collect()
 }
 
 /// The targets of one verb in a document's `## Relationships` table.

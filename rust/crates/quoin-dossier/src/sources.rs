@@ -64,7 +64,8 @@ pub struct RecordsOfProcessingSource {
 /// The selected security records for DOS-SEC (FR-249).
 pub struct SecurityControlsSource {
     /// Typed authored `control`, `role`, `permission`, `audit_event`,
-    /// `data_classification`, `connection`, `data_sink` and `governed_asset`
+    /// `data_classification`, `connection`, `data_sink`, `asset`, `organizational_unit`
+    /// and `governed_asset`
     /// records.
     pub records: quoin_quire::records::Corpus,
     /// Caller-declared package identity for FR-085 qualified-edge resolution.

@@ -192,6 +192,7 @@ fn input(work: &std::path::Path, module: &std::path::Path) -> Inputs {
         modules: vec![module.to_path_buf()],
         clause_bindings: Vec::new(),
         security_control_clauses: Vec::new(),
+        security_control_asset_fields: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,

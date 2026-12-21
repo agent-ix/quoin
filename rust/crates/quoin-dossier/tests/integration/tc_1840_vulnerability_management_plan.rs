@@ -82,6 +82,7 @@ fn input(scope: &Path) -> Inputs {
         modules: vec![module_root()],
         clause_bindings: Vec::new(),
         security_control_clauses: Vec::new(),
+        security_control_asset_fields: Vec::new(),
         pack: None,
         soup_binding: None,
         soup_records: None,

@@ -54,6 +54,8 @@ pub struct Inputs {
     pub clause_bindings: Vec<PathBuf>,
     /// Binding clauses from submission sections that select `security-controls`.
     pub security_control_clauses: Vec<String>,
+    /// Asset fields explicitly required by applicable `security-controls` submission sections.
+    pub security_control_asset_fields: Vec<String>,
     /// The regulatory pack, where a document needs one.
     pub pack: Option<String>,
     /// Clause binding selecting the SOUP report source.
