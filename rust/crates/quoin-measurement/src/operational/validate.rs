@@ -120,7 +120,11 @@ fn validator(
 /// refuses any other version by name.
 #[implements("FR-252-AC-2")]
 fn schema_for(candidate: &Value) -> MeasurementSchema {
-    if candidate.get("schema_version").and_then(Value::as_f64) == Some(2.0) {
+    if candidate
+        .get("schema_version")
+        .and_then(Value::as_f64)
+        .is_some_and(|version| version.to_bits() == 2.0_f64.to_bits())
+    {
         MeasurementSchema::OperationalEvidenceV2
     } else {
         MeasurementSchema::OperationalEvidenceV1

@@ -235,13 +235,17 @@ where
     D: Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    match value.as_f64() {
-        Some(version) if version == 1.0 => Ok(1),
-        Some(version) if version == 2.0 => Ok(2),
-        _ => Err(serde::de::Error::custom(
-            "schema_version must be the number 1 or 2",
-        )),
+    if let Some(version) = value.as_f64() {
+        if version.to_bits() == 1.0_f64.to_bits() {
+            return Ok(1);
+        }
+        if version.to_bits() == 2.0_f64.to_bits() {
+            return Ok(2);
+        }
     }
+    Err(serde::de::Error::custom(
+        "schema_version must be the number 1 or 2",
+    ))
 }
 
 /// Whether a standing control has a deadline, and what bounds it.
