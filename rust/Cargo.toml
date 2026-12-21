@@ -92,6 +92,7 @@ quoin-anomaly = { path = "crates/quoin-anomaly" }
 quoin-assurance = { path = "crates/quoin-assurance" }
 quoin-change-assurance = { path = "crates/quoin-change-assurance" }
 quoin-catalog = { path = "crates/quoin-catalog" }
+quoin-cli-support = { path = "crates/quoin-cli-support" }
 quoin-combinatorial = { path = "crates/quoin-combinatorial" }
 quoin-compliance = { path = "crates/quoin-compliance" }
 quoin-completeness = { path = "crates/quoin-completeness" }

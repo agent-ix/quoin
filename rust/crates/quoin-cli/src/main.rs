@@ -12,15 +12,12 @@
 //! oclif shell remains published during the staged cutover.
 
 mod advise;
-mod analysis_evidence;
 mod analysis_package;
 mod anomaly;
 mod assurance;
 mod catalog;
 mod change_assurance;
-mod ci_collector;
 mod class_obligations;
-mod completeness;
 mod config;
 mod core_runtime;
 mod discharge;
@@ -35,11 +32,7 @@ mod formal_rules;
 mod formal_rules_coverage;
 mod formalization_records;
 mod help;
-mod intake_order;
-mod invocation;
 mod lean_proofs;
-mod manual_acts;
-mod matrix;
 mod measurement;
 mod module;
 mod observe;
@@ -48,7 +41,6 @@ mod profile;
 mod release;
 mod report;
 mod risk;
-mod run_observation;
 mod selftest;
 mod semantic;
 mod soup;
@@ -56,6 +48,10 @@ mod update;
 mod validate;
 mod validation;
 mod write;
+
+use quoin_cli_support::{
+    analysis_evidence, build_version, ci_collector, completeness, intake_order, invocation, matrix,
+};
 
 use ix_trace_rs::implements;
 use std::ffi::OsString;
@@ -584,10 +580,6 @@ fn command() -> Command {
                         ),
                 ),
         )
-}
-
-fn build_version() -> &'static str {
-    env!("QUOIN_VERSION")
 }
 
 fn is_version_request(arguments: &[OsString]) -> bool {

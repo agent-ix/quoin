@@ -45,10 +45,7 @@ pub(super) fn matrix_sections(options: &AuditOptions, repo: &Path) -> Result<Mat
         .to_str()
         .ok_or_else(|| Stop::Failed("--repo is not valid UTF-8".to_owned()))?;
     // The command runs no git (FR-166).
-    let host = crate::analysis_evidence::HostInputs {
-        without_git: true,
-        ..Default::default()
-    };
+    let host = crate::analysis_evidence::HostInputs::without_git();
     let response = match build(options, repo_text, &host)? {
         Built::Matrix(built) if built.response.outcome.carries_payload() => built.response,
         Built::Matrix(built) => return Err(declined("--repo", &built.response)),

@@ -13,7 +13,9 @@ use quoin_core::{ops::quire::DocumentSnapshotPayload, protocol::Response};
 
 use crate::core_runtime::invoke;
 
-pub(crate) fn command() -> Command {
+/// Define the completeness command.
+#[must_use]
+pub fn command() -> Command {
     Command::new("completeness")
         .about("Report declared vocabulary values that no requirement owns")
         .arg(Arg::new("repo").long("repo").default_value("."))
@@ -23,8 +25,13 @@ pub(crate) fn command() -> Command {
         .arg(Arg::new("json").long("json").action(ArgAction::SetTrue))
 }
 
+/// Assemble the selected bundle and render its completeness assessment.
+///
+/// # Errors
+///
+/// Returns an error if the selected inputs cannot be assembled or the assessment fails.
 #[implements("NFR-011-M-2")]
-pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let bundle = arguments
         .get_one::<String>("bundle")
@@ -84,7 +91,11 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 }
 
 /// Read bundle frontmatter through the sole parser shared with assurance.
-pub(crate) fn read_frontmatter(root: &Path) -> Result<Response, String> {
+///
+/// # Errors
+///
+/// Returns an error if the bundle cannot be read or the parser fails.
+pub fn read_frontmatter(root: &Path) -> Result<Response, String> {
     let (documents, unreadable) = bundle_snapshot(root)?;
     invoke(
         "completeness.read_frontmatter",

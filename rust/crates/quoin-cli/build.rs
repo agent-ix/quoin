@@ -1,26 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Bake the same truthful version provenance into the native CLI that the
-//! retired Node entrypoint carried: a clean tag is semver, while a development
-//! build identifies its distance and commit. Source archives have no Git
-//! metadata, so their Cargo package version remains the deterministic fallback.
+//! Embed the native CLI's validation records and self-test case table.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::{fmt::Write as _, io};
 
-mod build_git;
-mod build_version;
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // `.git` is a text file in a linked worktree, so watching it never fires;
-    // watch the files Git itself says move HEAD, branch and tags.
-    for path in build_git::watched_paths(Path::new(".")) {
-        println!("cargo:rerun-if-changed={}", path.display());
-    }
-    let version = build_version::resolve_version(Path::new("."), env!("CARGO_PKG_VERSION"));
-    println!("cargo:rustc-env=QUOIN_VERSION={version}");
+fn main() -> io::Result<()> {
     embed_validation_inputs()?;
     embed_selftest_cases()?;
     Ok(())

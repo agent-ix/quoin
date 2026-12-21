@@ -16,7 +16,9 @@ use time::OffsetDateTime;
 
 use crate::core_runtime::invoke;
 
-pub(crate) mod audit;
+pub(crate) use quoin_cli_support::evidence::{
+    audit, canonical_timestamp, json_arg, repo_arg, required,
+};
 mod mapping_facts;
 mod release_provenance;
 mod test_result;
@@ -367,22 +369,6 @@ fn inspect_mocks(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
-#[implements("FR-030-AC-28")]
-pub(crate) fn canonical_timestamp(now: OffsetDateTime) -> Result<String, String> {
-    let milliseconds = (now.nanosecond() / 1_000_000) * 1_000_000;
-    let timestamp = now
-        .replace_nanosecond(milliseconds)
-        .map_err(|error| error.to_string())?;
-    let format = time::format_description::parse_borrowed::<3>(
-        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z",
-    )
-    .map_err(|error| error.to_string())?;
-    timestamp
-        .to_offset(time::UtcOffset::UTC)
-        .format(&format)
-        .map_err(|error| error.to_string())
-}
-
 fn gc(arguments: &ArgMatches) -> Result<Response, String> {
     let dry_run = arguments.get_flag("dry-run");
     let response = invoke(
@@ -531,18 +517,6 @@ fn record_customer_artifact(arguments: &ArgMatches) -> Result<Response, String> 
     })
 }
 
-pub(crate) fn repo_arg() -> Arg {
-    Arg::new("repo").long("repo").default_value(".")
-}
-pub(crate) fn json_arg() -> Arg {
-    Arg::new("json").long("json").action(ArgAction::SetTrue)
-}
-pub(crate) fn required(arguments: &ArgMatches, name: &str) -> Result<String, String> {
-    arguments
-        .get_one::<String>(name)
-        .cloned()
-        .ok_or_else(|| format!("--{name} is required"))
-}
 fn json_input(source: &str) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&input(source)?).map_err(|error| format!("input is not JSON: {error}"))
 }

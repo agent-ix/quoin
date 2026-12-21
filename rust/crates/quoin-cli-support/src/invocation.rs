@@ -13,8 +13,9 @@ use std::path::PathBuf;
 
 use clap::ArgMatches;
 
+/// Configuration options scoped to one command invocation.
 #[derive(Clone, Default)]
-pub(crate) struct Invocation {
+pub struct Invocation {
     config_root: Option<PathBuf>,
     no_project_config: bool,
 }
@@ -24,7 +25,9 @@ thread_local! {
 }
 
 impl Invocation {
-    pub(crate) fn from_matches(matches: &ArgMatches) -> Self {
+    /// Read the global configuration flags from a command's parsed arguments.
+    #[must_use]
+    pub fn from_matches(matches: &ArgMatches) -> Self {
         Self {
             config_root: matches
                 .try_get_one::<String>("config_root")
@@ -40,16 +43,21 @@ impl Invocation {
         }
     }
 
-    pub(crate) fn config_root(&self) -> Option<&PathBuf> {
+    /// The optional explicit IX configuration root.
+    #[must_use]
+    pub fn config_root(&self) -> Option<&PathBuf> {
         self.config_root.as_ref()
     }
 
-    pub(crate) const fn no_project_config(&self) -> bool {
+    /// Whether repository configuration is disabled for this invocation.
+    #[must_use]
+    pub const fn no_project_config(&self) -> bool {
         self.no_project_config
     }
 }
 
-pub(crate) fn with_current<T>(invocation: Invocation, run: impl FnOnce() -> T) -> T {
+/// Apply configuration options for the duration of a command.
+pub fn with_current<T>(invocation: Invocation, run: impl FnOnce() -> T) -> T {
     CURRENT.with(|current| {
         let previous = current.replace(invocation);
         let result = run();
@@ -58,7 +66,9 @@ pub(crate) fn with_current<T>(invocation: Invocation, run: impl FnOnce() -> T) -
     })
 }
 
-pub(crate) fn current() -> Invocation {
+/// Return the active invocation's configuration options.
+#[must_use]
+pub fn current() -> Invocation {
     CURRENT.with(|current| current.borrow().clone())
 }
 

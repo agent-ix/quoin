@@ -13,13 +13,13 @@ use quoin_store::trusted_git::{self, is_work_tree_root};
 
 /// The intake order handed to the checker, where it came from, and what the
 /// operator should be told about it.
-pub(crate) struct IntakeOrder {
+pub struct IntakeOrder {
     /// Collection ids per first-add commit, earliest first.
-    pub(crate) groups: Vec<Vec<String>>,
+    pub groups: Vec<Vec<String>>,
     /// The wire spelling of the order's source.
-    pub(crate) source: &'static str,
+    pub source: &'static str,
     /// What to tell the operator when no order was obtained.
-    pub(crate) warning: Option<String>,
+    pub warning: Option<String>,
 }
 
 /// Collection ids grouped by the first-parent git commit that added each file
@@ -39,8 +39,12 @@ pub(crate) struct IntakeOrder {
 /// the real ones: the order is dropped and the checker reports
 /// `order_unattested`. Any other git failure is an error, not a silent
 /// absence of order.
+///
+/// # Errors
+///
+/// Returns an error if the scope is not the checkout root or Git fails to read history.
 #[implements("FR-108-AC-2")]
-pub(crate) fn intake_order(repo: &str) -> Result<IntakeOrder, String> {
+pub fn intake_order(repo: &str) -> Result<IntakeOrder, String> {
     let git = |arguments: &[&str]| {
         trusted_git::command(repo, arguments)
             .output()
@@ -119,4 +123,4 @@ pub(crate) fn intake_order(repo: &str) -> Result<IntakeOrder, String> {
 
 /// Where `quoin-measurement` publishes collections, relative to the
 /// repository root (`quoin_measurement::store::measurements_root`).
-pub(crate) const MEASUREMENTS_DIRECTORY: &str = "spec/evidence/measurements";
+pub const MEASUREMENTS_DIRECTORY: &str = "spec/evidence/measurements";

@@ -14,7 +14,9 @@ use std::collections::BTreeSet;
 use super::{json_arg, repo_arg, required};
 use crate::core_runtime::invoke;
 
-pub(super) fn command() -> Command {
+/// Define the evidence audit command.
+#[must_use]
+pub fn command() -> Command {
     Command::new("audit")
         .about("Audit the evidence store: staleness, vacuity")
         .arg(repo_arg())
@@ -25,13 +27,15 @@ pub(super) fn command() -> Command {
 }
 
 /// `--module`: the traceability model's roots, shared with `quoin matrix`.
-pub(crate) fn module_arg() -> Arg {
+#[must_use]
+pub fn module_arg() -> Arg {
     Arg::new("module").long("module").action(ArgAction::Append)
 }
 
 /// The auditor's policy inputs, shared with `quoin matrix` so both commands
 /// read one flag grammar into one [`assemble`].
-pub(crate) fn policy_args() -> [Arg; 4] {
+#[must_use]
+pub fn policy_args() -> [Arg; 4] {
     [
         Arg::new("multiplicity-requires")
             .long("multiplicity-requires")
@@ -50,22 +54,22 @@ pub(crate) fn policy_args() -> [Arg; 4] {
 }
 
 /// An audit, with the two inputs a caller joins it against.
-pub(crate) struct Audited {
+pub struct Audited {
     /// The `quire.coverage` payload the audit's obligations came from.
-    pub(crate) coverage: serde_json::Value,
+    pub coverage: serde_json::Value,
     /// The binding graph the audit read, as `evidence.audit_inputs` served it.
-    pub(crate) bindings: serde_json::Value,
+    pub bindings: serde_json::Value,
     /// The exact auditor input, used when a consumer projects another method
     /// through the FR-160 class evidence join.
-    pub(crate) audit_input: serde_json::Value,
+    pub audit_input: serde_json::Value,
     /// The `auditor.audit` response, whose payload carries `report`.
-    pub(crate) response: Response,
+    pub response: Response,
     /// The store's whole host input, used by the FR-153 evidence bridge.
-    pub(crate) store_inputs: serde_json::Value,
+    pub store_inputs: serde_json::Value,
 }
 
 /// What [`assemble`] produced.
-pub(crate) enum Assembly {
+pub enum Assembly {
     /// Every step answered.
     Audited(Box<Audited>),
     /// A step declined; its response is the command's answer.
@@ -74,7 +78,7 @@ pub(crate) enum Assembly {
 
 /// The auditor's inputs that come from flags.
 #[derive(Default)]
-pub(crate) struct AuditOptions {
+pub struct AuditOptions {
     modules: Vec<String>,
     multiplicity_requires: Vec<String>,
     mutation_floor: Vec<String>,
@@ -84,7 +88,8 @@ pub(crate) struct AuditOptions {
 
 impl AuditOptions {
     /// The options a command with the shared flag grammar was given.
-    pub(crate) fn from_arguments(arguments: &ArgMatches) -> Self {
+    #[must_use]
+    pub fn from_arguments(arguments: &ArgMatches) -> Self {
         Self {
             modules: values(arguments, "module"),
             multiplicity_requires: values(arguments, "multiplicity-requires"),
@@ -96,7 +101,8 @@ impl AuditOptions {
 
     /// Options naming only the module roots, as a caller without the flag
     /// grammar supplies them.
-    pub(crate) fn for_modules(modules: Vec<String>) -> Self {
+    #[must_use]
+    pub fn for_modules(modules: Vec<String>) -> Self {
         Self {
             modules,
             ..Self::default()
@@ -104,11 +110,14 @@ impl AuditOptions {
     }
 
     /// The closed module roots supplied to the coverage walk.
-    pub(crate) fn module_paths(&self) -> &[String] {
+    #[must_use]
+    pub fn module_paths(&self) -> &[String] {
         &self.modules
     }
 
-    pub(crate) fn modules(&self) -> &[String] {
+    /// The explicitly selected module roots.
+    #[must_use]
+    pub fn modules(&self) -> &[String] {
         &self.modules
     }
 }
@@ -117,12 +126,20 @@ impl AuditOptions {
 ///
 /// The one assembly `quoin evidence audit` and `quoin matrix` share, so the
 /// two commands cannot audit the same working tree differently.
-pub(crate) fn assemble(arguments: &ArgMatches, repo: &str) -> Result<Assembly, String> {
+///
+/// # Errors
+///
+/// Returns an error if any audit operation or input fails.
+pub fn assemble(arguments: &ArgMatches, repo: &str) -> Result<Assembly, String> {
     assemble_with(&AuditOptions::from_arguments(arguments), repo)
 }
 
 /// [`assemble`] over options already read from the flags.
-pub(crate) fn assemble_with(options: &AuditOptions, repo: &str) -> Result<Assembly, String> {
+///
+/// # Errors
+///
+/// Returns an error if any audit operation or input fails.
+pub fn assemble_with(options: &AuditOptions, repo: &str) -> Result<Assembly, String> {
     assemble_with_coverage_operation(options, repo, "quire.coverage")
 }
 
@@ -284,7 +301,12 @@ fn collect_ids(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
     }
 }
 
-pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+/// Audit the selected evidence and render its findings.
+///
+/// # Errors
+///
+/// Returns an error if evidence assembly or rendering fails.
+pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let repo = required(arguments, "repo")?;
     let assembled = match assemble(arguments, &repo)? {
         Assembly::Audited(assembled) => assembled,
@@ -342,7 +364,8 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 
 /// Whether the class policy the audit ran under asks for class findings to
 /// gate (FR-160). A policy that does not say so reports and gates nothing.
-pub(crate) fn class_gate_set(audit_input: &serde_json::Value) -> bool {
+#[must_use]
+pub fn class_gate_set(audit_input: &serde_json::Value) -> bool {
     audit_input
         .get("classPolicy")
         .and_then(|policy| policy.get("gate"))
@@ -411,7 +434,11 @@ fn add_class_inputs(
 }
 
 /// Read the same strict YAML/JSON class policy used by the auditor adapter.
-pub(crate) fn load_class_policy(path: &str) -> Result<serde_json::Value, String> {
+///
+/// # Errors
+///
+/// Returns an error if the policy file is unreadable or has invalid YAML or JSON.
+pub fn load_class_policy(path: &str) -> Result<serde_json::Value, String> {
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
     quoin_yaml::from_str_without_aliases(&text)

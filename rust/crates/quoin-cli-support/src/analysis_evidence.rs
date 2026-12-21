@@ -32,7 +32,11 @@ use crate::run_observation::RunObservationFile;
 
 /// Carry an exact native target onto a CLI obligation only where both the
 /// obligation id and target are unique in the evidence-mode matrix.
-pub(crate) fn attach_unique_target_identities(
+///
+/// # Errors
+///
+/// Returns an error for an invalid matrix target identity.
+pub fn attach_unique_target_identities(
     obligations: &mut [Obligation],
     coverage_matrix: &[serde_json::Value],
 ) -> Result<(), String> {
@@ -84,7 +88,7 @@ pub(crate) fn attach_unique_target_identities(
 /// Everything the host supplies to one read: caller observations, the trust
 /// inputs and the collector settings.
 #[derive(Default)]
-pub(crate) struct HostInputs {
+pub struct HostInputs {
     /// The `--run-observation` files.
     pub(crate) observations: Vec<RunObservationFile>,
     /// The configured signature verifier.
@@ -100,8 +104,21 @@ pub(crate) struct HostInputs {
 }
 
 impl HostInputs {
+    /// Exclude repository history and signer admission from the evidence read.
+    #[must_use]
+    pub fn without_git() -> Self {
+        Self {
+            without_git: true,
+            ..Self::default()
+        }
+    }
+
     /// Read the host options shared by the evidence read commands.
-    pub(crate) fn from_arguments(arguments: &ArgMatches) -> Result<Self, String> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an observation or trust input cannot be loaded.
+    pub fn from_arguments(arguments: &ArgMatches) -> Result<Self, String> {
         let many = |name: &str| {
             arguments
                 .try_get_many::<String>(name)
@@ -137,7 +154,8 @@ impl HostInputs {
 }
 
 /// The host options of the evidence read commands, beside the trust inputs.
-pub(crate) fn host_arguments() -> [clap::Arg; 3] {
+#[must_use]
+pub fn host_arguments() -> [clap::Arg; 3] {
     let value = |name: &'static str, value_name: &'static str, help: &'static str| {
         clap::Arg::new(name)
             .long(name)
@@ -164,7 +182,11 @@ pub(crate) fn host_arguments() -> [clap::Arg; 3] {
 }
 
 /// Run the FR-153 qualifier over every current retained run and caller observation.
-pub(crate) fn compute(
+///
+/// # Errors
+///
+/// Returns a host failure or the engine refusal when evidence cannot be qualified.
+pub fn compute(
     repo: &str,
     module_paths: &[String],
     audit_inputs: &serde_json::Value,
@@ -489,7 +511,11 @@ fn absolute_existing_file(value: &str, flag: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub(crate) fn module_selection(paths: &[String]) -> Result<ModuleSelection, String> {
+///
+/// # Errors
+///
+/// Returns an error if a supplied module path cannot be resolved.
+pub fn module_selection(paths: &[String]) -> Result<ModuleSelection, String> {
     if paths.is_empty() {
         // Match `quire.coverage`: an inline module at the repository root is
         // the selected model before ambient discovery. The matrix and release
@@ -824,7 +850,6 @@ fn fresh_formal_rule_status(
 ) -> Option<serde_json::Value> {
     let verifier = signature_verifier?;
     let mut argv = vec![
-        "formal-rules".to_owned(),
         "status".to_owned(),
         "--json".to_owned(),
         "--repo".to_owned(),
@@ -847,11 +872,10 @@ fn fresh_formal_rule_status(
             argv.push(gitsign.get(field)?.as_str()?.to_owned());
         }
     }
-    let matches = crate::formal_rules::command()
+    let status_arguments = crate::formal_rules::status_command()
         .try_get_matches_from(argv)
         .ok()?;
-    let (_, status_arguments) = matches.subcommand()?;
-    crate::formal_rules::status_report_with_modules(status_arguments, module_paths).ok()
+    crate::formal_rules::status_report_with_modules(&status_arguments, module_paths).ok()
 }
 
 /// The checked-out commit, as `git` measures it.
