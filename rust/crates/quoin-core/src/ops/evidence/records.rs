@@ -256,7 +256,7 @@ fn record_scan(
             unknown,
             vacuous,
             rules_evaluated: result.rules_evaluated,
-            security_test: result.security_test,
+            security_test: result.security_test.clone(),
         })
     })
 }
