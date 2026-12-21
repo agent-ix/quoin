@@ -218,3 +218,5 @@ description: "Index of functional requirements (FR) for quoin."
 
 - [FR-240: Produce a revision-bound Lean proof observation](./FR-240-lean-proof-observation.md)
 - [FR-241: Retain authenticated Lean proof evidence](./FR-241-retain-lean-proof-evidence.md)
+- [FR-247: Report record change events between two revisions](./FR-247-report-record-change-events.md)
+- [FR-248: Publish the workflow engine contract for record events and agent steps](./FR-248-workflow-engine-contract.md)
