@@ -603,7 +603,7 @@ mod tests {
             incident(&[], &[]),
             external_action,
             external_frontmatter,
-        ], Some("https://github.com/example-org/example-kb.git"))
+        ]), Some("https://github.com/example-org/example-kb.git"))
         .unwrap();
         assert!(
             generated
