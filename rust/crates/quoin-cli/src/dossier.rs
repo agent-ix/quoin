@@ -1224,7 +1224,8 @@ relationships: []
                 .any(|diagnostic| { diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE" })
         );
         let default_document = std::fs::read_to_string(default_out.join("DOS-TRACE.md")).unwrap();
-        assert!(default_document.starts_with("# Trace matrix\n"));
+        assert!(default_document.contains("# Trace matrix\n"));
+        assert!(!default_document.contains("# fda\n"));
 
         git(&["add", "dossier-one", "dossier-two", "dossier-default"]);
         git(&["commit", "-qm", "generated dossier profiles"]);
