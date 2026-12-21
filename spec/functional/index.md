@@ -218,3 +218,6 @@ description: "Index of functional requirements (FR) for quoin."
 
 - [FR-240: Produce a revision-bound Lean proof observation](./FR-240-lean-proof-observation.md)
 - [FR-241: Retain authenticated Lean proof evidence](./FR-241-retain-lean-proof-evidence.md)
+- [FR-244: quoin release compare: report what changed between two release snapshots, running no git](./FR-244-release-change-report.md)
+- [FR-245: quoin release carry-forward: state which bound evidence ran before this release and whether anything it covers has changed since](./FR-245-carry-forward-of-unchanged-evidence.md)
+- [FR-246: The dossier change report renders a release change report as a standalone document a reviewer outside the team can read](./FR-246-dossier-change-report.md)
