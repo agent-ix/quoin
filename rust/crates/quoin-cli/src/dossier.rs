@@ -138,6 +138,11 @@ fn selectors(command: Command) -> Command {
             )
             .conflicts_with("doc"),
         )
+        .arg(one(
+            "trace-matrix-profile",
+            "NAME",
+            "Installed trace-matrix vocabulary profile; applies only to trace-matrix and may be combined with --submission (FR-253)",
+        ))
         .arg(
             one(
                 "applicability",
@@ -544,6 +549,7 @@ fn incidents_source(
 
 /// Run against `registry`; a registry that could not be built is exit 2, so a
 /// generator that collides is reported rather than silently missing.
+#[implements("FR-253-AC-6")]
 fn run_with(
     registry: Result<Registry, DossierError>,
     arguments: &ArgMatches,
@@ -556,8 +562,13 @@ fn run_with(
         _ => return Err("an unknown dossier command reached dispatch".to_owned()),
     };
     let json = selected.get_flag("json");
-    let result = registry.and_then(|registry| {
+    let result = registry.and_then(|mut registry| {
         let modules = modules.map_err(DossierError::source_failed)?;
+        if let Some(name) = text(selected, "trace-matrix-profile") {
+            let roots = submission_roots(selected, &modules);
+            let profile = quoin_dossier::load_trace_matrix_profile(&name, &roots)?;
+            registry.set_trace_matrix_profile(profile)?;
+        }
         execute(&registry, mode, selected, modules)
     });
     finish(mode, json, result)
@@ -580,7 +591,7 @@ fn text(arguments: &ArgMatches, name: &str) -> Option<String> {
     arguments.get_one::<String>(name).cloned()
 }
 
-#[implements("FR-191-AC-36", "FR-250-AC-10")]
+#[implements("FR-191-AC-36", "FR-250-AC-10", "FR-253-AC-6")]
 fn execute(
     registry: &Registry,
     mode: Mode,
@@ -619,6 +630,22 @@ fn execute(
         }),
         None => None,
     };
+    if text(arguments, "trace-matrix-profile").is_some() {
+        let selects_trace_matrix = match &submission {
+            Some(submission) => submission
+                .profile
+                .document_kinds()
+                .iter()
+                .any(|kind| kind == "trace-matrix"),
+            None => kinds.is_empty() || kinds.iter().any(|kind| kind == "trace-matrix"),
+        };
+        if !selects_trace_matrix {
+            return Err(DossierError::new(
+                quoin_dossier::DossierErrorCode::InvalidTraceMatrixProfile,
+                "--trace-matrix-profile requires the trace-matrix document to be selected",
+            ));
+        }
+    }
     match mode {
         Mode::Generate => match &submission {
             Some(submission) => {
@@ -958,5 +985,446 @@ mod tests {
         assert_eq!(response.outcome.code(), 2);
         assert_eq!(response.diagnostics[0].code, "DOSSIER_REGISTRY_CONFLICT");
         assert!(!out.exists());
+    }
+
+    #[trace("FR-253-AC-6")]
+    #[test]
+    fn trace_matrix_profile_selector_is_shared_and_requires_matrix_selection() {
+        for (command_name, mode) in [
+            ("generate", Mode::Generate),
+            ("check", Mode::Check),
+            ("export", Mode::Export),
+        ] {
+            let mut args = vec![
+                "dossier",
+                command_name,
+                "--version",
+                "1",
+                "--trace-matrix-profile",
+                "fda-design-controls",
+                "--doc",
+                "srs",
+            ];
+            if command_name == "export" {
+                args.extend(["--to", "pdf", "--output", "report.pdf"]);
+            }
+            let matches = command().try_get_matches_from(args).unwrap();
+            let (_, selected) = matches.subcommand().unwrap();
+            let error = execute(&Registry::new(), mode, selected, Vec::new()).unwrap_err();
+            assert!(
+                error
+                    .message()
+                    .contains("requires the trace-matrix document to be selected"),
+                "{command_name}: {error}"
+            );
+        }
+    }
+
+    #[trace("FR-253-AC-2", "FR-253-AC-6", "FR-253-AC-7")]
+    #[test]
+    fn trace_matrix_mapping_is_reused_by_two_submission_profiles() {
+        use serde_json::json;
+        use std::sync::Arc;
+
+        struct EmptyMatrix;
+        impl quoin_dossier::MatrixSource for EmptyMatrix {
+            fn matrix(
+                &self,
+                _inputs: &quoin_dossier::Inputs,
+            ) -> Result<quoin_assurance::matrix::MatrixOutput, quoin_dossier::SourceFailure>
+            {
+                serde_json::from_value(json!({
+                    "requirements": [],
+                    "parented_target_groups": [],
+                    "reason": "no requirements"
+                }))
+                .map_err(|error| quoin_dossier::SourceFailure {
+                    source: "test matrix".to_owned(),
+                    detail: error.to_string(),
+                })
+            }
+        }
+
+        let work = tempfile::tempdir().unwrap();
+        let scope = work.path().join("scope");
+        std::fs::create_dir_all(scope.join("spec")).unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&scope)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.name", "Profile test"]);
+        git(&["config", "user.email", "profile-test@example.invalid"]);
+        let module = work.path().join("module");
+        std::fs::create_dir_all(module.join("trace-matrices")).unwrap();
+        std::fs::create_dir_all(module.join("submissions")).unwrap();
+        std::fs::write(
+            module.join("manifest.yaml"),
+            "name: profile-test\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n  - name: NFR\n    grammar_ref: iso-spec-core\n  - name: StR\n    grammar_ref: iso-spec-core\n  - name: Review\n    grammar_ref: iso-spec-core\n",
+        )
+        .unwrap();
+        std::fs::write(
+            module.join("trace-matrices/fda.yaml"),
+            r#"schemaVersion: trace-matrix-profile-v1
+name: fda
+roles:
+  userNeed: {label: User need, source: records, recordKinds: [StR]}
+  designInput: {label: Design input, source: records, recordKinds: [FR, NFR]}
+  designOutput: {label: Design output, source: matrix_design_elements}
+  verification: {label: Verification, source: matrix_criteria, recordKinds: [FR, NFR]}
+  validation: {label: Validation, source: matrix_criteria, recordKinds: [StR]}
+  designReview: {label: Design review, source: records, recordKinds: [Review]}
+  designTransfer: {label: Design transfer, source: release_snapshot}
+relationships: []
+"#,
+        )
+        .unwrap();
+        for (name, title, bundle_id, clause_id) in [
+            ("one", "Submission One", "ONE", "CL-ONE"),
+            ("two", "Submission Two", "TWO", "CL-TWO"),
+        ] {
+            std::fs::write(
+                module.join(format!("submissions/{name}.yaml")),
+                format!(
+                    "schemaVersion: submission-profile-v1\nname: {name}\ntitle: {title}\nbundleId: {bundle_id}\ndescription: test\nsections:\n  - id: section\n    title: {title} section\n    clauses:\n      - set: {{authority: example-authority, id: example-set, version: \"1\"}}\n        ids: [{clause_id}]\n    documents: [trace-matrix]\n"
+                ),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            module.join("submissions/no-trace.yaml"),
+            "schemaVersion: submission-profile-v1\nname: no-trace\ntitle: No trace matrix\nbundleId: NO-TRACE\ndescription: test\nsections:\n  - id: section\n    title: Section\n    documents: [srs]\n",
+        )
+        .unwrap();
+        let matrix: Arc<dyn quoin_dossier::MatrixSource> = Arc::new(EmptyMatrix);
+        let refused_out = scope.join("refused-output");
+        let refused_matches = command()
+            .try_get_matches_from([
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--submission",
+                "no-trace",
+                "--trace-matrix-profile",
+                "fda",
+                "--version",
+                "1",
+                "--out",
+                refused_out.to_str().unwrap(),
+            ])
+            .unwrap();
+        let refused_registry = builtin_registry(quoin_dossier::Sources {
+            matrix: Arc::clone(&matrix),
+            rmm: rmm_source,
+            soup: soup_source,
+            policy: policy_source,
+            threat_model: threat_model_source,
+            records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
+            incidents: incidents_source,
+        });
+        let refused =
+            run_with(refused_registry, &refused_matches, Ok(vec![module.clone()])).unwrap();
+        assert_eq!(refused.outcome.code(), 2);
+        assert!(!refused_out.exists());
+        std::fs::write(
+            module.join("trace-matrices/invalid.yaml"),
+            "schemaVersion: trace-matrix-profile-v1\nname: invalid\nroles: {}\nrelationships: []\n",
+        )
+        .unwrap();
+        let invalid_out = scope.join("invalid-profile-output");
+        let invalid_matches = command()
+            .try_get_matches_from([
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--submission",
+                "one",
+                "--trace-matrix-profile",
+                "invalid",
+                "--version",
+                "1",
+                "--out",
+                invalid_out.to_str().unwrap(),
+            ])
+            .unwrap();
+        let invalid_registry = builtin_registry(quoin_dossier::Sources {
+            matrix: Arc::clone(&matrix),
+            rmm: rmm_source,
+            soup: soup_source,
+            policy: policy_source,
+            threat_model: threat_model_source,
+            records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
+            incidents: incidents_source,
+        });
+        let invalid =
+            run_with(invalid_registry, &invalid_matches, Ok(vec![module.clone()])).unwrap();
+        assert_eq!(invalid.outcome.code(), 2);
+        assert!(
+            invalid
+                .diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE" })
+        );
+        assert!(!invalid_out.exists());
+        let invalid_release = scope.join("invalid-release-verify.json");
+        std::fs::write(&invalid_release, "{ not valid JSON").unwrap();
+        let invalid_snapshot = scope.join("invalid-snapshot.json");
+        std::fs::write(&invalid_snapshot, "{ not valid JSON").unwrap();
+        for (kind, evidence_path, label) in [
+            ("--release-verify", invalid_release, "invalid-release"),
+            (
+                "--release-verify",
+                scope.join("missing-release-verify.json"),
+                "missing-release-verify",
+            ),
+            ("--snapshot", invalid_snapshot, "invalid-snapshot"),
+            (
+                "--snapshot",
+                scope.join("missing-snapshot.json"),
+                "missing-snapshot",
+            ),
+        ] {
+            let out = scope.join(format!("{label}-trace-output"));
+            let args = [
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--doc",
+                "trace-matrix",
+                "--trace-matrix-profile",
+                "fda",
+                "--version",
+                "1",
+                kind,
+                evidence_path.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+            ];
+            let matches = command().try_get_matches_from(args).unwrap();
+            let registry = builtin_registry(quoin_dossier::Sources {
+                matrix: Arc::clone(&matrix),
+                rmm: rmm_source,
+                soup: soup_source,
+                policy: policy_source,
+                threat_model: threat_model_source,
+                records_of_processing: records_of_processing_source,
+                security_controls: security_controls_source,
+                incidents: incidents_source,
+            });
+            let response = run_with(registry, &matches, Ok(vec![module.clone()])).unwrap();
+            assert_eq!(
+                response.outcome.code(),
+                3,
+                "{label}: {:?}",
+                response.diagnostics
+            );
+            assert!(response.diagnostics.iter().any(|diagnostic| {
+                diagnostic.code == "DOSSIER_SOURCE_FAILED"
+                    && diagnostic.message.contains(evidence_path.to_str().unwrap())
+            }));
+            assert!(!out.exists(), "{label} wrote dossier output");
+        }
+        for (name, title, bundle_id, clause_id) in [
+            ("one", "Submission One", "ONE", "CL-ONE"),
+            ("two", "Submission Two", "TWO", "CL-TWO"),
+        ] {
+            let registry = builtin_registry(quoin_dossier::Sources {
+                matrix: Arc::clone(&matrix),
+                rmm: rmm_source,
+                soup: soup_source,
+                policy: policy_source,
+                threat_model: threat_model_source,
+                records_of_processing: records_of_processing_source,
+                security_controls: security_controls_source,
+                incidents: incidents_source,
+            });
+            let out = scope.join(format!("dossier-{name}"));
+            let matches = command()
+                .try_get_matches_from([
+                    "dossier",
+                    "generate",
+                    "--scope",
+                    scope.to_str().unwrap(),
+                    "--module",
+                    module.to_str().unwrap(),
+                    "--submission",
+                    name,
+                    "--trace-matrix-profile",
+                    "fda",
+                    "--version",
+                    "1",
+                    "--out",
+                    out.to_str().unwrap(),
+                ])
+                .unwrap();
+            let response = run_with(registry, &matches, Ok(vec![module.clone()])).unwrap();
+            assert!(
+                !response.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE"
+                })
+            );
+            let package = std::fs::read_to_string(out.join("DOS-PKG.md")).unwrap();
+            assert!(package.contains(title));
+            assert!(package.contains(clause_id));
+            assert!(!package.contains(if clause_id == "CL-ONE" {
+                "CL-TWO"
+            } else {
+                "CL-ONE"
+            }));
+            let mapped_trace_matrix = std::fs::read_dir(&out)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+                .any(|body| body.contains("User need"));
+            assert!(
+                mapped_trace_matrix,
+                "{name} did not apply the shared mapping"
+            );
+            assert!(package.contains(bundle_id));
+            let check_args = vec![
+                "dossier",
+                "check",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--submission",
+                name,
+                "--trace-matrix-profile",
+                "fda",
+                "--version",
+                "1",
+                "--out",
+                out.to_str().unwrap(),
+            ];
+            let check_matches = command().try_get_matches_from(&check_args).unwrap();
+            let check_registry = builtin_registry(quoin_dossier::Sources {
+                matrix: Arc::clone(&matrix),
+                rmm: rmm_source,
+                soup: soup_source,
+                policy: policy_source,
+                threat_model: threat_model_source,
+                records_of_processing: records_of_processing_source,
+                security_controls: security_controls_source,
+                incidents: incidents_source,
+            });
+            let checked =
+                run_with(check_registry, &check_matches, Ok(vec![module.clone()])).unwrap();
+            assert!(
+                checked.outcome.code() <= 1,
+                "check failed: {:?}",
+                checked.diagnostics
+            );
+            assert!(checked.payload.to_string().contains("matches"));
+        }
+
+        let default_out = scope.join("dossier-default");
+        let default_matches = command()
+            .try_get_matches_from([
+                "dossier",
+                "generate",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--doc",
+                "trace-matrix",
+                "--version",
+                "1",
+                "--out",
+                default_out.to_str().unwrap(),
+            ])
+            .unwrap();
+        let default_registry = builtin_registry(quoin_dossier::Sources {
+            matrix: Arc::clone(&matrix),
+            rmm: rmm_source,
+            soup: soup_source,
+            policy: policy_source,
+            threat_model: threat_model_source,
+            records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
+            incidents: incidents_source,
+        });
+        let default_result =
+            run_with(default_registry, &default_matches, Ok(vec![module.clone()])).unwrap();
+        assert!(
+            !default_result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "DOSSIER_INVALID_TRACE_MATRIX_PROFILE" })
+        );
+        let default_document = std::fs::read_to_string(default_out.join("DOS-TRACE.md")).unwrap();
+        assert!(default_document.contains("# Trace matrix\n"));
+        assert!(!default_document.contains("# fda\n"));
+
+        git(&["add", "dossier-one", "dossier-two", "dossier-default"]);
+        git(&["commit", "-qm", "generated dossier profiles"]);
+        let script = work.path().join("fake-quire");
+        quoin_test_support::write_script(
+            &script,
+            b"#!/bin/sh\noutput=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output ]; then output=$2; fi\n  shift\ndone\nprintf 'bundle' > \"$output\"\n",
+        )
+        .unwrap();
+        let export_output = scope.join("submission.pdf");
+        let export_matches = command()
+            .try_get_matches_from([
+                "dossier",
+                "export",
+                "--scope",
+                scope.to_str().unwrap(),
+                "--module",
+                module.to_str().unwrap(),
+                "--submission",
+                "one",
+                "--trace-matrix-profile",
+                "fda",
+                "--version",
+                "1",
+                "--out",
+                scope.join("dossier-one").to_str().unwrap(),
+                "--to",
+                "pdf",
+                "--output",
+                export_output.to_str().unwrap(),
+                "--quire",
+                script.to_str().unwrap(),
+            ])
+            .unwrap();
+        let export_registry = builtin_registry(quoin_dossier::Sources {
+            matrix: Arc::clone(&matrix),
+            rmm: rmm_source,
+            soup: soup_source,
+            policy: policy_source,
+            threat_model: threat_model_source,
+            records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
+            incidents: incidents_source,
+        });
+        let exported = run_with(export_registry, &export_matches, Ok(vec![module])).unwrap();
+        assert!(
+            exported.outcome.code() <= 1,
+            "export failed: {:?}",
+            exported.diagnostics
+        );
+        assert_eq!(std::fs::read_to_string(export_output).unwrap(), "bundle");
     }
 }

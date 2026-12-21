@@ -9,9 +9,12 @@
 //! that order and nothing else decides it.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::error::{DossierError, DossierErrorCode, SourceFailure};
 use crate::gap::Gap;
+use crate::trace_matrix_profile::TraceMatrixProfile;
+use ix_trace_rs::implements;
 
 /// What identifies one dossier document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +120,12 @@ pub trait Generator: Send + Sync {
     ///
     /// Returns the failed source when a record reader fails (exit 3).
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure>;
+
+    /// Select a trace-matrix profile for this generator when it is the matrix
+    /// consumer. Other generators ignore the profile.
+    fn set_trace_matrix_profile(&mut self, _profile: Arc<TraceMatrixProfile>) -> bool {
+        false
+    }
 }
 
 /// The registered generators, in fixed order.
@@ -154,6 +163,33 @@ impl Registry {
         }
         self.generators.push(generator);
         Ok(())
+    }
+
+    /// Select a trace-matrix profile on the registered matrix generator. The
+    /// run's ordinary document selection remains unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DossierErrorCode::InvalidTraceMatrixProfile`] when this
+    /// registry has no trace-matrix generator.
+    #[implements("FR-253-AC-6")]
+    pub fn set_trace_matrix_profile(
+        &mut self,
+        profile: TraceMatrixProfile,
+    ) -> Result<(), DossierError> {
+        let profile = Arc::new(profile);
+        let selected = self
+            .generators
+            .iter_mut()
+            .any(|generator| generator.set_trace_matrix_profile(Arc::clone(&profile)));
+        if selected {
+            Ok(())
+        } else {
+            Err(DossierError::new(
+                DossierErrorCode::InvalidTraceMatrixProfile,
+                "trace-matrix profile selected but no trace-matrix generator is registered",
+            ))
+        }
     }
 
     /// Every registered spec, in registry order.

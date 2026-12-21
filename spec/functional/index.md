@@ -232,3 +232,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-249: Render security controls, access, audit events and data flows](./FR-249-dossier-security-controls.md)
 - [FR-250: Render Engineering Assurance approval trails per record](./FR-250-dossier-approval-trail.md)
 - [FR-251: Render incidents with their notices, recovery steps and corrective actions](./FR-251-dossier-incidents.md)
+- [FR-253: Select a reusable module profile for the dossier trace matrix](./FR-253-generic-trace-matrix-profiles.md)
