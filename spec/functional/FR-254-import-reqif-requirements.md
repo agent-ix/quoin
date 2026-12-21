@@ -1,5 +1,5 @@
 ---
-id: FR-250
+id: FR-254
 title: "Import bounded ReqIF requirements as source-owned FR records"
 type: FR
 relationships:
@@ -9,7 +9,7 @@ relationships:
     type: "depends_on"
 ---
 
-# FR-250: Import bounded ReqIF requirements as source-owned FR records
+# FR-254: Import bounded ReqIF requirements as source-owned FR records
 
 ## Description
 
@@ -59,7 +59,8 @@ provenance digest.
   element encoding.
   ReqIF elements SHALL remain in that namespace throughout the document;
   prefixed element names and namespace resets are refused.
-  String definitions SHALL be under `CORE-CONTENT/SPEC-TYPES/SPEC-ATTRIBUTES`;
+  String definitions SHALL be under
+  `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES`.
   imported objects SHALL be direct children of
   `CORE-CONTENT/REQ-IF-CONTENT/SPEC-OBJECTS`.
 - The importer SHALL reject DTDs, external entities and external-resource
@@ -70,8 +71,8 @@ provenance digest.
   Markdown without changing its parsed text. Values with line separators or
   leading/trailing whitespace SHALL be refused because Markdown can normalize
   those boundaries.
-- The importer SHALL validate the whole selected batch before writing. It
-  SHALL refuse malformed XML, duplicate definition, transport, or source
+- The importer SHALL validate the whole selected batch before writing. The
+  importer SHALL refuse malformed XML, duplicate definition, transport, or source
   identities,
   missing or invalid required attributes, unsupported requirement kinds,
   unresolved dependencies, or a module that does not declare and map
@@ -79,7 +80,10 @@ provenance digest.
 - Each imported FR SHALL have at least one acceptance criterion. Each
   verification value SHALL be exactly `Analysis`, `Demonstration`,
   `Inspection`, or `Test`; description, rationale, criterion text, and a
-  supplied native revision SHALL be nonempty.
+  supplied native revision SHALL be nonempty. When a mapping selects a native
+  revision field, every imported object SHALL provide a nonempty value. If a
+  later export omits a previously comparable native revision, the importer
+  SHALL refuse that object rather than replace its revision with a digest.
 - The stable source identity is `(sourceNamespace, itemId)`. If no native item
   id attribute is mapped, the ReqIF `SPEC-OBJECT.identifier` is used. Source namespaces
   include the ALM instance and project. The local Quire id and path remain
@@ -103,7 +107,9 @@ provenance digest.
   revision and the command SHALL emit an `unversioned-source` diagnostic. Any
   changed fallback digest SHALL require `--accept-unversioned-change`, even
   when a source timestamp is present. A changed native revision with unchanged
-  content updates source metadata and pull time after freshness checks.
+  content updates source metadata and pull time after freshness checks. If a
+  later export omits a previously recorded source timestamp, the importer SHALL
+  retain the last known timestamp instead of erasing it.
 - The importer SHALL own the imported FR frontmatter and the body between its
   source-projection markers, including Description, Rationale, Dependencies,
   and Acceptance Criteria. Local notes are permitted only after the closing
@@ -132,12 +138,12 @@ provenance digest.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-250-AC-1 | A schema-shaped ReqIF fixture with nested typed definition references imports FR records carrying source namespace, native id/revision kind, pull time, and RFC 8785 canonical mapped digest; a missing native id falls back to the unique ReqIF object identifier. | Test |
-| FR-250-AC-2 | The importer refuses before writes on missing/duplicate definitions, malformed criteria JSON, empty criteria, duplicate/empty criterion keys, empty text/version, unknown verification, missing fields, unsupported kind, unresolved dependency, invalid timestamp, or malformed/duplicate source and transport identities. | Test |
-| FR-250-AC-3 | Reordering and editing source criteria preserve their local criterion ids; a new key allocates a never-used id; removing a key keeps a `Withdrawn` row whose prior test tag is not live coverage. | Test |
-| FR-250-AC-4 | Same identity/native revision/content is a no-op; same revision with changed content conflicts; an older integer revision or source timestamp is refused even when content is unchanged; a newer revision with identical content updates metadata; changed opaque or digest-fallback content requires explicit acceptance. | Test |
-| FR-250-AC-5 | Partial input leaves absent records unchanged, deletion/tombstones are refused, source-owned frontmatter and marked body edits are refused, post-marker notes survive re-import, and interrupted recovery refuses a file matching neither current nor pending projection. | Test |
-| FR-250-AC-6 | A ReqIF file with a DTD/external entity, wrong root namespace/section, excess bytes, expanded or empty object count, nesting depth, or selected attribute size is refused without resolving external resources or writing files. | Test |
-| FR-250-AC-7 | The importer escapes Markdown and HTML punctuation and preserves source text through Markdown parsing; it refuses values it cannot round-trip without changing parsed text or creating Markdown structure. | Test |
-| FR-250-AC-8 | The importer refuses before writes when the installed module lacks the required `external_source` FR schema and mapping; generated fixture records validate with the compatible module. | Test |
-| FR-250-AC-9 | A test tagged to an imported criterion resolves through normal Quire trace and trace-matrix commands before and after same-revision re-import; the reviewable diff shows a changed source requirement on re-import. | Integration |
+| FR-254-AC-1 | A schema-shaped ReqIF fixture with definitions under `CORE-CONTENT/REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES` and nested typed value references imports FR records carrying source namespace, native id/revision kind, pull time, and RFC 8785 canonical mapped digest; a missing native id falls back to the unique ReqIF object identifier. | Test |
+| FR-254-AC-2 | The importer refuses before writes on missing/duplicate definitions, malformed criteria JSON, empty criteria, duplicate/empty criterion keys, empty text/version, unknown verification, missing mapped revision, missing fields, unsupported kind, unresolved dependency, invalid timestamp, or malformed/duplicate source and transport identities. | Test |
+| FR-254-AC-3 | Reordering and editing source criteria preserve their local criterion ids; a new key allocates a never-used id; removing a key keeps a `Withdrawn` row whose prior test tag is not live coverage. | Test |
+| FR-254-AC-4 | Same identity/native revision/content is a no-op; same revision with changed content conflicts; an older integer revision or source timestamp is refused even when content is unchanged; missing native revision is refused when a prior comparable revision exists; missing later timestamps retain the last known timestamp; a newer revision with identical content updates metadata; changed opaque or digest-fallback content requires explicit acceptance. | Test |
+| FR-254-AC-5 | Partial input leaves absent records unchanged, deletion/tombstones are refused, source-owned frontmatter and marked body edits are refused, post-marker notes survive re-import, and interrupted recovery refuses a file matching neither current nor pending projection. | Test |
+| FR-254-AC-6 | A ReqIF file with a DTD/external entity, wrong root namespace or typed-definition section, excess bytes, expanded or empty object count, nesting depth, or selected attribute size is refused without resolving external resources or writing files. | Test |
+| FR-254-AC-7 | The importer escapes Markdown and HTML punctuation and preserves source text through Markdown parsing; it refuses values it cannot round-trip without changing parsed text or creating Markdown structure. | Test |
+| FR-254-AC-8 | The importer refuses before writes when the installed module lacks the required `external_source` FR schema and mapping; generated fixture records validate with the compatible module. | Test |
+| FR-254-AC-9 | A test tagged to an imported criterion produces a `verifies` relation naming that criterion through normal Quire trace and a matrix binder naming the test source before and after same-revision re-import; the reviewable diff shows a changed source requirement on re-import. | Integration |

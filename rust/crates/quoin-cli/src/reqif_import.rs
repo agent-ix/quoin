@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Offline ReqIF 1.2 import into existing FR records (FR-250, PLAT-2435).
+//! Offline ReqIF 1.2 import into existing FR records (FR-254, PLAT-2435).
 //!
 //! The command never opens a network connection. It validates a complete
 //! bounded interchange batch before writing records and retains criterion
@@ -308,11 +308,11 @@ fn refused(error: ImportFailure) -> Response {
 }
 
 #[implements(
-    "FR-250-AC-1",
-    "FR-250-AC-2",
-    "FR-250-AC-4",
-    "FR-250-AC-5",
-    "FR-250-AC-8"
+    "FR-254-AC-1",
+    "FR-254-AC-2",
+    "FR-254-AC-4",
+    "FR-254-AC-5",
+    "FR-254-AC-8"
 )]
 fn import_reqif(
     input_path: &Path,
@@ -427,21 +427,19 @@ fn import_reqif(
                 )
             })?;
         let digest = content_digest(&item.content)?;
-        let revision = match (item.revision.as_deref(), item.revision_kind) {
-            (Some(value), Some(RevisionKind::Integer)) => value
-                .parse::<u64>()
-                .map_err(|error| {
-                    ImportFailure::refused("reqif.revision-invalid", error.to_string())
-                })?
-                .to_string(),
-            (Some(value), _) => value.to_owned(),
-            (None, _) => digest.clone(),
-        };
+        let (revision, revision_kind, last_changed) = effective_source_metadata(
+            Some(effective),
+            item.revision.as_deref(),
+            item.revision_kind,
+            item.last_changed.as_deref(),
+            &digest,
+            &item.content.item_id,
+        )?;
         compare_version(
             effective,
             &revision,
-            item.revision_kind,
-            item.last_changed.as_deref(),
+            revision_kind,
+            last_changed.as_deref(),
             &digest,
             accept_unversioned_change,
             &item.content.item_id,
@@ -484,16 +482,22 @@ fn import_reqif(
             ));
         }
         let digest = content_digest(&item.content)?;
-        let requested_revision = match (item.revision.as_deref(), item.revision_kind) {
-            (Some(value), Some(RevisionKind::Integer)) => value
-                .parse::<u64>()
-                .map_err(|error| {
-                    ImportFailure::refused("reqif.revision-invalid", error.to_string())
-                })?
-                .to_string(),
-            (Some(value), _) => value.to_owned(),
-            (None, _) => digest.clone(),
-        };
+        let existing_index = state.items.iter().position(|entry| {
+            entry.source_namespace == item.content.source_namespace
+                && entry.item_id == item.content.item_id
+        });
+        let effective = existing_index
+            .and_then(|index| state.items.get(index))
+            .and_then(|entry| entry.pending.as_ref().or(entry.current.as_ref()));
+        let (requested_revision, requested_revision_kind, requested_last_changed) =
+            effective_source_metadata(
+                effective,
+                item.revision.as_deref(),
+                item.revision_kind,
+                item.last_changed.as_deref(),
+                &digest,
+                &item.content.item_id,
+            )?;
         if item.revision.is_none() {
             result.diagnostics.push(Diagnostic {
                 code: "reqif.unversioned-source".to_owned(),
@@ -504,10 +508,6 @@ fn import_reqif(
                 context: BTreeMap::new(),
             });
         }
-        let existing_index = state.items.iter().position(|entry| {
-            entry.source_namespace == item.content.source_namespace
-                && entry.item_id == item.content.item_id
-        });
         let (local_id, relative_path, criterion_ids, history) = if let Some(index) = existing_index
         {
             let entry = state.items.get(index).ok_or_else(|| {
@@ -523,15 +523,6 @@ fn import_reqif(
                         format!("{} has unresolved import state", entry.local_id),
                     )
                 })?;
-            compare_version(
-                effective,
-                &requested_revision,
-                item.revision_kind,
-                item.last_changed.as_deref(),
-                &digest,
-                accept_unversioned_change,
-                &item.content.item_id,
-            )?;
             let (ids, criteria_history) =
                 update_criterion_history(effective, &item.content.criteria)?;
             (
@@ -569,7 +560,8 @@ fn import_reqif(
                 .is_some_and(|current| {
                     current.digest == digest
                         && current.revision == requested_revision
-                        && current.revision_kind == item.revision_kind
+                        && current.revision_kind == requested_revision_kind
+                        && current.last_changed == requested_last_changed
                 })
         });
         if no_change {
@@ -580,8 +572,8 @@ fn import_reqif(
         let stored = stored_projection(
             item.content.clone(),
             requested_revision,
-            item.revision_kind,
-            item.last_changed.clone(),
+            requested_revision_kind,
+            requested_last_changed,
             pulled_at,
             digest,
             criterion_ids,
@@ -707,7 +699,7 @@ fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
     Ok(mapping)
 }
 
-#[implements("FR-250-AC-1", "FR-250-AC-2", "FR-250-AC-6", "FR-250-AC-7")]
+#[implements("FR-254-AC-1", "FR-254-AC-2", "FR-254-AC-6", "FR-254-AC-7")]
 fn parse_source_items(
     bytes: &[u8],
     mapping: &MappingFile,
@@ -758,17 +750,24 @@ fn parse_source_items(
                     "ATTRIBUTE-DEFINITION-STRING" => {
                         if !path_matches(
                             &stack,
-                            &["REQ-IF", "CORE-CONTENT", "SPEC-TYPES", "SPEC-ATTRIBUTES"],
+                            &[
+                                "REQ-IF",
+                                "CORE-CONTENT",
+                                "REQ-IF-CONTENT",
+                                "SPEC-TYPES",
+                                "SPEC-OBJECT-TYPE",
+                                "SPEC-ATTRIBUTES",
+                            ],
                         ) {
                             return Err(ImportFailure::refused(
                                 "reqif.definition-location",
-                                "string definitions must be inside SPEC-TYPES/SPEC-ATTRIBUTES",
+                                "string definitions must be inside REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES",
                             ));
                         }
                         let attrs = xml_attrs(&start)?;
                         let id = attrs
                             .get("IDENTIFIER")
-                            .filter(|id| !id.trim().is_empty())
+                            .filter(|id| valid_reqif_identifier(id))
                             .ok_or_else(|| {
                                 ImportFailure::refused(
                                     "reqif.definition-id",
@@ -802,7 +801,7 @@ fn parse_source_items(
                         }
                         let transport_id = attrs
                             .get("IDENTIFIER")
-                            .filter(|id| !id.trim().is_empty())
+                            .filter(|id| valid_reqif_identifier(id))
                             .ok_or_else(|| {
                                 ImportFailure::refused(
                                     "reqif.transport-id",
@@ -850,18 +849,19 @@ fn parse_source_items(
                         });
                     }
                     "DEFINITION" => {
-                        if !path_matches(
-                            &stack,
-                            &[
-                                "REQ-IF",
-                                "CORE-CONTENT",
-                                "REQ-IF-CONTENT",
-                                "SPEC-OBJECTS",
-                                "SPEC-OBJECT",
-                                "VALUES",
-                                "ATTRIBUTE-VALUE-STRING",
-                            ],
-                        ) || current_attribute.is_none()
+                        if current_attribute.is_some()
+                            && !path_matches(
+                                &stack,
+                                &[
+                                    "REQ-IF",
+                                    "CORE-CONTENT",
+                                    "REQ-IF-CONTENT",
+                                    "SPEC-OBJECTS",
+                                    "SPEC-OBJECT",
+                                    "VALUES",
+                                    "ATTRIBUTE-VALUE-STRING",
+                                ],
+                            )
                         {
                             return Err(ImportFailure::refused(
                                 "reqif.attribute-definition-path",
@@ -870,19 +870,21 @@ fn parse_source_items(
                         }
                     }
                     "ATTRIBUTE-DEFINITION-STRING-REF" => {
-                        if !path_matches(
-                            &stack,
-                            &[
-                                "REQ-IF",
-                                "CORE-CONTENT",
-                                "REQ-IF-CONTENT",
-                                "SPEC-OBJECTS",
-                                "SPEC-OBJECT",
-                                "VALUES",
-                                "ATTRIBUTE-VALUE-STRING",
-                                "DEFINITION",
-                            ],
-                        ) {
+                        if current_attribute.is_some()
+                            && !path_matches(
+                                &stack,
+                                &[
+                                    "REQ-IF",
+                                    "CORE-CONTENT",
+                                    "REQ-IF-CONTENT",
+                                    "SPEC-OBJECTS",
+                                    "SPEC-OBJECT",
+                                    "VALUES",
+                                    "ATTRIBUTE-VALUE-STRING",
+                                    "DEFINITION",
+                                ],
+                            )
+                        {
                             return Err(ImportFailure::refused(
                                 "reqif.attribute-definition-path",
                                 "attribute definition reference must be inside the value DEFINITION",
@@ -893,18 +895,20 @@ fn parse_source_items(
                         }
                     }
                     "THE-VALUE" => {
-                        if !path_matches(
-                            &stack,
-                            &[
-                                "REQ-IF",
-                                "CORE-CONTENT",
-                                "REQ-IF-CONTENT",
-                                "SPEC-OBJECTS",
-                                "SPEC-OBJECT",
-                                "VALUES",
-                                "ATTRIBUTE-VALUE-STRING",
-                            ],
-                        ) {
+                        if current_attribute.is_some()
+                            && !path_matches(
+                                &stack,
+                                &[
+                                    "REQ-IF",
+                                    "CORE-CONTENT",
+                                    "REQ-IF-CONTENT",
+                                    "SPEC-OBJECTS",
+                                    "SPEC-OBJECT",
+                                    "VALUES",
+                                    "ATTRIBUTE-VALUE-STRING",
+                                ],
+                            )
+                        {
                             return Err(ImportFailure::refused(
                                 "reqif.attribute-value-path",
                                 "THE-VALUE must be a child of ATTRIBUTE-VALUE-STRING",
@@ -936,17 +940,24 @@ fn parse_source_items(
                 if name == "ATTRIBUTE-DEFINITION-STRING" {
                     if !path_matches(
                         &stack,
-                        &["REQ-IF", "CORE-CONTENT", "SPEC-TYPES", "SPEC-ATTRIBUTES"],
+                        &[
+                            "REQ-IF",
+                            "CORE-CONTENT",
+                            "REQ-IF-CONTENT",
+                            "SPEC-TYPES",
+                            "SPEC-OBJECT-TYPE",
+                            "SPEC-ATTRIBUTES",
+                        ],
                     ) {
                         return Err(ImportFailure::refused(
                             "reqif.definition-location",
-                            "string definitions must be inside SPEC-TYPES/SPEC-ATTRIBUTES",
+                            "string definitions must be inside REQ-IF-CONTENT/SPEC-TYPES/SPEC-OBJECT-TYPE/SPEC-ATTRIBUTES",
                         ));
                     }
                     let attrs = xml_attrs(&start)?;
                     let id = attrs
                         .get("IDENTIFIER")
-                        .filter(|id| !id.trim().is_empty())
+                        .filter(|id| valid_reqif_identifier(id))
                         .ok_or_else(|| {
                             ImportFailure::refused(
                                 "reqif.definition-id",
@@ -978,7 +989,7 @@ fn parse_source_items(
                     let attrs = xml_attrs(&start)?;
                     let transport_id = attrs
                         .get("IDENTIFIER")
-                        .filter(|id| !id.trim().is_empty())
+                        .filter(|id| valid_reqif_identifier(id))
                         .ok_or_else(|| {
                             ImportFailure::refused(
                                 "reqif.transport-id",
@@ -1179,10 +1190,11 @@ fn parse_source_items(
         if content.source_namespace.trim().is_empty()
             || content.item_id.trim().is_empty()
             || content.title.trim().is_empty()
+            || !valid_source_namespace(&content.source_namespace)
         {
             return Err(ImportFailure::refused(
                 "reqif.identity-invalid",
-                "source namespace, item id, and title must be nonempty",
+                "source namespace must identify an instance and project; item id and title must be nonempty",
             ));
         }
         if content.description.trim().is_empty() || content.why.trim().is_empty() {
@@ -1226,6 +1238,16 @@ fn parse_source_items(
             .get("IX_SOURCE_REVISION")
             .and_then(|def| object.values.get(def))
             .cloned();
+        if mapping
+            .attribute_definitions
+            .contains_key("IX_SOURCE_REVISION")
+            && revision.is_none()
+        {
+            return Err(ImportFailure::refused(
+                "reqif.revision-missing",
+                "mapped native source revision is missing",
+            ));
+        }
         if revision
             .as_ref()
             .is_some_and(|value| value.trim().is_empty())
@@ -1338,7 +1360,25 @@ fn path_matches(stack: &[String], expected: &[&str]) -> bool {
             .all(|(actual, expected)| actual == expected)
 }
 
-#[implements("FR-250-AC-8")]
+fn valid_reqif_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
+        })
+}
+
+fn valid_source_namespace(value: &str) -> bool {
+    let mut parts = value.split('/');
+    let has_instance = parts.next().is_some_and(|part| !part.trim().is_empty());
+    let has_project = parts.any(|part| !part.trim().is_empty());
+    has_instance && has_project && !value.chars().any(char::is_whitespace)
+}
+
+#[implements("FR-254-AC-8")]
 fn validate_module(module: &Path) -> Result<(), ImportFailure> {
     let schema_path = module.join("schemas/FR.json");
     let schema_bytes = read_bounded_regular(&schema_path, 1024 * 1024, "FR schema")?;
@@ -1443,7 +1483,7 @@ fn read_state(path: &Path) -> Result<ImportState, ImportFailure> {
     }
     Ok(state)
 }
-#[implements("FR-250-AC-5")]
+#[implements("FR-254-AC-5")]
 fn reconcile_pending(
     scope: &Path,
     state_path: &Path,
@@ -1512,7 +1552,7 @@ fn reconcile_pending(
     Ok(())
 }
 
-#[implements("FR-250-AC-5")]
+#[implements("FR-254-AC-5")]
 fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), ImportFailure> {
     for entry in &state.items {
         let path = scope.join(&entry.relative_path);
@@ -1658,7 +1698,41 @@ fn content_digest(content: &Projection) -> Result<String, ImportFailure> {
     hash.update(bytes);
     Ok(format!("sha256:{:x}", hash.finalize()))
 }
-#[implements("FR-250-AC-4")]
+#[implements("FR-254-AC-4")]
+fn effective_source_metadata(
+    current: Option<&StoredProjection>,
+    native_revision: Option<&str>,
+    revision_kind: Option<RevisionKind>,
+    last_changed: Option<&str>,
+    digest: &str,
+    item_id: &str,
+) -> Result<(String, Option<RevisionKind>, Option<String>), ImportFailure> {
+    if native_revision.is_none()
+        && current.is_some_and(|projection| projection.revision_kind.is_some())
+    {
+        return Err(ImportFailure::refused(
+            "reqif.revision-missing",
+            format!("{item_id} omitted its previously comparable native revision"),
+        ));
+    }
+    let revision = match (native_revision, revision_kind) {
+        (Some(value), Some(RevisionKind::Integer)) => value
+            .parse::<u64>()
+            .map_err(|error| ImportFailure::refused("reqif.revision-invalid", error.to_string()))?
+            .to_string(),
+        (Some(value), _) => value.to_owned(),
+        (None, _) => digest.to_owned(),
+    };
+    let retained_timestamp = last_changed
+        .map(str::to_owned)
+        .or_else(|| current.and_then(|projection| projection.last_changed.clone()));
+    Ok((
+        revision,
+        native_revision.and(revision_kind),
+        retained_timestamp,
+    ))
+}
+#[implements("FR-254-AC-4")]
 fn compare_version(
     current: &StoredProjection,
     revision: &str,
@@ -1791,7 +1865,7 @@ fn stored_projection(
         criterion_history,
     })
 }
-#[implements("FR-250-AC-3", "FR-250-AC-7")]
+#[implements("FR-254-AC-3", "FR-254-AC-7")]
 fn render_body(
     local_id: &str,
     content: &Projection,
@@ -2015,12 +2089,12 @@ mod tests {
             })
             .collect::<String>();
         format!(
-            "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES>{defs}</SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"item-1\"><VALUES>{values}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
+            "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><REQ-IF-CONTENT><SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\"><SPEC-ATTRIBUTES>{defs}</SPEC-ATTRIBUTES></SPEC-OBJECT-TYPE></SPEC-TYPES><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"item-1\"><VALUES>{values}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
         )
     }
 
     #[test]
-    #[trace("FR-250-AC-1")]
+    #[trace("FR-254-AC-1")]
     fn parses_mapped_reqif_and_uses_identifier_fallback() {
         let result = parse_source_items(xml().as_bytes(), &mapping()).expect("valid ReqIF parses");
         assert_eq!(result.len(), 1);
@@ -2029,7 +2103,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-1")]
+    #[trace("FR-254-AC-1")]
     fn accepts_nested_the_value_element_encoding_too() {
         let definition = &mapping().attribute_definitions["IX_REQUIREMENT_TITLE"];
         let attribute = format!(
@@ -2049,7 +2123,23 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-6")]
+    #[trace("FR-254-AC-1", "FR-254-AC-6")]
+    fn accepts_standard_reqif_object_type_definition_path_and_rejects_old_path() {
+        assert!(parse_source_items(xml().as_bytes(), &mapping()).is_ok());
+        let old_path = xml().replace(
+            "<REQ-IF-CONTENT><SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\">",
+            "<SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\">",
+        );
+        assert_eq!(
+            parse_source_items(old_path.as_bytes(), &mapping())
+                .expect_err("the nonstandard definition path is refused")
+                .code,
+            "reqif.definition-location"
+        );
+    }
+
+    #[test]
+    #[trace("FR-254-AC-6")]
     fn rejects_dtd_before_projecting_records() {
         let source = xml().replacen(
             "<REQ-IF xmlns=\"",
@@ -2060,7 +2150,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-4")]
+    #[trace("FR-254-AC-4")]
     fn rejects_stale_integer_revision_even_when_content_is_unchanged() {
         let current = StoredProjection {
             revision: "12".to_owned(),
@@ -2107,10 +2197,90 @@ mod tests {
         )
         .expect_err("numeric aliases cannot change content at an equal revision");
         assert_eq!(same_number.code, "reqif.equal-revision-conflict");
+
+        assert_eq!(
+            effective_source_metadata(Some(&current), None, None, None, "sha256:same", "item-1")
+                .expect_err("digest fallback cannot erase a prior integer revision")
+                .code,
+            "reqif.revision-missing"
+        );
+        let mut timestamped = current;
+        timestamped.last_changed = Some("2026-01-01T00:00:00Z".to_owned());
+        let (_, _, retained_timestamp) = effective_source_metadata(
+            Some(&timestamped),
+            Some("13"),
+            Some(RevisionKind::Integer),
+            None,
+            "sha256:same",
+            "item-1",
+        )
+        .expect("missing timestamp retains the last known value");
+        assert_eq!(retained_timestamp.as_deref(), Some("2026-01-01T00:00:00Z"));
+        assert_eq!(
+            compare_version(
+                &timestamped,
+                "13",
+                Some(RevisionKind::Integer),
+                Some("2025-12-31T23:59:59Z"),
+                "sha256:same",
+                false,
+                "item-1",
+            )
+            .expect_err("older source timestamp is stale even with newer revision")
+            .code,
+            "reqif.stale-revision"
+        );
+        assert!(
+            compare_version(
+                &timestamped,
+                "13",
+                Some(RevisionKind::Integer),
+                Some("2026-01-02T00:00:00Z"),
+                "sha256:same",
+                false,
+                "item-1",
+            )
+            .is_ok(),
+            "newer integer revision with identical content advances metadata"
+        );
+
+        let fallback = StoredProjection {
+            revision: "sha256:old".to_owned(),
+            revision_kind: None,
+            last_changed: None,
+            digest: "sha256:old".to_owned(),
+            ..timestamped
+        };
+        assert_eq!(
+            compare_version(
+                &fallback,
+                "sha256:new",
+                None,
+                None,
+                "sha256:new",
+                false,
+                "item-1",
+            )
+            .expect_err("changed fallback content requires explicit acceptance")
+            .code,
+            "reqif.unordered-revision"
+        );
+        assert!(
+            compare_version(
+                &fallback,
+                "sha256:new",
+                None,
+                None,
+                "sha256:new",
+                true,
+                "item-1",
+            )
+            .is_ok()
+        );
     }
 
     #[test]
-    #[trace("FR-250-AC-7")]
+    #[trace("FR-254-AC-7")]
     fn escapes_markdown_delimiters_without_changing_plain_text() {
         assert_eq!(
             markdown_text("a | b & <c> *d*"),
@@ -2123,7 +2293,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-2")]
+    #[trace("FR-254-AC-2")]
     fn refuses_empty_criteria_and_unknown_verification_methods() {
         let empty = xml_with(&[("IX_CRITERIA_JSON", "[]")], None);
         assert_eq!(
@@ -2205,7 +2375,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-6")]
+    #[trace("FR-254-AC-6")]
     fn refuses_namespace_reset_inside_reqif_document() {
         let source = xml().replace("<SPEC-OBJECTS>", "<SPEC-OBJECTS xmlns=\"\">");
         assert_eq!(
@@ -2217,7 +2387,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-3")]
+    #[trace("FR-254-AC-3")]
     fn criterion_ids_survive_reordering_and_withdrawal() {
         let stored = StoredProjection {
             revision: "1".to_owned(),
@@ -2285,7 +2455,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-5")]
+    #[trace("FR-254-AC-5")]
     fn managed_projection_match_detects_owned_edits_and_keeps_local_suffix() {
         let entry = StateEntry {
             source_namespace: "vendor/project".to_owned(),
@@ -2340,13 +2510,13 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-6")]
+    #[trace("FR-254-AC-6")]
     fn empty_reqif_objects_count_toward_the_object_limit() {
         let objects = (0..=MAX_OBJECTS)
             .map(|index| format!("<SPEC-OBJECT IDENTIFIER=\"item-{index}\"/>"))
             .collect::<String>();
         let source = format!(
-            "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES></SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS>{objects}</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
+            "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><REQ-IF-CONTENT><SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\"><SPEC-ATTRIBUTES></SPEC-ATTRIBUTES></SPEC-OBJECT-TYPE></SPEC-TYPES><SPEC-OBJECTS>{objects}</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
         );
         assert_eq!(
             parse_source_items(source.as_bytes(), &mapping())
@@ -2357,7 +2527,39 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-1", "FR-250-AC-4", "FR-250-AC-8")]
+    #[trace("FR-254-AC-8")]
+    fn incompatible_module_refusal_leaves_records_and_state_unwritten() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let scope = temp.path().join("scope");
+        let module = temp.path().join("module");
+        fs::create_dir_all(scope.join("spec/functional")).expect("records directory");
+        fs::create_dir_all(module.join("schemas")).expect("schema directory");
+        fs::write(module.join("schemas/FR.json"), r#"{"properties":{}}"#)
+            .expect("incompatible schema");
+        let mapping_path = temp.path().join("mapping.json");
+        fs::write(
+            &mapping_path,
+            serde_json::to_vec(&mapping()).expect("mapping JSON"),
+        )
+        .expect("mapping file");
+        let input_path = temp.path().join("input.reqif");
+        fs::write(&input_path, xml()).expect("ReqIF file");
+        let failure = match import_reqif(&input_path, &scope, &module, &mapping_path, false) {
+            Ok(_) => panic!("incompatible module is refused before import writes"),
+            Err(failure) => failure,
+        };
+        assert_eq!(failure.code, "reqif.module-incompatible");
+        assert_eq!(
+            fs::read_dir(scope.join("spec/functional"))
+                .expect("records directory remains readable")
+                .count(),
+            0
+        );
+        assert!(!scope.join(STATE_RELATIVE_PATH).exists());
+    }
+
+    #[test]
+    #[trace("FR-254-AC-1", "FR-254-AC-4", "FR-254-AC-8")]
     fn imports_to_source_owned_record_and_replays_without_changes() {
         let temp = tempfile::tempdir().expect("temporary directory");
         let scope = temp.path().join("scope");
@@ -2412,7 +2614,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-6")]
+    #[trace("FR-254-AC-6")]
     fn refuses_excessive_depth_and_selected_attribute_size() {
         let open = "<X>".repeat(MAX_XML_DEPTH);
         let close = "</X>".repeat(MAX_XML_DEPTH);
@@ -2434,7 +2636,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-5")]
+    #[trace("FR-254-AC-5")]
     fn recovery_refuses_files_matching_neither_projection() {
         let temp = tempfile::tempdir().expect("temporary directory");
         let scope = temp.path();
@@ -2490,7 +2692,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-5")]
+    #[trace("FR-254-AC-5")]
     fn recovery_promotes_old_pending_projection_before_new_journal_entry() {
         let temp = tempfile::tempdir().expect("temporary directory");
         let scope = temp.path();
