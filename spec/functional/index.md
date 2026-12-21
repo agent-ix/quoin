@@ -235,3 +235,4 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-253: Select a reusable module profile for the dossier trace matrix](./FR-253-generic-trace-matrix-profiles.md)
 - [FR-268: Explain effective access and its administrators](./FR-268-effective-access.md)
 - [FR-270: Compare dated entitlement evidence with approved access](./FR-270-entitlement-snapshots.md)
+- [FR-262: List the reports a CRA, NIS2 or CIP-008 case asks for, when each is due and what each must contain](./FR-262-reporting-clock.md)

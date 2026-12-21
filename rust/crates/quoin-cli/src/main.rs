@@ -18,6 +18,7 @@ mod assurance;
 mod catalog;
 mod change_assurance;
 mod class_obligations;
+mod clock;
 mod config;
 mod core_runtime;
 mod discharge;
@@ -434,6 +435,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("advise", advise)) = matches.subcommand() {
         return Some(advise::run(advise));
     }
+    if let Some(("clock", clock)) = matches.subcommand() {
+        return Some(clock::run(clock));
+    }
     if let Some(("events", events)) = matches.subcommand() {
         return Some(events::run(events));
     }
@@ -500,6 +504,7 @@ fn command() -> Command {
         .subcommand(class_obligations::command())
         .subcommand(advise::command())
         .subcommand(anomaly::command())
+        .subcommand(clock::command())
         .subcommand(events::command())
         .subcommand(effective_access::command())
         .subcommand(entitlement_snapshots::command())

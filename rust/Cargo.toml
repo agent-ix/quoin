@@ -95,6 +95,7 @@ quoin-catalog = { path = "crates/quoin-catalog" }
 quoin-cli-support = { path = "crates/quoin-cli-support" }
 quoin-combinatorial = { path = "crates/quoin-combinatorial" }
 quoin-compliance = { path = "crates/quoin-compliance" }
+quoin-clock = { path = "crates/quoin-clock" }
 quoin-completeness = { path = "crates/quoin-completeness" }
 quoin-auditor = { path = "crates/quoin-auditor" }
 quoin-config = { path = "crates/quoin-config" }

@@ -3261,6 +3261,7 @@ dependencies = [
  "quoin-assurance",
  "quoin-auditor",
  "quoin-cli-support",
+ "quoin-clock",
  "quoin-completeness",
  "quoin-compliance",
  "quoin-config",
@@ -3317,6 +3318,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
+ "time",
+]
+
+[[package]]
+name = "quoin-clock"
+version = "0.46.0"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
+ "serde_json",
  "thiserror",
  "time",
 ]

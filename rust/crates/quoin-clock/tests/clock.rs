@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! The reporting clock over synthetic cases (FR-262).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+
+use ix_trace_rs::trace;
+use quoin_clock::{Case, ClockError, Regime, Stage, Status, notice_rows, read, render_markdown};
+
+fn case(regime: Regime, aware_at: &str) -> Case {
+    Case {
+        case: "INC-900".to_owned(),
+        regime,
+        aware_at: aware_at.to_owned(),
+        notification_sent_at: None,
+        fix_available_at: None,
+        handled_at: None,
+        trust_service: false,
+        new_information_at: Vec::new(),
+    }
+}
+
+fn stage<'a>(stages: &'a [Stage], label: &str) -> &'a Stage {
+    stages.iter().find(|stage| stage.label == label).unwrap()
+}
+
+const RECORD: &str = "---\nid: INC-900\ntype: incident\n---\n# INC-900\n\n## Notices\n\n| Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|\n| CRA early warning, coordinator CSIRT and ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP ref 1 |\n| CRA notification, coordinator CSIRT and ENISA | regulator | 2026-12-04T09:00Z | 2026-12-04T12:30Z | SRP ref 1 |\n";
+
+#[test]
+#[trace("FR-262-AC-1")]
+fn an_exploited_vulnerability_runs_24_hours_72_hours_and_14_days_after_the_fix() {
+    let clock = read(
+        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-02T10:00Z",
+    )
+    .unwrap();
+    let early = stage(&clock.stages, "CRA early warning");
+    assert_eq!(early.due.as_deref(), Some("2026-12-02T09:00:00Z"));
+    assert_eq!(early.status, Status::Overdue);
+    assert_eq!(early.minutes_left, Some(-60));
+    let notification = stage(&clock.stages, "CRA notification");
+    assert_eq!(notification.due.as_deref(), Some("2026-12-04T09:00:00Z"));
+    assert_eq!(notification.status, Status::Due);
+    let last = stage(&clock.stages, "CRA final report");
+    assert_eq!(last.status, Status::Waiting);
+    assert!(last.due.is_none());
+    assert_eq!(
+        stage(&clock.stages, "CRA user notice").status,
+        Status::NoDeadline
+    );
+
+    let mut fixed = case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z");
+    fixed.fix_available_at = Some("2026-12-05T00:00Z".to_owned());
+    let clock = read(&fixed, &[], "2026-12-20T00:00Z").unwrap();
+    let last = stage(&clock.stages, "CRA final report");
+    assert_eq!(last.due.as_deref(), Some("2026-12-19T00:00:00Z"));
+    assert_eq!(last.status, Status::Overdue);
+}
+
+#[test]
+#[trace("FR-262-AC-4")]
+fn notice_rows_in_the_incident_record_count_for_their_stage() {
+    let notices = notice_rows(RECORD);
+    let clock = read(
+        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &notices,
+        "2026-12-05T00:00Z",
+    )
+    .unwrap();
+    let early = stage(&clock.stages, "CRA early warning");
+    assert_eq!(early.status, Status::SentOnTime);
+    assert_eq!(early.sent.as_deref(), Some("2026-12-01T20:00Z"));
+    assert_eq!(
+        stage(&clock.stages, "CRA notification").status,
+        Status::SentLate
+    );
+}
+
+#[test]
+#[trace("FR-262-AC-2")]
+fn a_severe_incident_final_report_is_due_one_month_after_the_notification() {
+    let mut incident = case(Regime::CraSevereIncident, "2026-12-01T09:00Z");
+    let clock = read(&incident, &[], "2026-12-02T00:00Z").unwrap();
+    let last = stage(&clock.stages, "CRA final report");
+    assert_eq!(last.status, Status::Waiting);
+    assert_eq!(
+        last.waits_on.as_deref(),
+        Some("the time the notification is sent")
+    );
+    incident.notification_sent_at = Some("2026-12-03T10:00Z".to_owned());
+    let clock = read(&incident, &[], "2026-12-04T00:00Z").unwrap();
+    assert_eq!(
+        stage(&clock.stages, "CRA final report").due.as_deref(),
+        Some("2027-01-03T10:00:00Z")
+    );
+    assert!(
+        stage(&clock.stages, "CRA early warning")
+            .contents
+            .iter()
+            .any(|line| line.contains("unlawful or malicious"))
+    );
+}
+
+#[test]
+#[trace("FR-262-AC-2")]
+fn nis2_shortens_the_notification_for_trust_services_and_adds_the_handled_report() {
+    let mut incident = case(Regime::Nis2SignificantIncident, "2026-12-01T09:00Z");
+    let clock = read(&incident, &[], "2026-12-01T10:00Z").unwrap();
+    assert_eq!(
+        stage(&clock.stages, "NIS2 notification").due.as_deref(),
+        Some("2026-12-04T09:00:00Z")
+    );
+    assert_eq!(
+        stage(&clock.stages, "NIS2 intermediate report").status,
+        Status::NoDeadline
+    );
+    incident.trust_service = true;
+    incident.handled_at = Some("2027-01-20T00:00Z".to_owned());
+    let clock = read(&incident, &[], "2026-12-01T10:00Z").unwrap();
+    assert_eq!(
+        stage(&clock.stages, "NIS2 notification").due.as_deref(),
+        Some("2026-12-02T09:00:00Z")
+    );
+    assert_eq!(
+        stage(&clock.stages, "NIS2 final report after handling")
+            .due
+            .as_deref(),
+        Some("2027-02-20T00:00:00Z")
+    );
+}
+
+#[test]
+#[trace("FR-262-AC-3")]
+fn cip_008_runs_one_hour_the_next_day_and_seven_days_for_updates() {
+    let clock = read(
+        &case(Regime::Cip008Reportable, "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-01T09:30Z",
+    )
+    .unwrap();
+    let initial = stage(&clock.stages, "CIP-008 initial notification");
+    assert_eq!(initial.due.as_deref(), Some("2026-12-01T10:00:00Z"));
+    assert_eq!(initial.minutes_left, Some(30));
+    let mut attempt = case(Regime::Cip008Attempt, "2026-12-01T09:00Z");
+    attempt.new_information_at = vec!["2026-12-03T00:00Z".to_owned()];
+    let clock = read(&attempt, &[], "2026-12-01T09:30Z").unwrap();
+    assert_eq!(
+        stage(&clock.stages, "CIP-008 initial notification")
+            .due
+            .as_deref(),
+        Some("2026-12-02T23:59:59Z")
+    );
+    assert_eq!(
+        stage(&clock.stages, "CIP-008 update").due.as_deref(),
+        Some("2026-12-10T00:00:00Z")
+    );
+    assert!(clock.notes.iter().any(|note| note.contains("UTC")));
+}
+
+#[test]
+#[trace("FR-262-AC-6")]
+fn a_case_before_the_cra_reporting_date_carries_a_note() {
+    let clock = read(
+        &case(Regime::CraSevereIncident, "2026-08-01T00:00Z"),
+        &[],
+        "2026-08-01T01:00Z",
+    )
+    .unwrap();
+    assert!(clock.notes.iter().any(|note| note.contains("2026-09-11")));
+}
+
+#[test]
+#[trace("FR-262-AC-5")]
+fn a_malformed_instant_is_refused_and_the_report_is_deterministic() {
+    let error = read(
+        &case(Regime::CraSevereIncident, "yesterday"),
+        &[],
+        "2026-12-01T00:00Z",
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "clock.bad_instant");
+    assert!(matches!(error, ClockError::BadInstant { .. }));
+    let clock = read(
+        &case(Regime::CraExploitedVulnerability, "2026-12-01T09:00Z"),
+        &[],
+        "2026-12-02T10:00Z",
+    )
+    .unwrap();
+    let markdown = render_markdown(&clock);
+    assert_eq!(markdown, render_markdown(&clock));
+    assert!(markdown.contains("| CRA early warning | CRA Art 14\\(2\\)\\(a\\) | 2026-12-02T09:00:00Z | overdue by 1 h 0 min | - |"));
+    assert!(markdown.contains("| CRA notification | regulator | 2026-12-04T09:00:00Z |  |  |"));
+}

@@ -86,6 +86,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "completeness",
         "Report which declared vocabulary values no requirement owns,\n                    and judge the excuses.",
     ),
+    ("clock", crate::clock::ABOUT),
     ("config", "Read a stored quoin config value."),
     ("design-gate", "Start the Quoin design-gate workflow."),
     (

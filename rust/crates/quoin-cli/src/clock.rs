@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! `quoin clock`: the reports a CRA, NIS2 or CIP-008 case asks for, when each
+//! is due and what each must contain (FR-262).
+
+use std::collections::BTreeMap;
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use ix_cli_kit::exit::Outcome;
+use quoin_clock::{Case, notice_rows, read, render_markdown};
+use quoin_core::protocol::{Diagnostic, Response, canonical_json};
+
+/// The one-line summary, shared by the grammar and the root help catalogue.
+pub(crate) const ABOUT: &str =
+    "List the reports a CRA, NIS2 or CIP-008 case asks for and when each is due.";
+
+/// The largest case or incident file read, in bytes.
+const MAX_INPUT_BYTES: u64 = 1024 * 1024;
+
+pub(crate) fn command() -> Command {
+    Command::new("clock")
+        .about(ABOUT)
+        .arg(
+            Arg::new("case")
+                .long("case")
+                .value_name("FILE")
+                .required(true)
+                .help(
+                    "JSON case file: case, regime, aware_at and the later instants as they happen",
+                ),
+        )
+        .arg(
+            Arg::new("incident")
+                .long("incident")
+                .value_name("FILE")
+                .help("The incident record whose Notices table says what was sent"),
+        )
+        .arg(
+            Arg::new("as-of")
+                .long("as-of")
+                .value_name("INSTANT")
+                .required(true)
+                .help("The instant to read the clock at, YYYY-MM-DDTHH:MM[:SS]Z"),
+        )
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Emit the quoin.reporting-clock/v1 result as JSON instead of Markdown"),
+        )
+}
+
+fn refused(code: &str, message: String) -> Response {
+    Response {
+        payload: serde_json::Value::Null,
+        diagnostics: vec![Diagnostic {
+            code: code.to_owned(),
+            message,
+            context: BTreeMap::new(),
+        }],
+        outcome: Outcome::Refused,
+    }
+}
+
+fn read_file(path: &str) -> Result<String, String> {
+    let size = std::fs::metadata(path)
+        .map_err(|error| format!("{path}: {error}"))?
+        .len();
+    if size > MAX_INPUT_BYTES {
+        return Err(format!("{path}: over {MAX_INPUT_BYTES} bytes"));
+    }
+    std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))
+}
+
+pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+    let text = |name: &str| arguments.get_one::<String>(name).map(String::as_str);
+    let case_text = match read_file(text("case").unwrap_or_default()) {
+        Ok(text) => text,
+        Err(message) => return Ok(refused("clock.bad_input", message)),
+    };
+    let case: Case = match serde_json::from_str(&case_text) {
+        Ok(case) => case,
+        Err(error) => return Ok(refused("clock.bad_input", format!("case: {error}"))),
+    };
+    let notices = match text("incident") {
+        Some(path) => match read_file(path) {
+            Ok(record) => notice_rows(&record),
+            Err(message) => return Ok(refused("clock.bad_input", message)),
+        },
+        None => Vec::new(),
+    };
+    match read(&case, &notices, text("as-of").unwrap_or_default()) {
+        Ok(clock) => {
+            let rendered = if arguments.get_flag("json") {
+                format!(
+                    "{}\n",
+                    canonical_json(&clock).map_err(|error| error.to_string())?
+                )
+            } else {
+                render_markdown(&clock)
+            };
+            Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
+        }
+        Err(error) => Ok(refused(error.code(), error.to_string())),
+    }
+}
