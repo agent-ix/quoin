@@ -2457,7 +2457,7 @@ mod tests {
             parse_source_items(relation_group_type.as_bytes(), &mapping())
                 .expect_err("unsupported relation group type definitions are refused")
                 .code,
-            "reqif.attribute-location"
+            "reqif.definition-location"
         );
     }
 
