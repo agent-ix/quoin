@@ -240,7 +240,8 @@ fn connection_report(registry: &quire_rs::Registry) -> quire_rs::path_query::Pat
         "seeds":["ix://acme/example/SOURCE"],
         "steps":[{
             "name":"connect", "family":"agent-ix/spec-objects-paths:connection", "direction":"forward",
-            "from_types":["node"], "to_types":["entity"], "repeat":{"min":1,"max":1}
+            "from_types":["node"], "to_types":["entity"], "repeat":{"min":1,"max":1},
+            "where":[]
         }],
         "limits":{"max_depth":2, "max_paths":4, "max_work":12}
     }"#).expect("valid path request");
