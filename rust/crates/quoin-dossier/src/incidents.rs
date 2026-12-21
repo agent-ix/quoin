@@ -8,6 +8,7 @@
 
 use std::fmt::Write as _;
 
+use ix_trace_rs::implements;
 use quoin_quire::records::{Corpus, Document, Table};
 
 use crate::error::SourceFailure;
@@ -51,6 +52,12 @@ impl Generator for IncidentsGenerator {
 ///
 /// Returns the corpus source failure when the selected records include
 /// unreadable or malformed inputs.
+#[implements("FR-251-AC-1")]
+#[implements("FR-251-AC-2")]
+#[implements("FR-251-AC-3")]
+#[implements("FR-251-AC-4")]
+#[implements("FR-251-AC-5")]
+#[implements("FR-251-AC-6")]
 pub(crate) fn render_incidents(corpus: &Corpus) -> Result<Generated, SourceFailure> {
     if let Some(failure) = unusable_input("incident records", corpus) {
         return Err(failure);
