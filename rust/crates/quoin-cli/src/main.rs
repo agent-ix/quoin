@@ -40,6 +40,7 @@ mod plugin;
 mod profile;
 mod release;
 mod report;
+mod reqif_import;
 mod risk;
 mod selftest;
 mod semantic;
@@ -437,6 +438,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("events", events)) = matches.subcommand() {
         return Some(events::run(events));
     }
+    if let Some(("import", import)) = matches.subcommand() {
+        return Some(reqif_import::run(import));
+    }
     if let Some(("anomaly", anomaly)) = matches.subcommand() {
         return Some(anomaly::run(anomaly));
     }
@@ -503,6 +507,7 @@ fn command() -> Command {
         .subcommand(events::command())
         .subcommand(effective_access::command())
         .subcommand(entitlement_snapshots::command())
+        .subcommand(reqif_import::command())
         .subcommand(assurance::command())
         .subcommand(config::command())
         .subcommand(completeness::command())

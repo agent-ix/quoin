@@ -3255,6 +3255,7 @@ dependencies = [
  "filament-exact",
  "ix-cli-kit",
  "ix-trace-rs",
+ "quick-xml",
  "quire-fixtures",
  "quire-rs",
  "quoin-anomaly",
