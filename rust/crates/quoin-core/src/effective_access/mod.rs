@@ -18,6 +18,7 @@ pub use types::{
     AdministrativeAction, Candidate, CandidateOutcome, ConditionInput, Decision, DecisionInput,
     Reason,
 };
+pub(crate) use types::{read_address, read_time};
 
 use self::policy::{Conditions, Policy, has_approvals, permission_verb};
 use self::walk::{

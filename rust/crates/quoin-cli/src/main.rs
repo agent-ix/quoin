@@ -26,6 +26,7 @@ mod core_runtime;
 mod discharge;
 mod dossier;
 mod effective_access;
+mod entitlement_snapshots;
 mod events;
 mod evidence;
 mod field_lineage;
@@ -441,6 +442,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("field-lineage", lineage)) = matches.subcommand() {
         return Some(field_lineage::run(lineage));
     }
+    if let Some(("entitlement-snapshots", snapshots)) = matches.subcommand() {
+        return Some(entitlement_snapshots::run(snapshots));
+    }
     if let Some(("effective-access", access)) = matches.subcommand() {
         return Some(effective_access::run(access));
     }
@@ -521,6 +525,7 @@ fn command() -> Command {
         .subcommand(anomaly::command())
         .subcommand(events::command())
         .subcommand(effective_access::command())
+        .subcommand(entitlement_snapshots::command())
         .subcommand(assurance::command())
         .subcommand(config::command())
         .subcommand(completeness::command())

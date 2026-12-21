@@ -31,12 +31,14 @@ pub struct AccessRequest {
     pub conditions: Vec<ConditionInput>,
 }
 
-fn read_time<'de, D: serde::Deserializer<'de>>(input: D) -> Result<UtcTime, D::Error> {
+pub(crate) fn read_time<'de, D: serde::Deserializer<'de>>(input: D) -> Result<UtcTime, D::Error> {
     let text = String::deserialize(input)?;
     UtcTime::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid Quire UTC time"))
 }
 
-fn read_address<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Address, D::Error> {
+pub(crate) fn read_address<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Address, D::Error> {
     let text = String::deserialize(input)?;
     Address::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid Quire qualified address"))
 }

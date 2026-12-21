@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/quoin/entitlement-snapshot-v1.schema.json",
+  "title": "Quoin entitlement snapshot v1",
+  "description": "One customer's observation from one directory or application authority. Quoin additionally checks qualified identities, calendar dates, time ordering, unique row keys and historical conflicts at import.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "export_id", "tenant", "source_authority", "source_kind", "effective_at", "captured_at", "fresh_until", "completeness", "accounts", "memberships", "grants"],
+  "properties": {
+    "schema": { "const": "quoin.entitlement-snapshot/v1" },
+    "export_id": { "$ref": "#/$defs/token" },
+    "tenant": { "$ref": "#/$defs/token" },
+    "source_authority": { "$ref": "#/$defs/token" },
+    "source_kind": { "enum": ["directory", "cloud_iam", "database", "repository"] },
+    "effective_at": { "$ref": "#/$defs/instant" },
+    "captured_at": { "$ref": "#/$defs/instant" },
+    "fresh_until": { "$ref": "#/$defs/instant" },
+    "completeness": { "enum": ["complete", "partial"] },
+    "accounts": { "type": "array", "items": { "$ref": "#/$defs/account" } },
+    "memberships": { "type": "array", "items": { "$ref": "#/$defs/membership" } },
+    "grants": { "type": "array", "items": { "$ref": "#/$defs/grant" } }
+  },
+  "if": { "properties": { "source_kind": { "const": "directory" } } },
+  "then": { "properties": { "grants": { "maxItems": 0 } } },
+  "else": { "properties": { "accounts": { "maxItems": 0 }, "memberships": { "maxItems": 0 } } },
+  "$defs": {
+    "token": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^\\S(?:[^\\x00-\\x1f\\x7f]*\\S)?$" },
+    "instant": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "address": { "type": "string", "pattern": "^ix://[^/\\s]+/[^/\\s]+/[^/\\s]+$" },
+    "account": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["principal", "kind", "status"],
+      "properties": {
+        "principal": { "$ref": "#/$defs/address" },
+        "kind": { "enum": ["person", "service"] },
+        "status": { "enum": ["active", "disabled", "orphaned"] }
+      }
+    },
+    "membership": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "group", "member", "effective_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/token" },
+        "group": { "$ref": "#/$defs/address" },
+        "member": { "$ref": "#/$defs/address" },
+        "effective_at": { "$ref": "#/$defs/instant" },
+        "revoked_at": { "$ref": "#/$defs/instant" },
+        "expected_until": { "$ref": "#/$defs/instant" }
+      }
+    },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "grantee", "asset", "action", "decision", "effective_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/token" },
+        "grantee": { "$ref": "#/$defs/address" },
+        "asset": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["governed_asset", "security_asset"],
+          "properties": {
+            "governed_asset": { "$ref": "#/$defs/address" },
+            "security_asset": { "$ref": "#/$defs/address" }
+          }
+        },
+        "action": { "$ref": "#/$defs/token" },
+        "decision": { "enum": ["allow", "deny"] },
+        "effective_at": { "$ref": "#/$defs/instant" },
+        "revoked_at": { "$ref": "#/$defs/instant" },
+        "expires_at": { "$ref": "#/$defs/instant" }
+      }
+    }
+  }
+}

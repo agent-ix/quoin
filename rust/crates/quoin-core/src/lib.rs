@@ -19,6 +19,7 @@
 pub mod capabilities;
 pub mod dispatch;
 pub mod effective_access;
+pub mod entitlement_snapshots;
 pub mod error;
 pub mod field_lineage;
 pub mod ops;

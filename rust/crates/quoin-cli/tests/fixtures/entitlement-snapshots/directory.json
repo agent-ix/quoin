@@ -1,0 +1,20 @@
+{
+  "schema": "quoin.entitlement-snapshot/v1",
+  "export_id": "directory-0900",
+  "tenant": "cedar",
+  "source_authority": "cedar-directory",
+  "source_kind": "directory",
+  "effective_at": "2026-12-21T09:00:00Z",
+  "captured_at": "2026-12-21T09:00:00Z",
+  "fresh_until": "2026-12-21T15:00:00Z",
+  "completeness": "complete",
+  "accounts": [
+    { "principal": "ix://example/directory/VENDOR", "kind": "person", "status": "active" },
+    { "principal": "ix://example/directory/ORPHAN", "kind": "service", "status": "orphaned" }
+  ],
+  "memberships": [
+    { "id": "vendor-membership", "group": "ix://example/directory/VENDORS", "member": "ix://example/directory/VENDOR", "effective_at": "2026-12-21T09:00:00Z", "expected_until": "2026-12-21T11:00:00Z" },
+    { "id": "nested-access", "group": "ix://example/directory/OPERATORS", "member": "ix://example/directory/VENDORS", "effective_at": "2026-12-21T09:00:00Z" }
+  ],
+  "grants": []
+}
