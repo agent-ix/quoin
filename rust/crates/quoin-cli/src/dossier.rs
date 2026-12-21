@@ -1131,6 +1131,7 @@ relationships: []
             policy: policy_source,
             threat_model: threat_model_source,
             records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
         });
         let refused =
             run_with(refused_registry, &refused_matches, Ok(vec![module.clone()])).unwrap();
@@ -1167,6 +1168,7 @@ relationships: []
             policy: policy_source,
             threat_model: threat_model_source,
             records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
         });
         let invalid =
             run_with(invalid_registry, &invalid_matches, Ok(vec![module.clone()])).unwrap();
@@ -1223,6 +1225,7 @@ relationships: []
                 policy: policy_source,
                 threat_model: threat_model_source,
                 records_of_processing: records_of_processing_source,
+                security_controls: security_controls_source,
             });
             let response = run_with(registry, &matches, Ok(vec![module.clone()])).unwrap();
             assert_eq!(
@@ -1248,6 +1251,7 @@ relationships: []
                 policy: policy_source,
                 threat_model: threat_model_source,
                 records_of_processing: records_of_processing_source,
+                security_controls: security_controls_source,
             });
             let out = scope.join(format!("dossier-{name}"));
             let matches = command()
@@ -1316,6 +1320,7 @@ relationships: []
                 policy: policy_source,
                 threat_model: threat_model_source,
                 records_of_processing: records_of_processing_source,
+                security_controls: security_controls_source,
             });
             let checked =
                 run_with(check_registry, &check_matches, Ok(vec![module.clone()])).unwrap();
@@ -1351,6 +1356,7 @@ relationships: []
             policy: policy_source,
             threat_model: threat_model_source,
             records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
         });
         let default_result =
             run_with(default_registry, &default_matches, Ok(vec![module.clone()])).unwrap();
@@ -1404,6 +1410,7 @@ relationships: []
             policy: policy_source,
             threat_model: threat_model_source,
             records_of_processing: records_of_processing_source,
+            security_controls: security_controls_source,
         });
         let exported = run_with(export_registry, &export_matches, Ok(vec![module])).unwrap();
         assert!(
