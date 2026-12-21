@@ -1438,9 +1438,18 @@ mod tests {
         )
         .unwrap();
         let relations = read_resolved_relations(work.path(), Some("example/project")).unwrap();
-        assert_eq!(relations.len(), 1);
-        assert_eq!(relations[0].source, "FR-1");
-        assert_eq!(relations[0].references, ["ix://example/project/StR-1"]);
+        let resolved: Vec<_> = relations
+            .iter()
+            .filter(|relation| relation.resolved)
+            .collect();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].source, "FR-1");
+        assert_eq!(resolved[0].references, ["ix://example/project/StR-1"]);
+        assert!(
+            relations
+                .iter()
+                .any(|relation| { relation.source == "FR-2" && !relation.resolved })
+        );
     }
 
     #[trace("FR-249-AC-3")]
