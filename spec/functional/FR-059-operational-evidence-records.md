@@ -394,6 +394,9 @@ The table declares the record's top-level fields and their cardinality. Which ke
   evidence store SHALL be refused.
 - Raw evidence carries its path and media type; no digest or size is recorded or compared.
 
+Version 2 of this schema, with general control kinds, a system-of-record source and supported records, is specified in
+[FR-252](./FR-252-operational-evidence-v2.md); this version is unchanged by it.
+
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |

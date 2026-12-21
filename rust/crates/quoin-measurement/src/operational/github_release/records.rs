@@ -90,6 +90,8 @@ pub(super) fn base_for(
         gaps: definition.gaps.clone(),
         actions: definition.actions.clone(),
         raw_evidence: raw.to_vec(),
+        source: None,
+        supports: None,
     }
 }
 

@@ -6,6 +6,7 @@
 //! [`crate::intervention::report`] applies here unchanged — same comparator,
 //! same UTF-16-versus-UTF-8 divergence, recorded once in `DIVERGENCE.md`.
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::common::identity::{RecordId, WireInstant};
@@ -51,6 +52,7 @@ pub struct OperationalReportEntry {
 /// are `match`es on the shape and on the status, so a status added to
 /// [`CapabilityStatus`] or [`ExerciseOutcome`] is a compile error here rather
 /// than a branch that quietly falls to the `else`.
+#[implements("FR-252-AC-4")]
 #[must_use]
 pub fn build_operational_report(
     records: &[OperationalEvidenceRecord],
@@ -132,6 +134,29 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
         }
     }
 
+    // FR-252: where a version-2 record's evidence was pulled from and what it
+    // supports are evidence lines; neither is a claim that a control works.
+    if let Some(source) = &base.source {
+        let revision = source
+            .item_revision
+            .as_deref()
+            .map_or_else(String::new, |revision| {
+                format!(" revision {}", single_line_source_text(revision))
+            });
+        evidence.push(format!(
+            "pulled from {} item {}{revision} at {}; {} {}",
+            single_line_source_text(&source.system),
+            single_line_source_text(&source.item_id),
+            source.pulled_at,
+            source.digest.algorithm,
+            source.digest.value
+        ));
+    }
+    if let Some(supports) = &base.supports {
+        let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
+        evidence.push(format!("supports {}", ids.join(", ")));
+    }
+
     let mut raw_evidence = base.raw_evidence.clone();
     raw_evidence.sort_by(|left, right| left.path.as_str().cmp(right.path.as_str()));
 
@@ -148,6 +173,21 @@ fn entry_for(record: &OperationalEvidenceRecord) -> OperationalReportEntry {
         actions: base.actions.clone(),
         raw_evidence,
     }
+}
+
+/// Render control characters in producer-authored source text as visible
+/// escapes so a value cannot split its evidence line (FR-252-AC-4).
+#[implements("FR-252-AC-4")]
+fn single_line_source_text(value: &str) -> String {
+    let mut rendered = String::with_capacity(value.len());
+    for character in value.chars() {
+        if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+            rendered.extend(character.escape_default());
+        } else {
+            rendered.push(character);
+        }
+    }
+    rendered
 }
 
 /// Renders report entries as markdown.

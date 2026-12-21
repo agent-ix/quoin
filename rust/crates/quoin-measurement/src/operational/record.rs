@@ -10,7 +10,8 @@
 //! `record_shape`, and a record carrying both fields is unrepresentable rather
 //! than merely ill-typed.
 
-use serde::{Deserialize, Serialize};
+use ix_trace_rs::implements;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::common::identity::{ControlId, RecordId, WireInstant};
 use crate::common::literal_bool::LiteralBool;
@@ -45,6 +46,32 @@ wire_enum! {
         SafeFallback => "safe_fallback",
         /// Reporting an operational fact onward.
         Reporting => "reporting",
+        /// Watching operations and raising alerts (FR-252, schema version 2).
+        Monitoring => "monitoring",
+        /// Restoring from a backup (FR-252, schema version 2).
+        BackupRestore => "backup_restore",
+        /// Granting, reviewing or removing access (FR-252, schema version 2).
+        AccessControl => "access_control",
+        /// Establishing who a person is (FR-252, schema version 2).
+        IdentityProofing => "identity_proofing",
+        /// How software is built (FR-252, schema version 2).
+        BuildConfiguration => "build_configuration",
+        /// Scanning for known vulnerabilities (FR-252, schema version 2).
+        VulnerabilityScanning => "vulnerability_scanning",
+        /// Taking in threat information (FR-252, schema version 2).
+        ThreatIntelligence => "threat_intelligence",
+        /// Holding systems to an approved configuration (FR-252, schema version 2).
+        ConfigurationBaseline => "configuration_baseline",
+    }
+}
+
+wire_enum! {
+    /// The digest algorithm of a pulled item (FR-252).
+    pub enum DigestAlgorithm {
+        /// SHA-256, 64 lowercase hex digits.
+        Sha256 => "sha256",
+        /// SHA-512, 128 lowercase hex digits.
+        Sha512 => "sha512",
     }
 }
 
@@ -131,12 +158,40 @@ pub struct OperationalScope {
     pub population: String,
 }
 
+/// The digest of a pulled item, as the producer computed it (FR-252).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceDigest {
+    /// Which algorithm.
+    pub algorithm: DigestAlgorithm,
+    /// The lowercase hex digest.
+    pub value: String,
+}
+
+/// Where a record's evidence was pulled from: the client's system of record
+/// and the item in it (FR-252). It says what was pulled, never that the item
+/// is correct or that a control works.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceSource {
+    /// The system of record, as the producer names it.
+    pub system: String,
+    /// The item's identity in that system.
+    pub item_id: String,
+    /// The item's revision in that system, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_revision: Option<String>,
+    /// When the item was pulled.
+    pub pulled_at: WireInstant,
+    /// The digest of the pulled item.
+    pub digest: EvidenceDigest,
+}
+
 /// Everything both operational record shapes carry.
 ///
 /// `operational-types.ts:21-49`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OperationalBase {
-    /// The record schema's version — always `1` today.
+    /// The record schema's version: `1` (FR-059) or `2` (FR-252).
+    #[serde(deserialize_with = "deserialize_schema_version")]
     pub schema_version: u32,
     /// The record family — always `"operational_evidence"`.
     pub record_type: OperationalRecordType,
@@ -162,6 +217,38 @@ pub struct OperationalBase {
     pub actions: Vec<String>,
     /// The retained files the record rests on.
     pub raw_evidence: Vec<RecordedEvidenceReference>,
+    /// Where the evidence was pulled from (FR-252, schema version 2 only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<EvidenceSource>,
+    /// The records this evidence supports, such as a control, a policy
+    /// revision or an asset (FR-252, schema version 2 only). Support is not a
+    /// verdict that the control works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports: Option<Vec<RecordId>>,
+}
+
+/// Read schema versions according to JSON Schema's integer-valued number
+/// equality: both `2` and `2.0` denote version 2 (FR-252-AC-2).
+#[implements("FR-252-AC-2")]
+fn deserialize_schema_version<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.as_u64() == Some(1) {
+        return Ok(1);
+    }
+    if value.as_u64() == Some(2) {
+        return Ok(2);
+    }
+    if let Some(version) = value.as_f64()
+        && version.to_bits() == 2.0_f64.to_bits()
+    {
+        return Ok(2);
+    }
+    Err(serde::de::Error::custom(
+        "schema_version must be the number 1 or 2",
+    ))
 }
 
 /// Whether a standing control has a deadline, and what bounds it.
