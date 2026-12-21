@@ -113,6 +113,7 @@ pub use intervention::intake::{
     write_intervention_record,
 };
 pub use intervention::validate::validate_intervention_record;
+pub use operational::report::OperationalReportEntry;
 pub use paired::{
     PairedRunObservation, PairedRunOutcome, compare_latest_pair, compare_paired_runs,
 };
@@ -128,7 +129,8 @@ pub use raw_evidence::{
 };
 pub use report::{
     MeasurementReport, build_measurement_report, render_measurement_report,
-    render_measurement_report_json, render_series_json, series_for,
+    render_measurement_report_json, render_measurement_report_with_operational, render_series_json,
+    series_for,
 };
 pub use source::{DiskMeasurement, MeasurementSource, MemoryMeasurement};
 pub use store::{

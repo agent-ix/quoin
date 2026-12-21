@@ -23,7 +23,7 @@ use crate::common::scalar::{js_f64_string, js_string};
 use crate::error::{MeasurementError, MeasurementErrorCode};
 use crate::intervention::report::render_intervention_report;
 use crate::json_bridge::to_serde;
-use crate::operational::report::render_operational_report;
+use crate::operational::report::{OperationalReportEntry, render_operational_report};
 use crate::report::build::{CurrentRow, MeasurementReport};
 use crate::report::paired_render::paired_run_table;
 use crate::report::quantity::measured_text;
@@ -258,10 +258,26 @@ pub(crate) fn unverified_artifacts_suffix(names: &[String]) -> String {
 /// # Errors
 ///
 /// As [`dimension_suffix`].
+pub fn render_measurement_report(report: &MeasurementReport) -> Result<String, MeasurementError> {
+    render_measurement_report_with_operational(report, render_operational_report)
+}
+
+/// Render the measurement report with a caller-supplied operational section.
+///
+/// The renderer receives the report's ordered operational entries. An empty
+/// result omits the section. Other sections use the standard report layout.
+///
+/// # Errors
+///
+/// As [`render_measurement_report`].
 #[implements("NFR-023-AC-1")]
 #[implements("NFR-023-AC-2")]
 #[implements("NFR-023-AC-3")]
-pub fn render_measurement_report(report: &MeasurementReport) -> Result<String, MeasurementError> {
+#[implements("FR-060-AC-11")]
+pub fn render_measurement_report_with_operational(
+    report: &MeasurementReport,
+    render_operational: fn(&[OperationalReportEntry]) -> String,
+) -> Result<String, MeasurementError> {
     let mut lines: Vec<String> = vec![
         "# QA measurement report".to_owned(),
         String::new(),
@@ -353,7 +369,7 @@ pub fn render_measurement_report(report: &MeasurementReport) -> Result<String, M
     if !intervention.is_empty() {
         lines.push(intervention);
     }
-    let operational = render_operational_report(&report.operational);
+    let operational = render_operational(&report.operational);
     if !operational.is_empty() {
         lines.push(operational);
     }

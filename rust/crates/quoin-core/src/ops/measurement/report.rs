@@ -11,9 +11,12 @@
 
 use std::path::PathBuf;
 
+use ix_trace_rs::implements;
+use quoin_measurement::operational::report::render_operational_report;
 use quoin_measurement::{
-    DiskMeasurement, MeasurementReport, build_measurement_report, render_measurement_report,
-    render_measurement_report_json, render_series_json, series_for,
+    DiskMeasurement, MeasurementReport, OperationalReportEntry, build_measurement_report,
+    render_measurement_report_json, render_measurement_report_with_operational, render_series_json,
+    series_for,
 };
 
 use crate::error::CoreError;
@@ -48,9 +51,23 @@ pub fn build_report(request: &serde_json::Value) -> Result<Response, CoreError> 
 ///
 /// As [`build_report`].
 pub fn render_report(request: &serde_json::Value) -> Result<Response, CoreError> {
+    render_report_with_operational(request, render_operational_report)
+}
+
+/// Answer a `measurement.render_report` with a caller-supplied operational section.
+///
+/// # Errors
+///
+/// As [`render_report`].
+#[implements("FR-060-AC-11")]
+pub fn render_report_with_operational(
+    request: &serde_json::Value,
+    render_operational: fn(&[OperationalReportEntry]) -> String,
+) -> Result<Response, CoreError> {
     const OP: &str = "measurement.render_report";
     let report = report_of(request, OP)?;
-    let markdown = render_measurement_report(&report).map_err(|e| map_measurement(&e, OP))?;
+    let markdown = render_measurement_report_with_operational(&report, render_operational)
+        .map_err(|e| map_measurement(&e, OP))?;
     rendered(markdown, OP)
 }
 
