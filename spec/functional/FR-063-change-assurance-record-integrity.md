@@ -54,6 +54,7 @@ FR-065 finds a matching `approved` event.
 | impact_snapshot    | JsonObject | 1..1         |                              |
 | definition         | JsonObject | 1..1         |                              |
 | review_workflow    | JsonObject | 1..1         |                              |
+| change_requests    | JsonObject | 0..*         | minItems: 1 when present     |
 
 The table declares the record's top-level fields and their cardinality. Which keys are required, which values may be null, and the cross-field rules are stated only by the schema below, which is the full contract.
 
@@ -149,6 +150,11 @@ The table declares the record's top-level fields and their cardinality. Which ke
       },
       "additionalProperties": false
     },
+    "change_requests": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/change_request" }
+    },
     "review_workflow": {
       "type": "object",
       "required": ["run_id", "decision_event_kind", "signed_approval"],
@@ -195,6 +201,22 @@ The table declares the record's top-level fields and their cardinality. Which ke
     "identity": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "change_request": {
+      "type": "object",
+      "required": ["tracker", "workspace", "issue"],
+      "properties": {
+        "tracker": { "const": "linear" },
+        "workspace": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "issue": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
+        }
+      },
+      "additionalProperties": false
     },
     "source_connection": {
       "type": "object",
@@ -339,6 +361,39 @@ closed schema refuses such a member inside the record body at every depth, so
 no record member can carry unreviewed metadata.
 
 Each `argv` SHALL contain literal arguments without shell expansion.
+
+## Change requests
+
+A change request lives in the client's own issue tracker, not in Quoin. A record
+names the tracker issues it implements in its optional `change_requests` member,
+so the decision on a record and the issue that asked for the change travel
+together. Linear is the one tracker this version accepts.
+
+Each entry is the closed object `{tracker, workspace, issue}`:
+
+| Member | Value |
+| --- | --- |
+| tracker | exactly `linear` |
+| workspace | the Linear workspace URL key: 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter or digit |
+| issue | the Linear issue identifier `TEAM-N`: `TEAM` of 1 to 10 characters from `A-Z` and `0-9` starting with a letter, and `N` a decimal number from 1 to 999999999 without leading zeros |
+
+The issue's address is `https://linear.app/<workspace>/issue/<issue>`. A reader
+derives it from the two members; the record does not store a URL, so a renamed
+issue title, which changes the slug Linear appends to its links, never changes
+the record.
+
+When present, `change_requests` SHALL hold at least one entry. A record with no
+linked issue omits the member; an empty list is refused, so absence is the only
+way to say that nothing is linked. Entries SHALL be sorted by `issue`, then by
+`workspace`, and two entries with the same `workspace` and `issue` SHALL be
+refused rather than deduplicated.
+
+The member is part of the record body, so the record digest covers it and an
+approval of a revision is an approval of the issues it names. Changing the
+linked issues is a new revision. Quoin checks only the grammar above: it does
+not contact Linear, confirm that an issue exists, or read its title or status
+(FR-063-CON-1). The member is optional so that a version 2 record written before
+it existed keeps its bytes and its record digest.
 
 ## Record identity and lineage
 
@@ -488,6 +543,9 @@ standing, that Quoin retains and does not check.
 | FR-063-AC-16 | A `signed_approval` with `required` true and no `signature_kinds`, with `required` false and any kind or approver, with a repeated or unknown kind, or with an empty or repeated approver, is refused when the record is written, and the published schema refuses the same; a record without `signed_approval` is refused as v2; changing `signed_approval` changes the record digest; and the schema has no member that names an allowed-signers file, a revision, a gitsign identity, an issuer or a key. | Test |
 | FR-063-AC-17 | A well-formed `approved` `verified_approval` carries exactly one of `signed_at` with `signed_at_source`, or `signed_at_missing`, and each is retained and reported unchanged; both forms, neither, a lone `signed_at` or `signed_at_source`, a `signed_at` not of the form `YYYY-MM-DDTHH:MM:SSZ`, a `transparency_log` or other unknown source, an unknown reason, and any time member on a status other than `approved` make the event a refused candidate. | Test |
 | FR-063-AC-18 | The `.gitattributes` line the `record-digest` and `write-record` help pages state, placed in a repository root, unsets the `text` attribute of `spec/evidence/change-assurance/records/<record_id>/<revision>.json`. | Test |
+| FR-063-AC-19 | A record with two Linear `change_requests` entries given out of order is written with the entries sorted by `issue` then `workspace`, re-reads unchanged, and validates against the published schema; a record without the member is read and written without one. | Test |
+| FR-063-AC-20 | An empty `change_requests`, an entry with an undeclared member, a `tracker` other than `linear`, a `workspace` with an upper-case letter or longer than 64 characters, an `issue` with a lower-case team, a leading zero or no number, and two entries with the same `workspace` and `issue` are each refused when the record is written, and the published schema refuses the same shapes except the duplicate. | Test |
+| FR-063-AC-21 | Adding, removing or changing a `change_requests` entry changes the record digest of the written revision. | Test |
 
 ## Dependencies
 
