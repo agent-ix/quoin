@@ -19,7 +19,8 @@ const REQUIREMENT: &str = include_str!("../../fixtures/customer-journey/onboardi
 // Keep the source assets as text until Case::setup writes the isolated
 // repositories. The synthetic criterion shares an ID with a product
 // requirement, so source discovery at the product root must never see it.
-const SAMPLE_SRC: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/sample.rs.txt");
+const SAMPLE_SRC: &str =
+    include_str!("../../fixtures/customer-journey/onboarding-v1/sample.rs.txt");
 const STAND_IN_SRC: &str =
     include_str!("../../fixtures/customer-journey/onboarding-v1/stand_in.rs.txt");
 pub(super) const FIXTURE: &[(&str, &str)] = &[
