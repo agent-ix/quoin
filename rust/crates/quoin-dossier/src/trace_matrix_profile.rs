@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Installed trace-matrix profiles (FR-249).
+//! Installed trace-matrix profiles (FR-253).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -132,7 +132,7 @@ pub struct TraceMatrixProfile {
 ///
 /// Returns [`DossierErrorCode::InvalidTraceMatrixProfile`] for an unsafe name,
 /// a missing or duplicate profile, or data that breaks the closed format.
-#[implements("FR-249-AC-1")]
+#[implements("FR-253-AC-1")]
 pub fn load_trace_matrix_profile(
     name: &str,
     roots: &[PathBuf],
@@ -165,7 +165,7 @@ pub fn load_trace_matrix_profile(
 }
 
 /// Parse and validate one profile document.
-#[implements("FR-249-AC-1")]
+#[implements("FR-253-AC-1")]
 pub fn parse_trace_matrix_profile(
     file: &Path,
     stem: &str,
@@ -399,7 +399,7 @@ relationships:
         .to_owned()
     }
 
-    #[trace("FR-249-AC-1")]
+    #[trace("FR-253-AC-1")]
     #[test]
     fn trace_matrix_profile_parses_seven_roles_and_directed_relationship_selectors() {
         let profile = parse_trace_matrix_profile(
@@ -417,7 +417,7 @@ relationships:
         );
     }
 
-    #[trace("FR-249-AC-1")]
+    #[trace("FR-253-AC-1")]
     #[test]
     fn trace_matrix_profile_refuses_incomplete_roles_unknown_members_or_wrong_source() {
         let incomplete = valid_text().replace(
@@ -471,7 +471,7 @@ relationships:
         assert!(error.message().contains("empty record kind"));
     }
 
-    #[trace("FR-249-AC-1")]
+    #[trace("FR-253-AC-1")]
     #[test]
     fn trace_matrix_profile_rejects_role_record_kinds_outside_the_contract_and_duplicates() {
         for invalid in [
@@ -489,7 +489,7 @@ relationships:
         }
     }
 
-    #[trace("FR-249-AC-1")]
+    #[trace("FR-253-AC-1")]
     #[test]
     fn trace_matrix_profile_rejects_invalid_direction_and_duplicate_selectors() {
         let bad_direction = valid_text().replace("source_to_target", "sideways");
@@ -538,7 +538,7 @@ relationships:
         );
     }
 
-    #[trace("FR-249-AC-1")]
+    #[trace("FR-253-AC-1")]
     #[test]
     fn trace_matrix_profile_loader_rejects_missing_and_duplicate_artifacts() {
         let first = tempfile::tempdir().unwrap();
@@ -566,7 +566,7 @@ relationships:
         );
     }
 
-    #[trace("FR-249-AC-1")]
+    #[trace("FR-253-AC-1")]
     #[test]
     fn trace_matrix_profile_loader_reads_a_plain_name_under_one_module_root() {
         let root = tempfile::tempdir().unwrap();

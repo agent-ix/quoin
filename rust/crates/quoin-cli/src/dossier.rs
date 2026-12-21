@@ -141,7 +141,7 @@ fn selectors(command: Command) -> Command {
         .arg(one(
             "trace-matrix-profile",
             "NAME",
-            "Installed trace-matrix vocabulary profile; applies only to trace-matrix and may be combined with --submission (FR-249)",
+            "Installed trace-matrix vocabulary profile; applies only to trace-matrix and may be combined with --submission (FR-253)",
         ))
         .arg(
             one(
@@ -549,7 +549,7 @@ fn incidents_source(
 
 /// Run against `registry`; a registry that could not be built is exit 2, so a
 /// generator that collides is reported rather than silently missing.
-#[implements("FR-249-AC-6")]
+#[implements("FR-253-AC-6")]
 fn run_with(
     registry: Result<Registry, DossierError>,
     arguments: &ArgMatches,
@@ -987,7 +987,7 @@ mod tests {
         assert!(!out.exists());
     }
 
-    #[trace("FR-249-AC-6")]
+    #[trace("FR-253-AC-6")]
     #[test]
     fn trace_matrix_profile_selector_is_shared_and_requires_matrix_selection() {
         for (command_name, mode) in [
@@ -1020,7 +1020,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-249-AC-2", "FR-249-AC-6", "FR-249-AC-7")]
+    #[trace("FR-253-AC-2", "FR-253-AC-6", "FR-253-AC-7")]
     #[test]
     fn trace_matrix_mapping_is_reused_by_two_submission_profiles() {
         use serde_json::json;

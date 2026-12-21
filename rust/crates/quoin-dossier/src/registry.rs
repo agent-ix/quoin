@@ -172,7 +172,7 @@ impl Registry {
     ///
     /// Returns [`DossierErrorCode::InvalidTraceMatrixProfile`] when this
     /// registry has no trace-matrix generator.
-    #[implements("FR-249-AC-6")]
+    #[implements("FR-253-AC-6")]
     pub fn set_trace_matrix_profile(
         &mut self,
         profile: TraceMatrixProfile,

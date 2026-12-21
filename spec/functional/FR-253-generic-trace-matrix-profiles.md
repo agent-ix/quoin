@@ -1,5 +1,5 @@
 ---
-id: FR-249
+id: FR-253
 title: "Select a reusable module profile for the dossier trace matrix"
 type: FR
 relationships:
@@ -15,7 +15,7 @@ relationships:
     type: traces_to
 ---
 
-# FR-249: Select a reusable module profile for the dossier trace matrix
+# FR-253: Select a reusable module profile for the dossier trace matrix
 
 ## Description
 
@@ -123,13 +123,13 @@ invalid.
 
 | ID | Criteria | Verification |
 |---|---|---|
-| FR-249-AC-1 | A valid profile with all seven roles, exact role source and record-kind sets, and supported directed selectors loads from one module root; an unsafe name, missing or duplicate file, missing/extra role, wrong source/kinds, unsupported endpoint/name/direction combination, empty label/name, duplicate selector or unknown member refuses before output is written. | Test |
-| FR-249-AC-2 | Without `--trace-matrix-profile`, the FR-194 trace-matrix body and gaps are byte-identical to the existing renderer. | Test |
-| FR-249-AC-3 | A profile render follows `satisfies` and its declared inverse `satisfied_by` in the configured direction, preserving both endpoint ids; an unlinked design input renders a `trace_link_missing` gap. | Test |
-| FR-249-AC-4 | FR-165 design blocks and design-element ids remain visible; FR/NFR criterion methods, test binders, static status and evidence status appear under verification, separately from StR validation criteria and binders. When verification evidence exists but no StR validation criterion or binder exists, validation remains a visible gap. | Test |
-| FR-249-AC-5 | A Review document appears only when a declared directed `reviews` or `reviewed_by` edge connects it; an unrelated review does not appear and a missing review is a gap. A release id and snapshot baseline remain visible as standalone evidence, and a related or unrelated release still has the explicit unbound transfer gap. | Test |
-| FR-249-AC-6 | `generate`, `check` and `export` accept the same selected trace-matrix profile; using one profile with two different submission profiles leaves each submission's section and clause selection unchanged. Selecting a profile without selecting `trace-matrix` refuses before output is written. | Test |
-| FR-249-AC-7 | Profile mode retains the applicable FR-194 rows and gaps. When the caller selects `--trace-matrix-profile` and `trace-matrix` is the only selected document, each supplied unreadable or invalid snapshot or release-verify source is refused by the FR-201 reader with no selected output. A foreign-first merged relation still displays only its matched local endpoint and direction. | Test |
+| FR-253-AC-1 | A valid profile with all seven roles, exact role source and record-kind sets, and supported directed selectors loads from one module root; an unsafe name, missing or duplicate file, missing/extra role, wrong source/kinds, unsupported endpoint/name/direction combination, empty label/name, duplicate selector or unknown member refuses before output is written. | Test |
+| FR-253-AC-2 | Without `--trace-matrix-profile`, the FR-194 trace-matrix body and gaps are byte-identical to the existing renderer. | Test |
+| FR-253-AC-3 | A profile render follows `satisfies` and its declared inverse `satisfied_by` in the configured direction, preserving both endpoint ids; an unlinked design input renders a `trace_link_missing` gap. | Test |
+| FR-253-AC-4 | FR-165 design blocks and design-element ids remain visible; FR/NFR criterion methods, test binders, static status and evidence status appear under verification, separately from StR validation criteria and binders. When verification evidence exists but no StR validation criterion or binder exists, validation remains a visible gap. | Test |
+| FR-253-AC-5 | A Review document appears only when a declared directed `reviews` or `reviewed_by` edge connects it; an unrelated review does not appear and a missing review is a gap. A release id and snapshot baseline remain visible as standalone evidence, and a related or unrelated release still has the explicit unbound transfer gap. | Test |
+| FR-253-AC-6 | `generate`, `check` and `export` accept the same selected trace-matrix profile; using one profile with two different submission profiles leaves each submission's section and clause selection unchanged. Selecting a profile without selecting `trace-matrix` refuses before output is written. | Test |
+| FR-253-AC-7 | Profile mode retains the applicable FR-194 rows and gaps. When the caller selects `--trace-matrix-profile` and `trace-matrix` is the only selected document, each supplied unreadable or invalid snapshot or release-verify source is refused by the FR-201 reader with no selected output. A foreign-first merged relation still displays only its matched local endpoint and direction. | Test |
 
 ## Dependencies
 

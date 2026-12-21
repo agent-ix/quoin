@@ -57,7 +57,7 @@ impl Generator for TraceMatrixGenerator {
         }
     }
 
-    #[implements("FR-249-AC-2", "FR-249-AC-6", "FR-249-AC-7")]
+    #[implements("FR-253-AC-2", "FR-253-AC-6", "FR-253-AC-7")]
     fn generate(&self, inputs: &Inputs) -> Result<Generated, SourceFailure> {
         let matrix = self.source.matrix(inputs)?;
         let modules = inputs
@@ -111,14 +111,14 @@ impl Generator for TraceMatrixGenerator {
         }
     }
 
-    #[implements("FR-249-AC-6")]
+    #[implements("FR-253-AC-6")]
     fn set_trace_matrix_profile(&mut self, profile: Arc<TraceMatrixProfile>) -> bool {
         self.profile = Some(profile);
         true
     }
 }
 
-#[implements("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5", "FR-249-AC-7")]
+#[implements("FR-253-AC-3", "FR-253-AC-4", "FR-253-AC-5", "FR-253-AC-7")]
 fn render_profile(
     matrix: &MatrixOutput,
     documents: &[Document],
@@ -1310,7 +1310,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-3", "FR-249-AC-4", "FR-249-AC-5", "FR-249-AC-7")]
+    #[trace("FR-253-AC-3", "FR-253-AC-4", "FR-253-AC-5", "FR-253-AC-7")]
     #[test]
     fn profile_keeps_validation_separate_and_uses_only_directed_review_and_need_links() {
         let documents = vec![
@@ -1398,7 +1398,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-7")]
+    #[trace("FR-253-AC-7")]
     #[test]
     fn profile_mode_retains_fr194_empty_matrix_reason_and_gap() {
         let mut matrix = empty_profile_matrix();
@@ -1415,7 +1415,7 @@ mod tests {
         }));
     }
 
-    #[trace("FR-249-AC-4")]
+    #[trace("FR-253-AC-4")]
     #[test]
     fn verification_alone_leaves_the_validation_role_unresolved() {
         let documents = vec![
@@ -1443,7 +1443,7 @@ mod tests {
         }));
     }
 
-    #[trace("FR-249-AC-3", "FR-249-AC-4")]
+    #[trace("FR-253-AC-3", "FR-253-AC-4")]
     #[test]
     fn review_is_processed_even_when_the_design_input_has_no_matrix_output() {
         let documents = vec![
@@ -1471,7 +1471,7 @@ mod tests {
         }));
     }
 
-    #[trace("FR-249-AC-3", "FR-249-AC-7")]
+    #[trace("FR-253-AC-3", "FR-253-AC-7")]
     #[test]
     fn resolved_relationships_reject_foreign_qualified_id_collisions() {
         let work = tempfile::tempdir().unwrap();
@@ -1546,7 +1546,7 @@ mod tests {
         assert!(!generated.body.contains("ix://outside/repo/StR-1"));
     }
 
-    #[trace("FR-249-AC-3")]
+    #[trace("FR-253-AC-3")]
     #[test]
     fn resolved_two_segment_local_link_survives_without_git_origin() {
         let work = tempfile::tempdir().unwrap();
@@ -1606,7 +1606,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-3")]
+    #[trace("FR-253-AC-3")]
     #[test]
     fn inverse_relationships_match_and_wrong_direction_links_do_not() {
         let documents = vec![
@@ -1669,7 +1669,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-4")]
+    #[trace("FR-253-AC-4")]
     #[test]
     fn missing_validation_records_create_a_gap_for_the_referenced_need() {
         let input = profile_document(
@@ -1698,7 +1698,7 @@ mod tests {
         assert!(generated.gaps.iter().any(|gap| gap.subject == "StR-8" && gap.detail.contains("no validation criterion")));
     }
 
-    #[trace("FR-249-AC-4")]
+    #[trace("FR-253-AC-4")]
     #[test]
     fn n_a_design_cells_create_design_evidence_gaps() {
         let mut matrix = profile_matrix(false);
@@ -1726,7 +1726,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-249-AC-5")]
+    #[trace("FR-253-AC-5")]
     #[test]
     fn supplied_release_verify_evidence_is_rendered_in_the_profile() {
         let work = tempfile::tempdir().unwrap();
@@ -1789,7 +1789,7 @@ mod tests {
         }));
     }
 
-    #[trace("FR-249-AC-2")]
+    #[trace("FR-253-AC-2")]
     #[test]
     fn default_generator_output_matches_the_legacy_renderer() {
         struct TestMatrix(MatrixOutput);

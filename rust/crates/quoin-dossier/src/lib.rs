@@ -197,6 +197,7 @@ mod tests {
     #[trace("FR-191-AC-23")]
     #[trace("FR-249-AC-7")]
     #[trace("FR-250-AC-7")]
+    #[trace("FR-253-AC-7")]
     #[test]
     fn the_shipped_registry_holds_the_twenty_documents() {
         let registry = builtin_registry(crate::testing::sources()).unwrap();

@@ -50,7 +50,7 @@ pub enum DossierErrorCode {
     /// A submission profile could not be selected or breaks its format, or
     /// `--submission` was combined with `--doc` (FR-244). Exit 2.
     InvalidSubmission,
-    /// A trace-matrix profile could not be selected or breaks its format (FR-249). Exit 2.
+    /// A trace-matrix profile could not be selected or breaks its format (FR-253). Exit 2.
     InvalidTraceMatrixProfile,
 }
 
