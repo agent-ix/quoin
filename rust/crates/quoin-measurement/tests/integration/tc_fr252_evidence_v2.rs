@@ -326,7 +326,7 @@ fn a_version_2_record_round_trips_through_the_store_unchanged() {
     let workspace = tempfile::tempdir().expect("a writable workspace");
     let root = workspace.path();
     write_repository(root);
-    let record = capability_v2();
+    let record = with(&capability_v2(), "schema_version", json!(2.0));
     let expected_bytes = validate_operational_record(&record)
         .expect("the candidate validates")
         .canonical_bytes()
