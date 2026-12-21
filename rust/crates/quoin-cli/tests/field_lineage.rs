@@ -659,6 +659,154 @@ fn unmapped_connection_retains_the_upstream_delivery_and_coverage_gap() {
     assert_eq!(report.status, ReportStatus::Partial);
 }
 
+#[test]
+#[trace("FR-269-AC-3", "FR-269-AC-4")]
+fn truncated_mapping_discovery_keeps_delivery_without_a_coverage_gap() {
+    let mut source = snapshot(Coverage::Complete);
+    sink(&mut source, "STORE", "datastore", "");
+    sink(&mut source, "VENDOR", "datastore", "");
+    field(&mut source, "SRC", "STORE", &[]);
+    record(
+        &mut source,
+        "connection",
+        "VENDOR-LINK",
+        "",
+        &[("scopes_field_lineage", "SRC"), ("delivers_to", "VENDOR")],
+    );
+    record(
+        &mut source,
+        "field_mapping",
+        "BAD-MAP",
+        "kind: transfer",
+        &[("maps_from", "SRC"), ("via_connection", "VENDOR-LINK")],
+    );
+    // Quire visits unresolved reverse candidates before following the resolved edge.
+    record(
+        &mut source,
+        "field_mapping",
+        "OUTSIDE-MAP",
+        "kind: transfer",
+        &[("via_connection", "MISSING-CONNECTION")],
+    );
+    let mut evaluation = request("VENDOR", LineageDirection::Upstream);
+    evaluation.limits.max_work = 5;
+    let report = lineage(&corpus(source), &evaluation).expect("bounded upstream trace");
+
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert!(report.truncation.contains(&Truncation::MaxWork));
+    assert!(report.context[&addr("VENDOR")].iter().any(|path| {
+        path.hops.first().is_some_and(|hop| {
+            hop.step == "delivers_to"
+                && hop.direction == Direction::Reverse
+                && hop.reached == addr("VENDOR-LINK")
+                && hop.occurrence.path == "spec/VENDOR-LINK.md"
+        })
+    }));
+    assert!(report.context[&addr("VENDOR-LINK")].is_empty());
+    assert!(!report.gaps.contains(&LineageGap {
+        code: LineageGapCode::MissingConnectionMapping,
+        address: addr("VENDOR-LINK"),
+    }));
+}
+
+#[test]
+#[trace("FR-269-AC-3")]
+fn upstream_sink_locates_malformed_endpoints_on_a_scoped_connection() {
+    let mut source = snapshot(Coverage::Complete);
+    sink(&mut source, "STORE", "datastore", "");
+    sink(&mut source, "VENDOR", "datastore", "");
+    field(&mut source, "SRC", "STORE", &[]);
+    field(&mut source, "DST", "STORE", &[]);
+    record(
+        &mut source,
+        "connection",
+        "VENDOR-LINK",
+        "",
+        &[("scopes_field_lineage", "SRC"), ("delivers_to", "VENDOR")],
+    );
+    let via = ("via_connection", "VENDOR-LINK");
+    let from = ("maps_from", "SRC");
+    let to = ("maps_to", "DST");
+    let cases: &[(Option<&[(&str, &str)]>, bool)] = &[
+        (Some(&[from, via]), false),
+        (Some(&[from, via]), true),
+        (Some(&[to, via]), true),
+        (Some(&[from, ("maps_to", "MISSING"), via]), true),
+        (Some(&[from, ("maps_to", "STORE"), via]), true),
+        (Some(&[from, to, to, via]), true),
+        (None, true),
+    ];
+    for &(malformed, with_valid) in cases {
+        let mut fixture = source.clone();
+        if let Some(relations) = malformed {
+            record(
+                &mut fixture,
+                "field_mapping",
+                "BAD-MAP",
+                "kind: transfer",
+                relations,
+            );
+        }
+        if with_valid {
+            mapping(
+                &mut fixture,
+                "GOOD-MAP",
+                "SRC",
+                "DST",
+                "kind: transfer",
+                &[via],
+            );
+        }
+        let report = lineage(
+            &corpus(fixture),
+            &request("VENDOR", LineageDirection::Upstream),
+        )
+        .expect("upstream sink trace");
+        let endpoints: Vec<_> = report
+            .gaps
+            .iter()
+            .filter(|gap| gap.code == LineageGapCode::IncompleteMapping)
+            .map(|gap| gap.address.clone())
+            .collect();
+        assert_eq!(
+            endpoints.as_slice(),
+            malformed.map(|_| addr("BAD-MAP")).as_slice(),
+            "mapping relations {malformed:?} with valid sibling {with_valid}"
+        );
+        assert!(!report.gaps.contains(&LineageGap {
+            code: LineageGapCode::MissingConnectionMapping,
+            address: addr("VENDOR-LINK"),
+        }));
+        assert!(report.context[&addr("VENDOR")].iter().any(|path| {
+            path.hops.first().is_some_and(|hop| {
+                hop.step == "delivers_to"
+                    && hop.direction == Direction::Reverse
+                    && hop.reached == addr("VENDOR-LINK")
+                    && hop.occurrence.path == "spec/VENDOR-LINK.md"
+            })
+        }));
+        if malformed.is_some() {
+            assert_eq!(report.status, ReportStatus::Partial);
+            assert!(report.context[&addr("VENDOR-LINK")].iter().any(|path| {
+                path.hops.first().is_some_and(|hop| {
+                    hop.step == "via_connection"
+                        && hop.direction == Direction::Reverse
+                        && hop.reached == addr("BAD-MAP")
+                        && hop.occurrence.path == "spec/BAD-MAP.md"
+                })
+            }));
+        }
+        if with_valid {
+            assert_eq!(report.paths.len(), 1);
+            assert_eq!(report.paths[0].source.field, addr("SRC"));
+            assert_eq!(report.paths[0].hops[0].mapping, addr("GOOD-MAP"));
+        } else {
+            assert!(report.seed_paths.is_empty());
+            assert!(report.paths.is_empty());
+        }
+    }
+}
+
 fn diamond() -> Corpus {
     let mut source = snapshot(Coverage::Complete);
     sink(&mut source, "STORE", "datastore", "");

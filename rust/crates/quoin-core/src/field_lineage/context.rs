@@ -73,8 +73,15 @@ pub(super) fn enrich(
     );
     let connections = mapping_context(walk, mappings)?;
     for connection in scoped_connections {
-        if walk.links(&connection, VIA.reversed())?.is_empty() {
+        let (candidates, truncated) = walk.links_with_truncation(&connection, VIA.reversed())?;
+        if candidates.is_empty() && !truncated {
             walk.gap(LineageGapCode::MissingConnectionMapping, &connection);
+        }
+        if seed_connections.contains(&connection) {
+            // A connection can reach a mapping whose missing endpoint prevents seed discovery.
+            for mapping in candidates.iter().filter_map(reached) {
+                walk.check_mapping_endpoints(mapping)?;
+            }
         }
     }
     for connection in connections.union(&seed_connections) {
