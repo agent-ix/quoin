@@ -36,6 +36,9 @@ const MAX_MAPPING_BYTES: usize = 256 * 1024;
 const MAX_OBJECTS: usize = 10_000;
 const MAX_XML_DEPTH: usize = 64;
 const MAX_ATTRIBUTE_BYTES: usize = 64 * 1024;
+const MAX_STATE_BYTES: usize = 8 * 1024 * 1024;
+const REQIF_NAMESPACE: &str = "http://www.omg.org/spec/ReqIF/20110401/reqif.xsd";
+const VERIFICATION_METHODS: &[&str] = &["Analysis", "Demonstration", "Inspection", "Test"];
 
 const REQUIRED_ATTRIBUTES: &[&str] = &[
     "IX_SOURCE_NAMESPACE",
@@ -137,13 +140,22 @@ fn required<'a>(matches: &'a ArgMatches, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing required --{key}"))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MappingFile {
     #[serde(rename = "schemaVersion")]
     schema_version: String,
     #[serde(rename = "attributeDefinitions")]
     attribute_definitions: BTreeMap<String, String>,
+    #[serde(rename = "revisionKind", default, skip_serializing_if = "Option::is_none")]
+    revision_kind: Option<RevisionKind>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RevisionKind {
+    Opaque,
+    Integer,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -171,6 +183,7 @@ struct Projection {
 #[serde(deny_unknown_fields)]
 struct StoredProjection {
     revision: String,
+    revision_kind: Option<RevisionKind>,
     last_changed: Option<String>,
     pulled_at: String,
     digest: String,
@@ -205,10 +218,24 @@ struct RawObject {
     values: BTreeMap<String, String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CapturedAttributeText {
+    Definition,
+    Value,
+}
+
+#[derive(Debug)]
+struct RawAttributeValue {
+    definition_id: Option<String>,
+    value: String,
+    capture: Option<CapturedAttributeText>,
+}
+
 #[derive(Clone, Debug)]
 struct SourceItem {
     content: Projection,
     revision: Option<String>,
+    revision_kind: Option<RevisionKind>,
     last_changed: Option<String>,
 }
 
@@ -320,8 +347,12 @@ fn import_reqif(
         ));
     }
     let state_path = scope.join(STATE_RELATIVE_PATH);
+    let scope_lock = File::open(&scope)
+        .map_err(|error| ImportFailure::refused("reqif.scope-lock", error.to_string()))?;
+    rustix::fs::flock(&scope_lock, rustix::fs::FlockOperation::LockExclusive)
+        .map_err(|error| ImportFailure::refused("reqif.scope-lock", error.to_string()))?;
     let mut state = read_state(&state_path)?;
-    reconcile_pending(&scope, &state_path, &mut state)?;
+    preflight_state_projections(&scope, &state)?;
     ensure_existing_imports_have_state(&records_dir, &state)?;
     let present: BTreeSet<(String, String)> = items
         .iter()
@@ -403,23 +434,27 @@ fn import_reqif(
             let entry = state.items.get(index).ok_or_else(|| {
                 ImportFailure::refused("reqif.state-invalid", "source state index is inconsistent")
             })?;
-            let current = entry.current.as_ref().ok_or_else(|| {
-                ImportFailure::refused(
-                    "reqif.pending-state",
-                    format!("{} has unresolved import state", entry.local_id),
-                )
-            })?;
-            verify_record_matches_state(&scope, entry, current)?;
+            let effective = entry
+                .pending
+                .as_ref()
+                .or(entry.current.as_ref())
+                .ok_or_else(|| {
+                    ImportFailure::refused(
+                        "reqif.pending-state",
+                        format!("{} has unresolved import state", entry.local_id),
+                    )
+                })?;
             compare_version(
-                current,
+                effective,
                 &requested_revision,
+                item.revision_kind,
                 item.last_changed.as_deref(),
                 &digest,
                 accept_unversioned_change,
                 &item.content.item_id,
             )?;
             let (ids, criteria_history) =
-                update_criterion_history(current, &item.content.criteria)?;
+                update_criterion_history(effective, &item.content.criteria)?;
             (
                 entry.local_id.clone(),
                 entry.relative_path.clone(),
@@ -451,9 +486,11 @@ fn import_reqif(
             state
                 .items
                 .get(index)
-                .and_then(|entry| entry.current.as_ref())
+                .and_then(|entry| entry.pending.as_ref().or(entry.current.as_ref()))
                 .is_some_and(|current| {
-                    current.digest == digest && current.revision == requested_revision
+                    current.digest == digest
+                        && current.revision == requested_revision
+                        && current.revision_kind == item.revision_kind
                 })
         });
         if no_change {
@@ -464,6 +501,7 @@ fn import_reqif(
         let stored = stored_projection(
             item.content.clone(),
             requested_revision,
+            item.revision_kind,
             item.last_changed.clone(),
             pulled_at,
             digest,
@@ -530,6 +568,8 @@ fn read_bounded_regular(path: &Path, limit: usize, label: &str) -> Result<Vec<u8
 
 fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
     let bytes = read_bounded_regular(path, MAX_MAPPING_BYTES, "mapping")?;
+    let raw: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| ImportFailure::refused("reqif.mapping-invalid", error.to_string()))?;
     let mapping: MappingFile = serde_json::from_slice(&bytes)
         .map_err(|error| ImportFailure::refused("reqif.mapping-invalid", error.to_string()))?;
     if mapping.schema_version != MAPPING_SCHEMA {
@@ -556,6 +596,24 @@ fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
             "mapping must contain all required semantic keys and no unknown keys",
         ));
     }
+    let revision_kind_present = raw
+        .as_object()
+        .is_some_and(|object| object.contains_key("revisionKind"));
+    match (
+        mapping
+            .attribute_definitions
+            .contains_key("IX_SOURCE_REVISION"),
+        revision_kind_present,
+        mapping.revision_kind,
+    ) {
+        (true, true, Some(_)) | (false, false, None) => {}
+        _ => {
+            return Err(ImportFailure::refused(
+                "reqif.mapping-revision-kind",
+                "revisionKind must be declared exactly when IX_SOURCE_REVISION is mapped",
+            ));
+        }
+    }
     let mut ids = BTreeSet::new();
     if mapping
         .attribute_definitions
@@ -570,6 +628,7 @@ fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
     Ok(mapping)
 }
 
+#[implements("FR-250-AC-1", "FR-250-AC-2", "FR-250-AC-6", "FR-250-AC-7")]
 fn parse_source_items(
     bytes: &[u8],
     mapping: &MappingFile,
@@ -579,12 +638,12 @@ fn parse_source_items(
     let mut reader = Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     reader.config_mut().trim_text(false);
-    let mut depth = 0usize;
+    let mut stack = Vec::<String>::new();
     let mut definitions = BTreeSet::new();
+    let mut transport_ids = BTreeSet::new();
     let mut objects = Vec::<RawObject>::new();
     let mut current: Option<RawObject> = None;
-    let mut in_definitions = false;
-    let mut in_objects = false;
+    let mut current_attribute: Option<RawAttributeValue> = None;
     let mut root_seen = false;
     loop {
         match reader
@@ -592,83 +651,51 @@ fn parse_source_items(
             .map_err(|error| ImportFailure::refused("reqif.xml-invalid", error.to_string()))?
         {
             Event::Start(start) => {
-                depth += 1;
-                if depth > MAX_XML_DEPTH {
+                validate_element_namespace(&start)?;
+                if stack.len() + 1 > MAX_XML_DEPTH {
                     return Err(ImportFailure::refused(
                         "reqif.xml-depth",
                         "XML nesting exceeds 64 elements",
                     ));
                 }
-                let name = start.local_name();
-                match name.as_ref() {
-                    "ATTRIBUTE-DEFINITION-STRING" => {
-                        let attrs = xml_attrs(&start)?;
-                        if let Some(id) = attrs.get("IDENTIFIER") {
-                            if !definitions.insert(id.clone()) {
-                                return Err(ImportFailure::refused(
-                                    "reqif.duplicate-definition",
-                                    format!("duplicate attribute definition {id}"),
-                                ));
-                            }
-                        }
-                    }
-                    "SPEC-OBJECT" => {
-                        let attrs = xml_attrs(&start)?;
-                        if objects.len() >= MAX_OBJECTS {
-                            return Err(ImportFailure::refused(
-                                "reqif.object-limit",
-                                "ReqIF has more than 10000 SPEC-OBJECT records",
-                            ));
-                        }
-                        current = Some(RawObject {
-                            reqif_id: attrs.get("IDENTIFIER").cloned().unwrap_or_default(),
-                            last_changed: attrs.get("LAST-CHANGE").cloned(),
-                            values: BTreeMap::new(),
-                        });
-                    }
-                    "ATTRIBUTE-VALUE-STRING" => {
-                        let attrs = xml_attrs(&start)?;
-                        if let (Some(def), Some(value), Some(object)) = (
-                            attrs.get("THE-ATTRIBUTE-DEFINITION-STRING-REF"),
-                            attrs.get("THE-VALUE"),
-                            current.as_mut(),
-                        ) {
-                            if value.len() > MAX_ATTRIBUTE_BYTES {
-                                return Err(ImportFailure::refused(
-                                    "reqif.attribute-limit",
-                                    "selected attribute value exceeds 64 KiB",
-                                ));
-                            }
-                            if mapping.attribute_definitions.values().any(|id| id == def) {
-                                if object.values.insert(def.clone(), value.clone()).is_some() {
-                                    return Err(ImportFailure::refused(
-                                        "reqif.duplicate-attribute",
-                                        "SPEC-OBJECT repeats a mapped attribute",
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                    "SPEC-OBJECT-REF" => {}
-                    "SPEC-OBJECTS" => in_objects = true,
-                    "ATTRIBUTE-DEFINITIONS" => in_definitions = true,
+                let name = start.local_name().as_ref().to_owned();
+                match name.as_str() {
                     "REQ-IF" => {
-                        if depth != 1 || root_seen {
+                        if !stack.is_empty() || root_seen {
                             return Err(ImportFailure::refused(
                                 "reqif.xml-root",
-                                "XML must have one REQ-IF document root",
+                                "XML must have one REQ-IF root",
+                            ));
+                        }
+                        let attrs = xml_attrs(&start)?;
+                        if attrs.get("xmlns").map(String::as_str) != Some(REQIF_NAMESPACE) {
+                            return Err(ImportFailure::refused(
+                                "reqif.xml-namespace",
+                                "REQ-IF must use the ReqIF 1.2 namespace",
                             ));
                         }
                         root_seen = true;
                     }
-                    _ => {}
-                }
-            }
-            Event::Empty(start) => {
-                let name = start.local_name();
-                if name.as_ref() == "ATTRIBUTE-DEFINITION-STRING" {
-                    let attrs = xml_attrs(&start)?;
-                    if let Some(id) = attrs.get("IDENTIFIER") {
+                    "ATTRIBUTE-DEFINITION-STRING" => {
+                        if !path_matches(
+                            &stack,
+                            &["REQ-IF", "CORE-CONTENT", "SPEC-TYPES", "SPEC-ATTRIBUTES"],
+                        ) {
+                            return Err(ImportFailure::refused(
+                                "reqif.definition-location",
+                                "string definitions must be inside SPEC-TYPES/SPEC-ATTRIBUTES",
+                            ));
+                        }
+                        let attrs = xml_attrs(&start)?;
+                        let id = attrs
+                            .get("IDENTIFIER")
+                            .filter(|id| !id.trim().is_empty())
+                            .ok_or_else(|| {
+                                ImportFailure::refused(
+                                    "reqif.definition-id",
+                                    "string definition lacks a nonempty identifier",
+                                )
+                            })?;
                         if !definitions.insert(id.clone()) {
                             return Err(ImportFailure::refused(
                                 "reqif.duplicate-definition",
@@ -676,49 +703,258 @@ fn parse_source_items(
                             ));
                         }
                     }
-                } else if name.as_ref() == "SPEC-OBJECT" {
+                    "SPEC-OBJECT" => {
+                        if !path_matches(
+                            &stack,
+                            &["REQ-IF", "CORE-CONTENT", "REQ-IF-CONTENT", "SPEC-OBJECTS"],
+                        ) || current.is_some()
+                        {
+                            return Err(ImportFailure::refused(
+                                "reqif.object-location",
+                                "SPEC-OBJECT must be a direct child of REQ-IF-CONTENT/SPEC-OBJECTS",
+                            ));
+                        }
+                        let attrs = xml_attrs(&start)?;
+                        if objects.len() >= MAX_OBJECTS {
+                            return Err(ImportFailure::refused(
+                                "reqif.object-limit",
+                                "ReqIF has more than 10000 SPEC-OBJECT records",
+                            ));
+                        }
+                        let transport_id = attrs
+                            .get("IDENTIFIER")
+                            .filter(|id| !id.trim().is_empty())
+                            .ok_or_else(|| {
+                                ImportFailure::refused(
+                                    "reqif.transport-id",
+                                    "SPEC-OBJECT lacks a nonempty identifier",
+                                )
+                            })?
+                            .clone();
+                        if !transport_ids.insert(transport_id.clone()) {
+                            return Err(ImportFailure::refused(
+                                "reqif.duplicate-transport-id",
+                                format!("duplicate ReqIF object identifier {transport_id}"),
+                            ));
+                        }
+                        current = Some(RawObject {
+                            reqif_id: transport_id,
+                            last_changed: attrs.get("LAST-CHANGE").cloned(),
+                            values: BTreeMap::new(),
+                        });
+                    }
+                    "ATTRIBUTE-VALUE-STRING" => {
+                        if !path_matches(
+                            &stack,
+                            &[
+                                "REQ-IF",
+                                "CORE-CONTENT",
+                                "REQ-IF-CONTENT",
+                                "SPEC-OBJECTS",
+                                "SPEC-OBJECT",
+                                "VALUES",
+                            ],
+                        ) || current.is_none()
+                            || current_attribute.is_some()
+                        {
+                            return Err(ImportFailure::refused(
+                                "reqif.attribute-location",
+                                "string value must be inside SPEC-OBJECT/VALUES",
+                            ));
+                        }
+                    }
+                    "DEFINITION" => {
+                        if stack.last().map(String::as_str) == Some("ATTRIBUTE-VALUE-STRING") {
+                            current_attribute = Some(RawAttributeValue {
+                                definition_id: None,
+                                value: String::new(),
+                                capture: None,
+                            });
+                        }
+                    }
+                    "ATTRIBUTE-DEFINITION-STRING-REF" => {
+                        if let Some(attribute) = current_attribute.as_mut() {
+                            attribute.capture = Some(CapturedAttributeText::Definition);
+                        }
+                    }
+                    "THE-VALUE" => {
+                        if let Some(attribute) = current_attribute.as_mut() {
+                            attribute.capture = Some(CapturedAttributeText::Value);
+                        }
+                    }
+                    _ => {}
+                }
+                stack.push(name);
+            }
+            Event::Empty(start) => {
+                validate_element_namespace(&start)?;
+                if stack.len() + 1 > MAX_XML_DEPTH {
+                    return Err(ImportFailure::refused(
+                        "reqif.xml-depth",
+                        "XML nesting exceeds 64 elements",
+                    ));
+                }
+                let name = start.local_name().as_ref().to_owned();
+                if name == "ATTRIBUTE-DEFINITION-STRING" {
+                    if !path_matches(
+                        &stack,
+                        &["REQ-IF", "CORE-CONTENT", "SPEC-TYPES", "SPEC-ATTRIBUTES"],
+                    ) {
+                        return Err(ImportFailure::refused(
+                            "reqif.definition-location",
+                            "string definitions must be inside SPEC-TYPES/SPEC-ATTRIBUTES",
+                        ));
+                    }
                     let attrs = xml_attrs(&start)?;
+                    let id = attrs
+                        .get("IDENTIFIER")
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| {
+                            ImportFailure::refused(
+                                "reqif.definition-id",
+                                "string definition lacks a nonempty identifier",
+                            )
+                        })?;
+                    if !definitions.insert(id.clone()) {
+                        return Err(ImportFailure::refused(
+                            "reqif.duplicate-definition",
+                            format!("duplicate attribute definition {id}"),
+                        ));
+                    }
+                } else if name == "SPEC-OBJECT" {
+                    if !path_matches(
+                        &stack,
+                        &["REQ-IF", "CORE-CONTENT", "REQ-IF-CONTENT", "SPEC-OBJECTS"],
+                    ) {
+                        return Err(ImportFailure::refused(
+                            "reqif.object-location",
+                            "SPEC-OBJECT must be a direct child of REQ-IF-CONTENT/SPEC-OBJECTS",
+                        ));
+                    }
+                    if objects.len() >= MAX_OBJECTS {
+                        return Err(ImportFailure::refused(
+                            "reqif.object-limit",
+                            "ReqIF has more than 10000 SPEC-OBJECT records",
+                        ));
+                    }
+                    let attrs = xml_attrs(&start)?;
+                    let transport_id = attrs
+                        .get("IDENTIFIER")
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| {
+                            ImportFailure::refused(
+                                "reqif.transport-id",
+                                "SPEC-OBJECT lacks a nonempty identifier",
+                            )
+                        })?
+                        .clone();
+                    if !transport_ids.insert(transport_id.clone()) {
+                        return Err(ImportFailure::refused(
+                            "reqif.duplicate-transport-id",
+                            format!("duplicate ReqIF object identifier {transport_id}"),
+                        ));
+                    }
                     objects.push(RawObject {
-                        reqif_id: attrs.get("IDENTIFIER").cloned().unwrap_or_default(),
+                        reqif_id: transport_id,
                         last_changed: attrs.get("LAST-CHANGE").cloned(),
                         values: BTreeMap::new(),
                     });
-                } else if name.as_ref() == "ATTRIBUTE-VALUE-STRING" {
-                    let attrs = xml_attrs(&start)?;
-                    if let (Some(def), Some(value), Some(object)) = (
-                        attrs.get("THE-ATTRIBUTE-DEFINITION-STRING-REF"),
-                        attrs.get("THE-VALUE"),
-                        current.as_mut(),
-                    ) {
-                        if value.len() > MAX_ATTRIBUTE_BYTES {
-                            return Err(ImportFailure::refused(
-                                "reqif.attribute-limit",
-                                "selected attribute value exceeds 64 KiB",
-                            ));
+                }
+            }
+            Event::Text(text) => {
+                if let Some(attribute) = current_attribute.as_mut() {
+                    let decoded = text.decode().map_err(|error| {
+                        ImportFailure::refused("reqif.xml-text", error.to_string())
+                    })?;
+                    let unescaped = quick_xml::escape::unescape(&decoded).map_err(|error| {
+                        ImportFailure::refused("reqif.xml-text", error.to_string())
+                    })?;
+                    match attribute.capture {
+                        Some(CapturedAttributeText::Definition) => {
+                            attribute
+                                .definition_id
+                                .get_or_insert_with(String::new)
+                                .push_str(&unescaped);
                         }
-                        if mapping.attribute_definitions.values().any(|id| id == def)
-                            && object.values.insert(def.clone(), value.clone()).is_some()
-                        {
-                            return Err(ImportFailure::refused(
-                                "reqif.duplicate-attribute",
-                                "SPEC-OBJECT repeats a mapped attribute",
-                            ));
+                        Some(CapturedAttributeText::Value) => {
+                            attribute.value.push_str(&unescaped);
                         }
+                        None => {}
+                    }
+                }
+            }
+            Event::CData(text) => {
+                if let Some(attribute) = current_attribute.as_mut() {
+                    let decoded = text.decode().map_err(|error| {
+                        ImportFailure::refused("reqif.xml-text", error.to_string())
+                    })?;
+                    if attribute.capture == Some(CapturedAttributeText::Definition) {
+                        attribute
+                            .definition_id
+                            .get_or_insert_with(String::new)
+                            .push_str(&decoded);
+                    }
+                    if attribute.capture == Some(CapturedAttributeText::Value) {
+                        attribute.value.push_str(&decoded);
                     }
                 }
             }
             Event::End(end) => {
                 match end.local_name().as_ref() {
+                    "ATTRIBUTE-DEFINITION-STRING-REF" | "THE-VALUE" => {
+                        if let Some(attribute) = current_attribute.as_mut() {
+                            attribute.capture = None;
+                        }
+                    }
+                    "ATTRIBUTE-VALUE-STRING" => {
+                        let attribute = current_attribute.take().ok_or_else(|| {
+                            ImportFailure::refused(
+                                "reqif.attribute-definition-missing",
+                                "string attribute value lacks a DEFINITION reference",
+                            )
+                        })?;
+                        let definition = attribute
+                            .definition_id
+                            .filter(|value| !value.trim().is_empty())
+                            .ok_or_else(|| {
+                                ImportFailure::refused(
+                                    "reqif.attribute-definition-missing",
+                                    "string attribute value lacks a nonempty definition reference",
+                                )
+                            })?;
+                        if mapping
+                            .attribute_definitions
+                            .values()
+                            .any(|id| id == &definition)
+                        {
+                            if attribute.value.len() > MAX_ATTRIBUTE_BYTES {
+                                return Err(ImportFailure::refused(
+                                    "reqif.attribute-limit",
+                                    "selected attribute value exceeds 64 KiB",
+                                ));
+                            }
+                            let object = current.as_mut().ok_or_else(|| {
+                                ImportFailure::refused(
+                                    "reqif.object-location",
+                                    "attribute value has no current SPEC-OBJECT",
+                                )
+                            })?;
+                            if object.values.insert(definition, attribute.value).is_some() {
+                                return Err(ImportFailure::refused(
+                                    "reqif.duplicate-attribute",
+                                    "SPEC-OBJECT repeats a mapped attribute",
+                                ));
+                            }
+                        }
+                    }
                     "SPEC-OBJECT" => {
                         if let Some(object) = current.take() {
                             objects.push(object);
                         }
                     }
-                    "SPEC-OBJECTS" => in_objects = false,
-                    "ATTRIBUTE-DEFINITIONS" => in_definitions = false,
                     _ => {}
                 }
-                depth = depth.saturating_sub(1);
+                stack.pop();
             }
             Event::DocType(_) => {
                 return Err(ImportFailure::refused(
@@ -729,12 +965,11 @@ fn parse_source_items(
             Event::Eof => break,
             _ => {}
         }
-        let _ = (&in_definitions, &in_objects);
     }
-    if !root_seen {
+    if !root_seen || !stack.is_empty() || current.is_some() || current_attribute.is_some() {
         return Err(ImportFailure::refused(
             "reqif.xml-root",
-            "XML root must be REQ-IF",
+            "XML must be a complete ReqIF document",
         ));
     }
     let expected: BTreeSet<&String> = mapping.attribute_definitions.values().collect();
@@ -786,6 +1021,15 @@ fn parse_source_items(
             ));
         }
         let mut dependencies = dependencies;
+        if dependencies
+            .iter()
+            .any(|dependency| dependency.trim().is_empty())
+        {
+            return Err(ImportFailure::refused(
+                "reqif.dependencies-invalid",
+                "dependency ids must be nonempty",
+            ));
+        }
         dependencies.sort();
         dependencies.dedup();
         let content = Projection {
@@ -807,18 +1051,40 @@ fn parse_source_items(
                 "source namespace, item id, and title must be nonempty",
             ));
         }
+        if content.description.trim().is_empty() || content.why.trim().is_empty() {
+            return Err(ImportFailure::refused(
+                "reqif.required-text-empty",
+                "description and rationale must be nonempty",
+            ));
+        }
         if content.requirement_kind != "FR" {
             return Err(ImportFailure::refused(
                 "reqif.kind-invalid",
                 "v1 ReqIF import accepts only FR requirements",
             ));
         }
+        if content.criteria.is_empty() {
+            return Err(ImportFailure::refused(
+                "reqif.criteria-empty",
+                "at least one acceptance criterion is required",
+            ));
+        }
         if content.criteria.iter().any(|criterion| {
-            criterion.text.trim().is_empty() || criterion.verification.trim().is_empty()
+            criterion.text.trim().is_empty()
+                || criterion.verification.trim().is_empty()
+                || !VERIFICATION_METHODS.contains(&criterion.verification.as_str())
+                || criterion
+                    .text
+                    .chars()
+                    .any(|character| character == '\n' || character == '\r')
+                || criterion
+                    .verification
+                    .chars()
+                    .any(|character| character == '\n' || character == '\r')
         }) {
             return Err(ImportFailure::refused(
                 "reqif.criteria-invalid",
-                "criterion text and verification must be nonempty",
+                "criterion text must be nonempty and single-line; verification must be one of Analysis, Demonstration, Inspection, or Test",
             ));
         }
         let revision = mapping
@@ -826,15 +1092,63 @@ fn parse_source_items(
             .get("IX_SOURCE_REVISION")
             .and_then(|def| object.values.get(def))
             .cloned();
+        if revision
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(ImportFailure::refused(
+                "reqif.revision-empty",
+                "native source revision must be nonempty",
+            ));
+        }
+        if revision.is_some()
+            && mapping.revision_kind == Some(RevisionKind::Integer)
+            && revision
+                .as_deref()
+                .and_then(|value| value.parse::<u64>().ok())
+                .is_none()
+        {
+            return Err(ImportFailure::refused(
+                "reqif.revision-invalid",
+                "integer revisionKind requires an unsigned integer revision",
+            ));
+        }
         let last_changed = mapping
             .attribute_definitions
             .get("IX_SOURCE_LAST_CHANGED")
             .and_then(|def| object.values.get(def))
             .cloned()
             .or(object.last_changed);
+        let revision_kind = revision.as_ref().and(mapping.revision_kind);
+        for value in [
+            &content.source_namespace,
+            &content.item_id,
+            &content.title,
+            &content.description,
+            &content.why,
+        ]
+        .into_iter()
+        .chain(content.dependencies.iter())
+        .chain(
+            content
+                .criteria
+                .iter()
+                .flat_map(|criterion| [&criterion.key, &criterion.text, &criterion.verification]),
+        )
+        .chain(revision.iter())
+        .chain(last_changed.iter())
+        {
+            if !round_trippable_text(value) {
+                return Err(ImportFailure::refused(
+                    "reqif.markdown-unroundtrippable",
+                    "source text contains a control value that cannot round-trip through Markdown",
+                ));
+            }
+        }
         result.push(SourceItem {
             content,
             revision,
+            revision_kind,
             last_changed,
         });
     }
@@ -854,6 +1168,40 @@ fn xml_attrs(start: &BytesStart<'_>) -> Result<BTreeMap<String, String>, ImportF
         result.insert(key, value);
     }
     Ok(result)
+}
+
+fn validate_element_namespace(start: &BytesStart<'_>) -> Result<(), ImportFailure> {
+    if start.name().as_ref().contains(&b':') {
+        return Err(ImportFailure::refused(
+            "reqif.xml-namespace",
+            "prefixed ReqIF elements are not supported",
+        ));
+    }
+    for attribute in start.attributes() {
+        let attribute = attribute
+            .map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?;
+        if attribute.key.as_ref() == b"xmlns"
+            && attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .map_err(|error| ImportFailure::refused("reqif.xml-attribute", error.to_string()))?
+                .as_ref()
+                != REQIF_NAMESPACE
+        {
+            return Err(ImportFailure::refused(
+                "reqif.xml-namespace",
+                "all ReqIF elements must remain in the ReqIF 1.2 namespace",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn path_matches(stack: &[String], expected: &[&str]) -> bool {
+    stack.len() == expected.len()
+        && stack
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| actual == expected)
 }
 
 fn validate_module(module: &Path) -> Result<(), ImportFailure> {
@@ -897,6 +1245,36 @@ fn validate_module(module: &Path) -> Result<(), ImportFailure> {
             "module mapping does not preserve external_source frontmatter",
         ));
     }
+    if schema
+        .pointer("/properties/acceptanceCriteria/$ref")
+        .and_then(Value::as_str)
+        .is_none()
+        || mapping
+            .pointer("/models/FR/properties/acceptanceCriteria/kind")
+            .and_then(Value::as_str)
+            != Some("typed-table")
+        || mapping
+            .pointer("/models/FR/properties/acceptanceCriteria/source/section")
+            .and_then(Value::as_str)
+            != Some("Acceptance Criteria")
+        || mapping
+            .pointer("/models/FR/properties/acceptanceCriteria/source/columns/0")
+            .and_then(Value::as_str)
+            != Some("ID")
+        || mapping
+            .pointer("/models/FR/properties/acceptanceCriteria/source/columns/1")
+            .and_then(Value::as_str)
+            != Some("Criteria")
+        || mapping
+            .pointer("/models/FR/properties/acceptanceCriteria/source/columns/2")
+            .and_then(Value::as_str)
+            != Some("Verification")
+    {
+        return Err(ImportFailure::refused(
+            "reqif.module-incompatible",
+            "module FR schema or mapping lacks the required acceptance-criteria table",
+        ));
+    }
     Ok(())
 }
 fn read_state(path: &Path) -> Result<ImportState, ImportFailure> {
@@ -906,7 +1284,7 @@ fn read_state(path: &Path) -> Result<ImportState, ImportFailure> {
             items: Vec::new(),
         });
     }
-    let bytes = read_bounded_regular(path, 8 * 1024 * 1024, "import state")?;
+    let bytes = read_bounded_regular(path, MAX_STATE_BYTES, "import state")?;
     let state: ImportState = serde_json::from_slice(&bytes)
         .map_err(|error| ImportFailure::refused("reqif.state-invalid", error.to_string()))?;
     if state.schema_version != STATE_SCHEMA {
@@ -939,16 +1317,45 @@ fn reconcile_pending(
     for entry in &mut state.items {
         if let Some(pending) = entry.pending.clone() {
             let path = scope.join(&entry.relative_path);
-            let existing = fs::read_to_string(&path).unwrap_or_default();
-            let suffix = managed_suffix(&existing).unwrap_or_default();
             let body = render_body(
                 &entry.local_id,
                 &pending.content,
                 &pending.criterion_ids,
                 &pending.criterion_history,
             );
-            let record = render_record(entry, &pending, &body, &suffix);
-            atomic_write(&path, record.as_bytes())?;
+            let disk = fs::read_to_string(&path).ok();
+            if let Some(text) = disk.as_deref() {
+                let pending_matches = record_matches(text, entry, &pending);
+                let current_matches = entry
+                    .current
+                    .as_ref()
+                    .is_some_and(|current| record_matches(text, entry, current));
+                if !pending_matches && !current_matches {
+                    return Err(ImportFailure::refused(
+                        "reqif.recovery-diverged",
+                        format!(
+                            "{} differs from both journal projections; refusing recovery",
+                            entry.local_id
+                        ),
+                    ));
+                }
+                if !pending_matches {
+                    let suffix = managed_suffix(text).unwrap_or_default();
+                    let record = render_record(entry, &pending, &body, &suffix);
+                    atomic_write(&path, record.as_bytes())?;
+                }
+            } else if entry.current.is_some() {
+                return Err(ImportFailure::refused(
+                    "reqif.recovery-deleted",
+                    format!(
+                        "{} disappeared after its import was journaled",
+                        entry.local_id
+                    ),
+                ));
+            } else {
+                let record = render_record(entry, &pending, &body, "");
+                atomic_write(&path, record.as_bytes())?;
+            }
             entry.current = Some(pending);
             entry.pending = None;
             recovered = true;
@@ -958,6 +1365,54 @@ fn reconcile_pending(
         write_state(scope, state_path, state)?;
     }
     Ok(())
+}
+
+fn preflight_state_projections(scope: &Path, state: &ImportState) -> Result<(), ImportFailure> {
+    for entry in &state.items {
+        let path = scope.join(&entry.relative_path);
+        match fs::read_to_string(&path) {
+            Ok(text)
+                if entry
+                    .current
+                    .as_ref()
+                    .is_some_and(|projection| record_matches(&text, entry, projection))
+                    || entry
+                        .pending
+                        .as_ref()
+                        .is_some_and(|projection| record_matches(&text, entry, projection)) => {}
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound && entry.current.is_none() => {}
+            Ok(_) => {
+                return Err(ImportFailure::refused(
+                    "reqif.local-edit",
+                    format!(
+                        "{} differs from its current and pending source projections",
+                        entry.local_id
+                    ),
+                ));
+            }
+            Err(error) => {
+                return Err(ImportFailure::refused(
+                    "reqif.record-unreadable",
+                    error.to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn record_matches(text: &str, entry: &StateEntry, projection: &StoredProjection) -> bool {
+    let Some(suffix) = managed_suffix(text) else {
+        return false;
+    };
+    let body = render_body(
+        &entry.local_id,
+        &projection.content,
+        &projection.criterion_ids,
+        &projection.criterion_history,
+    );
+    render_record(entry, projection, &body, &suffix) == text
 }
 fn ensure_existing_imports_have_state(
     records_dir: &Path,
@@ -1043,37 +1498,30 @@ fn identity_key(namespace: &str, item_id: &str) -> String {
     format!("{namespace}\0{item_id}")
 }
 fn content_digest(content: &Projection) -> Result<String, ImportFailure> {
-    let bytes = serde_json::to_vec(content)
+    let bytes = serde_json_canonicalizer::to_vec(content)
         .map_err(|error| ImportFailure::refused("reqif.digest-failed", error.to_string()))?;
     let mut hash = Sha256::new();
     hash.update(bytes);
     Ok(format!("sha256:{:x}", hash.finalize()))
 }
+#[implements("FR-250-AC-4")]
 fn compare_version(
     current: &StoredProjection,
     revision: &str,
+    revision_kind: Option<RevisionKind>,
     last_changed: Option<&str>,
     digest: &str,
     accept: bool,
     item_id: &str,
 ) -> Result<(), ImportFailure> {
-    if current.revision == revision && current.digest != digest {
+    if current.revision_kind.is_some()
+        && revision_kind.is_some()
+        && current.revision_kind != revision_kind
+    {
         return Err(ImportFailure::refused(
-            "reqif.equal-revision-conflict",
-            format!("{item_id} has changed content at the same source revision"),
+            "reqif.revision-kind-changed",
+            format!("{item_id} changed native revision kind"),
         ));
-    }
-    if current.digest == digest {
-        return Ok(());
-    }
-    if let (Ok(old), Ok(new)) = (current.revision.parse::<u64>(), revision.parse::<u64>()) {
-        if new < old {
-            return Err(ImportFailure::refused(
-                "reqif.stale-revision",
-                format!("{item_id} source revision moved backwards"),
-            ));
-        }
-        return Ok(());
     }
     if let (Some(old), Some(new)) = (current.last_changed.as_deref(), last_changed) {
         let old_time = OffsetDateTime::parse(old, &Rfc3339).map_err(|error| {
@@ -1088,6 +1536,35 @@ fn compare_version(
                 format!("{item_id} source timestamp moved backwards"),
             ));
         }
+    }
+    if current.revision_kind == Some(RevisionKind::Integer)
+        && revision_kind == Some(RevisionKind::Integer)
+    {
+        let old = current.revision.parse::<u64>().map_err(|error| {
+            ImportFailure::refused("reqif.state-revision-invalid", error.to_string())
+        })?;
+        let new = revision
+            .parse::<u64>()
+            .map_err(|error| ImportFailure::refused("reqif.revision-invalid", error.to_string()))?;
+        if new < old {
+            return Err(ImportFailure::refused(
+                "reqif.stale-revision",
+                format!("{item_id} source revision moved backwards"),
+            ));
+        }
+    }
+    if current.revision == revision && current.digest != digest {
+        return Err(ImportFailure::refused(
+            "reqif.equal-revision-conflict",
+            format!("{item_id} has changed content at the same source revision"),
+        ));
+    }
+    if current.digest == digest {
+        return Ok(());
+    }
+    if current.revision_kind == Some(RevisionKind::Integer)
+        && revision_kind == Some(RevisionKind::Integer)
+    {
         return Ok(());
     }
     if accept {
@@ -1101,49 +1578,33 @@ fn compare_version(
         ))
     }
 }
-fn verify_record_matches_state(
-    scope: &Path,
-    entry: &StateEntry,
-    stored: &StoredProjection,
-) -> Result<(), ImportFailure> {
-    let path = scope.join(&entry.relative_path);
-    let text = fs::read_to_string(&path)
-        .map_err(|error| ImportFailure::refused("reqif.record-unreadable", error.to_string()))?;
-    let suffix = managed_suffix(&text).ok_or_else(|| {
-        ImportFailure::refused(
-            "reqif.local-edit",
-            format!("{} lost its managed source markers", entry.local_id),
-        )
-    })?;
-    let expected_body = render_body(
-        &entry.local_id,
-        &stored.content,
-        &stored.criterion_ids,
-        &stored.criterion_history,
-    );
-    let expected = render_record(entry, stored, &expected_body, &suffix);
-    if text != expected {
-        return Err(ImportFailure::refused(
-            "reqif.local-edit",
-            format!(
-                "{} has local edits inside source-owned fields",
-                entry.local_id
-            ),
-        ));
-    }
-    Ok(())
-}
 fn update_criterion_history(
     current: &StoredProjection,
     criteria: &[Criterion],
 ) -> Result<(BTreeMap<String, u32>, BTreeMap<String, Criterion>), ImportFailure> {
     let mut ids = current.criterion_ids.clone();
     let mut history = current.criterion_history.clone();
-    let mut next = ids.values().copied().max().unwrap_or(0).saturating_add(1);
+    let mut next = ids
+        .values()
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| {
+            ImportFailure::refused(
+                "reqif.criteria-id-space-exhausted",
+                "acceptance criterion id space exhausted",
+            )
+        })?;
     for criterion in criteria {
         if !ids.contains_key(&criterion.key) {
             ids.insert(criterion.key.clone(), next);
-            next = next.saturating_add(1);
+            next = next.checked_add(1).ok_or_else(|| {
+                ImportFailure::refused(
+                    "reqif.criteria-id-space-exhausted",
+                    "acceptance criterion id space exhausted",
+                )
+            })?;
         }
         history.insert(criterion.key.clone(), criterion.clone());
     }
@@ -1152,6 +1613,7 @@ fn update_criterion_history(
 fn stored_projection(
     content: Projection,
     revision: String,
+    revision_kind: Option<RevisionKind>,
     last_changed: Option<String>,
     pulled_at: String,
     digest: String,
@@ -1160,6 +1622,7 @@ fn stored_projection(
 ) -> Result<StoredProjection, ImportFailure> {
     Ok(StoredProjection {
         revision,
+        revision_kind,
         last_changed,
         pulled_at,
         digest,
@@ -1168,6 +1631,7 @@ fn stored_projection(
         criterion_history,
     })
 }
+#[implements("FR-250-AC-3", "FR-250-AC-7")]
 fn render_body(
     local_id: &str,
     content: &Projection,
@@ -1186,9 +1650,7 @@ fn render_body(
             out.push_str(&format!("- {}\n", markdown_text(dep)));
         }
     }
-    out.push_str(
-        "\n## Acceptance Criteria\n| Criterion | Statement | Verification |\n|---|---|---|\n",
-    );
+    out.push_str("\n## Acceptance Criteria\n| ID | Criteria | Verification |\n|---|---|---|\n");
     for (key, id) in ids {
         if let Some(item) = history.get(key) {
             let active = content
@@ -1218,6 +1680,12 @@ fn write_state(scope: &Path, path: &Path, state: &ImportState) -> Result<(), Imp
         .map_err(|error| ImportFailure::refused("reqif.write-failed", error.to_string()))?;
     let bytes = serde_json::to_vec_pretty(state)
         .map_err(|error| ImportFailure::refused("reqif.state-serialize", error.to_string()))?;
+    if bytes.len() > MAX_STATE_BYTES {
+        return Err(ImportFailure::refused(
+            "reqif.state-too-large",
+            format!("serialized import state exceeds {MAX_STATE_BYTES} bytes"),
+        ));
+    }
     atomic_write(path, &bytes)?;
     let _ = scope;
     Ok(())
@@ -1243,40 +1711,27 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ImportFailure> {
 }
 fn markdown_cell(text: &str) -> String {
     markdown_text(text)
-        .replace('|', "\\|")
-        .replace('\n', " ")
-        .replace('\r', " ")
 }
 fn markdown_text(text: &str) -> String {
     let mut rendered = String::with_capacity(text.len());
     for character in text.chars() {
-        if matches!(
-            character,
-            '\\' | '`'
-                | '*'
-                | '_'
-                | '{'
-                | '}'
-                | '['
-                | ']'
-                | '('
-                | ')'
-                | '#'
-                | '+'
-                | '-'
-                | '.'
-                | '!'
-                | '>'
-        ) {
-            rendered.push('\\');
-        }
-        if character == '\n' {
-            rendered.push_str("<br>");
-        } else if character != '\r' {
-            rendered.push(character);
+        match character {
+            '&' => rendered.push_str("&amp;"),
+            '<' => rendered.push_str("&lt;"),
+            '>' => rendered.push_str("&gt;"),
+            '\n' => rendered.push_str("&#10;"),
+            '\r' => rendered.push_str("&#13;"),
+            value if value.is_ascii_punctuation() => {
+                rendered.push('\\');
+                rendered.push(value);
+            }
+            value => rendered.push(value),
         }
     }
     rendered
+}
+fn round_trippable_text(text: &str) -> bool {
+    text.chars().all(|character| !character.is_control())
 }
 fn managed_suffix(text: &str) -> Option<String> {
     let end = text.find(END_MARKER)? + END_MARKER.len();
@@ -1342,6 +1797,7 @@ mod tests {
         MappingFile {
             schema_version: MAPPING_SCHEMA.to_owned(),
             attribute_definitions,
+            revision_kind: None,
         }
     }
 
@@ -1352,14 +1808,14 @@ mod tests {
             .values()
             .map(|id| format!("<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"))
             .collect::<String>();
-        let values = [("IX_SOURCE_NAMESPACE", "vendor/project"), ("IX_REQUIREMENT_KIND", "FR"), ("IX_REQUIREMENT_TITLE", "A requirement"), ("IX_REQUIREMENT_DESCRIPTION", "Description"), ("IX_REQUIREMENT_WHY", "Rationale"), ("IX_REQUIREMENT_DEPENDENCIES", "[]"), ("IX_CRITERIA_JSON", "[]")].iter().map(|(key, value)| format!("<ATTRIBUTE-VALUE-STRING THE-ATTRIBUTE-DEFINITION-STRING-REF=\"{}\" THE-VALUE=\"{value}\"/>", mapping.attribute_definitions[*key])).collect::<String>();
+        let values = [("IX_SOURCE_NAMESPACE", "vendor/project"), ("IX_REQUIREMENT_KIND", "FR"), ("IX_REQUIREMENT_TITLE", "A requirement"), ("IX_REQUIREMENT_DESCRIPTION", "Description"), ("IX_REQUIREMENT_WHY", "Rationale"), ("IX_REQUIREMENT_DEPENDENCIES", "None"), ("IX_CRITERIA_JSON", "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]")].iter().map(|(key, value)| format!("<ATTRIBUTE-VALUE-STRING><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION><THE-VALUE>{value}</THE-VALUE></ATTRIBUTE-VALUE-STRING>", mapping.attribute_definitions[*key])).collect::<String>();
         format!(
-            "<REQ-IF><ATTRIBUTE-DEFINITIONS>{defs}</ATTRIBUTE-DEFINITIONS><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"item-1\">{values}</SPEC-OBJECT></SPEC-OBJECTS></REQ-IF>"
+            "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES>{defs}</SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"item-1\"><VALUES>{values}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
         )
     }
 
     #[test]
-    #[trace("FR-250-AC-1", "FR-250-AC-2")]
+    #[trace("FR-250-AC-1")]
     fn parses_mapped_reqif_and_uses_identifier_fallback() {
         let result = parse_source_items(xml().as_bytes(), &mapping()).expect("valid ReqIF parses");
         assert_eq!(result.len(), 1);
@@ -1368,13 +1824,271 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-250-AC-3")]
+    #[trace("FR-250-AC-6")]
     fn rejects_dtd_before_projecting_records() {
         let source = xml().replacen(
-            "<REQ-IF>",
-            "<!DOCTYPE REQ-IF [<!ENTITY ext SYSTEM 'file:///etc/passwd'>]><REQ-IF>",
+            "<REQ-IF xmlns=\"",
+            "<!DOCTYPE REQ-IF [<!ENTITY ext SYSTEM 'file:///etc/passwd'>]><REQ-IF xmlns=\"",
             1,
         );
         assert!(parse_source_items(source.as_bytes(), &mapping()).is_err());
+    }
+
+    #[test]
+    #[trace("FR-250-AC-4")]
+    fn rejects_stale_integer_revision_even_when_content_is_unchanged() {
+        let current = StoredProjection {
+            revision: "12".to_owned(),
+            revision_kind: Some(RevisionKind::Integer),
+            last_changed: None,
+            pulled_at: "2026-01-01T00:00:00Z".to_owned(),
+            digest: "sha256:same".to_owned(),
+            content: Projection {
+                source_namespace: "vendor/project".to_owned(),
+                item_id: "item-1".to_owned(),
+                requirement_kind: "FR".to_owned(),
+                title: "A requirement".to_owned(),
+                description: "Description".to_owned(),
+                why: "Rationale".to_owned(),
+                dependencies: Vec::new(),
+                criteria: vec![Criterion {
+                    key: "accept".to_owned(),
+                    text: "it works".to_owned(),
+                    verification: "Test".to_owned(),
+                }],
+            },
+            criterion_ids: BTreeMap::new(),
+            criterion_history: BTreeMap::new(),
+        };
+        let failure = compare_version(
+            &current,
+            "11",
+            Some(RevisionKind::Integer),
+            None,
+            "sha256:same",
+            false,
+            "item-1",
+        )
+        .expect_err("older revision is stale even when digest matches");
+        assert_eq!(failure.code, "reqif.stale-revision");
+    }
+
+    #[test]
+    #[trace("FR-250-AC-7")]
+    fn escapes_markdown_delimiters_without_changing_plain_text() {
+        assert_eq!(
+            markdown_text("a | b & <c> *d*"),
+            "a \\| b &amp; &lt;c&gt; \\*d\\*"
+        );
+        assert!(!round_trippable_text("line\nbreak"));
+    }
+
+    #[test]
+    #[trace("FR-250-AC-2")]
+    fn refuses_empty_criteria_and_unknown_verification_methods() {
+        let empty = xml().replace(
+            "[{\"key\":\"accept\",\"text\":\"it works\",\"verification\":\"Test\"}]",
+            "[]",
+        );
+        assert_eq!(
+            parse_source_items(empty.as_bytes(), &mapping())
+                .expect_err("empty criteria are invalid")
+                .code,
+            "reqif.criteria-empty"
+        );
+        let unknown = xml().replace("\"verification\":\"Test\"", "\"verification\":\"Magic\"");
+        assert_eq!(
+            parse_source_items(unknown.as_bytes(), &mapping())
+                .expect_err("unknown verification is invalid")
+                .code,
+            "reqif.criteria-invalid"
+        );
+    }
+
+    #[test]
+    #[trace("FR-250-AC-6")]
+    fn refuses_namespace_reset_inside_reqif_document() {
+        let source = xml().replace("<SPEC-OBJECTS>", "<SPEC-OBJECTS xmlns=\"\">");
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect_err("namespace reset is outside ReqIF")
+                .code,
+            "reqif.xml-namespace"
+        );
+    }
+
+    #[test]
+    #[trace("FR-250-AC-3")]
+    fn criterion_ids_survive_reordering_and_withdrawal() {
+        let stored = StoredProjection {
+            revision: "1".to_owned(),
+            revision_kind: Some(RevisionKind::Integer),
+            last_changed: None,
+            pulled_at: "2026-01-01T00:00:00Z".to_owned(),
+            digest: "sha256:old".to_owned(),
+            content: Projection {
+                source_namespace: "vendor/project".to_owned(),
+                item_id: "item-1".to_owned(),
+                requirement_kind: "FR".to_owned(),
+                title: "A requirement".to_owned(),
+                description: "Description".to_owned(),
+                why: "Rationale".to_owned(),
+                dependencies: Vec::new(),
+                criteria: vec![],
+            },
+            criterion_ids: BTreeMap::from([("alpha".to_owned(), 4), ("beta".to_owned(), 9)]),
+            criterion_history: BTreeMap::from([
+                (
+                    "alpha".to_owned(),
+                    Criterion {
+                        key: "alpha".to_owned(),
+                        text: "A".to_owned(),
+                        verification: "Test".to_owned(),
+                    },
+                ),
+                (
+                    "beta".to_owned(),
+                    Criterion {
+                        key: "beta".to_owned(),
+                        text: "B".to_owned(),
+                        verification: "Inspection".to_owned(),
+                    },
+                ),
+            ]),
+        };
+        let incoming = vec![
+            Criterion {
+                key: "beta".to_owned(),
+                text: "B2".to_owned(),
+                verification: "Inspection".to_owned(),
+            },
+            Criterion {
+                key: "gamma".to_owned(),
+                text: "C".to_owned(),
+                verification: "Analysis".to_owned(),
+            },
+        ];
+        let (ids, history) = update_criterion_history(&stored, &incoming).expect("ids allocate");
+        assert_eq!(ids["beta"], 9);
+        assert_eq!(ids["gamma"], 10);
+        let body = render_body(
+            "FR-001",
+            &Projection {
+                criteria: incoming,
+                ..stored.content.clone()
+            },
+            &ids,
+            &history,
+        );
+        assert!(body.contains("FR-001-AC-4 | A | Withdrawn"));
+        assert!(body.contains("FR-001-AC-9 | B2 | Inspection"));
+        assert!(body.contains("FR-001-AC-10 | C | Analysis"));
+    }
+
+    #[test]
+    #[trace("FR-250-AC-5")]
+    fn managed_projection_match_detects_owned_edits_and_keeps_local_suffix() {
+        let entry = StateEntry {
+            source_namespace: "vendor/project".to_owned(),
+            item_id: "item-1".to_owned(),
+            local_id: "FR-001".to_owned(),
+            relative_path: "spec/functional/FR-001-a-requirement.md".to_owned(),
+            current: None,
+            pending: None,
+        };
+        let content = Projection {
+            source_namespace: entry.source_namespace.clone(),
+            item_id: entry.item_id.clone(),
+            requirement_kind: "FR".to_owned(),
+            title: "A requirement".to_owned(),
+            description: "Description".to_owned(),
+            why: "Rationale".to_owned(),
+            dependencies: Vec::new(),
+            criteria: vec![Criterion {
+                key: "accept".to_owned(),
+                text: "it works".to_owned(),
+                verification: "Test".to_owned(),
+            }],
+        };
+        let mut ids = BTreeMap::new();
+        ids.insert("accept".to_owned(), 1);
+        let history = BTreeMap::from([("accept".to_owned(), content.criteria[0].clone())]);
+        let projection = StoredProjection {
+            revision: "1".to_owned(),
+            revision_kind: None,
+            last_changed: None,
+            pulled_at: "2026-01-01T00:00:00Z".to_owned(),
+            digest: "sha256:abc".to_owned(),
+            content,
+            criterion_ids: ids,
+            criterion_history: history,
+        };
+        let body = render_body(
+            "FR-001",
+            &projection.content,
+            &projection.criterion_ids,
+            &projection.criterion_history,
+        );
+        let suffix = "\n\n## Local notes\nKeep me.\n";
+        let record = render_record(&entry, &projection, &body, suffix);
+        assert!(record_matches(&record, &entry, &projection));
+        assert!(managed_suffix(&record).is_some_and(|value| value == suffix));
+        assert!(!record_matches(
+            &record.replace("Description", "Edited"),
+            &entry,
+            &projection
+        ));
+    }
+
+    #[test]
+    #[trace("FR-250-AC-6")]
+    fn empty_reqif_objects_count_toward_the_object_limit() {
+        let objects = (0..=MAX_OBJECTS)
+            .map(|index| format!("<SPEC-OBJECT IDENTIFIER=\"item-{index}\"/>"))
+            .collect::<String>();
+        let source = format!(
+            "<REQ-IF xmlns=\"{REQIF_NAMESPACE}\"><CORE-CONTENT><SPEC-TYPES><SPEC-ATTRIBUTES></SPEC-ATTRIBUTES></SPEC-TYPES><REQ-IF-CONTENT><SPEC-OBJECTS>{objects}</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
+        );
+        assert_eq!(
+            parse_source_items(source.as_bytes(), &mapping())
+                .expect_err("empty objects still count against limit")
+                .code,
+            "reqif.object-limit"
+        );
+    }
+
+    #[test]
+    #[trace("FR-250-AC-1", "FR-250-AC-4", "FR-250-AC-8")]
+    fn imports_to_source_owned_record_and_replays_without_changes() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let scope = temp.path().join("scope");
+        let module = temp.path().join("module");
+        fs::create_dir_all(scope.join("spec/functional")).expect("records directory");
+        fs::create_dir_all(module.join("schemas")).expect("schema directory");
+        fs::write(
+            module.join("schemas/FR.json"),
+            r#"{"properties":{"externalSource":{"$ref":"externalSource.json"},"acceptanceCriteria":{"$ref":"criteria.json"}}}"#,
+        )
+        .expect("compatible schema");
+        fs::write(
+            module.join("mappings.yaml"),
+            "models:\n  FR:\n    properties:\n      externalSource:\n        kind: frontmatter\n        source:\n          key: external_source\n        lossless: false\n      acceptanceCriteria:\n        kind: typed-table\n        source:\n          section: Acceptance Criteria\n          columns: [ID, Criteria, Verification]\n",
+        )
+        .expect("compatible mapping");
+        let mapping_path = temp.path().join("mapping.json");
+        fs::write(&mapping_path, serde_json::to_vec(&mapping()).expect("mapping JSON"))
+            .expect("mapping file");
+        let input_path = temp.path().join("input.reqif");
+        fs::write(&input_path, xml()).expect("ReqIF file");
+        let first = import_reqif(&input_path, &scope, &module, &mapping_path, false)
+            .expect("initial import succeeds");
+        assert_eq!(first.imported, 1);
+        let record_path = scope.join("spec/functional/FR-001-a-requirement.md");
+        let record = fs::read_to_string(&record_path).expect("generated record");
+        assert!(record.contains("sourceNamespace: \"vendor/project\""));
+        assert!(record.contains("FR-001-AC-1 | it works | Test"));
+        let replay = import_reqif(&input_path, &scope, &module, &mapping_path, false)
+            .expect("replay succeeds");
+        assert_eq!(replay.unchanged, 1);
     }
 }

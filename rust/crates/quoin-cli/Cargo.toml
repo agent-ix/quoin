@@ -67,6 +67,7 @@ rustix = { workspace = true }
 filament-contract-model = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
+serde_json_canonicalizer = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
 quick-xml = { workspace = true }
@@ -80,7 +81,7 @@ ix-trace-rs = { workspace = true }
 [dev-dependencies]
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
 quoin-test-support = { path = "../quoin-test-support" }
-serde_json_canonicalizer = { workspace = true }
+base64 = { workspace = true }
 # The stub generators the dossier command tests drive (PLAT-1614); the feature
 # reaches the `quoin` binary these tests spawn through feature unification.
 quoin-dossier = { workspace = true, features = ["test-stubs"] }
