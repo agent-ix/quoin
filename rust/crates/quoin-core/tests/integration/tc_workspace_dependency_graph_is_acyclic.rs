@@ -28,7 +28,14 @@ use serde_json::Value;
 fn workspace_edges() -> BTreeMap<String, BTreeSet<String>> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
     let output = Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version", "1", "--offline", "--locked"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--offline",
+            "--locked",
+            "--all-features",
+        ])
         .arg("--manifest-path")
         .arg(&manifest)
         .output()
@@ -81,6 +88,78 @@ fn workspace_edges() -> BTreeMap<String, BTreeSet<String>> {
         edges.insert(names[id].to_owned(), targets);
     }
     edges
+}
+
+fn compliance_boundary_violations(
+    edges: &BTreeMap<String, BTreeSet<String>>,
+    roles: &BTreeMap<String, String>,
+) -> Vec<(String, String)> {
+    fn reaches_compliance(
+        node: &str,
+        edges: &BTreeMap<String, BTreeSet<String>>,
+        roles: &BTreeMap<String, String>,
+        visited: &mut BTreeSet<String>,
+    ) -> bool {
+        if !visited.insert(node.to_owned()) {
+            return false;
+        }
+        edges.get(node).into_iter().flatten().any(|next| {
+            roles.get(next).is_some_and(|role| role == "compliance")
+                || reaches_compliance(next, edges, roles, visited)
+        })
+    }
+
+    edges
+        .keys()
+        .filter(|name| {
+            matches!(roles.get(*name).map(String::as_str), Some("spec" | "evidence"))
+                && name.as_str() != "quoin-cli"
+        })
+        .filter_map(|name| {
+            reaches_compliance(name, edges, roles, &mut BTreeSet::new())
+                .then(|| (name.clone(), "compliance".to_owned()))
+        })
+        .collect()
+}
+
+#[trace("FR-100-AC-12")]
+#[test]
+fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
+    let edges = workspace_edges();
+    let map_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crate-roles.json");
+    let role_text = std::fs::read_to_string(map_path).expect("crate role map exists");
+    let roles: BTreeMap<String, String> =
+        serde_json::from_str(&role_text).expect("crate role map is valid JSON");
+    assert_eq!(
+        roles.keys().collect::<BTreeSet<_>>(),
+        edges.keys().collect::<BTreeSet<_>>(),
+        "every workspace crate must have exactly one role"
+    );
+    assert!(roles.values().all(|role| matches!(role.as_str(), "spec" | "evidence" | "compliance")));
+    assert_eq!(
+        compliance_boundary_violations(&edges, &roles),
+        Vec::<(String, String)>::new(),
+        "spec and evidence crates must not depend transitively on compliance (quoin-cli is temporarily exempt)"
+    );
+}
+
+#[trace("FR-100-AC-12")]
+#[test]
+fn the_compliance_boundary_detects_an_injected_transitive_edge() {
+    let edges = BTreeMap::from([
+        ("quoin-core".to_owned(), BTreeSet::from(["quoin-store".to_owned()])),
+        ("quoin-store".to_owned(), BTreeSet::from(["quoin-compliance".to_owned()])),
+        ("quoin-compliance".to_owned(), BTreeSet::new()),
+    ]);
+    let roles = BTreeMap::from([
+        ("quoin-core".to_owned(), "evidence".to_owned()),
+        ("quoin-store".to_owned(), "evidence".to_owned()),
+        ("quoin-compliance".to_owned(), "compliance".to_owned()),
+    ]);
+    assert_eq!(
+        compliance_boundary_violations(&edges, &roles),
+        vec![("quoin-core".to_owned(), "compliance".to_owned())]
+    );
 }
 
 /// Depth-first walk that reports the first back edge as a path.
