@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-FLEET-ADVISORY",
+  "as_of": "2026-12-21T10:00:00Z",
+  "known_at": "2026-12-21T10:00:00Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D021",
+      "subject": {
+        "site_id": "NORTH",
+        "equipment_id": "T-01"
+      },
+      "kind": "advisory",
+      "outcome": "confirmed",
+      "basis_ids": [
+        "ADV-FW-2-INITIAL",
+        "CLOCK-INITIAL",
+        "CLOCK-RESULT-INITIAL",
+        "FW-2",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL"
+      ],
+      "gap_codes": [],
+      "owner_id": "SUP-ISSUER",
+      "release_id": "FW-2",
+      "clock": {
+        "advisory_record_id": "ADV-FW-2-INITIAL",
+        "clock_record_id": "CLOCK-INITIAL",
+        "clock_result_id": "CLOCK-RESULT-INITIAL",
+        "receipt_ids": [],
+        "stages": [
+          {
+            "stage_id": "early_warning",
+            "due_at": "2026-12-22T09:55:00Z",
+            "status": "due"
+          }
+        ]
+      }
+    },
+    {
+      "decision_id": "WF-D022",
+      "subject": {
+        "site_id": "NORTH",
+        "equipment_id": "T-02"
+      },
+      "kind": "advisory",
+      "outcome": "confirmed",
+      "basis_ids": [
+        "ADV-FW-2-INITIAL",
+        "CLOCK-INITIAL",
+        "CLOCK-RESULT-INITIAL",
+        "FW-2",
+        "INSTALL-T-02-INITIAL",
+        "INVENTORY-T-02-INITIAL"
+      ],
+      "gap_codes": [],
+      "owner_id": "SUP-ISSUER",
+      "release_id": "FW-2",
+      "clock": {
+        "advisory_record_id": "ADV-FW-2-INITIAL",
+        "clock_record_id": "CLOCK-INITIAL",
+        "clock_result_id": "CLOCK-RESULT-INITIAL",
+        "receipt_ids": [],
+        "stages": [
+          {
+            "stage_id": "early_warning",
+            "due_at": "2026-12-22T09:55:00Z",
+            "status": "due"
+          }
+        ]
+      }
+    },
+    {
+      "decision_id": "WF-D023",
+      "subject": {
+        "site_id": "SOUTH",
+        "equipment_id": "T-03"
+      },
+      "kind": "advisory",
+      "outcome": "unknown",
+      "basis_ids": [
+        "ADV-FW-2-INITIAL",
+        "CLOCK-INITIAL",
+        "CLOCK-RESULT-INITIAL",
+        "INSTALL-T-03-INITIAL",
+        "INVENTORY-T-03-INITIAL"
+      ],
+      "gap_codes": [
+        "stale_inventory"
+      ],
+      "owner_id": "SUP-ISSUER",
+      "clock": {
+        "advisory_record_id": "ADV-FW-2-INITIAL",
+        "clock_record_id": "CLOCK-INITIAL",
+        "clock_result_id": "CLOCK-RESULT-INITIAL",
+        "receipt_ids": [],
+        "stages": [
+          {
+            "stage_id": "early_warning",
+            "due_at": "2026-12-22T09:55:00Z",
+            "status": "due"
+          }
+        ]
+      }
+    },
+    {
+      "decision_id": "WF-D024",
+      "subject": {
+        "site_id": "SOUTH",
+        "equipment_id": "T-04"
+      },
+      "kind": "advisory",
+      "outcome": "excluded",
+      "basis_ids": [
+        "ADV-FW-2-INITIAL",
+        "CLOCK-INITIAL",
+        "CLOCK-RESULT-INITIAL",
+        "FW-1",
+        "INSTALL-T-04-INITIAL",
+        "INVENTORY-T-04-INITIAL"
+      ],
+      "gap_codes": [],
+      "owner_id": "SUP-ISSUER",
+      "release_id": "FW-1",
+      "clock": {
+        "advisory_record_id": "ADV-FW-2-INITIAL",
+        "clock_record_id": "CLOCK-INITIAL",
+        "clock_result_id": "CLOCK-RESULT-INITIAL",
+        "receipt_ids": [],
+        "stages": [
+          {
+            "stage_id": "early_warning",
+            "due_at": "2026-12-22T09:55:00Z",
+            "status": "due"
+          }
+        ]
+      }
+    }
+  ],
+  "tools": []
+}

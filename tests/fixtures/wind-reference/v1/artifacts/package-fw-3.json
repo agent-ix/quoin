@@ -1,0 +1,25 @@
+{
+  "issuer_actor_id": "SUP-ISSUER",
+  "organisation_id": "MERE-SUP",
+  "release_id": "FW-3",
+  "version": "1.1.1",
+  "build_digest": "sha256:6839c6fc3b85b0fa5cc3d01d27f1a4b5fbf253e0bc65459f06a4b97f5dccc5fa",
+  "tested_config_digest": "sha256:9cc8ff4cbca744eb41499590bcf5de1d4f8ee2edc2f51e75fc441ded0b67c9bd",
+  "requirements": [
+    "REQ-BRAKE-VIEW"
+  ],
+  "component_version": "1.0.1",
+  "scope": [
+    "read_brake_diagnostics"
+  ],
+  "assumptions": [
+    "Supplier access is read-only and changes neither settings nor dispatch."
+  ],
+  "limitations": [
+    "Synthetic input for offline replay."
+  ],
+  "evidence_refs": [
+    "BUILD-FW-3",
+    "CONFIG-FW-3"
+  ]
+}

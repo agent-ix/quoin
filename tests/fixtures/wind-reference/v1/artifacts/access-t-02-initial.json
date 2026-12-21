@@ -1,0 +1,98 @@
+{
+  "snapshot": {
+    "record_id": "ACCESS-T-02-INITIAL",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+    "known_at": "2026-12-21T09:55:00Z",
+    "dataset": "access",
+    "site_id": "NORTH",
+    "equipment_ids": [
+      "T-02"
+    ],
+    "observed_at": "2026-12-21T09:55:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T-02-INITIAL"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "GRANT-T-02-READ",
+      "kind": "grant",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "ACCESS-T-02-INITIAL",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "group_id": "BRAKE-T-02",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "action": "read_brake_diagnostics",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      },
+      "approval_ids": [
+        "READ-T-02"
+      ]
+    },
+    {
+      "record_id": "MEMBER-T-02-READ",
+      "kind": "membership",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "ACCESS-T-02-INITIAL",
+      "site_id": "NORTH",
+      "group_id": "BRAKE-T-02",
+      "actor_id": "VENDOR",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "interval": {
+        "from": "2026-12-20T00:00:00Z",
+        "until": "2026-12-22T00:00:00Z"
+      }
+    },
+    {
+      "record_id": "GRANT-T02-OVERRIDE",
+      "kind": "grant",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "ACCESS-T-02-INITIAL",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "group_id": "T02-LOCAL-OVERRIDE",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "action": "change_settings",
+      "interval": {
+        "from": "2026-12-21T09:50:00Z",
+        "until": "2026-12-21T10:30:00Z"
+      },
+      "approval_ids": []
+    },
+    {
+      "record_id": "MEMBER-T02-OVERRIDE",
+      "kind": "membership",
+      "source_id": "ACCESS",
+      "artifact_id": "SOURCE-ACCESS-T-02-INITIAL",
+      "known_at": "2026-12-21T09:55:00Z",
+      "snapshot_id": "ACCESS-T-02-INITIAL",
+      "site_id": "NORTH",
+      "group_id": "T02-LOCAL-OVERRIDE",
+      "actor_id": "VENDOR",
+      "admin_actor_id": "OP-GROUP-ADMIN",
+      "interval": {
+        "from": "2026-12-21T09:50:00Z",
+        "until": "2026-12-21T10:30:00Z"
+      }
+    }
+  ]
+}

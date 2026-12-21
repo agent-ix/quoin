@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-FLEET-ACCEPTED",
+  "as_of": "2026-12-21T10:32:00Z",
+  "known_at": "2026-12-21T10:32:00Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D032",
+      "subject": {
+        "site_id": "NORTH",
+        "equipment_id": "T-02"
+      },
+      "kind": "rollout",
+      "outcome": "accepted",
+      "basis_ids": [
+        "ACCESS-T-02-INITIAL",
+        "ACCESS-T-02-RETEST",
+        "APPROVE-T-02-FW2",
+        "BASELINE-T-02",
+        "FW-2",
+        "GRANT-T-02-READ",
+        "GRANT-T02-OVERRIDE",
+        "GRANT-T02-RETEST",
+        "INSTALL-T-02-INITIAL",
+        "INVENTORY-T-02-INITIAL",
+        "INVENTORY-T-02-RETEST",
+        "MEMBER-T-02-READ",
+        "MEMBER-T02-OVERRIDE",
+        "MEMBER-T02-RETEST",
+        "OBSERVE-T02-RETEST",
+        "READ-T-02",
+        "REVIEW-T02-ACCEPTED",
+        "REVIEW-T02-RETEST"
+      ],
+      "gap_codes": [],
+      "owner_id": "OP-REVIEWER",
+      "release_id": "FW-2",
+      "previous_decision_id": "WF-D031"
+    }
+  ],
+  "tools": []
+}

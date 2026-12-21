@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "observations": [
+    {
+      "label": "Advisory impact confirmed",
+      "outcome": "confirmed",
+      "gap_codes": []
+    },
+    {
+      "label": "Advisory impact unknown",
+      "outcome": "unknown",
+      "gap_codes": [
+        "stale_inventory"
+      ]
+    },
+    {
+      "label": "Maintenance access closed",
+      "outcome": "closed",
+      "gap_codes": []
+    },
+    {
+      "label": "Maintenance access expires with residual path",
+      "outcome": "residual_access",
+      "gap_codes": [
+        "partial_coverage"
+      ]
+    },
+    {
+      "label": "Read-only rollout matches",
+      "outcome": "eligible",
+      "gap_codes": []
+    },
+    {
+      "label": "Rollout requires correction and retest",
+      "outcome": "withheld",
+      "gap_codes": [
+        "retest_required"
+      ]
+    },
+    {
+      "label": "Rollout with earlier release withheld",
+      "outcome": "withheld",
+      "gap_codes": []
+    }
+  ]
+}

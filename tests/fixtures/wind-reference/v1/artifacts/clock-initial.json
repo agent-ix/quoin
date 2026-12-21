@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "record_id": "CLOCK-INITIAL",
+      "kind": "advisory_clock",
+      "source_id": "INCIDENTS",
+      "artifact_id": "SOURCE-CLOCK-INITIAL",
+      "known_at": "2026-12-21T10:00:00Z",
+      "incident_id": "INC-FW-2",
+      "reviewer_actor_id": "OP-REVIEWER",
+      "applicability": "applicable",
+      "source_pack_id": "CLOCK-EXAMPLE",
+      "source_pack_revision": "1",
+      "source_pack_artifact_id": "CLOCK-PACK",
+      "advisory_record_id": "ADV-FW-2-INITIAL",
+      "reviewed_at": "2026-12-21T10:00:00Z",
+      "receipt_ids": []
+    }
+  ]
+}

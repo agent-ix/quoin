@@ -1,0 +1,25 @@
+{
+  "issuer_actor_id": "SUP-ISSUER",
+  "organisation_id": "MERE-SUP",
+  "release_id": "FW-2",
+  "version": "1.1.0",
+  "build_digest": "sha256:aeb99ab2bd3a500f9fe511a9b2efb8eeb63414daff2f6b527fc45ab16a433399",
+  "tested_config_digest": "sha256:9c3f1e6eb1dd7ee10acbb014450e1fe7ffa6171edc9a13c8f42dc4076ac55365",
+  "requirements": [
+    "REQ-BRAKE-VIEW"
+  ],
+  "component_version": "1.0.0",
+  "scope": [
+    "read_brake_diagnostics"
+  ],
+  "assumptions": [
+    "Supplier access is read-only and changes neither settings nor dispatch."
+  ],
+  "limitations": [
+    "Synthetic input for offline replay."
+  ],
+  "evidence_refs": [
+    "BUILD-FW-2",
+    "CONFIG-FW-2"
+  ]
+}

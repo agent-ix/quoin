@@ -1,0 +1,27 @@
+{
+  "snapshot": {
+    "record_id": "ACCESS-T7-CLOSED",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-CLOSED",
+    "known_at": "2026-02-10T11:15:00Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T11:15:00Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-CLOSED"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": []
+}

@@ -1,0 +1,15 @@
+{
+  "rows": [
+    {
+      "record_id": "RECEIPT-EARLY",
+      "kind": "clock_receipt",
+      "source_id": "LOCAL-STUB",
+      "artifact_id": "LOCAL-RECEIPTS",
+      "known_at": "2026-12-21T10:10:00Z",
+      "incident_id": "INC-FW-2",
+      "stage_id": "early_warning",
+      "sent_at": "2026-12-21T10:10:00Z",
+      "recipient": "LOCAL-STUB"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "source_pack_id": "CLOCK-EXAMPLE",
+  "source_pack_revision": "1",
+  "synthetic": true,
+  "stage_id": "early_warning",
+  "duration_seconds": 86400
+}

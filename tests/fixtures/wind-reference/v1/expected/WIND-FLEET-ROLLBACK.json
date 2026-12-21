@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-FLEET-ROLLBACK",
+  "as_of": "2026-12-21T10:46:00Z",
+  "known_at": "2026-12-21T10:46:00Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D041",
+      "subject": {
+        "site_id": "NORTH",
+        "equipment_id": "T-01"
+      },
+      "kind": "rollout",
+      "outcome": "eligible",
+      "basis_ids": [
+        "ACCESS-T-01-ROLLBACK",
+        "APPROVE-T-01-ROLLBACK",
+        "BASELINE-T-01-ROLLBACK",
+        "FW-1",
+        "FW-2",
+        "GRANT-T01-ROLLBACK",
+        "INSTALL-T-01-FW1",
+        "INSTALL-T-01-INITIAL",
+        "INSTALL-T01-ROLLBACK",
+        "INVENTORY-T-01-EARLIER",
+        "INVENTORY-T-01-INITIAL",
+        "INVENTORY-T-01-ROLLBACK",
+        "MEMBER-T01-ROLLBACK",
+        "READ-T-01"
+      ],
+      "gap_codes": [],
+      "owner_id": "OP-REVIEWER",
+      "release_id": "FW-1",
+      "previous_decision_id": "WF-D011"
+    }
+  ],
+  "tools": []
+}

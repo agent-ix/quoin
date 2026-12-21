@@ -1,0 +1,45 @@
+{
+  "rows": [
+    {
+      "record_id": "REVIEW-T02-RETEST",
+      "kind": "review",
+      "source_id": "REVIEWS",
+      "artifact_id": "REVIEW-ROWS",
+      "known_at": "2026-12-21T10:31:00Z",
+      "actor_id": "OP-REVIEWER",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "release_id": "FW-2",
+      "snapshot_ids": [
+        "ACCESS-T-02-RETEST",
+        "INVENTORY-T-02-RETEST"
+      ],
+      "requirement_ids": [
+        "REQ-BRAKE-VIEW"
+      ],
+      "result": "retested",
+      "reviewed_at": "2026-12-21T10:31:00Z"
+    },
+    {
+      "record_id": "REVIEW-T02-ACCEPTED",
+      "kind": "review",
+      "source_id": "REVIEWS",
+      "artifact_id": "REVIEW-ROWS",
+      "known_at": "2026-12-21T10:32:00Z",
+      "actor_id": "OP-REVIEWER",
+      "site_id": "NORTH",
+      "equipment_id": "T-02",
+      "release_id": "FW-2",
+      "snapshot_ids": [
+        "ACCESS-T-02-RETEST",
+        "INVENTORY-T-02-RETEST"
+      ],
+      "requirement_ids": [
+        "REQ-BRAKE-VIEW"
+      ],
+      "result": "accepted",
+      "reviewed_at": "2026-12-21T10:32:00Z",
+      "approval_tag": "wind-t02-accepted"
+    }
+  ]
+}

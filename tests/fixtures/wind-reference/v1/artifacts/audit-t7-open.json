@@ -1,0 +1,140 @@
+{
+  "snapshot": {
+    "record_id": "AUDIT-T7-OPEN",
+    "kind": "snapshot",
+    "source_id": "AUDIT",
+    "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+    "known_at": "2026-02-10T09:05:00Z",
+    "dataset": "actions",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T09:05:00Z",
+    "expected_count": 5,
+    "seen_count": 5,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-AUDIT-T7-OPEN",
+    "coverage": {
+      "from": "2026-02-10T09:00:00Z",
+      "until": "2026-02-10T09:05:00Z"
+    }
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-2",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-3",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-4",
+      "seen": true
+    },
+    {
+      "unit_id": "unit-5",
+      "seen": true
+    }
+  ],
+  "rows": [
+    {
+      "record_id": "EV-T7-HIST-ATTEMPT",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+      "known_at": "2026-02-10T09:05:00Z",
+      "snapshot_id": "AUDIT-T7-OPEN",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "actor_id": "VENDOR",
+      "action": "read_vibration",
+      "occurred_at": "2026-02-10T09:01:00Z",
+      "event": "attempted",
+      "attempt_id": "ATT-T7-HIST"
+    },
+    {
+      "record_id": "EV-T7-HIST-EXEC",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+      "known_at": "2026-02-10T09:05:00Z",
+      "snapshot_id": "AUDIT-T7-OPEN",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "actor_id": "VENDOR",
+      "action": "read_vibration",
+      "occurred_at": "2026-02-10T09:01:01Z",
+      "event": "executed",
+      "attempt_id": "ATT-T7-HIST",
+      "recipient": "HISTORIAN"
+    },
+    {
+      "record_id": "EV-T7-SUP-ATTEMPT",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+      "known_at": "2026-02-10T09:05:00Z",
+      "snapshot_id": "AUDIT-T7-OPEN",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "actor_id": "VENDOR",
+      "action": "read_vibration",
+      "occurred_at": "2026-02-10T09:02:00Z",
+      "event": "attempted",
+      "attempt_id": "ATT-T7-SUP"
+    },
+    {
+      "record_id": "EV-T7-SUP-EXEC",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+      "known_at": "2026-02-10T09:05:00Z",
+      "snapshot_id": "AUDIT-T7-OPEN",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "actor_id": "VENDOR",
+      "action": "read_vibration",
+      "occurred_at": "2026-02-10T09:02:01Z",
+      "event": "executed",
+      "attempt_id": "ATT-T7-SUP",
+      "recipient": "SUPPLIER-ANALYTICS"
+    },
+    {
+      "record_id": "EV-T7-DISPATCH-ATTEMPT",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+      "known_at": "2026-02-10T09:05:00Z",
+      "snapshot_id": "AUDIT-T7-OPEN",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "actor_id": "VENDOR",
+      "action": "dispatch",
+      "occurred_at": "2026-02-10T09:03:00Z",
+      "event": "attempted",
+      "attempt_id": "ATT-T7-DISPATCH"
+    },
+    {
+      "record_id": "EV-T7-DISPATCH-DENIED",
+      "kind": "action_event",
+      "source_id": "AUDIT",
+      "artifact_id": "SOURCE-AUDIT-T7-OPEN",
+      "known_at": "2026-02-10T09:05:00Z",
+      "snapshot_id": "AUDIT-T7-OPEN",
+      "site_id": "LEGACY",
+      "equipment_id": "T7",
+      "actor_id": "VENDOR",
+      "action": "dispatch",
+      "occurred_at": "2026-02-10T09:03:01Z",
+      "event": "denied",
+      "attempt_id": "ATT-T7-DISPATCH"
+    }
+  ]
+}

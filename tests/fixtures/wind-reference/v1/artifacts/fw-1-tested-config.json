@@ -1,0 +1,6 @@
+{
+  "profile": "legacy-brake",
+  "supplier_actions": [
+    "read_brake_diagnostics"
+  ]
+}

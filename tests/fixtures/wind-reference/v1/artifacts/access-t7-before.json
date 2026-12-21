@@ -1,0 +1,27 @@
+{
+  "snapshot": {
+    "record_id": "ACCESS-T7-BEFORE",
+    "kind": "snapshot",
+    "source_id": "ACCESS",
+    "artifact_id": "SOURCE-ACCESS-T7-BEFORE",
+    "known_at": "2026-02-10T08:59:59Z",
+    "dataset": "access",
+    "site_id": "LEGACY",
+    "equipment_ids": [
+      "T7"
+    ],
+    "observed_at": "2026-02-10T08:59:59Z",
+    "expected_count": 1,
+    "seen_count": 1,
+    "completeness": "full",
+    "row_issue_ids": [],
+    "validation_artifact_id": "VALIDATION-ACCESS-T7-BEFORE"
+  },
+  "coverage_units": [
+    {
+      "unit_id": "unit-1",
+      "seen": true
+    }
+  ],
+  "rows": []
+}

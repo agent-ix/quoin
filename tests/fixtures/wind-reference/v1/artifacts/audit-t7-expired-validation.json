@@ -1,0 +1,6 @@
+{
+  "snapshot_id": "AUDIT-T7-EXPIRED",
+  "expected_count": 5,
+  "seen_count": 4,
+  "row_issue_ids": []
+}

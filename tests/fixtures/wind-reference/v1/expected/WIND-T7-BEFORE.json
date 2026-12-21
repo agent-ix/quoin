@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "scenario_id": "wind-reference",
+  "fixture_revision": 1,
+  "case_id": "WIND-T7-BEFORE",
+  "as_of": "2026-02-10T08:59:59Z",
+  "known_at": "2026-02-10T08:59:59Z",
+  "decisions": [
+    {
+      "decision_id": "WF-D001",
+      "subject": {
+        "site_id": "LEGACY",
+        "equipment_id": "T7"
+      },
+      "kind": "access",
+      "outcome": "out_of_scope",
+      "basis_ids": [
+        "A-T7",
+        "ACCESS-T7-BEFORE"
+      ],
+      "gap_codes": [],
+      "owner_id": "OP-APPROVER",
+      "access": {
+        "declared": "out_of_scope",
+        "configured": "absent",
+        "grant_ids": []
+      }
+    }
+  ],
+  "tools": []
+}
