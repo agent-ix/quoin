@@ -506,6 +506,16 @@ fn soup_shape() -> Shape {
     ])
 }
 
+/// One item of a change record's `change_requests` (FR-168).
+fn change_request_shape() -> Shape {
+    use Shape::Leaf;
+    obj(vec![
+        ("tracker", Leaf),
+        ("workspace", Leaf),
+        ("issue", Leaf),
+    ])
+}
+
 fn snapshot_shape() -> Shape {
     use Shape::{Leaf, Optional};
     obj(vec![
@@ -597,6 +607,7 @@ fn snapshot_shape() -> Shape {
                 ("revision", Leaf),
                 ("path", Leaf),
                 ("commit", Leaf),
+                ("change_requests", list(change_request_shape())),
             ])),
         ),
     ])
@@ -1311,12 +1322,17 @@ fn change_records_are_copied_in_order_and_an_empty_list_is_a_snapshot() {
         &json!({"tag": "v1.0.0", "commit": "e".repeat(40)}),
     );
     let snapshot = repo.snapshot(&repo.run());
+    let unlinked = |id: &str, revision: u64, commit: &str| {
+        let mut value = entry(id, revision, commit);
+        value["change_requests"] = json!([]);
+        value
+    };
     assert_eq!(
         snapshot["change_records"],
         json!([
-            entry("CR-1", 2, "c1"),
-            entry("CR-1", 10, "c2"),
-            entry("CR-2", 1, "c3")
+            unlinked("CR-1", 2, "c1"),
+            unlinked("CR-1", 10, "c2"),
+            unlinked("CR-2", 1, "c3")
         ])
     );
     assert_eq!(

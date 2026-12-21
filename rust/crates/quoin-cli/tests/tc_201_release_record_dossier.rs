@@ -144,6 +144,7 @@ fn release_record_generation_needs_no_git_and_is_repeatable() {
         "Status: not_released",
         "- approval_not_found",
         "`release_not_verified`",
+        "- `change_request_unlinked` REC-0: change record REC-0 revision 1 links no change request",
         EVIDENCE,
     ] {
         assert!(first_text.contains(shown), "{shown}\n{first_text}");

@@ -102,6 +102,12 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
   order, each as its `issue` linked to `https://linear.app/<workspace>/issue/<issue>`,
   separated by `, `, and SHALL read `none linked` when the list is empty. A
   snapshot written before `change_requests` existed reads as empty lists.
+- For each version-history row whose `change_requests` is empty, the document
+  SHALL record one `change_request_unlinked` gap naming the change record, with
+  the detail `change record <record_id> revision <revision> links no change
+  request`. A change without a linked issue is reported, not refused, so a team
+  can adopt issue links one change at a time; like every gap it makes the
+  document `incomplete` (FR-191).
 - If EA reports `released`, the document SHALL show `released`, approver,
   meaning and `signed_at` byte-equal to the EA result.
 - If EA reports `not_released`, the document SHALL show that status and every
@@ -146,6 +152,7 @@ snapshot and Engineering Assurance `release-verify` result as they stand.
 | FR-201-AC-9 | An export containing `DOS-REL`, standalone approval verdicts for other source records, and an EA release result with a nested approval passes every entry to Quire in command-line order, appends the release result once, and renders every verdict entry; the generated DOS-REL text states that all entries are treated as unbound to its exact bytes. | Test |
 | FR-201-AC-10 | The `Decision` section contains both the approval-scope and verifier-identity statements exactly as specified in this requirement; the statements occur in the generated Markdown before the final `Gaps` section. | Test |
 | FR-201-AC-11 | A snapshot containing an open anomaly (`safety_impact: impacting`), a `closed`/`wont-fix` anomaly (`safety_impact: none`), a `closed`/`fixed` anomaly (`safety_impact: impacting`), a `closed`/`fixed` anomaly (`safety_impact: unassessed`), and a `closed`/`duplicate` anomaly (`safety_impact: none`, assessed) renders the open, wont-fix, and unassessed fixed records under `Known anomalies`; renders the assessed fixed record under `Fixed anomalies`; and omits the assessed duplicate. Each record appears once, preserving snapshot order within each list. | Test |
+| FR-201-AC-12 | A snapshot with one change record that links a Linear issue and one that links none yields exactly one `change_request_unlinked` gap, naming the second record, and the document status `incomplete`. | Test |
 
 ## Dependencies
 

@@ -162,7 +162,7 @@ fn render(snapshot: Option<&ReleaseSnapshot>, verify: Option<&Value>) -> Generat
     }
     body.push_str("## Version history\n\n");
     if let Some(snapshot) = snapshot {
-        render_history(&mut body, snapshot);
+        render_history(&mut body, snapshot, &mut gaps);
     }
     let document_version = verify
         .filter(|value| value.get("status").and_then(Value::as_str) == Some("released"))
@@ -288,7 +288,7 @@ fn is_fixed_anomaly(anomaly: &crate::release_snapshot::SnapshotAnomaly) -> bool 
     anomaly.status == "closed" && anomaly.resolution.as_deref() == Some("fixed")
 }
 
-fn render_history(body: &mut String, snapshot: &ReleaseSnapshot) {
+fn render_history(body: &mut String, snapshot: &ReleaseSnapshot, gaps: &mut Vec<Gap>) {
     body.push_str("| Record | Revision | Commit | Change requests |\n| --- | ---: | --- | --- |\n");
     for record in &snapshot.change_records {
         let _ = writeln!(
@@ -299,6 +299,19 @@ fn render_history(body: &mut String, snapshot: &ReleaseSnapshot) {
             cell(&record.commit),
             change_requests_cell(&record.change_requests)
         );
+        if record.change_requests.is_empty() {
+            gaps.push(
+                Gap::new(
+                    GapKind::ChangeRequestUnlinked,
+                    record.record_id.clone(),
+                    format!(
+                        "change record {} revision {} links no change request",
+                        record.record_id, record.revision
+                    ),
+                )
+                .for_element(record.record_id.clone()),
+            );
+        }
     }
     body.push('\n');
 }
@@ -436,7 +449,12 @@ mod tests {
             "accepted_anomalies": ["ANOM-12"]
         });
         let generated = render(Some(&snapshot()), Some(&verify));
-        assert_eq!(generated.gaps, [] as [crate::gap::Gap; 0]);
+        let kinds: Vec<_> = generated.gaps.iter().map(|gap| gap.gap_kind).collect();
+        assert_eq!(
+            kinds,
+            [GapKind::ChangeRequestUnlinked],
+            "only REC-1 lacks a link"
+        );
         assert_eq!(generated.document_version.as_deref(), Some("Release 12"));
         let first = generated.body.find("REC-2").unwrap();
         let second = generated.body.find("REC-1").unwrap();
@@ -466,6 +484,23 @@ mod tests {
             generated
                 .body
                 .contains("| REC-1 | 1 | commit-1 | none linked |")
+        );
+    }
+
+    #[trace("FR-201-AC-12")]
+    #[test]
+    fn a_change_without_a_change_request_is_a_gap() {
+        let generated = render(Some(&snapshot()), None);
+        let unlinked: Vec<_> = generated
+            .gaps
+            .iter()
+            .filter(|gap| gap.gap_kind == GapKind::ChangeRequestUnlinked)
+            .collect();
+        assert_eq!(unlinked.len(), 1);
+        assert_eq!(unlinked[0].subject, "REC-1");
+        assert_eq!(
+            unlinked[0].detail,
+            "change record REC-1 revision 1 links no change request"
         );
     }
 

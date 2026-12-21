@@ -134,12 +134,14 @@ pub enum GapKind {
     SecurityMeasuresUnstated,
     /// A declared design relation was dropped while loading its module.
     DesignRelationDropped,
+    /// A change record in a release links no tracker issue (FR-201).
+    ChangeRequestUnlinked,
 }
 
 impl GapKind {
     /// Every kind, in the closed order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 58] = [
+    pub(crate) const ALL: [Self; 59] = [
         Self::NoRequirements,
         Self::NoAcceptanceCriteria,
         Self::CriticalityUnassigned,
@@ -198,6 +200,7 @@ impl GapKind {
         Self::TransferSafeguardsUnstated,
         Self::SecurityMeasuresUnstated,
         Self::DesignRelationDropped,
+        Self::ChangeRequestUnlinked,
     ];
 
     /// The spelling written in the Markdown and the JSON report.
@@ -266,6 +269,7 @@ impl GapKind {
             Self::TransferSafeguardsUnstated => "transfer_safeguards_unstated",
             Self::SecurityMeasuresUnstated => "security_measures_unstated",
             Self::DesignRelationDropped => "design_relation_dropped",
+            Self::ChangeRequestUnlinked => "change_request_unlinked",
         }
     }
 
@@ -457,6 +461,7 @@ mod tests {
                 "transfer_safeguards_unstated",
                 "security_measures_unstated",
                 "design_relation_dropped",
+                "change_request_unlinked",
             ]
         );
         for (index, kind) in GapKind::ALL.iter().enumerate() {
