@@ -167,6 +167,8 @@ mod tests {
                 {"clauseId": "PE-17", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []},
                 {"clauseId": "PE-22", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []},
                 {"clauseId": "SC-10", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []},
+                {"clauseId": "SI-8(2)", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []},
+                {"clauseId": "CA-8(1)", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []},
                 {"clauseId": "IA-11", "force": "mandatory", "outcome": "binding", "reasons": [], "expectedOutputs": []}
             ]
         });
@@ -190,14 +192,25 @@ mod tests {
         assert!(low.selected_controls.contains(&"AU-4(1)".to_owned()));
         assert!(!low.selected_controls.contains(&"AC-3(11)".to_owned()));
         assert!(!low.selected_controls.contains(&"PE-17".to_owned()));
+        assert!(low.selected_controls.contains(&"IA-11".to_owned()));
         assert!(moderate.selected_controls.contains(&"PE-17".to_owned()));
         assert!(moderate.selected_controls.contains(&"PE-22".to_owned()));
         assert!(!moderate.selected_controls.contains(&"AC-3(11)".to_owned()));
+        assert!(moderate.selected_controls.contains(&"IA-11".to_owned()));
+        assert!(!moderate.selected_controls.contains(&"SC-10".to_owned()));
+        assert!(!moderate.selected_controls.contains(&"SI-8(2)".to_owned()));
         assert!(high.selected_controls.contains(&"AC-3(11)".to_owned()));
         assert!(high.selected_enhancements.contains(&"AC-3(11)".to_owned()));
+        assert!(high.selected_controls.contains(&"IA-11".to_owned()));
+        assert!(!high.selected_controls.contains(&"SC-10".to_owned()));
+        assert!(!high.selected_controls.contains(&"SI-8(2)".to_owned()));
+        assert!(!high.selected_controls.contains(&"CA-8(1)".to_owned()));
         assert!(low.added_controls.contains(&"AU-4(1)".to_owned()));
         assert!(high.added_controls.contains(&"AC-3(11)".to_owned()));
-        assert!(high.removed_controls.contains(&"IA-11".to_owned()));
-        assert!(moderate.removed_controls.contains(&"IA-11".to_owned()));
+        assert!(high.removed_controls.contains(&"CA-8(1)".to_owned()));
+        assert!(high.removed_controls.contains(&"SC-10".to_owned()));
+        assert!(high.removed_controls.contains(&"SI-8(2)".to_owned()));
+        assert!(moderate.removed_controls.contains(&"SC-10".to_owned()));
+        assert!(moderate.removed_controls.contains(&"SI-8(2)".to_owned()));
     }
 }

@@ -432,6 +432,8 @@ struct EvaluatedSet {
 #[serde(rename_all = "camelCase")]
 struct Evaluation {
     schema_version: String,
+    profile: String,
+    context: BTreeMap<String, String>,
     sets: Vec<EvaluatedSet>,
     #[serde(default)]
     ot_overlay: Option<EvaluatedOtOverlay>,
@@ -529,6 +531,32 @@ fn read_applicability(path: &Path) -> Result<Outcomes, SourceFailure> {
             path.display(),
             evaluation.schema_version
         )));
+    }
+    let is_ot_profile = evaluation.profile == "nist-sp800-82r3-ot";
+    if is_ot_profile != evaluation.ot_overlay.is_some() {
+        return Err(failure(format!(
+            "{} has profile {:?} but {} OT overlay evaluation",
+            path.display(),
+            evaluation.profile,
+            if is_ot_profile { "no" } else { "an unexpected" }
+        )));
+    }
+    if let Some(overlay) = &evaluation.ot_overlay {
+        if overlay.source != "NIST SP 800-82 Rev. 3 Appendix F Table 22"
+            || evaluation.context.get("baseline") != Some(&overlay.level)
+            || !matches!(overlay.level.as_str(), "low" | "moderate" | "high")
+            || !evaluation.sets.iter().any(|set| {
+                set.key.authority == "nist"
+                    && set.key.id == "sp800-53"
+                    && set.key.version == "5.2.0"
+                    && set.report.is_some()
+            })
+        {
+            return Err(failure(format!(
+                "{} has an OT overlay that does not match its evaluated nist/sp800-53@5.2.0 baseline context",
+                path.display()
+            )));
+        }
     }
     let Evaluation {
         sets, ot_overlay, ..
@@ -1217,6 +1245,31 @@ sections:
         .err()
         .unwrap();
         assert_eq!(failure.source, "applicability");
+    }
+
+    #[trace("FR-245-AC-11")]
+    #[test]
+    fn an_ot_profile_rejects_baseline_only_applicability_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = evaluation(dir.path(), &[("A", "binding")]);
+        let mut input: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        input["profile"] = serde_json::json!("nist-sp800-82r3-ot");
+        input["context"] = serde_json::json!({"baseline": "high"});
+        std::fs::write(&path, input.to_string()).unwrap();
+        let mut profile = profile();
+        profile.name = "nist-sp800-82r3-ot-submission".to_owned();
+        let failure = package(
+            &Submission {
+                profile,
+                applicability: Some(path),
+            },
+            &documents(),
+        )
+        .err()
+        .expect("baseline-only input must not masquerade as OT");
+        assert_eq!(failure.source, "applicability");
+        assert!(failure.detail.contains("profile"), "{}", failure.detail);
     }
 
     #[trace("FR-245-AC-8")]

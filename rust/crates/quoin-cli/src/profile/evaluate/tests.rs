@@ -284,3 +284,20 @@ fn submission_plat2487_ot_profile_requires_supported_context_and_an_evaluated_ba
         Err(EvaluateError::OverlayBaseSetUnavailable)
     ));
 }
+
+#[trace("FR-181-AC-13")]
+#[test]
+fn submission_plat2487_ordinary_baseline_profile_does_not_receive_ot_overlay() {
+    let mut profile = profile(&["sp800-53"]);
+    profile
+        .context
+        .insert("baseline".to_owned(), "high".to_owned());
+    let engine = Fake {
+        declared: vec![("mod-a", vec!["sp800-53"])],
+        ..Fake::default()
+    };
+    let evaluated = evaluate(&profile, &[module("mod-a")], &engine).expect("ordinary profile");
+    assert!(evaluated.ot_overlay.is_none());
+    let json = serde_json::to_value(evaluated).expect("serializes ordinary result");
+    assert!(json.get("otOverlay").is_none());
+}

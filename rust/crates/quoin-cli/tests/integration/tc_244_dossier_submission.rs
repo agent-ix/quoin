@@ -15,6 +15,9 @@
 //! profile is a made-up module under the test's temporary directory, and the
 //! `quire` the export test runs is a recording script.
 
+#[path = "../pack_support/mod.rs"]
+mod pack_support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -113,6 +116,67 @@ fn evaluation(work: &Path, a: &str, b: &str) -> PathBuf {
     path
 }
 
+fn actual_ot_evaluation(work: &Path, root: &Path) -> PathBuf {
+    let ids = include_str!("../../src/profile/nist_sp800_82r3_table22_ids.txt")
+        .lines()
+        .flat_map(|line| line.split('|').skip(1))
+        .flat_map(|column| column.split(','))
+        .filter(|id| !id.is_empty())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut clauses = String::new();
+    for id in ids {
+        if id == "PE-17" {
+            clauses.push_str("  - id: PE-17\n    force: mandatory\n    applicability: {op: eq, dimension: clientEvidence, value: provided}\n");
+        } else {
+            clauses.push_str(&format!("  - id: {id}\n    force: mandatory\n"));
+        }
+    }
+    fs::write(
+        root.join("manifest.yaml"),
+        "name: ot-test-module\nversion: 0.1.0\nclause_sets:\n  - sp800-53.yaml\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("profiles")).unwrap();
+    fs::write(root.join("sp800-53.yaml"), format!(
+        "schemaVersion: clause-set-v1\nauthority: nist\nid: sp800-53\ntitle: Synthetic SP 800-53\nversion: \"5.2.0\"\nrights:\n  structure: original\n  text: none\nclassificationDimensions:\n  baseline:\n    values: [low, moderate, high]\n  clientEvidence:\n    values: [provided]\nclauses:\n{clauses}"
+    )).unwrap();
+    fs::write(root.join("profiles/nist-sp800-82r3-ot.yaml"), "schemaVersion: source-profile-v1\nname: nist-sp800-82r3-ot\ntitle: NIST SP 800-82 Rev. 3 OT overlay\ndescription: Synthetic evaluator fixture\nclauseSets:\n  - {authority: nist, id: sp800-53, version: \"5.2.0\"}\ncontext:\n  baseline: high\n").unwrap();
+    let home = work.join("ix-home");
+    let cwd = work.join("profile-cwd");
+    pack_support::semantic_root(&home);
+    fs::create_dir_all(cwd.join(".ix")).unwrap();
+    fs::write(
+        cwd.join(".ix/source-profile.yaml"),
+        "profile: nist-sp800-82r3-ot\n",
+    )
+    .unwrap();
+    let install = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["module", "install", &format!("path:{}", root.display())])
+        .env("IX_HOME", &home)
+        .current_dir(&cwd)
+        .output()
+        .unwrap();
+    assert!(
+        install.status.success(),
+        "{}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    let evaluated = Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .args(["profile", "evaluate"])
+        .env("IX_HOME", &home)
+        .current_dir(&cwd)
+        .output()
+        .unwrap();
+    assert!(
+        evaluated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&evaluated.stderr)
+    );
+    let path = work.join("ot-evaluation.json");
+    fs::write(&path, evaluated.stdout).unwrap();
+    path
+}
+
 fn ids(report: &Value) -> Vec<String> {
     report["documents"]
         .as_array()
@@ -176,10 +240,20 @@ fn generate_writes_the_package_first_and_the_documents_in_profile_order() {
 }
 
 #[trace("FR-245-AC-9")]
+#[trace("FR-245-AC-11")]
 #[trace("FR-181-AC-12")]
+#[trace("FR-181-AC-13")]
+#[trace("FR-246-AC-1")]
+#[trace("FR-246-AC-2")]
 #[test]
 fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
     let work = tempfile::tempdir().unwrap();
+    git(work.path(), &["init", "-q"]);
+    git(work.path(), &["config", "user.name", "Dossier test"]);
+    git(
+        work.path(),
+        &["config", "user.email", "dossier@example.invalid"],
+    );
     let ot_profile = PROFILE
         .replace("example-submission", "nist-sp800-82r3-ot-submission")
         .replace("Example submission", "OT submission")
@@ -188,32 +262,15 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "set: {authority: nist, id: sp800-53, version: \"5.2.0\"}",
         )
         .replace("ids: [A]", "ids: [AC-3(11)]")
-        .replace("ids: [B]", "ids: [IA-11]");
+        .replace("ids: [B]", "ids: [PE-17]")
+        .replace("documents: [stub-a]", "documents: [stub-a]\n    clientProvided:\n      - id: ot-evidence\n        description: Provide OT system evidence.");
     let root = module(
         work.path(),
         "module",
         "nist-sp800-82r3-ot-submission",
         &ot_profile,
     );
-    let path = work.path().join("ot-evaluation.json");
-    let clause = |id: &str, outcome: &str| serde_json::json!({"clauseId": id, "force": "mandatory", "outcome": outcome, "reasons": [], "expectedOutputs": []});
-    fs::write(&path, serde_json::json!({
-        "schemaVersion": "source-profile-evaluation-v1",
-        "profile": "nist-sp800-82r3-ot",
-        "context": {"baseline": "high"},
-        "sets": [{
-            "key": {"authority": "nist", "id": "sp800-53", "version": "5.2.0"},
-            "layer": "profile", "status": "evaluated",
-            "report": {"clauses": [clause("AC-3(11)", "not_binding"), clause("IA-11", "binding")]}
-        }],
-        "summary": {"setsEvaluated": 1, "setsUnavailable": 0, "clauses": {"binding": 1, "not_binding": 1, "unresolved": 0}},
-        "otOverlay": {
-            "source": "NIST SP 800-82 Rev. 3 Appendix F Table 22", "level": "high",
-            "selectedControls": ["AC-3(11)"], "addedControls": ["AC-3(11)"],
-            "removedControls": ["IA-11"], "selectedEnhancements": ["AC-3(11)"],
-            "unresolvedControls": []
-        }
-    }).to_string()).unwrap();
+    let path = actual_ot_evaluation(work.path(), &root);
     let output = quoin(
         work.path(),
         &[
@@ -226,23 +283,79 @@ fn plat2487_ot_overlay_is_rendered_and_used_for_section_applicability() {
             "nist-sp800-82r3-ot-submission",
             "--applicability",
             path.to_str().unwrap(),
+            "--json",
         ],
     );
     assert!(code(&output) <= 1, "{}", stderr(&output));
+    let report = json(&output);
     let package = fs::read_to_string(work.path().join("dossier/DOS-PKG.md")).unwrap();
     assert!(package.contains("| 1 | First | applies |"), "{package}");
-    assert!(
-        package.contains("| 2 | Second | does not apply |"),
-        "{package}"
-    );
+    assert!(package.contains("| 2 | Second | undecided |"), "{package}");
     assert!(package.contains("## Overlay applicability"), "{package}");
     assert!(package.contains("Impact level: high"), "{package}");
     assert!(package.contains("Added controls: AC-3(11)"), "{package}");
-    assert!(package.contains("Removed controls: IA-11"), "{package}");
+    assert!(package.contains("Removed controls:"), "{package}");
+    assert!(package.contains("SC-10"), "{package}");
+    assert!(package.contains("SI-8(2)"), "{package}");
     assert!(
         package.contains("Selected enhancements: AC-3(11)"),
         "{package}"
     );
+    assert!(package.contains("Unresolved controls: PE-17"), "{package}");
+    let gaps = report["documents"][0]["gaps"].as_array().unwrap();
+    assert!(
+        gaps.iter()
+            .any(|gap| gap["gap_kind"] == "client_item_unconfirmed"),
+        "{gaps:?}"
+    );
+    assert!(
+        gaps.iter()
+            .any(|gap| gap["gap_kind"] == "section_applicability_undecided"),
+        "{gaps:?}"
+    );
+    git(work.path(), &["add", "dossier"]);
+    git(work.path(), &["commit", "-qm", "generated OT dossier"]);
+    let script = work.path().join("fake-quire");
+    let args_file = work.path().join("quire-args");
+    let package_copy = work.path().join("exported-package.md");
+    quoin_test_support::write_script(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\ncp dossier/DOS-PKG.md \"{}\"\nout=\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --output ]; then out=$2; fi; shift; done\necho bundle > \"$out\"\n",
+            args_file.display(), package_copy.display()
+        ).as_bytes(),
+    ).unwrap();
+    let exported = quoin(
+        work.path(),
+        &[
+            "export",
+            "--version",
+            "1.0",
+            "--module",
+            root.to_str().unwrap(),
+            "--submission",
+            "nist-sp800-82r3-ot-submission",
+            "--applicability",
+            path.to_str().unwrap(),
+            "--to",
+            "docx",
+            "--output",
+            "out.docx",
+            "--quire",
+            script.to_str().unwrap(),
+        ],
+    );
+    assert!(matches!(code(&exported), 0 | 1), "{}", stderr(&exported));
+    let archive_input = fs::read_to_string(package_copy).unwrap();
+    assert!(
+        archive_input.contains("## Overlay applicability"),
+        "{archive_input}"
+    );
+    assert!(
+        archive_input.contains("Unresolved controls: PE-17"),
+        "{archive_input}"
+    );
+    assert!(work.path().join("out.docx").is_file());
 }
 
 #[trace("FR-244-AC-2")]
