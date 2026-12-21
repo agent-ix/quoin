@@ -46,7 +46,12 @@ const ONBOARDING: CaseSpec = CaseSpec {
     private_markers: &[onboarding::CUSTOMER],
     requires: &[Product::Quire, Product::Quoin],
     expected_failure: None,
-    expected_gaps: &["unconfirmed_scope", "unsupported_environment", "delayed_access_approval", "changed_scope"],
+    expected_gaps: &[
+        "unconfirmed_scope",
+        "unsupported_environment",
+        "delayed_access_approval",
+        "changed_scope",
+    ],
     exercise: onboarding::rehearse,
 };
 const CASES: &[CaseSpec] = &[SAMPLE, MISSING, ONBOARDING];
@@ -1018,7 +1023,17 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    #[trace("IT-004-SC-01", "IT-004-SC-02", "IT-004-SC-03", "IT-004-SC-05", "IT-005-SC-01", "IT-005-SC-02", "IT-005-SC-03", "IT-005-SC-04", "IT-005-SC-05")]
+    #[trace(
+        "IT-004-SC-01",
+        "IT-004-SC-02",
+        "IT-004-SC-03",
+        "IT-004-SC-05",
+        "IT-005-SC-01",
+        "IT-005-SC-02",
+        "IT-005-SC-03",
+        "IT-005-SC-04",
+        "IT-005-SC-05"
+    )]
     #[test]
     #[ignore = "requires explicit paths to the three pinned released executables"]
     fn published_reference_journey_reproduces_on_two_fresh_runs() {

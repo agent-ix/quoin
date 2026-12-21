@@ -54,17 +54,22 @@ impl<'a> Gate<'a> {
 
     #[implements("IT-005-SC-02", "IT-005-SC-03")]
     pub(super) fn receive(&mut self, prerequisite: &'a Prerequisite, day: u8) -> bool {
-        if self.phase == Phase::Closed || !prerequisite.received(self.revision, day)
-            || (prerequisite.kind == Kind::Environment && !self.supported_environment) {
+        if self.phase == Phase::Closed
+            || !prerequisite.received(self.revision, day)
+            || (prerequisite.kind == Kind::Environment && !self.supported_environment)
+        {
             return false;
         }
-        self.approvals.retain(|approval| approval.kind != prerequisite.kind);
+        self.approvals
+            .retain(|approval| approval.kind != prerequisite.kind);
         self.approvals.push(prerequisite);
         true
     }
 
     fn has(&self, kind: Kind, day: u8) -> bool {
-        self.approvals.iter().any(|item| item.kind == kind && item.received(self.revision, day))
+        self.approvals
+            .iter()
+            .any(|item| item.kind == kind && item.received(self.revision, day))
     }
 
     fn denial(&self, day: u8) -> Option<Denial> {
@@ -86,7 +91,11 @@ impl<'a> Gate<'a> {
     /// Enter Ready before invoking the sole client stand-in query callback.
     /// No callback is invoked for a denied attempt.
     #[implements("IT-005-SC-02", "IT-005-SC-03", "IT-005-SC-04")]
-    pub(super) fn attempt<T>(&mut self, day: u8, query: impl FnOnce(Phase) -> T) -> Result<T, Denial> {
+    pub(super) fn attempt<T>(
+        &mut self,
+        day: u8,
+        query: impl FnOnce(Phase) -> T,
+    ) -> Result<T, Denial> {
         if let Some(denial) = self.denial(day) {
             if self.phase != Phase::Closed {
                 self.phase = Phase::Blocked;

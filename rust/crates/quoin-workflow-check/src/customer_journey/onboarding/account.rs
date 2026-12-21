@@ -44,9 +44,27 @@ impl Kind {
 
     fn details(self, revision: u8) -> (&'static str, String, &'static str, &'static str, String) {
         match self {
-            Self::Scope => ("approved kickoff plan", format!("scope-v{revision}"), "Delivery", "scope approver", format!("SCOPE-R{revision}")),
-            Self::Environment => ("Linux Rust local trace", format!("{QUIRE_VERSION}; quoin {QUOIN_VERSION}"), "Engineering", "Engineering and client role", format!("ENV-R{revision}")),
-            Self::Access => ("read-only synthetic local copy", format!("scope-v{revision}"), "client role", "client role and Delivery", format!("ACCESS-R{revision}")),
+            Self::Scope => (
+                "approved kickoff plan",
+                format!("scope-v{revision}"),
+                "Delivery",
+                "scope approver",
+                format!("SCOPE-R{revision}"),
+            ),
+            Self::Environment => (
+                "Linux Rust local trace",
+                format!("{QUIRE_VERSION}; quoin {QUOIN_VERSION}"),
+                "Engineering",
+                "Engineering and client role",
+                format!("ENV-R{revision}"),
+            ),
+            Self::Access => (
+                "read-only synthetic local copy",
+                format!("scope-v{revision}"),
+                "client role",
+                "client role and Delivery",
+                format!("ACCESS-R{revision}"),
+            ),
         }
     }
 }
@@ -89,8 +107,12 @@ impl Prerequisite {
 
     #[implements("IT-005-SC-02", "IT-005-SC-03")]
     pub(super) fn received(&self, revision: u8, day: u8) -> bool {
-        self.revision == revision && self.valid_record()
-            && self.receipt.as_ref().is_some_and(|receipt| receipt.day <= day)
+        self.revision == revision
+            && self.valid_record()
+            && self
+                .receipt
+                .as_ref()
+                .is_some_and(|receipt| receipt.day <= day)
     }
 
     fn evidence(&self) -> Value {
@@ -125,27 +147,74 @@ fn expected_plan() -> Value {
 impl Account {
     #[implements("IT-005-SC-01", "IT-005-SC-03")]
     pub(super) fn load(case: &mut Case<'_>) -> CaseResult<Self> {
-        let invalid = || Failure::new(Outcome::Failed, Product::Suite, "account_fixture", "invalid_fixture");
+        let invalid = || {
+            Failure::new(
+                Outcome::Failed,
+                Product::Suite,
+                "account_fixture",
+                "invalid_fixture",
+            )
+        };
         let bytes = fs::read(case.repo("account.json")).map_err(|_| invalid())?;
         let account: Self = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        case.check(Product::Suite, "handoff_scope", "complete synthetic handoff, unresolved promise and dates",
-            account.customer_identifier == CUSTOMER && account.plan == expected_plan()
-            && account.unconfirmed_promise == "production rollout on an unsupported stack"
-            && account.kickoff == date(1) && account.day_7 == date(7) && account.day_30 == date(30))?;
+        case.check(
+            Product::Suite,
+            "handoff_scope",
+            "complete synthetic handoff, unresolved promise and dates",
+            account.customer_identifier == CUSTOMER
+                && account.plan == expected_plan()
+                && account.unconfirmed_promise == "production rollout on an unsupported stack"
+                && account.kickoff == date(1)
+                && account.day_7 == date(7)
+                && account.day_30 == date(30),
+        )?;
         case.note(Product::Suite, "handoff_record", "narrow scope and unconfirmed promise excluded", json!({
             "delivery_owner": "Delivery", "technical_lead": "Engineering", "scope_approver": "scope approver",
             "plan": account.plan, "promise": account.unconfirmed_promise, "promise_status": "question_excluded",
             "kickoff": account.kickoff, "day_7": account.day_7, "day_30": account.day_30
         }), true);
-        case.check(Product::Suite, "prerequisite_records", "one validated record for each prerequisite and revision",
-            account.prerequisites.len() == 6 && account.prerequisites.iter().enumerate().all(|(index, item)| {
-                item.valid_record() && ((usize::from(item.revision) == 1 && index == item.kind.index()) || (item.revision == 2 && index == item.kind.index() + 3))
-            }))?;
-        case.note(Product::Suite, "prerequisite_plan", "validated routes, versions, owners, dates and receipts", json!(account.prerequisites.iter().map(Prerequisite::evidence).collect::<Vec<_>>()), true);
+        case.check(
+            Product::Suite,
+            "prerequisite_records",
+            "one validated record for each prerequisite and revision",
+            account.prerequisites.len() == 6
+                && account
+                    .prerequisites
+                    .iter()
+                    .enumerate()
+                    .all(|(index, item)| {
+                        item.valid_record()
+                            && ((usize::from(item.revision) == 1 && index == item.kind.index())
+                                || (item.revision == 2 && index == item.kind.index() + 3))
+                    }),
+        )?;
+        case.note(
+            Product::Suite,
+            "prerequisite_plan",
+            "validated routes, versions, owners, dates and receipts",
+            json!(
+                account
+                    .prerequisites
+                    .iter()
+                    .map(Prerequisite::evidence)
+                    .collect::<Vec<_>>()
+            ),
+            true,
+        );
         Ok(account)
     }
 
     pub(super) fn prerequisite(&self, kind: Kind, revision: u8) -> CaseResult<&Prerequisite> {
-        self.prerequisites.iter().find(|item| item.kind == kind && item.revision == revision).ok_or_else(|| Failure::new(Outcome::Failed, Product::Suite, "prerequisite_records", "missing_fixture_record"))
+        self.prerequisites
+            .iter()
+            .find(|item| item.kind == kind && item.revision == revision)
+            .ok_or_else(|| {
+                Failure::new(
+                    Outcome::Failed,
+                    Product::Suite,
+                    "prerequisite_records",
+                    "missing_fixture_record",
+                )
+            })
     }
 }

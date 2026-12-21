@@ -3,7 +3,12 @@
 
 //! Admission and evidence oracles for the IT-005 synthetic rehearsal.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, reason = "test assertions must report the unmet criterion")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test assertions must report the unmet criterion"
+)]
 
 use super::{ACCOUNT, Account, Denial, Gate, Kind, Phase};
 use ix_trace_rs::trace;
@@ -81,16 +86,25 @@ fn incorrect_or_late_receipts_and_unsupported_environment_do_not_authorize() {
         assert!(candidate.receive(corrupted.prerequisite(Kind::Scope, 1).unwrap(), 5));
         assert!(candidate.receive(corrupted.prerequisite(Kind::Environment, 1).unwrap(), 5));
         assert!(!candidate.receive(corrupted.prerequisite(Kind::Access, 1).unwrap(), 5));
-        assert_eq!(candidate.attempt(5, |_| ()), Err(Denial::DelayedAccessApproval));
+        assert_eq!(
+            candidate.attempt(5, |_| ()),
+            Err(Denial::DelayedAccessApproval)
+        );
         assert_eq!(candidate.admitted_queries, 0);
     }
 }
 
 fn observations(report: &Value, step: &str) -> Vec<Value> {
-    report["observations"].as_array().unwrap().iter().filter(|item| item["step"] == step).map(|item| {
-        assert_eq!(item["matched"], true, "unmatched {step}");
-        item["actual"].clone()
-    }).collect()
+    report["observations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["step"] == step)
+        .map(|item| {
+            assert_eq!(item["matched"], true, "unmatched {step}");
+            item["actual"].clone()
+        })
+        .collect()
 }
 
 /// Assert the retained output of the actual released-tool replay, including
@@ -104,12 +118,18 @@ pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
     assert_eq!(report["independent_rehearsal"], "not_performed");
     assert_eq!(report["client_acceptance"], "not_requested");
     assert!(!report.to_string().contains(super::CUSTOMER));
-    assert_eq!(report["input_sha256"].as_array().unwrap().len(), super::FIXTURE.len());
+    assert_eq!(
+        report["input_sha256"].as_array().unwrap().len(),
+        super::FIXTURE.len()
+    );
     let handoff = observations(report, "handoff_record");
     assert_eq!(handoff.len(), 1);
     assert_eq!(handoff[0]["promise_status"], "question_excluded");
     assert_eq!(handoff[0]["plan"]["criterion"], "FR-001-AC-1");
-    assert_eq!(handoff[0]["plan"]["repository"], "synthetic non-production repository");
+    assert_eq!(
+        handoff[0]["plan"]["repository"],
+        "synthetic non-production repository"
+    );
     let prerequisites = observations(report, "prerequisite_plan");
     let receipts = prerequisites[0].as_array().unwrap();
     assert_eq!(receipts.len(), 6);
@@ -117,34 +137,59 @@ pub(in crate::customer_journey) fn assert_rehearsal(report: &Value) {
     assert_eq!(receipts[2]["receipt"]["date"], "2026-12-05");
     assert_eq!(receipts[5]["receipt"], Value::Null);
     let gates = observations(report, "access_decision");
-    assert_eq!(gates, vec![
-        json!({"day":1,"scope_revision":1,"phase":"blocked","denial":"unconfirmed_scope","stand_in_queries":0}),
-        json!({"day":2,"scope_revision":1,"phase":"blocked","denial":"unsupported_environment","stand_in_queries":0}),
-        json!({"day":3,"scope_revision":1,"phase":"blocked","denial":"delayed_access_approval","stand_in_queries":0}),
-        json!({"day":4,"scope_revision":1,"phase":"blocked","denial":"delayed_access_approval","stand_in_queries":0}),
-        json!({"day":5,"scope_revision":1,"phase":"ready","denial":null,"stand_in_queries":1}),
-        json!({"day":6,"scope_revision":2,"phase":"blocked","denial":"changed_scope","stand_in_queries":1}),
-        json!({"day":6,"scope_revision":2,"phase":"blocked","denial":"changed_scope","stand_in_queries":1}),
-        json!({"day":7,"scope_revision":2,"phase":"closed","denial":"withdrawn","stand_in_queries":1}),
-    ]);
-    assert_eq!(observations(report, "trace_result"), vec![
-        json!({"repository":"sample","criterion":"FR-001-AC-1","symbol":"sample_link","label":"sample","first_value":"pending"}),
-        json!({"repository":"stand-in","criterion":"FR-001-AC-1","symbol":"stand_in_link","label":"synthetic stand-in","first_value":"pending"}),
-    ]);
-    let steps: Vec<_> = report["observations"].as_array().unwrap().iter().map(|item| item["step"].as_str().unwrap()).collect();
-    let position = |step| steps.iter().position(|candidate| *candidate == step).unwrap();
+    assert_eq!(
+        gates,
+        vec![
+            json!({"day":1,"scope_revision":1,"phase":"blocked","denial":"unconfirmed_scope","stand_in_queries":0}),
+            json!({"day":2,"scope_revision":1,"phase":"blocked","denial":"unsupported_environment","stand_in_queries":0}),
+            json!({"day":3,"scope_revision":1,"phase":"blocked","denial":"delayed_access_approval","stand_in_queries":0}),
+            json!({"day":4,"scope_revision":1,"phase":"blocked","denial":"delayed_access_approval","stand_in_queries":0}),
+            json!({"day":5,"scope_revision":1,"phase":"ready","denial":null,"stand_in_queries":1}),
+            json!({"day":6,"scope_revision":2,"phase":"blocked","denial":"changed_scope","stand_in_queries":1}),
+            json!({"day":6,"scope_revision":2,"phase":"blocked","denial":"changed_scope","stand_in_queries":1}),
+            json!({"day":7,"scope_revision":2,"phase":"closed","denial":"withdrawn","stand_in_queries":1}),
+        ]
+    );
+    assert_eq!(
+        observations(report, "trace_result"),
+        vec![
+            json!({"repository":"sample","criterion":"FR-001-AC-1","symbol":"sample_link","label":"sample","first_value":"pending"}),
+            json!({"repository":"stand-in","criterion":"FR-001-AC-1","symbol":"stand_in_link","label":"synthetic stand-in","first_value":"pending"}),
+        ]
+    );
+    let steps: Vec<_> = report["observations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["step"].as_str().unwrap())
+        .collect();
+    let position = |step| {
+        steps
+            .iter()
+            .position(|candidate| *candidate == step)
+            .unwrap()
+    };
     assert!(position("sample_trace") < position("ready_before_query"));
     assert!(position("ready_before_query") < position("stand_in_trace"));
-    assert_eq!(observations(report, "ready_before_query"), vec![json!(true)]);
+    assert_eq!(
+        observations(report, "ready_before_query"),
+        vec![json!(true)]
+    );
     assert_eq!(observations(report, "stand_in_trace").len(), 1);
     assert_eq!(observations(report, "sample_trace").len(), 1);
-    assert_eq!(observations(report, "trace_link"), vec![json!(true), json!(true)]);
+    assert_eq!(
+        observations(report, "trace_link"),
+        vec![json!(true), json!(true)]
+    );
     assert_eq!(observations(report, "return_to_intake"), vec![json!(true)]);
     let close = observations(report, "day_7_decision");
     assert_eq!(close.len(), 1);
     assert_eq!(close[0]["kickoff"], "2026-12-01");
     assert_eq!(close[0]["day_7"], "2026-12-07");
-    assert_eq!(close[0]["blocked_days"], json!({"unconfirmed_scope":1,"unsupported_environment":1,"delayed_access_approval":2,"changed_scope":1}));
+    assert_eq!(
+        close[0]["blocked_days"],
+        json!({"unconfirmed_scope":1,"unsupported_environment":1,"delayed_access_approval":2,"changed_scope":1})
+    );
     assert_eq!(close[0]["decision"], "close_withdrawn");
     assert_eq!(close[0]["first_value"], "pending");
     assert_eq!(close[0]["handoff"], "not_completed");
