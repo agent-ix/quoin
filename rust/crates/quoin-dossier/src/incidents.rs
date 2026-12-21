@@ -528,7 +528,7 @@ mod tests {
             "Relationships".to_owned(),
             table(
                 &["Name", "Verb", "Target", "Multiplicity"],
-                &[[
+                &[&[
                     "external incident",
                     "addresses",
                     "ix://external/records/INC-1",
