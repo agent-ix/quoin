@@ -16,6 +16,60 @@ use ix_trace_rs::trace;
 use serde_json::{Value, json};
 use std::cell::Cell;
 
+#[cfg(target_os = "linux")]
+fn check_product_binders(report: &Value, group_key: &str) {
+    let rows = report[group_key]
+        .as_array()
+        .expect("product report groups")
+        .iter()
+        .flat_map(|group| group["criteria"].as_array().expect("criterion group"))
+        .filter(|row| row["id"] == "FR-001-AC-1")
+        .collect::<Vec<_>>();
+    assert!(!rows.is_empty(), "{group_key}: product criterion is missing");
+    for row in &rows {
+        let binders = row["binders"].as_array().expect("criterion binders");
+        assert!(binders.iter().any(|binder| {
+            binder["path"] == "rust/crates/quoin-cli/tests/integration/tc_fr001_fr002_cli_contract.rs"
+                && binder["qualified_name"]
+                    == "tc_fr001_target_value_syntaxes_bind_and_repeated_targets_accumulate"
+        }), "{group_key}: authentic CLI binder missing: {binders:?}");
+        assert!(binders.iter().all(|binder| {
+            let path = binder["path"].as_str().expect("binder path");
+            let symbol = binder["qualified_name"].as_str().expect("binder name");
+            !path.contains("/fixtures/customer-journey/")
+                && !matches!(symbol, "sample_link" | "stand_in_link")
+        }), "{group_key}: synthetic fixture binder leaked: {binders:?}");
+    }
+    eprintln!("{group_key}: {} product FR-001-AC-1 row(s) contain the authentic CLI binder and no synthetic fixture binders", rows.len());
+}
+
+#[cfg(target_os = "linux")]
+#[trace("IT-005-SC-05")]
+#[test]
+#[ignore = "requires explicit paths to the pinned Quire and Quoin releases and installed product trace modules"]
+fn product_trace_discovery_excludes_synthetic_source_assets() {
+    use std::{env, path::Path, process::Command};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for (variable, arguments, group_key) in [
+        ("ACCEPTANCE_QUOIN", ["matrix", "--repo", ".", "--json"], "requirements"),
+        ("ACCEPTANCE_QUIRE", ["coverage", "--scope", ".", "--json"], "coverage_matrix"),
+    ] {
+        let executable = env::var(variable).expect("pinned release executable");
+        let output = Command::new(executable)
+            .args(arguments)
+            .current_dir(&root)
+            .output()
+            .expect("run product trace discovery");
+        assert!(
+            output.status.success(),
+            "{variable} {arguments:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).expect("product report JSON");
+        check_product_binders(&report, group_key);
+    }
+}
+
 #[trace("IT-005-SC-02", "IT-005-SC-03", "IT-005-SC-04")]
 #[test]
 fn each_required_receipt_gates_the_query_callback() {

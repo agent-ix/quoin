@@ -104,3 +104,12 @@ handoff and the seven-day synthetic approval timeline with the pinned Quire
 trace query. Read its [client role card](onboarding-v1/REHEARSAL.md) to
 conduct and record the independent rehearsal separately from the automated
 regression. The actual client acceptance status remains unclaimed.
+
+The synthetic Rust source is stored as `.rs.txt` assets and materialized as
+`src/check.rs` in each isolated fixture. The test
+`product_trace_discovery_excludes_synthetic_source_assets` runs the pinned
+Quoin matrix and Quire coverage over the product repository, using the
+installed product trace modules. It asserts that the authentic CLI test
+binder for FR-001-AC-1 is present and that neither synthetic source asset is
+a product binder. Select it with the same pinned executable environment
+variables and `--include-ignored`.

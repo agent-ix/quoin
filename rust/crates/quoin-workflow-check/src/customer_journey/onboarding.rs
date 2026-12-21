@@ -16,9 +16,12 @@ pub(super) const CUSTOMER: &str = "SyntheticOnboarding-REDACT-001";
 const ACCOUNT: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/account.json");
 const MANIFEST: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/manifest.yaml");
 const REQUIREMENT: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/FR-001.md");
-const SAMPLE_SRC: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/sample.rs");
+// Keep the source assets as text until Case::setup writes the isolated
+// repositories. The synthetic criterion shares an ID with a product
+// requirement, so source discovery at the product root must never see it.
+const SAMPLE_SRC: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/sample.rs.txt");
 const STAND_IN_SRC: &str =
-    include_str!("../../fixtures/customer-journey/onboarding-v1/stand_in.rs");
+    include_str!("../../fixtures/customer-journey/onboarding-v1/stand_in.rs.txt");
 pub(super) const FIXTURE: &[(&str, &str)] = &[
     ("account.json", ACCOUNT),
     ("sample/manifest.yaml", MANIFEST),
