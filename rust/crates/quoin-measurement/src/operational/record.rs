@@ -241,10 +241,10 @@ where
     if value.as_u64() == Some(2) {
         return Ok(2);
     }
-    if let Some(version) = value.as_f64() {
-        if version.to_bits() == 2.0_f64.to_bits() {
-            return Ok(2);
-        }
+    if let Some(version) = value.as_f64()
+        && version.to_bits() == 2.0_f64.to_bits()
+    {
+        return Ok(2);
     }
     Err(serde::de::Error::custom(
         "schema_version must be the number 1 or 2",
