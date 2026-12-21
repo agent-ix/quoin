@@ -3331,9 +3331,9 @@ dependencies = [
  "quoin-store",
  "serde",
  "serde_json",
- "yaml_serde",
  "thiserror",
  "time",
+ "yaml_serde",
 ]
 
 [[package]]

@@ -55,9 +55,8 @@ is adequate. It files nothing.
   the user home default from quoin-modules. A missing or older installed module
   is not silently replaced by compiled CRA rules.
 - `--pack-data <file>` explicitly names the external reporting rule JSON;
-  by default Quoin reads `rust/crates/quoin-clock/packs/reporting-rules-v1.json`
-  relative to the current working directory. Dossier installations must pass
-  the installed pack path explicitly.
+  by default Quoin reads `spec/packs/reporting-rules-v1.json` relative to the
+  current project directory, beside `spec/incidents`.
 - `--json` selects canonical JSON output.
 
 Instants are `YYYY-MM-DDTHH:MM[:SS[.fff]]Z`, the form incident records use.
@@ -104,7 +103,7 @@ Deadlines, each from the stated instant:
   reporting platform; for NIS2 the national CSIRT or competent authority; for
   CIP-008 E-ISAC and, under US jurisdiction, CISA.
 - Each report SHALL carry the contents its paragraph names, in our own words.
-- `rust/crates/quoin-clock/packs/reporting-rules-v1.json` carries reporting
+- `spec/packs/reporting-rules-v1.json` carries reporting
   pack records keyed by regime and clause reference: stage key, recipients,
   required contents, and deadline rules for NIS2 and CIP-008. The clock parses
   these records; it does not hold these rule facts in its calculation code.
@@ -121,6 +120,9 @@ Deadlines, each from the stated instant:
   pack's stage key and its `Sent` cell is an instant; the earliest such row
   counts. Recipient wording is not used for matching. A CIP-008 update counts
   only a row sent at or after its information was determined.
+- External hour amounts SHALL be from 1 through 87,600 and day amounts from 1
+  through 3,650. Out-of-range deadline records are refused as
+  `clock.pack_unavailable` before calculation.
 - Status at `--as-of`: `sent_on_time`, `sent_late`, `overdue`, `due` (with
   minutes left), `waiting` (with what it waits on) or `no_deadline`.
 - JSON results carry `status: resolved` and a nested `clock` when the incident
@@ -144,7 +146,7 @@ Deadlines, each from the stated instant:
 | FR-262-AC-5 | Instants with and without seconds parse, malformed ones are refused with `clock.bad_instant`, and the Markdown is deterministic with the rows to add. | Test |
 | FR-262-AC-6 | A CRA case from before 2026-09-11 carries a note. | Test |
 | FR-262-AC-7 | `quoin clock INC-7` reads the conventional record path and current UTC; missing/unsupported schema, applicability, decision maker or awareness returns unresolved with named missing facts. | Test |
-| FR-262-AC-8 | The CRA clock validates the exact installed clause-set version and every referenced clause key, and reads reporting rules from the external pack at runtime; missing or unsupported inputs are refused without an embedded fallback. | Test |
+| FR-262-AC-8 | The CRA clock validates the exact installed clause-set version and every referenced clause key, and reads reporting rules from the external pack at runtime; missing, unsupported or out-of-range inputs are refused without an embedded fallback. | Test |
 
 ## Incident record integration proposal
 

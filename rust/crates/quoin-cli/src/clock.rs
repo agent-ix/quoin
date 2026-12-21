@@ -45,7 +45,9 @@ pub(crate) fn command() -> Command {
             Arg::new("pack-data")
                 .long("pack-data")
                 .value_name("FILE")
-                .help("External reporting data JSON (defaults to the Quoin checkout pack path)"),
+                .help(
+                    "External reporting data JSON (defaults to spec/packs/reporting-rules-v1.json)",
+                ),
         )
         .arg(
             Arg::new("as-of").long("as-of").value_name("INSTANT").help(
@@ -172,10 +174,13 @@ mod tests {
         let root = std::env::temp_dir().join(format!("quoin-clock-cli-{}", std::process::id()));
         let incidents = root.join("spec/incidents");
         std::fs::create_dir_all(&incidents).expect("incident dir");
+        let packs = root.join("spec/packs");
+        std::fs::create_dir_all(&packs).expect("pack dir");
         let record = "---\nid: INC-7\ntype: incident\nreporting_clock_schema: quoin.reporting-clock/v1\n---\n## Reporting clock\n\n| Field | Value |\n|---|---|\n| Regime | nis2-significant-incident |\n| Applicability decided by | Ada |\n| Aware at | 2026-12-01T09:00Z |\n";
         std::fs::write(incidents.join("INC-7.md"), record).expect("write incident");
-        let pack_data = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../quoin-clock/packs/reporting-rules-v1.json");
+        let source_pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../spec/packs/reporting-rules-v1.json");
+        std::fs::copy(source_pack, packs.join("reporting-rules-v1.json")).expect("copy pack");
         let module = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../quoin-clock/tests/fixtures/cra-module");
         let args = command()
@@ -184,8 +189,6 @@ mod tests {
                 "INC-7",
                 "--pack-module",
                 module.to_str().expect("module path"),
-                "--pack-data",
-                pack_data.to_str().expect("pack path"),
                 "--json",
             ])
             .expect("valid arguments");

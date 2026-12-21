@@ -35,7 +35,7 @@ pub const SCHEMA: &str = "quoin.reporting-clock/v1";
 pub const CRA_REPORTING_FROM: &str = "2026-09-11T00:00:00Z";
 
 /// Relative path to the external reporting data pack in a Quoin checkout.
-pub const DEFAULT_PACK_DATA: &str = "rust/crates/quoin-clock/packs/reporting-rules-v1.json";
+pub const DEFAULT_PACK_DATA: &str = "spec/packs/reporting-rules-v1.json";
 
 /// The rule and the kind of event a case is reported under.
 /// What the person states about the case. Every instant is
@@ -522,10 +522,17 @@ pub fn read_record_with_pack_files(
     let metadata = frontmatter(record);
     let incident = metadata
         .get("id")
+        .filter(|value| !value.trim().is_empty())
         .cloned()
         .unwrap_or_else(|| "unknown".to_owned());
     let fields = reporting_fields(record);
     let mut unresolved = Vec::new();
+    if incident == "unknown" {
+        unresolved.push("Incident id".to_owned());
+    }
+    if metadata.get("type").map(String::as_str) != Some("incident") {
+        unresolved.push("Incident type incident".to_owned());
+    }
     if metadata.get("reporting_clock_schema").map(String::as_str)
         != Some("quoin.reporting-clock/v1")
     {
@@ -631,26 +638,58 @@ fn optional_field(
 }
 
 fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> {
-    let mut lines = record.lines();
-    if lines
-        .find(|line| line.trim() == "## Reporting clock")
-        .is_none()
-    {
-        return std::collections::BTreeMap::new();
+    let mut in_section = false;
+    let mut in_fence = false;
+    let mut fields = std::collections::BTreeMap::new();
+    let mut table_started = false;
+    for line in record.lines() {
+        let trimmed = line.trim();
+        if is_fence(trimmed) {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if trimmed.starts_with("## ") {
+            if in_section {
+                break;
+            }
+            in_section = trimmed.trim_start_matches('#').trim() == "Reporting clock";
+            continue;
+        }
+        if !in_section || !trimmed.contains('|') {
+            continue;
+        }
+        let cells = trimmed
+            .trim_matches('|')
+            .split('|')
+            .map(|cell| cell.trim().trim_matches('`').trim())
+            .collect::<Vec<_>>();
+        if !table_started {
+            if cells
+                .first()
+                .is_some_and(|cell| cell.eq_ignore_ascii_case("field"))
+            {
+                table_started = true;
+            }
+            continue;
+        }
+        if cells
+            .iter()
+            .all(|cell| cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
+        {
+            continue;
+        }
+        if let (Some(key), Some(value)) = (cells.first(), cells.get(1)) {
+            fields.insert(key.to_ascii_lowercase(), (*value).to_owned());
+        }
     }
-    lines
-        .skip_while(|line| line.trim().is_empty())
-        .take_while(|line| line.trim_start().starts_with('|'))
-        .skip(2)
-        .filter_map(|line| {
-            let mut cells = line
-                .trim()
-                .trim_matches('|')
-                .split('|')
-                .map(|cell| cell.trim().trim_matches('`').trim());
-            Some((cells.next()?.to_ascii_lowercase(), cells.next()?.to_owned()))
-        })
-        .collect()
+    fields
+}
+
+fn is_fence(line: &str) -> bool {
+    line.starts_with("```") || line.starts_with("~~~")
 }
 
 /// Notice rows sent at or after `at`, so an update counts only once its
@@ -707,10 +746,18 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
 #[implements("FR-262")]
 pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
     let mut in_section = false;
+    let mut in_fence = false;
     let mut header: Option<Vec<String>> = None;
     let mut rows = Vec::new();
     for line in record.lines() {
         let trimmed = line.trim();
+        if is_fence(trimmed) {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
         if trimmed.starts_with("## ") {
             if in_section {
                 break;
@@ -898,7 +945,7 @@ mod tests {
 
     #[test]
     #[trace("FR-262-AC-5")]
-    fn instants_parse_with_or_without_seconds() {
+    fn clock_instants_parse_with_or_without_seconds() {
         let at = parse_instant("2026-01-14T15:12Z").unwrap();
         assert_eq!(format_instant(at), "2026-01-14T15:12:00Z");
         assert!(parse_instant("2026-01-14T15:12:07.250Z").is_some());
@@ -912,7 +959,7 @@ mod tests {
 
     #[test]
     #[trace("FR-262-AC-2")]
-    fn one_month_later_keeps_the_day_or_takes_the_last_day() {
+    fn clock_one_month_later_keeps_day_or_uses_month_end() {
         let at = |text: &str| parse_instant(text).unwrap();
         assert_eq!(
             format_instant(one_month_after(at("2026-01-31T10:00Z"))),
@@ -926,7 +973,7 @@ mod tests {
 
     #[test]
     #[trace("FR-262-AC-4")]
-    fn notice_rows_are_read_by_heading() {
+    fn clock_notice_rows_parse_after_prose_and_without_outer_borders() {
         let record = "# INC\n\n## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1 |\n\n## Recovery\n";
         let rows = notice_rows(record);
         assert_eq!(rows.len(), 1);

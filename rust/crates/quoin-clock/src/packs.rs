@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 const MAX_PACK_BYTES: u64 = 1024 * 1024;
+const MAX_DEADLINE_HOURS: i64 = 87_600;
+const MAX_DEADLINE_DAYS: i64 = 3_650;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +66,48 @@ pub(super) fn records(path: &Path) -> Result<Vec<PackRecord>, String> {
             "unsupported reporting pack schema `{}`",
             pack.schema
         ));
+    }
+    for record in &pack.records {
+        if record.stage.trim().is_empty()
+            || record.pack_ref.trim().is_empty()
+            || record.clause.trim().is_empty()
+            || record.recipient.trim().is_empty()
+            || record.contents.is_empty()
+            || record
+                .contents
+                .iter()
+                .any(|content| content.trim().is_empty())
+        {
+            return Err(format!(
+                "{}: incomplete reporting rule record",
+                path.display()
+            ));
+        }
+        let valid = match record.deadline {
+            Deadline::AwareHours { hours } => (1..=MAX_DEADLINE_HOURS).contains(&hours),
+            Deadline::FixDays { days } | Deadline::InformationDays { days } => {
+                (1..=MAX_DEADLINE_DAYS).contains(&days)
+            }
+            Deadline::TrustAwareHours {
+                ordinary_hours,
+                trust_hours,
+            } => {
+                (1..=MAX_DEADLINE_HOURS).contains(&ordinary_hours)
+                    && (1..=MAX_DEADLINE_HOURS).contains(&trust_hours)
+            }
+            Deadline::NoDeadline
+            | Deadline::AfterNotificationMonth
+            | Deadline::OnRequest
+            | Deadline::HandledMonth
+            | Deadline::CipAttemptNextDay => true,
+        };
+        if !valid {
+            return Err(format!(
+                "{}: invalid deadline amount for {}",
+                path.display(),
+                record.clause
+            ));
+        }
     }
     Ok(pack.records)
 }

@@ -11,6 +11,7 @@
     {"id": "Art14(4)(a)", "force": "mandatory", "title": "Severe incident early warning within 24 hours", "expectedOutputs": ["reporting-evidence"]},
     {"id": "Art14(4)(b)", "force": "mandatory", "title": "Severe incident notification within 72 hours", "expectedOutputs": ["reporting-evidence"]},
     {"id": "Art14(4)(c)", "force": "mandatory", "title": "Incident final report within a month of notification", "expectedOutputs": ["reporting-evidence"]},
+    {"id": "Art14(6)", "force": "mandatory", "title": "Requested interim status updates", "expectedOutputs": ["reporting-evidence"]},
     {"id": "Art14(8)", "force": "mandatory", "title": "Warn impacted users and communicate mitigations", "expectedOutputs": ["reporting-evidence"]}
   ]
 }
