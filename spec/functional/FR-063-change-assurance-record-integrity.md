@@ -56,7 +56,7 @@ FR-065 finds a matching `approved` event.
 | review_workflow    | JsonObject | 1..1         |                              |
 | change_requests    | JsonObject | 0..*         | minItems: 1 when present     |
 
-The table declares the record's top-level fields and their cardinality. Which keys are required, which values may be null, and the cross-field rules are stated only by the schema below, which is the full contract.
+The table declares the record's top-level fields and their cardinality. The schema below specifies required keys, nullable values and structural constraints. The record reader enforces the additional ordering and uniqueness rules in the Change requests section.
 
 ## Schema
 
@@ -383,10 +383,10 @@ issue title, which changes the slug Linear appends to its links, never changes
 the record.
 
 When present, `change_requests` SHALL hold at least one entry. A record with no
-linked issue omits the member; an empty list is refused, so absence is the only
-way to say that nothing is linked. Entries SHALL be sorted by `issue`, then by
-`workspace`, and two entries with the same `workspace` and `issue` SHALL be
-refused rather than deduplicated.
+linked issue omits the member. Write preparation SHALL sort entries by `issue`,
+then by `workspace`, before reader validation. The record reader SHALL reject
+entries in any other order and reject repeated `workspace` and `issue` pairs.
+The schema validates the structure of each entry and the minimum list length.
 
 The member is part of the record body, so the record digest covers it and an
 approval of a revision is an approval of the issues it names. Changing the
@@ -544,7 +544,7 @@ standing, that Quoin retains and does not check.
 | FR-063-AC-17 | A well-formed `approved` `verified_approval` carries exactly one of `signed_at` with `signed_at_source`, or `signed_at_missing`, and each is retained and reported unchanged; both forms, neither, a lone `signed_at` or `signed_at_source`, a `signed_at` not of the form `YYYY-MM-DDTHH:MM:SSZ`, a `transparency_log` or other unknown source, an unknown reason, and any time member on a status other than `approved` make the event a refused candidate. | Test |
 | FR-063-AC-18 | The `.gitattributes` line the `record-digest` and `write-record` help pages state, placed in a repository root, unsets the `text` attribute of `spec/evidence/change-assurance/records/<record_id>/<revision>.json`. | Test |
 | FR-063-AC-19 | A record with two Linear `change_requests` entries given out of order is written with the entries sorted by `issue` then `workspace`, re-reads unchanged, and validates against the published schema; a record without the member is read and written without one. | Test |
-| FR-063-AC-20 | An empty `change_requests`, an entry with an undeclared member, a `tracker` other than `linear`, a `workspace` with an upper-case letter or longer than 64 characters, an `issue` with a lower-case team, a leading zero or no number, and two entries with the same `workspace` and `issue` are each refused when the record is written, and the published schema refuses the same shapes except the duplicate. | Test |
+| FR-063-AC-20 | Write preparation and the published schema each refuse an empty `change_requests`, an entry with an undeclared member, a `tracker` other than `linear`, a `workspace` with an upper-case letter or longer than 64 characters, and an `issue` with a lower-case team, a leading zero or no number. Write preparation and the record reader both refuse repeated `workspace` and `issue` pairs. The record reader refuses out-of-order stored entries. The published schema accepts structurally valid duplicate and out-of-order entries. | Test |
 | FR-063-AC-21 | Adding, removing or changing a `change_requests` entry changes the record digest of the written revision. | Test |
 
 ## Dependencies

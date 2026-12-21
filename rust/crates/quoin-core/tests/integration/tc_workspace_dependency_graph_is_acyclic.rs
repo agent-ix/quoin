@@ -201,6 +201,34 @@ fn package_id(metadata: &Value, name: &str) -> String {
         .to_owned()
 }
 
+#[trace("FR-073-AC-6")]
+#[test]
+fn cargo_embeds_the_semantic_contract_without_a_build_script() {
+    let metadata = cargo_metadata();
+    let semantic = metadata["packages"]
+        .as_array()
+        .expect("Cargo reports workspace packages")
+        .iter()
+        .find(|package| package["name"] == "quoin-semantic")
+        .expect("Cargo reports quoin-semantic");
+    let targets = semantic["targets"]
+        .as_array()
+        .expect("Cargo reports quoin-semantic targets");
+
+    // The former build script looked up schemas in the checkout's node_modules.
+    // Cargo metadata reports that build target without running the script.
+    assert!(
+        targets.iter().all(|target| {
+            target["kind"]
+                .as_array()
+                .expect("Cargo reports the target kinds")
+                .iter()
+                .all(|kind| kind.as_str() != Some("custom-build"))
+        }),
+        "quoin-semantic must compile the pinned Rust schema exports directly"
+    );
+}
+
 #[trace("FR-100-AC-12")]
 #[test]
 fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {

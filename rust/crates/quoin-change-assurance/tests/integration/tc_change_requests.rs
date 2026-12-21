@@ -129,8 +129,7 @@ fn tc_change_requests_are_sorted_retained_and_optional() {
     );
 }
 
-/// Every malformed shape is refused by the reader, and the published schema
-/// refuses the same shapes except the duplicate, which only the reader sees.
+/// The schema checks shape, and the reader also checks uniqueness and order.
 #[trace("FR-063-AC-20")]
 #[test]
 fn tc_change_requests_refuse_malformed_links() {
@@ -185,7 +184,12 @@ fn tc_change_requests_refuse_malformed_links() {
     ]);
     assert!(
         prepare_change_record(&duplicate).is_err(),
-        "the reader must refuse a duplicate"
+        "write preparation must refuse a duplicate"
+    );
+    assert!(read_change_record_json(&duplicate).is_err());
+    assert!(
+        validator.is_valid(&as_instance(&duplicate)),
+        "duplicate pairs pass schema validation"
     );
 
     let unsorted = as_instance(&with_requests(vec![
@@ -194,6 +198,10 @@ fn tc_change_requests_refuse_malformed_links() {
     ]));
     let stored: JsonValue =
         quoin_store::parse_strict_json(&serde_json::to_vec(&unsorted).unwrap()).unwrap();
+    assert!(
+        validator.is_valid(&unsorted),
+        "out-of-order entries pass schema validation"
+    );
     assert!(
         read_change_record_json(&stored).is_err(),
         "a stored record whose links are out of order is refused"

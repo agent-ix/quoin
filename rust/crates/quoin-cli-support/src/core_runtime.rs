@@ -33,25 +33,38 @@ pub fn settings() -> RuntimeSettings {
     }
 }
 
-fn failed(operation: &str, error: &CoreError) -> String {
+/// Format a dispatch failure for the command shell.
+#[must_use]
+pub fn format_dispatch_error(operation: &str, error: &CoreError) -> String {
     format!("native runtime {operation} failed: {error}")
 }
 
-/// Invoke one command-shaped core operation through the governed runtime.
+fn dropped_declarations_response(error: &CoreError) -> Option<Response> {
+    quoin_core::ops::quire::declarations_dropped(error).then(|| Response::refusal(error))
+}
+
+/// Settle an operation after its runtime dispatches the request.
 ///
-/// A dropped-declaration refusal (`QQ-1022`, FR-029) is not an operational
-/// failure: it comes back as the payload-free refusal response, so the shell
-/// exits `Refused` with the code and every dropped declaration on stderr and
-/// nothing on stdout. Every caller already tests `outcome.carries_payload()`
-/// before it reads a payload.
+/// A dropped-declaration error (`QQ-1022`, FR-029) becomes a payload-free
+/// refusal with the code and every dropped declaration in its diagnostic.
+///
+/// # Errors
+///
+/// Returns the formatted message for other dispatch failures.
+#[implements("FR-029-AC-18")]
+pub fn settle_dispatch(
+    operation: &str,
+    result: Result<Response, CoreError>,
+) -> Result<Response, String> {
+    result.or_else(|error| {
+        dropped_declarations_response(&error)
+            .ok_or_else(|| format_dispatch_error(operation, &error))
+    })
+}
+
+/// Invoke a core operation through the retained runtime.
 pub(crate) fn invoke(operation: &str, request: &serde_json::Value) -> Result<Response, String> {
-    match invoke_typed(operation, request) {
-        Err(error) if quoin_core::ops::quire::declarations_dropped(&error) => {
-            Ok(Response::refusal(&error))
-        }
-        Err(error) => Err(failed(operation, &error)),
-        Ok(response) => Ok(response),
-    }
+    settle_dispatch(operation, dispatch(operation, request, &settings()))
 }
 
 /// Why a command path that holds the engine's typed error stopped.
@@ -77,11 +90,8 @@ impl Failure {
     #[must_use]
     pub fn from_quire(error: &quoin_quire::Error, operation: &'static str) -> Self {
         let envelope = quoin_core::ops::quire::map_error(error, operation);
-        if quoin_core::ops::quire::declarations_dropped(&envelope) {
-            Self::Refused(Response::refusal(&envelope))
-        } else {
-            Self::Message(error.to_string())
-        }
+        dropped_declarations_response(&envelope)
+            .map_or_else(|| Self::Message(error.to_string()), Self::Refused)
     }
 
     /// The command's result for a failure that ends it here.
@@ -97,15 +107,6 @@ impl Failure {
     }
 }
 
-/// As [`invoke`], keeping the core's typed error so a caller can tell a
-/// request the core rejected from a failure of the host.
-pub(crate) fn invoke_typed(
-    operation: &str,
-    request: &serde_json::Value,
-) -> Result<Response, CoreError> {
-    dispatch(operation, request, &settings())
-}
-
 /// Invoke an operation whose repository refusal is the command's own status.
 pub(crate) fn invoke_declining(
     operation: &str,
@@ -113,7 +114,7 @@ pub(crate) fn invoke_declining(
 ) -> Result<Response, String> {
     match dispatch(operation, request, &settings()) {
         Err(error) if error.code == CoreErrorCode::Refused => Ok(Response::refusal(&error)),
-        Err(error) => Err(failed(operation, &error)),
+        Err(error) => Err(format_dispatch_error(operation, &error)),
         Ok(response) => Ok(response),
     }
 }

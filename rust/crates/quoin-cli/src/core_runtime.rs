@@ -8,39 +8,15 @@
 //! Rust-to-Rust subprocess and its JSON reparse.
 
 use quoin_compliance::runtime::dispatch;
-use quoin_core::error::{CoreError, CoreErrorCode};
+use quoin_core::error::CoreErrorCode;
 use quoin_core::protocol::Response;
 
 pub(crate) use quoin_cli_support::core_runtime::{Failure, settings};
+use quoin_cli_support::core_runtime::{format_dispatch_error, settle_dispatch};
 
-fn failed(operation: &str, error: &CoreError) -> String {
-    format!("native runtime {operation} failed: {error}")
-}
-
-/// Invoke one command-shaped core operation through the governed runtime.
-///
-/// A dropped-declaration refusal (`QQ-1022`, FR-029) is not an operational
-/// failure: it comes back as the payload-free refusal response, so the shell
-/// exits `Refused` with the code and every dropped declaration on stderr and
-/// nothing on stdout. Every caller already tests `outcome.carries_payload()`
-/// before it reads a payload.
+/// Invoke an operation through the runtime with the Quoin extension.
 pub(crate) fn invoke(operation: &str, request: &serde_json::Value) -> Result<Response, String> {
-    match invoke_typed(operation, request) {
-        Err(error) if quoin_core::ops::quire::declarations_dropped(&error) => {
-            Ok(Response::refusal(&error))
-        }
-        Err(error) => Err(failed(operation, &error)),
-        Ok(response) => Ok(response),
-    }
-}
-
-/// As [`invoke`], keeping the core's typed error so a caller can tell a
-/// request the core rejected from a failure of the host.
-pub(crate) fn invoke_typed(
-    operation: &str,
-    request: &serde_json::Value,
-) -> Result<Response, CoreError> {
-    dispatch(operation, request, &settings())
+    settle_dispatch(operation, dispatch(operation, request, &settings()))
 }
 
 /// As [`invoke`], except that a refusal naming the pack (a `pack` context entry) is returned as a
@@ -56,7 +32,7 @@ pub(crate) fn invoke_refusable(
         {
             Ok(Response::refusal(&error))
         }
-        Err(error) => Err(failed(operation, &error)),
+        Err(error) => Err(format_dispatch_error(operation, &error)),
         Ok(response) => Ok(response),
     }
 }
@@ -81,7 +57,7 @@ pub(crate) fn invoke_verifying(
         {
             Ok(Response::refusal(&error))
         }
-        Err(error) => Err(failed(operation, &error)),
+        Err(error) => Err(format_dispatch_error(operation, &error)),
         Ok(response) => Ok(response),
     }
 }

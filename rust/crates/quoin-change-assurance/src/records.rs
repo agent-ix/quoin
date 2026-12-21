@@ -24,8 +24,7 @@ use crate::verify::approval::judge_approval;
 ///
 /// # Errors
 ///
-/// Every refusal of the v2 schema, including an undeclared member such as a
-/// `digest`.
+/// Returns an error for a v2 schema violation or repeated change request.
 pub fn prepare_change_record(
     input: &JsonValue,
 ) -> Result<ChangeAssuranceRecord, ChangeAssuranceError> {
@@ -36,7 +35,8 @@ pub fn prepare_change_record(
 ///
 /// # Errors
 ///
-/// Every refusal of the v2 schema.
+/// Returns an error for a v2 schema violation, repeated change request, or
+/// change request out of canonical order.
 pub fn read_change_record_json(
     value: &JsonValue,
 ) -> Result<ChangeAssuranceRecord, ChangeAssuranceError> {
