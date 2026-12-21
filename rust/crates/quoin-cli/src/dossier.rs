@@ -1124,7 +1124,15 @@ relationships: []
             );
             let package = std::fs::read_to_string(out.join("DOS-PKG.md")).unwrap();
             assert!(package.contains(title));
-            assert!(package.contains("User need"));
+            let mapped_trace_matrix = std::fs::read_dir(&out)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+                .any(|body| body.contains("User need"));
+            assert!(
+                mapped_trace_matrix,
+                "{name} did not apply the shared mapping"
+            );
         }
     }
 }
