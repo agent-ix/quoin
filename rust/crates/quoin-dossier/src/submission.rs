@@ -1249,7 +1249,7 @@ sections:
 
     #[trace("FR-245-AC-11")]
     #[test]
-    fn an_ot_profile_rejects_baseline_only_applicability_input() {
+    fn plat2487_ot_profile_rejects_baseline_only_applicability_input() {
         let dir = tempfile::tempdir().unwrap();
         let path = evaluation(dir.path(), &[("A", "binding")]);
         let mut input: serde_json::Value =
