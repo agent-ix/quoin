@@ -116,8 +116,8 @@ pub trait EvidenceSource {
     /// [`EvidenceError::StoreIo`] when the lock cannot be taken.
     fn lock_store(&mut self) -> Result<StoreLock, EvidenceError>;
 
-    /// Every inspectable source file in the repository, repository-relative and
-    /// sorted.
+    /// Every source file in the repository, repository-relative and sorted, in
+    /// the languages the inspection reads and in those it does not.
     ///
     /// # Errors
     ///
@@ -130,6 +130,17 @@ pub trait EvidenceSource {
     ///
     /// [`EvidenceError::StoreIo`] when the file cannot be read.
     fn source_text(&self, path: &str) -> Result<String, EvidenceError>;
+
+    /// The text of one repository source file, with each byte sequence that is
+    /// not UTF-8 replaced: enough to look a name up in a file that nothing
+    /// parses, whatever its encoding.
+    ///
+    /// # Errors
+    ///
+    /// [`EvidenceError::StoreIo`] when the file cannot be read.
+    fn source_text_lossy(&self, path: &str) -> Result<String, EvidenceError> {
+        self.source_text(path)
+    }
 }
 
 /// The writer lock of a store; released when dropped.
@@ -163,11 +174,36 @@ fn is_json(name: &str) -> bool {
         .is_some_and(|extension| extension == "json")
 }
 
-/// Source extensions the mock inspection reads.
-const SOURCE_EXTENSIONS: &[&str] = &["rs", "py", "ts", "tsx", "js", "jsx"];
+/// Source extensions the mock inspection walks. It reads test functions in the
+/// first two lines; in the others it only looks a test's name up, so a language
+/// missing here costs that check and nothing else.
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "rs", "py", //
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", //
+    "c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "inl", "ipp", "ino", "m", "mm", //
+    "go", "java", "kt", "kts", "scala", "groovy", "cs", "fs", "vb", "swift", "dart", "zig", //
+    "rb", "php", "pl", "t", "lua", "r", "jl", "ex", "exs", "erl", "hs", "ml", "clj",
+    "lean", //
+    "sh", "bash", "bats", "adb", "ads", "f90", "pas", "robot", "feature", "sv", "v", "vhd", //
+    "vue", "svelte",
+];
+
+/// Whether a path is source in a language the mock inspection walks.
+pub(crate) fn is_source(path: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, extension)| SOURCE_EXTENSIONS.contains(&extension))
+}
 
 /// Directories the mock-injection walk never descends into.
-const EXCLUDED_DIRECTORIES: &[&str] = &[".git", "dist", "node_modules", "spec", "target", "vendor"];
+const EXCLUDED_DIRECTORIES: &[&str] = &[
+    ".git",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "spec",
+    "target",
+    "vendor",
+];
 
 impl DiskEvidence {
     /// Open the store of a repository.
@@ -267,6 +303,14 @@ impl DiskEvidence {
         Ok(names)
     }
 
+    fn source_bytes(&self, path: &str) -> Result<Vec<u8>, EvidenceError> {
+        let mut resolved = self.repo.clone();
+        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+            resolved.push(segment);
+        }
+        std::fs::read(&resolved).map_err(io("read", path))
+    }
+
     fn walk_sources(&self, directory: &Path, out: &mut Vec<String>) -> Result<(), EvidenceError> {
         let Ok(read) = std::fs::read_dir(directory) else {
             return Ok(());
@@ -284,10 +328,7 @@ impl DiskEvidence {
                 }
                 self.walk_sources(&path, out)?;
             } else if file_type.is_file()
-                && path
-                    .extension()
-                    .and_then(|extension| extension.to_str())
-                    .is_some_and(|extension| SOURCE_EXTENSIONS.contains(&extension))
+                && is_source(&name)
                 && let Ok(relative) = path.strip_prefix(&self.repo)
             {
                 out.push(relative.to_string_lossy().replace('\\', "/"));
@@ -411,13 +452,13 @@ impl EvidenceSource for DiskEvidence {
         Ok(out)
     }
 
+    fn source_text_lossy(&self, path: &str) -> Result<String, EvidenceError> {
+        let bytes = self.source_bytes(path)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     fn source_text(&self, path: &str) -> Result<String, EvidenceError> {
-        let mut resolved = self.repo.clone();
-        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
-            resolved.push(segment);
-        }
-        let bytes = std::fs::read(&resolved).map_err(io("read", path))?;
-        String::from_utf8(bytes).map_err(|error| EvidenceError::StoreIo {
+        String::from_utf8(self.source_bytes(path)?).map_err(|error| EvidenceError::StoreIo {
             operation: "read",
             path: path.to_owned(),
             detail: format!("source content is not valid UTF-8: {error}"),
@@ -546,7 +587,8 @@ impl EvidenceSource for MemoryEvidence {
     }
 
     fn source_files(&self) -> Result<Vec<String>, EvidenceError> {
-        Ok(self.sources.keys().cloned().collect())
+        let files = self.sources.keys().filter(|path| is_source(path));
+        Ok(files.cloned().collect())
     }
 
     fn source_text(&self, path: &str) -> Result<String, EvidenceError> {

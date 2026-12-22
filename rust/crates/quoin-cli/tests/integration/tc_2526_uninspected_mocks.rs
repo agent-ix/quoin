@@ -41,6 +41,12 @@ traceability:
       target: acceptance-criterion
       statement_column: Criteria
       method_column: Verification
+  trace_tags:
+    markers:
+      - name: python-trace-decorator
+        language: python
+        pattern: '@trace\\(([^)]*)\\)'
+        template: \"@trace({ids})\"
 ";
 const SPEC: &str = "---
 id: FR-001
@@ -235,7 +241,10 @@ fn a_suite_in_c_and_rust_is_judged_for_each_test() {
 
     let report = fixture.audit();
     assert_eq!(report["healthy"], json!(["FR-001-AC-2"]));
-    let open: Vec<String> = unevaluated(&report).into_iter().map(|check| check.0).collect();
+    let open: Vec<String> = unevaluated(&report)
+        .into_iter()
+        .map(|check| check.0)
+        .collect();
     assert_eq!(open, ["FR-001-AC-1", "FR-001-AC-3"]);
     assert_ne!(fixture.strict().1, Some(0));
 
@@ -256,8 +265,8 @@ fn a_suite_in_c_and_rust_is_judged_for_each_test() {
 fn rust_python_and_typescript_suites_stay_healthy() {
     let rust = "#[tokio::test]\nasync fn press_stops() {}\n#[rstest]\n#[case(1)]\n\
                 fn press_runs(#[case] speed: u8) {}\n";
-    let python = "class TestPress:\n    @pytest.mark.parametrize('speed', [1])\n    \
-                  def test_stops(self, speed):\n        pass\n\n\ndef test_runs():\n    pass\n";
+    let python = "class TestPress:\n    @trace(\"FR-001-AC-1\")\n    @pytest.mark.parametrize('speed', [1])\n    \
+                  def test_stops(self, speed):\n        pass\n\n\n@trace(\"FR-001-AC-2\")\ndef test_runs():\n    pass\n";
     let script = "describe('press', () => {\n  it(\"doesn't restart\", () => {});\n  \
                   it.each([1])('runs at %i', () => {});\n});\n";
     let suites = [
@@ -269,7 +278,10 @@ fn rust_python_and_typescript_suites_stay_healthy() {
         (
             "pytest 8.3.2",
             ("tests/test_press.py", python),
-            [("tests.test_press.TestPress", "test_stops[1]"), ("tests.test_press", "test_runs")],
+            [
+                ("tests.test_press.TestPress", "test_stops[1]"),
+                ("tests.test_press", "test_runs"),
+            ],
         ),
         (
             "vitest 3.0.0",
@@ -289,7 +301,8 @@ fn rust_python_and_typescript_suites_stay_healthy() {
         fixture.record(tool, 0, &cases);
         let text = fixture.inspect(&[]);
         assert!(
-            text.trim_end().ends_with("\n  injections: 0\n  tests inspected: 2 of 2"),
+            text.trim_end()
+                .ends_with("\n  injections: 0\n  tests inspected: 2 of 2"),
             "{tool}: {text}"
         );
         let report = fixture.audit();
@@ -340,7 +353,11 @@ fn an_older_inspection_is_not_evaluated_until_the_command_runs_again() {
     assert_eq!(report["healthy"], json!(["FR-001-AC-2"]));
     let checks = unevaluated(&report);
     assert_eq!(checks.len(), 1);
-    assert!(checks[0].1.contains("press::press_reports: the newest run reports it"));
+    assert!(
+        checks[0]
+            .1
+            .contains("press::press_reports: the newest run reports it")
+    );
     assert!(checks[0].1.ends_with(again), "{}", checks[0].1);
 }
 
@@ -349,6 +366,9 @@ fn an_older_inspection_is_not_evaluated_until_the_command_runs_again() {
 fn an_inspection_before_any_run_says_to_record_the_run_first() {
     let fixture = Fixture::new(&[("tests/press.rs", RUST_TEST)]);
     let text = fixture.inspect(&["--dry-run"]);
-    assert!(text.contains("NOT INSPECTED: the suite has no readable run"), "{text}");
+    assert!(
+        text.contains("NOT INSPECTED: the suite has no readable run"),
+        "{text}"
+    );
     assert!(text.contains("Record the run first"), "{text}");
 }

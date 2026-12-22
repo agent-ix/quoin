@@ -9,54 +9,103 @@
 //! the behaviour an obligation claims to verify; the auditor does, from the
 //! record this writes.
 //!
-//! # Offsets are bytes here and UTF-16 units in the oracle
+//! # What it read is part of the record
 //!
-//! The retained TypeScript indexes with JavaScript string offsets. Every
-//! comparison below is between offsets from the same scan, so the two agree
-//! wherever the source is ASCII — which is every marker pattern and every
-//! identifier the scan can match. The two bounded windows (`240` characters
-//! between `#[test]` and its `fn`, `500` before an opening brace) are the one
-//! place a multi-byte character shortens the Rust window, and both are
-//! heuristics rather than contracts.
+//! A suite in a language this does not read has no stand-in to find, and that
+//! is no answer. So the inspection compares the tests of the suite's newest run
+//! with the test functions it found, and says which tests it inspected. A test
+//! counts as inspected only when its test function was found; see [`proof`].
 
-use std::collections::BTreeMap;
+mod lexer;
+mod markers;
+mod proof;
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use ix_trace_rs::implements;
 use regex::Regex;
 
+use self::lexer::Language;
+use self::markers::{TestMarker, test_markers};
+use self::proof::{FileMarkers, Verdict, decide, test_entries};
 use crate::error::EvidenceError;
 use crate::ids::{SuiteId, SymbolId};
 use crate::source::EvidenceSource;
-use crate::store::{latest_mock_inspection, list_recorded_suites};
-use crate::types::MockInjection;
+use crate::store::{latest_mock_inspection, latest_run, list_recorded_suites};
+use crate::types::{
+    Binding, InspectedTests, MockInjection, RunRecord, SuiteUninspected, UninspectedReason,
+    UninspectedTest,
+};
 
-/// One test function's span in a source file.
-#[derive(Debug, Clone)]
-struct TestMarker {
-    at: usize,
-    end: usize,
-    symbol: String,
+/// What the newest mock inspections say, for the pure auditor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MockInspectionInput {
+    /// The suites with an inspection that leaves none of their bound or
+    /// trace-tagged tests out.
+    pub suites: Vec<SuiteId>,
+    /// Every stand-in those inspections and the partial ones found.
+    pub injections: Vec<MockInjection>,
+    /// The tests of the newest runs that the newest inspections did not inspect.
+    pub uninspected: Vec<SuiteUninspected>,
 }
 
-/// Inspection input for the pure auditor: the newest record of each suite.
+/// Join source inspection to the test result that established the binding.
+///
+/// Cargo-style result adapters commonly qualify a test as
+/// `module::test_name`, while source inspection can only see `test_name`.
+/// Accept that exact terminal qualification, but never substring or suite-only
+/// matches: a stand-in in one test must not accuse every obligation discharged
+/// by a large workspace suite.
+#[must_use]
+pub fn same_test_symbol(recorded: &str, inspected: &str) -> bool {
+    recorded == inspected
+        || recorded.ends_with(&format!("::{inspected}"))
+        || inspected.ends_with(&format!("::{recorded}"))
+}
+
+/// Inspection input for the pure auditor: the newest record of each suite,
+/// against the newest `runs`.
 ///
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] or [`EvidenceError::StoreRead`] from the store.
+#[implements("FR-032-AC-40", "FR-032-AC-42")]
 pub fn mock_inspection_input<S: EvidenceSource + ?Sized>(
     source: &S,
-) -> Result<(Vec<SuiteId>, Vec<MockInjection>), EvidenceError> {
+    runs: &[RunRecord],
+    bindings: &[Binding],
+) -> Result<MockInspectionInput, EvidenceError> {
     let mut skipped = Vec::new();
-    let mut suites = Vec::new();
-    let mut injections = Vec::new();
+    let mut input = MockInspectionInput::default();
     for suite in list_recorded_suites(source)? {
         let Some(record) = latest_mock_inspection(source, &suite, &mut skipped)? else {
             continue;
         };
-        suites.push(record.suite.clone());
-        injections.extend(record.injections);
+        input.injections.extend(record.injections);
+        let run = runs.iter().find(|run| run.suite == suite);
+        let tests = run.map_or_else(Vec::new, |run| uninspected(run, record.tests.as_ref()));
+        let is_bound = |symbol: &SymbolId| {
+            let mut of_suite = bindings.iter().filter(|binding| binding.suite == suite);
+            of_suite.any(|binding| binding.symbols.contains(symbol))
+        };
+        let traced: BTreeSet<&SymbolId> = run
+            .iter()
+            .flat_map(|run| &run.entries)
+            .filter(|entry| entry.trace_ids.is_some())
+            .map(|entry| &entry.symbol)
+            .collect();
+        if !tests
+            .iter()
+            .any(|test| traced.contains(&test.symbol) || is_bound(&test.symbol))
+        {
+            input.suites.push(suite.clone());
+        }
+        if !tests.is_empty() {
+            input.uninspected.push(SuiteUninspected { suite, tests });
+        }
     }
-    suites.sort();
-    injections.sort_by(|a, b| {
+    input.suites.sort();
+    input.injections.sort_by(|a, b| {
         a.suite
             .as_str()
             .cmp(b.suite.as_str())
@@ -68,49 +117,160 @@ pub fn mock_inspection_input<S: EvidenceSource + ?Sized>(
             })
             .then_with(|| a.line.unwrap_or(0).cmp(&b.line.unwrap_or(0)))
     });
-    Ok((suites, injections))
+    Ok(input)
 }
 
-/// Inspect the repository's test source for explicit stand-in constructors.
+/// The tests of `run` for which an inspection's statement gives no "inspected".
+fn uninspected(run: &RunRecord, stated: Option<&InspectedTests>) -> Vec<UninspectedTest> {
+    let symbols: BTreeSet<&SymbolId> = test_entries(run).map(|entry| &entry.symbol).collect();
+    let Some(stated) = stated else {
+        let unstated = symbols.into_iter();
+        return unstated
+            .map(|symbol| UninspectedTest::new(symbol, UninspectedReason::NotStated, None))
+            .collect();
+    };
+    let inspected: BTreeSet<&SymbolId> = stated.inspected.iter().collect();
+    let named: BTreeMap<&SymbolId, &UninspectedTest> = stated
+        .not_inspected
+        .iter()
+        .map(|test| (&test.symbol, test))
+        .collect();
+    symbols
+        .into_iter()
+        .filter(|symbol| !inspected.contains(symbol))
+        .map(|symbol| {
+            named.get(symbol).map_or_else(
+                || UninspectedTest::new(symbol, UninspectedReason::NotNamed, None),
+                |test| (*test).clone(),
+            )
+        })
+        .collect()
+}
+
+/// What one inspection found, and which tests it can answer for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MockInspection {
+    /// One entry per substituting symbol, sorted.
+    pub injections: Vec<MockInjection>,
+    /// The tests of the suite's newest run, inspected or not.
+    pub tests: InspectedTests,
+}
+
+/// Inspect the repository's test source for explicit stand-in constructors, and
+/// say which tests of the suite's newest run were inspected.
 ///
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the walk or a read fails.
-pub fn inspect_mock_injections<S: EvidenceSource + ?Sized>(
+#[implements("FR-032-AC-16", "FR-032-AC-43")]
+pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
-) -> Result<Vec<MockInjection>, EvidenceError> {
-    let call = call_regex();
-    let mut found: Vec<MockInjection> = Vec::new();
-    for path in source.source_files()? {
-        let text = source.source_text(&path)?;
-        let markers = test_markers(&text, extension_of(&path));
-        if markers.is_empty() {
+) -> Result<MockInspection, EvidenceError> {
+    let (read, unread): (Vec<String>, Vec<String>) = source
+        .source_files()?
+        .into_iter()
+        .partition(|path| Language::of(path).is_some());
+    let mut files = FileMarkers::new();
+    // Each stand-in with the start of the test function that holds it.
+    let mut found: Vec<(usize, MockInjection)> = Vec::new();
+    for path in read {
+        let Some(language) = Language::of(&path) else {
             continue;
-        }
-        for capture in call.captures_iter(&text) {
-            let Some(identifier) = capture.get(1) else {
-                continue;
-            };
-            if !looks_like_stand_in(identifier.as_str()) {
+        };
+        let text = source.source_text(&path)?;
+        let markers = test_markers(&text, language);
+        found.extend(stand_ins(&text, &path, &markers, suite));
+        files.insert(path, markers);
+    }
+
+    let run = latest_run(source, suite, &mut Vec::new())?;
+    let verdicts = match &run {
+        Some(run) => decide(source, run, &files, &unread)?,
+        None => Vec::new(),
+    };
+    // A stand-in under a name the auditor's exact join does not reach is also
+    // recorded under the name the run gave the test.
+    let mut renamed: Vec<MockInjection> = Vec::new();
+    for verdict in &verdicts {
+        let recorded = verdict.entry.symbol.as_str();
+        for (path, marker) in &verdict.markers {
+            if same_test_symbol(recorded, &marker.symbol) {
                 continue;
             }
-            let Some(whole) = capture.get(0) else {
-                continue;
-            };
-            let Some(marker) = nearest_marker(&markers, whole.start()) else {
-                continue;
-            };
-            found.push(MockInjection {
+            let held = found.iter().filter(|(at, injection)| {
+                *at == marker.at && injection.path.as_deref() == Some(*path)
+            });
+            renamed.extend(held.map(|(_, injection)| MockInjection {
+                symbol: verdict.entry.symbol.clone(),
+                ..injection.clone()
+            }));
+        }
+    }
+    let injections = found.into_iter().map(|(_, injection)| injection);
+    Ok(MockInspection {
+        injections: merged(injections.chain(renamed)),
+        tests: stated(run.as_ref(), &verdicts),
+    })
+}
+
+/// The statement a record carries. A symbol with several results is inspected
+/// only when each of them is.
+#[implements("FR-032-AC-35")]
+fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
+    let mut not_inspected: BTreeMap<&SymbolId, UninspectedTest> = BTreeMap::new();
+    for verdict in verdicts {
+        if let Some((reason, path)) = &verdict.unread {
+            let symbol = &verdict.entry.symbol;
+            not_inspected
+                .entry(symbol)
+                .or_insert_with(|| UninspectedTest::new(symbol, *reason, path.clone()));
+        }
+    }
+    let inspected: BTreeSet<&SymbolId> = verdicts
+        .iter()
+        .map(|verdict| &verdict.entry.symbol)
+        .filter(|symbol| !not_inspected.contains_key(symbol))
+        .collect();
+    InspectedTests {
+        run: run.map(|run| run.timestamp.clone()),
+        inspected: inspected.into_iter().cloned().collect(),
+        not_inspected: not_inspected.into_values().collect(),
+    }
+}
+
+/// The explicit stand-ins inside one file's test functions.
+fn stand_ins(
+    text: &str,
+    path: &str,
+    markers: &[TestMarker],
+    suite: &SuiteId,
+) -> Vec<(usize, MockInjection)> {
+    if markers.is_empty() {
+        return Vec::new();
+    }
+    call_regex()
+        .captures_iter(text)
+        .filter_map(|capture| {
+            let (whole, identifier) = (capture.get(0)?, capture.get(1)?);
+            if !looks_like_stand_in(identifier.as_str()) {
+                return None;
+            }
+            let marker = nearest_marker(markers, whole.start())?;
+            let injection = MockInjection {
                 suite: suite.clone(),
                 symbol: SymbolId::new(marker.symbol.clone()),
                 injects: vec![identifier.as_str().to_owned()],
-                path: Some(path.clone()),
-                line: Some(line_of(&text, whole.start())),
-            });
-        }
-    }
+                path: Some(path.to_owned()),
+                line: Some(line_of(text, whole.start())),
+            };
+            Some((marker.at, injection))
+        })
+        .collect()
+}
 
+/// Merge the stand-ins of one line and symbol, and sort them.
+fn merged(found: impl Iterator<Item = MockInjection>) -> Vec<MockInjection> {
     // Merged on `path:line:symbol`: one call site naming two stand-ins is one
     // injection carrying both, not two injections a reader has to reassemble.
     let mut merged: BTreeMap<String, MockInjection> = BTreeMap::new();
@@ -144,7 +304,7 @@ pub fn inspect_mock_injections<S: EvidenceSource + ?Sized>(
             .then_with(|| a.line.unwrap_or(0).cmp(&b.line.unwrap_or(0)))
             .then_with(|| a.symbol.as_str().cmp(b.symbol.as_str()))
     });
-    Ok(out)
+    out
 }
 
 /// A qualified call: a capitalized type, one or more `::`/`.` segments, `(`.
@@ -157,68 +317,10 @@ fn call_regex() -> Regex {
         .expect("the call pattern is a literal")
 }
 
-fn extension_of(path: &str) -> &str {
-    path.rsplit_once('.').map_or("", |(_, extension)| extension)
-}
-
 /// The 1-based line an offset falls on.
 fn line_of(text: &str, at: usize) -> u64 {
     let prefix = text.get(..at).unwrap_or(text);
     u64::try_from(prefix.matches('\n').count() + 1).unwrap_or(u64::MAX)
-}
-
-/// Every test function in one file, ordered by position.
-fn test_markers(text: &str, extension: &str) -> Vec<TestMarker> {
-    #[expect(
-        clippy::expect_used,
-        reason = "literal patterns that fail to compile are a build-time defect, not a runtime condition"
-    )]
-    let patterns: Vec<Regex> = match extension {
-        "rs" => vec![
-            Regex::new(r"(?s)#\s*\[\s*test\s*\].{0,240}?\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
-                .expect("the rust test pattern is a literal"),
-        ],
-        "py" => vec![
-            Regex::new(r"(?:^|\n)\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]*)\s*\(")
-                .expect("the python test pattern is a literal"),
-        ],
-        _ => vec![
-            Regex::new("\\b(?:test|it)\\s*\\(\\s*[\"'`]([^\"'`]+)[\"'`]")
-                .expect("the javascript test pattern is a literal"),
-            Regex::new(r"\b(?:async\s+)?function\s+(test[A-Za-z0-9_]*)\s*\(")
-                .expect("the javascript function pattern is a literal"),
-        ],
-    };
-
-    let mut markers = Vec::new();
-    for pattern in &patterns {
-        for capture in pattern.captures_iter(text) {
-            let (Some(whole), Some(name)) = (capture.get(0), capture.get(1)) else {
-                continue;
-            };
-            // The Python pattern consumes the preceding newline. Starting the
-            // span there makes `python_function_end` see that same newline as
-            // the end of the signature and terminate before the body, so the
-            // span is anchored on the captured name instead.
-            let at = if extension == "py" {
-                name.start()
-            } else {
-                whole.start()
-            };
-            let end = if extension == "py" {
-                python_function_end(text, at)
-            } else {
-                braced_body_end(text, whole.end())
-            };
-            markers.push(TestMarker {
-                at,
-                end,
-                symbol: name.as_str().to_owned(),
-            });
-        }
-    }
-    markers.sort_by_key(|marker| marker.at);
-    markers
 }
 
 /// The innermost test span containing an offset, or `None` outside every test.
@@ -233,94 +335,6 @@ fn nearest_marker(markers: &[TestMarker], at: usize) -> Option<&TestMarker> {
         }
     }
     found
-}
-
-/// Where a Python function body ends: the first later line indented no further.
-fn python_function_end(text: &str, at: usize) -> usize {
-    let line_start = text
-        .get(..at)
-        .and_then(|prefix| prefix.rfind('\n').map(|index| index + 1))
-        .unwrap_or(0);
-    let indentation = text
-        .get(line_start..)
-        .map_or(0, |rest| rest.len() - rest.trim_start().len());
-    let Some(newline) = text.get(at..).and_then(|rest| rest.find('\n')) else {
-        return text.len();
-    };
-    let mut next = at + newline + 1;
-    while next < text.len() {
-        let rest = text.get(next..).unwrap_or("");
-        let line_end = rest.find('\n').map_or(text.len(), |index| next + index);
-        let line = text.get(next..line_end).unwrap_or("");
-        let trimmed = line.trim_start();
-        if !trimmed.is_empty() && !trimmed.starts_with('#') {
-            let current = line.len() - trimmed.len();
-            if current <= indentation {
-                return next.saturating_sub(1);
-            }
-        }
-        next = line_end + 1;
-    }
-    text.len()
-}
-
-/// The closing brace of a braced body, ignoring braces in strings and comments.
-fn braced_body_end(text: &str, from: usize) -> usize {
-    let Some(relative) = text.get(from..).and_then(|rest| rest.find('{')) else {
-        return from;
-    };
-    let open = from + relative;
-    if open - from > 500 {
-        return from;
-    }
-    let bytes = text.as_bytes();
-    let mut depth = 0_i32;
-    let mut quote: Option<u8> = None;
-    let mut escaped = false;
-    let mut line_comment = false;
-    let mut block_comment = false;
-    let mut index = open;
-    while index < bytes.len() {
-        let Some(&character) = bytes.get(index) else {
-            break;
-        };
-        let next = bytes.get(index + 1).copied().unwrap_or(0);
-        if line_comment {
-            if character == b'\n' {
-                line_comment = false;
-            }
-        } else if block_comment {
-            if character == b'*' && next == b'/' {
-                block_comment = false;
-                index += 1;
-            }
-        } else if let Some(open_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if character == b'\\' {
-                escaped = true;
-            } else if character == open_quote {
-                quote = None;
-            }
-        } else if character == b'/' && next == b'/' {
-            line_comment = true;
-            index += 1;
-        } else if character == b'/' && next == b'*' {
-            block_comment = true;
-            index += 1;
-        } else if character == b'"' || character == b'\'' || character == b'`' {
-            quote = Some(character);
-        } else if character == b'{' {
-            depth += 1;
-        } else if character == b'}' {
-            depth -= 1;
-            if depth == 0 {
-                return index;
-            }
-        }
-        index += 1;
-    }
-    text.len()
 }
 
 /// Whether an identifier declares itself a stand-in.

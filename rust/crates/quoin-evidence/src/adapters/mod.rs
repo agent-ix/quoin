@@ -53,8 +53,8 @@ pub use licence_policy::parse_licence_policy;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};
 pub use registry::{
     ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingParser, RunAdapter,
-    adapter_names, matches_declared_tool, refuse_artifact, refuse_policy, select_adapter,
-    select_finding_adapter,
+    adapter_names, matches_declared_tool, refuse_artifact, refuse_policy, reports_tests,
+    select_adapter, select_finding_adapter,
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
 pub use sbom::{DeclaredLicence, SbomComponent, parse_sbom, read_components};
