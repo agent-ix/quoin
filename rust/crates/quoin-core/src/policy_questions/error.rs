@@ -31,6 +31,8 @@ pub enum PolicyQuestionRefusal {
     NotAnAuthorizationPolicy,
     /// A record that decides a question breaks its own type's contract.
     InvalidRecord,
+    /// A record has the `object` of a type this reads and another `type`.
+    MismatchedRecordType,
     /// Two records that decide a question share one id.
     DuplicateRecordId,
     /// A mapping names a role that has no record.
@@ -83,6 +85,7 @@ impl PolicyQuestionRefusal {
             Self::PolicyRecordNotFound => "policy_record_not_found",
             Self::NotAnAuthorizationPolicy => "not_an_authorization_policy",
             Self::InvalidRecord => "invalid_record",
+            Self::MismatchedRecordType => "mismatched_record_type",
             Self::DuplicateRecordId => "duplicate_record_id",
             Self::UnknownMappedRole => "unknown_mapped_role",
             Self::UnknownMappedAsset => "unknown_mapped_asset",

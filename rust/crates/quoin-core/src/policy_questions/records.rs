@@ -203,7 +203,7 @@ impl CedarEntities {
 pub(super) struct Assets<'a> {
     /// The assets that carry data of a watched category.
     pub(super) watched: BTreeSet<&'a str>,
-    /// Why nothing is asked about each other asset.
+    /// What was left out, and why.
     pub(super) notices: Vec<Diagnostic>,
 }
 
@@ -345,6 +345,46 @@ impl<'a> Records<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Refuse a record whose `object` is one of the types read here and whose
+    /// `type` is another: a misspelled `type` would leave it out unseen.
+    #[implements("FR-275-AC-22")]
+    pub(super) fn check_types(&self) -> Result<()> {
+        for document in &self.corpus.documents {
+            let object = document.frontmatter.get("object").and_then(Value::as_str);
+            if let Some(object) = object.filter(|object| CHECKED_TYPES.contains(object))
+                && object != document.kind
+            {
+                return Err(PolicyQuestionError::new(
+                    Refusal::MismatchedRecordType,
+                    format!("{}.type", document.id),
+                    &document.kind,
+                    format!(
+                        "{}: object is {object}, so type must be {object}",
+                        document.path.display()
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Name each role without a Cedar name. The policy links to none of them,
+    /// or [`Self::check_governed`] had refused it.
+    #[implements("FR-275-AC-23")]
+    pub(super) fn unmapped_roles(&self, entities: &CedarEntities) -> Vec<Diagnostic> {
+        self.of_kind(ROLE)
+            .filter(|role| !entities.roles.contains_key(&role.id))
+            .map(|role| {
+                notice(
+                    "unmapped_role",
+                    role,
+                    "nothing is asked about it: the policy neither maps nor links to it",
+                    ("path", &role.path.display().to_string()),
+                )
+            })
+            .collect()
     }
 
     /// Refuse a mapping key that names no record.
@@ -597,12 +637,13 @@ fn unresolved(from: &Document, field: &str, target: &str, detail: String) -> Pol
     )
 }
 
-fn notice(code: &str, asset: &Document, detail: &str, (name, value): (&str, &str)) -> Diagnostic {
+/// A diagnostic about one record, which its context names under its type.
+fn notice(code: &str, record: &Document, detail: &str, (name, value): (&str, &str)) -> Diagnostic {
     Diagnostic {
         code: code.to_owned(),
-        message: format!("{}: {detail}", asset.id),
+        message: format!("{}: {detail}", record.id),
         context: BTreeMap::from([
-            ("asset".to_owned(), asset.id.clone()),
+            (record.kind.clone(), record.id.clone()),
             (name.to_owned(), value.to_owned()),
         ]),
     }

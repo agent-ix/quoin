@@ -109,8 +109,13 @@ impl QuestionPlan {
         check_relative_path("schema_file", &declaration.schema_file)?;
         let entities = &declaration.cedar_entities;
         let traces = declaration.traces()?;
+        records.check_types()?;
         records.check_mapped(entities)?;
-        let Assets { watched, notices } = records.assets(entities, request.watched)?;
+        let Assets {
+            watched,
+            mut notices,
+        } = records.assets(entities, request.watched)?;
+        notices.extend(records.unmapped_roles(entities));
         if let Some(asset) = watched
             .iter()
             .find(|asset| !entities.resources.contains_key(**asset))

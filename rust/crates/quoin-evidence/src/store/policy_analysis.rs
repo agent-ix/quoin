@@ -32,8 +32,15 @@ pub struct PolicyAnalysisRecord {
 }
 
 /// Whether a retained companion is a policy-analysis result.
-pub(crate) fn is_policy_analysis(companion: &Value) -> bool {
+#[must_use]
+pub fn is_policy_analysis(companion: &Value) -> bool {
     companion.get("schema").and_then(Value::as_str) == Some(RESULT_PROTOCOL)
+}
+
+/// Whether a run's `tool` says that the run is a policy analysis.
+#[must_use]
+pub fn is_policy_analysis_tool(tool: &str) -> bool {
+    tool.starts_with("cedar ")
 }
 
 /// The questions of a retained analysis that do not hold, as the entries they
@@ -68,7 +75,7 @@ impl Members {
     fn is_policy_analysis(&self) -> bool {
         let run = self.run.as_ref().ok().and_then(Option::as_ref);
         let companion = self.companion.as_ref().ok().and_then(Option::as_ref);
-        run.is_some_and(|run| run.tool.starts_with("cedar "))
+        run.is_some_and(|run| is_policy_analysis_tool(&run.tool))
             || companion.is_some_and(is_policy_analysis)
     }
 
@@ -138,6 +145,16 @@ pub fn read_policy_analysis<S: EvidenceSource + ?Sized>(
     members.run?;
     members.companion?;
     Ok(None)
+}
+
+/// Whether the record file `earlier` names an instant before the one `later`
+/// names; `false` when a name spells none, because then nothing is known.
+#[must_use]
+pub fn is_earlier_record(earlier: &str, later: &str) -> bool {
+    let named = |file: &str| {
+        stem_timestamp(file.strip_suffix(".json")?).and_then(|timestamp| instant(&timestamp))
+    };
+    matches!((named(earlier), named(later)), (Some(earlier), Some(later)) if earlier < later)
 }
 
 /// The instant a timestamp names. A key whose pair is refused for its spelling

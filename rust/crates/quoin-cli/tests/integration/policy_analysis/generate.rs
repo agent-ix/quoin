@@ -876,3 +876,47 @@ fn an_asset_that_nothing_is_asked_about_is_named_on_stderr() {
         ]
     );
 }
+
+/// A role that the policy does not know is in no question, also when a grant
+/// makes it look harmless.
+#[trace("FR-275-AC-23")]
+#[test]
+fn a_role_that_the_policy_does_not_name_is_named_on_stderr() {
+    let clinic = Clinic::new();
+    clinic.record("ROLE-auditor", "role", "");
+    clinic.record("ROLE-porter", "role", GRANTS_VIEW);
+    let notice = |role: &str| ("unmapped_role".to_owned(), role.to_owned());
+    assert_eq!(
+        clinic.notices("out", &[]),
+        [notice("ROLE-auditor"), notice("ROLE-porter")]
+    );
+}
+
+#[trace("FR-275-AC-22")]
+#[test]
+fn a_record_with_a_misspelled_type_is_refused() {
+    let wrong: Vec<_> = [
+        ("asset", "assett"),
+        ("permission", "permision"),
+        ("role", "roles"),
+        ("data_classification", "classification"),
+        ("authorization_policy", "policy"),
+    ]
+    .into_iter()
+    .filter(|(object, kind)| {
+        let clinic = Clinic::new();
+        clinic.write(
+            "spec/EXTRA-1.md",
+            &format!("---\nid: EXTRA-1\ntitle: EXTRA-1\ntype: {kind}\nobject: {object}\n---\n\n# EXTRA-1\n"),
+        );
+        let output = clinic.run(POLICY, "out", &[]);
+        let text = stderr(&output);
+        output.status.success()
+            || ["mismatched_record_type", "EXTRA-1.type", "EXTRA-1.md"]
+                .into_iter()
+                .chain([*object, *kind])
+                .any(|part| !text.contains(part))
+    })
+    .collect();
+    assert_eq!(wrong, [("", ""); 0]);
+}

@@ -173,7 +173,7 @@ impl Clinic {
     }
 
     /// Generate into `output` and return what stderr says was left out: the code
-    /// and the asset.
+    /// and the asset or role.
     fn notices(&self, output: &str, watched: &[&str]) -> Vec<(String, String)> {
         self.generate(output, watched);
         let result = self.run(POLICY, &format!("{output}-again"), watched);
@@ -185,7 +185,11 @@ impl Clinic {
         let member = |value: &Value| value.as_str().expect("text").to_owned();
         diagnostics
             .iter()
-            .map(|notice| (member(&notice["code"]), member(&notice["context"]["asset"])))
+            .map(|notice| {
+                let context = &notice["context"];
+                let record = context.get("asset").unwrap_or(&context["role"]);
+                (member(&notice["code"]), member(record))
+            })
             .collect()
     }
 

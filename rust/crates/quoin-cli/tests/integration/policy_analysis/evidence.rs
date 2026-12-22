@@ -35,10 +35,14 @@ pub(super) fn with_criteria() -> Clinic {
 }
 
 pub(super) fn record(clinic: &Clinic, results: &Path, arguments: &[&str]) -> Output {
+    record_at(clinic, STAMP, results, arguments)
+}
+
+fn record_at(clinic: &Clinic, timestamp: &str, results: &Path, arguments: &[&str]) -> Output {
     clinic
         .quoin()
         .args(["evidence", "record", "--module", "criteria", "--json"])
-        .args(["--suite", "SUITE-AUTHZ", "--timestamp", STAMP])
+        .args(["--suite", "SUITE-AUTHZ", "--timestamp", timestamp])
         .arg("--results")
         .arg(results)
         .args(arguments)
@@ -184,8 +188,8 @@ fn help_lists_the_adapter_with_its_summary() {
     );
 }
 
-/// What the matrix says about the analysis evidence of FR-001-AC-1.
-fn analysis_rows(clinic: &Clinic) -> Vec<Value> {
+/// What the matrix says about FR-001-AC-1, and its stderr.
+fn criterion(clinic: &Clinic) -> (Value, String) {
     let output = clinic
         .quoin()
         .args(["matrix", "--repo", ".", "--module", "criteria", "--json"])
@@ -193,34 +197,34 @@ fn analysis_rows(clinic: &Clinic) -> Vec<Value> {
         .expect("quoin runs");
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let matrix: Value = serde_json::from_slice(&output.stdout).expect("matrix JSON");
-    matrix["requirements"]
+    let row = matrix["requirements"]
         .as_array()
         .expect("requirements")
         .iter()
         .filter_map(|requirement| requirement["criteria"].as_array())
         .flatten()
         .find(|row| row["id"] == "FR-001-AC-1")
-        .expect("the criterion")["analysis_evidence"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
+        .expect("the criterion");
+    (row.clone(), stderr(&output))
 }
 
-/// The result of a policy analysis is no differential report, so an Analysis
-/// criterion that it names reads as it does for any run without a report.
-#[trace("FR-276-AC-23")]
-#[test]
-fn a_policy_analysis_is_not_read_as_a_differential_report() {
+fn statuses(row: &Value) -> Vec<&str> {
+    row["analysis_evidence"]
+        .as_array()
+        .expect("analysis evidence")
+        .iter()
+        .filter_map(|result| result["status"].as_str())
+        .collect()
+}
+
+/// A clinic under git whose first criterion is verified by Analysis.
+fn with_analysis_criterion() -> Clinic {
     let clinic = with_criteria();
     clinic.edit(
         "spec/FR-001.md",
         "Billing never views a patient record. | Test |",
         "Billing never views a patient record. | Analysis |",
     );
-    let results = clinic.path("result.json");
-    fs::write(&results, SIX).expect("result file");
-    let output = record(&clinic, &results, &CEDAR);
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     for arguments in [
         &["init", "-q"][..],
         &["add", "."],
@@ -235,7 +239,21 @@ fn a_policy_analysis_is_not_read_as_a_differential_report() {
             .expect("git runs");
         assert!(status.success(), "{arguments:?}");
     }
-    let analysis = analysis_rows(&clinic);
+    clinic
+}
+
+/// The result of a policy analysis is no differential report, so an Analysis
+/// criterion that it names reads as it does for any run without a report.
+#[trace("FR-276-AC-23")]
+#[test]
+fn a_policy_analysis_is_not_read_as_a_differential_report() {
+    let clinic = with_analysis_criterion();
+    let results = clinic.path("result.json");
+    fs::write(&results, SIX).expect("result file");
+    let output = record(&clinic, &results, &CEDAR);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let (analysis, notices) = criterion(&clinic);
+    assert!(!notices.contains("damaged-policy-analysis"), "{notices}");
 
     // The same entries, recorded by a tool that supplies no companion.
     let key = "SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json";
@@ -246,15 +264,103 @@ fn a_policy_analysis_is_not_read_as_a_differential_report() {
     );
     fs::remove_file(clinic.path(&format!("spec/evidence/analysis-reports/{key}")))
         .expect("no companion");
-    let plain = analysis_rows(&clinic);
-    assert_eq!(analysis, plain);
-    let statuses: Vec<_> = plain
-        .iter()
-        .filter_map(|row| row["status"].as_str())
-        .collect();
-    assert!(!statuses.is_empty(), "{plain:?}");
+    let (plain, _) = criterion(&clinic);
+    assert_eq!(analysis["analysis_evidence"], plain["analysis_evidence"]);
+    let statuses = statuses(&plain);
+    assert!(!statuses.is_empty(), "{plain}");
     assert!(
         !statuses.contains(&"record-conflict") && !statuses.contains(&"qualified-record"),
-        "{plain:?}"
+        "{plain}"
     );
+}
+
+/// The record of one December day, below the store and below the repository.
+fn below_store(family: &str, day: u8) -> String {
+    format!("{family}/SUITE-AUTHZ/2026-12-{day}T00~3A00~3A00Z.json")
+}
+
+fn stored(family: &str, day: u8) -> String {
+    format!("spec/evidence/{}", below_store(family, day))
+}
+
+/// A clinic whose policy held on the first of these days, failed on the 22nd
+/// and held again on every other one.
+fn with_analyses_on(days: &[u8]) -> Clinic {
+    let clinic = with_analysis_criterion();
+    let mut failing: Value = serde_json::from_str(SIX).expect("fixture JSON");
+    let billing = failing["questions"][0]["traces"].take();
+    failing["questions"][0]["traces"] = failing["questions"][1]["traces"].take();
+    failing["questions"][1]["traces"] = billing;
+    let results = clinic.path("result.json");
+    for day in days {
+        let text = if *day == 22 {
+            failing.to_string()
+        } else {
+            SIX.to_owned()
+        };
+        fs::write(&results, text).expect("result file");
+        let timestamp = format!("2026-12-{day}T00:00:00Z");
+        let output = record_at(&clinic, &timestamp, &results, &CEDAR);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    }
+    clinic
+}
+
+const DAMAGED: &str = "SUITE-AUTHZ at 2026-12-22T00:00:00Z: ";
+
+/// A failing run stays the latest word of its suite when its companion is lost
+/// or replaced.
+#[trace("FR-276-AC-22", "FR-276-AC-24")]
+#[test]
+fn a_damaged_companion_does_not_let_an_earlier_pass_decide() {
+    let clinic = with_analyses_on(&[21, 22]);
+    let (whole, notices) = criterion(&clinic);
+    assert_eq!(statuses(&whole), ["failed"]);
+    assert!(whole.to_string().contains(&below_store("runs", 22)));
+    assert!(!notices.contains(DAMAGED), "{notices}");
+
+    let companion = stored("analysis-reports", 22);
+    fs::remove_file(clinic.path(&companion)).expect("the companion");
+    let (alone, notices) = criterion(&clinic);
+    assert_eq!(alone, whole);
+    assert!(notices.contains(DAMAGED), "{notices}");
+    assert!(notices.contains("damaged-policy-analysis"), "{notices}");
+
+    // The run says that it is another tool's, whatever its companion is.
+    for day in [21, 22] {
+        clinic.edit(
+            &stored("runs", day),
+            "cedar 4.14.1",
+            "filament-analyze 0.3.0",
+        );
+    }
+    fs::remove_file(clinic.path(&stored("analysis-reports", 21))).expect("the companion");
+    let (other, notices) = criterion(&clinic);
+    assert_eq!(statuses(&other), ["failed"]);
+    assert!(!notices.contains(DAMAGED), "{notices}");
+    clinic.write(
+        &companion,
+        r#"{"schema":"authorization-policy-analysis-result/v1"}"#,
+    );
+    let (foreign, notices) = criterion(&clinic);
+    assert_eq!(foreign, other);
+    assert!(notices.contains(DAMAGED), "{notices}");
+}
+
+/// A lost run could have failed, so only what came after it counts.
+#[trace("FR-276-AC-22", "FR-276-AC-24")]
+#[test]
+fn an_unreadable_run_does_not_let_an_earlier_pass_decide() {
+    for (days, later) in [(&[21, 22][..], false), (&[21, 22, 23][..], true)] {
+        let clinic = with_analyses_on(days);
+        clinic.write(&stored("runs", 22), "<<<<<<< HEAD");
+        let (row, notices) = criterion(&clinic);
+        let text = row.to_string();
+        assert!(!text.contains("2026-12-21T"), "{row}");
+        assert_eq!(text.contains(&below_store("runs", 23)), later, "{row}");
+        assert_ne!(row["evidence_status"], "bound", "{row}");
+        assert_eq!(statuses(&row) == ["absent"], !later, "{row}");
+        assert!(notices.contains(DAMAGED), "{notices}");
+        assert!(notices.contains("left out"), "{notices}");
+    }
 }
