@@ -3,6 +3,15 @@
 
 //! Integration tests for quoin-measurement.
 
+#[path = "../common/census.rs"]
+mod census;
+#[path = "../common/copy.rs"]
+mod copy;
+#[path = "../common/paths.rs"]
+mod paths;
+#[path = "../common/release_evidence.rs"]
+mod release_evidence;
+
 mod tc_1016_constant_predictor_intake;
 mod tc_165_measurement_attachments;
 mod tc_1947_campaign_input_origins;

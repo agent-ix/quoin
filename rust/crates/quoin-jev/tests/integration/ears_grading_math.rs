@@ -14,8 +14,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::ears::{
     DefectRule, EarsQuestionSet, EarsVerdict, NO_DEFECT, QUESTION_SET_JSON, QUESTION_SET_V5_JSON,

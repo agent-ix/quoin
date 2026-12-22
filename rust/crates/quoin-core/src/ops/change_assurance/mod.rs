@@ -45,6 +45,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use quoin_change_assurance::external::ExternalConfiguration;
 use quoin_change_assurance::schemas;
 use quoin_change_assurance::verify::{RetainedAttestation, Selection};
 use quoin_change_assurance::{
@@ -368,7 +369,7 @@ fn receipt_input(
     let external_proofs: BTreeSet<&str> = stored
         .external_configuration
         .iter()
-        .flat_map(|configuration| configuration.changes())
+        .flat_map(ExternalConfiguration::changes)
         .map(|change| change.proof_id().as_str())
         .collect();
     let mut selections = Vec::with_capacity(request.selections.len());

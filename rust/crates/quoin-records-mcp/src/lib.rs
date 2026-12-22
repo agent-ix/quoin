@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
+#![forbid(unsafe_code)]
 //! Remote, read-mostly MCP access to Quoin change-assurance records (PLAT-2369).
 //!
 //! The server exposes a validated record reader, a bounded query for records

@@ -522,7 +522,8 @@ fn require_links(
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
-    reason = "fixture setup failures name the missing precondition"
+    clippy::indexing_slicing,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
     use std::process::Command;
@@ -697,7 +698,27 @@ traceability:
         ]
     }
 
-    fn rendered(response: Response) -> Value {
+    /// The file the verifier double answers from.
+    const VERIFIER_RESULT: &str = "verified.json";
+
+    /// Compile the external verifier double into `directory`.
+    fn compiled_verifier(directory: &Path) -> PathBuf {
+        let verifier = directory.join(format!("verifier{}", std::env::consts::EXE_SUFFIX));
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let output = Command::new(rustc)
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/lean-proof-verifier.rs"
+            ))
+            .arg("-o")
+            .arg(&verifier)
+            .output()
+            .expect("compile the external verifier double");
+        assert!(output.status.success(), "{output:?}");
+        verifier
+    }
+
+    fn rendered(response: &Response) -> Value {
         serde_json::from_str(response.payload["rendered"].as_str().expect("JSON payload"))
             .expect("rendered command JSON")
     }
@@ -710,25 +731,12 @@ traceability:
         let inputs = tempfile::tempdir().expect("verifier and input directory outside checkout");
         let input = inputs.path().join(SUBJECT);
         let bundle = inputs.path().join("proof.sigstore.json");
-        let verifier = inputs
-            .path()
-            .join(format!("verifier{}", std::env::consts::EXE_SUFFIX));
-        let verified = inputs.path().join("verified.json");
-        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        let output = Command::new(rustc)
-            .arg(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/lean-proof-verifier.rs"
-            ))
-            .arg("-o")
-            .arg(&verifier)
-            .output()
-            .expect("compile the external verifier double");
-        assert!(output.status.success(), "{output:?}");
+        let verifier = compiled_verifier(inputs.path());
+        let answer = inputs.path().join(VERIFIER_RESULT);
         fs::write(&input, &retained.report).expect("candidate proof observation");
         fs::write(&bundle, &retained.bundle).expect("candidate bundle fixture");
         fs::write(
-            &verified,
+            &answer,
             json!({
                 "protocol":"engineering-assurance.execution-observation-verify-result/v1",
                 "status":"verified", "repository":"fixture/lean", "commit":report.manifest.revision(),
@@ -762,14 +770,14 @@ traceability:
         let historical_path = historical_dir.join(format!("{historical_digest}.json"));
         fs::write(&historical_path, historical_bytes).expect("represent pre-existing v1 evidence");
 
-        let first = rendered(record(&record_args).expect("record authenticated proof outcomes"));
-        let replay = rendered(record(&record_args).expect("replay is idempotent"));
+        let first = rendered(&record(&record_args).expect("record authenticated proof outcomes"));
+        let replay = rendered(&record(&record_args).expect("replay is idempotent"));
         assert_eq!(first["created"], true);
         assert_eq!(replay["created"], false);
         assert_eq!(first["path"], replay["path"]);
         assert_eq!(first["digest"], sha256_hex(retained.report.as_bytes()));
 
-        let observed = rendered(view(&view_args).expect("current view re-verifies the receipt"));
+        let observed = rendered(&view(&view_args).expect("current view re-verifies the receipt"));
         assert_eq!(observed["revision"], report.manifest.revision());
         let entries = observed["evidence"].as_array().expect("outcome list");
         assert_eq!(entries.len(), report.results.len());
@@ -794,7 +802,7 @@ traceability:
         assert!(!displayed.contains(QUOTED_AXIOM));
         assert!(!displayed.contains('\u{009b}'));
 
-        fs::remove_file(verified).expect("make re-verification fail");
+        fs::remove_file(&answer).expect("make re-verification fail");
         assert!(
             view(&view_args)
                 .expect_err("refuse an unauthenticated current receipt")
@@ -804,7 +812,7 @@ traceability:
             intake.repo(),
             &["commit", "-qm", "next revision", "--allow-empty"],
         );
-        let later = rendered(view(&view_args).expect("prior receipt is absent"));
+        let later = rendered(&view(&view_args).expect("prior receipt is absent"));
         assert_eq!(later["evidence"], json!([]));
         assert_ne!(later["revision"], report.manifest.revision());
 

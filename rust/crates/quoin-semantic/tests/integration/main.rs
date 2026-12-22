@@ -3,6 +3,9 @@
 
 //! Integration tests for quoin-semantic.
 
+#[path = "../common/mod.rs"]
+mod common;
+
 mod tc_212_import_types;
 mod tc_278_mapping_expectations;
 mod tc_452_contract_criteria;

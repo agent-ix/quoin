@@ -135,6 +135,10 @@ fn host<'a>(
 }
 
 /// Refuse an oversized field before any work is done on it.
+///
+/// # Errors
+///
+/// [`CoreErrorCode::Refused`] when `value` is longer than the scalar limit.
 pub fn check_scalar(op: &'static str, field: &str, value: &str) -> Result<(), CoreError> {
     if value.len() > MAX_SCALAR_BYTES {
         return Err(CoreError::new(

@@ -68,6 +68,11 @@ pub fn dispatch(
 }
 
 /// Dispatch one request with a caller-supplied operation extension.
+///
+/// # Errors
+///
+/// Returns the operation's typed refusal or internal error, as [`dispatch`]
+/// does.
 #[implements("FR-100-AC-13")]
 pub fn dispatch_with(
     operation: &str,

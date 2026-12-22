@@ -591,6 +591,12 @@ fn honors_exact_time_boundaries_and_keeps_authority_separate() {
             );
         }
     }
+}
+
+#[test]
+#[trace("FR-268-AC-6")]
+fn ownership_alone_grants_no_access() {
+    let loaded = corpus(Coverage::Complete, &Facts::default());
     let owner = evaluate(
         &loaded,
         &request(
@@ -601,7 +607,7 @@ fn honors_exact_time_boundaries_and_keeps_authority_separate() {
         ),
     )
     .expect("owner without an operational path");
-    assert!(owner.decisions.is_empty());
+    assert_eq!(owner.decisions, []);
     assert_eq!(owner.absence, Decision::Deny);
     let ownership_only = evaluate(
         &loaded,
@@ -835,7 +841,7 @@ fn cli_declines_an_invalid_request_without_a_report() {
         .output()
         .expect("run Quoin");
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid Quire UTC time"));
 }
 

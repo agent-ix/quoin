@@ -7,6 +7,14 @@
 //! for no process or network. Each must agree on what counts as a source file,
 //! or two censuses could cover different trees while both reporting success.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+
 use std::path::{Path, PathBuf};
 
 /// Every `.rs` file at or under `path`, sorted.

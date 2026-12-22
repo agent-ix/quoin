@@ -237,10 +237,8 @@
               would put the bars somewhere other than where the population is built"
 )]
 
-#[path = "../gap_battery_support/mod.rs"]
-mod gap_battery_support;
-#[path = "../gap_semantic_support/mod.rs"]
-mod gap_semantic_support;
+use crate::gap_battery_support;
+use crate::gap_semantic_support;
 
 use std::collections::BTreeMap;
 

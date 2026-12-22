@@ -28,8 +28,7 @@ use ix_trace_rs::trace;
 use std::fs;
 use std::path::PathBuf;
 
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 use quoin_core::runtime::{RuntimeSettings, dispatch};

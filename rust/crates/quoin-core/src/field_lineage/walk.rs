@@ -163,7 +163,7 @@ impl<'a> Walk<'a> {
     pub(super) fn links(
         &mut self,
         seed: &Address,
-        step: Step,
+        step: &Step,
     ) -> Result<Vec<PathWitness>, LineageError> {
         let (paths, _) = self.links_with_truncation(seed, step)?;
         Ok(paths)
@@ -172,11 +172,11 @@ impl<'a> Walk<'a> {
     pub(super) fn links_with_truncation(
         &mut self,
         seed: &Address,
-        step: Step,
+        step: &Step,
     ) -> Result<(Vec<PathWitness>, bool), LineageError> {
         // Keep per-seed lookups separate so incomplete context remains attributable.
         let (paths, truncated) =
-            self.search_with_truncation(std::slice::from_ref(seed), std::slice::from_ref(&step))?;
+            self.search_with_truncation(std::slice::from_ref(seed), std::slice::from_ref(step))?;
         self.context
             .entry(seed.clone())
             .or_default()
@@ -200,7 +200,7 @@ impl<'a> Walk<'a> {
 
         attached.extend(self.search(std::slice::from_ref(seed), &[LOCATION_OF.reversed()])?);
         if kind == Some("data_sink") {
-            self.links(seed, DELIVERS.reversed())?;
+            self.links(seed, &DELIVERS.reversed())?;
             attached.extend(self.search(
                 std::slice::from_ref(seed),
                 &[DELIVERS.reversed(), VIA.reversed(), MAPS_TO],
@@ -257,8 +257,8 @@ impl<'a> Walk<'a> {
 
     #[implements("FR-269-AC-3")]
     fn mapping(&mut self, address: &Address) -> Result<Option<Mapping>, LineageError> {
-        let (sources, sources_truncated) = self.links_with_truncation(address, MAPS_FROM)?;
-        let (targets, targets_truncated) = self.links_with_truncation(address, MAPS_TO)?;
+        let (sources, sources_truncated) = self.links_with_truncation(address, &MAPS_FROM)?;
+        let (targets, targets_truncated) = self.links_with_truncation(address, &MAPS_TO)?;
         self.checked_mappings.insert(address.clone());
         let record = self.corpus.record(address);
         if declared_count(record, MAPS_FROM.name) != 1
@@ -309,7 +309,7 @@ impl<'a> Walk<'a> {
         seed: &Address,
         field: &Address,
         prefix: &mut Vec<Mapping>,
-        seen: &mut BTreeSet<Address>,
+        visited: &mut BTreeSet<Address>,
         paths: &mut Vec<Branch>,
     ) -> Result<bool, LineageError> {
         if paths.len() == self.request.limits.max_paths {
@@ -332,9 +332,9 @@ impl<'a> Walk<'a> {
             for mapping in mappings {
                 let next = mapping.next(self.request.direction).clone();
                 prefix.push(mapping);
-                let within_bounds = if seen.insert(next.clone()) {
-                    let within_bounds = self.branch(seed, &next, prefix, seen, paths)?;
-                    seen.remove(&next);
+                let within_bounds = if visited.insert(next.clone()) {
+                    let within_bounds = self.branch(seed, &next, prefix, visited, paths)?;
+                    visited.remove(&next);
                     within_bounds
                 } else if paths.len() == self.request.limits.max_paths {
                     self.truncation.insert(Truncation::MaxPaths);

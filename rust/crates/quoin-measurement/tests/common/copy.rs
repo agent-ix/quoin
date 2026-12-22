@@ -8,6 +8,14 @@
 //! mutates that. Five of the quoin#479 criterion suites do this; it had been
 //! written five times, in two spellings that differed only in panic wording.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
+)]
+
 use std::path::Path;
 
 /// Copy a directory tree, recursively.

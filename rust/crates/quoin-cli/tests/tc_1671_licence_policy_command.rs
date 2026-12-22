@@ -257,7 +257,7 @@ fn evidence_refuses_an_invalid_spdx3_graph_without_recording_a_run() {
         std::fs::write(&input, document).unwrap();
         let output = fixture.record_results(&input, &["--adapter", "sbom"]);
         assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             stderr.contains("invalid SPDX 3 JSON-LD document"),

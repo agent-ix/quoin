@@ -3,6 +3,9 @@
 
 //! Integration tests for quoin-graph-analysis.
 
+#[path = "../support/mod.rs"]
+mod support;
+
 mod tc_062_unresolved_bindings;
 mod tc_1760_stale_cause_parse;
 mod tc_385_binding_order_is_not_observable;
