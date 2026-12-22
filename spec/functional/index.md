@@ -167,3 +167,4 @@ description: "Index of functional requirements (FR) for quoin."
 
 - [FR-277: Record FSL monitor outcomes as Quoin run evidence](./FR-277-fsl-monitor-run-evidence.md)
 - [FR-278: Record penetration-test and fuzzing evidence](./FR-278-penetration-and-fuzzing-evidence.md)
+- [FR-279: Report policy questions beside configured access](./FR-279-policy-questions-beside-configured-access.md)

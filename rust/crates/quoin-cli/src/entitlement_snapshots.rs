@@ -15,6 +15,7 @@ use quoin_core::protocol::Response;
 use quoin_quire::paths::{Corpus, SnapshotRoot, UtcTime};
 use quoin_quire::{ModuleRoot, ModuleSelection, PayloadLimit, ScopeRoot, payload};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 pub(crate) const ABOUT: &str = "Compare dated customer entitlements with approved access.";
 const MAX_EXPORT_FILES: usize = 1024;
@@ -30,14 +31,58 @@ struct Request {
     previous: Option<Previous>,
 }
 
+/// An earlier point, as a request names it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Previous {
+pub(crate) struct Previous {
     as_of: String,
     known_at: String,
     approved_members: Option<Vec<SnapshotRoot>>,
     #[serde(default)]
     conditions: Vec<ConditionInput>,
+}
+
+/// The dated evidence and the approved declarations that a request names.
+pub(crate) struct Evidence {
+    pub(crate) history: History,
+    pub(crate) approved: Corpus,
+    pub(crate) known_at: UtcTime,
+    /// The earlier times, with the earlier declarations when they differ.
+    earlier: Option<(UtcTime, UtcTime, Option<Corpus>, Vec<ConditionInput>)>,
+}
+
+impl Evidence {
+    pub(crate) fn read(
+        (scope, modules): (&ScopeRoot, &ModuleSelection),
+        exports: &[PathBuf],
+        approved: Vec<SnapshotRoot>,
+        known_at: &str,
+        previous: Option<Previous>,
+    ) -> Result<Self, String> {
+        let earlier = |previous: Previous| {
+            let members = previous.approved_members;
+            let approved = members.map(|members| corpus(scope, modules, members));
+            let approved = approved.transpose()?;
+            let (as_of, known_at) = (time(&previous.as_of)?, time(&previous.known_at)?);
+            Ok::<_, String>((as_of, known_at, approved, previous.conditions))
+        };
+        Ok(Self {
+            history: history(scope.as_path(), exports)?,
+            approved: corpus(scope, modules, approved)?,
+            known_at: time(known_at)?,
+            earlier: previous.map(earlier).transpose()?,
+        })
+    }
+
+    pub(crate) fn previous(&self) -> Option<PreviousPoint<'_>> {
+        let (as_of, known_at, approved, conditions) = self.earlier.as_ref()?;
+        Some(PreviousPoint {
+            as_of,
+            known_at,
+            approved: approved.as_ref().unwrap_or(&self.approved),
+            conditions,
+        })
+    }
 }
 
 pub(crate) fn command() -> Command {
@@ -86,6 +131,37 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if arguments.get_flag("schema") {
         return Ok(rendered(EXPORT_SCHEMA.trim_end()));
     }
+    let (scope, modules, authority) = open::<Request>(arguments, "entitlement query")?;
+    let evidence = Evidence::read(
+        (&scope, &modules),
+        &authority.exports,
+        authority.approved_members,
+        &authority.known_at,
+        authority.previous,
+    )?;
+    let report = compare(
+        &evidence.history,
+        &Comparison {
+            scope: &scope,
+            modules: &modules,
+            sources: &authority.sources,
+            evaluation: &authority.evaluation,
+            known_at: &evidence.known_at,
+            approved: &evidence.approved,
+            previous: evidence.previous(),
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    let json = payload::encode("entitlement drift report", &report, PayloadLimit::DEFAULT)
+        .map_err(|error| error.to_string())?;
+    Ok(rendered(&json))
+}
+
+/// Read the request file, its directory and the module set.
+pub(crate) fn open<R: DeserializeOwned>(
+    arguments: &ArgMatches,
+    subject: &'static str,
+) -> Result<(ScopeRoot, ModuleSelection, R), String> {
     let path = arguments
         .get_one::<PathBuf>("request")
         .ok_or("missing request file")?;
@@ -96,7 +172,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .parent()
         .ok_or("request file has no parent directory")?;
     let scope = ScopeRoot::open(directory).map_err(|error| error.to_string())?;
-    let authority: Request = payload::from_file("entitlement query", &path, PayloadLimit::DEFAULT)
+    let request = payload::from_file(subject, &path, PayloadLimit::DEFAULT)
         .map_err(|error| error.to_string())?;
     let modules = ModuleSelection::Closed(
         arguments
@@ -106,55 +182,18 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?,
     );
-    let history = history(directory, &authority.exports)?;
-    let approved = corpus(&scope, &modules, authority.approved_members)?;
-    let known_at = time(&authority.known_at)?;
-    let earlier_members = authority
-        .previous
-        .as_ref()
-        .and_then(|previous| previous.approved_members.clone())
-        .map(|members| corpus(&scope, &modules, members))
-        .transpose()?;
-    let earlier_times = authority
-        .previous
-        .as_ref()
-        .map(|previous| Ok::<_, String>((time(&previous.as_of)?, time(&previous.known_at)?)))
-        .transpose()?;
-    let previous = authority.previous.as_ref().zip(earlier_times.as_ref()).map(
-        |(previous, (as_of, known_at))| PreviousPoint {
-            as_of,
-            known_at,
-            approved: earlier_members.as_ref().unwrap_or(&approved),
-            conditions: &previous.conditions,
-        },
-    );
-    let report = compare(
-        &history,
-        &Comparison {
-            scope: &scope,
-            modules: &modules,
-            sources: &authority.sources,
-            evaluation: &authority.evaluation,
-            known_at: &known_at,
-            approved: &approved,
-            previous,
-        },
-    )
-    .map_err(|error| error.to_string())?;
-    let json = payload::encode("entitlement drift report", &report, PayloadLimit::DEFAULT)
-        .map_err(|error| error.to_string())?;
-    Ok(rendered(&json))
+    Ok((scope, modules, request))
 }
 
-fn rendered(json: &str) -> Response {
+pub(crate) fn rendered(json: &str) -> Response {
     Response::ok(serde_json::json!({ "rendered": json }))
 }
 
-fn time(input: &str) -> Result<UtcTime, String> {
+pub(crate) fn time(input: &str) -> Result<UtcTime, String> {
     UtcTime::parse(input).ok_or_else(|| "invalid_entitlement_query: expected UTC time".to_owned())
 }
 
-fn within(directory: &Path, input: &Path) -> Result<PathBuf, String> {
+pub(crate) fn within(directory: &Path, input: &Path) -> Result<PathBuf, String> {
     let path = directory
         .join(input)
         .canonicalize()

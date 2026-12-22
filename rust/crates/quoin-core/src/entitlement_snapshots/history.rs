@@ -76,6 +76,13 @@ impl History {
         Ok(())
     }
 
+    /// A source of a supplied export, of any tenant, that is not expected.
+    #[implements("FR-279-AC-10")]
+    pub(crate) fn unexpected_source(&self, expected: &[Source]) -> Option<&Source> {
+        let mut supplied = self.tenants.values().flat_map(BTreeMap::keys);
+        supplied.find(|source| !expected.contains(source))
+    }
+
     /// Validate and add one export, or recognize an exact repeat.
     ///
     /// # Errors

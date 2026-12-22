@@ -1,0 +1,16 @@
+{
+  "schema": "quoin.entitlement-snapshot/v1",
+  "export_id": "database-09",
+  "tenant": "north-reach",
+  "source_authority": "wind-database",
+  "source_kind": "database",
+  "effective_at": "2026-12-21T09:00:00Z",
+  "captured_at": "2026-12-21T09:05:00Z",
+  "fresh_until": "2026-12-22T00:00:00Z",
+  "completeness": "complete",
+  "accounts": [],
+  "memberships": [],
+  "grants": [
+    { "id": "group-read", "grantee": "ix://example/wind-access/DIAGNOSTICS", "asset": { "governed_asset": "ix://example/wind-facility/T7-INVENTORY", "security_asset": "ix://example/wind-facility/T7" }, "action": "read_vibration", "decision": "allow", "effective_at": "2026-12-01T00:00:00Z" }
+  ]
+}

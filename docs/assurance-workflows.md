@@ -43,3 +43,22 @@ requires a separately versioned decision and migration.
 
 Dossier uses retained evidence in authored assurance arguments and discharge
 reports. See the [v0.47.0 migration note](release-notes/v0.47.0.md).
+
+## Show policy questions beside configured access
+
+`quoin policy-analysis access` joins results that you already recorded. For each
+question of a generated set it shows the recorded verdict about the policy text,
+the approved and the configured decision for each person who holds the role, and
+what changed since an earlier point. It runs no analyzer.
+
+```sh
+quoin policy-analysis access --request request.json \
+  --module modules/spec-objects-governance --module modules/spec-objects-security
+```
+
+The verdict and the configured decision are separate statements. A row with a gap
+is incomplete, whatever its verdict: for example, the question set no longer
+matches the records, or nobody supplied the deployed policy text. You state which
+question set the recorded run read; no recorded result proves it. The fields, the
+gaps and the fixed limits are in
+[FR-279](../spec/functional/FR-279-policy-questions-beside-configured-access.md).

@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/quoin/policy-access-v1.schema.json",
+  "title": "Quoin policy access v1",
+  "description": "Recorded answers about a policy text beside approved and configured access (FR-279). A row is matched with other evidence by its qualified role, its qualified asset and its verb.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "policy", "rows", "comparisons", "access", "unmatched", "limits"],
+  "properties": {
+    "schema": { "const": "quoin.policy-access/v1" },
+    "policy": { "$ref": "#/$defs/policy" },
+    "rows": { "type": "array", "items": { "$ref": "#/$defs/row" } },
+    "comparisons": { "type": "array", "items": { "$ref": "#/$defs/comparison" } },
+    "access": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/address" },
+      "additionalProperties": { "$ref": "entitlement-drift-v1.schema.json" }
+    },
+    "unmatched": { "type": "array", "items": { "$ref": "#/$defs/unmatched" } },
+    "limits": {
+      "const": [
+        "resource_type_level", "no_field_level_statement", "granted_access_not_analysed",
+        "other_policy_files_not_analysed", "deployed_schema_not_compared",
+        "cedar_role_membership_not_observed", "comparison_revisions_not_bound",
+        "comparison_covers_every_role", "assignment_scope_not_applied"
+      ]
+    }
+  },
+  "$defs": {
+    "address": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/address" },
+    "instant": { "$ref": "entitlement-snapshot-v1.schema.json#/$defs/instant" },
+    "decision": { "enum": ["allow", "deny", "unknown"] },
+    "gaps": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "no_questions", "questions_differ_from_records", "later_analysis_recorded",
+          "set_and_result_differ", "deployed_policy_not_supplied", "deployed_policy_differs",
+          "deployed_policy_stale", "no_previous_point", "text_change_unknown", "no_result",
+          "no_verdict", "no_comparison", "unresolved_record", "no_role_holder",
+          "role_holders_incomplete", "asset_not_in_exports", "decision_unknown"
+        ]
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suite", "timestamp"],
+      "properties": { "suite": { "type": "string" }, "timestamp": { "type": "string" } }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["principal_type", "action", "resource_type"],
+      "properties": {
+        "principal_type": { "type": "string" },
+        "action": { "type": "string" },
+        "resource_type": { "type": "string" }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "verdict", "counterexamples"],
+      "properties": {
+        "run": { "$ref": "#/$defs/run" },
+        "verdict": {
+          "enum": ["holds", "does_not_hold", "analysis_failed", "unrecognized_output", "unavailable", "timed_out"]
+        },
+        "counterexamples": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "deployed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "source", "observed_at", "fresh_until", "stale", "text"],
+      "properties": {
+        "file": { "type": "string" },
+        "source": { "type": "string" },
+        "observed_at": { "$ref": "#/$defs/instant" },
+        "fresh_until": { "$ref": "#/$defs/instant" },
+        "stale": { "type": "boolean" },
+        "text": { "enum": ["text_equals_analysed_input", "text_differs_from_analysed_input"] }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record", "analysed_input", "analysis", "comparison", "deployed", "previously_deployed",
+        "text_change", "gaps"
+      ],
+      "properties": {
+        "record": { "$ref": "#/$defs/address" },
+        "analysed_input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "basis"],
+          "properties": { "path": { "type": "string" }, "basis": { "const": "caller_statement" } }
+        },
+        "analysis": { "$ref": "#/$defs/run" },
+        "comparison": { "anyOf": [{ "$ref": "#/$defs/run" }, { "type": "null" }] },
+        "deployed": { "anyOf": [{ "$ref": "#/$defs/deployed" }, { "type": "null" }] },
+        "previously_deployed": { "anyOf": [{ "$ref": "#/$defs/deployed" }, { "type": "null" }] },
+        "text_change": { "enum": ["same", "different", "unknown"] },
+        "gaps": { "$ref": "#/$defs/gaps" }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question", "role", "asset", "verb", "environment", "analysis", "comparisons", "holders", "gaps"
+      ],
+      "properties": {
+        "question": { "type": "string" },
+        "role": { "$ref": "#/$defs/address" },
+        "asset": { "$ref": "#/$defs/address" },
+        "verb": { "type": "string" },
+        "environment": { "$ref": "#/$defs/environment" },
+        "analysis": { "anyOf": [{ "$ref": "#/$defs/answer" }, { "type": "null" }] },
+        "comparisons": { "type": "array", "items": { "type": "string" } },
+        "holders": { "type": "array", "items": { "$ref": "#/$defs/holder" } },
+        "gaps": { "$ref": "#/$defs/gaps" }
+      }
+    },
+    "holder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["principal", "current", "previous"],
+      "properties": {
+        "principal": { "$ref": "#/$defs/address" },
+        "current": { "$ref": "#/$defs/holderAccess" },
+        "previous": { "anyOf": [{ "$ref": "#/$defs/holderAccess" }, { "type": "null" }] }
+      }
+    },
+    "holderAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["holds_role", "approved", "configured"],
+      "properties": {
+        "holds_role": { "type": "boolean" },
+        "approved": { "$ref": "#/$defs/decision" },
+        "configured": { "$ref": "#/$defs/decision" }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "environment", "from", "to", "change", "analysis"],
+      "properties": {
+        "id": { "type": "string" },
+        "environment": { "$ref": "#/$defs/environment" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "change": { "enum": ["unchanged", "narrowed", "widened", "widened_and_narrowed", null] },
+        "analysis": { "$ref": "#/$defs/answer" }
+      }
+    },
+    "unmatched": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "environment", "analysis", "reason"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["never_permits", "action_closed", "change_impact"] },
+        "environment": { "$ref": "#/$defs/environment" },
+        "analysis": { "$ref": "#/$defs/answer" },
+        "reason": {
+          "enum": ["question_not_in_set", "other_question_kind", "other_source_paths", "environment_not_asked"]
+        }
+      }
+    }
+  }
+}

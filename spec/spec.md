@@ -220,6 +220,7 @@ index; the files are authoritative.
 
 - [FR-275](./functional/FR-275-generate-never-permits-questions-from-authored-policy-mappings.md) — generate stable never-permits questions from authored mappings.
 - [FR-276](./functional/FR-276-record-policy-analysis-results-as-evidence.md) — adapt analyzer question results into Quoin evidence.
+- [FR-279](./functional/FR-279-policy-questions-beside-configured-access.md) — report policy questions beside configured access.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

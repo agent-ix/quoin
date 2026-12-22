@@ -1,0 +1,6 @@
+namespace Wind {
+  entity Role;
+  entity User in [Role];
+  entity Turbine;
+  action "read_vibration", "dispatch" appliesTo { principal: [User], resource: [Turbine] };
+}

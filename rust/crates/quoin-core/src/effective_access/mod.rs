@@ -13,14 +13,15 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Direction, PathWitness, Record, ReportStatus};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub(crate) use types::read_time;
 pub use types::{
     AccessDecision, AccessError, AccessQuery, AccessReport, AccessRequest, Action,
     AdministrativeAction, Candidate, CandidateOutcome, ConditionInput, Decision, DecisionInput,
-    Reason,
+    Reason, read_address, read_limits,
 };
-pub(crate) use types::{read_address, read_time};
 
-use self::policy::{Conditions, Policy, has_approvals, permission_verb};
+pub(crate) use self::policy::group_in_tenant;
+use self::policy::{Conditions, Policy, active, has_approvals, permission_verb};
 use self::walk::{
     APPROVAL, ASSET, ASSIGNMENT_SCOPE, ASSIGNMENT_SUBJECT, DELEGATE, DELEGATION_SCOPE,
     DELEGATION_SOURCE, GRANT_RECIPIENT, GRANT_SCOPE, RESOURCE, SUBJECTS, Walk, administration,
@@ -35,8 +36,7 @@ type Decisions = BTreeMap<(Address, Address, Action), Vec<Candidate>>;
 #[implements("FR-268-AC-1", "FR-268-AC-5", "FR-268-AC-7")]
 pub fn evaluate(corpus: &Corpus, request: &AccessRequest) -> Result<AccessReport, AccessError> {
     let conditions = validate(corpus, request)?;
-    let as_of = OffsetDateTime::parse(request.as_of.as_str(), &Rfc3339)
-        .map_err(|_| AccessError::InvalidRequest("invalid evaluation time"))?;
+    let as_of = instant(request)?;
     let mut walk = Walk::new(corpus, request);
     let paths = walk.primary()?;
     let approvals_complete = gather_support(&mut walk, &paths)?;
@@ -58,6 +58,59 @@ pub fn evaluate(corpus: &Corpus, request: &AccessRequest) -> Result<AccessReport
         }
     }
     Ok(report(walk, decisions))
+}
+
+fn instant(request: &AccessRequest) -> Result<OffsetDateTime, AccessError> {
+    OffsetDateTime::parse(request.as_of.as_str(), &Rfc3339)
+        .map_err(|_| AccessError::InvalidRequest("invalid evaluation time"))
+}
+
+/// The subjects that approved assignments give one role.
+pub(crate) struct RoleSubjects {
+    /// Principals and groups, those of an unknown assignment included.
+    pub(crate) subjects: BTreeSet<Address>,
+    /// Whether every assignment is decided and the search was exhaustive.
+    pub(crate) complete: bool,
+}
+
+/// Find the subjects of one role at the instant of `request`. The seed of its
+/// query, the tenant of a group and the asset scope of an assignment are not
+/// used.
+///
+/// # Errors
+/// Returns an error for an invalid instant or a path request Quire declines.
+#[implements("FR-279-AC-9")]
+pub(crate) fn role_subjects(
+    corpus: &Corpus,
+    request: &AccessRequest,
+    role: &Address,
+) -> Result<RoleSubjects, AccessError> {
+    let as_of = instant(request)?;
+    let mut walk = Walk::new(corpus, request);
+    let assignments = walk.assignments(role)?;
+    let mut complete = walk.support(assignments.clone(), ASSIGNMENT_SUBJECT.reversed())?
+        && walk.gaps.is_empty()
+        && walk.truncation.is_empty();
+    let mut subjects = BTreeSet::new();
+    for assignment in &assignments {
+        let named: Vec<_> = walk
+            .supports
+            .get(assignment)
+            .into_iter()
+            .flatten()
+            .filter_map(|path| Some(path.hops.last()?.reached.clone()))
+            .collect();
+        let outcome = active(corpus.record(assignment), as_of);
+        complete &= !named.is_empty()
+            && matches!(
+                outcome,
+                CandidateOutcome::Allow | CandidateOutcome::Inapplicable
+            );
+        if outcome != CandidateOutcome::Inapplicable {
+            subjects.extend(named);
+        }
+    }
+    Ok(RoleSubjects { subjects, complete })
 }
 
 fn validate<'a>(

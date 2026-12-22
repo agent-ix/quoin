@@ -20,7 +20,7 @@ const SUMMARY_FORMAT: &str = "filament.monitor-summary/1";
 const EVENT_FORMAT: &str = "filament.monitor-event/1";
 const END_LINE: &str = r#"{"end":true}"#;
 /// The spec-objects-security FR-023 categories, which FR-055 matches exactly.
-const CATEGORIES: [&str; 3] = ["health", "personal", "financial"];
+const CATEGORIES: [&str; 4] = ["health", "personal", "financial", "physical_operation"];
 
 fn refuse(message: impl Into<String>) -> EvidenceError {
     EvidenceError::adapter("fsl-monitor", message)

@@ -161,6 +161,26 @@ fn timestamp(value: &Value) -> Option<OffsetDateTime> {
     }
 }
 
+/// Whether an assignment is active, by the date rule of an operational path.
+#[implements("FR-279-AC-9")]
+pub(super) fn active(record: Option<&Record>, as_of: OffsetDateTime) -> CandidateOutcome {
+    let mut assessment = Assessment::new(CandidateOutcome::Allow);
+    match record {
+        Some(record) => assessment.validity(record, as_of),
+        None => assessment.unknown(Reason::InvalidTime),
+    }
+    assessment.outcome
+}
+
+/// Whether access can pass through an approved group, by the tenant rule of an
+/// operational path.
+#[implements("FR-279-AC-9")]
+pub(crate) fn group_in_tenant(group: &Record, tenant: &str) -> CandidateOutcome {
+    let mut assessment = Assessment::new(CandidateOutcome::Allow);
+    assessment.tenant(group, tenant);
+    assessment.outcome
+}
+
 pub(super) struct Policy<'a, 'b> {
     pub walk: &'a Walk<'b>,
     pub as_of: OffsetDateTime,

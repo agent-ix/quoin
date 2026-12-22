@@ -34,7 +34,8 @@ pub const QUESTION_SET_FILE: &str = "question-set.json";
 pub const MAX_QUESTIONS: usize = 256;
 
 const QUESTION_SET_PROTOCOL: &str = "authorization-policy-analysis-question-set/v1";
-const STAGED_POLICY: &str = "inputs/application.cedar";
+/// The staged application policy in the output directory.
+pub const STAGED_POLICY: &str = "inputs/application.cedar";
 
 type Result<T> = std::result::Result<T, PolicyQuestionError>;
 
@@ -237,6 +238,22 @@ impl QuestionPlan {
         files.insert(QUESTION_SET_FILE.to_owned(), document);
         Ok(files)
     }
+}
+
+/// Whether a directory still holds exactly the questions that this plan makes.
+/// The two staged Cedar files are not compared: they are not decided here.
+///
+/// # Errors
+///
+/// [`PolicyQuestionRefusal::InvalidQuestionSet`] when the plan is no valid set.
+#[implements("FR-279-AC-5")]
+pub fn same_questions(plan: QuestionPlan, files: &OutputFiles) -> Result<bool> {
+    let decided = |path: &str| path == QUESTION_SET_FILE || path.starts_with("policies/");
+    let mut planned = plan.into_files(Vec::new(), Vec::new())?;
+    planned.retain(|path, _| decided(path));
+    Ok(planned
+        .iter()
+        .eq(files.iter().filter(|(path, _)| decided(path))))
 }
 
 /// Refuse a category that no classification can have: it would match nothing,

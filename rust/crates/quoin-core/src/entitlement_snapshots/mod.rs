@@ -81,6 +81,7 @@ pub enum SnapshotError {
 }
 
 /// Earlier approved and observed evidence to compare with the current point.
+#[derive(Clone, Copy)]
 pub struct PreviousPoint<'inputs> {
     /// Earlier evaluation instant.
     pub as_of: &'inputs UtcTime,
@@ -93,6 +94,7 @@ pub struct PreviousPoint<'inputs> {
 }
 
 /// Inputs common to a historical query and its optional earlier point.
+#[derive(Clone, Copy)]
 pub struct Comparison<'inputs> {
     /// Published module roots or another explicitly selected module set.
     pub modules: &'inputs ModuleSelection,

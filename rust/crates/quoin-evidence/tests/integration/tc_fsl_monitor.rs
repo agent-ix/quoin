@@ -80,11 +80,11 @@ fn each_clause_category_maps_to_its_own_outcome() {
     );
 }
 
-/// The FR-055 classifications that are not refused.
+/// The FR-055 classifications: each category and none, and nothing else.
 #[trace("FR-277-AC-5")]
 #[test]
 fn an_empty_classification_and_every_category_are_accepted() {
-    for category in ["", "health", "personal", "financial"] {
+    let check = |category: &str| {
         let string = |text: &str| json!({ "kind": "string", "text": text });
         let line = json!({
             "observation": { "sample": {
@@ -93,6 +93,14 @@ fn an_empty_classification_and_every_category_are_accepted() {
             }},
             "stamp": "0",
         });
-        validate_monitor_log(&format!("{line}\n{{\"end\":true}}\n")).unwrap();
+        validate_monitor_log(&format!("{line}\n{{\"end\":true}}\n"))
+    };
+    for category in ["", "health", "personal", "financial", "physical_operation"] {
+        check(category).unwrap();
     }
+    let refused = check("physical").unwrap_err().to_string();
+    assert!(
+        refused.contains("line 1 classification \"physical\""),
+        "{refused}"
+    );
 }
