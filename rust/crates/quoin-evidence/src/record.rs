@@ -12,12 +12,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use quoin_finding_types::{UnbackedReason, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
-use crate::origin::{SourceState, count};
+use crate::origin::{SourceState, count_keeping};
 use crate::paths::{RUNS_DIR, record_path};
 use crate::source::EvidenceSource;
 use crate::store::{
@@ -189,13 +190,14 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         .collect::<Result<Vec<_>, _>>()?;
     // The suite's newest run decides again for each of its stored tests. The rule
     // keeps a test that failed in it, and `bind` puts back one that it connects.
-    // A criterion whose tag may be in an unread file keeps every test.
+    // A criterion whose tag may be in an unread file keeps every test, and a test
+    // whose own file is unread stays too.
     if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
-        let (decided, mut kept): (Vec<_>, Vec<_>) = bindings
-            .into_iter()
-            .partition(|binding| state.is_complete(binding.obligation.as_str()));
-        kept.extend(count(decided, std::slice::from_ref(&run), state).bindings);
-        bindings = kept;
+        let is_undecided = |test: &UnbackedTest| {
+            test.reason == UnbackedReason::SourceUnreadable || !state.is_complete(&test.obligation)
+        };
+        let run = std::slice::from_ref(&run);
+        bindings = count_keeping(bindings, run, state, is_undecided).bindings;
     }
     let mut bound = Vec::new();
 
@@ -213,14 +215,15 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         {
             bound.push(obligation.clone());
         }
-        let origins = symbols
-            .iter()
-            .filter_map(|symbol| {
-                let was = state.stored_origin(id, symbol, &run, &before, &newest);
-                let now = state.origin_at_recording(id, symbol, &run.entries, was, is_replay)?;
-                Some((symbol.clone(), now))
-            })
-            .collect();
+        let (mut origins, mut files) = (BTreeMap::new(), BTreeMap::new());
+        for symbol in &symbols {
+            let was = state.stored_test(id, symbol, &run, &before, &newest);
+            let now = state.at_recording(id, symbol, &run.entries, was, is_replay);
+            origins.extend(now.origin.map(|origin| (symbol.clone(), origin)));
+            if !now.files.is_empty() {
+                files.insert(symbol.clone(), now.files);
+            }
+        }
         let outcome = bind(
             &bindings,
             &Binding {
@@ -228,6 +231,7 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
                 suite: request.suite.clone(),
                 symbols,
                 origins,
+                files,
                 lineage: request.lineage.clone(),
             },
         );

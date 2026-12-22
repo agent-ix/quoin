@@ -59,6 +59,7 @@ fn bind(obligation: &str, suite: &str, lineage: Option<EvidenceLineage>) -> Bind
         suite: SuiteId::new(suite),
         symbols: vec![SymbolId::new(format!("{suite}::t"))],
         origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage,
     }
 }

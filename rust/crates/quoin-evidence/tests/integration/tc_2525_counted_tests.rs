@@ -11,10 +11,10 @@
     reason = "test fixtures deliberately panic to report a failed store contract"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
-use quoin_evidence::origin::{SourceState, count};
+use quoin_evidence::origin::{SourceState, StoredTest, count};
 use quoin_evidence::record::{
     RecordRequest, record_run_with_analysis_projection, record_run_with_coverage_matrix,
 };
@@ -108,8 +108,16 @@ fn bound(origin: Option<SymbolOrigin>) -> Binding {
             .map(|origin| (SymbolId::new("works"), origin))
             .into_iter()
             .collect(),
+        files: BTreeMap::new(),
         lineage: None,
     }
+}
+
+/// The same binding, with the files in which the last recording found the test.
+fn found_in(mut binding: Binding, files: &[&str]) -> Binding {
+    let files = files.iter().map(|file| (*file).to_owned()).collect();
+    binding.files.insert(SymbolId::new("works"), files);
+    binding
 }
 
 /// What the rule says, in the words of the table's last column. A failed test
@@ -174,6 +182,13 @@ fn the_rule_gives_the_result_of_the_one_row_that_fits() {
                             reason => (false, Some(reason.to_owned())),
                         };
                         assert_eq!((is_counted, listed), expected, "{cells:?}");
+                        // A file without the id matters for the test last found in it.
+                        if unreadable == "yes" && ["tagged", "untagged"].contains(&stored) {
+                            let state = source(now, elsewhere, false);
+                            let binding = found_in(bound(origin(stored)), &["tests/unread.rs"]);
+                            let by_file = verdict(binding, &runs, &state);
+                            assert_eq!(by_file, expected, "{cells:?} by its file");
+                        }
                     }
                 }
             }
@@ -317,7 +332,14 @@ fn a_recording_stores_the_origin_of_each_state() {
         for elsewhere in YES_NO {
             let next = |now, unreadable| {
                 let state = source(now, elsewhere, unreadable);
-                state.origin_at_recording(ID, &SymbolId::new("works"), &results, before, false)
+                let before = StoredTest {
+                    origin: before,
+                    files: BTreeSet::new(),
+                };
+                let works = SymbolId::new("works");
+                state
+                    .at_recording(ID, &works, &results, before, false)
+                    .origin
             };
             let gone = match (before, elsewhere) {
                 (Some(Tagged | LostTagged), _) => LostTagged,
@@ -350,7 +372,8 @@ fn each_test_of_a_binding_has_its_own_origin() {
         serde_json::to_value(read_bindings(&store).expect("the store reads")).expect("JSON"),
         json!({"schemaVersion": 1, "bindings": [{
             "obligation": ID, "suite": SUITE, "symbols": ["generated", "works"],
-            "origins": {"generated": "absent-criterion-tagged", "works": "tagged"}
+            "origins": {"generated": "absent-criterion-tagged", "works": "tagged"},
+            "files": {"works": [HERE]}
         }]})
     );
 }
@@ -727,9 +750,169 @@ fn an_unread_file_matters_for_the_criteria_it_may_hold() {
                 "{text}"
             ),
             Some(files) => {
-                let end = format!("({files}); make each file readable or exclude it");
+                let end = format!(
+                    "({files}); make each file readable, or exclude one that holds neither"
+                );
                 assert!(text.ends_with(&end), "{text}");
             }
         }
+    }
+}
+
+/// A source that holds `works` in `files` and could not read `hidden`, none of
+/// which holds the criterion's id.
+fn holding(files: &[&str], hidden: &[&str]) -> SourceState {
+    let mut state = SourceState::default();
+    for file in files {
+        state.add_test(file, "works");
+    }
+    let hidden: Vec<_> = hidden.iter().map(|file| unread(file, Some(&[]))).collect();
+    state.set_scanned(&hidden);
+    state
+}
+
+/// The origin and the files of `works` that the store holds for `suite`.
+fn held(store: &MemoryEvidence, suite: &str) -> (Option<SymbolOrigin>, Vec<String>) {
+    let bindings = read_bindings(store).expect("the store reads").bindings;
+    let binding = bindings.iter().find(|it| it.suite.as_str() == suite);
+    let binding = binding.expect("the suite is bound");
+    let works = SymbolId::new("works");
+    let files = binding.files.get(&works).into_iter().flatten().cloned();
+    (binding.origins.get(&works).copied(), files.collect())
+}
+
+/// A recording stores the files that hold the test. While one of them is unread
+/// and nothing holds the test, a recording keeps the origin and the files.
+#[trace("FR-030-AC-47", "FR-030-AC-49")]
+#[test]
+fn a_recording_stores_the_files_in_which_it_found_a_test() {
+    use SymbolOrigin::{Lost, Untagged};
+    const THERE: &str = "tests/b.rs";
+    for (label, at_first, later, expected) in [
+        (
+            "its file is unread",
+            holding(&[HERE], &[]),
+            holding(&[], &[HERE]),
+            (Untagged, &[HERE][..]),
+        ),
+        (
+            "another file is unread",
+            holding(&[HERE], &[]),
+            holding(&[], &[THERE]),
+            (Lost, &[]),
+        ),
+        (
+            "moved between two readable files",
+            holding(&[HERE], &[]),
+            holding(&[THERE], &[]),
+            (Untagged, &[THERE]),
+        ),
+        (
+            "one of two files is unread, and the other holds the test",
+            holding(&[HERE, THERE], &[]),
+            holding(&[THERE], &[HERE]),
+            (Untagged, &[THERE]),
+        ),
+    ] {
+        for suite in [SUITE, "SUITE-2"] {
+            let mut store = MemoryEvidence::new();
+            record_in(&mut store, (SUITE, 1), None, &at_first);
+            record_in(&mut store, (suite, 2), None, &later);
+            let (origin, files) = held(&store, suite);
+            assert_eq!(origin, Some(expected.0), "{label}, {suite}");
+            assert_eq!(files, expected.1, "{label}, {suite}");
+        }
+    }
+
+    // The result names the file of the test that ran.
+    let mut store = MemoryEvidence::new();
+    let both = holding(&[HERE, THERE], &[]);
+    record_in(&mut store, (SUITE, 1), Some(THERE), &both);
+    assert_eq!(held(&store, SUITE).1, [THERE]);
+    record_in(&mut store, (SUITE, 2), Some("tests/old.rs"), &both);
+    assert_eq!(held(&store, SUITE).1, [HERE, THERE]);
+
+    // A run older than the newest removes no test, and the lost one has no files.
+    let mut store = MemoryEvidence::new();
+    record_in(&mut store, (SUITE, 2), None, &holding(&[HERE], &[]));
+    record_in(&mut store, (SUITE, 1), None, &holding(&[], &[]));
+    assert_eq!(held(&store, SUITE), (Some(Lost), Vec::new()));
+
+    // A later run without the test does not remove it while its file is unread.
+    let mut store = MemoryEvidence::new();
+    record_in(&mut store, (SUITE, 1), None, &holding(&[HERE], &[]));
+    let before = held(&store, SUITE);
+    record(&mut store, 2, &["other"], &holding(&[], &[HERE]));
+    assert_eq!(held(&store, SUITE), before);
+    record(&mut store, 3, &["other"], &holding(&[], &[]));
+    assert!(!stored(&store).contains_key("works"));
+}
+
+/// Recording a stored run again leaves the files as they are, also when the store
+/// has none.
+#[trace("FR-030-AC-48")]
+#[test]
+fn a_replay_changes_no_files() {
+    let mut store = MemoryEvidence::new();
+    record_in(&mut store, (SUITE, 1), None, &holding(&[HERE], &[]));
+    let before = held(&store, SUITE);
+    assert_eq!(before.1, [HERE]);
+    for state in [
+        holding(&["tests/b.rs"], &[]),
+        holding(&[], &[HERE]),
+        holding(&[], &[]),
+    ] {
+        record_in(&mut store, (SUITE, 1), None, &state);
+        assert_eq!(held(&store, SUITE), before);
+    }
+
+    let mut old = MemoryEvidence::new();
+    record_in(&mut old, (SUITE, 1), None, &SourceState::default());
+    record_in(&mut old, (SUITE, 1), None, &source("tagged", "no", false));
+    let expected = (Some(SymbolOrigin::Tagged), Vec::new());
+    assert_eq!(held(&old, SUITE), expected);
+}
+
+/// The unread file is named when the stored test was last found in it. A store
+/// without files, or a test that another file still holds, reads as without it.
+#[trace("FR-030-AC-46", "FR-030-AC-49", "FR-032-AC-32")]
+#[test]
+fn an_unread_file_matters_for_the_test_last_found_in_it() {
+    const THERE: &str = "tests/b.rs";
+    let untagged = || bound(Some(SymbolOrigin::Untagged));
+    let removed = Some("withdrawn: test-removed".to_owned());
+    let unreadable = Some("not evaluated: source-unreadable".to_owned());
+    let runs = [run(vec![RunEntry::new("works", Outcome::Pass)])];
+    for (label, binding, state, expected) in [
+        (
+            "its file",
+            found_in(untagged(), &[HERE]),
+            holding(&[], &[HERE, THERE]),
+            (false, unreadable),
+        ),
+        (
+            "a store without files",
+            untagged(),
+            holding(&[], &[HERE]),
+            (false, removed.clone()),
+        ),
+        (
+            "its file is deleted",
+            found_in(untagged(), &[HERE]),
+            holding(&[], &[THERE]),
+            (false, removed),
+        ),
+        (
+            "another of its files holds it",
+            found_in(untagged(), &[HERE, THERE]),
+            holding(&[THERE], &[HERE]),
+            (true, None),
+        ),
+    ] {
+        if label == "its file" {
+            let counted = count(vec![binding.clone()], &runs, &state);
+            assert_eq!(counted.unbacked[0].unread, HERE);
+        }
+        assert_eq!(verdict(binding, &runs, &state), expected, "{label}");
     }
 }

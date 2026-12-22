@@ -265,6 +265,7 @@ fn record_scan(
                         // the evidence.
                         symbols: Vec::new(),
                         origins: BTreeMap::new(),
+                        files: BTreeMap::new(),
                         lineage: request.lineage.clone(),
                     },
                 );

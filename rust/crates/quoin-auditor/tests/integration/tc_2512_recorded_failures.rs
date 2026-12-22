@@ -72,6 +72,7 @@ fn bind(suite: &str, symbol: &str) -> Binding {
         suite: SuiteId::new(suite),
         symbols: vec![SymbolId::new(symbol)],
         origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }

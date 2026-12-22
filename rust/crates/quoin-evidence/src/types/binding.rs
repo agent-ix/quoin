@@ -3,7 +3,7 @@
 
 //! The binding graph.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +87,10 @@ pub struct Binding {
     /// The origin of each symbol that has a known one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub origins: BTreeMap<SymbolId, SymbolOrigin>,
+    /// The source files, relative to the project root, in which the last recording
+    /// found each symbol.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<SymbolId, BTreeSet<String>>,
     /// Separation facts, for profile-selected independence checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<EvidenceLineage>,

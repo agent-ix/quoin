@@ -38,8 +38,8 @@ const LOST: &str = "SUITE-1:works is not evaluated: the test left the source bef
 const LOST_REMEDY: &str =
     "; record a run without it, or give it the tag and a name that is in the source";
 const NOT_RECORDED: &str = "SUITE-1:works is not evaluated: the store does not say";
-const UNREADABLE: &str = "SUITE-1:works is not evaluated: the test was not found and an unread file may hold the criterion's tag (tests/a.rs); make each file readable or exclude it";
-const UNREADABLE_STRAY: &str = "SUITE-1:works is not evaluated: the test was not found and an unread file may hold the criterion's tag (tests/stray.rs);";
+const UNREADABLE: &str = "SUITE-1:works is not evaluated: the test was not found and an unread file may hold it or the criterion's tag (tests/a.rs); make each file readable, or exclude one that holds neither";
+const UNREADABLE_STRAY: &str = "SUITE-1:works is not evaluated: the test was not found and an unread file may hold it or the criterion's tag (tests/stray.rs);";
 const SKIPPED: &str = "SUITE-1:works[case-1] is not evaluated: the store does not say whether the test was in the source; the newest run skipped it, so it needs a run in which it passes";
 const FAILED_WITHOUT_TAG: &str = "SUITE-1:works failed and stays until its suite is recorded";
 const BOUND: &str = "bound by SUITE-1 (run 2026-12-22T00:00:01Z)";
@@ -76,12 +76,14 @@ enum Step {
     RecordBare(u32, &'static [(&'static str, &'static str)]),
     /// The same for a second suite.
     Other(u32, &'static [(&'static str, &'static str)]),
-    /// The stored origins are dropped, as in a store of an earlier version.
+    /// The stored origins and files are dropped, as in a store of an earlier version.
     ForgetOrigins,
+    /// The stored files are dropped, and the origins are not.
+    ForgetFiles,
 }
 use Step::{
-    Delete, ForgetOrigins, Garble, Move, Other, PassIn, Record, RecordBare, RecordCase, Row,
-    Source, Stray, Twin,
+    Delete, ForgetFiles, ForgetOrigins, Garble, Move, Other, PassIn, Record, RecordBare,
+    RecordCase, Row, Source, Stray, Twin,
 };
 
 const PASS: &[(&str, &str)] = &[("works", "pass")];
@@ -563,6 +565,71 @@ const STORIES: &[Story] = &[
         name: "tag removed, and the file cannot be read any more",
         steps: &[Source(TAGGED), Record(1, PASS), Source(UNTAGGED), Garble],
         status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "never tagged, its file cannot be read",
+        steps: &[Source(UNTAGGED), Record(1, PASS), Garble],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "never tagged, its file cannot be read, recorded again",
+        steps: &[
+            Source(UNTAGGED),
+            Record(1, PASS),
+            Garble,
+            Record(2, PASS),
+            Record(3, PASS),
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "never tagged, its file could not be read for a while",
+        steps: &[
+            Source(UNTAGGED),
+            Record(1, PASS),
+            Garble,
+            Record(2, PASS),
+            Source(UNTAGGED),
+        ],
+        status: "bound",
+        detail: BOUND_BY_2,
+    },
+    Story {
+        name: "never tagged, its file could not be read and is deleted",
+        steps: &[
+            Source(UNTAGGED),
+            Record(1, PASS),
+            Garble,
+            Record(2, PASS),
+            Delete,
+        ],
+        status: "undischarged",
+        detail: TEST_REMOVED,
+    },
+    Story {
+        name: "never tagged, deleted instead, recorded again",
+        steps: &[Source(UNTAGGED), Record(1, PASS), Delete, Record(2, PASS)],
+        status: "undischarged",
+        detail: LOST,
+    },
+    Story {
+        name: "store without files, its file cannot be read",
+        steps: &[Source(UNTAGGED), Record(1, PASS), ForgetFiles, Garble],
+        status: "undischarged",
+        detail: TEST_REMOVED,
+    },
+    Story {
+        name: "stated limit: moved into a file that cannot be read",
+        steps: &[
+            Source(UNTAGGED),
+            Record(1, PASS),
+            Delete,
+            Stray(b"#[test]\nfn works() {} // \xff\n"),
+        ],
+        status: "undischarged",
         detail: TEST_REMOVED,
     },
     Story {
@@ -649,19 +716,21 @@ fn play(steps: &[Step]) -> Fixture {
                 )
                 .unwrap();
             }
-            ForgetOrigins => forget_origins(&fixture),
+            ForgetOrigins => forget(&fixture, &["origins", "files"]),
+            ForgetFiles => forget(&fixture, &["files"]),
         }
     }
     fixture
 }
 
-fn forget_origins(fixture: &Fixture) {
+/// The first binding of the store loses these members.
+fn forget(fixture: &Fixture, members: &[&str]) {
     let store = fixture.repo.path().join("spec/evidence/bindings.json");
     let mut stored: Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
-    stored["bindings"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("origins");
+    let binding = stored["bindings"][0].as_object_mut().unwrap();
+    for member in members {
+        binding.remove(*member);
+    }
     fs::write(&store, stored.to_string()).unwrap();
 }
 
@@ -757,6 +826,37 @@ fn a_partly_recorded_suite_keeps_the_tests_that_are_still_there() {
     let store: Value = serde_json::from_slice(&store).unwrap();
     assert_eq!(store["bindings"][0]["symbols"], json!(["other"]));
     assert_eq!(store["bindings"][0]["origins"], json!({"other": "tagged"}));
+}
+
+/// The stored files are relative to the project root, so the store says the same in
+/// another checkout, whichever way the project was named.
+#[trace("FR-030-AC-47", "FR-030-AC-49")]
+#[test]
+fn the_stored_files_work_in_another_checkout() {
+    let first = play(&[Source(UNTAGGED), Record(1, PASS)]);
+    let root = first.repo.path().to_str().unwrap();
+    let results = r#"{"entries":[{"symbol":"works","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
+    fs::write(first.repo.path().join("results.json"), results).unwrap();
+    let mut record = vec!["evidence", "record", "--module", root, "--suite", "SUITE-1"];
+    record.extend(["--adapter", "entries", "--tool", "t 1.0.0"]);
+    record.extend(["--timestamp", "2026-12-22T00:00:02Z"]);
+    record.extend(["--results", "results.json"]);
+    let store = first.repo.path().join("spec/evidence");
+    for is_absolute in [false, true] {
+        if is_absolute {
+            let output = first.quoin(&record);
+            assert!(output.status.success(), "{output:?}");
+        }
+        let stored = fs::read(store.join("bindings.json")).unwrap();
+        let stored: Value = serde_json::from_slice(&stored).unwrap();
+        let files = &stored["bindings"][0]["files"];
+        assert_eq!(files, &json!({"works": ["tests/a.rs"]}), "{is_absolute}");
+    }
+
+    let second = play(&[Source(UNTAGGED), Garble]);
+    fs::rename(store, second.repo.path().join("spec/evidence")).unwrap();
+    let text = matrix(&second).1;
+    assert!(text.contains(UNREADABLE), "{text}");
 }
 
 /// A file that cannot be read is named by each command that would miss its tests.
@@ -931,7 +1031,7 @@ fn a_nextest_report_in_an_old_store_needs_one_new_recording() {
         matrix(&fixture)
     };
     assert_eq!(record(1).0["evidence_status"], "bound");
-    forget_origins(&fixture);
+    forget(&fixture, &["origins", "files"]);
     let (criterion, text) = matrix(&fixture);
     assert_eq!(criterion["evidence_status"], "undischarged", "{text}");
     assert!(

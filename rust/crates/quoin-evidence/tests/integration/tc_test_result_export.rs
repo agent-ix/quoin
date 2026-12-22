@@ -79,6 +79,7 @@ fn binding(obligation: &str, suite: &str, symbols: &[&str]) -> Binding {
             .map(|symbol| SymbolId::new(*symbol))
             .collect(),
         origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }

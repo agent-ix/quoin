@@ -43,6 +43,7 @@ fn binding(suite: &str, actor: &str) -> Binding {
         suite: SuiteId::new(suite),
         symbols: vec![SymbolId::new(format!("{suite}::evidence"))],
         origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: Some(EvidenceLineage {
             actor: Some(actor.to_owned()),
             ..EvidenceLineage::default()

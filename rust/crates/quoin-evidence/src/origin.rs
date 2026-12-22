@@ -41,6 +41,17 @@ pub struct SourceState {
     /// The criteria whose list of carriers may be incomplete, each with the unread
     /// files that may hold its tag. [`EVERY`] stands for all of them.
     partial: BTreeMap<String, BTreeSet<String>>,
+    /// Every unread file.
+    unread: BTreeSet<String>,
+}
+
+/// What the store holds about one test of a criterion.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoredTest {
+    /// What the source said about the test when its result was recorded.
+    pub origin: Option<SymbolOrigin>,
+    /// The files in which the last recording found the test.
+    pub files: BTreeSet<String>,
 }
 
 /// Where a named test is.
@@ -98,6 +109,7 @@ impl SourceState {
     pub fn set_scanned(&mut self, unread: &[UnreadableSource]) {
         self.is_walked = true;
         for file in unread {
+            self.unread.insert(file.path.clone());
             let every = || BTreeSet::from([EVERY.to_owned()]);
             for criterion in file.criteria.clone().unwrap_or_else(every) {
                 let files = self.partial.entry(criterion).or_default();
@@ -113,10 +125,13 @@ impl SourceState {
         self.is_walked && !is_partial(criterion) && !is_partial(EVERY)
     }
 
-    /// The unread files that may hold the criterion's tag, for a reader.
-    fn unread_files(&self, criterion: &str) -> String {
-        let files = [criterion, EVERY].map(|key| self.partial.get(key));
-        first_files(files.into_iter().flatten().flatten().map(String::as_str))
+    /// The unread files that may hold the criterion's tag, or a test that was last
+    /// found in `files`, for a reader.
+    fn unread_files(&self, criterion: &str, files: &BTreeSet<String>) -> String {
+        let tags = [criterion, EVERY].map(|key| self.partial.get(key));
+        let tags = tags.into_iter().flatten().flatten();
+        let all: BTreeSet<&String> = tags.chain(self.unread.intersection(files)).collect();
+        first_files(all.into_iter().map(String::as_str))
     }
 
     /// Where `test` is now, given the files its results name.
@@ -142,40 +157,55 @@ impl SourceState {
         }
     }
 
-    /// The origin to store for a test bound at this recording.
+    /// What to store for a test bound at this recording.
     ///
-    /// `entries` are the results being recorded, `before` is the stored origin,
-    /// and `is_replay` says that the store already held this run.
+    /// `entries` are the results being recorded, `before` is what the store holds,
+    /// and `is_replay` says that the store already held this run. A test that is
+    /// found gets the files that hold it; one whose origin stays keeps its files.
     #[implements("FR-030-AC-47", "FR-030-AC-48", "FR-030-AC-49")]
     #[must_use]
-    pub fn origin_at_recording(
+    pub fn at_recording(
         &self,
         criterion: &str,
         test: &SymbolId,
         entries: &[RunEntry],
-        before: Option<SymbolOrigin>,
+        before: StoredTest,
         is_replay: bool,
-    ) -> Option<SymbolOrigin> {
+    ) -> StoredTest {
         use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
         let results = entries.iter().filter(|entry| entry.symbol == *test);
-        let now = self.locate(criterion, test.as_str(), paths_of(results).as_ref());
+        let paths = paths_of(results);
+        let now = self.locate(criterion, test.as_str(), paths.as_ref());
+        let StoredTest { origin, files } = before;
         if is_replay {
-            return before.or((now == Now::Tagged).then_some(Tagged));
+            let origin = origin.or((now == Now::Tagged).then_some(Tagged));
+            return StoredTest { origin, files };
         }
-        match (now, before) {
+        let is_unread = !files.is_disjoint(&self.unread);
+        let origin = match (now, origin) {
             (Now::Tagged, _) | (Now::Untagged, Some(Tagged | LostTagged)) => Some(Tagged),
             (Now::Untagged, _) => Some(Untagged),
-            (Now::NotTagged, _) => before,
-            (Now::Gone, _) if !self.is_complete(criterion) => before,
+            (Now::NotTagged, _) => origin,
+            (Now::Gone, _) if is_unread || !self.is_complete(criterion) => origin,
             (Now::Gone, Some(Tagged | LostTagged)) => Some(LostTagged),
             (Now::Gone, Some(Untagged | Lost)) => Some(Lost),
             (Now::Gone, _) if self.carriers.contains_key(criterion) => Some(AbsentCriterionTagged),
             (Now::Gone, _) => Some(Absent),
+        };
+        let mut held = self.tests.get(test.as_str()).cloned().unwrap_or_default();
+        let is_named = |file: &String| paths.iter().any(|it| it.contains(file.as_str()));
+        if held.iter().any(is_named) {
+            held.retain(is_named);
         }
+        let files = match origin {
+            Some(Tagged | Untagged) if held.is_empty() => files,
+            _ => held,
+        };
+        StoredTest { origin, files }
     }
 
-    /// The origin that `stored` holds for `test` before `run` is recorded, the
-    /// strictest when several suites hold one.
+    /// What `stored` holds for `test` before `run` is recorded: the strictest origin
+    /// when several suites hold one, and the files of all of them.
     ///
     /// `newest` are the newest runs of the suites in `stored`. The origin of another
     /// suite is left out when it says that the test was never in the source, or when
@@ -183,14 +213,14 @@ impl SourceState {
     /// side. A stored test whose results name no file is one that carries the
     /// criterion.
     #[implements("FR-030-AC-47")]
-    pub(crate) fn stored_origin(
+    pub(crate) fn stored_test(
         &self,
         criterion: &str,
         test: &SymbolId,
         run: &RunRecord,
         stored: &[Binding],
         newest: &[RunRecord],
-    ) -> Option<SymbolOrigin> {
+    ) -> StoredTest {
         let files = |places: &Places| places.get(test.as_str()).cloned().unwrap_or_default();
         let held = files(&self.tests);
         let here = paths_in(&run.entries, test).unwrap_or_default();
@@ -202,21 +232,29 @@ impl SourceState {
             !here.is_disjoint(&held) && !there.is_disjoint(&held) && here.is_disjoint(&there)
         };
         let is_named = |it: &&Binding| it.obligation.as_str() == criterion;
-        let origins = stored.iter().filter(is_named).filter_map(|binding| {
-            let origin = *binding.origins.get(test)?;
-            let is_known = origin >= SymbolOrigin::Untagged && !is_another_test(&binding.suite);
-            (binding.suite == run.suite || is_known).then_some(origin)
-        });
-        origins.max()
+        let mut before = StoredTest::default();
+        for binding in stored.iter().filter(is_named) {
+            let origin = binding.origins.get(test).copied();
+            let is_known =
+                origin >= Some(SymbolOrigin::Untagged) && !is_another_test(&binding.suite);
+            if binding.suite == run.suite || is_known {
+                before.origin = before.origin.max(origin);
+                let files = binding.files.get(test).into_iter().flatten().cloned();
+                before.files.extend(files);
+            }
+        }
+        before
     }
 
-    /// Why a test does not count, or `None` when it does.
+    /// Why a test does not count, or `None` when it does. `files` are those in which
+    /// the last recording found it.
     #[implements("FR-030-AC-46")]
     fn unbacked(
         &self,
         criterion: &str,
         origin: Option<SymbolOrigin>,
         now: Now,
+        files: &BTreeSet<String>,
     ) -> Option<UnbackedReason> {
         use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
         match (origin, now) {
@@ -229,6 +267,9 @@ impl SourceState {
             (Some(AbsentCriterionTagged), _) if self.carriers.contains_key(criterion) => None,
             (None, Now::Untagged) => Some(UnbackedReason::OriginNotRecorded),
             (_, Now::Untagged | Now::Gone) if self.is_walked && !self.is_complete(criterion) => {
+                Some(UnbackedReason::SourceUnreadable)
+            }
+            (Some(Tagged | Untagged), Now::Gone) if !files.is_disjoint(&self.unread) => {
                 Some(UnbackedReason::SourceUnreadable)
             }
             (Some(Tagged | Untagged), Now::Gone) => Some(UnbackedReason::TestRemoved),
@@ -270,6 +311,16 @@ pub struct Counted {
 #[implements("FR-030-AC-46", "FR-032-AC-34")]
 #[must_use]
 pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -> Counted {
+    count_keeping(bindings, runs, source, |_| false)
+}
+
+/// [`count`], but a listed test for which `is_kept` holds also stays in its binding.
+pub(crate) fn count_keeping(
+    bindings: Vec<Binding>,
+    runs: &[RunRecord],
+    source: &SourceState,
+    is_kept: impl Fn(&UnbackedTest) -> bool,
+) -> Counted {
     let mut suites: BTreeMap<&SuiteId, BTreeMap<&SymbolId, Vec<&RunEntry>>> = BTreeMap::new();
     for run in runs {
         let results = suites.entry(&run.suite).or_default();
@@ -287,21 +338,23 @@ pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -
             continue;
         };
         let (criterion, suite) = (binding.obligation.as_str(), binding.suite.as_str());
-        let origins = &binding.origins;
+        let (origins, files) = (&binding.origins, &binding.files);
+        let no_file = BTreeSet::new();
         binding.symbols.retain(|symbol| {
             let results = results.get(symbol).map_or(&[][..], Vec::as_slice);
             let paths = paths_of(results.iter().copied());
             let now = source.locate(criterion, symbol.as_str(), paths.as_ref());
             let origin = origins.get(symbol).copied();
-            let Some(reason) = source.unbacked(criterion, origin, now) else {
+            let files = files.get(symbol).unwrap_or(&no_file);
+            let Some(reason) = source.unbacked(criterion, origin, now, files) else {
                 return true;
             };
             let outcomes: Vec<Outcome> = results.iter().map(|entry| entry.outcome).collect();
             let failed = outcomes.contains(&Outcome::Fail) || outcomes.contains(&Outcome::Error);
             let is_unread = reason == UnbackedReason::SourceUnreadable;
-            let unread = is_unread.then(|| source.unread_files(criterion));
+            let unread = is_unread.then(|| source.unread_files(criterion, files));
             let unread = unread.unwrap_or_default();
-            counted.unbacked.push(UnbackedTest {
+            let test = UnbackedTest {
                 obligation: criterion.to_owned(),
                 suite: suite.to_owned(),
                 symbol: symbol.as_str().to_owned(),
@@ -309,11 +362,14 @@ pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -
                 failed,
                 skipped: !outcomes.is_empty() && outcomes.iter().all(|it| *it == Outcome::Skip),
                 unread,
-            });
-            failed
+            };
+            let stays = failed || is_kept(&test);
+            counted.unbacked.push(test);
+            stays
         });
         let left = &binding.symbols;
         binding.origins.retain(|symbol, _| left.contains(symbol));
+        binding.files.retain(|symbol, _| left.contains(symbol));
         if !binding.symbols.is_empty() {
             counted.bindings.push(binding);
         }

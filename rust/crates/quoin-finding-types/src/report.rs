@@ -84,7 +84,7 @@ impl UnbackedReason {
             Self::CriterionUntagged => "the test was never in the source and no test has the tag",
             Self::AbsentWhenRecorded => "the test left the source before its result was recorded",
             Self::SourceUnreadable => {
-                "the test was not found and an unread file may hold the criterion's tag"
+                "the test was not found and an unread file may hold it or the criterion's tag"
             }
         }
     }
@@ -108,7 +108,7 @@ pub struct UnbackedTest {
     /// Whether the newest run of its suite reports it, and only as skipped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
-    /// The unread files that may hold the criterion's tag, for
+    /// The unread files that may hold the test or the criterion's tag, for
     /// [`UnbackedReason::SourceUnreadable`]: at most ten, then the number left.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unread: String,
@@ -131,7 +131,10 @@ impl std::fmt::Display for UnbackedTest {
         } else {
             "is not evaluated"
         };
-        let unread = format!(" ({}); make each file readable or exclude it", self.unread);
+        let unread = format!(
+            " ({}); make each file readable, or exclude one that holds neither",
+            self.unread
+        );
         // A new pass settles what the store does not know. It says nothing about a
         // test that is withdrawn.
         let remedy = match self.reason {

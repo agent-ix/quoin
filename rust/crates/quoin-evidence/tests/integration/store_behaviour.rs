@@ -264,6 +264,7 @@ fn binding(obligation_id: &str, suite_name: &str) -> Binding {
         suite: suite(suite_name),
         symbols: vec![SymbolId::new("t")],
         origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }

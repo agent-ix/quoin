@@ -341,6 +341,7 @@ fn trace_bindings(
                         suite: run.suite.clone(),
                         symbols: vec![entry.symbol.clone()],
                         origins: BTreeMap::new(),
+                        files: BTreeMap::new(),
                         lineage: None,
                     });
                 }
