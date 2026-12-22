@@ -563,6 +563,170 @@ fn populated() -> Fixture {
     fixture
 }
 
+/// Removing a source tag withdraws its source-backed binding while preserving
+/// an import suite's explicit runtime trace for an untagged criterion.
+#[trace("FR-030-AC-46", "FR-115-AC-14")]
+#[test]
+fn tc_2503_recording_an_untagged_criterion_withdraws_its_binding() {
+    let fixture = repository(MODULE);
+    fixture.write(
+        "tests/trace_fixture.rs",
+        r#"use ix_trace_rs::trace;
+
+#[trace("FR-001-AC-1")]
+#[test]
+fn unit_case() {}
+"#,
+    );
+
+    let record = |suite: &str, case: &str, trace_id: Option<&str>, second: &str| {
+        let results = fixture.home.path().join(format!("{suite}.xml"));
+        let property = trace_id.map_or_else(String::new, |id| {
+            format!("<properties><property name=\"trace\" value=\"{id}\"/></properties>")
+        });
+        std::fs::write(
+            &results,
+            format!(
+                "<testsuite name=\"{suite}\"><testcase name=\"{case}\">{property}</testcase></testsuite>"
+            ),
+        )
+        .unwrap();
+        fixture.quoin(&[
+            "evidence",
+            "record",
+            "--repo",
+            ".",
+            "--module",
+            ".",
+            "--suite",
+            suite,
+            "--tool",
+            "fixture 1.0.0",
+            "--adapter",
+            "junit",
+            "--results",
+            results.to_str().unwrap(),
+            "--timestamp",
+            &format!("2026-01-01T00:00:{second}Z"),
+        ])
+    };
+
+    let unit = record("unit", "unit_case", Some("FR-001-AC-1"), "00");
+    assert_eq!(
+        unit.status.code(),
+        Some(0),
+        "initial tagged run: {}",
+        String::from_utf8_lossy(&unit.stderr)
+    );
+    let import = record("import", "runtime_attachment", Some("FR-001-AC-2"), "01");
+    assert_eq!(
+        import.status.code(),
+        Some(0),
+        "explicit runtime import: {}",
+        String::from_utf8_lossy(&import.stderr)
+    );
+    for suite in ["unit", "import"] {
+        fixture.ok(&[
+            "evidence",
+            "inspect-mocks",
+            "--repo",
+            ".",
+            "--suite",
+            suite,
+            "--timestamp",
+            "2026-01-01T00:00:02Z",
+        ]);
+    }
+    let initial_audit: Value =
+        serde_json::from_str(&fixture.ok(&["evidence", "audit", "--module", ".", "--json"]))
+            .unwrap();
+    assert_eq!(
+        initial_audit["healthy"],
+        serde_json::json!(["FR-001-AC-1", "FR-001-AC-2"])
+    );
+
+    fixture.write(
+        "tests/trace_fixture.rs",
+        r#"use ix_trace_rs::trace;
+
+#[test]
+fn unit_case() {}
+"#,
+    );
+    let matrix: Value =
+        serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
+    let criteria = matrix["requirements"][0]["criteria"].as_array().unwrap();
+    let withdrawn = criteria
+        .iter()
+        .find(|criterion| criterion["id"] == "FR-001-AC-1")
+        .unwrap();
+    assert_eq!(withdrawn["static_status"], "untagged");
+    assert_eq!(withdrawn["evidence_status"], "undischarged");
+    let retained = criteria
+        .iter()
+        .find(|criterion| criterion["id"] == "FR-001-AC-2")
+        .unwrap();
+    assert_eq!(retained["static_status"], "untagged");
+    assert_eq!(retained["evidence_status"], "bound");
+    let matrix_suites: Vec<_> = withdrawn["evidence_detail"]["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|binding| binding["suite"].as_str())
+        .collect();
+    assert!(matrix_suites.is_empty());
+    let runtime_suites: Vec<_> = retained["evidence_detail"]["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|binding| binding["suite"].as_str())
+        .collect();
+    assert_eq!(runtime_suites, ["import"]);
+
+    let audit: Value =
+        serde_json::from_str(&fixture.ok(&["evidence", "audit", "--module", ".", "--json"]))
+            .unwrap();
+    assert_eq!(audit["healthy"], serde_json::json!(["FR-001-AC-2"]));
+    let bindings: Value = serde_json::from_slice(
+        &std::fs::read(fixture.repo().join("spec/evidence/bindings.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        bindings["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|binding| {
+                binding["obligation"] == "FR-001-AC-1" && binding["suite"] == "unit"
+            })
+    );
+
+    let untagged = record("unit", "unit_case", None, "03");
+    assert_eq!(untagged.status.code(), Some(1), "{untagged:?}");
+    let bindings: Value = serde_json::from_slice(
+        &std::fs::read(fixture.repo().join("spec/evidence/bindings.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        bindings["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|binding| {
+                binding["obligation"] == "FR-001-AC-2" && binding["suite"] == "import"
+            })
+    );
+    assert!(
+        !bindings["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|binding| {
+                binding["obligation"] == "FR-001-AC-1" && binding["suite"] == "unit"
+            })
+    );
+}
+
 fn statuses(matrix: &Value) -> BTreeMap<String, String> {
     matrix["requirements"]
         .as_array()

@@ -120,6 +120,7 @@ impl QuireHost for FakeEngine {
                 message: "an advisory nobody has ever been shown".to_owned(),
                 path: None,
             }],
+            source_symbols: Vec::new(),
             documents: Vec::new(),
         })
     }
@@ -141,6 +142,7 @@ impl QuireHost for FakeEngine {
             coverage: quoin_quire::coverage::Outcome {
                 report,
                 notices: Vec::new(),
+                source_symbols: Vec::new(),
                 documents: self.snapshot.clone(),
             },
             properties: quoin_quire::properties::Outcome {
@@ -197,6 +199,7 @@ impl QuireHost for FakeEngine {
                 }
             }),
             notices: Vec::new(),
+            source_symbols: Vec::new(),
         })
     }
 

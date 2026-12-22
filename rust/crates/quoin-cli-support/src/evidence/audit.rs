@@ -8,8 +8,9 @@ use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::ObligationId;
-use quoin_evidence::types::{Binding, RunRecord};
-use std::collections::BTreeSet;
+use quoin_evidence::independence::assess_independence;
+use quoin_evidence::types::{Binding, IndependencePolicy, RunRecord};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{json_arg, repo_arg, required};
 use crate::core_runtime::invoke;
@@ -185,7 +186,7 @@ fn assemble_with_operation(
     }
     let obligations = field(&coverage.payload, "obligations")?;
     let policy = policy(options.independence_policy.as_deref(), &obligations)?;
-    let store = operation(
+    let mut store = operation(
         "evidence.audit_inputs",
         &serde_json::json!({ "repo": repo, "independence_policy": policy }),
     )?;
@@ -203,9 +204,29 @@ fn assemble_with_operation(
     }
     let mut bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
+    let untagged = untagged_criteria(&coverage.payload);
+    let source_symbols = source_symbols(&coverage.payload);
+    let current_binders = criterion_binders(&coverage.payload);
+    bindings = without_stale_bindings(
+        &bindings,
+        &runs,
+        &untagged,
+        &source_symbols,
+        &current_binders,
+    )?;
     if coverage_operation == "quire.design_matrix" {
-        bindings = trace_bindings(&bindings, &runs, &obligations)?;
+        bindings = trace_bindings(
+            &bindings,
+            &runs,
+            &obligations,
+            &untagged,
+            &source_symbols,
+            &current_binders,
+        )?;
     }
+    let independence = independence_assessments(&policy, &bindings)?;
+    store.payload["bindings"] = bindings.clone();
+    store.payload["independence"] = independence.clone();
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
@@ -215,7 +236,7 @@ fn assemble_with_operation(
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
         "vacuousScanSuites": field(&store.payload, "vacuous_scan_suites")?,
-        "independence": field(&store.payload, "independence")?,
+        "independence": independence,
         "catalog": catalog.payload,
         "multiplicityRequires": options.multiplicity_requires,
         "mutationFloor": mutation_floor(&options.mutation_floor)?,
@@ -245,6 +266,9 @@ fn trace_bindings(
     bindings: &serde_json::Value,
     runs: &serde_json::Value,
     obligations: &serde_json::Value,
+    untagged: &BTreeSet<String>,
+    source_symbols: &BTreeSet<(String, String)>,
+    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
 ) -> Result<serde_json::Value, String> {
     let mut bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
         .map_err(|error| format!("evidence.audit_inputs bindings are malformed: {error}"))?;
@@ -252,11 +276,26 @@ fn trace_bindings(
         .map_err(|error| format!("evidence.audit_inputs runs are malformed: {error}"))?;
     let mut known = BTreeSet::new();
     collect_ids(obligations, &mut known);
-
     for run in runs {
         for entry in run.entries {
             for obligation in entry.trace_ids.unwrap_or_default() {
                 if !known.contains(obligation.as_str()) {
+                    continue;
+                }
+                if untagged.contains(&obligation)
+                    && source_symbol_paths(
+                        source_symbols,
+                        entry.symbol.as_str(),
+                        entry.path.as_deref(),
+                    )
+                    && !current_binders.get(&obligation).is_some_and(|symbols| {
+                        current_binder_matches(
+                            symbols,
+                            entry.symbol.as_str(),
+                            entry.path.as_deref(),
+                        )
+                    })
+                {
                     continue;
                 }
                 let binding = bindings.iter_mut().find(|binding| {
@@ -285,6 +324,205 @@ fn trace_bindings(
     });
     serde_json::to_value(bindings)
         .map_err(|error| format!("cannot serialize in-memory trace bindings: {error}"))
+}
+
+fn untagged_criteria(coverage: &serde_json::Value) -> BTreeSet<String> {
+    let mut untagged = BTreeSet::new();
+    collect_untagged(coverage, &mut untagged);
+    untagged
+}
+
+fn collect_untagged(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::Array(values) => {
+            for value in values {
+                collect_untagged(value, ids);
+            }
+        }
+        serde_json::Value::Object(object) => {
+            let id = object.get("id").and_then(serde_json::Value::as_str);
+            let status = object
+                .get("status")
+                .or_else(|| object.get("static_status"))
+                .and_then(serde_json::Value::as_str);
+            let has_binders = object
+                .get("binders")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|binders| !binders.is_empty());
+            if status == Some("untagged")
+                && !has_binders
+                && let Some(id) = id
+            {
+                ids.insert(id.to_owned());
+            }
+            for value in object.values() {
+                collect_untagged(value, ids);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn without_stale_bindings(
+    bindings: &serde_json::Value,
+    runs: &serde_json::Value,
+    untagged: &BTreeSet<String>,
+    source_symbols: &BTreeSet<(String, String)>,
+    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
+) -> Result<serde_json::Value, String> {
+    let bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
+        .map_err(|error| format!("evidence.audit_inputs bindings are malformed: {error}"))?;
+    let runs: Vec<RunRecord> = serde_json::from_value(runs.clone())
+        .map_err(|error| format!("evidence.audit_inputs runs are malformed: {error}"))?;
+    serde_json::to_value(
+        bindings
+            .into_iter()
+            .filter_map(|mut binding| {
+                if !untagged.contains(binding.obligation.as_str()) {
+                    return Some(binding);
+                }
+                let current = current_binders.get(binding.obligation.as_str());
+                let suite = binding.suite.as_str().to_owned();
+                binding.symbols.retain(|symbol| {
+                    let entry_paths = binding_symbol_paths(&runs, &suite, symbol.as_str());
+                    let paths = if entry_paths.is_empty() {
+                        vec![None]
+                    } else {
+                        entry_paths.iter().map(Option::as_deref).collect()
+                    };
+                    !paths
+                        .iter()
+                        .any(|path| source_symbol_paths(source_symbols, symbol.as_str(), *path))
+                        || current.is_some_and(|symbols| {
+                            paths
+                                .iter()
+                                .any(|path| current_binder_matches(symbols, symbol.as_str(), *path))
+                        })
+                });
+                (!binding.symbols.is_empty()).then_some(binding)
+            })
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|error| format!("cannot serialize filtered evidence bindings: {error}"))
+}
+
+fn source_symbols(coverage: &serde_json::Value) -> BTreeSet<(String, String)> {
+    coverage
+        .get("source_symbols")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|symbol| {
+            matches!(
+                symbol.get("kind").and_then(serde_json::Value::as_str),
+                Some("test_function" | "benchmark" | "fuzz_target" | "entry_point")
+            )
+        })
+        .filter_map(|symbol| {
+            let qualified_name = symbol
+                .get("qualified_name")
+                .and_then(serde_json::Value::as_str)?;
+            let path = symbol.get("path").and_then(serde_json::Value::as_str)?;
+            Some((path.to_owned(), qualified_name.to_owned()))
+        })
+        .collect()
+}
+
+fn criterion_binders(coverage: &serde_json::Value) -> BTreeMap<String, BTreeSet<(String, String)>> {
+    let mut binders = BTreeMap::new();
+    collect_criterion_binders(coverage, &mut binders);
+    binders
+}
+
+fn collect_criterion_binders(
+    value: &serde_json::Value,
+    binders: &mut BTreeMap<String, BTreeSet<(String, String)>>,
+) {
+    match value {
+        serde_json::Value::Array(values) => {
+            for value in values {
+                collect_criterion_binders(value, binders);
+            }
+        }
+        serde_json::Value::Object(object) => {
+            if let (Some(id), Some(rows)) = (
+                object.get("id").and_then(serde_json::Value::as_str),
+                object.get("binders").and_then(serde_json::Value::as_array),
+            ) {
+                let symbols = binders.entry(id.to_owned()).or_insert_with(BTreeSet::new);
+                for binder in rows {
+                    if let (Some(path), Some(symbol)) = (
+                        binder.get("path").and_then(serde_json::Value::as_str),
+                        binder
+                            .get("qualified_name")
+                            .and_then(serde_json::Value::as_str),
+                    ) {
+                        symbols.insert((path.to_owned(), symbol.to_owned()));
+                    }
+                }
+            }
+            for value in object.values() {
+                collect_criterion_binders(value, binders);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn binding_symbol_paths(runs: &[RunRecord], suite: &str, symbol: &str) -> Vec<Option<String>> {
+    runs.iter()
+        .filter(|run| run.suite.as_str() == suite)
+        .flat_map(|run| &run.entries)
+        .filter(|entry| entry.symbol.as_str() == symbol)
+        .map(|entry| entry.path.clone())
+        .collect()
+}
+
+fn source_symbol_paths(
+    source_symbols: &BTreeSet<(String, String)>,
+    symbol: &str,
+    path: Option<&str>,
+) -> bool {
+    source_symbols
+        .iter()
+        .any(|(source_path, name)| name == symbol && path.is_none_or(|path| path == source_path))
+}
+
+fn current_binder_matches(
+    binders: &BTreeSet<(String, String)>,
+    symbol: &str,
+    path: Option<&str>,
+) -> bool {
+    binders
+        .iter()
+        .any(|(binder_path, name)| name == symbol && path.is_none_or(|path| path == binder_path))
+}
+
+fn independence_assessments(
+    policy: &serde_json::Value,
+    bindings: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if policy.is_null() {
+        return Ok(serde_json::json!([]));
+    }
+    let policy: IndependencePolicy = serde_json::from_value(policy.clone())
+        .map_err(|error| format!("independence policy is malformed: {error}"))?;
+    let bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
+        .map_err(|error| format!("evidence bindings are malformed: {error}"))?;
+    let assessments = policy
+        .requirements
+        .iter()
+        .map(|requirement| {
+            let matching: Vec<Binding> = bindings
+                .iter()
+                .filter(|binding| binding.obligation == requirement.obligation)
+                .cloned()
+                .collect();
+            assess_independence(&policy.profile, requirement, &matching)
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_value(assessments)
+        .map_err(|error| format!("cannot serialize independence assessments: {error}"))
 }
 
 fn collect_ids(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
@@ -667,8 +905,13 @@ mod tests {
     use ix_cli_kit::exit::Outcome;
     use ix_trace_rs::trace;
     use quoin_core::protocol::Response;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Assembly, AuditOptions, assemble_with_operation, command, trace_bindings, values};
+    use super::{
+        Assembly, AuditOptions, assemble_with_operation, command, criterion_binders,
+        independence_assessments, source_symbols, trace_bindings, untagged_criteria, values,
+        without_stale_bindings,
+    };
 
     /// Provenance: PLAT-2045.
     #[trace("NFR-011-M-2")]
@@ -760,7 +1003,15 @@ mod tests {
         let obligations = serde_json::json!([{"id": "FR-031-AC-1"}]);
 
         assert_eq!(
-            trace_bindings(&bindings, &runs, &obligations).expect("trace bindings"),
+            trace_bindings(
+                &bindings,
+                &runs,
+                &obligations,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeMap::new(),
+            )
+            .expect("trace bindings"),
             serde_json::json!([{
                 "obligation": "FR-031-AC-1",
                 "suite": "SUITE-004",
@@ -796,7 +1047,15 @@ mod tests {
         let obligations = serde_json::json!([{"id": "FR-031-AC-1"}]);
 
         assert_eq!(
-            trace_bindings(&bindings, &runs, &obligations).expect("trace bindings"),
+            trace_bindings(
+                &bindings,
+                &runs,
+                &obligations,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeMap::new(),
+            )
+            .expect("trace bindings"),
             serde_json::json!([{
                 "obligation": "FR-031-AC-1",
                 "suite": "SUITE-004",
@@ -804,5 +1063,97 @@ mod tests {
                 "lineage": {"actor": "recorded"}
             }])
         );
+    }
+
+    #[trace("FR-030-AC-46")]
+    #[test]
+    fn tc_2503_matrix_filter_drops_stale_source_trace_and_keeps_runtime_only_trace() {
+        let coverage = serde_json::json!({
+            "source_symbols": [{
+                "path": "tests/trace_fixture.rs",
+                "qualified_name": "unit_case",
+                "kind": "test_function"
+            }],
+            "coverage_matrix": [{
+                "criteria": [
+                    {"id": "FR-001-AC-1", "status": "untagged", "binders": []},
+                    {"id": "FR-001-AC-2", "status": "untagged", "binders": []}
+                ]
+            }]
+        });
+        let bindings = serde_json::json!([
+            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["unit_case"]},
+            {"obligation": "FR-001-AC-2", "suite": "import", "symbols": ["runtime_attachment"]}
+        ]);
+        let runs = serde_json::json!([
+            {
+                "schemaVersion": 1,
+                "suite": "unit",
+                "tool": "fixture 1.0.0",
+                "timestamp": "2026-01-01T00:00:00Z",
+                "entries": [{"symbol": "unit_case", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}]
+            },
+            {
+                "schemaVersion": 1,
+                "suite": "import",
+                "tool": "fixture 1.0.0",
+                "timestamp": "2026-01-01T00:00:01Z",
+                "entries": [{"symbol": "runtime_attachment", "outcome": "pass", "traceIds": ["FR-001-AC-2"]}]
+            }
+        ]);
+        let untagged = untagged_criteria(&coverage);
+        let source_symbols = source_symbols(&coverage);
+        let current_binders = criterion_binders(&coverage);
+        let filtered = without_stale_bindings(
+            &bindings,
+            &runs,
+            &untagged,
+            &source_symbols,
+            &current_binders,
+        )
+        .expect("stale source binding is removed");
+        let joined = trace_bindings(
+            &filtered,
+            &runs,
+            &serde_json::json!([{"id": "FR-001-AC-1"}, {"id": "FR-001-AC-2"}]),
+            &untagged,
+            &source_symbols,
+            &current_binders,
+        )
+        .expect("runtime-only trace is retained");
+
+        assert_eq!(
+            joined,
+            serde_json::json!([{
+                "obligation": "FR-001-AC-2",
+                "suite": "import",
+                "symbols": ["runtime_attachment"]
+            }])
+        );
+    }
+
+    #[trace("FR-094-AC-3")]
+    #[test]
+    fn tc_2503_independence_requirements_ignore_other_obligation_bindings() {
+        let policy = serde_json::json!({
+            "schemaVersion": 1,
+            "profile": "AP-1",
+            "requirements": [
+                {"id": "IR-1", "obligation": "FR-001-AC-1", "dimensions": ["actor"], "rationale": "independent lines"},
+                {"id": "IR-2", "obligation": "FR-001-AC-2", "dimensions": ["actor"], "rationale": "independent lines"}
+            ]
+        });
+        let bindings = serde_json::json!([
+            {"obligation": "FR-001-AC-1", "suite": "ac1", "symbols": ["test_a"], "lineage": {"actor": "same"}},
+            {"obligation": "FR-001-AC-2", "suite": "ac2a", "symbols": ["test_b"], "lineage": {"actor": "first"}},
+            {"obligation": "FR-001-AC-2", "suite": "ac2b", "symbols": ["test_c"], "lineage": {"actor": "second"}}
+        ]);
+
+        let assessments = independence_assessments(&policy, &bindings).expect("assessments");
+
+        assert_eq!(assessments[0]["obligation"], "FR-001-AC-1");
+        assert_eq!(assessments[0]["status"], "insufficient");
+        assert_eq!(assessments[1]["obligation"], "FR-001-AC-2");
+        assert_eq!(assessments[1]["status"], "satisfied");
     }
 }
