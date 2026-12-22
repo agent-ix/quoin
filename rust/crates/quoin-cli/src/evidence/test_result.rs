@@ -16,8 +16,9 @@ use quoin_evidence::export::provenance::{Provenance, check_signed_subjects, read
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, build_statement, check_subject,
 };
+use quoin_evidence::monitoring::{MonitoringReport, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{latest_runs, read_bindings};
+use quoin_evidence::store::{latest_runs, read_bindings, read_sessions};
 use quoin_evidence::types::RunRecord;
 use quoin_store::store::{Content, StorePath, publish};
 use serde_json::Value;
@@ -49,7 +50,7 @@ pub(super) fn command() -> Command {
         )
 }
 
-#[implements("FR-185-AC-11")]
+#[implements("FR-185-AC-11", "FR-185-AC-14")]
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let subject_path = required(arguments, "subject")?;
     let output_path = PathBuf::from(required(arguments, "output")?);
@@ -120,6 +121,17 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             )));
         }
     }
+    let sessions = match read_sessions(&source) {
+        Ok(sessions) => sessions,
+        Err(error) => return Ok(store_invalid(error.to_string())),
+    };
+    // A session that cannot be read fails its obligation and not the export.
+    skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));
+    // This command reads no git state, so it knows of no closed violation.
+    let monitoring = match judge_sessions(&sessions, &[], None) {
+        Ok(monitoring) => monitoring,
+        Err(stop) => return Ok(store_invalid(stop.to_string())),
+    };
     if let Some(path) = skipped.first() {
         return Ok(store_invalid(format!(
             "{}: invalid run record",
@@ -134,6 +146,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let scope = ExportScope {
         source_revision: &provenance.source_revision,
         required: &provenance.required,
+        monitoring: Some(&monitoring),
     };
     let statement = match build_statement(subject, &bindings, &runs, scope) {
         Ok(statement) => statement,
@@ -149,9 +162,40 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if let Err(error) = publish_output(&output_path, &bytes) {
         return Ok(output_failed(error));
     }
-    Ok(Response::ok(serde_json::json!({
-        "rendered": format!("Exported in-toto Test Result statement to {}", output_path.display())
-    })))
+    Ok(Response {
+        diagnostics: held_back(&monitoring, &provenance),
+        ..Response::ok(serde_json::json!({
+            "rendered": format!("Exported in-toto Test Result statement to {}", output_path.display())
+        }))
+    })
+}
+
+/// One diagnostic for each required obligation that a monitoring session keeps
+/// out of `passedTests`: the predicate has no member for a reason.
+#[implements("FR-185-AC-14")]
+fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diagnostic> {
+    provenance
+        .required
+        .iter()
+        .filter_map(|obligation| {
+            let mut faults = monitoring.faults_of(obligation).peekable();
+            let first = faults.peek().copied()?;
+            let context = [
+                ("obligation", obligation),
+                ("suite", &first.suite),
+                ("timestamp", &first.timestamp),
+            ];
+            let named: Vec<String> = faults.map(ToString::to_string).collect();
+            Some(Diagnostic {
+                code: "monitoring-session".to_owned(),
+                message: format!("{obligation} is not in passedTests: {}", named.join("; ")),
+                context: context
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value.clone()))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 fn read_provenance_files(provenance_path: &str, suites_path: &Path) -> Result<Provenance, String> {

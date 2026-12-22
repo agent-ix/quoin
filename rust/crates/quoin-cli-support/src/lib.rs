@@ -16,6 +16,7 @@ pub mod intake_order;
 pub mod invocation;
 mod manual_acts;
 pub mod matrix;
+mod monitoring;
 mod run_observation;
 
 /// Return the version of the Quoin source that supplied these evidence operations.

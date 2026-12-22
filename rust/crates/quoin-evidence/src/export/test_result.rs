@@ -12,6 +12,7 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::monitoring::{Fault, MonitoringReport};
 use crate::stale::failed_bound_symbols;
 use crate::types::{Binding, Outcome, RunRecord};
 
@@ -118,6 +119,10 @@ pub struct ExportScope<'a> {
     pub source_revision: &'a str,
     /// Every active Test obligation the statement must give exactly one verdict.
     pub required: &'a BTreeSet<String>,
+    /// What the monitoring sessions of the store say, with every violation open.
+    /// The provenance does not cover them, so they can only take a pass away.
+    /// `None` when the store holds none.
+    pub monitoring: Option<&'a MonitoringReport>,
 }
 
 /// Why a statement cannot be built.
@@ -212,6 +217,7 @@ pub fn build_statement(
         } else {
             classify(obligation, &obligation_bindings, &runs)
         };
+        let verdict = verdict.with_sessions(scope.monitoring, obligation);
         match verdict {
             Verdict::Failed => failed.insert(obligation.to_owned()),
             Verdict::Warned => warned.insert(obligation.to_owned()),
@@ -264,6 +270,23 @@ enum Verdict {
     Passed,
     Warned,
     Failed,
+}
+
+impl Verdict {
+    /// The verdict after the sessions of the obligation, which never raise it.
+    #[implements("FR-185-AC-14")]
+    fn with_sessions(self, monitoring: Option<&MonitoringReport>, obligation: &str) -> Self {
+        let gravest = monitoring
+            .into_iter()
+            .flat_map(|monitoring| monitoring.faults_of(obligation))
+            .map(|fault| fault.fault)
+            .min();
+        match (self, gravest) {
+            (_, Some(Fault::OpenViolation | Fault::NotAccepted)) => Self::Failed,
+            (Self::Passed, Some(_)) => Self::Warned,
+            (verdict, _) => verdict,
+        }
+    }
 }
 
 fn classify(

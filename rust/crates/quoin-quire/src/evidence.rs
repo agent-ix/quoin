@@ -27,7 +27,7 @@ use quire_rs::obligation::inventory::{
 };
 use quoin_evidence::qualify::{
     self, AuditFinding, AuditOutcome, Cause, Decision, ExecutionAssociation, HostObservations,
-    Qualification, Refusal, RetainedRun, RunLocator, RunObservation,
+    Premise, Qualification, Refusal, RetainedRun, RunLocator, RunObservation,
 };
 use quoin_evidence::types::{Binding, MockInjection};
 
@@ -342,6 +342,7 @@ fn compute_with<T>(
 
     let (mut accepted, mut pending) = resolve_requests(request, &entries, &audit);
     resolve_manual_acts(request, &entries, &mut accepted, &mut pending);
+    withhold_monitored(request, &entries, &mut accepted, &mut pending);
 
     let report = with_backing(&selected, &entries, &accepted, &pending, |backing| {
         quire_rs::coverage::compute_with_evidence(
@@ -506,6 +507,44 @@ fn resolve_manual_acts(
             Err(refusal) => pending.push(*refusal),
         }
     }
+}
+
+/// Take back every decision on a criterion that its monitoring sessions keep
+/// from being healthy, whatever act it came from.
+#[implements("FR-116-AC-28")]
+fn withhold_monitored(
+    request: &Request,
+    entries: &[CriterionEntry<'_>],
+    accepted: &mut Vec<(usize, Decision)>,
+    pending: &mut Vec<Pending>,
+) {
+    let Some(monitoring) = &request.host.monitoring else {
+        return;
+    };
+    let mut withheld = std::collections::BTreeMap::new();
+    accepted.retain(|(ordinal, _)| {
+        let Some(entry) = entries.get(*ordinal) else {
+            return true;
+        };
+        let id = entry.obligation().id.as_str();
+        let faults: Vec<String> = monitoring.faults_of(id).map(ToString::to_string).collect();
+        if faults.is_empty() {
+            return true;
+        }
+        withheld.insert(*ordinal, (id.to_owned(), faults.join("; ")));
+        false
+    });
+    pending.extend(
+        withheld
+            .into_iter()
+            .map(|(ordinal, (requested, faults))| Pending {
+                entry: Some(ordinal),
+                requested,
+                cause: cause_code(Cause::Unevaluated),
+                locator: None,
+                detail: format!("{} premise: {faults}", Premise::Audit.as_str()),
+            }),
+    );
 }
 
 #[implements("FR-116-AC-19")]

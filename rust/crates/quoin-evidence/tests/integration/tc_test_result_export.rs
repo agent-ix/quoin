@@ -49,6 +49,7 @@ fn stmt(
         ExportScope {
             source_revision: REVISION,
             required: &required,
+            monitoring: None,
         },
     )
 }
@@ -402,6 +403,7 @@ fn scope(required: &BTreeSet<String>) -> ExportScope<'_> {
     ExportScope {
         source_revision: REVISION,
         required,
+        monitoring: None,
     }
 }
 
@@ -455,6 +457,7 @@ fn tc_1792_002_zero_symbol_and_unrelated_bindings() {
     let scope = ExportScope {
         source_revision: REVISION,
         required: &full,
+        monitoring: None,
     };
     bindings.push(binding("FR-OTHER-AC-1", "suite-ok", &["ok"]));
     let unrelated = build_statement(subject(), &bindings, &runs, scope).unwrap();
@@ -477,6 +480,7 @@ fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     let scope = ExportScope {
         source_revision: REVISION,
         required: &full,
+        monitoring: None,
     };
     let missing = build_statement(subject(), &bindings, &[], scope).unwrap();
     assert_eq!(missing.predicate.failed_tests, ["FR-9-AC-1"]);
@@ -495,6 +499,7 @@ fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     let other = ExportScope {
         source_revision: "fedcba9876543210fedcba9876543210fedcba98",
         required: &full,
+        monitoring: None,
     };
     assert!(matches!(
         build_statement(subject(), &bindings, &runs, other),

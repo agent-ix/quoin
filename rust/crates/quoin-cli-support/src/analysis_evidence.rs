@@ -12,6 +12,7 @@ use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
 use quoin_evidence::EvidenceSource;
+use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
 use quoin_evidence::qualify::{
@@ -291,7 +292,10 @@ fn request(
     let canonical_repo = canonical_repo
         .to_str()
         .ok_or_else(|| "repository path is not UTF-8".to_owned())?;
-    let host = repository_observations(canonical_repo, inputs)?;
+    let mut host = repository_observations(canonical_repo, inputs)?;
+    let sessions = crate::monitoring::stored(audit_inputs)?;
+    host.monitoring = crate::monitoring::judge(canonical_repo, &sessions, &host.inspections, None)?;
+    crate::monitoring::without_closings(&mut host.inspections, &sessions);
     let current_formal_rule_status = observations
         .iter()
         .any(|observation| observation.run_kind.as_deref() == Some("formal_rule"))
@@ -313,6 +317,7 @@ fn request(
             inputs,
             authorized: &authorized,
             current_formal_rule_status: current_formal_rule_status.as_ref(),
+            sessions: &sessions,
         },
     )?;
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
@@ -571,6 +576,8 @@ struct HostRead<'a> {
     inputs: &'a HostInputs,
     authorized: &'a [String],
     current_formal_rule_status: Option<&'a serde_json::Value>,
+    /// The monitoring sessions, whose runs and bindings are no act.
+    sessions: &'a StoredSessions,
 }
 
 impl HostRead<'_> {
@@ -590,12 +597,13 @@ struct Retained {
     diagnostics: Vec<Diagnostic>,
 }
 
+#[implements("FR-116-AC-28")]
 fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
     let source = DiskEvidence::new(repo);
     let bindings_text = source
         .read("bindings.json")
         .map_err(|error| error.to_string())?;
-    let bindings = match bindings_text {
+    let mut bindings = match bindings_text {
         Some(text) => {
             let file: quoin_evidence::types::BindingsFile = serde_json::from_str(&text)
                 .map_err(|error| format!("bindings.json is malformed: {error}"))?;
@@ -603,6 +611,13 @@ fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
         }
         None => Vec::new(),
     };
+    bindings.retain(|binding| {
+        !read
+            .sessions
+            .sessions
+            .iter()
+            .any(|session| session.suite == binding.suite)
+    });
     let as_stored = |path: &str, bytes: Vec<u8>| {
         if read.inputs.without_git {
             bytes
@@ -615,6 +630,15 @@ fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
             let path = format!("{directory}/{name}");
+            // A session is judged by its own rule and qualifies nothing.
+            if read
+                .sessions
+                .sessions
+                .iter()
+                .any(|session| session.run == path)
+            {
+                continue;
+            }
             snapshots.push(RunSnapshot::read(&source, path, as_stored)?);
         }
     }
@@ -950,7 +974,7 @@ fn fresh_formal_rule_status(
 }
 
 /// The checked-out commit, as `git` measures it.
-fn measured_head(repo: &str) -> Option<String> {
+pub(crate) fn measured_head(repo: &str) -> Option<String> {
     if !quoin_store::trusted_git::is_work_tree_root(Path::new(repo)) {
         return None;
     }

@@ -15,7 +15,10 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
-use quoin_evidence::qualify::{Cause, Premise, RetainedRun};
+use quoin_evidence::monitoring::is_session_run;
+use quoin_evidence::paths::{RUNS_DIR, record_path};
+use quoin_evidence::qualify::{Cause, Premise, RetainedRun, RunObservation};
+use quoin_evidence::types::RunRecord;
 
 use crate::core_runtime::{Failure, invoke};
 use crate::evidence::audit::{
@@ -146,7 +149,7 @@ fn build_with_limit(
     request_limit: usize,
     has_limit_flag: bool,
 ) -> Result<Built, String> {
-    let audited = match assemble_for_matrix_with(options, repo)? {
+    let audited = match assemble_for_matrix_with(options, repo, host)? {
         Assembly::Audited(audited) => audited,
         Assembly::Declined(response) => return Ok(Built::Declined(response)),
     };
@@ -156,9 +159,10 @@ fn build_with_limit(
         .get("report")
         .cloned()
         .ok_or_else(|| "auditor.audit did not return report".to_owned())?;
-    // The matrix reads findings only; the list would count toward its request.
+    // The matrix reads findings only; the lists would count toward its request.
     if let Some(report) = report.as_object_mut() {
         report.remove("recordedFailures");
+        report.remove("monitoringSessions");
     }
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited
@@ -217,7 +221,7 @@ fn build_with_limit(
         "runs".to_owned(),
         serde_json::to_value(quoin_assurance::matrix::bounded_runs(
             &bindings,
-            &analysis.runs,
+            &with_session_runs(analysis.runs.clone(), &audited.store_inputs)?,
         ))
         .map_err(|error| format!("the retained runs are malformed: {error}"))?,
     );
@@ -239,6 +243,31 @@ fn build_with_limit(
         response,
         audit_diagnostics: diagnostics,
     }))
+}
+
+/// The retained runs with the newest session of each suite, which the evidence
+/// read left out because a session is no act.
+fn with_session_runs(
+    mut runs: Vec<RetainedRun>,
+    store_inputs: &serde_json::Value,
+) -> Result<Vec<RetainedRun>, String> {
+    let newest: Vec<RunRecord> = store_inputs
+        .get("runs")
+        .cloned()
+        .map_or_else(|| Ok(Vec::new()), serde_json::from_value)
+        .map_err(|error| format!("the retained runs are malformed: {error}"))?;
+    runs.extend(
+        newest
+            .into_iter()
+            .filter(is_session_run)
+            .map(|record| RetainedRun {
+                file: record_path(RUNS_DIR, &record.suite, &record.timestamp),
+                record,
+                report: None,
+                observation: RunObservation::default(),
+            }),
+    );
+    Ok(runs)
 }
 
 /// Keep only the documents below `<repo>/spec` in what `matrix.build` is
