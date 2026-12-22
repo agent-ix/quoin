@@ -191,6 +191,11 @@ output can recompute it, and that protection is not provided here.
 
 ## Intake
 
+For an [external configuration change](./FR-273-external-configuration-change-evidence.md),
+the producer's retained output is a closed configuration observation. The existing
+content commitment binds the exact observation bytes. Intake stores the bytes
+through the ordinary proof path, and verification judges the observation.
+
 The intake operation SHALL receive the attestation's exact UTF-8 JSON bytes plus
 the exact retained output bytes. It SHALL use FR-063's duplicate-preserving raw
 JSON boundary and SHALL check the schema, the retained output's byte length

@@ -72,6 +72,7 @@ receipt reports it as `not_configured`.
 | reasons             | JsonObject | 0..*         |                                        |
 | governing_plan_id   | JsonObject | 1..1         |                                        |
 | diff_paths_supplied | Boolean    | 1..1         |                                        |
+| external_configuration | JsonObject | 0..1    |                                        |
 
 The table declares the record's top-level fields and their cardinality. Which keys are required, which values may be null, and the cross-field rules are stated only by the schema below, which is the full contract.
 
@@ -554,6 +555,12 @@ not `resolved` SHALL make the receipt incomplete. It SHALL remain visible so an
 advisory workflow may proceed without misreporting complete verification.
 
 ## Determinism
+
+Where the record carries an [external configuration
+delta](./FR-273-external-configuration-change-evidence.md), Quoin SHALL retain
+the technical judgment and its exact record and manifest references in
+`external_configuration`. Quoin SHALL combine its reasons using the
+existing receipt precedence.
 
 The receipt SHALL order proofs by proof id, findings by obligation id then kind,
 unknowns by id, and reasons lexicographically by code. The receipt carries no

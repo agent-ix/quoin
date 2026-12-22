@@ -43,6 +43,9 @@ scheduler for the work an attestation describes.
   `--candidate-revision`; repeated `--select <proof-id>=<attestation-id>`;
   `--decisions`, a retained ix-flow decision
   history file; and optional `--audits`, retained FR-032 audit reports.
+- `receipt` and `verify-receipt` also accept `--prior-external-baseline` and
+  `--candidate-external-baseline` naming the retained manifest files for an
+  [external configuration change](./FR-273-external-configuration-change-evidence.md).
 - `verify-receipt`: one receipt JSON file; it re-derives the receipt from the
   retained inputs the receipt names and compares the two byte for byte.
 - `schema`: an optional `--name` naming one of the three normative assets.

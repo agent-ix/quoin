@@ -54,7 +54,8 @@ FR-065 finds a matching `approved` event.
 | impact_snapshot    | JsonObject | 1..1         |                              |
 | definition         | JsonObject | 1..1         |                              |
 | review_workflow    | JsonObject | 1..1         |                              |
-| change_requests    | JsonObject | 0..*         | minItems: 1 when present     |
+| change_requests    | JsonObject | 0..*         |                              |
+| external_configuration | JsonObject | 0..1    |                              |
 
 The table declares the record's top-level fields and their cardinality. The schema below specifies required keys, nullable values and structural constraints. The record reader enforces the additional ordering and uniqueness rules in the Change requests section.
 
@@ -361,6 +362,13 @@ closed schema refuses such a member inside the record body at every depth, so
 no record member can carry unreviewed metadata.
 
 Each `argv` SHALL contain literal arguments without shell expansion.
+
+## External configuration
+
+Where the record names a change outside the repository, Quoin SHALL read the
+optional `external_configuration` member as specified by [external configuration
+change evidence](./FR-273-external-configuration-change-evidence.md). The record's
+repository paths continue to identify the governing files.
 
 ## Change requests
 
