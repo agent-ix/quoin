@@ -12,6 +12,7 @@ use quoin_records_mcp::{ServerConfig, build_router};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = ServerConfig {
         repository: required_path("QUOIN_RECORDS_REPOSITORY")?,
+        flow_state_dir: required_path("QUOIN_RECORDS_FLOW_STATE_DIR")?,
         bind_address: required("QUOIN_RECORDS_BIND")?.parse::<SocketAddr>()?,
         public_url: required("QUOIN_RECORDS_PUBLIC_URL")?,
         data_dir: required_path("QUOIN_RECORDS_OAUTH_DATA_DIR")?,
@@ -28,7 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         trust_loopback_tls_proxy: required("QUOIN_RECORDS_TRUST_LOOPBACK_TLS_PROXY")? == "true",
     };
     let bind_address = config.bind_address;
-    let app = build_router(config).await?;
+    let app = build_router(config)?;
     let listener = tokio::net::TcpListener::bind(bind_address).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

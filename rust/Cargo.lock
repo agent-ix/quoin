@@ -4061,6 +4061,7 @@ name = "quoin-records-mcp"
 version = "0.47.0"
 dependencies = [
  "axum",
+ "ix-trace-rs",
  "mcp-oauth",
  "quoin-change-assurance",
  "quoin-store",
