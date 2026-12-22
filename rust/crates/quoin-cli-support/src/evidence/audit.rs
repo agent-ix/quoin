@@ -219,7 +219,6 @@ fn assemble_with_operation(
     if !store.outcome.carries_payload() {
         return Ok(Assembly::Declined(store));
     }
-    let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
     let catalog_request = if modules.is_empty() {
         serde_json::json!({})
     } else {
@@ -256,6 +255,8 @@ fn assemble_with_operation(
         payload.insert("bindings".to_owned(), bindings.clone());
         payload.insert("independence".to_owned(), independence.clone());
     }
+    // It reads the bindings that count, so it comes after them.
+    let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
     let history = resolved_history(
         &mut store.payload,
         &coverage.payload,
@@ -320,7 +321,7 @@ fn monitoring_report(
         .flatten()
         .filter_map(|obligation| obligation.get("id")?.as_str())
         .collect();
-    crate::monitoring::report(repo, &sessions, host, &known)?
+    crate::monitoring::report(repo, store, &sessions, host, &known)?
         .map(serde_json::to_value)
         .transpose()
         .map_err(|error| format!("cannot serialize the monitoring sessions: {error}"))

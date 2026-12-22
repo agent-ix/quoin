@@ -983,6 +983,43 @@ fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), crit
     fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
 }
 
+/// The sessions of the suite are about another criterion, so a binding to it
+/// takes the pass of the other suite away.
+#[trace("FR-185-AC-17", "FR-280-AC-29")]
+#[test]
+fn tc_1555_152_a_binding_to_sessions_about_another_criterion_fails_the_obligation() {
+    let criteria = [
+        json!({"id": "FR-1-AC-1", "static_status": "tagged", "method": "Test"}),
+        json!({"id": "FR-1-AC-2", "static_status": "tagged", "method": "Inspection"}),
+    ];
+    for (suites, failed) in [
+        (&["suite-pass"][..], json!([])),
+        (&["suite-pass", "WARD"][..], json!(["FR-1-AC-1"])),
+    ] {
+        let (root, subject, evidence) = all_passing();
+        let bindings: Vec<Value> = suites
+            .iter()
+            .map(|suite| json!({"obligation": "FR-1-AC-1", "suite": suite, "symbols": ["pass"]}))
+            .collect();
+        let graph = json!({"schemaVersion": 1, "bindings": bindings});
+        fs::write(evidence.join("bindings.json"), graph.to_string()).expect("bindings");
+        record_session(&evidence, "WARD", "pass", (1, 2), "FR-1-AC-2");
+        let provenance =
+            write_provenance_with_criteria(&evidence, &criteria, &["suite-pass"], REVISION);
+        let output = root.path().join("statement.json");
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        assert_eq!(exported.status.code(), Some(0), "{suites:?}: {stderr}");
+        let (.., found) = lists(&output);
+        assert_eq!(found, failed, "{suites:?}");
+        // The suite has no signed run either; the words are those of the state.
+        let is_named = ["WARD", "2026-03-02T12:00:00.000Z", "FR-1-AC-2"]
+            .iter()
+            .all(|part| stderr.contains(part));
+        assert_eq!(is_named, failed != json!([]), "{suites:?}: {stderr}");
+    }
+}
+
 /// The run of a session, from the root of the store.
 fn session_run_file(suite: &str, day: u8) -> String {
     let suite = quoin_evidence::SuiteId::new(suite);

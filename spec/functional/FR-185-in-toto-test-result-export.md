@@ -193,7 +193,8 @@ which this requirement adopts unchanged. The predicate fields conform to the
   provenance names the suite and whether or not a session ever bound the
   obligation. When a suite is not in a good state, Quoin SHALL NOT put the
   obligation in `passedTests`. It goes to `failedTests` where the audit gives
-  `stale-evidence`, which is an open violation or a session that is not accepted.
+  `stale-evidence`, which is an open violation, a session that is not accepted or
+  a binding to a suite of sessions of which none names the obligation.
   Where the audit gives `vacuous-evidence` it goes to `warnedTests`, unless
   another rule puts it in `failedTests`.
 - The provenance does not cover those sessions. Quoin SHALL let them take a pass
@@ -205,6 +206,8 @@ which this requirement adopts unchanged. The predicate fields conform to the
 - The predicate has no member for a reason. Quoin SHALL write one diagnostic to
   stderr for each obligation that a monitoring session keeps out of
   `passedTests`, with the obligation, suite, timestamp and outcome of the session.
+  For a binding to a suite of sessions about another criterion it names what the
+  finding of the audit names (FR-280).
 - When a session stops the audit because no criterion is known for it, or
   because its document has no run (FR-280), Quoin SHALL refuse the export with
   `evidence_store_invalid`. The known criteria are all criterion ids of the signed

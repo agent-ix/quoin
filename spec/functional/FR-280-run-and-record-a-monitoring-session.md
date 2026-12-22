@@ -277,12 +277,17 @@ that still waits. A limit never leads to a `pass` or a `nothing_observed`.
   no further session. A person leaves that state by removing the session files
   about one of the criteria in a commit, together with the binding of that
   criterion to the suite in `bindings.json`, and by recording its further
-  sessions in a suite of its own. A binding that stays would make the criterion
-  count the sessions about the other one.
+  sessions in a suite of its own. While that binding stays, the criterion has the
+  finding `stale-evidence` (see The state of a suite).
 
 ### The state of a suite
 
-A criterion has a suite of sessions when a session in it names the criterion.
+A criterion has a suite of sessions when a session in it names the criterion. A
+binding to a suite of sessions SHALL count for a criterion only when a session in
+that suite names the criterion, whatever else is in the suite. A criterion with a
+binding that does not count SHALL NOT be `healthy`, because those sessions say
+nothing about it.
+
 The state of a suite is **good** when all of these hold:
 
 - every session in it is accepted, except a violation without a document that a
@@ -330,8 +335,8 @@ state: the audit, the matrix, the in-toto export
 ([FR-185](./FR-185-in-toto-test-result-export.md)) and the qualification of acts
 ([FR-116](./FR-116-owner-qualified-quire-evidence.md)).
 
-This rule needs a session that names the criterion. A criterion without one is
-judged as before.
+A criterion that no session names and that has no binding to a suite of sessions
+is judged as before.
 
 ### Closing a violation
 
@@ -407,17 +412,21 @@ close it, and neither does time.
   carry, so the wording says "access" for every rule.
 - When a suite of sessions keeps the criterion from being healthy and the
   criterion is bound by any suite, the first of these that applies over all its
-  suites of sessions SHALL decide its finding, before the audit looks at
-  anything else that is bound ([FR-032](./FR-032-evidence-auditor.md)):
+  suites of sessions and all its bindings to one SHALL decide its finding, before
+  the audit looks at anything else that is bound
+  ([FR-032](./FR-032-evidence-auditor.md)):
 
 | State | Finding | In the matrix |
 | --- | --- | --- |
 | A violation is open | `stale-evidence`, `cause` `failed-run` | `stale` |
 | A session is not accepted, and is no closed violation without a document | `stale-evidence`, `cause` `missing-run` | `stale` |
+| A binding to a suite of sessions does not count, because no session in it names the criterion | `stale-evidence`, `cause` `missing-run` | `stale` |
 | A newest session is not a `pass` or does not count as one, or a closed violation, with or without its document, has no later `pass` | `vacuous-evidence` | `suspect` |
 
 - The finding SHALL name each session that keeps a suite from a good state, with
-  its suite, timestamp, outcome and reasons.
+  its suite, timestamp, outcome and reasons. For a binding that does not count it
+  SHALL name the suite, the timestamp of its newest session and the criteria that
+  its sessions name.
 - A criterion without a binding keeps its `undischarged` finding, which SHALL
   name the same sessions. A session that is not a `pass` never binds, in the
   matrix neither.
@@ -440,8 +449,9 @@ close it, and neither does time.
 - A stop of the monitoring. The last `pass` stays, and `covered until` shows how
   far it reaches.
 - A changed criterion id in the run of a session, when the new id is one that
-  another requirement states. The document does not name the criterion. The
-  history of the repository shows the change.
+  another requirement states and the first criterion has no binding to the suite,
+  or another session in the suite still names it. The document does not name the
+  criterion. The history of the repository shows the change.
 - The losses that FR-061 lists.
 
 ### Older versions of Quoin
@@ -498,9 +508,8 @@ so:
 | FR-280-AC-26 | After an incomplete session, a session over an older period that is recorded later and passes leaves the criterion not `healthy`. So does a `pass` with a later timestamp but an earlier period, and a `pass` with the latest period but an earlier timestamp than an incomplete one. A `pass` whose period ends more than 300 seconds after its timestamp does not count, and the finding says why; at 300 seconds it does. After a `pass` to 2099 and an incomplete session to 31 January, a `pass` to 5 January that is recorded last leaves the criterion not `healthy`. So it does after a `pass` to 2099 and a closed violation to 31 January. | Test |
 | FR-280-AC-27 | `quoin evidence record` refuses a run and a scan for a suite that holds a session, and a session for a suite that holds another run or scan, or a session of another source, rule or criterion. The store is unchanged. | Test |
 | FR-280-AC-28 | The run of a session has `schemaVersion` 2, and that of an ordinary run stays 1. A session with 1 and an ordinary run with 2 are refused by every reader. The run reader of Quoin 0.53, whose check accepts only 1, refuses it. | Test |
+| FR-280-AC-29 | A criterion that is bound to a suite whose sessions name only another criterion is not `healthy`, although every session of the suite passed. The audit gives `stale-evidence` with `cause` `missing-run`, and the finding names the suite, its newest session and the criterion that the sessions name. The matrix shows `stale`, and the in-toto export has the criterion in `failedTests`. This holds beside another suite that passes for the criterion, and after a person removed the session files about one of two criteria of a suite and left its binding. Without that binding, and for the criterion that the sessions name, nothing changes. | Test |
 | FR-280-AC-30 | A session that names a criterion which no requirement states stops the audit and the matrix, also when it is a `pass`, and the message names the suite, the timestamp and the id. | Test |
-
-The number FR-280-AC-29 is not used.
 
 ## Dependencies
 

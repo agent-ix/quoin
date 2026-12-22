@@ -26,7 +26,7 @@ fn named(monitoring: Option<&MonitoringReport>, obligation: &str) -> Option<(Fau
 
 /// The one finding of a bound obligation whose suites of sessions are not all
 /// in a good state. It comes before every other check of what is bound.
-#[implements("FR-032-AC-44", "FR-032-AC-46")]
+#[implements("FR-032-AC-44", "FR-032-AC-46", "FR-280-AC-29")]
 pub(super) fn finding(
     monitoring: Option<&MonitoringReport>,
     obligation: &Obligation,
@@ -42,6 +42,11 @@ pub(super) fn finding(
             FindingKind::STALE_EVIDENCE,
             Some(StaleCause::MissingRun),
             "rests on a monitoring session that cannot be accepted",
+        ),
+        Fault::OtherCriterion => (
+            FindingKind::STALE_EVIDENCE,
+            Some(StaleCause::MissingRun),
+            "is bound to a suite of monitoring sessions about another criterion",
         ),
         Fault::NoLaterPass | Fault::NotAPass | Fault::Ahead => (
             FindingKind::VACUOUS_EVIDENCE,

@@ -231,6 +231,7 @@ fn tc_1555_150_a_session_in_a_bad_state_takes_a_qualified_act_away() {
         for fault in [
             Fault::OpenViolation,
             Fault::NotAccepted,
+            Fault::OtherCriterion,
             Fault::NotAPass,
             Fault::NoLaterPass,
         ] {

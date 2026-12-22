@@ -15,6 +15,7 @@ use quoin_evidence::monitoring::{
     Closing, Introduced, MonitoringReport, StoredSessions, judge_sessions, listed_sessions,
 };
 use quoin_evidence::qualify::manual::{AdmittedInspection, InspectedTarget};
+use quoin_evidence::types::Binding;
 
 use crate::analysis_evidence::{HostInputs, git, measured_head};
 
@@ -36,8 +37,18 @@ pub(crate) fn stored(audit_inputs: &serde_json::Value) -> Result<StoredSessions,
         )
 }
 
-/// Judge the sessions of `repo` for the audit. `known` holds the criteria that
-/// a requirement states. `None` for a store without a session.
+/// The bindings of the same inputs, without those that the reader took out.
+fn bindings(audit_inputs: &serde_json::Value) -> Result<Vec<Binding>, String> {
+    let bindings = audit_inputs
+        .get("bindings")
+        .ok_or_else(|| "evidence.audit_inputs omitted bindings".to_owned())?;
+    serde_json::from_value(bindings.clone())
+        .map_err(|error| format!("evidence.audit_inputs bindings are malformed: {error}"))
+}
+
+/// Judge the sessions of `repo` for the audit. `audit_inputs` has the bindings
+/// that the reader counts, and `known` holds the criteria that a requirement
+/// states. `None` for a store without a session.
 ///
 /// # Errors
 ///
@@ -45,6 +56,7 @@ pub(crate) fn stored(audit_inputs: &serde_json::Value) -> Result<StoredSessions,
 #[implements("FR-280-AC-17", "FR-280-AC-19", "FR-280-AC-30")]
 pub(crate) fn report(
     repo: &str,
+    audit_inputs: &serde_json::Value,
     stored: &StoredSessions,
     host: &HostInputs,
     known: &BTreeSet<&str>,
@@ -64,12 +76,13 @@ pub(crate) fn report(
         let verifier = host.signature_verifier.as_ref();
         crate::manual_acts::inspections(repo, verifier, measured_head(repo).as_deref())?
     };
-    judge(repo, stored, &inspections, known)
+    judge(repo, audit_inputs, stored, &inspections, known)
 }
 
 /// Judge the sessions with attestations that were read before.
 pub(crate) fn judge(
     repo: &str,
+    audit_inputs: &serde_json::Value,
     stored: &StoredSessions,
     inspections: &[AdmittedInspection],
     known: &BTreeSet<&str>,
@@ -78,7 +91,7 @@ pub(crate) fn judge(
         return Ok(None);
     }
     let closings = closings(repo, stored, inspections);
-    judge_sessions(stored, &closings, known)
+    judge_sessions(stored, &bindings(audit_inputs)?, &closings, known)
         .map(Some)
         .map_err(|stop| stop.to_string())
 }

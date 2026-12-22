@@ -167,7 +167,8 @@ What the store cannot tell, the audit cannot either:
   in the store's `latest_runs`) and `failed-run` (the suite's newest recorded
   run reports `fail` or `error` for a bound symbol, or an open monitoring
   violation). `missing-run` also stands for a monitoring session that is not
-  accepted, because its evidence cannot be used. The auditor SHALL omit `cause`
+  accepted, because its evidence cannot be used, and for a binding to a suite of
+  monitoring sessions of which none names the obligation. The auditor SHALL omit `cause`
   from every finding of any other kind.
 - The auditor SHALL emit at most one `stale-evidence` finding per obligation:
   the first stale suite in bytewise suite-name order, and within it the first
@@ -182,6 +183,8 @@ What the store cannot tell, the audit cannot either:
     that no person has closed it;
   - `stale-evidence` with `cause` `missing-run` for a session that is not
     accepted. It says what is wrong with it;
+  - `stale-evidence` with `cause` `missing-run` for a binding to a suite of
+    sessions of which none names the obligation (FR-280-AC-29);
   - `vacuous-evidence` for a newest session, by covered period or by timestamp,
     that is not a `pass`, and for a closed violation without a later `pass`.
 - That finding SHALL name the suite, timestamp, outcome and reasons of each

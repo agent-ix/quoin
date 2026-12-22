@@ -58,7 +58,7 @@ Every criterion in the population gets exactly one of:
 | Status | Meaning |
 |---|---|
 | `bound` | A passing run backs this criterion, and the auditor found nothing wrong with it. |
-| `stale` | The auditor reports `stale-evidence`: a binding names a suite with **no recorded run** at all, or its bound run failed or errored, or a monitoring session recorded a violation that is open or cannot be accepted ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). |
+| `stale` | The auditor reports `stale-evidence`: a binding names a suite with **no recorded run** at all, or its bound run failed or errored, or a monitoring session recorded a violation that is open or cannot be accepted, or a binding names a suite of monitoring sessions of which none names the criterion ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). |
 | `suspect` | The auditor distrusts the binding: `mocked-confirmation` (a stand-in for the verified behavior), `insufficient-independence` (a separation-axis violation), or `vacuous-evidence` (every bound symbol was skipped or absent from its run, or a suite of monitoring sessions has no current pass). All three are the auditor's own "claims to exist and does not hold" class. |
 | `undischarged` | No binding exists for this criterion while the store holds bindings for others, or the auditor's remaining finding kinds apply (`undischarged`, `unknown-method`, `method-conformance`, `insufficient-multiplicity`, `insufficient-mutation-score`, `unmeasured-mutation-score`, `surviving-mutant`, `combinatorial-gap`), or the criterion has an `unevaluated` entry, or it appears in none of `healthy`/`findings`/`unevaluated`. |
 | `no run evidence` | The evidence store's binding graph is **empty** — no criterion in this run has ever been discharged. |
@@ -225,7 +225,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   copies it verbatim into the matching `evidence_detail.findings` item; it
   derives nothing from `summary`.
   - `cause` is a closed enum of exactly `missing-run` (the bound suite has no
-    recorded run, or a monitoring session is not accepted) and `failed-run` (the suite's newest recorded run reports
+    recorded run, a monitoring session is not accepted, or no session of a bound suite of sessions names the criterion) and `failed-run` (the suite's newest recorded run reports
     `fail` or `error` for a bound symbol, or a monitoring session recorded a
     violation that no person has closed), defined by FR-032-AC-17,
     FR-032-AC-18..19, FR-032-AC-44 and FR-032-AC-46.

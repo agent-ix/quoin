@@ -15,6 +15,7 @@ use super::closing::{ClosedBy, Closing};
 use super::document::SessionResult;
 use super::state::{Fault, SuiteState, suite_state};
 use super::stored::{SESSION_ADAPTER, StoredSession, StoredSessions, session_tool};
+use crate::types::Binding;
 
 /// Whether a person closed a violation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,8 +175,10 @@ struct Judged<'a> {
 
 /// Judge the sessions of a store.
 ///
-/// `closings` is empty for a reader that checks no signature: every violation is
-/// open then. `known` holds the criteria that a requirement states.
+/// `bindings` are those the reader counts: one to a suite of sessions counts only
+/// for a criterion that a session in it names. `closings` is empty for a reader
+/// that checks no signature: every violation is open then. `known` holds the
+/// criteria that a requirement states.
 ///
 /// # Errors
 ///
@@ -189,6 +192,7 @@ struct Judged<'a> {
 )]
 pub fn judge_sessions(
     stored: &StoredSessions,
+    bindings: &[Binding],
     closings: &[Closing],
     known: &BTreeSet<&str>,
 ) -> Result<MonitoringReport, MonitoringStop> {
@@ -208,12 +212,19 @@ pub fn judge_sessions(
             .push(session);
     }
     let mut report = MonitoringReport::default();
-    for sessions in by_suite.into_values() {
+    for (name, sessions) in by_suite {
         let suite = judge_suite(sessions, closings, known)?;
         let state = suite_state(&suite.standings());
         for criterion in &suite.criteria {
             for (index, fault) in &state.faults {
                 report.faults.extend(suite.fault(criterion, *index, *fault));
+            }
+        }
+        // The newest session stands for the suite.
+        if let Some(newest) = state.by_timestamp {
+            for criterion in suite.unnamed(name, bindings) {
+                let fault = suite.fault(criterion, newest, Fault::OtherCriterion);
+                report.faults.extend(fault);
             }
         }
         report.sessions.extend(suite.shown(&state));
@@ -300,6 +311,17 @@ impl<'a> Judged<'a> {
             .collect()
     }
 
+    /// The criteria that are bound to this suite and that no session in it names.
+    #[implements("FR-280-AC-29")]
+    fn unnamed<'b>(&self, name: &str, bindings: &'b [Binding]) -> BTreeSet<&'b str> {
+        bindings
+            .iter()
+            .filter(|binding| binding.suite.as_str() == name)
+            .map(|binding| binding.obligation.as_str())
+            .filter(|criterion| !self.criteria.contains(criterion))
+            .collect()
+    }
+
     fn at(&self, index: usize) -> Option<(&'a StoredSession, Option<&'a ClosedBy>, Option<&str>)> {
         Some((
             *self.sessions.get(index)?,
@@ -323,6 +345,10 @@ impl<'a> Judged<'a> {
             Fault::NotAccepted => format!(
                 "is not accepted: {}",
                 session.error.as_deref().unwrap_or("its files disagree")
+            ),
+            Fault::OtherCriterion => format!(
+                "is the newest of a suite whose sessions name {}, and none names {criterion}, which is bound to it",
+                self.criteria.join(" and ")
             ),
             Fault::NoLaterPass => format!(
                 "recorded a violation that is closed{}, and no later period has passed ({found})",

@@ -120,6 +120,18 @@ impl Store {
     }
 
     fn record(&self, suite: &str, day: u8, adapter: &str, results: &str, extra: &[&str]) {
+        self.record_about(CRITERION, suite, day, adapter, results, extra);
+    }
+
+    fn record_about(
+        &self,
+        criterion: &str,
+        suite: &str,
+        day: u8,
+        adapter: &str,
+        results: &str,
+        extra: &[&str],
+    ) {
         let path = self.site.home.path().join("results");
         fs::write(&path, results).unwrap();
         let timestamp = recorded(day);
@@ -135,7 +147,7 @@ impl Store {
             "--tool",
             "fsl monitor 0.3.1",
             "--discharges",
-            CRITERION,
+            criterion,
             "--timestamp",
             &timestamp,
             "--results",
@@ -246,13 +258,17 @@ impl Store {
         self.commit("remove");
     }
 
-    /// Take the bindings to a suite out by hand.
-    fn unbind(&self, suite: &str) {
+    /// Change the bindings by hand.
+    fn rebind(&self, change: impl FnOnce(&mut Vec<Value>)) {
         let path = self.site.evidence().join("bindings.json");
         let mut graph: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        let bindings = graph["bindings"].as_array_mut().unwrap();
-        bindings.retain(|binding| binding["suite"] != suite);
+        change(graph["bindings"].as_array_mut().unwrap());
         fs::write(&path, graph.to_string()).unwrap();
+    }
+
+    /// Take the bindings to a suite out by hand.
+    fn unbind(&self, suite: &str) {
+        self.rebind(|bindings| bindings.retain(|binding| binding["suite"] != suite));
     }
 
     fn read(&self, command: &[&str]) -> Output {
@@ -802,4 +818,78 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("holds monitoring sessions"), "{error}");
     assert_eq!(files(&store.site.evidence()), before);
+}
+
+/// The specification has two criteria here, and each is looked at by itself.
+#[trace("FR-280-AC-29", "FR-032-AC-46")]
+#[test]
+fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
+    const OTHER: &str = "FR-001-AC-2";
+    let store = Store::new();
+    let spec = format!("{SPEC}| {OTHER} | Every watched change is audited. |  |\n");
+    fs::write(store.site.repo.path().join("spec/FR-001.md"), spec).unwrap();
+    // The audit and the matrix for one criterion, with the summary.
+    let judged = |id: &str| {
+        let audit = store.audit();
+        let is_healthy = audit["healthy"].as_array().unwrap().contains(&json!(id));
+        let of_it: Vec<&Value> = audit["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| finding["obligation"] == id)
+            .collect();
+        assert_eq!(is_healthy, of_it.is_empty(), "{audit}");
+        let matrix = store.json(&["matrix"]);
+        let criteria = matrix["requirements"][0]["criteria"].as_array().unwrap();
+        let row = criteria.iter().find(|row| row["id"] == id).unwrap();
+        let mut said = vec![row["evidence_status"].as_str().unwrap().to_owned()];
+        for finding in of_it {
+            said.extend(
+                ["kind", "cause", "summary"]
+                    .map(|member| finding[member].as_str().unwrap_or_default().to_owned()),
+            );
+        }
+        said
+    };
+    let assert_does_not_count = |case: &str| {
+        let said = judged(OTHER);
+        assert_eq!(said.len(), 4, "{case}: {said:?}");
+        assert_eq!(
+            said[..3],
+            ["stale", "stale-evidence", "missing-run"],
+            "{case}"
+        );
+        for part in [WARD, "2026-03-03T12:00:00.000Z", CRITERION] {
+            assert!(said[3].contains(part), "{case}: {part} is not in {said:?}");
+        }
+        assert_eq!(judged(CRITERION), ["bound"], "{case}");
+    };
+
+    store
+        .session(WARD, "pass", (1, 2), 2)
+        .session(WARD, "pass", (2, 3), 3);
+    let document = result("pass", (1, 4)).to_string();
+    store.record_about(OTHER, LAB, 4, "fsl-monitor-session", &document, &[]);
+    assert_eq!(judged(OTHER), ["bound"]);
+    store.rebind(|bindings| {
+        let ward = bindings.iter().find(|binding| binding["suite"] == WARD);
+        let mut other = ward.unwrap().clone();
+        other["obligation"] = json!(OTHER);
+        bindings.push(other);
+    });
+    assert_does_not_count("a binding that somebody wrote");
+
+    // The suite as a merge of two branches leaves it: one session names each.
+    let mut run: Value = serde_json::from_slice(&fs::read(store.run(WARD, 2)).unwrap()).unwrap();
+    run["entries"][0]["traceIds"] = json!([OTHER]);
+    fs::write(store.run(WARD, 2), run.to_string()).unwrap();
+    assert_eq!(judged(OTHER), ["bound"]);
+    assert_eq!(judged(CRITERION), ["bound"]);
+    store.remove(&store.pairs(WARD, &[2]));
+    assert_does_not_count("the files are removed and the binding stays");
+    store.rebind(|bindings| {
+        bindings.retain(|binding| binding["suite"] != WARD || binding["obligation"] != OTHER);
+    });
+    assert_eq!(judged(OTHER), ["bound"], "without the binding");
+    assert_eq!(judged(CRITERION), ["bound"], "without the binding");
 }

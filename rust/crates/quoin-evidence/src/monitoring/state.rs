@@ -55,7 +55,7 @@ impl Standing {
     }
 }
 
-/// Why a session keeps its criterion from being healthy. The order is the order
+/// Why a session keeps a criterion from being healthy. The order is the order
 /// in which the audit reports them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -65,6 +65,9 @@ pub enum Fault {
     OpenViolation,
     /// Its run and document cannot be accepted.
     NotAccepted,
+    /// The criterion is bound to its suite, and no session in it names the
+    /// criterion.
+    OtherCriterion,
     /// Its violation is closed, and no later period has passed.
     NoLaterPass,
     /// It is a newest session of its suite and no pass.

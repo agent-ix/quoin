@@ -298,8 +298,13 @@ fn request(
         .iter()
         .map(|obligation| obligation.id.as_str())
         .collect();
-    host.monitoring =
-        crate::monitoring::judge(canonical_repo, &sessions, &host.inspections, &known)?;
+    host.monitoring = crate::monitoring::judge(
+        canonical_repo,
+        audit_inputs,
+        &sessions,
+        &host.inspections,
+        &known,
+    )?;
     crate::monitoring::without_closings(&mut host.inspections, &sessions);
     let current_formal_rule_status = observations
         .iter()

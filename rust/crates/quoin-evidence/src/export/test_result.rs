@@ -282,7 +282,9 @@ impl Verdict {
             .map(|fault| fault.fault)
             .min();
         match (self, gravest) {
-            (_, Some(Fault::OpenViolation | Fault::NotAccepted)) => Self::Failed,
+            (_, Some(Fault::OpenViolation | Fault::NotAccepted | Fault::OtherCriterion)) => {
+                Self::Failed
+            }
             (Self::Passed, Some(_)) => Self::Warned,
             (verdict, _) => verdict,
         }

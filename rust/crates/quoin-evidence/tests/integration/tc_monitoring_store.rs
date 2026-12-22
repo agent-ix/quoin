@@ -36,6 +36,7 @@ use serde_json::{Value, json};
 use crate::monitoring_support::document;
 
 const CRITERION: &str = "FR-1-AC-1";
+const OTHER: &str = "FR-1-AC-2";
 const WARD: &str = "WARD";
 const LAB: &str = "LAB";
 
@@ -81,15 +82,20 @@ fn store(rows: &[Row]) -> MemoryEvidence {
 }
 
 fn judge(store: &MemoryEvidence, closings: &[Closing]) -> Result<MonitoringReport, MonitoringStop> {
-    let known = BTreeSet::from([CRITERION]);
+    let known = BTreeSet::from([CRITERION, OTHER]);
     let stored = read_sessions(store).unwrap();
-    judge_sessions(&stored, closings, &known)
+    let bindings = read_bindings(store).unwrap().bindings;
+    judge_sessions(&stored, &bindings, closings, &known)
 }
 
 /// Suite, day of the record and reason of each fault.
 fn faults(report: &MonitoringReport) -> Vec<(String, u8, Fault)> {
+    faults_of(report, CRITERION)
+}
+
+fn faults_of(report: &MonitoringReport, criterion: &str) -> Vec<(String, u8, Fault)> {
     report
-        .faults_of(CRITERION)
+        .faults_of(criterion)
         .map(|fault| {
             let day = fault.timestamp[8..10].parse().unwrap();
             (fault.suite.clone(), day, fault.fault)
@@ -674,6 +680,53 @@ fn tc_1555_059_a_violation_whose_document_was_missing_then_is_closed_by_its_run(
     // Found again: nobody looked at it.
     store.write(&path, text.as_bytes()).unwrap();
     assert_eq!(faults(&judge(&store, &was_missing).unwrap()), open);
+}
+
+/// A binding that somebody wrote or left behind gives a criterion no share in
+/// the sessions about another one.
+#[trace("FR-280-AC-29")]
+#[test]
+fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
+    let passed = store(&[
+        (WARD, "pass", (1, 2), 2),
+        (WARD, "pass", (2, 3), 3),
+        (LAB, "pass", (1, 4), 4),
+    ]);
+    assert!(judge(&passed, &[]).unwrap().faults.is_empty());
+    let mut bound = passed;
+    change(&mut bound, "bindings.json", |graph| {
+        let bindings = graph["bindings"].as_array_mut().unwrap();
+        let mut other = bindings
+            .iter()
+            .find(|binding| binding["suite"] == WARD)
+            .unwrap()
+            .clone();
+        other["obligation"] = json!(OTHER);
+        bindings.push(other);
+    });
+    let report = judge(&bound, &[]).unwrap();
+    assert!(faults(&report).is_empty(), "{report:?}");
+    let does_not_count = [fault(WARD, 3, Fault::OtherCriterion)];
+    assert_eq!(faults_of(&report, OTHER), does_not_count);
+    let said = report.faults_of(OTHER).next().unwrap().to_string();
+    for part in [WARD, "2026-03-03T12:00:00.000Z", CRITERION, OTHER] {
+        assert!(said.contains(part), "{part} is not in {said}");
+    }
+
+    // What else is wrong in the suite is about the other criterion only.
+    let mut open = bound.clone();
+    let violation = document("violation", (3, 4));
+    write_session(&mut open, &key(WARD, 4), &violation, None).unwrap();
+    let report = judge(&open, &[]).unwrap();
+    assert_eq!(faults(&report), [fault(WARD, 4, Fault::OpenViolation)]);
+    let does_not_count = [fault(WARD, 4, Fault::OtherCriterion)];
+    assert_eq!(faults_of(&report, OTHER), does_not_count);
+
+    // One session that names it is enough, also an older one.
+    change(&mut bound, &run_file(WARD, 2), |run| {
+        run["entries"][0]["traceIds"] = json!([OTHER]);
+    });
+    assert!(judge(&bound, &[]).unwrap().faults.is_empty());
 }
 
 /// Two branches can each begin a suite with the same name.

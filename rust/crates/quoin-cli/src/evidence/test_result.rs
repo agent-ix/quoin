@@ -19,7 +19,7 @@ use quoin_evidence::export::test_result::{
 use quoin_evidence::monitoring::{MonitoringReport, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{attested_files, latest_runs, read_bindings, read_sessions};
-use quoin_evidence::types::RunRecord;
+use quoin_evidence::types::{Binding, RunRecord};
 use quoin_store::store::{Content, StorePath, publish};
 use serde_json::Value;
 
@@ -109,7 +109,8 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             )));
         }
     };
-    let monitoring = match read_monitoring(&source, &evidence_path, &provenance.criteria) {
+    let monitoring = match read_monitoring(&source, &evidence_path, &bindings, &provenance.criteria)
+    {
         Ok(monitoring) => monitoring,
         Err(message) => return Ok(store_invalid(message)),
     };
@@ -147,10 +148,11 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 
 /// The state of the monitoring sessions, once every run of the store was read.
 /// `criteria` are those of the signed Test Matrix, which is complete.
-#[implements("FR-185-AC-17", "FR-185-AC-18")]
+#[implements("FR-185-AC-17", "FR-185-AC-18", "FR-280-AC-29")]
 fn read_monitoring(
     source: &DiskEvidence,
     evidence: &Path,
+    bindings: &[Binding],
     criteria: &BTreeSet<String>,
 ) -> Result<MonitoringReport, String> {
     let mut skipped = Vec::new();
@@ -168,7 +170,8 @@ fn read_monitoring(
     }
     let known = criteria.iter().map(String::as_str).collect();
     // This command reads no git state, so it knows of no closed violation.
-    let monitoring = judge_sessions(&sessions, &[], &known).map_err(|stop| stop.to_string())?;
+    let monitoring =
+        judge_sessions(&sessions, bindings, &[], &known).map_err(|stop| stop.to_string())?;
     match skipped.first() {
         Some(path) => Err(format!(
             "{}: invalid run record",
