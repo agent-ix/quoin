@@ -1,0 +1,262 @@
+{
+  "schema": "authorization-policy-analysis-result/v1",
+  "cedar_version": "4.14.1",
+  "analysis_feature": "analyze",
+  "cvc5_version": "1.3.1",
+  "questions": [
+    {
+      "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22delete%22:ClinicApp%3A%3ADocument",
+      "kind": "change_impact",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"delete\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "source_policy_path": "policies/clinic.cedar",
+        "source_schema_path": "policies/clinic.cedarschema",
+        "from_policy_path": "inputs/policies-from.cedar",
+        "to_policy_path": "inputs/policies-to.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "from": "v1",
+        "to": "v2"
+      },
+      "verdict": "holds",
+      "change_impact": "narrowed",
+      "steps": [
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22delete%22:ClinicApp%3A%3ADocument:equivalent",
+          "primitive": "equivalent",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy sets are equivalent: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        },
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22delete%22:ClinicApp%3A%3ADocument:to-implies-from",
+          "primitive": "implies",
+          "inputs": {
+            "policies1_path": "inputs/policies-to.cedar",
+            "policies2_path": "inputs/policies-from.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "holds",
+          "exit_code": 0,
+          "counterexample": null,
+          "stdout_excerpt": "✓ Policy set 1 implies policy set 2: VERIFIED\n",
+          "stderr_excerpt": ""
+        },
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22delete%22:ClinicApp%3A%3ADocument:from-implies-to",
+          "primitive": "implies",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy set 1 implies policy set 2: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [],
+      "trace_binding": null
+    },
+    {
+      "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22edit%22:ClinicApp%3A%3ADocument",
+      "kind": "change_impact",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"edit\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "source_policy_path": "policies/clinic.cedar",
+        "source_schema_path": "policies/clinic.cedarschema",
+        "from_policy_path": "inputs/policies-from.cedar",
+        "to_policy_path": "inputs/policies-to.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "from": "v1",
+        "to": "v2"
+      },
+      "verdict": "does_not_hold",
+      "change_impact": "widened",
+      "steps": [
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22edit%22:ClinicApp%3A%3ADocument:equivalent",
+          "primitive": "equivalent",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy sets are equivalent: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        },
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22edit%22:ClinicApp%3A%3ADocument:to-implies-from",
+          "primitive": "implies",
+          "inputs": {
+            "policies1_path": "inputs/policies-to.cedar",
+            "policies2_path": "inputs/policies-from.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy set 1 implies policy set 2: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        },
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22edit%22:ClinicApp%3A%3ADocument:from-implies-to",
+          "primitive": "implies",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "holds",
+          "exit_code": 0,
+          "counterexample": null,
+          "stdout_excerpt": "✓ Policy set 1 implies policy set 2: VERIFIED\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [
+        "FR-001-AC-2"
+      ],
+      "trace_binding": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"edit\"",
+        "resource_type": "ClinicApp::Document",
+        "trace_ids": [
+          "FR-001-AC-2"
+        ]
+      }
+    },
+    {
+      "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22share%22:ClinicApp%3A%3ADocument",
+      "kind": "change_impact",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"share\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "source_policy_path": "policies/clinic.cedar",
+        "source_schema_path": "policies/clinic.cedarschema",
+        "from_policy_path": "inputs/policies-from.cedar",
+        "to_policy_path": "inputs/policies-to.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "from": "v1",
+        "to": "v2"
+      },
+      "verdict": "does_not_hold",
+      "change_impact": "widened_and_narrowed",
+      "steps": [
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22share%22:ClinicApp%3A%3ADocument:equivalent",
+          "primitive": "equivalent",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy sets are equivalent: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        },
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22share%22:ClinicApp%3A%3ADocument:to-implies-from",
+          "primitive": "implies",
+          "inputs": {
+            "policies1_path": "inputs/policies-to.cedar",
+            "policies2_path": "inputs/policies-from.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy set 1 implies policy set 2: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        },
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22share%22:ClinicApp%3A%3ADocument:from-implies-to",
+          "primitive": "implies",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy set 1 implies policy set 2: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [],
+      "trace_binding": null
+    },
+    {
+      "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22view%22:ClinicApp%3A%3ADocument",
+      "kind": "change_impact",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "source_policy_path": "policies/clinic.cedar",
+        "source_schema_path": "policies/clinic.cedarschema",
+        "from_policy_path": "inputs/policies-from.cedar",
+        "to_policy_path": "inputs/policies-to.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "from": "v1",
+        "to": "v2"
+      },
+      "verdict": "holds",
+      "change_impact": "unchanged",
+      "steps": [
+        {
+          "id": "change-impact:ClinicApp%3A%3AUser:ClinicApp%3A%3AAction%3A%3A%22view%22:ClinicApp%3A%3ADocument:equivalent",
+          "primitive": "equivalent",
+          "inputs": {
+            "policies1_path": "inputs/policies-from.cedar",
+            "policies2_path": "inputs/policies-to.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "holds",
+          "exit_code": 0,
+          "counterexample": null,
+          "stdout_excerpt": "✓ Policy sets are equivalent: VERIFIED\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [
+        "FR-001-AC-1"
+      ],
+      "trace_binding": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document",
+        "trace_ids": [
+          "FR-001-AC-1"
+        ]
+      }
+    }
+  ]
+}

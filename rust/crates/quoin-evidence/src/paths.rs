@@ -140,6 +140,29 @@ pub fn record_stem(timestamp: &str) -> String {
     stem
 }
 
+/// The timestamp that [`record_stem`] spells as `stem`, or `None` when it spells
+/// none that way.
+#[must_use]
+pub fn stem_timestamp(stem: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(stem.len());
+    let mut rest = stem.as_bytes().iter().copied();
+    while let Some(byte) = rest.next() {
+        if byte == b'~' {
+            let mut digit = || char::from(rest.next()?).to_digit(16);
+            // `~E` is the empty timestamp.
+            let Some((high, low)) = digit().zip(digit()) else {
+                return (stem == record_stem("")).then(String::new);
+            };
+            bytes.push(u8::try_from(high * 16 + low).ok()?);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|timestamp| record_stem(timestamp) == stem)
+}
+
 /// `<family>/<suite>/<stem>.json` — one file is one record of one suite.
 #[must_use]
 pub fn record_path(family: &str, suite: &SuiteId, timestamp: &str) -> String {
@@ -153,7 +176,9 @@ pub fn record_path(family: &str, suite: &SuiteId, timestamp: &str) -> String {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::{assurance_record_path, record_path, record_stem, trust_decision_path};
+    use super::{
+        assurance_record_path, record_path, record_stem, stem_timestamp, trust_decision_path,
+    };
     use crate::ids::{SuiteId, TrustDecisionId};
 
     #[test]
@@ -174,6 +199,19 @@ mod tests {
             assurance_record_path("experiments", "0b9a7a52-8f0c-4d0e-9d57-3f1b2c6a1e44"),
             "experiments/0b9a7a52-8f0c-4d0e-9d57-3f1b2c6a1e44.json"
         );
+    }
+
+    #[test]
+    fn a_stem_gives_its_timestamp_back() {
+        for timestamp in ["2026-12-22T00:00:00Z", "", "x~3Ay", "\u{e9}"] {
+            assert_eq!(
+                stem_timestamp(&record_stem(timestamp)).as_deref(),
+                Some(timestamp)
+            );
+        }
+        for other in ["2026-12-22T00:00:00Z", "x~", "x~3", "x~3a", "~E~E", "~FF"] {
+            assert_eq!(stem_timestamp(other), None, "{other}");
+        }
     }
 
     #[test]

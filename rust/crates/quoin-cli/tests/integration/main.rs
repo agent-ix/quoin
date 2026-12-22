@@ -11,6 +11,7 @@ mod field_lineage;
 mod lean_proof_observation;
 #[path = "../pack_support/mod.rs"]
 mod pack_support;
+mod policy_analysis;
 #[path = "../signed_observation_support/mod.rs"]
 mod signed_observation_support;
 mod tc_020_workflow_launcher;

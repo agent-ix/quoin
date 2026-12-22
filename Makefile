@@ -170,6 +170,15 @@ workflow-test: rust-build workflow-test-runtime
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_runner_without_host_api_before_run_creation -- --ignored --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_incompatible_host_api_before_run_creation -- --ignored --exact --test-threads=4
 
+# Generate policy questions and answer them with the real analyzer (FR-275-AC-13).
+# Not in CI: it needs the absolute paths of three installed programs.
+.PHONY: policy-analysis-real-test
+policy-analysis-real-test:
+	@: "$${QUOIN_TEST_ENGINEERING_ASSURANCE:?set it to the absolute path of engineering-assurance 0.19.0 or later}"
+	@: "$${QUOIN_TEST_CEDAR:?set it to the absolute path of cedar 4.14.1 with the analyze feature}"
+	@: "$${QUOIN_TEST_CVC5:?set it to the absolute path of cvc5 1.3.1}"
+	cd $(RUST_DIR) && cargo test --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-cli --test integration policy_analysis::real_runner -- --ignored --test-threads=4
+
 .PHONY: skill-test
 skill-test:
 	python3 tests/scripts/check_gap_analysis.py

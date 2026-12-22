@@ -3,12 +3,14 @@
 
 //! Host-side assembly for the read-only FR-153 analysis evidence bridge.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Output;
 
 use clap::ArgMatches;
 use ix_trace_rs::implements;
+use quoin_core::protocol::Diagnostic;
 use quoin_evidence::EvidenceSource;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
@@ -17,7 +19,10 @@ use quoin_evidence::qualify::{
     RetainedRun, RunObservation, USE_DECISIONS,
 };
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{list_recorded_suites, list_runs, validate_run_record};
+use quoin_evidence::store::{
+    is_policy_analysis_tool, list_recorded_suites, list_runs, read_policy_analyses,
+    validate_run_record,
+};
 use quoin_evidence::trust::validate_trust_decision;
 use quoin_evidence::types::{Binding, MockInjection, RunRecord, TrustDecision};
 use quoin_quire::coverage::Request as ScopeRequest;
@@ -183,6 +188,9 @@ pub fn host_arguments() -> [clap::Arg; 3] {
 
 /// Run the FR-153 qualifier over every current retained run and caller observation.
 ///
+/// The diagnostics name each damaged policy analysis (FR-276); the caller shows
+/// them.
+///
 /// # Errors
 ///
 /// Returns a host failure or the engine refusal when evidence cannot be qualified.
@@ -192,15 +200,24 @@ pub fn compute(
     audit_inputs: &serde_json::Value,
     obligations: &[Obligation],
     host: &HostInputs,
-) -> Result<quoin_quire::evidence::Outcome, Failure> {
-    quoin_quire::evidence::compute(&request(
-        repo,
-        module_paths,
-        audit_inputs,
-        obligations,
-        host,
-    )?)
-    .map_err(|error| Failure::from_quire(&error, "evidence.compute"))
+) -> Result<(quoin_quire::evidence::Outcome, Vec<Diagnostic>), Failure> {
+    let (request, diagnostics) = request(repo, module_paths, audit_inputs, obligations, host)?;
+    quoin_quire::evidence::compute(&request)
+        .map(|outcome| (outcome, diagnostics))
+        .map_err(|error| Failure::from_quire(&error, "evidence.compute"))
+}
+
+/// What the matrix takes from one engine result.
+pub(crate) struct MatrixAnalysis {
+    pub(crate) outcome: quoin_quire::evidence::Outcome,
+    /// The rendered design rows.
+    pub(crate) design: serde_json::Value,
+    /// Every relation the engine dropped from them.
+    pub(crate) design_errors: Vec<serde_json::Value>,
+    /// The retained runs used for qualification.
+    pub(crate) runs: Vec<RetainedRun>,
+    /// Each damaged policy analysis.
+    pub(crate) diagnostics: Vec<Diagnostic>,
 }
 
 /// Render design rows and preserve dropped-relation errors from the same engine
@@ -213,27 +230,25 @@ pub(crate) fn compute_for_matrix(
     audit_inputs: &serde_json::Value,
     obligations: &[Obligation],
     host: &HostInputs,
-) -> Result<
-    (
-        quoin_quire::evidence::Outcome,
-        serde_json::Value,
-        Vec<serde_json::Value>,
-        Vec<RetainedRun>,
-    ),
-    Failure,
-> {
-    let request = request(repo, module_paths, audit_inputs, obligations, host)?;
+) -> Result<MatrixAnalysis, Failure> {
+    let (request, diagnostics) = request(repo, module_paths, audit_inputs, obligations, host)?;
     let (outcome, design) = quoin_quire::evidence::compute_for_matrix(&request)
         .map_err(|error| Failure::from_quire(&error, "evidence.compute_for_matrix"))?;
-    let entries = serde_json::to_value(design.entries)
+    let rows = serde_json::to_value(design.entries)
         .map_err(|error| format!("analysis design matrix is malformed: {error}"))?;
-    let errors = design
+    let design_errors = design
         .errors
         .into_iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("analysis design matrix errors are malformed: {error}"))?;
-    Ok((outcome, entries, errors, request.runs))
+    Ok(MatrixAnalysis {
+        outcome,
+        design: rows,
+        design_errors,
+        runs: request.runs,
+        diagnostics,
+    })
 }
 
 /// What the repository states beside its retained runs. Without git no HEAD is
@@ -265,7 +280,7 @@ fn request(
     audit_inputs: &serde_json::Value,
     obligations: &[Obligation],
     inputs: &HostInputs,
-) -> Result<quoin_quire::evidence::Request, String> {
+) -> Result<(quoin_quire::evidence::Request, Vec<Diagnostic>), String> {
     let observations = inputs.observations.as_slice();
     let signature_verifier = inputs.signature_verifier.as_ref();
     let modules = module_selection(module_paths)?;
@@ -288,7 +303,11 @@ fn request(
         .iter()
         .map(|obligation| obligation.id.clone())
         .collect::<Vec<_>>();
-    let (runs, bindings) = retained_runs(
+    let Retained {
+        runs,
+        bindings,
+        diagnostics,
+    } = retained_runs(
         canonical_repo,
         &HostRead {
             inputs,
@@ -316,7 +335,7 @@ fn request(
         .iter()
         .map(|obligation| obligation.identity.clone())
         .collect();
-    Ok(quoin_quire::evidence::Request {
+    let request = quoin_quire::evidence::Request {
         scope: ScopeRequest { scope, modules },
         requested,
         requested_targets,
@@ -325,7 +344,8 @@ fn request(
         injections,
         mock_inspection_suites,
         host,
-    })
+    };
+    Ok((request, diagnostics))
 }
 
 /// Host-configured verifier and signer trust store for actor admission.
@@ -562,10 +582,15 @@ impl HostRead<'_> {
     }
 }
 
-fn retained_runs(
-    repo: &str,
-    read: &HostRead<'_>,
-) -> Result<(Vec<RetainedRun>, Vec<Binding>), String> {
+/// What the store holds for qualification.
+struct Retained {
+    runs: Vec<RetainedRun>,
+    bindings: Vec<Binding>,
+    /// Each damaged policy analysis.
+    diagnostics: Vec<Diagnostic>,
+}
+
+fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
     let source = DiskEvidence::new(repo);
     let bindings_text = source
         .read("bindings.json")
@@ -578,7 +603,6 @@ fn retained_runs(
         }
         None => Vec::new(),
     };
-    let mut snapshots = Vec::new();
     let as_stored = |path: &str, bytes: Vec<u8>| {
         if read.inputs.without_git {
             bytes
@@ -586,16 +610,15 @@ fn retained_runs(
             as_committed(repo, path, bytes)
         }
     };
+    let mut snapshots = Vec::new();
     for suite in list_recorded_suites(&source).map_err(|error| error.to_string())? {
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
             let path = format!("{directory}/{name}");
-            let Some(snapshot) = RunSnapshot::read(&source, path, as_stored)? else {
-                continue;
-            };
-            snapshots.push(snapshot);
+            snapshots.push(RunSnapshot::read(&source, path, as_stored)?);
         }
     }
+    let diagnostics = damaged_policy_analyses(&source, &snapshots)?;
     for observation in &read.inputs.observations {
         if !snapshots
             .iter()
@@ -635,7 +658,48 @@ fn retained_runs(
             run
         })
         .collect();
-    Ok((runs, bindings))
+    Ok(Retained {
+        runs,
+        bindings,
+        diagnostics,
+    })
+}
+
+/// One diagnostic for each damaged policy analysis whose run was read, with its
+/// suite, timestamp and refusal.
+///
+/// # Errors
+///
+/// An analysis without its run could have failed, and nothing else says so.
+#[implements("FR-276-AC-22", "FR-276-AC-24")]
+fn damaged_policy_analyses(
+    source: &DiskEvidence,
+    snapshots: &[RunSnapshot],
+) -> Result<Vec<Diagnostic>, String> {
+    let entries = read_policy_analyses(source).map_err(|error| error.to_string())?;
+    let mut damaged = Vec::new();
+    for entry in entries {
+        let Err(refusal) = entry.record else {
+            continue;
+        };
+        let (suite, timestamp) = (entry.suite.to_string(), entry.timestamp);
+        let run = record_path(RUNS_DIR, &entry.suite, &timestamp);
+        if !snapshots.iter().any(|snapshot| snapshot.run.path == run) {
+            return Err(format!(
+                "{suite} at {timestamp}: the run {run} of a recorded analysis is missing: {refusal}"
+            ));
+        }
+        damaged.push(Diagnostic {
+            code: "damaged-policy-analysis".to_owned(),
+            message: format!("{suite} at {timestamp}: {refusal}"),
+            context: BTreeMap::from([
+                ("refusal".to_owned(), refusal.to_string()),
+                ("suite".to_owned(), suite),
+                ("timestamp".to_owned(), timestamp),
+            ]),
+        });
+    }
+    Ok(damaged)
 }
 
 type Collection = Result<Collected, NotAdmitted>;
@@ -706,11 +770,12 @@ impl RunSnapshot {
     /// `as_stored` maps the bytes read at a store path to the bytes the file
     /// is retained and parsed as, so a value always comes from its retained
     /// bytes.
+    #[implements("FR-276-AC-23")]
     fn read(
         source: &DiskEvidence,
         path: String,
         as_stored: impl Fn(&str, Vec<u8>) -> Vec<u8>,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Self, String> {
         let Some(bytes) = source
             .read_bytes(&path)
             .map_err(|error| error.to_string())?
@@ -727,10 +792,16 @@ impl RunSnapshot {
             ));
         }
         let projection_path = record_path(ANALYSIS_REPORTS_DIR, &record.suite, &record.timestamp);
-        let projection = if let Some(bytes) = source
-            .read_bytes(&projection_path)
-            .map_err(|error| error.to_string())?
-        {
+        // The companion of a policy analysis is no projection of a differential
+        // report. The analysis reader checks it and names what is wrong with it.
+        let companion = if is_policy_analysis_tool(&record.tool) {
+            None
+        } else {
+            source
+                .read_bytes(&projection_path)
+                .map_err(|error| error.to_string())?
+        };
+        let projection = if let Some(bytes) = companion {
             let bytes = as_stored(&projection_path, bytes);
             let value = serde_json::from_slice(&bytes)
                 .map_err(|error| format!("{projection_path} is malformed: {error}"))?;
@@ -742,14 +813,14 @@ impl RunSnapshot {
         } else {
             None
         };
-        Ok(Some(Self {
+        Ok(Self {
             run: ParsedFile {
                 path,
                 bytes,
                 value: record,
             },
             projection,
-        }))
+        })
     }
 
     fn pair(&self) -> Option<EvidencePair<'_>> {
@@ -1505,7 +1576,7 @@ mod tests {
         let repo_path = fixture.repo.path().to_str().expect("repository path");
         let verifier_marker = fixture.verifier_marker.clone();
         let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
-        let formal_request = request(
+        let (formal_request, _) = request(
             repo_path,
             &[],
             &audit_inputs,
@@ -1546,7 +1617,7 @@ mod tests {
         );
 
         fs::remove_file(&verifier_marker).expect("reset verifier marker");
-        let analysis_request = request(
+        let (analysis_request, _) = request(
             repo_path,
             &[],
             &audit_inputs,
@@ -1574,7 +1645,7 @@ mod tests {
             gitsign: None,
             staged: None,
         };
-        let unavailable_request = request(
+        let (unavailable_request, _) = request(
             repo_path,
             &[],
             &audit_inputs,
@@ -1617,7 +1688,128 @@ mod tests {
     fn snapshot(repo: &std::path::Path) -> RunSnapshot {
         RunSnapshot::read(&DiskEvidence::new(repo), RUN.to_owned(), |_, bytes| bytes)
             .expect("retained run is readable")
-            .expect("retained run is canonical")
+    }
+
+    /// A store with one suite of policy analyses beside the `unit` run.
+    struct Store {
+        repo: tempfile::TempDir,
+    }
+
+    impl Store {
+        fn write(&self, path: &str, text: &str) {
+            let path = self.repo.path().join("spec/evidence").join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+            fs::write(path, text).expect("record");
+        }
+
+        fn run(&self, day: u8, tool: &str) {
+            self.write(
+                &file("runs", day),
+                &format!(
+                    r#"{{"schemaVersion":1,"suite":"SUITE-AUTHZ","tool":"{tool}","timestamp":"2026-12-{day}T00:00:00Z","entries":[]}}"#
+                ),
+            );
+        }
+
+        /// The retained records of the suite, and the message of each diagnostic.
+        fn retained(&self) -> Result<(Vec<String>, Vec<String>), String> {
+            let inputs = super::HostInputs::default();
+            let read = super::HostRead {
+                inputs: &inputs,
+                authorized: &[],
+                current_formal_rule_status: None,
+            };
+            let root = self.repo.path().to_str().expect("UTF-8 temp path");
+            super::retained_runs(root, &read).map(|retained| {
+                let files: Vec<String> = retained.runs.into_iter().map(|run| run.file).collect();
+                assert!(files.iter().any(|path| path == RUN), "another suite counts");
+                (
+                    files.into_iter().filter(|path| path != RUN).collect(),
+                    retained
+                        .diagnostics
+                        .into_iter()
+                        .map(|diagnostic| diagnostic.message)
+                        .collect(),
+                )
+            })
+        }
+    }
+
+    fn file(family: &str, day: u8) -> String {
+        format!("{family}/SUITE-AUTHZ/2026-12-{day}T00~3A00~3A00Z.json")
+    }
+
+    fn analyses_on(days: &[u8]) -> Store {
+        let (repo, _) = pair_repo();
+        let store = Store { repo };
+        for day in days {
+            store.run(*day, "cedar 4.14.1");
+        }
+        store
+    }
+
+    const CEDAR_RESULT: &str = r#"{"schema":"authorization-policy-analysis-result/v1"}"#;
+
+    /// A run that can be read always counts: without it, an earlier pass would
+    /// be the latest word of the suite.
+    #[trace("FR-276-AC-22", "FR-276-AC-24")]
+    #[test]
+    fn a_readable_run_counts_whatever_its_companion_is() {
+        let store = analyses_on(&[21, 22]);
+        let both = [file("runs", 21), file("runs", 22)];
+        for companion in ["<<<<<<< HEAD", "{}", CEDAR_RESULT] {
+            store.write(&file("analysis-reports", 22), companion);
+            let (files, messages) = store.retained().expect("the runs read");
+            assert_eq!(files, both, "{companion}");
+            assert_eq!(messages.len(), 2, "{messages:?}");
+            assert!(
+                messages
+                    .iter()
+                    .all(|message| message.starts_with("SUITE-AUTHZ at 2026-12-2")),
+                "{messages:?}"
+            );
+        }
+
+        // Its own tool says that this is no policy analysis.
+        store.run(21, "filament-analyze 0.3.0");
+        store.run(22, "filament-analyze 0.3.0");
+        let (files, messages) = store.retained().expect("the runs read");
+        assert_eq!(files, both);
+        assert_eq!(messages.len(), 1, "{messages:?}");
+
+        // Its damaged companion still stops the reading.
+        store.write(&file("analysis-reports", 22), "<<<<<<< HEAD");
+        let error = store.retained().expect_err("a damaged projection");
+        assert!(error.contains(&file("analysis-reports", 22)), "{error}");
+    }
+
+    /// A lost run could have failed, so nothing is answered without it.
+    #[trace("FR-276-AC-22")]
+    #[test]
+    fn a_missing_or_unreadable_run_stops_the_reading() {
+        let store = analyses_on(&[21, 23]);
+        let companion = file("analysis-reports", 22);
+        for text in [CEDAR_RESULT, "<<<<<<< HEAD"] {
+            store.write(&companion, text);
+            let error = store.retained().expect_err("the run is missing");
+            assert!(
+                error.starts_with("SUITE-AUTHZ at 2026-12-22T00:00:00Z: "),
+                "{error}"
+            );
+            assert!(error.contains(&file("runs", 22)), "{error}");
+        }
+
+        // The companion of another kind says nothing about a run.
+        store.write(&companion, "{}");
+        let (files, _) = store.retained().expect("the runs read");
+        assert_eq!(files, [file("runs", 21), file("runs", 23)]);
+
+        store.write(&file("runs", 22), "<<<<<<< HEAD");
+        for text in [CEDAR_RESULT, "<<<<<<< HEAD", "{}"] {
+            store.write(&companion, text);
+            let error = store.retained().expect_err("the run is unreadable");
+            assert!(error.contains(&file("runs", 22)), "{error}");
+        }
     }
 
     /// A committed pair in a checkout that converted its line endings.
@@ -1712,7 +1904,7 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
         };
         let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
         let read = || {
-            let mut built = request(
+            let (mut built, _) = request(
                 root.to_str().expect("repo path"),
                 &[],
                 &audit_inputs,
@@ -1782,8 +1974,7 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
                 }
                 super::as_committed(root.to_str().expect("repo path"), path, bytes)
             })
-            .expect("retained run is readable")
-            .expect("retained run is canonical");
+            .expect("retained run is readable");
         assert_eq!(snapshot.run.bytes, run_bytes);
         assert_eq!(
             serde_json::to_value(&snapshot.run.value).expect("parsed record"),

@@ -10,8 +10,8 @@
 
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
-    contract_conformance, differential_report, entries, fsl_monitor, junit, licence_policy,
-    osv_scanner, sarif, sbom, security_testing,
+    cedar_analysis, contract_conformance, differential_report, entries, fsl_monitor, junit,
+    licence_policy, osv_scanner, sarif, sbom, security_testing,
 };
 use crate::error::EvidenceError;
 
@@ -181,6 +181,12 @@ pub static ADAPTERS: &[RunAdapter] = &[
         summary: "filament-analyze differential report (filament.differential-report/v2) — one analysis request judged by two SMT engines.",
         tools: &["differential-report", "filament-analyze"],
         parse: differential_report::parse_differential_report,
+    },
+    RunAdapter {
+        name: cedar_analysis::CEDAR_ANALYSIS,
+        summary: "Cedar policy analysis (authorization-policy-analysis-result/v1) — one entry per question. Selected only by this name, with --tool 'cedar <semver>'.",
+        tools: &[],
+        parse: cedar_analysis::parse_cedar_analysis,
     },
     RunAdapter {
         name: "fsl-monitor",
@@ -440,6 +446,7 @@ mod tests {
                 "agent-eval",
                 "contract-conformance",
                 "differential-report",
+                "cedar-analysis",
                 "fsl-monitor",
                 "sarif",
                 "audit-script",

@@ -150,6 +150,39 @@ pub fn read_documents(
     read_below(&root, &document_root, selection, checked_types)
 }
 
+/// The values that the loaded contract of `kind` allows in its frontmatter list
+/// `field`, in the module's order. Empty when no module declares that type or a
+/// closed set for the field.
+///
+/// # Errors
+/// [`Error::ScopeNotADirectory`] when `scope` is not a directory, and
+/// [`Error::ModuleLoad`] or [`Error::ModuleSetEmpty`] when the modules do not
+/// load.
+pub fn declared_choices(
+    scope: &Path,
+    selection: &ModuleSelection,
+    kind: &str,
+    field: &str,
+) -> Result<Vec<String>> {
+    let registry = selection.resolve(&ScopeRoot::open(scope)?, &mut Vec::new())?;
+    Ok(registry
+        .archetype(kind)
+        .and_then(|archetype| archetype.frontmatter_schema.as_deref())
+        .and_then(|schema| {
+            schema
+                .get("properties")?
+                .get(field)?
+                .get("items")?
+                .get("enum")
+        })
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect())
+}
+
 fn read_below(
     root: &ScopeRoot,
     walk_root: &Path,

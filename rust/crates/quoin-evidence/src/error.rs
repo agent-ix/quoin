@@ -193,6 +193,15 @@ pub enum EvidenceError {
         /// had is still there.
         note: &'static str,
     },
+    /// A policy-analysis result contradicts itself, or a recorded run does not
+    /// say what the result retained beside it says (FR-276).
+    #[error("{at}: {detail}")]
+    AnalysisPair {
+        /// The JSON pointer at intake, or the store path on reopening.
+        at: String,
+        /// Which two statements disagree.
+        detail: String,
+    },
     /// A value has no canonical spelling, so it has no stored form.
     #[error("cannot canonicalize {what}: {detail}")]
     Canonicalization {
@@ -237,7 +246,9 @@ impl EvidenceError {
             }
             Self::InvalidRecord { .. } => EvidenceErrorCode::InvalidRecord,
             Self::PolicyUnknownObligations { .. } => EvidenceErrorCode::PolicyUnknownObligation,
-            Self::RecordIntegrity { .. } => EvidenceErrorCode::RecordIntegrity,
+            Self::RecordIntegrity { .. } | Self::AnalysisPair { .. } => {
+                EvidenceErrorCode::RecordIntegrity
+            }
             Self::Canonicalization { .. } => EvidenceErrorCode::Canonicalization,
             Self::ScenarioRefused { .. } => EvidenceErrorCode::ScenarioRefused,
             Self::CustomerArtifactRefused { .. } => EvidenceErrorCode::CustomerArtifactRefused,

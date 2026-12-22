@@ -1,0 +1,236 @@
+{
+  "schema": "authorization-policy-analysis-result/v1",
+  "cedar_version": "4.14.1",
+  "analysis_feature": "analyze",
+  "cvc5_version": "1.3.1",
+  "questions": [
+    {
+      "id": "never-permits:ROLE-billing:view:ASSET-patient-record",
+      "kind": "never_permits",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "policies2_path": "policies/000001.cedar"
+      },
+      "verdict": "holds",
+      "steps": [
+        {
+          "id": "never-permits:ROLE-billing:view:ASSET-patient-record:run",
+          "primitive": "disjoint",
+          "inputs": {
+            "policies1_path": "inputs/application.cedar",
+            "policies2_path": "policies/000001.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "holds",
+          "exit_code": 0,
+          "counterexample": null,
+          "stdout_excerpt": "✓ Policy sets are disjoint: VERIFIED\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [
+        "FR-001-AC-1"
+      ]
+    },
+    {
+      "id": "never-permits:ROLE-auditor:view:ASSET-patient-record",
+      "kind": "never_permits",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "policies2_path": "policies/000002.cedar"
+      },
+      "verdict": "does_not_hold",
+      "steps": [
+        {
+          "id": "never-permits:ROLE-auditor:view:ASSET-patient-record:run",
+          "primitive": "disjoint",
+          "inputs": {
+            "policies1_path": "inputs/application.cedar",
+            "policies2_path": "policies/000002.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "does_not_hold",
+          "exit_code": 0,
+          "counterexample": "principal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stdout_excerpt": "✗ Policy sets are disjoint: DOES NOT HOLD\n  Counterexample found:\nprincipal: ClinicApp::User::\"u0\", action: ClinicApp::Action::\"view\", resource: ClinicApp::Document::\"d0\"\ncontext: {}\nentities: [\n  ClinicApp::User::\"u0\" in [ClinicApp::Role::\"billing\"]\n]\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [
+        "FR-001-AC-2"
+      ]
+    },
+    {
+      "id": "never-permits:ROLE-cleaner:view:ASSET-patient-record",
+      "kind": "never_permits",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "policies2_path": "policies/000003.cedar"
+      },
+      "verdict": "analysis_failed",
+      "steps": [
+        {
+          "id": "never-permits:ROLE-cleaner:view:ASSET-patient-record:run",
+          "primitive": "disjoint",
+          "inputs": {
+            "policies1_path": "inputs/application.cedar",
+            "policies2_path": "policies/000003.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "analysis_failed",
+          "exit_code": 1,
+          "counterexample": null,
+          "stdout_excerpt": "",
+          "stderr_excerpt": "the solver stopped\n"
+        }
+      ],
+      "traces": [
+        "FR-001-AC-3"
+      ]
+    },
+    {
+      "id": "never-permits:ROLE-courier:view:ASSET-patient-record",
+      "kind": "never_permits",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "policies2_path": "policies/000004.cedar"
+      },
+      "verdict": "unavailable",
+      "steps": [
+        {
+          "id": "never-permits:ROLE-courier:view:ASSET-patient-record:run",
+          "primitive": "disjoint",
+          "inputs": {
+            "policies1_path": "inputs/application.cedar",
+            "policies2_path": "policies/000004.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "unavailable",
+          "counterexample": null,
+          "stdout_excerpt": "",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": []
+    },
+    {
+      "id": "never-permits:ROLE-guard:view:ASSET-patient-record",
+      "kind": "never_permits",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "policies2_path": "policies/000005.cedar"
+      },
+      "verdict": "timed_out",
+      "steps": [
+        {
+          "id": "never-permits:ROLE-guard:view:ASSET-patient-record:run",
+          "primitive": "disjoint",
+          "inputs": {
+            "policies1_path": "inputs/application.cedar",
+            "policies2_path": "policies/000005.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "timed_out",
+          "counterexample": null,
+          "stdout_excerpt": "",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": []
+    },
+    {
+      "id": "never-permits:ROLE-porter:view:ASSET-patient-record",
+      "kind": "never_permits",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema",
+        "policies2_path": "policies/000006.cedar"
+      },
+      "verdict": "unrecognized_output",
+      "steps": [
+        {
+          "id": "never-permits:ROLE-porter:view:ASSET-patient-record:run",
+          "primitive": "disjoint",
+          "inputs": {
+            "policies1_path": "inputs/application.cedar",
+            "policies2_path": "policies/000006.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "unrecognized_output",
+          "exit_code": 0,
+          "counterexample": null,
+          "stdout_excerpt": "no verdict\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": [
+        "FR-001-AC-3"
+      ]
+    },
+    {
+      "id": "closed:delete",
+      "kind": "action_closed",
+      "request_env": {
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"delete\"",
+        "resource_type": "ClinicApp::Document"
+      },
+      "inputs": {
+        "policy_path": "inputs/application.cedar",
+        "schema_path": "inputs/schema.cedarschema"
+      },
+      "verdict": "holds",
+      "steps": [
+        {
+          "id": "closed:delete:run",
+          "primitive": "always-denies",
+          "inputs": {
+            "policies_path": "inputs/application.cedar",
+            "schema_path": "inputs/schema.cedarschema"
+          },
+          "verdict": "holds",
+          "exit_code": 0,
+          "counterexample": null,
+          "stdout_excerpt": "✓ Policy set always denies: VERIFIED\n",
+          "stderr_excerpt": ""
+        }
+      ],
+      "traces": []
+    }
+  ]
+}

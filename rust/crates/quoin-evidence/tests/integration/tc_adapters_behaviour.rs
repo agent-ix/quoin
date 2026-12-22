@@ -16,9 +16,10 @@ use ix_trace_rs::trace;
 use quoin_evidence::EvidenceError;
 use quoin_evidence::Outcome;
 use quoin_evidence::adapters::{
-    ADAPTERS, AdapterResult, AdapterSelection, adapter_names, parse_agent_eval, parse_audit_script,
-    parse_cargo_audit, parse_cargo_mutants, parse_contract_conformance, parse_differential_report,
-    parse_entries, parse_junit, parse_sbom, parse_summary_without_log, select_adapter,
+    ADAPTERS, AdapterResult, AdapterSelection, CEDAR_ANALYSIS, adapter_names, parse_agent_eval,
+    parse_audit_script, parse_cargo_audit, parse_cargo_mutants, parse_cedar_analysis,
+    parse_contract_conformance, parse_differential_report, parse_entries, parse_junit, parse_sbom,
+    parse_summary_without_log, select_adapter,
 };
 use quoin_evidence::record::{RecordRequest, record_run};
 use quoin_evidence::store::read_bindings;
@@ -41,6 +42,7 @@ fn tc_1915_each_run_adapter_is_registered_with_its_summary_and_parser() {
         ("agent-eval", parse_agent_eval),
         ("contract-conformance", parse_contract_conformance),
         ("differential-report", parse_differential_report),
+        (CEDAR_ANALYSIS, parse_cedar_analysis),
         ("fsl-monitor", parse_summary_without_log),
     ];
     assert_eq!(ADAPTERS.len(), expected.len());

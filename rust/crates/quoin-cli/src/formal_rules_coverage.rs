@@ -147,14 +147,14 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         return Ok(store);
     }
     let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
-    let analysis = match crate::analysis_evidence::compute(
+    let (analysis, damaged) = match crate::analysis_evidence::compute(
         repo_text,
         &modules,
         &store.payload,
         &obligations,
         &host,
     ) {
-        Ok(analysis) => analysis,
+        Ok(computed) => computed,
         Err(failure) => return failure.settle(),
     };
 
@@ -217,7 +217,10 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         &analysis_dispositions,
     )?;
     let rendered = render_report(&report, arguments.get_flag("json"))?;
-    Ok(Response::ok(json!({"rendered": rendered})))
+    Ok(Response {
+        diagnostics: damaged,
+        ..Response::ok(json!({"rendered": rendered}))
+    })
 }
 
 #[derive(Debug, Clone)]

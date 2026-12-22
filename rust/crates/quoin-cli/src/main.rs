@@ -32,6 +32,7 @@ mod measurement;
 mod module;
 mod observe;
 mod plugin;
+mod policy_analysis;
 mod reqif_import;
 mod selftest;
 mod semantic;
@@ -382,6 +383,9 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("entitlement-snapshots", snapshots)) = matches.subcommand() {
         return Some(entitlement_snapshots::run(snapshots));
     }
+    if let Some(("policy-analysis", analysis)) = matches.subcommand() {
+        return Some(policy_analysis::run(analysis));
+    }
     if let Some(("effective-access", access)) = matches.subcommand() {
         return Some(effective_access::run(access));
     }
@@ -461,6 +465,7 @@ fn command() -> Command {
         .subcommand(observe::command())
         .subcommand(measurement::command())
         .subcommand(plugin::command())
+        .subcommand(policy_analysis::command())
         .subcommand(formal_rules::command())
         .subcommand(semantic::command())
         .subcommand(selftest::command())

@@ -10,7 +10,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::adapters::{
-    AdapterSelection, FindingParser, is_canonical_semver, matches_declared_tool,
+    AdapterSelection, CEDAR_ANALYSIS, FindingParser, is_canonical_semver, matches_declared_tool,
     osv_advisory_artifact, refuse_artifact, select_finding_adapter,
 };
 use time::OffsetDateTime;
@@ -141,11 +141,15 @@ pub(crate) fn command() -> Command {
 }
 
 /// The `--adapter` help, listing every name the adapter registry takes.
-#[implements("FR-102-AC-8", "FR-278-AC-7")]
+#[implements("FR-102-AC-8", "FR-278-AC-7", "FR-276-AC-6")]
 fn adapter_help() -> String {
     format!(
-        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape. Security envelopes: pen-test-evidence-v1 requires schemaVersion, scope, tester, independent, startedAt, endedAt and findings; each finding requires findingId, vulnerabilityRef and retest. fuzzing-evidence-v1 requires schemaVersion, target, harness, durationSeconds, corpus, anomalyRefs and output; each anomalyRefs item requires artifact and anomalyRef. FR-278 documents the complete examples.",
-        quoin_evidence::adapters::adapter_names().join(", ")
+        "Format reader for --results: {}. {CEDAR_ANALYSIS}: {} Defaults to the adapter claiming --tool, else the normalized shape. Security envelopes: pen-test-evidence-v1 requires schemaVersion, scope, tester, independent, startedAt, endedAt and findings; each finding requires findingId, vulnerabilityRef and retest. fuzzing-evidence-v1 requires schemaVersion, target, harness, durationSeconds, corpus, anomalyRefs and output; each anomalyRefs item requires artifact and anomalyRef. FR-278 documents the complete examples.",
+        quoin_evidence::adapters::adapter_names().join(", "),
+        quoin_evidence::adapters::ADAPTERS
+            .iter()
+            .find(|adapter| adapter.name == CEDAR_ANALYSIS)
+            .map_or("", |adapter| adapter.summary)
     )
 }
 

@@ -17,7 +17,9 @@ use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::source::EvidenceSource;
-use crate::store::{bind, read_bindings, write_analysis_pair, write_bindings, write_run};
+use crate::store::{
+    bind, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
+};
 use crate::types::{Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 
 /// What a caller supplies to record one run.
@@ -106,12 +108,15 @@ pub fn record_run_with_coverage_matrix<S: EvidenceSource + ?Sized>(
     record_run_inner(source, request, obligations, coverage_matrix, None)
 }
 
-/// Record a differential-report run and its immutable allowlisted projection.
+/// Record a run and the immutable document it came from: a differential
+/// report's allowlisted projection, or a complete policy-analysis result.
 ///
 /// # Errors
 ///
 /// Returns [`EvidenceError::RecordIntegrity`] when the paired key is occupied
-/// by different bytes or only one member, or a store/canonicalization error
+/// by different bytes or by one member that this request does not complete,
+/// [`EvidenceError::AnalysisPair`] when a policy-analysis result and the run
+/// disagree, or a store/canonicalization error
 /// when either member cannot be written.
 pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     source: &mut S,
@@ -147,10 +152,17 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     };
 
     let Discharge {
-        discharged,
+        mut discharged,
         unmatched,
         ambiguous,
     } = discharge_entries(&request.entries, obligations, coverage_matrix);
+    // A policy analysis asks several questions about one criterion, and one
+    // that is not answered leaves the criterion open (FR-276-AC-20).
+    if let Some(projection) = projection {
+        let open = open_questions(projection)?;
+        let left_open = discharge_entries(&open, obligations, coverage_matrix).discharged;
+        discharged.retain(|id, _| !left_open.contains_key(id));
+    }
 
     let mut bindings = read_bindings(source)?.bindings;
     let untagged: BTreeSet<&str> = coverage_matrix
