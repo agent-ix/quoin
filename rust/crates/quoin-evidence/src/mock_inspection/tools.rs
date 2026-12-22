@@ -15,8 +15,6 @@ use crate::types::{MUTATION_SCORE_METRIC, RunEntry, RunRecord};
 enum Runs {
     /// Test functions in these languages, and nothing else.
     Tests(&'static [Language]),
-    /// Test functions in these languages, or a check that has none.
-    TestsAndChecks(&'static [Language]),
     /// Proof harnesses.
     Proofs,
 }
@@ -42,8 +40,6 @@ const TOOLS: &[(&str, Runs)] = &[
     ("verus", Runs::Proofs),
     ("cargo creusot", Runs::Proofs),
     ("cargo prusti", Runs::Proofs),
-    // A documentation test is recorded under `cargo`, and so is `cargo clippy`.
-    ("cargo", Runs::TestsAndChecks(RUST)),
     ("pytest", Runs::Tests(PYTHON)),
     ("py.test", Runs::Tests(PYTHON)),
     ("unittest", Runs::Tests(PYTHON)),
@@ -106,8 +102,8 @@ fn known(tool: &str) -> Option<(&'static str, Runs)> {
 /// The languages a run's tests can be in, or `None` when its tool does not say.
 pub(super) fn languages(run: &RunRecord) -> Option<&'static [Language]> {
     match known(&run.tool)?.1 {
-        Runs::Tests(languages) | Runs::TestsAndChecks(languages) => Some(languages),
-        Runs::Proofs => None,
+        Runs::Tests(languages) => Some(languages),
+        Runs::Proofs => Some(RUST),
     }
 }
 
@@ -120,18 +116,25 @@ pub(super) fn own_name<'n>(run: &RunRecord, symbol: &'n str) -> &'n str {
     own.unwrap_or(symbol)
 }
 
-/// The entries of a run that are results of test functions.
+/// The entries of a run that can be results of test functions.
 #[implements("FR-032-AC-41")]
 pub(super) fn test_entries(run: &RunRecord) -> impl Iterator<Item = &RunEntry> {
-    let kind = run.evidence_kind.as_deref().unwrap_or_default();
-    let has_tests = reports_tests(&run.tool)
-        && match known(&run.tool).map(|row| row.1) {
-            Some(Runs::Tests(_)) => true,
-            Some(Runs::Proofs) => false,
-            Some(Runs::TestsAndChecks(_)) | None => !KINDS_WITHOUT_TESTS.contains(&kind),
-        };
-    let entries = run.entries.iter().filter(move |_| has_tests);
+    let entries = run.entries.iter().filter(|_| reports_tests(&run.tool));
     entries.filter(|entry| entry.metric.as_deref() != Some(MUTATION_SCORE_METRIC))
+}
+
+/// Whether the run says, by its tool or its kind, that a result which leads to
+/// no test function is none of one.
+#[implements("FR-032-AC-41")]
+pub(super) fn has_exempt_results(run: &RunRecord) -> bool {
+    match known(&run.tool) {
+        Some((_, Runs::Tests(_))) => false,
+        Some((_, Runs::Proofs)) => true,
+        None => {
+            let kind = run.evidence_kind.as_deref();
+            kind.is_some_and(|kind| KINDS_WITHOUT_TESTS.contains(&kind))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -145,7 +148,7 @@ mod tests {
             ("cargo nextest 0.9.100", Some(Runs::Tests(RUST))),
             ("cargo +nightly test 1.93.0", Some(Runs::Tests(RUST))),
             ("cargo-test", Some(Runs::Tests(RUST))),
-            ("cargo 1.93.0", Some(Runs::TestsAndChecks(RUST))),
+            ("cargo 1.93.0", None),
             ("cargo-kani 0.55.0", Some(Runs::Proofs)),
             ("/opt/venv/bin/pytest 8.3.2", Some(Runs::Tests(PYTHON))),
             ("python3.12 -m unittest 3.12.1", Some(Runs::Tests(PYTHON))),

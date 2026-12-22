@@ -35,7 +35,7 @@ use self::lexer::{Language, Lexed};
 use self::markers::{Scope, TestMarker, aliases, enclosing, pattern, test_markers};
 use self::proof::{Index, State, Verdict, decide};
 use self::rust_path::RustPaths;
-use self::tools::test_entries;
+use self::tools::{has_exempt_results, test_entries};
 use crate::error::EvidenceError;
 use crate::ids::{SuiteId, SymbolId};
 use crate::source::EvidenceSource;
@@ -150,9 +150,11 @@ fn uninspected(run: &RunRecord, stated: Option<&InspectedTests>) -> Vec<Uninspec
     symbols
         .into_iter()
         .filter(|symbol| !inspected.contains(symbol))
-        .map(|symbol| {
-            let named = named.get(symbol).map(|test| (*test).clone());
-            named.unwrap_or_else(|| outdated(symbol))
+        .filter_map(|symbol| match named.get(symbol) {
+            Some(test) => Some((*test).clone()),
+            // The inspection of this run found that it is no test's result.
+            None if has_exempt_results(run) => None,
+            None => Some(outdated(symbol)),
         })
         .collect()
 }

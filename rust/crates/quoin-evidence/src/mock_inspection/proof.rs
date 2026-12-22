@@ -12,7 +12,7 @@ use super::files::{Files, Named};
 use super::lexer::Language;
 use super::markers::Form;
 use super::title::{Title, comparable, is_made_of};
-use super::tools::{languages, own_name, test_entries};
+use super::tools::{has_exempt_results, languages, own_name, test_entries};
 use super::unread::Names;
 use super::{Sources, StandIn, Test, examples::Examples};
 use crate::error::EvidenceError;
@@ -29,6 +29,8 @@ pub(super) enum State {
     /// The test that ran was read; these are its stand-ins, each with its file.
     Inspected(Vec<(String, StandIn)>),
     NotInspected(UninspectedReason, Option<String>),
+    /// The run says that a result without a test function is none of one.
+    Exempt,
 }
 
 /// The test functions of the repository, by what a result can share with them.
@@ -276,7 +278,7 @@ fn documentation_example(name: &str) -> Option<(&str, usize)> {
 }
 
 /// Decide every test result of a run.
-#[implements("FR-032-AC-35", "FR-032-AC-37")]
+#[implements("FR-032-AC-35", "FR-032-AC-37", "FR-032-AC-41")]
 pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
     source: &S,
     run: &'a RunRecord,
@@ -285,6 +287,7 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
     unread: &[String],
 ) -> Result<Vec<Verdict<'a>>, EvidenceError> {
     let known = languages(run);
+    let has_exempt = has_exempt_results(run);
     let mut verdicts = Vec::new();
     // Results that a file in an unread language may hold.
     let mut in_doubt: Vec<(usize, BTreeSet<String>)> = Vec::new();
@@ -292,7 +295,11 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
     let mut examples = Examples::new(source);
     for entry in test_entries(run) {
         let name = own_name(run, entry.symbol.as_str());
-        let decision = decide_one(entry, name, known, index, files, &mut examples)?;
+        let mut decision = decide_one(entry, name, known, index, files, &mut examples)?;
+        if has_exempt && leads_to_no_test(&decision.state) {
+            decision.state = State::Exempt;
+            decision.by_name_alone = known.is_none();
+        }
         if decision.by_name_alone {
             let names = names_of(name);
             for name in &names {
@@ -311,7 +318,20 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
             verdict.state = State::NotInspected(reason, Some(path.clone()));
         }
     }
+    verdicts.retain(|verdict| !matches!(verdict.state, State::Exempt));
     Ok(verdicts)
+}
+
+/// Whether nothing that was read is a test of the result.
+const fn leads_to_no_test(state: &State) -> bool {
+    use UninspectedReason::{FileNotRead, LanguageNotRead, NoTestFound, PathOutsideRepository};
+    matches!(
+        state,
+        State::NotInspected(
+            FileNotRead | LanguageNotRead | NoTestFound | PathOutsideRepository,
+            _
+        )
+    )
 }
 
 struct Decision {
