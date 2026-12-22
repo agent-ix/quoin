@@ -132,7 +132,6 @@ fn workspace_edges() -> BTreeMap<String, BTreeSet<String>> {
 fn compliance_boundary_violations(
     edges: &BTreeMap<String, BTreeSet<String>>,
     roles: &BTreeMap<String, String>,
-    cli_id: &str,
 ) -> Vec<(String, String)> {
     fn reaches_compliance(
         node: &str,
@@ -155,7 +154,7 @@ fn compliance_boundary_violations(
             matches!(
                 roles.get(*name).map(String::as_str),
                 Some("spec" | "evidence")
-            ) && name.as_str() != cli_id
+            )
         })
         .filter_map(|name| {
             reaches_compliance(name, edges, roles, &mut BTreeSet::new())
@@ -266,11 +265,10 @@ fn workspace_roles_match_and_guard_transitive_compliance_dependencies() {
             .all(|role| matches!(role.as_str(), "spec" | "evidence" | "compliance"))
     );
     let package_roles = roles_by_package_id(&metadata, &roles);
-    let cli_id = package_id(&metadata, "quoin-cli");
     assert_eq!(
-        compliance_boundary_violations(&edges, &package_roles, &cli_id),
+        compliance_boundary_violations(&edges, &package_roles),
         Vec::<(String, String)>::new(),
-        "spec and evidence crates must not depend transitively on compliance (quoin-cli is temporarily exempt)"
+        "spec and evidence crates must not depend transitively on compliance"
     );
 }
 
@@ -291,6 +289,10 @@ fn conflicting_workspace_role_assignments_are_rejected() {
 fn the_compliance_boundary_detects_an_injected_transitive_edge() {
     let edges = BTreeMap::from([
         (
+            "quoin-cli".to_owned(),
+            BTreeSet::from(["quoin-core".to_owned()]),
+        ),
+        (
             "quoin-core".to_owned(),
             BTreeSet::from(["quoin-store".to_owned()]),
         ),
@@ -301,13 +303,15 @@ fn the_compliance_boundary_detects_an_injected_transitive_edge() {
         ("quoin-compliance".to_owned(), BTreeSet::new()),
     ]);
     let roles = BTreeMap::from([
+        ("quoin-cli".to_owned(), "spec".to_owned()),
         ("quoin-core".to_owned(), "evidence".to_owned()),
         ("quoin-store".to_owned(), "evidence".to_owned()),
         ("quoin-compliance".to_owned(), "compliance".to_owned()),
     ]);
     assert_eq!(
-        compliance_boundary_violations(&edges, &roles, "quoin-cli"),
+        compliance_boundary_violations(&edges, &roles),
         vec![
+            ("quoin-cli".to_owned(), "compliance".to_owned()),
             ("quoin-core".to_owned(), "compliance".to_owned()),
             ("quoin-store".to_owned(), "compliance".to_owned()),
         ]
@@ -333,7 +337,7 @@ fn the_compliance_boundary_checks_dev_and_non_workspace_paths() {
         ("quoin-compliance".to_owned(), "compliance".to_owned()),
     ]);
     assert_eq!(
-        compliance_boundary_violations(&edges, &roles, "quoin-cli"),
+        compliance_boundary_violations(&edges, &roles),
         vec![("quoin-core".to_owned(), "compliance".to_owned())]
     );
 }

@@ -580,7 +580,6 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
     "node",
     "quoin",
     "quoin-selftest-runner",
-    "quire",
 ];
 
 /// Non-literal executor arguments, each keyed by the file that owns it:
@@ -598,14 +597,9 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("quoin-cli/src/flow.rs", "resolved", "ix-flow"),
     ("quoin-cli/src/flow.rs", "node_program()", "node"),
     ("quoin-cli/src/config.rs", "&editor", "$EDITOR"),
-    ("quoin-dossier/src/export.rs", "&options.quire", "quire"),
     ("quoin-cli/src/selftest.rs", "binary", "quoin"),
-    // `validation suite-context` observes the version of the running quoin.
-    (
-        "quoin-cli/src/validation/report/normal_suite.rs",
-        "&quoin",
-        "quoin",
-    ),
+    // `evidence suite-context` observes the version of the running quoin.
+    ("quoin-cli/src/evidence/normal_suite.rs", "&quoin", "quoin"),
     (
         "quoin-cli/src/selftest.rs",
         "runner",

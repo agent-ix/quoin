@@ -12,10 +12,8 @@
 //! which frontmatter schemas a manifest names before it reads them, rather than
 //! guessing at the module layout — that layout is a rule this crate owns.
 //!
-//! [`read_frontmatter`] is here and not in `quoin-compliance` for the reason
-//! `bundle.rs` gives: ONE reader serves both the completeness sweep (FR-037) and
-//! the assurance case view (FR-040), and a second reader over the same files
-//! would drift.
+//! [`read_frontmatter`] serves both the completeness sweep (FR-037) and
+//! callers that assemble assurance evidence from the same files.
 //!
 //! **There is no error mapping here, and that is a finding rather than an
 //! omission.** [`quoin_completeness::CompletenessErrorCode`] carries exactly two

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Retain normal-suite records and their Quoin matrix for release reports (FR-217).
+//! Retain normal-suite records and their Quoin matrix for release reports (FR-030).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgMatches, Command};
 use ix_trace_rs::implements;
@@ -13,28 +13,64 @@ use quoin_core::protocol::Response;
 use quoin_evidence::types::RunRecord as EvidenceRun;
 use serde::{Deserialize, Serialize};
 
-use super::{AnomalySet, CaseResult, Coverage, RunRecord, ValidationInputs};
+use super::{canonical_timestamp, required};
+use crate::embedded_evidence::{self, AnomalySet, ValidationInputs};
 
 /// The existing evidence-store run and computed matrix, retained together.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct NormalSuite {
+struct NormalSuite {
     run: EvidenceRun,
     matrix: MatrixOutput,
 }
 
-/// Coverage for every criterion declared in a retained normal-suite matrix.
-#[derive(Debug, Clone, Serialize)]
-pub(super) struct CriterionCoverage {
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RunRecord {
+    schema_version: u32,
     tool: String,
-    fr: String,
-    criterion: String,
-    cases: Vec<String>,
-    result: String,
-    evidence_status: String,
+    tool_version: Option<String>,
+    os: Option<String>,
+    architecture: Option<String>,
+    suite: Option<String>,
+    timestamp: Option<String>,
+    results: Vec<CaseResult>,
+    validation_inputs: Option<ValidationInputs>,
+    #[serde(default)]
+    anomaly_set: Option<AnomalySet>,
+    #[serde(default)]
+    external_tools: Vec<ExternalToolEvidence>,
+    retained_location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    normal_suite: Option<NormalSuite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_tests: Option<Vec<String>>,
 }
 
-pub(crate) fn command() -> Command {
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CaseResult {
+    id: String,
+    status: String,
+    criteria: Vec<String>,
+    detail: String,
+    #[serde(default)]
+    stderr: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExternalToolEvidence {
+    tool_id: String,
+    executable: String,
+    version_invocation: Vec<String>,
+    observed_version_output: String,
+    observed_version_stream: String,
+    index_path: String,
+    index_format_version: String,
+}
+
+pub(super) fn retain_command() -> Command {
     Command::new("retain-suite")
         .about("Retain an evidence-store suite run and its Quoin matrix for a release report")
         .arg(
@@ -63,15 +99,15 @@ pub(crate) fn command() -> Command {
         )
 }
 
-#[implements("FR-217-AC-1", "FR-217-AC-3", "FR-217-AC-12")]
-pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
-    let run_path = super::required_path(arguments, "run")?;
-    let matrix_path = super::required_path(arguments, "matrix")?;
-    let out = super::required_path(arguments, "out")?;
+#[implements("FR-030-AC-44")]
+pub(super) fn retain_suite(arguments: &ArgMatches) -> Result<Response, String> {
+    let run_path = PathBuf::from(required(arguments, "run")?);
+    let matrix_path = PathBuf::from(required(arguments, "matrix")?);
+    let out = PathBuf::from(required(arguments, "out")?);
     let evidence: EvidenceRun = read(&run_path)?;
     quoin_evidence::store::validate_run_record(&evidence).map_err(|error| error.to_string())?;
     let matrix = read(&matrix_path)?;
-    let saved_context = read(&super::required_path(arguments, "context")?)?;
+    let saved_context = read(Path::new(&required(arguments, "context")?))?;
     // The record is published with a release: it names the file it is retained
     // as, never the directory of the machine that wrote it.
     let location = out
@@ -92,7 +128,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_slice(&bytes).map_err(|error| format!("parse {}: {error}", path.display()))
 }
 
-pub(crate) fn context_command() -> Command {
+pub(super) fn context_command() -> Command {
     Command::new("suite-context")
         .about("Capture tested-tool context and full test inventory before a normal suite starts")
         .arg(Arg::new("suite").long("suite").required(true))
@@ -112,8 +148,8 @@ pub(crate) fn context_command() -> Command {
         )
 }
 
-#[implements("FR-217-AC-1", "FR-217-AC-8")]
-pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
+#[implements("FR-030-AC-43")]
+pub(super) fn context(arguments: &ArgMatches) -> Result<Response, String> {
     let suite = arguments
         .get_one::<String>("suite")
         .ok_or("suite is required")?;
@@ -123,7 +159,7 @@ pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
         .map(|path| read::<NextestList>(Path::new(path)))
         .collect::<Result<Vec<_>, _>>()?;
     let expected = expected_tests(&lists)?;
-    let out = super::required_path(arguments, "out")?;
+    let out = PathBuf::from(required(arguments, "out")?);
     let quoin = std::env::current_exe().map_err(|error| error.to_string())?;
     let version = std::process::Command::new(&quoin)
         .arg("--version")
@@ -133,7 +169,7 @@ pub(crate) fn context(arguments: &ArgMatches) -> Result<Response, String> {
         return Err("cannot observe Quoin version".to_owned());
     }
     let version = String::from_utf8(version.stdout).map_err(|error| error.to_string())?;
-    let timestamp = crate::evidence::canonical_timestamp(time::OffsetDateTime::now_utc())?;
+    let timestamp = canonical_timestamp(time::OffsetDateTime::now_utc())?;
     let saved = capture_context(suite, &expected, version.trim_end(), &timestamp)?;
     let bytes = serde_json::to_vec_pretty(&saved).map_err(|error| error.to_string())?;
     std::fs::write(&out, bytes).map_err(|error| error.to_string())?;
@@ -180,7 +216,7 @@ struct NextestFilterMatch {
 /// under. Two tests that would share one recorded identity are refused: the
 /// record could not tell their results apart. A list that selects no test is
 /// refused too.
-#[implements("FR-217-AC-1")]
+#[implements("FR-030-AC-43")]
 fn expected_tests(lists: &[NextestList]) -> Result<Vec<String>, String> {
     let mut identities = BTreeMap::<String, String>::new();
     for (part, list) in lists.iter().enumerate() {
@@ -208,7 +244,7 @@ fn expected_tests(lists: &[NextestList]) -> Result<Vec<String>, String> {
     Ok(identities.into_keys().collect())
 }
 
-#[implements("FR-217-AC-1", "FR-217-AC-8")]
+#[implements("FR-030-AC-43")]
 fn capture_context(
     suite: &str,
     expected: &[String],
@@ -223,14 +259,6 @@ fn capture_context(
             "full expected-test inventory must be nonempty, unique test identities".to_owned(),
         );
     }
-    let validation_inputs: ValidationInputs =
-        serde_json::from_value(crate::validation::embedded_inputs_value())
-            .map_err(|error| error.to_string())?;
-    let anomaly_set: AnomalySet = serde_json::from_value(crate::validation::anomaly_set_value(
-        version,
-        crate::validation::EMBEDDED_ANOMALIES,
-    ))
-    .map_err(|error| error.to_string())?;
     Ok(RunRecord {
         schema_version: 1,
         tool: "quoin".to_owned(),
@@ -240,8 +268,11 @@ fn capture_context(
         suite: Some(suite.to_owned()),
         timestamp: Some(timestamp.to_owned()),
         results: Vec::new(),
-        validation_inputs: Some(validation_inputs),
-        anomaly_set: Some(anomaly_set),
+        validation_inputs: Some(embedded_evidence::validation_inputs()),
+        anomaly_set: Some(embedded_evidence::anomaly_set(
+            version,
+            embedded_evidence::EMBEDDED_ANOMALIES,
+        )),
         external_tools: Vec::new(),
         retained_location: None,
         normal_suite: None,
@@ -249,7 +280,7 @@ fn capture_context(
     })
 }
 
-#[implements("FR-217-AC-1", "FR-217-AC-12")]
+#[implements("FR-030-AC-44")]
 fn retain(
     run: EvidenceRun,
     matrix: MatrixOutput,
@@ -284,7 +315,7 @@ fn retain(
     Ok(context)
 }
 
-#[implements("FR-217-AC-1", "FR-217-AC-12")]
+#[implements("FR-030-AC-44")]
 fn cases(run: &EvidenceRun) -> Result<Vec<CaseResult>, String> {
     run.entries
         .iter()
@@ -301,185 +332,9 @@ fn cases(run: &EvidenceRun) -> Result<Vec<CaseResult>, String> {
         .collect()
 }
 
-#[implements("FR-217-AC-1", "FR-218-AC-2")]
-pub(super) fn validate(record: &RunRecord) -> Result<(), String> {
-    let Some(normal) = &record.normal_suite else {
-        return Ok(());
-    };
-    quoin_evidence::store::validate_run_record(&normal.run).map_err(|error| error.to_string())?;
-    if record.suite.as_deref() != Some(normal.run.suite.as_str())
-        || record.timestamp.as_deref() != Some(normal.run.timestamp.as_str())
-        || serde_json::to_value(&record.results).map_err(|error| error.to_string())?
-            != serde_json::to_value(cases(&normal.run)?).map_err(|error| error.to_string())?
-    {
-        return Err("normal-suite results do not match the retained evidence-store run".to_owned());
-    }
-    Ok(())
-}
-
-#[implements("FR-217-AC-1", "FR-218-AC-2")]
-pub(super) fn coverage(records: &[RunRecord], reasons: &mut Vec<String>) -> Vec<CriterionCoverage> {
-    let mut rows = Vec::new();
-    for record in records {
-        let Some(normal) = &record.normal_suite else {
-            continue;
-        };
-        if normal.run.entries.is_empty() {
-            reasons.push(format!(
-                "normal suite {} has no test results",
-                normal.run.suite
-            ));
-        }
-        match record
-            .expected_tests
-            .as_ref()
-            .filter(|tests| !tests.is_empty())
-        {
-            Some(expected) => {
-                for name in expected {
-                    if !normal
-                        .run
-                        .entries
-                        .iter()
-                        .any(|entry| entry.symbol.as_str() == name)
-                    {
-                        reasons.push(format!(
-                            "expected test result missing for {} {}",
-                            record.tool, name
-                        ));
-                    }
-                }
-            }
-            None => reasons.push(format!(
-                "full expected-test inventory not provided for {}",
-                record.tool
-            )),
-        }
-        if !normal
-            .matrix
-            .requirements
-            .iter()
-            .any(|requirement| !requirement.criteria.is_empty())
-        {
-            reasons.push(format!(
-                "normal-suite requirement matrix not provided for {}",
-                record.tool
-            ));
-        }
-        for requirement in &normal.matrix.requirements {
-            for criterion in &requirement.criteria {
-                let matching = normal
-                    .run
-                    .entries
-                    .iter()
-                    .filter(|entry| {
-                        entry
-                            .trace_ids
-                            .as_ref()
-                            .is_some_and(|ids| ids.contains(&criterion.id))
-                            && criterion.binders.iter().any(|binder| {
-                                entry.path.as_deref() == Some(binder.path.as_str())
-                                    && (entry.symbol.as_str() == binder.qualified_name
-                                        || entry
-                                            .symbol
-                                            .as_str()
-                                            .ends_with(&format!("::{}", binder.qualified_name)))
-                            })
-                    })
-                    .collect::<Vec<_>>();
-                let passed = matching
-                    .iter()
-                    .any(|entry| entry.outcome == quoin_evidence::Outcome::Pass);
-                rows.push(CriterionCoverage {
-                    tool: record.tool.clone(),
-                    fr: requirement.id.clone(),
-                    criterion: criterion.id.clone(),
-                    cases: matching
-                        .iter()
-                        .map(|entry| entry.symbol.to_string())
-                        .collect(),
-                    result: if passed { "covered" } else { "uncovered" }.to_owned(),
-                    evidence_status: criterion.evidence_status.as_str().to_owned(),
-                });
-            }
-        }
-    }
-    rows.sort_by(|a, b| (&a.tool, &a.fr, &a.criterion).cmp(&(&b.tool, &b.fr, &b.criterion)));
-    rows
-}
-
-#[implements("FR-217-AC-1", "FR-217-AC-11")]
-pub(super) fn apply_feature_coverage(features: &mut Vec<Coverage>, criteria: &[CriterionCoverage]) {
-    let keys = criteria
-        .iter()
-        .map(|row| (&row.tool, &row.fr))
-        .collect::<BTreeSet<_>>();
-    for (tool, fr) in keys {
-        let rows = criteria
-            .iter()
-            .filter(|row| &row.tool == tool && &row.fr == fr)
-            .collect::<Vec<_>>();
-        let cases = rows
-            .iter()
-            .flat_map(|row| row.cases.iter().cloned())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let result = if rows.iter().all(|row| row.result == "covered") {
-            "covered"
-        } else {
-            "uncovered"
-        }
-        .to_owned();
-        if let Some(feature) = features
-            .iter_mut()
-            .find(|row| &row.tool == tool && &row.fr == fr)
-        {
-            feature.cases = cases;
-            feature.result = result;
-        } else if super::is_fr_id(fr) {
-            features.push(Coverage {
-                tool: tool.clone(),
-                fr: fr.clone(),
-                rating: "unrated".to_owned(),
-                rating_status: "unrated".to_owned(),
-                ratings: Vec::new(),
-                cases,
-                result,
-            });
-        }
-    }
-    features.sort_by(|a, b| (&a.tool, &a.fr).cmp(&(&b.tool, &b.fr)));
-}
-
-#[implements("FR-217-AC-1")]
-pub(super) fn append_coverage(rows: &[CriterionCoverage], lines: &mut Vec<String>) {
-    if rows.is_empty() {
-        return;
-    }
-    lines.extend([
-        String::new(),
-        "## Normal-suite criterion coverage".to_owned(),
-        String::new(),
-        "| Tool | Requirement | Criterion | Result | Matrix evidence |".to_owned(),
-        "| --- | --- | --- | --- | --- |".to_owned(),
-    ]);
-    for row in rows {
-        lines.push(format!(
-            "| {} | {} | {} | {} | {} |",
-            super::cell(&row.tool),
-            super::cell(&row.fr),
-            super::cell(&row.criterion),
-            row.result,
-            super::cell(&row.evidence_status)
-        ));
-    }
-}
-
 #[cfg(test)]
 #[allow(
     clippy::expect_used,
-    clippy::unwrap_used,
     clippy::indexing_slicing,
     reason = "test assertions report retained-suite contract failures"
 )]
@@ -507,19 +362,12 @@ mod tests {
         (run, matrix)
     }
 
-    #[trace(
-        "FR-217-AC-1",
-        "FR-217-AC-3",
-        "FR-217-AC-12",
-        "FR-218-AC-1",
-        "FR-218-AC-3"
-    )]
+    #[trace("FR-030-AC-44")]
     #[test]
     fn retained_normal_suite_preserves_outcomes_details_and_all_matrix_criteria() {
         let (run, matrix) = inputs();
         let context = test_context(&run);
         let record = retain(run, matrix, context, "normal-suite.json").expect("retained record");
-        validate(&record).expect("record agrees with source run");
         assert_eq!(
             record
                 .results
@@ -529,32 +377,17 @@ mod tests {
             ["pass", "fail", "skip", "error"]
         );
         assert!(record.results[0].detail.contains("retained/result.json"));
-        let mut reasons = Vec::new();
-        let rows = coverage(std::slice::from_ref(&record), &mut reasons);
-        assert!(reasons.is_empty(), "{reasons:?}");
+        let normal_suite = record
+            .normal_suite
+            .expect("source run and matrix are retained");
         assert_eq!(
-            rows.iter()
-                .map(|row| row.result.as_str())
+            normal_suite.matrix.requirements[0]
+                .criteria
+                .iter()
+                .map(|criterion| criterion.id.as_str())
                 .collect::<Vec<_>>(),
-            ["covered", "uncovered", "uncovered"]
+            ["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"]
         );
-        let mut features = Vec::new();
-        apply_feature_coverage(&mut features, &rows);
-        assert_eq!(features[0].result, "uncovered");
-        let directory = tempfile::tempdir().expect("fixture directory");
-        let path = directory.path().join("run.json");
-        std::fs::write(&path, serde_json::to_vec(&record).expect("record JSON"))
-            .expect("record retained");
-        let report =
-            super::super::build_report(std::slice::from_ref(&path)).expect("normal run report");
-        assert_eq!(report.scope, "normal suite with supplemental runs");
-        assert_eq!(report.criterion_coverage.len(), 3);
-        let first = super::super::render_markdown(&report);
-        let second = super::super::render_markdown(
-            &super::super::build_report(&[path]).expect("repeat report"),
-        );
-        assert_eq!(first, second);
-        assert!(first.contains("Normal-suite criterion coverage"));
     }
 
     fn test_context(run: &EvidenceRun) -> RunRecord {
@@ -570,26 +403,7 @@ mod tests {
         .expect("pre-run context")
     }
 
-    #[trace("FR-217-AC-1", "FR-218-AC-2")]
-    #[test]
-    fn missing_expected_test_is_incomplete_and_rewritten_results_are_refused() {
-        let (mut run, matrix) = inputs();
-        let context = test_context(&run);
-        run.entries
-            .retain(|entry| !entry.symbol.as_str().ends_with("fails"));
-        let mut record =
-            retain(run, matrix, context, "normal-suite.json").expect("retained record");
-        let mut reasons = Vec::new();
-        let rows = coverage(std::slice::from_ref(&record), &mut reasons);
-        assert_eq!(rows[1].result, "uncovered");
-        assert_eq!(
-            reasons,
-            ["expected test result missing for quoin binary::tests::fails"]
-        );
-        record.results[0].status = "fail".to_owned();
-        assert!(validate(&record).is_err());
-    }
-    #[trace("FR-217-AC-1", "FR-217-AC-8", "FR-217-AC-9")]
+    #[trace("FR-030-AC-44")]
     #[test]
     fn retention_preserves_pre_run_provenance_and_refuses_unmatched_context() {
         let (run, matrix) = inputs();
@@ -606,11 +420,20 @@ mod tests {
             provided: false,
             documents: Vec::new(),
         });
+        let expected_tests = context.expected_tests.as_mut().expect("test inventory");
+        expected_tests.push("missing-test".to_owned());
         let retained = retain(run.clone(), matrix.clone(), context.clone(), "record.json")
             .expect("matching context");
         assert_eq!(retained.tool_version.as_deref(), Some("recorded 0.1.2"));
         assert_eq!(retained.os.as_deref(), Some("recorded-os"));
         assert_eq!(retained.architecture.as_deref(), Some("recorded-arch"));
+        assert_eq!(retained.expected_tests, context.expected_tests);
+        assert!(
+            retained
+                .results
+                .iter()
+                .all(|case| case.id != "missing-test")
+        );
         assert_eq!(
             retained
                 .anomaly_set
@@ -651,7 +474,7 @@ mod tests {
             .expect("nextest list")
     }
 
-    #[trace("FR-217-AC-1", "FR-218-AC-2")]
+    #[trace("FR-030-AC-43")]
     #[test]
     fn a_test_named_like_its_file_is_expected_under_its_recorded_identity() {
         let workspace = nextest_list(&[(
@@ -677,7 +500,7 @@ mod tests {
         assert!(refused.contains("`crate::t`"), "{refused}");
     }
 
-    #[trace("FR-217-AC-1", "FR-218-AC-2")]
+    #[trace("FR-030-AC-43")]
     #[test]
     fn a_list_part_that_selects_no_test_is_refused() {
         let workspace = nextest_list(&[("quoin-cli", &[("selected", false)])]);
@@ -686,48 +509,5 @@ mod tests {
         assert_eq!(refused, "nextest list 2 selects no test");
         let empty = nextest_list(&[]);
         assert!(expected_tests(&[empty]).is_err());
-    }
-
-    #[trace("FR-217-AC-1", "FR-218-AC-2")]
-    #[test]
-    fn inventory_covers_untagged_tests_and_same_names_do_not_alias_source_identity() {
-        let (mut run, matrix) = inputs();
-        let mut context = test_context(&run);
-        context
-            .expected_tests
-            .as_mut()
-            .expect("inventory")
-            .push("untagged::missing".to_owned());
-        run.entries[0].symbol = quoin_evidence::SymbolId::new("other-crate::tests::passes");
-        run.entries[0].path = Some("other-crate/tests.rs".to_owned());
-        let record = retain(run, matrix, context, "record.json").expect("matching saved context");
-        let mut reasons = Vec::new();
-        let rows = coverage(std::slice::from_ref(&record), &mut reasons);
-        assert_eq!(rows[0].result, "uncovered");
-        assert!(
-            reasons
-                .iter()
-                .any(|reason| reason.ends_with("binary::tests::passes"))
-        );
-        assert!(
-            reasons
-                .iter()
-                .any(|reason| reason.ends_with("untagged::missing"))
-        );
-        let (run, _) = inputs();
-        let context = test_context(&run);
-        let empty = MatrixOutput {
-            requirements: Vec::new(),
-            parented_target_groups: Vec::new(),
-            reason: None,
-            unclassified: None,
-        };
-        let record = retain(run, empty, context, "record.json").expect("retained empty matrix");
-        let mut reasons = Vec::new();
-        coverage(&[record], &mut reasons);
-        assert_eq!(
-            reasons,
-            ["normal-suite requirement matrix not provided for quoin"]
-        );
     }
 }

@@ -7,59 +7,15 @@
 //! preserves the core response/diagnostic taxonomy while eliminating the
 //! Rust-to-Rust subprocess and its JSON reparse.
 
-use quoin_compliance::runtime::dispatch;
-use quoin_core::error::CoreErrorCode;
+use ix_trace_rs::implements;
+use quoin_cli_support::core_runtime::{settings, settle_dispatch};
 use quoin_core::protocol::Response;
+use quoin_core::runtime::dispatch;
 
-pub(crate) use quoin_cli_support::core_runtime::{Failure, settings};
-use quoin_cli_support::core_runtime::{format_dispatch_error, settle_dispatch};
-
-/// Invoke an operation through the runtime with the Quoin extension.
+/// Invoke a core operation through the retained runtime.
+#[implements("FR-029-AC-18")]
 pub(crate) fn invoke(operation: &str, request: &serde_json::Value) -> Result<Response, String> {
     settle_dispatch(operation, dispatch(operation, request, &settings()))
-}
-
-/// As [`invoke`], except that a refusal naming the pack (a `pack` context entry) is returned as a
-/// payload-free response carrying the refusal's own status, so the shell exits
-/// with it rather than with the generic command failure.
-pub(crate) fn invoke_refusable(
-    operation: &str,
-    request: &serde_json::Value,
-) -> Result<Response, String> {
-    match dispatch(operation, request, &settings()) {
-        Err(error)
-            if error.code == CoreErrorCode::Refused && error.context.contains_key("pack") =>
-        {
-            Ok(Response::refusal(&error))
-        }
-        Err(error) => Err(format_dispatch_error(operation, &error)),
-        Ok(response) => Ok(response),
-    }
-}
-
-/// Invoke an operation that verifies approvals. A rejected allowed-signers file
-/// (exit 2) and an unavailable verifier or a failing fact (exit 3) are returned
-/// as payload-free responses so the shell exits with that status.
-pub(crate) fn invoke_verifying(
-    operation: &str,
-    request: &serde_json::Value,
-) -> Result<Response, String> {
-    match dispatch(operation, request, &settings()) {
-        Err(error)
-            if matches!(
-                error.context.get("refusal").map(String::as_str),
-                Some(
-                    "allowed-signers-invalid"
-                        | "approval-verifier-unavailable"
-                        | "discharge-facts-failed"
-                )
-            ) =>
-        {
-            Ok(Response::refusal(&error))
-        }
-        Err(error) => Err(format_dispatch_error(operation, &error)),
-        Ok(response) => Ok(response),
-    }
 }
 
 #[cfg(test)]

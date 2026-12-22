@@ -6,11 +6,8 @@
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use quoin_core::protocol::Response;
 
-pub(crate) use quoin_cli_support::formal_rules::{
-    StatusError, assurance_declarations, status_report_with_modules, trust_arguments,
-    verify_for_risk,
-};
-use quoin_cli_support::formal_rules::{run_status, status_command};
+pub(crate) use quoin_cli_support::formal_rules::status_report_with_modules;
+use quoin_cli_support::formal_rules::{run_status, status_command, trust_arguments};
 
 pub(crate) fn command() -> Command {
     Command::new("formal-rules")
