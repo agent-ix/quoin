@@ -296,6 +296,8 @@ fn tc_change_requests_refuse_malformed_jira_links() {
         );
     }
     for bad in [
+        json(r#"{"tracker":"jira","issue":"ENG-1"}"#),
+        json(r#"{"tracker":"jira","site":123,"issue":"ENG-1"}"#),
         mixed_fields,
         linear_with_site,
         jira_with_url,
