@@ -172,7 +172,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
     let response = request(&dir, "SUITE-LIBFUZZER", "", "LibFuzzer 1.0.0", &libfuzzer);
     assert_eq!(response["security_test"]["target"], "parser::clean_target");
     assert_eq!(response["security_test"]["harness"], "libfuzzer");
-    assert_eq!(response["security_test"]["durationSeconds"], 90);
+    assert_eq!(response["security_test"]["duration_seconds"], 90);
     assert_eq!(response["security_test"]["corpus"], "sha256:corpus-clean");
     assert_eq!(
         response["security_test"]["coverage"],
