@@ -63,6 +63,17 @@ impl Fixture {
     }
 
     fn record(&self, adapter: Option<&str>, tool: &str, results: &str, suite: &str) -> Output {
+        self.record_with(adapter, tool, results, suite, &[])
+    }
+
+    fn record_with(
+        &self,
+        adapter: Option<&str>,
+        tool: &str,
+        results: &str,
+        suite: &str,
+        extra: &[&str],
+    ) -> Output {
         let results_path = self.home.path().join("results.txt");
         fs::write(&results_path, results).expect("adapter results");
         let mut command = Command::new(installed_binary::quoin_binary());
@@ -76,6 +87,7 @@ impl Fixture {
             .arg("--results")
             .arg(&results_path)
             .args(["--timestamp", "2026-11-13T00:00:00Z", "--json"])
+            .args(extra)
             .current_dir(self.repo.path())
             .env("IX_HOME", self.home.path())
             .env(
@@ -188,5 +200,53 @@ fn tc_1915_malformed_conformance_row_after_valid_row_writes_no_run_or_binding() 
     assert!(
         !evidence.join("bindings.json").exists(),
         "the refused recording must not leave bindings"
+    );
+}
+
+/// `--log` reaches the adapter: the same summary is refused over a cut log and
+/// recorded over the whole one, with the stated obligation as its trace id.
+#[trace("FR-277-AC-1", "FR-277-AC-5")]
+#[test]
+fn tc_fr277_fsl_monitor_records_a_summary_only_with_its_complete_log() {
+    let fixture = Fixture::new();
+    let summary = r#"{"clauses":[{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{"category":"success","stage":"evaluate"},"settled":false,"settlement":{"step":"1","trigger":"finish"}}],"format":"filament.monitor-summary/1","records":2,"refused":0}"#;
+    let observation = r#"{"observation":{"sample":{"kind":{"integer":"2"},"actor":{"kind":"string","text":""},"item":{"kind":"string","text":""},"action":{"kind":"string","text":""},"classification":{"kind":"string","text":""}}},"stamp":"0"}"#;
+    let log = fixture.home.path().join("records.jsonl");
+    let extra = [
+        "--log",
+        log.to_str().expect("UTF-8 log path"),
+        "--discharges",
+        "FR-001-AC-1",
+    ];
+    let record = |text: &str| {
+        fs::write(&log, text).expect("observation log");
+        fixture.record_with(
+            Some("fsl-monitor"),
+            "fsl monitor 0.3.1",
+            summary,
+            "SUITE-MONITOR",
+            &extra,
+        )
+    };
+
+    let refused = record(observation);
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("must end with one"), "{stderr}");
+    assert!(!fixture.repo.path().join("spec/evidence").exists());
+
+    let recorded = record(&format!("{observation}\n{{\"end\":true}}\n"));
+    assert!(
+        recorded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&recorded.stderr)
+    );
+    assert_eq!(
+        fixture.stored_run(&recorded)["entries"],
+        serde_json::json!([{
+            "symbol": "fsl-monitor:Audited",
+            "outcome": "pass",
+            "traceIds": ["FR-001-AC-1"]
+        }])
     );
 }

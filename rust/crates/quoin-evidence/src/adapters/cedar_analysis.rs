@@ -18,7 +18,8 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::registry::{AdapterSelection, valid_tool_version};
+use super::registry::AdapterSelection;
+use super::tool_identity::is_canonical_semver;
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
 use crate::types::{Outcome, RunEntry};
@@ -46,7 +47,7 @@ fn refuse(message: impl Into<String>) -> EvidenceError {
 /// spelling.
 fn cedar_release(tool: &str) -> Option<&str> {
     tool.strip_prefix("cedar ")
-        .filter(|version| valid_tool_version(version))
+        .filter(|version| is_canonical_semver(version))
 }
 
 /// Refuse a selection that names Cedar analysis by halves: the adapter without

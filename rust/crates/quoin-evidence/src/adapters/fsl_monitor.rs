@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! `filament.monitor-summary/1` and the matching observation log (FR-277).
+//!
+//! The command boundary supplies both files as text. This adapter never reads
+//! files or starts FSL; it checks their relationship and transcribes the final
+//! clause categories into run entries.
+
+use std::collections::BTreeSet;
+
+use ix_trace_rs::implements;
+use quoin_store::{JsonValue, parse_strict_json_str};
+
+use super::{AdapterResult, UnrepresentedResult};
+use crate::error::EvidenceError;
+use crate::types::{Outcome, RunEntry};
+
+const SUMMARY_FORMAT: &str = "filament.monitor-summary/1";
+const EVENT_FORMAT: &str = "filament.monitor-event/1";
+const END_LINE: &str = r#"{"end":true}"#;
+/// The spec-objects-security FR-023 categories, which FR-055 matches exactly.
+const CATEGORIES: [&str; 3] = ["health", "personal", "financial"];
+
+fn refuse(message: impl Into<String>) -> EvidenceError {
+    EvidenceError::adapter("fsl-monitor", message)
+}
+
+/// Refuse a summary parsed without the accompanying log.
+///
+/// # Errors
+///
+/// Always: the registry's one-input parser cannot check the log.
+pub fn parse_summary_without_log(_output: &str) -> Result<AdapterResult, EvidenceError> {
+    Err(refuse(
+        "--log <file> is required to validate the monitor summary",
+    ))
+}
+
+/// Transcribe FSL monitor output against the exact log supplied to it.
+///
+/// # Errors
+///
+/// Refuses a malformed or non-observation log, an absent or invalid monitor
+/// summary, any refused record, a record-count mismatch, provider-item output,
+/// or duplicate clause names.
+#[implements(
+    "FR-277-AC-1",
+    "FR-277-AC-2",
+    "FR-277-AC-3",
+    "FR-277-AC-4",
+    "FR-277-AC-5",
+    "FR-277-AC-8"
+)]
+pub fn parse_fsl_monitor(output: &str, log: &str) -> Result<AdapterResult, EvidenceError> {
+    validate_monitor_log(log)?;
+    let mut entries = Vec::new();
+    let mut unrepresented = Vec::new();
+    let summary = read_summary(output)?;
+    let [clauses, records, refused] = members(
+        "monitor summary",
+        &summary,
+        ["clauses", "records", "refused"],
+        &["format", "ledger", "cancelled"],
+    )?;
+    if !is_count(refused, 0) {
+        return Err(refuse("monitor summary refused is not 0"));
+    }
+    let lines = log.lines().count();
+    if !is_count(records, lines) {
+        return Err(refuse(format!(
+            "monitor summary records is not the observation log line count {lines}"
+        )));
+    }
+    let JsonValue::Array(clauses) = clauses else {
+        return Err(refuse("monitor summary clauses is not an array"));
+    };
+    let mut names = BTreeSet::new();
+    for clause in clauses {
+        let (name, category) = read_clause(clause)?;
+        if !names.insert(name) {
+            return Err(refuse(format!(
+                "monitor summary repeats clause name {name:?}"
+            )));
+        }
+        let symbol = format!("fsl-monitor:{name}");
+        match category {
+            "success" => entries.push(RunEntry::new(symbol, Outcome::Pass)),
+            "violation" => entries.push(RunEntry::new(symbol, Outcome::Fail)),
+            "pending" => unrepresented.push(UnrepresentedResult {
+                symbol,
+                state: "pending".to_owned(),
+                reason: "trace ended with the clause still pending".to_owned(),
+            }),
+            _ => entries.push(RunEntry::new(symbol, Outcome::Error)),
+        }
+    }
+
+    let mut result = AdapterResult::from_entries(entries);
+    result.unrepresented = (!unrepresented.is_empty()).then_some(unrepresented);
+    Ok(result)
+}
+
+/// Validate the FR-055 observation log before a caller invokes FSL.
+///
+/// # Errors
+///
+/// Refuses any non-observation line, a classification that is neither empty nor
+/// an FR-023 category, or a missing or misplaced end marker.
+#[implements("FR-277-AC-5", "FR-277-AC-7")]
+pub fn validate_monitor_log(log: &str) -> Result<(), EvidenceError> {
+    let mut lines: Vec<&str> = log.lines().collect();
+    if lines.pop() != Some(END_LINE) {
+        return Err(refuse(format!(
+            "observation log must end with one {END_LINE} line"
+        )));
+    }
+    for (position, line) in lines.into_iter().enumerate() {
+        validate_observation(position, line)?;
+    }
+    Ok(())
+}
+
+/// One FR-055 observation, stamped with its zero-based line position.
+fn validate_observation(position: usize, line: &str) -> Result<(), EvidenceError> {
+    let what = &format!("observation log line {}", position + 1);
+    let line = read(what, line)?;
+    let [observation, stamp] = members(what, &line, ["observation", "stamp"], &[])?;
+    let [sample] = members(what, observation, ["sample"], &[])?;
+    let [kind, actor, item, action, classification] = members(
+        what,
+        sample,
+        ["kind", "actor", "item", "action", "classification"],
+        &[],
+    )?;
+    // A kind outside FR-055's range is the monitor's to refuse.
+    let [kind] = members(what, kind, ["integer"], &[])?;
+    text(what, kind)?;
+    for field in [actor, item, action] {
+        string_field(what, field)?;
+    }
+    // The rule does not watch an unknown category, so the monitor would pass it.
+    let category = string_field(what, classification)?;
+    if !category.is_empty() && !CATEGORIES.contains(&category) {
+        let known = CATEGORIES.join(", ");
+        return Err(refuse(format!(
+            "{what} classification {category:?} is neither empty nor one of {known}"
+        )));
+    }
+    if text(what, stamp)? != position.to_string() {
+        return Err(refuse(format!("{what} stamp is not {position}")));
+    }
+    Ok(())
+}
+
+/// The text of one `{"kind":"string","text":…}` observation field.
+fn string_field<'a>(what: &str, field: &'a JsonValue) -> Result<&'a str, EvidenceError> {
+    let [kind, value] = members(what, field, ["kind", "text"], &[])?;
+    if text(what, kind)? != "string" {
+        return Err(refuse(format!("{what} has a field that is not a string")));
+    }
+    text(what, value)
+}
+
+/// The final output line, which must be the summary; every line before it is
+/// an event.
+fn read_summary(output: &str) -> Result<JsonValue, EvidenceError> {
+    let mut summary = None;
+    for line in output.lines().filter(|line| !line.trim().is_empty()) {
+        if let Some(earlier) = summary.replace(read("monitor output line", line)?)
+            && format_of(&earlier) != Some(EVENT_FORMAT)
+        {
+            return Err(refuse(format!(
+                "a line before the final output line is not a {EVENT_FORMAT} object"
+            )));
+        }
+    }
+    summary
+        .filter(|summary| format_of(summary) == Some(SUMMARY_FORMAT))
+        .ok_or_else(|| {
+            refuse(format!(
+                "the final output line is not a {SUMMARY_FORMAT} object"
+            ))
+        })
+}
+
+fn format_of(line: &JsonValue) -> Option<&str> {
+    line.as_object().ok()?.get("format")?.as_str()
+}
+
+/// The name and category of one FSL FR-644 summary clause.
+fn read_clause(clause: &JsonValue) -> Result<(&str, &str), EvidenceError> {
+    let what = "monitor summary clause";
+    let [name, settled, category, basis, disposition, settlement] = members(
+        what,
+        clause,
+        [
+            "clause",
+            "settled",
+            "category",
+            "basis",
+            "disposition",
+            "settlement",
+        ],
+        &[],
+    )?;
+    text(what, basis)?;
+    let category = text(what, category)?;
+    // Members beyond these two depend on the outcome and carry its detail.
+    let disposition = disposition
+        .as_object()
+        .map_err(|error| refuse(format!("{what} disposition: {error}")))?;
+    if disposition
+        .get("stage")
+        .and_then(JsonValue::as_str)
+        .is_none_or(str::is_empty)
+    {
+        return Err(refuse(format!("{what} disposition has no stage")));
+    }
+    if disposition.get("category").and_then(JsonValue::as_str) != Some(category) {
+        return Err(refuse(format!(
+            "{what} category differs from its disposition category"
+        )));
+    }
+    if *settled != JsonValue::Bool(settled_before_the_end(settlement)?) {
+        return Err(refuse(format!(
+            "{what} settled flag disagrees with its settlement trigger"
+        )));
+    }
+    Ok((text(what, name)?, category))
+}
+
+/// Check one FSL FR-644 settlement, whose members depend on its trigger, and
+/// say whether the clause settled before the stream ended.
+fn settled_before_the_end(settlement: &JsonValue) -> Result<bool, EvidenceError> {
+    let what = "monitor summary settlement";
+    let trigger = settlement
+        .as_object()
+        .ok()
+        .and_then(|settlement| settlement.get("trigger")?.as_str());
+    let (step, settled) = match trigger {
+        Some("decided") => {
+            let [step, basis, horizon, position] = members(
+                what,
+                settlement,
+                ["step", "basis", "horizon", "position"],
+                &["trigger", "through"],
+            )?;
+            text(what, basis)?;
+            text(what, horizon)?;
+            if *position != JsonValue::Null {
+                require_decimal(what, position)?;
+            }
+            (step, true)
+        }
+        Some("limit" | "finish") => {
+            let [step] = members(what, settlement, ["step"], &["trigger"])?;
+            (step, trigger == Some("limit"))
+        }
+        Some("cancelled") => {
+            let [step, cause] = members(what, settlement, ["step", "cause"], &["trigger"])?;
+            text(what, cause)?;
+            (step, false)
+        }
+        _ => return Err(refuse(format!("{what} has no known trigger"))),
+    };
+    require_decimal(what, step)?;
+    Ok(settled)
+}
+
+/// Read one line, refusing duplicate member names at every depth.
+fn read(what: &str, line: &str) -> Result<JsonValue, EvidenceError> {
+    parse_strict_json_str(line).map_err(|error| refuse(format!("{what} is not JSON: {error}")))
+}
+
+/// The `required` members of an object that holds no member outside `required`
+/// and `optional`.
+fn members<'a, const N: usize>(
+    what: &str,
+    value: &'a JsonValue,
+    required: [&str; N],
+    optional: &[&str],
+) -> Result<[&'a JsonValue; N], EvidenceError> {
+    let object = value
+        .as_object()
+        .map_err(|error| refuse(format!("{what}: {error}")))?;
+    if let Some(unknown) = object
+        .names()
+        .find(|name| !required.contains(name) && !optional.contains(name))
+    {
+        return Err(refuse(format!("{what} has unknown member {unknown:?}")));
+    }
+    let found: Vec<&JsonValue> = required
+        .iter()
+        .filter_map(|name| object.get(name))
+        .collect();
+    found
+        .try_into()
+        .map_err(|_| refuse(format!("{what} lacks one of {}", required.join(", "))))
+}
+
+fn text<'a>(what: &str, value: &'a JsonValue) -> Result<&'a str, EvidenceError> {
+    value
+        .as_str()
+        .ok_or_else(|| refuse(format!("{what} has a member that is not a string")))
+}
+
+fn require_decimal(what: &str, value: &JsonValue) -> Result<(), EvidenceError> {
+    let digits = text(what, value)?;
+    if digits.parse::<u64>().is_ok_and(|n| n.to_string() == digits) {
+        Ok(())
+    } else {
+        Err(refuse(format!("{what} has a count that is not decimal")))
+    }
+}
+
+fn is_count(value: &JsonValue, expected: usize) -> bool {
+    matches!(value, JsonValue::Number(number) if number.to_string() == expected.to_string())
+}
