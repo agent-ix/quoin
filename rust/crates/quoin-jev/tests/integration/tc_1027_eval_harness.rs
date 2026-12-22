@@ -28,10 +28,8 @@
     reason = "the asserted rates are exact ratios of small integers (2/4), not rounded aggregates"
 )]
 
-#[path = "../eval_v2_support/mod.rs"]
-mod eval_v2_support;
-#[path = "../gap_semantic_support/mod.rs"]
-mod gap_semantic_support;
+use crate::eval_v2_support;
+use crate::gap_semantic_support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

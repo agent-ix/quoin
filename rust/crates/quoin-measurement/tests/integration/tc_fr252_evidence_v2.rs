@@ -14,8 +14,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/release_evidence.rs"]
-mod release_evidence;
+use crate::release_evidence;
 
 use ix_trace_rs::trace;
 use release_evidence::write_repository;

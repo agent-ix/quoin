@@ -14,11 +14,8 @@ use super::walk::{
 
 const SCOPE: &str = "scopes_field_lineage";
 
-#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
-pub(super) fn enrich(
-    walk: &mut Walk<'_>,
-    branches: &[Branch],
-) -> Result<BTreeSet<Address>, LineageError> {
+/// Every field and every mapping the branches pass through.
+fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>) {
     let mut fields = BTreeSet::new();
     let mut mappings = BTreeSet::new();
     for branch in branches {
@@ -28,7 +25,15 @@ pub(super) fn enrich(
             mappings.insert(mapping.address.clone());
         }
     }
+    (fields, mappings)
+}
 
+#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
+pub(super) fn enrich(
+    walk: &mut Walk<'_>,
+    branches: &[Branch],
+) -> Result<BTreeSet<Address>, LineageError> {
+    let (fields, mappings) = branch_members(branches);
     let mut destinations = BTreeSet::new();
     let mut scoped_connections = BTreeSet::new();
     for field in fields {
@@ -73,7 +78,7 @@ pub(super) fn enrich(
     );
     let connections = mapping_context(walk, mappings)?;
     for connection in scoped_connections {
-        let (candidates, truncated) = walk.links_with_truncation(&connection, VIA.reversed())?;
+        let (candidates, truncated) = walk.links_with_truncation(&connection, &VIA.reversed())?;
         if candidates.is_empty() && !truncated {
             walk.gap(LineageGapCode::MissingConnectionMapping, &connection);
         }

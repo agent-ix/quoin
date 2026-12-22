@@ -36,7 +36,7 @@
 
 #![allow(
     dead_code,
-    reason = "each test binary links this module separately, so items only one binary uses read as dead in the other"
+    reason = "the `live-api` tests use items that read as dead without that feature"
 )]
 #![allow(
     clippy::unwrap_used,
@@ -65,7 +65,7 @@ use quoin_jev::{AcRow, FrContext, FrVerdict};
 
 #[allow(
     unused_imports,
-    reason = "each test binary links this module separately, so items only one binary uses read as unused in the other"
+    reason = "the `live-api` tests use items that read as unused without that feature"
 )]
 pub(crate) use grading::{
     Bucket, ClassStats, Graded, Tally, Tier, Verdict, calibration, class_stats,

@@ -3,6 +3,9 @@
 
 //! Integration tests for quoin-core.
 
+#[path = "../common/mod.rs"]
+mod common;
+
 mod tc_1045_spec_integrity;
 mod tc_1080_matrix_boundary;
 mod tc_127_goldens_root;

@@ -49,8 +49,7 @@
               other test calls would scatter the checklist rather than clarify it"
 )]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use std::time::{Duration, Instant};
 

@@ -25,10 +25,8 @@
     reason = "the asserted credits are exact sums of halves and ones"
 )]
 
-#[path = "../eval_v2_support/mod.rs"]
-mod eval_v2_support;
-#[path = "../gap_semantic_support/mod.rs"]
-mod gap_semantic_support;
+use crate::eval_v2_support;
+use crate::gap_semantic_support;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -259,5 +259,5 @@ fn tc_fr031_recommendations_without_catalog_metadata_still_deserialize() {
     }))
     .expect("old payload without catalog metadata");
     assert!(previous.applicability.is_empty());
-    assert!(previous.tooling.is_empty());
+    assert_eq!(previous.tooling, Vec::<String>::new());
 }

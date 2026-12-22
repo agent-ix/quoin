@@ -18,6 +18,11 @@ pub fn absolute(root: &Path, relative: impl AsRef<Path>) -> String {
 
 #[implements("FR-100-AC-13")]
 /// Refuse a serialized request above its operation-specific byte limit.
+///
+/// # Errors
+///
+/// [`CoreErrorCode::Refused`] when the request is larger than `limit`, or the
+/// fault of measuring it.
 pub fn bound(request: &serde_json::Value, op: &'static str, limit: usize) -> Result<(), CoreError> {
     let size = crate::ops::request_size(request)?;
     if size > limit {
@@ -28,6 +33,10 @@ pub fn bound(request: &serde_json::Value, op: &'static str, limit: usize) -> Res
 
 #[implements("FR-100-AC-13")]
 /// Parse a typed request and attach its operation name to malformed input.
+///
+/// # Errors
+///
+/// [`CoreErrorCode::BadRequest`] when the request does not have `T`'s shape.
 pub fn parse<T: for<'de> serde::Deserialize<'de>>(
     request: &serde_json::Value,
     op: &'static str,
@@ -39,6 +48,10 @@ pub fn parse<T: for<'de> serde::Deserialize<'de>>(
 
 #[implements("FR-100-AC-13")]
 /// Serialize an operation payload into the shared JSON response value.
+///
+/// # Errors
+///
+/// [`CoreErrorCode::Io`] when the payload cannot be written as JSON.
 pub fn value<T: serde::Serialize>(payload: &T) -> Result<serde_json::Value, CoreError> {
     serde_json::to_value(payload)
         .map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))
@@ -46,6 +59,10 @@ pub fn value<T: serde::Serialize>(payload: &T) -> Result<serde_json::Value, Core
 
 #[implements("FR-100-AC-13")]
 /// Return the granted evidence host or a caller-supplied missing-capability error.
+///
+/// # Errors
+///
+/// [`CoreErrorCode::Io`] carrying `message` when no evidence host was granted.
 pub fn host<'a>(
     capabilities: &Capabilities<'a>,
     op: &'static str,

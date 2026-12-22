@@ -11,6 +11,7 @@ use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::types::{Binding, IndependencePolicy, RunRecord};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use super::{json_arg, repo_arg, required};
 use crate::core_runtime::invoke;
@@ -225,8 +226,10 @@ fn assemble_with_operation(
         )?;
     }
     let independence = independence_assessments(&policy, &bindings)?;
-    store.payload["bindings"] = bindings.clone();
-    store.payload["independence"] = independence.clone();
+    if let Some(payload) = store.payload.as_object_mut() {
+        payload.insert("bindings".to_owned(), bindings.clone());
+        payload.insert("independence".to_owned(), independence.clone());
+    }
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
@@ -452,7 +455,7 @@ fn collect_criterion_binders(
                 object.get("id").and_then(serde_json::Value::as_str),
                 object.get("binders").and_then(serde_json::Value::as_array),
             ) {
-                let symbols = binders.entry(id.to_owned()).or_insert_with(BTreeSet::new);
+                let symbols = binders.entry(id.to_owned()).or_default();
                 for binder in rows {
                     if let (Some(path), Some(symbol)) = (
                         binder.get("path").and_then(serde_json::Value::as_str),
@@ -670,8 +673,8 @@ fn render_security_tests(records: &[serde_json::Value]) -> String {
             .get("testType")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("unknown");
-        rendered.push_str(&format!("- {suite}: {kind}\n"));
-        rendered.push_str(&format!("  {test}\n"));
+        // Writing to a string cannot fail.
+        let _ = writeln!(rendered, "- {suite}: {kind}\n  {test}");
     }
     rendered
 }

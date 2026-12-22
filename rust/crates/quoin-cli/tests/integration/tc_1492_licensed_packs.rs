@@ -12,8 +12,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../pack_support/mod.rs"]
-mod pack_support;
+use crate::pack_support;
 
 use ix_trace_rs::trace;
 use pack_support::{SENTINEL, git_init, quoin, scratch, snapshot, text, write_module};

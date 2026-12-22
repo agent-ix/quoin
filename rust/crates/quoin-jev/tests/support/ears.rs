@@ -27,7 +27,7 @@
 
 #![allow(
     dead_code,
-    reason = "each test binary links this module separately, so items only one binary uses read as dead in the other"
+    reason = "the `live-api` tests use items that read as dead without that feature"
 )]
 
 use std::sync::Arc;

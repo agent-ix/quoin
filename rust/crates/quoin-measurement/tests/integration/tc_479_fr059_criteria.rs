@@ -23,10 +23,8 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/paths.rs"]
-mod paths;
-#[path = "../common/release_evidence.rs"]
-mod release_evidence;
+use crate::paths;
+use crate::release_evidence;
 
 use ix_trace_rs::trace;
 use paths::repo_root;

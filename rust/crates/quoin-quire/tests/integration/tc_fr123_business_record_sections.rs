@@ -10,8 +10,7 @@
     reason = "invalid fixture evidence is a test failure"
 )]
 
-#[path = "../support/record_sections.rs"]
-mod record_sections;
+use crate::record_sections;
 
 use ix_trace_rs::trace;
 use record_sections::*;

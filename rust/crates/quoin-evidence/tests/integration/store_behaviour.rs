@@ -910,7 +910,7 @@ fn tc_fr278_scan_decode_refuses_unqualified_security_evidence_links() {
         .unwrap();
 
     let mut skipped = Vec::new();
-    assert!(read_scans(&store, &suite, &mut skipped).unwrap().is_empty());
+    assert_eq!(read_scans(&store, &suite, &mut skipped).unwrap(), []);
     assert_eq!(skipped, ["scans/SUITE-FR278/2026-12-21T00~3A00~3A00Z.json"]);
 }
 

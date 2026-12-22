@@ -3,6 +3,9 @@
 
 //! Integration tests for quoin-change-assurance.
 
+#[path = "../common/mod.rs"]
+mod common;
+
 mod tc_1015_receipt_omission;
 mod tc_1511_claimed_approval;
 mod tc_1511_record_and_payload;

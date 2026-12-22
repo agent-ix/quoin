@@ -74,6 +74,9 @@ const FAMILIES: &[Family] = &[
     family!(ARCH, "scopes_field_lineage", CONNECTION, FIELD),
 ];
 
+/// One record's relations, each a verb and the id it names.
+type Relations<'a> = &'a [(&'a str, &'a str)];
+
 fn addr(id: &str) -> Address {
     Address::new(REPO, id).expect("qualified fixture address")
 }
@@ -94,7 +97,7 @@ fn record(
     kind: &str,
     id: &str,
     fields: &str,
-    relations: &[(&str, &str)],
+    relations: Relations<'_>,
 ) {
     let mut document =
         format!("---\nid: {id}\ntitle: {id}\ntype: {kind}\nobject: {kind}\n{fields}\n");
@@ -128,7 +131,7 @@ fn mapping(
     from: &str,
     to: &str,
     fields: &str,
-    extra: &[(&str, &str)],
+    extra: Relations<'_>,
 ) {
     let mut relations = vec![("maps_from", from), ("maps_to", to)];
     relations.extend(extra);
@@ -311,7 +314,7 @@ fn diagnosis_keeps_classification_through_rename_copy_replication_and_transfer()
                 hop.maps_from
                     .hops
                     .iter()
-                    .any(|edge| edge.occurrence.path.ends_with(".md"))
+                    .any(|edge| Path::new(&edge.occurrence.path).extension() == Some("md".as_ref()))
             );
             assert_ne!(hop.maps_from, hop.maps_to);
         }
@@ -638,7 +641,7 @@ fn unmapped_connection_retains_the_upstream_delivery_and_coverage_gap() {
     )
     .expect("partial upstream trace");
     assert!(report.paths.is_empty());
-    assert!(report.seed_paths.is_empty());
+    assert_eq!(report.seed_paths, []);
     assert_eq!(report.records[&addr("UNMAPPED")].kind, "connection");
     assert!(report.context[&addr("RECIPIENT")].iter().any(|path| {
         path.hops.first().is_some_and(|hop| {
@@ -701,7 +704,7 @@ fn truncated_mapping_discovery_keeps_delivery_without_a_coverage_gap() {
                 && hop.occurrence.path == "spec/VENDOR-LINK.md"
         })
     }));
-    assert!(report.context[&addr("VENDOR-LINK")].is_empty());
+    assert_eq!(report.context[&addr("VENDOR-LINK")], []);
     assert!(!report.gaps.contains(&LineageGap {
         code: LineageGapCode::MissingConnectionMapping,
         address: addr("VENDOR-LINK"),
@@ -726,7 +729,7 @@ fn upstream_sink_locates_malformed_endpoints_on_a_scoped_connection() {
     let via = ("via_connection", "VENDOR-LINK");
     let from = ("maps_from", "SRC");
     let to = ("maps_to", "DST");
-    let cases: &[(Option<&[(&str, &str)]>, bool)] = &[
+    let cases: &[(Option<Relations<'_>>, bool)] = &[
         (Some(&[from, via]), false),
         (Some(&[from, via]), true),
         (Some(&[to, via]), true),
@@ -800,7 +803,7 @@ fn upstream_sink_locates_malformed_endpoints_on_a_scoped_connection() {
             assert_eq!(report.paths[0].source.field, addr("SRC"));
             assert_eq!(report.paths[0].hops[0].mapping, addr("GOOD-MAP"));
         } else {
-            assert!(report.seed_paths.is_empty());
+            assert_eq!(report.seed_paths, []);
             assert!(report.paths.is_empty());
         }
     }
@@ -1007,7 +1010,7 @@ fn compares_allowed_destinations_and_retains_access_gaps() {
             }
         );
         let denied = &report.destinations[&addr("DENIED-SINK")];
-        assert!(denied.allowed_without_declared_path.is_empty());
+        assert_eq!(denied.allowed_without_declared_path, []);
         assert_eq!(
             denied.access.as_ref().expect("denied access").decisions[0].decision,
             Decision::Deny
@@ -1043,11 +1046,11 @@ fn incomplete_snapshots_keep_unresolved_binding_endpoints_unknown() {
     let sink = &report.destinations[&addr("UNRESOLVED-SINK")];
     assert_eq!(sink.declaration, DeclarationStatus::Unknown);
     assert!(sink.access.is_none());
-    assert!(sink.allowed_without_declared_path.is_empty());
+    assert_eq!(sink.allowed_without_declared_path, []);
     let prompt = &report.destinations[&addr("PROMPT")];
     assert_eq!(prompt.declaration, DeclarationStatus::Declared);
     assert!(prompt.access.is_none());
-    assert!(prompt.allowed_without_declared_path.is_empty());
+    assert_eq!(prompt.allowed_without_declared_path, []);
     for unresolved in ["UNRESOLVED-ASSET", "UNRESOLVED-SINK"] {
         assert!(report.gaps.contains(&LineageGap {
             code: LineageGapCode::UnresolvedDestinationBinding,
@@ -1121,7 +1124,7 @@ fn cli_refuses_a_binding_with_a_missing_endpoint_in_a_complete_snapshot() {
             &evaluation,
         );
         assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         assert!(
             String::from_utf8_lossy(&output.stderr)
                 .contains("destination binding endpoint does not resolve in its complete snapshot")
@@ -1147,6 +1150,6 @@ fn cli_rejects_invalid_request_without_a_report() {
         .output()
         .expect("run Quoin");
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid Quire UTC time"));
 }

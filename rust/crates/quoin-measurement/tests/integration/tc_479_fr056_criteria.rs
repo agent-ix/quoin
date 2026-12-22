@@ -44,10 +44,8 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/copy.rs"]
-mod copy;
-#[path = "../common/paths.rs"]
-mod paths;
+use crate::copy;
+use crate::paths;
 
 use copy::copy_tree;
 use ix_trace_rs::trace;

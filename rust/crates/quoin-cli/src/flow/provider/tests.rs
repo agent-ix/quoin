@@ -6,7 +6,8 @@
 #![allow(
     clippy::expect_used,
     clippy::indexing_slicing,
-    reason = "test assertions may panic"
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 use super::serve;
 #[cfg(unix)]
@@ -1284,7 +1285,8 @@ fn analysis_package_reader_catalog_failure_is_not_a_package_refusal() {
 #[trace("FR-189-AC-30")]
 #[test]
 fn both_production_analysis_readers_identify_byte_exhaustion() {
-    let byte_limit = CheckedPackageReadLimits::bounded().bytes as usize;
+    let byte_limit = usize::try_from(CheckedPackageReadLimits::bounded().bytes)
+        .expect("byte limit fits the address space");
     let bytes = vec![b' '; byte_limit + 1];
     let v1 = admit_analysis_package(read_contract_analysis_package(&bytes))
         .expect_err("contract package exceeds its byte limit");
@@ -1969,11 +1971,11 @@ fn checked_analysis_graph(claims: &[(&str, &str)]) -> (Value, Vec<ExpectedClaimS
             "declaration_region": {"source": source(identity), "start": start, "end": end},
         }));
     }
-    let mut sources = claims
+    let sources = claims
         .iter()
         .map(|(_, identity)| *identity)
+        .chain([draft_identity])
         .collect::<BTreeSet<_>>();
-    sources.insert(draft_identity);
     let definitions =
         |identities: BTreeSet<&str>| identities.into_iter().map(source).collect::<Vec<_>>();
     let checked = json!({

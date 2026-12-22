@@ -510,7 +510,7 @@ fn check_expected(fixture: &Fixture) {
             );
         }
         assert_eq!(decisions, array(case, "expected_decision_ids"));
-        assert!(array(&expected, "tools").is_empty());
+        assert_eq!(array(&expected, "tools"), []);
     }
     for case in array(&fixture.manifest, "cases") {
         for decision in array(&fixture.expected(case), "decisions") {
@@ -954,8 +954,8 @@ fn check_t7_facts(source: &Fixture, facts: &Value) {
     let open = &facts["WIND-T7-OPEN"]["WF-D002"];
     let expired = &facts["WIND-T7-EXPIRED"]["WF-D003"];
     let closed = &facts["WIND-T7-CLOSED"]["WF-D004"];
-    assert!(array(before, "children").is_empty());
-    assert!(array(closed, "children").is_empty());
+    assert_eq!(array(before, "children"), []);
+    assert_eq!(array(closed, "children"), []);
     assert_eq!(open["snapshot"]["observed_at"], "2026-02-10T09:00:00Z");
     assert_eq!(expired["snapshot"]["observed_at"], "2026-02-10T11:00:00Z");
     assert_eq!(closed["snapshot"]["observed_at"], "2026-02-10T11:15:00Z");

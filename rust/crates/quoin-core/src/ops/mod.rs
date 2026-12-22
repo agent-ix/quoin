@@ -45,6 +45,7 @@ pub fn request_size(request: &serde_json::Value) -> Result<usize, CoreError> {
 /// The context keys are caller-visible: `tc_445_103` asserts `observed_bytes` is present
 /// and `stream` is not, because a domain refusal is not a stream refusal — so
 /// there is one place they are spelled.
+#[must_use]
 pub fn refusal(op: &'static str, limit: usize, size: usize) -> CoreError {
     CoreError::new(CoreErrorCode::Refused, "request exceeds the accepted size")
         .with_context("op", op)

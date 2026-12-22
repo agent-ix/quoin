@@ -5,7 +5,8 @@
 
 #![allow(
     clippy::expect_used,
-    reason = "fixture preparation and result assertions"
+    clippy::indexing_slicing,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
 use super::access_modules;
@@ -1049,7 +1050,7 @@ fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
     cli.request["known_at"] = json!("unparseable");
     let invalid = cli.run();
     assert!(!invalid.status.success());
-    assert!(invalid.stdout.is_empty());
+    assert_eq!(invalid.stdout, b"");
     let schema = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["entitlement-snapshots", "--schema"])
         .output()

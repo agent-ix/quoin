@@ -35,6 +35,10 @@ fn launcher(consumer: &Path) -> std::path::PathBuf {
     "FR-249-AC-4",
     "FR-249-AC-5"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one packed launcher is installed once and followed through its whole lifecycle"
+)]
 fn packed_launcher_lifecycle_and_packlist_are_safe() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let package = repository.join("packages/semantic-module-tools");

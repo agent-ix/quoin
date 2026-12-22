@@ -15,12 +15,12 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 
 use std::path::Path;
 
 use ix_trace_rs::trace;
+use quoin_change_assurance::model::record::ChangeRequest;
 use quoin_change_assurance::records::{
     prepare_change_record, read_change_record_json, record_bytes, record_digest,
 };
@@ -167,7 +167,7 @@ fn tc_change_requests_mixed_trackers_round_trip() {
     let urls: Vec<_> = reread
         .change_requests
         .iter()
-        .map(|request| request.url())
+        .map(ChangeRequest::url)
         .collect();
     assert_eq!(
         urls,
