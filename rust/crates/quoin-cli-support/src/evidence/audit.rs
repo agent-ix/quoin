@@ -600,7 +600,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 fn json_report(
     report: &serde_json::Value,
     findings: &serde_json::Value,
@@ -629,7 +629,7 @@ fn json_report(
     output
 }
 
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 fn security_test_records(store_inputs: &serde_json::Value) -> Vec<serde_json::Value> {
     store_inputs
         .get("scans")
@@ -649,7 +649,7 @@ fn security_test_records(store_inputs: &serde_json::Value) -> Vec<serde_json::Va
         .collect()
 }
 
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 fn render_security_tests(records: &[serde_json::Value]) -> String {
     if records.is_empty() {
         return String::new();

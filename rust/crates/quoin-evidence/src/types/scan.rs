@@ -18,7 +18,7 @@ use crate::ids::SuiteId;
 ///
 /// Foreign and currently absent targets are valid references; the evidence
 /// store records links but does not resolve their targets.
-#[implements("FR-271-AC-5")]
+#[implements("FR-278-AC-5")]
 pub(crate) fn qualified_spec_reference(value: &str) -> bool {
     if value.trim() != value {
         return false;
@@ -64,11 +64,11 @@ fn reference_segment(segment: &str) -> bool {
             .is_some_and(u8::is_ascii_alphanumeric)
 }
 
-/// Typed context carried by a security testing scan (FR-271).
+/// Typed context carried by a security testing scan (FR-278).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "testType", rename_all = "kebab-case", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-3")]
+#[implements("FR-278-AC-1", "FR-278-AC-2", "FR-278-AC-3")]
 pub enum SecurityTestEvidence {
     /// A penetration-test engagement and its linked finding records.
     PenTest {
@@ -115,7 +115,7 @@ pub enum SecurityTestEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-271-AC-1")]
+#[implements("FR-278-AC-1")]
 pub struct PenTestFindingEvidence {
     /// Finding identity in the report.
     pub finding_id: String,
@@ -129,7 +129,7 @@ pub struct PenTestFindingEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-271-AC-2", "FR-271-AC-3")]
+#[implements("FR-278-AC-2", "FR-278-AC-3")]
 pub struct FuzzMetric {
     /// Metric name, such as `edges` or `features`.
     pub name: String,
@@ -141,7 +141,7 @@ pub struct FuzzMetric {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-271-AC-2", "FR-271-AC-3")]
+#[implements("FR-278-AC-2", "FR-278-AC-3")]
 pub struct FuzzCrashEvidence {
     /// Crash artifact name as reported by the producer.
     pub artifact: String,
@@ -153,7 +153,7 @@ pub struct FuzzCrashEvidence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-271-AC-1")]
+#[implements("FR-278-AC-1")]
 pub enum RetestState {
     /// No retest has been recorded.
     NotRetested,
@@ -208,7 +208,7 @@ impl Finding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 pub struct FindingRecord {
     /// Always [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
     pub schema_version: u32,

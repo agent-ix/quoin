@@ -606,9 +606,9 @@ mod tests {
         );
     }
 
-    #[trace("FR-271-AC-5")]
+    #[trace("FR-278-AC-5")]
     #[test]
-    fn tc_fr271_afl_alias_selection_matches_exact_case_insensitive_names() {
+    fn tc_fr278_afl_alias_selection_matches_exact_case_insensitive_names() {
         for tool in ["afl-fuzz 4.31c", "AFL-FUZZ 4.31c", "afl++ 4.31c"] {
             assert_eq!(select_by_tool(tool, "afl++"), "afl++", "{tool}");
         }

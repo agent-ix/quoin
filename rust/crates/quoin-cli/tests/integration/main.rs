@@ -49,7 +49,7 @@ mod tc_fr048_record_assurance;
 mod tc_fr069_conformance_record;
 mod tc_fr099_validator_parity;
 mod tc_fr112_npm_update;
-mod tc_fr271_security_testing;
+mod tc_fr278_security_testing;
 mod tc_graph_command;
 mod tc_ix_config_root;
 mod tc_live_help_contracts;

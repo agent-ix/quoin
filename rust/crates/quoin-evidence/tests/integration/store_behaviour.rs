@@ -897,21 +897,21 @@ fn tc_plat_1794_scan_and_mock_readers_refuse_extra_fields_and_wrong_types() {
     assert_eq!(skipped.len(), 1);
 }
 
-#[trace("FR-271-AC-5")]
+#[trace("FR-278-AC-5")]
 #[test]
-fn tc_fr271_scan_decode_refuses_unqualified_security_evidence_links() {
+fn tc_fr278_scan_decode_refuses_unqualified_security_evidence_links() {
     let mut store = MemoryEvidence::new();
-    let suite = suite("SUITE-FR271");
+    let suite = suite("SUITE-FR278");
     store
         .write(
-            "scans/SUITE-FR271/2026-12-21T00~3A00~3A00Z.json",
-            br#"{"schemaVersion":1,"suite":"SUITE-FR271","tool":"pen-test 1.0.0","timestamp":"2026-12-21T00:00:00Z","findings":[{"ruleId":"PT-001"}],"securityTest":{"testType":"pen-test","scope":["api://payments"],"tester":"assessor","independent":true,"startedAt":"2026-12-20T10:00:00Z","endedAt":"2026-12-20T11:00:00Z","findings":[{"findingId":"PT-001","vulnerabilityRef":"ix://hello","retest":"open"}]}}"#,
+            "scans/SUITE-FR278/2026-12-21T00~3A00~3A00Z.json",
+            br#"{"schemaVersion":1,"suite":"SUITE-FR278","tool":"pen-test 1.0.0","timestamp":"2026-12-21T00:00:00Z","findings":[{"ruleId":"PT-001"}],"securityTest":{"testType":"pen-test","scope":["api://payments"],"tester":"assessor","independent":true,"startedAt":"2026-12-20T10:00:00Z","endedAt":"2026-12-20T11:00:00Z","findings":[{"findingId":"PT-001","vulnerabilityRef":"ix://hello","retest":"open"}]}}"#,
         )
         .unwrap();
 
     let mut skipped = Vec::new();
     assert!(read_scans(&store, &suite, &mut skipped).unwrap().is_empty());
-    assert_eq!(skipped, ["scans/SUITE-FR271/2026-12-21T00~3A00~3A00Z.json"]);
+    assert_eq!(skipped, ["scans/SUITE-FR278/2026-12-21T00~3A00~3A00Z.json"]);
 }
 
 #[trace("FR-030-AC-26", "FR-030-AC-31")]

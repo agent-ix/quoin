@@ -162,7 +162,7 @@ fn recording_warning(
 
 /// The finding-shaped half of [`record`]: write the scan, then bind what it
 /// discharges unless the scan was vacuous.
-#[implements("FR-271-AC-4", "FR-271-AC-7")]
+#[implements("FR-278-AC-4", "FR-278-AC-7")]
 fn record_scan(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::FindingAdapter,

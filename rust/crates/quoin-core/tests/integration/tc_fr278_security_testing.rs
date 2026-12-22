@@ -68,9 +68,9 @@ fn rejected(
 
 /// Each security test adapter keeps its typed fields and qualified links in
 /// both the record response and the stored scan consumed by verification.
-#[trace("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-3", "FR-271-AC-4")]
+#[trace("FR-278-AC-1", "FR-278-AC-2", "FR-278-AC-3", "FR-278-AC-4")]
 #[test]
-fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
+fn tc_fr278_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
     let dir = repo();
     let pen_test = json!({
         "schemaVersion": "pen-test-evidence-v1",
@@ -221,9 +221,9 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
 
 /// A crash cannot be recorded when its anomaly link count disagrees with the
 /// producer's crash output.
-#[trace("FR-271-AC-5")]
+#[trace("FR-278-AC-5")]
 #[test]
-fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
+fn tc_fr278_fuzz_crash_requires_a_matching_anomaly_reference() {
     let dir = repo();
     let fuzz = json!({
         "schemaVersion": "fuzzing-evidence-v1",
@@ -327,9 +327,9 @@ fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
     assert!(!dir.path().join("spec/evidence/bindings.json").exists());
 }
 
-#[trace("FR-271-AC-2", "FR-271-AC-5")]
+#[trace("FR-278-AC-2", "FR-278-AC-5")]
 #[test]
-fn tc_fr271_slow_libfuzzer_unit_is_not_a_crash() {
+fn tc_fr278_slow_libfuzzer_unit_is_not_a_crash() {
     let dir = repo();
     let fuzz = json!({
         "schemaVersion": "fuzzing-evidence-v1",
@@ -345,9 +345,9 @@ fn tc_fr271_slow_libfuzzer_unit_is_not_a_crash() {
     assert_eq!(response["security_test"]["crashes"], json!([]));
 }
 
-#[trace("FR-271-AC-2", "FR-271-AC-5")]
+#[trace("FR-278-AC-2", "FR-278-AC-5")]
 #[test]
-fn tc_fr271_crash_path_named_slow_unit_still_requires_and_keeps_link() {
+fn tc_fr278_crash_path_named_slow_unit_still_requires_and_keeps_link() {
     let dir = repo();
     let fuzz = json!({
         "schemaVersion": "fuzzing-evidence-v1",
@@ -378,9 +378,9 @@ fn tc_fr271_crash_path_named_slow_unit_still_requires_and_keeps_link() {
     );
 }
 
-#[trace("FR-271-AC-5")]
+#[trace("FR-278-AC-5")]
 #[test]
-fn tc_fr271_fuzzer_identity_rejects_wrapper_for_declared_alias() {
+fn tc_fr278_fuzzer_identity_rejects_wrapper_for_declared_alias() {
     let dir = repo();
     let fuzz = json!({
         "schemaVersion": "fuzzing-evidence-v1",
@@ -402,9 +402,9 @@ fn tc_fr271_fuzzer_identity_rejects_wrapper_for_declared_alias() {
     assert!(!dir.path().join("spec/evidence/scans").exists());
 }
 
-#[trace("FR-271-AC-2")]
+#[trace("FR-278-AC-2")]
 #[test]
-fn tc_fr271_omitted_zero_libfuzzer_counter_is_zero() {
+fn tc_fr278_omitted_zero_libfuzzer_counter_is_zero() {
     let dir = repo();
     let fuzz = json!({
         "schemaVersion": "fuzzing-evidence-v1",
@@ -425,9 +425,9 @@ fn tc_fr271_omitted_zero_libfuzzer_counter_is_zero() {
     );
 }
 
-#[trace("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-5")]
+#[trace("FR-278-AC-1", "FR-278-AC-2", "FR-278-AC-5")]
 #[test]
-fn tc_fr271_pen_test_and_fuzz_envelopes_refuse_missing_fields_and_bad_links() {
+fn tc_fr278_pen_test_and_fuzz_envelopes_refuse_missing_fields_and_bad_links() {
     let dir = repo();
     let mut pen_test = json!({
         "schemaVersion": "pen-test-evidence-v1",

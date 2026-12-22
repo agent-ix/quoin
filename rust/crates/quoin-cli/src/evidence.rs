@@ -141,10 +141,10 @@ pub(crate) fn command() -> Command {
 }
 
 /// The `--adapter` help, listing every name the adapter registry takes.
-#[implements("FR-102-AC-8", "FR-271-AC-7")]
+#[implements("FR-102-AC-8", "FR-278-AC-7")]
 fn adapter_help() -> String {
     format!(
-        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape. Security envelopes: pen-test-evidence-v1 requires schemaVersion, scope, tester, independent, startedAt, endedAt and findings; each finding requires findingId, vulnerabilityRef and retest. fuzzing-evidence-v1 requires schemaVersion, target, harness, durationSeconds, corpus, anomalyRefs and output; each anomalyRefs item requires artifact and anomalyRef. FR-271 documents the complete examples.",
+        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape. Security envelopes: pen-test-evidence-v1 requires schemaVersion, scope, tester, independent, startedAt, endedAt and findings; each finding requires findingId, vulnerabilityRef and retest. fuzzing-evidence-v1 requires schemaVersion, target, harness, durationSeconds, corpus, anomalyRefs and output; each anomalyRefs item requires artifact and anomalyRef. FR-278 documents the complete examples.",
         quoin_evidence::adapters::adapter_names().join(", ")
     )
 }
