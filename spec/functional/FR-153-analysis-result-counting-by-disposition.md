@@ -11,7 +11,7 @@ relationships:
     type: "references"
   - target: "ix://agent-ix/quoin/FR-115"
     type: "references"
-  - target: "ix://agent-ix/quoin/FR-040"
+  - target: "ix://agent-ix/dossier/FR-153"
     type: "references"
   - target: "ix://agent-ix/quoin/FR-030"
     type: "requires"
@@ -39,8 +39,9 @@ requirement adds only what is specific to an analysis entry.
 
 ## Inputs
 
-`quoin matrix` and the derived retained-evidence view of `quoin assurance` use
-the same optional, repeatable `--run-observation FILE` input. Each `FILE` is a
+`quoin matrix` accepts the optional, repeatable `--run-observation FILE` input.
+[Dossier FR-153](ix://agent-ix/dossier/FR-153) consumes the same input contract.
+Each `FILE` is a
 single UTF-8 JSON object with protocol `quoin.analysis-run-observation/v2`; it
 selects exactly one canonical run record by its exact store-relative path and
 may carry host observations for that record. JSON member types and empty-value
@@ -167,8 +168,8 @@ Ruled by the owner; strict policy decided in quire-rs:
 
 - The bridge SHALL ask the FR-116 qualifier about an analysis entry with the obligation's declared method and the
   producer definition the owner has approved for this act.
-- `quoin matrix` and the derived retained-evidence view of `quoin assurance` SHALL read each repeated
-  `--run-observation FILE` into an FR-116 `RunObservation` value and pass it to the same analysis qualification path.
+- `quoin matrix` SHALL read each repeated `--run-observation FILE` into an
+  FR-116 `RunObservation` value and pass it to the shared analysis qualification path.
 - The read commands SHALL match each run observation only to the exact canonical run-record path in the selected
   FR-030 store.
 - The read commands SHALL read the selected record's allowlisted projection only from its exact FR-030 companion
@@ -305,7 +306,7 @@ Ruled by the owner; strict policy decided in quire-rs:
 | FR-153-AC-9 | Forward trace on the counted obligation returns the record claim with its locators and provenance; inverse trace by the record or run locator returns the same claim; for a differential report, a source-symbol query for its `<analysisKind>` run-entry symbol returns no claim, and the id appearing in prose stays a citation. | Test |
 | FR-153-AC-10 | A `pass` report recorded without `--discharges` produces no claim for any obligation, even where its `<analysisKind>` run-entry symbol equals an obligation id. | Test |
 | FR-153-AC-11 | A passing report stated with `--discharges` for an obligation whose declared method is Test yields `qualification-rejected` naming the method and act pairing premise, with an approved producer definition and every other premise admitted, and is not counted. | Test |
-| FR-153-AC-12 | `quoin matrix` and derived `quoin assurance` accept repeatable `--run-observation FILE` inputs using one `quoin.analysis-run-observation/v2` object per canonical run-record path; the inputs name the signed observation bundle and supply actor-authority evidence without adding those fields to FR-030 run records. Both views expose the selected analysis result, FR-078 category, record locators and each unmet premise in their JSON and text output using the additive quoin-assurance output members defined by FR-115 and FR-040; the quire-rs FR-078 wire contract remains unchanged. | Test |
+| FR-153-AC-12 | `quoin matrix` accepts repeatable `--run-observation FILE` inputs using one `quoin.analysis-run-observation/v2` object per canonical run-record path. The inputs name the signed observation bundle and supply actor-authority evidence without adding those fields to FR-030 run records. The matrix exposes the selected result, FR-078 category, record locators, and each unmet premise in FR-115's JSON and text fields. The Quire FR-078 contract remains unchanged. | Test |
 | FR-153-AC-13 | An observation for another record cannot qualify the selected analysis result; the selected entry, obligation and declared method come from the canonical record and catalog; absent observations remain `unevaluated`; and no observation is reused by suite, symbol or request digest. | Test |
 | FR-153-AC-14 | The selected HEAD is the one git reports for the checkout, and a non-empty `selected_head` that differs refuses the read. With no measurable HEAD, or no admitted signed observation, performed revision remains `unevaluated`; an observed commit differing from the selected HEAD yields `wrong-revision`; none produces `qualified-record`. | Test |
 | FR-153-AC-15 | An absent or unverifiable signed observation remains `unevaluated` for execution association; a live read contradicting it yields `record-conflict`, an unsuccessful producing job yields `qualification-rejected`, and a caller-written CI association is refused as input; none produces `qualified-record`. | Test |

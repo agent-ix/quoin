@@ -15,11 +15,6 @@ mod run_observation;
 /// Routes with required inputs that must still render help before validation.
 const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin advise",
-    "quoin anomaly",
-    "quoin anomaly check",
-    "quoin anomaly refs",
-    "quoin anomaly report",
-    "quoin assurance",
     "quoin catalog",
     "quoin catalog list",
     "quoin catalog methods",
@@ -34,8 +29,6 @@ const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin change-assurance schema",
     "quoin change-assurance verify-receipt",
     "quoin change-assurance write-record",
-    "quoin class",
-    "quoin class obligations",
     "quoin completeness",
     "quoin config",
     "quoin config doctor",
@@ -43,23 +36,17 @@ const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin config get",
     "quoin config set",
     "quoin design-gate",
-    "quoin discharge",
-    "quoin dossier",
-    "quoin dossier check",
-    "quoin dossier export",
-    "quoin dossier generate",
     "quoin evidence",
-    "quoin evidence approval-subject",
     "quoin evidence audit",
     "quoin evidence export-test-result",
-    "quoin evidence facts-from-mappings",
     "quoin evidence gc",
     "quoin evidence inspect-mocks",
     "quoin evidence record",
     "quoin evidence record-customer-artifact",
-    "quoin evidence record-discharge",
     "quoin evidence record-experiment",
     "quoin evidence record-operational",
+    "quoin evidence retain-suite",
+    "quoin evidence suite-context",
     "quoin evidence trust",
     "quoin formal-rules",
     "quoin formal-rules coverage",
@@ -89,22 +76,10 @@ const NATIVE_OWNED_ROUTES: &[&str] = &[
     "quoin plugin install",
     "quoin plugin list",
     "quoin plugin remove",
-    "quoin profile",
-    "quoin profile evaluate",
-    "quoin release",
-    "quoin release snapshot",
-    "quoin report",
     "quoin review",
-    "quoin risk",
-    "quoin risk advise",
-    "quoin risk discrepancies",
-    "quoin risk-summary",
     "quoin semantic",
     "quoin semantic sweep",
     "quoin selftest",
-    "quoin soup",
-    "quoin soup promote",
-    "quoin soup report",
     "quoin to-plan",
     "quoin update",
     "quoin validate",
@@ -213,7 +188,7 @@ fn tc_1650_root_help_uses_the_native_command_inventory() {
     ]));
     assert!(is_root_help_request(&[OsString::from("quoin")]));
     help::assert_catalogue_matches(&command());
-    assert!(root_usage().contains("class             Report activities required by a requirement's stated software safety class."));
+    assert!(root_usage().contains("  completeness      Report which declared vocabulary"));
     assert!(root_usage().contains("USAGE\n  $ quoin [COMMAND]"));
 }
 
@@ -325,20 +300,6 @@ fn tc_1650_graph_refusals_keep_the_core_exit_taxonomy() {
     assert_eq!(response.outcome, Outcome::Refused);
     assert_eq!(response.outcome.code(), 2);
     assert_eq!(response.diagnostics.len(), 1);
-}
-
-/// FR-191: only a dossier response marks its report as printable at a status
-/// that carries no payload; another command's refusal stays silent on stdout.
-#[trace("FR-191")]
-#[test]
-fn only_a_marked_response_prints_its_report_at_a_failure_status() {
-    let marked = serde_json::json!({ "rendered": "{}", (dossier::FAILURE_REPORT): true });
-    assert!(is_failure_report(&marked));
-    assert!(!is_failure_report(&serde_json::json!({ "rendered": "x" })));
-    assert!(!is_failure_report(&serde_json::Value::Null));
-    assert!(!is_failure_report(
-        &serde_json::json!({ (dossier::FAILURE_REPORT): false })
-    ));
 }
 
 /// Whether `page` names `word` as a whole token.
@@ -497,13 +458,4 @@ fn evidence_record_help_lists_every_adapter_name() {
     for adapter in quoin_evidence::adapters::adapter_names() {
         assert!(names(&help, adapter), "{adapter} missing from:\n{help}");
     }
-}
-
-#[trace("FR-102-AC-8")]
-#[test]
-fn soup_help_lists_the_vex_export() {
-    let soup = command();
-    let soup = soup.find_subcommand("soup").expect("soup is registered");
-    let vex = soup.find_subcommand("vex").expect("vex is registered");
-    assert!(!vex.is_hide_set());
 }

@@ -563,197 +563,6 @@ fn populated() -> Fixture {
     fixture
 }
 
-const DERIVED_ASSURANCE: [&str; 9] = [
-    "assurance",
-    "--repo",
-    ".",
-    "--module",
-    ".",
-    "--claim-type",
-    "FR",
-    "--as-of",
-    "2026-01-01T00:00:00Z",
-];
-
-#[trace("FR-234-AC-3", "FR-228-AC-8", "FR-040-AC-21")]
-#[test]
-fn sacm_derived_command_exports_the_retained_run_selected_by_gsn() {
-    let fixture = populated();
-    let run_path = "spec/evidence/runs/unit/2026-01-01T00~3A00~3A00Z.json";
-    let run = std::fs::read(fixture.repo().join(run_path)).expect("retained run record");
-    let digest = quoin_store::attachment::sha256_hex(&run);
-
-    let markdown = fixture.ok(&DERIVED_ASSURANCE);
-    assert!(markdown.starts_with("# Assurance case\n"), "{markdown}");
-    assert!(
-        markdown.contains("```mermaid\nflowchart TD\n"),
-        "{markdown}"
-    );
-    assert!(!markdown.contains("quoin.gsn-case/v1"), "{markdown}");
-    assert!(
-        !markdown.contains("sacm:AssuranceCasePackage"),
-        "{markdown}"
-    );
-
-    let mut legacy_json_args = DERIVED_ASSURANCE.to_vec();
-    legacy_json_args.push("--json");
-    let legacy_json: Value = serde_json::from_str(&fixture.ok(&legacy_json_args))
-        .expect("the existing JSON mode remains case JSON");
-    assert!(legacy_json["claims"].as_array().is_some(), "{legacy_json}");
-    assert!(legacy_json.get("format").is_none(), "{legacy_json}");
-
-    let mut args = DERIVED_ASSURANCE.to_vec();
-    args.push("--gsn");
-    let gsn: Value = serde_json::from_str(&fixture.ok(&args)).expect("validated GSN");
-    let nodes = gsn["nodes"].as_array().expect("GSN nodes");
-    let healthy = nodes
-        .iter()
-        .find(|node| node["source"] == "FR-001-AC-1")
-        .expect("healthy solution");
-    let open = nodes
-        .iter()
-        .find(|node| node["source"] == "FR-001-AC-2")
-        .expect("missing run obligation");
-    assert_eq!(healthy["kind"], "solution");
-    assert_eq!(
-        healthy["evidence"]["suites"],
-        serde_json::json!([{"suite":"unit","at":"2026-01-01T00:00:00Z"}])
-    );
-    assert_eq!(open["kind"], "goal");
-    assert_eq!(open["status"], "open");
-    assert_eq!(open["undeveloped"], true);
-    assert_eq!(
-        open["evidence"]["suites"],
-        serde_json::json!([{"suite":"legacy"}])
-    );
-    assert_eq!(open["evidence"]["verdict"], "stale");
-    assert!(
-        open["openReason"]
-            .as_str()
-            .unwrap()
-            .contains("no recorded run"),
-        "{open}"
-    );
-    let open_id = open["id"].as_str().expect("open goal id");
-    assert!(
-        gsn["edges"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|edge| edge["from"] != open_id || edge["kind"] != "supported_by")
-    );
-
-    args.pop();
-    args.push("--sacm");
-    let xmi = fixture.ok(&args);
-    let healthy_id = healthy["id"].as_str().expect("healthy solution id");
-    assert_sacm_cites_retained_run(&xmi, &digest, run_path);
-    assert_sacm_marks_support(&xmi, healthy_id, open_id);
-}
-
-/// The SACM artifact is the retained run record, cited by its content digest.
-fn assert_sacm_cites_retained_run(xmi: &str, digest: &str, run_path: &str) {
-    assert!(xmi.contains(&format!("gid=\"sha256:{digest}\"")), "{xmi}");
-    assert!(
-        xmi.contains(&format!("referencedArtifactElement=\"artifact-{digest}\"")),
-        "{xmi}"
-    );
-    assert!(
-        xmi.contains(&format!("xmi:id=\"artifact-{digest}\"")),
-        "{xmi}"
-    );
-    assert!(xmi.contains(&format!("content=\"{run_path}\"")), "{xmi}");
-    assert!(xmi.contains("content=\"unit\""), "{xmi}");
-    assert!(xmi.contains("version=\"2026-01-01T00:00:00Z\""), "{xmi}");
-    assert!(xmi.contains("content=\"verdict: bound\""), "{xmi}");
-    assert!(xmi.contains("content=\"FR-001-AC-2\""), "{xmi}");
-    assert!(!xmi.contains("spec/evidence/runs/legacy/"), "{xmi}");
-}
-
-/// The recorded solution is asserted; the open goal still needs support.
-fn assert_sacm_marks_support(xmi: &str, healthy_id: &str, open_id: &str) {
-    assert!(
-        xmi.lines()
-            .any(|element| element.contains("sacm:AssertedEvidence")
-                && element.contains(&format!("source=\"{healthy_id}\""))
-                && element.contains("assertionDeclaration=\"asserted\"")),
-        "{xmi}"
-    );
-    assert!(
-        xmi.lines().any(|element| element.contains("sacm:Claim")
-            && element.contains(&format!("xmi:id=\"{open_id}\""))
-            && element.contains("assertionDeclaration=\"needsSupport\"")),
-        "{xmi}"
-    );
-    let open_ref = format!("{open_id}-evidence");
-    assert!(
-        xmi.lines()
-            .any(|element| element.contains("sacm:ArtifactReference")
-                && element.contains(&format!("xmi:id=\"{open_ref}\""))
-                && !element.contains("referencedArtifactElement")),
-        "{xmi}"
-    );
-    assert!(
-        xmi.lines()
-            .any(|element| element.contains("sacm:AssertedEvidence")
-                && element.contains(&format!("source=\"{open_ref}\""))
-                && element.contains(&format!("target=\"{open_id}\""))
-                && element.contains("isCounter=\"false\"")
-                && element.contains("assertionDeclaration=\"needsSupport\"")),
-        "{xmi}"
-    );
-    assert!(
-        xmi.contains("not supporting: stale, missing run for legacy (no observation time)"),
-        "{xmi}"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[trace("NFR-045-M-1")]
-#[test]
-fn sacm_and_gsn_derived_cli_make_no_network_syscalls() {
-    let fixture = populated();
-    let trace_path = fixture.home.path().join("network.trace");
-    for flag in ["--gsn", "--sacm"] {
-        let mut command = fixture.command("strace");
-        command
-            .args(["-f", "-qq", "-e", "trace=%network", "-e", "signal=none"])
-            .args(["-e", "inject=%network:error=ENETDOWN", "-o"])
-            .arg(&trace_path)
-            .arg("--")
-            .arg(env!("CARGO_BIN_EXE_quoin"))
-            .args(DERIVED_ASSURANCE)
-            .arg(flag);
-        if flag == "--sacm" {
-            command.args(["--sacm-report", "sacm-report.json"]);
-        }
-        let output = command.output().expect("strace runs the native exporter");
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{flag}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let trace = std::fs::read_to_string(&trace_path).expect("strace creates its syscall log");
-        assert!(
-            trace.is_empty(),
-            "{flag} attempted a network syscall:\n{trace}"
-        );
-        let rendered = String::from_utf8(output.stdout).expect("UTF-8 export");
-        assert!(rendered.contains("FR-001-AC-1"), "{flag}: {rendered}");
-        let format = if flag == "--gsn" {
-            "quoin.gsn-case/v1"
-        } else {
-            "sacm:AssuranceCasePackage"
-        };
-        assert!(rendered.contains(format), "{flag}: {rendered}");
-    }
-    let report = std::fs::read(fixture.repo().join("sacm-report.json"))
-        .expect("SACM report retained offline");
-    let report: Value = serde_json::from_slice(&report).expect("JSON report");
-    assert!(report["unmapped"].is_array() && report["unreachable"].is_array());
-}
-
 fn statuses(matrix: &Value) -> BTreeMap<String, String> {
     matrix["requirements"]
         .as_array()
@@ -772,7 +581,7 @@ fn statuses(matrix: &Value) -> BTreeMap<String, String> {
 /// A passing binding with a mock inspection, a binding whose run is missing
 /// and no binding at all read as three distinct statuses in one matrix, and
 /// agree with what `quoin evidence audit` reports for the same tree.
-#[trace("FR-115-AC-6", "FR-115-AC-14")]
+#[trace("FR-040-AC-21", "FR-115-AC-6", "FR-115-AC-14")]
 #[test]
 fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
     let fixture = populated();
@@ -793,6 +602,24 @@ fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
         serde_json::from_str(&fixture.ok(&["evidence", "audit", "--module", ".", "--json"]))
             .unwrap();
     assert_eq!(audit["healthy"], serde_json::json!(["FR-001-AC-1"]));
+    let owner = &matrix["requirements"][0];
+    assert_eq!(owner["id"], "FR-001");
+    let bound = &owner["criteria"][0];
+    assert_eq!(bound["id"], "FR-001-AC-1");
+    let binding = &bound["evidence_detail"]["bindings"][0];
+    assert_eq!(binding["suite"], "unit");
+    let file = binding["run"]["file"].as_str().expect("bound run location");
+    assert_eq!(file, "runs/unit/2026-01-01T00~3A00~3A00Z.json");
+    let run: Value = serde_json::from_slice(
+        &std::fs::read(fixture.repo().join("spec/evidence").join(file))
+            .expect("retained run for the binding"),
+    )
+    .expect("retained run is JSON");
+    assert_eq!(binding["run"]["tool"], run["tool"]);
+    assert_eq!(
+        run["entries"][0]["traceIds"],
+        serde_json::json!(["FR-001-AC-1"])
+    );
     let mut from_audit: Vec<(String, String)> = audit["findings"]
         .as_array()
         .unwrap()
@@ -1142,64 +969,77 @@ fn tc_1080_201_renders_markdown_and_canonical_json_deterministically() {
     );
 }
 
-/// Formalization records are consumed by assurance and leave the real matrix
-/// result byte-identical (VER-105).
+/// Formalization records alongside the evidence store grant no matrix coverage.
 #[trace("FR-205-AC-5")]
 #[test]
-fn formalization_assurance_read_does_not_change_matrix_coverage() {
-    let fixture = repository(MODULE);
-    let git = Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(fixture.repo())
-        .output()
-        .expect("git initializes fixture repository");
-    assert!(git.status.success());
-    for args in [
-        &["config", "user.name", "Fixture"][..],
-        &["config", "user.email", "fixture@example.invalid"][..],
-        &["add", "."][..],
-        &["commit", "-qm", "fixture"][..],
-    ] {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(fixture.repo())
-            .output()
-            .expect("git fixture operation runs");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    let before: Value = serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"]))
-        .expect("matrix is JSON");
-    let records = fixture.write(
-        "formalization-records.json",
+fn formalization_records_do_not_change_matrix_coverage() {
+    let fixture = populated();
+    let args = ["matrix", "--module", ".", "--json"];
+    let before: Value = serde_json::from_str(&fixture.ok(&args)).expect("matrix JSON");
+    assert_eq!(
+        statuses(&before),
+        BTreeMap::from([
+            ("FR-001-AC-1".to_owned(), "bound".to_owned()),
+            ("FR-001-AC-2".to_owned(), "stale".to_owned()),
+            ("FR-001-AC-3".to_owned(), "undischarged".to_owned()),
+        ])
+    );
+    fixture.write(
+        "spec/evidence/formalization-records.json",
         r#"[
           {"criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-1"},"state":"eligible"},
           {"criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-2"},"state":"eligible"},
-          {"criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-3"},"state":"eligible"}
+          {
+            "criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-3"},
+            "state":"proved",
+            "clause_address":{
+              "package_identity":"fixture",
+              "criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-3"},
+              "clause_id":"proof-1",
+              "source_span":{
+                "start":{"source":{"document":"fixture.qsl","revision":1},"line":1,"column":1,"byte_offset":0},
+                "end":{"source":{"document":"fixture.qsl","revision":1},"line":1,"column":2,"byte_offset":1}
+              }
+            }
+          }
         ]"#,
     );
-    let output = fixture.quoin(&[
-        "assurance",
-        "--repo",
-        ".",
-        "--module",
-        ".",
-        "--formalization-records",
-        records.to_str().unwrap(),
-        "--json",
-    ]);
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    let after: Value = serde_json::from_str(&fixture.ok(&args)).expect("matrix JSON with records");
+    assert_eq!(after["requirements"], before["requirements"]);
+}
+
+#[trace("FR-115-AC-29")]
+#[test]
+fn matrix_only_lists_requirement_documents_under_spec() {
+    let fixture = repository(MODULE);
+    for (path, id) in [
+        ("skills/FR-002-example.md", "FR-002"),
+        ("docs/FR-003-example.md", "FR-003"),
+        ("tests/fixtures/FR-004-example.md", "FR-004"),
+    ] {
+        fixture.write(path, &SPEC.replace("FR-001", id));
+    }
+    let matrix: Value = serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"]))
+        .expect("matrix JSON");
+    let requirements = matrix["requirements"].as_array().expect("requirements");
+    assert_eq!(requirements.len(), 1, "{matrix}");
+    assert_eq!(requirements[0]["id"], "FR-001");
+    assert!(statuses(&matrix).contains_key("FR-001-AC-1"), "{matrix}");
+}
+
+#[trace("FR-065-CON-4")]
+#[test]
+fn unselected_change_assurance_records_do_not_change_the_evidence_audit() {
+    let fixture = populated();
+    let args = ["evidence", "audit", "--module", ".", "--json"];
+    let before = fixture.ok(&args);
+    let audit: Value = serde_json::from_str(&before).expect("audit JSON");
+    assert_eq!(audit["healthy"], serde_json::json!(["FR-001-AC-1"]));
+    fixture.write(
+        "spec/evidence/change-assurance/records/unselected/1.json",
+        r#"{"record_type":"change_assurance","record_id":"unselected"}"#,
     );
-    let after: Value = serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"]))
-        .expect("matrix remains JSON");
-    assert_eq!(before["requirements"], after["requirements"]);
+    assert_eq!(fixture.ok(&args), before);
 }
 
 /// The CLI JSON render forwards Quire's unbacked claim diagnostics without

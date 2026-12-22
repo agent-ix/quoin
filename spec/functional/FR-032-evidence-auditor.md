@@ -126,7 +126,7 @@ different from the answer being yes.
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) (the store it reads), [FR-031](./FR-031-catalog-driven-advisor.md) (the catalog method conformance is checked against), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligations it compares)
-- **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](./FR-167-release-snapshot-format.md) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
+- **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](ix://agent-ix/dossier/FR-167) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
 
 > **CR note (PLAT-1760, 2026-11-15):** `stale-evidence` folded a missing run and a
 > failed run into one kind, distinguishable only by parsing `summary`. AC-18..21
@@ -138,7 +138,7 @@ different from the answer being yes.
 > binding hash it compared (FR-030 CR note). FR-032-AC-2 and TC-138 are withdrawn;
 > FR-032-AC-1 and FR-032-AC-8 lose their hash clauses, and the `suspect-link`
 > finding kind, its `evidence_suspect` receipt reason (FR-065) and the
-> `suspect-link` evidence-reference state of the authored argument view (FR-047)
+> `suspect-link` evidence-reference state of the authored argument view ([FR-047](ix://agent-ix/dossier/FR-047))
 > go with it. The `suspect` evidence status of FR-115 remains for the
 > mocked-confirmation, insufficient-independence and vacuous-evidence kinds. The
 > ids are not reused.

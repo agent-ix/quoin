@@ -246,9 +246,9 @@ mod tests {
     #[test]
     fn tc_3003_title_case_clap_commands_section_keeps_nested_routes() {
         let parent = parse(
-            vec!["class".to_owned()],
-            "Report activities\n\nUsage: quoin class <COMMAND>\n\nCommands:\n  obligations  Report activities and evidence\n\nOptions:\n  -h, --help  Print help\n",
+            vec!["import".to_owned()],
+            "Import requirements\n\nUsage: quoin import <COMMAND>\n\nCommands:\n  reqif  Import ReqIF requirements\n\nOptions:\n  -h, --help  Print help\n",
         );
-        assert_eq!(parent.subcommands, ["obligations"]);
+        assert_eq!(parent.subcommands, ["reqif"]);
     }
 }

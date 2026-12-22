@@ -26,8 +26,7 @@ relationships:
 everything it needs to start spec work: a catalog-driven authoring contract, a
 user-extensible spec-module store, and launch points for governed
   review/planning workflows; a computed, evidence-backed test matrix; and
-  read-only assurance and trace-graph
-  analyses. It runs on its own, so adopting spec-driven
+  trace-graph analyses. It runs on its own, so adopting spec-driven
 development requires only this one tool on `PATH`.
 
 This document is the top-level requirements artifact for the repository. It states
@@ -45,7 +44,8 @@ This specification governs:
 - The `quoin` command surface: argument parsing; `version` and help; `catalog`
   list/show/validate; `write` authoring packs; `plugin`
   install/list/remove/ensure-defaults; the `review`/`to-plan` workflow
-  launchers; the `matrix` evidence-backed matrix render; and the `update` self-update command.
+  launchers; the `matrix` evidence-backed matrix render; verification evidence
+  retention and audit; ReqIF requirements import; and the `update` self-update command.
 - Assembly of a Filament catalog from module roots (`QUOIN_MODULE_PATHS` and the
   installed module store) and the authoring contract it exposes — skeletons,
   schemas, and module roots.
@@ -65,7 +65,7 @@ This specification governs:
 
 ### Delegated Responsibilities
 
-`quoin` collaborates with three external pieces and works with each as follows:
+`quoin` delegates these responsibilities:
 
 - **`ix-flow`** owns workflow lifecycle (resume, advance, gate, status) once a run
   is launched. `quoin` starts the run and hands control to `ix-flow`.
@@ -80,6 +80,9 @@ This specification governs:
 - **`@agent-ix/ix-cli-core`** owns the runtime context, config-root resolution,
   and the npm-backed self-update. `quoin` builds on it and delegates the `update`
   command to its self-update primitive.
+- **Dossier** owns the compliance and document generation commands. It consumes
+  Quoin's specification, retained verification evidence, and typed projections.
+  See the [v0.47.0 migration note](../docs/release-notes/v0.47.0.md).
 
 ## System Overview
 
@@ -138,7 +141,6 @@ index; the files are authoritative.
 - [US-020](./usecase/US-020-declare-a-semantic-module-contract-once.md) — declare a module's semantic contract once against the shared grammar.
 - [US-022](./usecase/US-022-measure-the-corpus-against-completed-modules.md) — measure the governed corpus against the completed module schemas before promotion. ⛔ **Withdrawn** (#388)
 - [US-023](./usecase/US-023-record-a-run-that-names-its-own-requirements.md) — record a run whose result file names the requirements it verified.
-- [US-024](./usecase/US-024-hand-a-reviewer-dossier-documents-generated-from-records.md) — hand a reviewer dossier documents generated from the repository's records.
 - [US-025](./usecase/US-025-report-a-quoin-security-vulnerability.md) — privately report a security vulnerability in quoin.
 
 ### Functional Requirements
@@ -205,33 +207,20 @@ index; the files are authoritative.
 - [FR-037](./functional/FR-037-declared-vocabulary-completeness.md) — verify declared-vocabulary completeness.
 - [FR-038](./functional/FR-038-generate-fuzz-harnesses.md) — generate fuzz harnesses from Fuzz obligations.
 - [FR-039](./functional/FR-039-mutation-score-threshold.md) — retain mutation score thresholds.
-- [FR-040](./functional/FR-040-assurance-case-view.md) — render assurance cases as read-only store views.
+- [FR-040](./functional/FR-040-assurance-case-view.md) — provide evidence inputs for derived assurance cases.
 - [FR-041](./functional/FR-041-sbom-inventory-evidence.md) — transcribe SBOM inventories.
 - [FR-042](./functional/FR-042-agent-eval-evidence.md) — transcribe agent-eval reports.
 - [FR-043](./functional/FR-043-quality-benchmark.md) — run the governed quality benchmark.
-- [FR-044](./functional/FR-044-plan-governed-measurements.md) — store and report plan-governed measurements.
-- [FR-045](./functional/FR-045-portfolio-measurement-report.md) — report measurement portfolios across repositories.
+- [FR-044](./functional/FR-044-plan-governed-measurements.md) — retain plan-governed measurements.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
-- [FR-211](./functional/FR-211-discharge-resolves-evidence-and-approvals.md) — resolve discharge evidence and verify discharge approvals.
 - [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
-**Tool validation and assurance exports**
+**Tool verification evidence**
 
-- [FR-234](./functional/FR-234-gsn-model-export.md) — export assurance cases as a GSN model.
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.
 - [FR-236](./functional/FR-236-selftest-run-record.md) — retain versioned self-test run records.
 - [FR-237](./functional/FR-237-independent-validation-kit-verification.md) — independently verify each released tool validation kit (deferred: planned, not available).
-
-**Dossier documents**
-
-- [FR-191](./functional/FR-191-dossier-command.md) — generate, check and export selected dossier documents from authored records.
-- [FR-229](./functional/FR-229-dossier-software-description.md) — identify the software and its recorded purpose.
-- [FR-230](./functional/FR-230-dossier-documentation-level-decision.md) — record a person-authored documentation-level decision.
-- [FR-231](./functional/FR-231-dossier-software-design-specification.md) — render selected software design records.
-- [FR-232](./functional/FR-232-dossier-device-description.md) — identify the device from its authored records.
-- [FR-233](./functional/FR-233-dossier-product-source-record-contract.md) — define the JSON input contract for software, device, and documentation-level decision records.
-- [FR-238](./functional/FR-238-profile-aware-assurance-claims.md) — keep evidence completeness, factual outcomes, criterion backing, policy evaluation, supplier authorization, and customer acceptance separate.
-- [FR-239](./functional/FR-239-frozen-evidence-assurance-report.md) — generate offline assurance report views from explicitly selected, content-identified frozen evidence.
+- [FR-254](./functional/FR-254-import-reqif-requirements.md) — import bounded ReqIF requirements as source-owned records.
 
 **Semantic-module architecture**
 
@@ -249,39 +238,17 @@ index; the files are authoritative.
 - [FR-123](./functional/FR-123-model-table-sections-mapping.md) — enumeration `## Values` and model-table sections map to record keys.
 - [FR-124](./functional/FR-124-inspect-installed-semantic-modules.md) — `quoin module inspect` reports each installed module's semantic contract and import locks.
 - [FR-130](./functional/FR-130-protocol-scenario-evidence-intake.md) — `evidence.record_scenario` files a typed Quire Protocol scenario-evidence record or refuses it by kind.
-- [FR-133](./functional/FR-133-discharge-facts-in-the-evidence-store.md) — attested clause-discharge facts persist in the evidence store; the partition and an inward-completeness report are re-derived from a live binding report.
-- [FR-135](./functional/FR-135-requirements-mapping-matrix-view.md) — `quoin discharge --repo --rmm` renders a requirements mapping matrix view (Req#, Applicability, Compliance, Tailoring) from the discharge report, gaps as rows, no score.
 - [FR-137](./functional/FR-137-detect-and-place-licensed-packs.md) — a module with a restricted clause set is a pack, derived at install, refused from inside a git work tree, and marked in `module list`.
 - [FR-138](./functional/FR-138-packs-never-come-from-hosted-sources.md) — a pack is never installed from a hosted source and never sits in the default module set.
 - [FR-139](./functional/FR-139-pack-writes-nothing-into-a-repository.md) — pack install, list, inspect and remove write only under `IX_HOME`.
-- [FR-140](./functional/FR-140-pack-requirements-mapping-report.md) — `quoin discharge --rmm --pack` reports every clause set of any installed module, with one requirements mapping matrix per set and a module index; no clause text.
-- [FR-141](./functional/FR-141-promote-sbom-components-to-soup-records.md) — `quoin soup promote` turns ingested SBOM components into `soup_record` files, one per purl, carrying the SBOM's name, version, supplier and licence, idempotently and without overwriting any field of an existing record.
-- [FR-142](./functional/FR-142-advisory-join-onto-soup-records.md) — retained cargo-audit, cargo-deny and osv-scanner advisories join onto SOUP records at read time (osv-scanner by purl; purl types no tool assesses, such as Lean, are reported unsupported); absent scans are reported not run, unmatched findings are listed, and an advisory is resolved only by a disposition attested after the scan.
-- [FR-143](./functional/FR-143-support-status-and-end-of-support-input.md) — support status and end-of-support dates come from a supplied file of public-source entries; unknown stays unknown.
-- [FR-144](./functional/FR-144-soup-report.md) — `quoin soup report` renders one row per SOUP record, unresolved advisories and past-end-of-support components first, with separate person-authored VEX statements.
-- [FR-145](./functional/FR-145-risk-advise-command.md) — `quoin risk advise` is a read-only report that guides a residual-risk decision and writes and stores nothing.
-- [FR-146](./functional/FR-146-risk-advise-policy-cells.md) — each risk estimate shows the policy cell it lands in, read from the residual risk's own policy and worded as the policy's own region.
-- [FR-147](./functional/FR-147-risk-advise-evidence-gaps.md) — controls with no linked requirement or verification, and open anomalies on the hazard or the implementing requirement, show where an estimate rests on weak evidence.
-- [FR-148](./functional/FR-148-risk-advise-decision-queue.md) — undecided residual-risk, benefit-risk and overall decisions are queued by id, with no proposed decision.
 - [FR-149](./functional/FR-149-osv-scanner-advisory-report-adapter.md) — the OSV-Scanner JSON report is a finding-shaped adapter behind a replaceable boundary: packages with no vulnerabilities form a clean scan; a missing `results` or `packages` array or a vulnerability without an id is refused; the database is stated `not recorded` when the report exposes none.
 - [FR-151](./functional/FR-151-differential-report-v2-adapter.md) — the `differential-report` adapter reads `filament.differential-report/v2` directly (replacing the producerless `differential-summary/v1` reader): agreement is one `pass` or `fail`, inconclusive and unavailable are `error`, disagreement is named and not transcribed, and any other schema or non-canonical or malformed report is refused by `filament-analyze`'s own validator.
 - [FR-152](./functional/FR-152-analysis-run-entry-link-to-obligation.md) — an analysis run entry binds to an obligation only through the recorder's `--discharges` ids (FR-041, admitted for `differential-report`); nothing is inferred from the symbol.
 - [FR-153](./functional/FR-153-analysis-result-counting-by-disposition.md) — an analysis result counts only as a FR-078 `qualified-record` claim; fail, error and disagreement are `failed`, `errored` and `absent`.
 - [FR-150](./functional/FR-150-licence-and-ban-policy-findings.md) — a person-authored `licence-policy-v1` file is evaluated over the licences in the ingested Syft SBOM as a finding-shaped adapter (no new producer, no shipped policy); disallowed, banned and unknown-licence components become findings that join onto SOUP records and the SOUP report with person-owned dispositions.
-- [FR-154](./functional/FR-154-risk-discrepancies-command.md) — `quoin risk discrepancies` is a read-only report of where a recorded residual-risk decision disagrees with the authored policy; `--strict` makes findings exit 1, and it states no acceptance.
-- [FR-155](./functional/FR-155-risk-discrepancy-findings.md) — the findings are the safety module's discrepancy tokens as `{ finding, refs }` objects, plus an estimate with no decision record.
-- [FR-156](./functional/FR-156-vex-export-for-soup-statements.md) — each person-authored SOUP VEX statement maps to one CycloneDX 1.7 JSON vulnerability entry with explicit status, justification and component-identity mappings.
-- [FR-169](./functional/FR-169-risk-summary-command.md) — `quoin risk-summary` is a read-only chain report, one row per hazard and situation with harms, estimates, controls, requirements, verifications and recorded decisions, and it computes no score or verdict.
-- [FR-170](./functional/FR-170-risk-summary-row-findings.md) — the chain's completeness findings are placed against the row they name, with the safety module's own tokens.
 - [FR-171](./functional/FR-171-security-analysis-emits-typed-controls.md) — the security analysis skill writes typed `control` and `scope_exclusion` artifacts instead of a prose section.
 - [FR-172](./functional/FR-172-clause-set-sources-and-licence-boundary.md) — mapped standards are clause sets: NIST and ASVS publishable, licensed sources only from local packs by clause id.
-- [FR-173](./functional/FR-173-facts-from-mappings.md) — `quoin evidence facts-from-mappings` turns control mappings into discharge facts for `record-discharge`, with the cross-document mapping checks.
-- [FR-174](./functional/FR-174-per-clause-compliance-from-mappings.md) — `quoin discharge --rmm` reports per-clause compliance for facts recorded from mappings, including the stale-fact case.
-- [FR-180](./functional/FR-180-source-profile-selection.md) — a repository selects one named source profile shipped as module data, and Quoin resolves its clause sets and effective context.
-- [FR-181](./functional/FR-181-source-profile-evaluation.md) — `quoin profile evaluate` runs the engine's clause-set evaluation for each listed set, reports sets no module declares as unavailable, and computes no score.
-- [FR-182](./functional/FR-182-local-pack-joins-a-profile.md) — a locally installed licensed pack joins a profile only through unpublished local configuration.
 - [FR-242](./functional/FR-242-client-clause-text.md) — a person adds clause text from their own licensed copy to a text-free set, under the user config root; no report reads it.
-- [FR-243](./functional/FR-243-related-clauses-view.md) — crosswalks are listed and shown as related clauses beside each matrix, never counted as discharge.
 - [FR-125](./functional/FR-125-content-addressed-measurement-attachments.md) — a measurement collection references immutable SHA-256 content-addressed binary attachments, verified on read.
 - [FR-131](./functional/FR-131-percentage-metrics-over-enumerated-population.md) — a percentage metric is taken over a plan-enumerated population its observations must state exactly.
 - [FR-132](./functional/FR-132-paired-run-metrics.md) — a metric that states two runs agree is computed from a paired comparison of two collections under the plan's `paired_run` relation, inconclusive below `minimum_pairs`.
@@ -350,8 +317,6 @@ index; the files are authoritative.
 - [NFR-022](./non-functional/NFR-022-bounded-read-only-measurement-run.md) — bounded, read-only measurement run. ⛔ **Withdrawn** (#388)
 - [NFR-023](./non-functional/NFR-023-figures-carry-their-provenance.md) — published figures carry their provenance.
 - [NFR-029](./non-functional/NFR-029-self-contained-result-evidence.md) — a result artifact is interpretable without its source tree.
-- [NFR-030](./non-functional/NFR-030-soup-views-state-and-never-derive.md) — SOUP promotion and report never invent a fact or a score.
-- [NFR-031](./non-functional/NFR-031-risk-advice-states-and-never-decides.md) — risk advice states what people wrote and never decides.
 - [NFR-032](./non-functional/NFR-032-differential-report-intake-is-bounded-and-deterministic.md) — differential report intake refuses input over `MAX_REPORT_BYTES` unparsed and is deterministic.
 - [NFR-033](./non-functional/NFR-033-analysis-counting-never-infers-a-binding.md) — counting an analysis result infers no binding and gives the same result in any record order.
 

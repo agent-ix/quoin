@@ -2908,16 +2908,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
-name = "packageurl"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7719f5f3fc6fbf28f1b6b3d1cddd43958116db8f2e6c97e520757fbb490fcbf"
-dependencies = [
- "percent-encoding",
- "thiserror",
-]
-
-[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3166,21 +3156,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "quoin-anomaly"
-version = "0.46.0"
-dependencies = [
- "ix-trace-rs",
- "quoin-evidence",
- "quoin-yaml",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
 name = "quoin-assurance"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -3197,7 +3174,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-auditor"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "proptest",
@@ -3218,7 +3195,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-catalog"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "quoin-semantic",
@@ -3231,7 +3208,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-change-assurance"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -3244,7 +3221,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-cli"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -3258,17 +3235,13 @@ dependencies = [
  "quick-xml",
  "quire-fixtures",
  "quire-rs",
- "quoin-anomaly",
  "quoin-assurance",
  "quoin-auditor",
  "quoin-cli-support",
  "quoin-completeness",
- "quoin-compliance",
  "quoin-config",
  "quoin-core",
  "quoin-delivery",
- "quoin-dossier",
- "quoin-events",
  "quoin-evidence",
  "quoin-graph-analysis",
  "quoin-jsonschema",
@@ -3276,9 +3249,7 @@ dependencies = [
  "quoin-modules",
  "quoin-quire",
  "quoin-quire-types",
- "quoin-risk-advice",
  "quoin-semantic",
- "quoin-soup",
  "quoin-store",
  "quoin-test-support",
  "quoin-validators",
@@ -3299,7 +3270,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-cli-support"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "clap",
  "filament-analyze",
@@ -3324,7 +3295,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-combinatorial"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "proptest",
@@ -3336,7 +3307,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-completeness"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "quoin-yaml",
@@ -3348,35 +3319,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "quoin-compliance"
-version = "0.46.0"
-dependencies = [
- "engineering-assurance",
- "ix-cli-kit",
- "ix-trace-rs",
- "quick-xml",
- "quoin-assurance",
- "quoin-completeness",
- "quoin-core",
- "quoin-evidence",
- "quoin-evidence-types",
- "quoin-finding-types",
- "quoin-modules",
- "quoin-quire",
- "quoin-quire-types",
- "quoin-semantic",
- "quoin-store",
- "quoin-validators",
- "schemars 1.2.2",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
 name = "quoin-config"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -3390,7 +3334,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-core"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "engineering-assurance",
  "filament-canonical",
@@ -3425,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-delivery"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "flate2",
  "ix-trace-rs",
@@ -3441,52 +3385,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "quoin-dossier"
-version = "0.46.0"
-dependencies = [
- "ix-cli-kit",
- "ix-trace-rs",
- "quire-rs",
- "quoin-anomaly",
- "quoin-assurance",
- "quoin-compliance",
- "quoin-config",
- "quoin-core",
- "quoin-evidence",
- "quoin-jsonschema",
- "quoin-quire",
- "quoin-quire-types",
- "quoin-risk-advice",
- "quoin-soup",
- "quoin-store",
- "quoin-test-support",
- "quoin-yaml",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "time",
-]
-
-[[package]]
-name = "quoin-events"
-version = "0.46.0"
-dependencies = [
- "ix-trace-rs",
- "quoin-jsonschema",
- "quoin-store",
- "quoin-yaml",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
 name = "quoin-evidence"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "base64 0.22.1",
  "filament-analyze",
@@ -3505,7 +3405,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-evidence-types"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3513,9 +3413,8 @@ dependencies = [
 
 [[package]]
 name = "quoin-finding-types"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
- "quoin-evidence",
  "schemars 1.2.2",
  "serde",
  "serde_json",
@@ -3523,7 +3422,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-graph-analysis"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "quoin-evidence",
@@ -3537,7 +3436,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-jev"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "async-trait",
  "engineering-assurance",
@@ -3563,7 +3462,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-jsonschema"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "jsonschema 0.56.0",
@@ -3574,7 +3473,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-measurement"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "engineering-assurance",
  "ix-trace-rs",
@@ -3591,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-measurement-graph"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "quoin-graph-analysis",
@@ -3606,7 +3505,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-modules"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "flate2",
  "gix",
@@ -3628,7 +3527,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-quire"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "quire-fixtures",
@@ -3648,7 +3547,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-quire-types"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -3656,21 +3555,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "quoin-risk-advice"
-version = "0.46.0"
-dependencies = [
- "ix-trace-rs",
- "quoin-anomaly",
- "quoin-quire",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
 name = "quoin-semantic"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "agent-ix-semantic-schema 0.3.0",
  "agent-ix-semantic-schema 0.3.1",
@@ -3686,31 +3572,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "quoin-soup"
-version = "0.46.0"
-dependencies = [
- "clap",
- "ix-cli-kit",
- "ix-trace-rs",
- "packageurl",
- "quoin-assurance",
- "quoin-compliance",
- "quoin-core",
- "quoin-evidence",
- "quoin-quire",
- "quoin-quire-types",
- "quoin-store",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "time",
- "url",
-]
-
-[[package]]
 name = "quoin-store"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "engineering-assurance",
  "filament-canonical",
@@ -3725,7 +3588,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-suite-trace"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-cli-kit",
  "ix-trace-rs",
@@ -3740,11 +3603,11 @@ dependencies = [
 
 [[package]]
 name = "quoin-test-support"
-version = "0.46.0"
+version = "0.47.0"
 
 [[package]]
 name = "quoin-validators"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "regex",
@@ -3757,7 +3620,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-workflow-check"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -3776,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-yaml"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "ix-trace-rs",
  "saphyr",

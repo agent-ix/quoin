@@ -1,0 +1,3 @@
+name: synthetic-security
+version: 0.1.0
+clause_sets: [nist.yaml, owasp.yaml]

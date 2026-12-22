@@ -41,7 +41,7 @@ set. Four sources have a stated home:
 - When a licensed pack is installed, the skill SHALL take the clause ids of its source only from the pack's clause set and write them by reference.
 - The skill MAY read the clause text of a locally installed pack to judge which clause applies.
 - The skill SHALL NOT write any title, text or paraphrase of a restricted clause into an artifact, review or reply; mappings carry clause ids and set keys only.
-- A locally installed pack SHALL count as a source's set only when its set key (`authority/id@version`) is the one the user's `source-profile.yaml` lists in `add` ([FR-182](./FR-182-local-pack-joins-a-profile.md)).
+- A locally installed pack SHALL count as a source's set only when its set key (`authority/id@version`) is the one the user's `source-profile.yaml` lists in `add` ([FR-182](ix://agent-ix/dossier/FR-182)).
 - The skill SHALL NOT choose a source's set by the similarity of its name to the source's.
 - The NIST and ASVS clause sets SHALL declare a `rights.text` value of `none`, `original` or `explicitly_cleared`, chosen to match their source licence, and never `licensed`, so that quire-rs FR-083 treats them as publishable.
 
@@ -64,4 +64,4 @@ set. Four sources have a stated home:
 ## Dependencies
 
 - **Upstream**: [FR-171](./FR-171-security-analysis-emits-typed-controls.md), [FR-137](./FR-137-detect-and-place-licensed-packs.md), [FR-138](./FR-138-packs-never-come-from-hosted-sources.md); quire-rs FR-083
-- **Downstream**: [FR-173](./FR-173-facts-from-mappings.md); PLAT-1521 and PLAT-1522 author the sets; PLAT-1593, PLAT-1612, PLAT-1627 supply sets this one does not
+- **Downstream**: [FR-173](ix://agent-ix/dossier/FR-173); PLAT-1521 and PLAT-1522 author the sets; PLAT-1593, PLAT-1612, PLAT-1627 supply sets this one does not

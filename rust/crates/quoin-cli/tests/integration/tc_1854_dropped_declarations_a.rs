@@ -81,17 +81,6 @@ safety_class: class-2
 | FR-001-AC-1 | Every stored payload shall round-trip through the reader unchanged. |  |
 ";
 
-const POLICY: &str = "class_field: class
-classes:
-  class-2:
-    required_methods: [unit-testing]
-    obligations:
-      - id: unit-evidence
-        kind: evidence
-        method: unit-testing
-    rationale: recorded by the fixture's author
-";
-
 const RESULTS: &str = r#"{"entries":[{"symbol":"a","outcome":"pass","traceIds":["FR-001-AC-1"]}]}"#;
 
 struct Scope {
@@ -114,7 +103,6 @@ fn scope(dropped: bool) -> Scope {
     write(scope.dir.path(), "manifest.yaml", &module);
     write(scope.dir.path(), "schemas/fr.schema.json", SCHEMA);
     write(scope.dir.path(), "spec/FR-001-classed.md", SPEC);
-    write(scope.dir.path(), "policy.yaml", POLICY);
     write(scope.home.path(), "results.json", RESULTS);
     scope
 }
@@ -186,18 +174,6 @@ fn assert_clean(scope: &Scope, args: &[&str]) -> String {
 const MATRIX: &[&str] = &["matrix", "--module", ".", "--json"];
 const AUDIT: &[&str] = &["evidence", "audit", "--module", ".", "--json"];
 const ADVISE: &[&str] = &["advise", "--module", ".", "--json"];
-const CLASS: &[&str] = &[
-    "class",
-    "obligations",
-    ".",
-    "--module",
-    ".",
-    "--class-policy",
-    "policy.yaml",
-    "--format",
-    "json",
-];
-
 fn record_args(scope: &Scope) -> Vec<String> {
     let results = scope.home.path().join("results.json");
     [
@@ -282,68 +258,4 @@ fn advise_refuses_a_dropped_declaration() {
 #[test]
 fn advise_runs_without_the_dropped_declaration() {
     assert_clean(&scope(false), ADVISE);
-}
-
-#[trace("FR-029-AC-21")]
-#[test]
-fn class_obligations_refuses_a_dropped_declaration() {
-    assert_refused(&scope(true), CLASS);
-}
-
-#[trace("FR-029-AC-23")]
-#[test]
-fn class_obligations_runs_without_the_dropped_declaration() {
-    assert!(assert_clean(&scope(false), CLASS).contains("FR-001"));
-}
-
-/// A fixed anomaly with a `Criterion` row makes `anomaly check` read the
-/// merged coverage model; the fixture is the document
-/// `spec-artifacts-process` ships, copied into the temp scope as the
-/// existing anomaly tests do.
-fn anomaly_scope(dropped: bool) -> Scope {
-    let scope = scope(dropped);
-    let root = std::env::var_os("SPEC_ARTIFACTS_PROCESS_DIR").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-artifacts-process"),
-        PathBuf::from,
-    );
-    let text = std::fs::read_to_string(
-        root.join("tests/fixtures/anomaly/valid/closed-fixed-criterion-only.md"),
-    )
-    .expect("the spec-artifacts-process checkout holds the anomaly fixtures");
-    write(scope.dir.path(), "spec/anomalies/AN-001.md", &text);
-    // The `hazard` object type lives in its own module, as in production; without
-    // it `anomaly check` reports a missing-module finding and exits 1.
-    write(
-        scope.dir.path(),
-        "hazard-module/manifest.yaml",
-        "name: spec-objects-safety\nversion: 0.0.0\nobject_types:\n- name: hazard\n",
-    );
-    scope
-}
-
-const ANOMALY: &[&str] = &[
-    "anomaly",
-    "check",
-    ".",
-    "--module",
-    ".",
-    "--module",
-    "hazard-module",
-];
-
-#[trace("FR-029-AC-21")]
-#[test]
-fn anomaly_check_refuses_a_dropped_declaration() {
-    assert_refused(&anomaly_scope(true), ANOMALY);
-}
-
-#[trace("FR-029-AC-23")]
-#[test]
-fn anomaly_check_runs_without_the_dropped_declaration() {
-    let scope = anomaly_scope(false);
-    let output = run(&scope, ANOMALY);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "anomaly check: {stderr}");
-    assert!(!output.stdout.is_empty(), "anomaly check printed nothing");
-    assert!(!stderr.contains("QQ-1022"), "{stderr}");
 }

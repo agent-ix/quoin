@@ -18,10 +18,6 @@ const DESCRIPTION: &str = "Spec-driven development for Claude Code — author va
 
 const TOPICS: &[(&str, &str)] = &[
     (
-        "assurance",
-        "Render the assurance case: claim → argument → evidence, from\n                    the store.",
-    ),
-    (
         "catalog",
         "Inspect the active artifact/object catalog (list, show,\n                    validate).",
     ),
@@ -63,14 +59,6 @@ const COMMANDS: &[(&str, &str)] = &[
         "Recommend a verification method for each obligation, from\n                    the catalog.",
     ),
     (
-        "anomaly",
-        "Check anomaly status history and list the anomalies\n                    that name an id.",
-    ),
-    (
-        "assurance",
-        "Render the assurance case: claim → argument → evidence, from\n                    the store.",
-    ),
-    (
         "catalog",
         "List the active artifact/object catalog modules.",
     ),
@@ -79,23 +67,13 @@ const COMMANDS: &[(&str, &str)] = &[
         "Form, retain, and verify change-assurance evidence from\n                    explicit inputs.",
     ),
     (
-        "class",
-        "Report activities required by a requirement's stated software safety class.",
-    ),
-    (
         "completeness",
         "Report which declared vocabulary values no requirement owns,\n                    and judge the excuses.",
     ),
     ("config", "Read a stored quoin config value."),
     ("design-gate", "Start the Quoin design-gate workflow."),
-    (
-        "discharge",
-        "Partition binding clauses into direct evidence,\n                    dispositions, and open work.",
-    ),
-    ("dossier", crate::dossier::ABOUT),
     ("effective-access", crate::effective_access::ABOUT),
     ("entitlement-snapshots", crate::entitlement_snapshots::ABOUT),
-    ("events", crate::events::ABOUT),
     ("import", crate::reqif_import::ABOUT),
     (
         "evidence",
@@ -115,17 +93,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("module", crate::module::ABOUT),
     ("observe", crate::observe::ABOUT),
-    ("profile", "Evaluate the selected source profile."),
-    ("release", crate::release::ABOUT),
-    (
-        "report",
-        "Render QA plans and measurements from the evidence store.",
-    ),
     ("review", "Run a composite spec review workflow."),
-    ("risk", crate::risk::ABOUT),
-    ("risk-summary", crate::risk::SUMMARY_ABOUT),
     ("selftest", crate::selftest::ABOUT),
-    ("soup", crate::soup::ABOUT),
     (
         "to-plan",
         "Convert accepted requirements into an implementation plan.",
@@ -137,10 +106,6 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "validate",
         "Validate repository QA gates and report located defects.",
-    ),
-    (
-        "validation",
-        "Generate a validation report or inspect supplier feature ratings.",
     ),
     (
         "write",
@@ -232,7 +197,7 @@ pub(crate) fn retained_help(arguments: &[OsString], version: &str) -> Option<Str
 /// The oclif `command_not_found` hook's compact actionable refusal.
 pub(crate) fn unknown_command(name: &str) -> String {
     format!(
-        " ›   Error: command {name} not found\n ›\n ›   Usage: quoin <command> [options]\n ›\n ›   Commands: advise, anomaly, assurance, catalog, change-assurance, class, completeness, \n ›   config, design-gate, discharge, evidence, formalize, formal-rules, graph, matrix, measurement, module, \n ›   release, report, review, risk, risk-summary, semantic, soup, to-plan, update, validate, validation, write\n ›\n ›   Run `quoin <command> --help` for details."
+        " ›   Error: command {name} not found\n ›\n ›   Usage: quoin <command> [options]\n ›\n ›   Commands: advise, catalog, change-assurance, completeness, config, design-gate, evidence, \n ›   formalize, formal-rules, graph, matrix, measurement, module, review, semantic, to-plan, update, \n ›   validate, write\n ›\n ›   Run `quoin <command> --help` for details."
     )
 }
 
@@ -303,7 +268,7 @@ mod tests {
         assert!(rendered.starts_with(DESCRIPTION));
         assert!(rendered.contains("VERSION\n  @agent-ix/quoin/0.23.1-test"));
         assert!(rendered.contains("USAGE\n  $ quoin [COMMAND]"));
-        assert!(rendered.contains("TOPICS\n  assurance"));
+        assert!(rendered.contains("TOPICS\n  catalog"));
         assert!(rendered.contains("COMMANDS\n  advise"));
     }
 

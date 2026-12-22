@@ -4,300 +4,76 @@
 
 # Quoin
 
-[![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?logo=discord&logoColor=white)](https://discord.gg/k8DVhuYBR2) [![IX Skills](https://github.com/agent-ix/agent-plugins/raw/refs/heads/main/assets/ix-skills.svg)](https://github.com/agent-ix/agent-plugins)
-[![ISO/IEC/IEEE 29148](https://img.shields.io/badge/ISO%2FIEC%2FIEEE-29148%20aligned-0052CC)](https://www.iso.org/standard/72089.html)
-[![Open Knowledge Format](https://img.shields.io/badge/OKF-Open%20Knowledge%20Format-4285F4)](https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf)
+Quoin is a command-line tool and agent plugin for authoring and verifying
+software specifications. It uses Quire modules to define the Markdown
+vocabulary for requirements, acceptance criteria, and their relationships.
 
-`quoin` is a bundle of **Quire modules**, **agent skills**, and **workflows** for
-authoring [ISO/IEC/IEEE 29148](https://www.iso.org/standard/72089.html)-aligned software specifications and other technical
-documents. It includes prepackaged modules for the spec vocabulary and ideation/authoring/review/planning
-workflows agents need to write and validate specs directly as Markdown.
-
-`quoin` is built on the [Quire](https://github.com/agent-ix/quire-rs) document standard and validation engine by Agent-IX.
-
-> **Why:** AI agents write code fast but drift from vague intent. Quoin makes the spec the source of truth — your agent authors a validated, traceable spec first, then plans and builds against it.
-
-## Setup
-
-If this plugin is uninitialized or a command fails, follow the [plugin setup guide](setup.md) for its required CLIs, configuration, and local diagnosis.
-
-For a person-led software risk and release review using Quoin's baseline
-capabilities, see the [regulated baseline guide](docs/regulated-baseline.md).
-
-## Community help
-
-If the setup checks leave a reproducible Agent IX quoin bug that blocks progress, [join the Agent IX Discord](https://discord.gg/k8DVhuYBR2). Community help is a last resort for Agent IX product bugs, not a help desk for local credentials, machine setup, third party tools, or unrelated projects. See [setup.md](setup.md#community-help) for what to include.
-
-## How
-
-In Claude Code, Codex, or the coding agent of your choice:
-
-#### 1. Ideate & Specify
-
-Ideate, then pass your idea to `/specify`. A `specification` containing `user stories`, `functional requirements`,
-`stakeholder requirements`, `non-functional requirements`, and other artifacts will be created.
-
-```
-> /specify an electron app for tracking spice production
-```
-
-#### 2. Spec Review
-
-Use `/spec-review` for agent-assisted review. Multiple analysis tasks will run in parallel and output `Reviews`
-with `Findings` and suggested fixes.
-
-```
-> /spec-review review the specs for the spice production tracker.
-```
-
-#### 3. Convert to plans
-
-Build the `plan`. This skill breaks the work down into a `plan` with multiple `tasks`. There is
-no test matrix to write: `quire matrix` computes it from the acceptance criteria and the trace
-tags on the tests, and `quoin matrix` adds the run evidence.
-
-```
-> /spec-to-plan prep the spice tracking app for coding
-```
-
-#### 4. Implement the plan
-
-Use your coding agent's implementation workflow to complete the plan.
-
-```
-> implement the spice tracking app from Plan-001
-```
-
-#### 5. Gap review
-
-`/gap-analysis` audits the repository: `UserStory` and `Functional Requirements` implemented and tested,
-using the computed test matrix (`quoin matrix`) as the guide, plus the reverse gap — code with no owning
-requirement — and stubs standing behind a tagged criterion. It is **planless by default**, so a repository whose work predates
-planning can still be audited; the review it emits records `Plan completion: not assessed`.
-`/gap-analysis` will optionally perform a _semantic_ comparison of `spec`, `code`, and `tests`.
-
-```
-> /gap-analysis
-```
-
-Pass a plan to add completion bookkeeping — every `Task` done, done tasks in dependency order, and
-`plan.md` checkboxes matching task status. The repository audit is unchanged by it: a plan never narrows
-the scope or suppresses a finding outside its tasks.
-
-```
-> /gap-analysis --plan Plan-001
-```
-
-## What's included
-
-The default module set defines the spec archetypes and domain-object vocabulary.
-
-**Artifact archetypes** — the document types you author:
-
-| Module                                                                       | Archetypes                                                           |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [spec-artifacts-iso](https://github.com/agent-ix/spec-artifacts-iso)         | `StR`, `FR`, `NFR`, `US`, `IT`, `TC`, `Spec`, `master-requirements`  |
-| [spec-artifacts-app](https://github.com/agent-ix/spec-artifacts-app)         | `ApplicationSpec`, `MasterRequirements`                              |
-| [spec-artifacts-process](https://github.com/agent-ix/spec-artifacts-process) | `ADR`, `Plan`, `Task`, `Review`, `Finding`, `TestMatrix`, `Standard` |
-
-**Domain objects** — prefab templates for common objects
-
-| Module                                                                             | Objects                                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [spec-objects-business](https://github.com/agent-ix/spec-objects-business)         | `domain`, `entity`, `value_object`, `aggregate_root`, `nested_entity`, `repository`, `event`, `state_machine`, `process`, `enumeration`                                                                                                |
-| [spec-objects-architecture](https://github.com/agent-ix/spec-objects-architecture) | `api_endpoint`, `data_schema`, `queue`, `action`, `ui_component`, `interface`, `external_contract`, `extension_point`, `binary_format`, `rate_limit`                                                                                   |
-| [spec-objects-operational](https://github.com/agent-ix/spec-objects-operational)   | `configuration`, `migration`, `sli`, `slo`, `alert`, `runbook`, `incident`, `deployment`                                                                                                                                               |
-| [spec-objects-security](https://github.com/agent-ix/spec-objects-security)         | `auth_flow`, `permission`, `scope`, `role`, `secret`, `encryption_key`, `session_config`, `data_classification`, `trust_boundary`, `audit_event`, `threat`, `control`, `risk`, `vulnerability`, `asset`, `attack_surface`, `policy`, … |
-
-### Agent Skills
-
-- **`specify`** — create or edit spec files using catalog authoring packs + Quire validation
-- **`spec-review`** — review specification for quality, consistency, and completeness
-- **`spec-matrix`** — read the computed Test Matrix and tag tests with the criteria they assert
-- **`spec-to-plan`** — convert StR/FR/NFR into a TDD project plan
-- **`spec-ideation`** — loose, exploratory drafting before formal authoring
-- **`spec-app-review`** / **`spec-object-review`** — application-spec and domain-object audits
-- **`gap-analysis`** — compare implemented behavior, requirements, and test evidence to find delivery gaps
-- **`assurance-status-report`** — report the state of an assurance campaign from recorded evidence
-- **`spec-architecture-evaluation`** — compare an implemented architecture with its stated boundaries and quality goals
-- **`spec-correctness`** — turn classified acceptance criteria into runnable property checks
-- **`spec-fuzz`** — create fuzz targets for requirements that call for fuzz evidence
-- Analysis lenses — focused review passes over a spec:
-  - **`spec-criterion-strength-analysis`** — check that acceptance criteria can fail meaningfully
-  - **`spec-ears-analysis`** — check requirement wording against EARS grammar
-  - **`spec-integrity-analysis`** — completeness, consistency, and atomicity quality gates
-  - **`spec-scope-boundary-analysis`** — system boundaries and responsibility allocation
-  - **`spec-dependency-analysis`** — separates enablement work from feature work
-  - **`spec-evidence-analysis`** — verification methods and evidence artifacts per requirement
-  - **`spec-failure-domain-analysis`** — unstated failure modes, identity confusion, edge cases
-  - **`spec-risk-complexity-analysis`** — technical risk and volatility before tasking
-  - **`spec-security-analysis`** — applicable security standards, written as typed `control` and `scope_exclusion` artifacts that map to clause sets
+Use Quoin to author specifications, validate them with Quire, and inspect
+which criteria have verification evidence. The agent plugin adds workflows for
+specification review, planning, and checking implementation against requirements.
 
 ## Install
 
-Installing quoin is **two steps**: the native CLI (via npm, or from a GitHub Release) and a
-plugin that adds the [skills](#agent-skills) and workflows to your coding agent. The same skill bundle installs
-into **Claude Code, OpenAI Codex, opencode, and GitHub Copilot** — pick your agent below. No
-Anthropic API key is required — your existing agent subscription is used.
+Install the native Quoin and workflow CLIs:
 
-**1. Install the CLIs** (`quoin` plus `ix-flow`, which runs the workflow lifecycle commands):
-
-```bash
-npm install -g @agent-ix/quoin @agent-ix/ix-flow@latest
+```sh
+npm install -g @agent-ix/quoin @agent-ix/ix-flow
 ```
 
-`@agent-ix/quoin` is a launcher that pulls in the native binary for your
-platform (linux-x64, linux-arm64, darwin-arm64, win32-x64) as an
-`optionalDependency`, built from the same GitHub Release assets as the
-manual install below — see [Install with npm](./docs/native-release.md#install-with-npm).
-The packaged binaries support x86_64 Linux with glibc 2.35 or newer, aarch64
-Linux with glibc 2.35 or newer, Apple Silicon macOS, and x86_64 Windows. Intel
-macOS and musl-based Linux hosts such as Alpine are not in the release matrix;
-build from a checkout with `cargo install --path rust/crates/quoin-cli --locked`.
-Later updates are then `npm update -g @agent-ix/quoin`; `quoin update`
-reports this rather than acting, since npm owns the install.
+For native release archives, supported platforms, and source builds, see the
+[native release guide](docs/native-release.md). The
+[setup guide](setup.md) covers agent plugin installation and configuration.
 
-Without npm, download the archive for your host from the stable GitHub
-Release, verify it with `quoin-update-manifest.json`, extract `quoin`, and
-place it on `PATH`; `quoin update` then manages later updates itself.
-Supported native targets and archive names are listed in the [native release
-contract](./docs/native-release.md).
-
-**2. Add the plugin to your coding agent:**
-
-<details>
-<summary><b>Claude Code</b></summary>
-
-Run these inside Claude Code:
-
-```text
-/plugin marketplace add agent-ix/agent-plugins
-/plugin install quoin@agent-ix
-```
-
-</details>
-
-<details>
-<summary><b>OpenAI Codex</b></summary>
-
-```bash
-codex plugin marketplace add agent-ix/agent-plugins
-codex plugin add quoin@agent-ix
-```
-
-Or browse and install quoin from the `/plugins` menu inside the Codex TUI.
-
-</details>
-
-<details>
-<summary><b>opencode</b></summary>
-
-Install the skills with the GitHub CLI. `--all` installs
-the whole bundle; `--scope user` makes it available in every repo:
-
-```bash
-gh skill install agent-ix/quoin --all --scope user --agent opencode
-```
-
-</details>
-
-<details>
-<summary><b>GitHub Copilot</b></summary>
-
-With the Copilot CLI:
-
-```bash
-copilot plugin marketplace add agent-ix/quoin
-copilot plugin install quoin@quoin
-```
-
-Or install the skills with the GitHub CLI:
-
-```bash
-gh skill install agent-ix/quoin --all --scope user --agent github-copilot
-```
-
-</details>
-
-Either way, that registers quoin's spec-authoring skills and workflows so you can drive them
-by asking the agent.
+For OpenCode, run `gh skill install agent-ix/quoin --all --scope user --agent opencode`.
+For GitHub Copilot, install `quoin@quoin` with `copilot plugin install`.
 
 ## Usage
 
-### skills & workflows
+1. Use the `specify` skill to author requirements and acceptance criteria
+   with the installed catalog. Use `spec-review` to check the specification
+   and `spec-to-plan` to turn it into an implementation plan.
+2. Tag tests with the acceptance criteria they exercise. Record their outcomes
+   in the evidence store. The [suite registry](spec/evidence/suites.md)
+   describes how Quoin records its own Rust suite.
+3. Inspect the test matrix and audit its evidence in the repository you
+   are verifying.
 
-The primary way users author specs is by asking an agent, which invokes the bundled
-[skills](#agent-skills) and [workflows](#agent-workflows).
-
-### CLI commands
-
-Inspect the spec vocabulary and manage installed modules:
-
-```bash
-quoin catalog list
+```sh
 quoin catalog show FR
-quoin catalog validate
-quoin module install path:../spec-objects-business
-quoin module list
+quoin matrix --repo .
+quoin evidence audit --repo .
 ```
 
-Quoin also provides rights-safe, project-owned assurance workflows: evaluate a
-generic ClauseSet with Quire, account for discharge without a score, render an
-authored argument with explicit sufficiency decisions, and publish immutable
-experiment or operational evidence:
+Use `spec-matrix` to locate criteria without trace-linked tests and
+`gap-analysis` to compare the specification, test evidence, and implementation.
+The `spec-security-analysis` skill authors typed control and scope-exclusion
+records.
 
-```bash
-quire clauses evaluate --module ./modules/widget --authority example.invalid \
-  --set widget-rules --version 1.0.0 \
-  --context product=widget --format json > binding.json
-quoin discharge --binding binding.json --facts discharge-facts.json \
-  --as-of 2026-08-28T00:00:00Z --json
-quoin assurance --argument AA-001 --decisions sufficiency-decisions.json \
-  --as-of 2026-08-28T00:00:00Z
-quoin assurance --repo . --formalization-records formalization-records.json
-quoin evidence record-experiment --repo . --input experiment.json
-quoin evidence record-operational --repo . --input operational.json
-```
+## Retain verification evidence
 
-See [Assurance workflows](./docs/assurance-workflows.md) for the record shapes,
-expiry behavior, and the boundary that leaves existing run records unchanged.
+- [Record a release test result](docs/how-to-capture-release-evidence.md).
+- [Retain advisory, license, and SBOM evidence](docs/how-to-record-dependency-scans.md).
+- [Retain experiment and operational evidence](docs/assurance-workflows.md).
+- [Record signed Lean proof checks](docs/how-to-record-lean-proofs.md).
+- [Run Quoin's offline self-tests](docs/how-to-run-quoin-self-tests.md).
 
-Use the [Lean proof guide](./docs/how-to-record-lean-proofs.md) to trace a
-theorem to a criterion and retain its signed proof check.
+`quoin import reqif` imports bounded ReqIF requirements as source-owned
+records for specification and matrix work. See the
+[ReqIF import contract](spec/functional/FR-254-import-reqif-requirements.md).
 
-Generic measurement campaigns run each authored procedure through Engineering
-Assurance's bounded executor and report a campaign verdict:
-
-```bash
-quoin measurement campaign run --repo /path/to/clean-measured-checkout \
-  --definition /path/to/campaign-definition.json --run-id trial-1 \
-  --config /path/to/campaign-run-config.json
-```
-
-The definition may live outside the measured checkout. The run config
-uses `quoin.campaign-run-config/v1` and selects clean source checkouts,
-producer and checker executables, and runtime bindings. Member dependencies
-require ordering and completion. When an authored procedure declares
-`inputOrigins`, EA rejects mismatched runtime selections and Quoin marks the
-recorded inventory `enforced` only after matching every declared role. Older
-procedures without that declaration remain explicitly `unclaimed`. A domain
-checker interprets the measurement-specific meaning of those inputs.
+Dossier v0.1.0 provides compliance and document generation commands previously
+included in Quoin. See the [v0.47.0 migration note](docs/release-notes/v0.47.0.md)
+for access, command mappings, and rollback.
 
 ## Development
 
-```bash
+```sh
 make rust-build
 make rust-test
 make rust-lint
 ```
 
-### Specification
+See the [Quoin specification](spec/spec.md) and
+[semantic-module architecture](docs/semantic-module-architecture/index.md).
 
-The technical specification for this library was itself authored with the `spec-artifacts-iso` module — see
-[spec/spec.md](spec/spec.md).
-
-## About
-
-quoin is part of the Agent-IX ecosystem built on these core libraries:
-
-- [quire-cli](https://github.com/agent-ix/quire-cli), the static-binary CLI wrapping the Quire engine
+[Community help on Discord](https://discord.gg/k8DVhuYBR2)

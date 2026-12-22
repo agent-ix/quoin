@@ -22,18 +22,12 @@ module, Git repository or other tool is needed.
 | Validate and catalog | `quoin validate`, `quoin catalog list` and `catalog methods` |
 | Evidence store | Recording a JUnit run and a customer artifact, and refusing a malformed result file |
 | Matrix and audit | `quoin matrix` and `quoin evidence audit` with a class policy |
-| Discharge | `quoin discharge --rmm` over a recorded discharge fact |
-| Anomaly | `quoin anomaly refs` |
-| SBOM and SOUP | `quoin soup promote`, licence-policy and OSV-Scanner recording |
-| Dossier | The SRS, trace matrix, requirements mapping and release-record documents |
-| Assurance case | `quoin assurance --argument`, with its GSN and SACM exports |
+| Dependency evidence | License-policy and OSV-Scanner recording |
 | Measurement | `quoin measurement record` for a planned and an unplanned metric |
-| Risk | `quoin risk discrepancies` and `quoin risk-summary` |
 
 A pass says these commands behaved as the tests state. It does not cover every
-command or option. In particular, behaviour that needs Git history (such as
-`anomaly check`, `anomaly report` and `measurement verify`), installed default
-modules, Quire or an external signer is not run.
+command or option. The configured cases run without Git history, installed
+default modules, Quire, or an external signer.
 
 `quoin selftest --list` prints the test names. The run record states the
 acceptance criteria each test traces.

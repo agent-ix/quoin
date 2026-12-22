@@ -1,0 +1,28 @@
+schemaVersion: clause-set-v1
+authority: nist
+id: sp800-53
+title: Synthetic NIST profile evaluation
+version: "5.2.0"
+rights:
+  structure: original
+  text: none
+classificationDimensions:
+  baseline:
+    values: [low, high]
+  level:
+    values: ["1", "2"]
+  data_class:
+    values: [public, restricted]
+clauses:
+  - id: AC-1
+    force: mandatory
+  - id: AC-2
+    force: mandatory
+  - id: AC-3
+    force: mandatory
+    applicability: {op: eq, dimension: baseline, value: high}
+  - id: PE-3
+    force: mandatory
+  - id: CP-9
+    force: mandatory
+    applicability: {op: eq, dimension: data_class, value: restricted}

@@ -198,6 +198,7 @@ fn tc_452_640_the_module_manifest_schema_admits_the_contract_keys() {
 #[trace("FR-070-CON-1", "NFR-017-AC-4", "NFR-017-M-4")]
 #[test]
 fn tc_452_641_the_pinned_schema_adds_no_required_key_versus_pre_cr003() {
+    const RECORD_VALIDATION_REF: &str = "#/$defs/RecordValidation";
     const PRE_CR003_REQUIRED_ARRAYS: &[(&str, &[&str])] = &[
         ("", &["manifest_version", "name", "version"]),
         ("/$defs/ArchetypeEntry", &["kind"]),
@@ -232,12 +233,9 @@ fn tc_452_641_the_pinned_schema_adds_no_required_key_versus_pre_cr003() {
             )
         })
         .collect();
+    let schema = read_json(&module_manifest_schema_path(&semantic_root()));
     let mut after = BTreeMap::new();
-    required_arrays(
-        &read_json(&module_manifest_schema_path(&semantic_root())),
-        "",
-        &mut after,
-    );
+    required_arrays(&schema, "", &mut after);
 
     for (path, required) in &before {
         assert_eq!(after.get(path), Some(required), "{path}");
@@ -246,6 +244,12 @@ fn tc_452_641_the_pinned_schema_adds_no_required_key_versus_pre_cr003() {
         assert!(
             path.contains("/properties/semantic")
                 || path.contains("/data_schema/")
+                || matches!(
+                    path.as_str(),
+                    "/properties/core_record"
+                        | "/properties/core_record/properties/profile"
+                        | "/$defs/RecordValidation"
+                )
                 || NEW_OPTIONAL_DEFS.iter().any(|name| {
                     *path == format!("/$defs/{name}")
                         || path.starts_with(&format!("/$defs/{name}/"))
@@ -253,8 +257,35 @@ fn tc_452_641_the_pinned_schema_adds_no_required_key_versus_pre_cr003() {
             "new required array outside the optional nodes: {path}"
         );
     }
+    // The root and these three entry types have the same required lists as the
+    // baseline. Show that the new RecordValidation constraints are reachable
+    // only through the optional record_validation property on those entries.
+    assert_eq!(
+        schema["$defs"]["RecordValidation"]["required"],
+        json!(["schema", "locate_absence_at"])
+    );
+    let owners = ["ArchetypeEntry", "ArtifactTypeEntry", "ObjectTypeEntry"];
+    for owner in owners {
+        assert_eq!(
+            schema["$defs"][owner]["properties"]["record_validation"]["$ref"],
+            RECORD_VALIDATION_REF,
+            "{owner}"
+        );
+    }
+    assert_eq!(
+        schema.to_string().matches(RECORD_VALIDATION_REF).count(),
+        owners.len(),
+        "every RecordValidation reference must use an optional entry property"
+    );
+    assert_eq!(
+        schema["properties"]["core_record"]["required"],
+        json!(["version", "profile"])
+    );
+    assert_eq!(
+        schema["properties"]["core_record"]["properties"]["profile"]["required"],
+        json!(["owner", "id", "version"])
+    );
     // The pre-CR-003 object-form `pattern` baseline is now a plain string.
-    let schema = read_json(&module_manifest_schema_path(&semantic_root()));
     assert_eq!(
         schema["$defs"]["LintRuleEntry"]["properties"]["pattern"]["type"],
         "string"

@@ -5,7 +5,7 @@ type: FR
 relationships:
   - target: "ix://agent-ix/quoin/FR-044"
     type: "extends"
-  - target: "ix://agent-ix/quoin/FR-045"
+  - target: "ix://agent-ix/dossier/FR-045"
     type: "extends"
 ---
 
@@ -14,12 +14,12 @@ relationships:
 ## Description
 
 When a `MeasurementPlan` at the `ratchet` stage states an `objective`,
-`quoin report` SHALL state whether the plan's newest value held against, or
+`dossier report` SHALL state whether the plan's newest value held against, or
 regressed from, the best value any earlier collection measured for the same
 plan, slice and `definition_version`. When a plan at the `target` stage states
-an `objective` with a `bound`, `quoin report` SHALL state the newest value's
+an `objective` with a `bound`, `dossier report` SHALL state the newest value's
 distance to that bound and whether it has been reached. When a plan at the
-`gate` stage states an `objective`, `quoin report` SHALL state whether the
+`gate` stage states an `objective`, `dossier report` SHALL state whether the
 plan's `statistical_design.decision_rule` holds for the newest value — the
 one stage verdict this requirement decides that is a real pass/fail result,
 not progress information.
@@ -34,7 +34,7 @@ PLAT-956), and `decision_rule` is the only member a `gate` evaluates.
 ## Rationale
 
 MeasurementPlans already name `ratchet`, `target` and `gate` stages, but
-nothing applied them: `quoin report` showed the newest value beside the plan
+nothing applied them: `dossier report` showed the newest value beside the plan
 and left the reader to remember the best earlier value, which way was better,
 and whether a gate's rule held. A stage that is named and never applied reads
 as enforced when it is not. `quoin measurement verify` (FR-108) already
@@ -84,7 +84,7 @@ collections the report is already built from.
 ## Dependencies
 
 - FR-044 defines the plan-governed store and the report this extends.
-- FR-045 defines the portfolio view this extends.
+- [FR-045](ix://agent-ix/dossier/FR-045) defines the portfolio view this extends.
 - engineering-assurance FR-020 owns the `objective` block's schema and type.
 - engineering-assurance FR-021 owns `decision_rule`'s schema, type and
   evaluation (`DecisionRule::holds`), which AC-7 and AC-8 apply.

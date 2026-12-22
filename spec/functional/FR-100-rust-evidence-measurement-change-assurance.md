@@ -18,7 +18,7 @@ relationships:
 ## Description
 
 Quoin SHALL implement its evidence store, change-assurance, audit, advisory,
-assurance, graph-analysis and measurement behaviour in Rust crates reached
+evidence verification, graph-analysis and measurement behaviour in Rust crates reached
 through the `quoin-core` boundary, keeping one evidence store and one
 measurement model and consuming shared assurance capability from
 `engineering-assurance`.
@@ -37,8 +37,8 @@ measurement model and consuming shared assurance capability from
 
 - Canonical evidence, measurement and change-assurance records written to the
   single Quoin evidence store.
-- Audit, advisory, assurance-case, graph-analysis and portfolio reports as
-  versioned boundary result documents.
+- Audit, advisory, and graph-analysis results as versioned boundary documents.
+- Typed measurement and evidence projections for downstream reports.
 - A recorded three-part retention answer for each capability kept local.
 
 ## Behavior
@@ -66,14 +66,14 @@ measurement model and consuming shared assurance capability from
   tampered or mismatched record.
 - `quoin-auditor` SHALL carry both audit and advisory behaviour in one crate.
 - `quoin-assurance` SHALL preserve approval checking, matrix construction and
-  generic evidence verification. `quoin-compliance` SHALL preserve the
-  assurance-case view, authored-argument operations, clause-discharge
-  operations and verification that consumes a discharge report.
+  generic evidence verification. Dossier consumes the retained evidence for
+  derived and authored assurance cases and clause-discharge reports.
 - `quoin-graph-analysis` SHALL preserve the read-only graph analysis.
 - The measurement crates SHALL preserve the existing measurement-record
   capability: collection validation against an active MeasurementPlan, the
-  retained record envelopes, comparison, reporting, portfolio rendering and the
-  governed graph projection.
+  retained record envelopes, comparison, typed report projections, and the
+  governed graph projection. Dossier renders the CLI measurement and
+  portfolio reports.
 - They SHALL NOT restate the corpus-measurement capability — measurement states,
   failure partitions and published rates. That subsystem was disposed of under
   [#388](https://github.com/agent-ix/quoin/issues/388) rather than ported, its
@@ -126,8 +126,8 @@ successful report.
 | FR-100-AC-9 | An interrupted record write leaves no torn record readable and no orphaned temporary file after the next run, and concurrent writes to one store root produce a readable store with every completed record intact. | Test |
 | FR-100-AC-10 | The store JCS adapter and native boundary encoder emit the literal RFC 8785 bytes for supplementary-plane versus BMP member names, integer-shaped names, negative zero, integral floats, and exponent thresholds; their output is unchanged by `serde_json/preserve_order`. | Test |
 | FR-100-AC-11 | Existing RFC 8785 serialization vectors remain byte-identical after encoder adoption. Assurance-record identifiers are opaque UUIDs, with all affected stored identifiers, paths and citations listed before landing. The pretty form remains display/storage only. | Test |
-| FR-100-AC-12 | Every Rust workspace crate has exactly one role in the workspace role map, and a check fails when any spec or evidence crate reaches a compliance crate through the all-features dependency graph; `quoin-cli` is the named exception until Split 2. | Test |
-| FR-100-AC-13 | The core runtime exposes a typed caller-supplied operation extension, and both `quoin-cli` and `quoin-soup` compose compliance operations through the same extension while preserving each operation's existing payloads, diagnostics and exit status. | Test |
+| FR-100-AC-12 | Every Rust workspace crate has exactly one role in the workspace role map. The all-features dependency check fails when any spec or evidence crate, including `quoin-cli`, reaches a compliance crate. | Test |
+| FR-100-AC-13 | The core runtime exposes a typed caller-supplied operation extension for downstream operations. External callers can invoke registered operations and receive their payloads, diagnostics, and exit outcomes through the shared runtime contract. | Test |
 
 ## Dependencies
 

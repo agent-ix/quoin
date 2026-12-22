@@ -33,7 +33,7 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-042
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-046
+  - target: ix://agent-ix/dossier/FR-046
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-060
     type: rates_feature
@@ -65,19 +65,19 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-120
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-133
+  - target: ix://agent-ix/dossier/FR-133
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-135
+  - target: ix://agent-ix/dossier/FR-135
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-152
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-153
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-164
+  - target: ix://agent-ix/dossier/FR-164
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-174
+  - target: ix://agent-ix/dossier/FR-174
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-175
+  - target: ix://agent-ix/dossier/FR-175
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-185
     type: rates_feature
@@ -87,21 +87,21 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-190
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-194
+  - target: ix://agent-ix/dossier/FR-194
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-196
+  - target: ix://agent-ix/dossier/FR-196
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-208
+  - target: ix://agent-ix/dossier/FR-208
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-211
+  - target: ix://agent-ix/dossier/FR-211
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-214
+  - target: ix://agent-ix/dossier/FR-214
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-217
+  - target: ix://agent-ix/dossier/FR-217
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-218
+  - target: ix://agent-ix/dossier/FR-218
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-225
+  - target: ix://agent-ix/dossier/FR-225
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-235
     type: rates_feature

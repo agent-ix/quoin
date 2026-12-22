@@ -6,8 +6,8 @@ description: Retain cargo-audit and cargo-deny output and check SBOM licenses ag
 
 # Record advisory and license scans
 
-Retain the output of your dependency scans, so the inventory report shows each
-component's advisories and license findings.
+Use Quoin v0.47.0 to retain dependency scans and license findings for each
+component. The retained scans can be read by Dossier's SOUP report.
 
 ## Before you start
 
@@ -23,7 +23,6 @@ Follow these steps:
 2. Record the advisory scans.
 3. Record an OSV-Scanner scan.
 4. Check licenses against your policy.
-5. Read the findings.
 
 ## Declare the scan suites
 
@@ -121,22 +120,8 @@ A component whose license is not in `allow`, or that states none, gets a finding
 An expression such as `MIT OR Apache-2.0` matches only when `allow` holds that
 exact text.
 
-## Read the findings
+## Read the retained scans
 
-[Build the software inventory](how-to-build-a-soup-inventory.md) from the same
-SBOM, then run its report:
-
-```sh
-quoin soup report --binding binding.json --as-of 2026-11-29T00:00:00Z
-```
-
-Each component lists its findings, and the report ends with the scans it read:
-
-```text
-  - cargo-audit RUSTSEC-2020-0071 time@0.1.43 (severity: vulnerability; scan 2026-11-29T08:46:24.586Z): unresolved: no disposition clause; VEX: no statement
-```
-
-## Result
-
-Each scan is retained under `spec/evidence/scans/`. Commit it with the project.
-The report reads the newest scan of each tool.
+Quoin retains each scan under `spec/evidence/scans/`. Commit the records with
+the project. To read the findings beside SOUP records, use `dossier soup report`
+with the inventory and clause-binding inputs. See the [v0.47.0 migration note](release-notes/v0.47.0.md).

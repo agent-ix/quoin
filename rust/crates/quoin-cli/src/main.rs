@@ -13,41 +13,29 @@
 
 mod advise;
 mod analysis_package;
-mod anomaly;
-mod assurance;
 mod catalog;
 mod change_assurance;
-mod class_obligations;
 mod config;
 mod core_runtime;
-mod discharge;
-mod dossier;
 mod effective_access;
+mod embedded_evidence;
 mod entitlement_snapshots;
-mod events;
 mod evidence;
 mod field_lineage;
 mod flow;
 mod formal_rules;
 mod formal_rules_coverage;
-mod formalization_records;
 mod help;
 mod lean_proofs;
 mod measurement;
 mod module;
 mod observe;
 mod plugin;
-mod profile;
-mod release;
-mod report;
 mod reqif_import;
-mod risk;
 mod selftest;
 mod semantic;
-mod soup;
 mod update;
 mod validate;
-mod validation;
 mod write;
 
 use quoin_cli_support::{
@@ -218,12 +206,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError>
     let args = args.into_iter().collect::<Vec<_>>();
     let family = routed_family(&args);
     let change_assurance = family.as_deref() == Some("change-assurance");
-    // FR-169: a malformed `risk-summary` flag is a usage error, exit 2.
-    // FR-191: a malformed `dossier` flag is a usage error, exit 2.
     let formal_rules = family.as_deref() == Some("formal-rules");
-    let usage_refused = change_assurance
-        || matches!(family.as_deref(), Some("risk-summary" | "dossier"))
-        || formal_rules;
+    let usage_refused = change_assurance || formal_rules;
     let matches = command().try_get_matches_from(&args).map_err(|error| {
         let rendered_error = error.to_string();
         let is_help = matches!(
@@ -275,8 +259,6 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<Response, ShellError>
             matches.subcommand()
         {
             flow::run(name, arguments)
-        } else if let Some(("dossier", arguments)) = matches.subcommand() {
-            dossier::run(arguments).map_err(failure)
         } else if let Some(("formal-rules", arguments)) = matches.subcommand() {
             formal_rules::run(arguments)
         } else {
@@ -328,20 +310,8 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
     if let Some(result) = dispatch_primary(matches) {
         return result;
     }
-    if let Some(("validation", validation)) = matches.subcommand() {
-        return validation::run(validation);
-    }
     if let Some(("semantic", semantic)) = matches.subcommand() {
         return semantic::run(semantic);
-    }
-    if let Some(("risk", risk)) = matches.subcommand() {
-        return risk::run(risk);
-    }
-    if let Some(("risk-summary", summary)) = matches.subcommand() {
-        return risk::run_summary(summary);
-    }
-    if let Some(("soup", soup)) = matches.subcommand() {
-        return soup::run(soup);
     }
     if let Some(("selftest", selftest)) = matches.subcommand() {
         return selftest::run(selftest);
@@ -364,29 +334,17 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
     if let Some(("observe", observe)) = matches.subcommand() {
         return observe::run(observe);
     }
-    if let Some(("profile", profile)) = matches.subcommand() {
-        return profile::run(profile);
-    }
     if let Some(("measurement", measurement)) = matches.subcommand() {
         return measurement::run(measurement);
     }
     if let Some(("plugin", plugin)) = matches.subcommand() {
         return plugin::run(plugin);
     }
-    if let Some(("release", release)) = matches.subcommand() {
-        return release::run(release);
-    }
-    if let Some(("report", report)) = matches.subcommand() {
-        return report::run(report);
-    }
     if let Some(("change-assurance", change_assurance)) = matches.subcommand() {
         return change_assurance::run(change_assurance);
     }
     if let Some(("evidence", evidence)) = matches.subcommand() {
         return evidence::run(evidence);
-    }
-    if let Some(("discharge", discharge)) = matches.subcommand() {
-        return discharge::run(discharge);
     }
     let graph = matches
         .subcommand_matches("graph")
@@ -426,26 +384,14 @@ fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
     if let Some(("effective-access", access)) = matches.subcommand() {
         return Some(effective_access::run(access));
     }
-    if let Some(("class", class)) = matches.subcommand() {
-        return Some(class_obligations::run(class));
-    }
     if let Some(("catalog", catalog)) = matches.subcommand() {
         return Some(catalog::run(catalog));
     }
     if let Some(("advise", advise)) = matches.subcommand() {
         return Some(advise::run(advise));
     }
-    if let Some(("events", events)) = matches.subcommand() {
-        return Some(events::run(events));
-    }
     if let Some(("import", import)) = matches.subcommand() {
         return Some(reqif_import::run(import));
-    }
-    if let Some(("anomaly", anomaly)) = matches.subcommand() {
-        return Some(anomaly::run(anomaly));
-    }
-    if let Some(("assurance", assurance)) = matches.subcommand() {
-        return Some(assurance::run(assurance));
     }
     if let Some(("config", config)) = matches.subcommand() {
         return Some(config::run(config));
@@ -479,7 +425,7 @@ fn trim_graph_rendering(mut response: Response) -> Response {
 #[implements("FR-102-CON-3")]
 fn command() -> Command {
     Command::new("quoin")
-        .about("Quoin assurance tooling")
+        .about("Quoin specification and verification evidence tooling")
         // Oclif accepts `--help` but does not add a synthetic `help` command
         // to Quoin's published command inventory.
         .disable_help_subcommand(true)
@@ -501,35 +447,22 @@ fn command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(catalog::command())
-        .subcommand(class_obligations::command())
         .subcommand(advise::command())
-        .subcommand(anomaly::command())
-        .subcommand(events::command())
         .subcommand(effective_access::command())
         .subcommand(entitlement_snapshots::command())
         .subcommand(reqif_import::command())
-        .subcommand(assurance::command())
         .subcommand(config::command())
         .subcommand(completeness::command())
-        .subcommand(validation::command())
         .subcommand(change_assurance::command())
         .subcommand(evidence::command())
         .subcommand(field_lineage::command())
-        .subcommand(discharge::command())
-        .subcommand(dossier::command())
         .subcommand(module::command())
         .subcommand(observe::command())
-        .subcommand(profile::command())
         .subcommand(measurement::command())
         .subcommand(plugin::command())
-        .subcommand(release::command())
         .subcommand(formal_rules::command())
-        .subcommand(report::command())
         .subcommand(semantic::command())
         .subcommand(selftest::command())
-        .subcommand(risk::command())
-        .subcommand(risk::summary_command())
-        .subcommand(soup::command())
         .subcommand(validate::command())
         .subcommand(write::command())
         .subcommand(update::command())
@@ -663,15 +596,6 @@ fn request(arguments: &ArgMatches, view: &str) -> Result<serde_json::Value, Stri
     Ok(serde_json::Value::Object(fields))
 }
 
-/// Whether a response at a status that carries no payload still asks for its
-/// report to be printed.
-fn is_failure_report(payload: &serde_json::Value) -> bool {
-    payload
-        .get(dossier::FAILURE_REPORT)
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
-}
-
 fn emit(response: &Response) -> std::process::ExitCode {
     if let Some(warning) = response
         .payload
@@ -681,10 +605,7 @@ fn emit(response: &Response) -> std::process::ExitCode {
     {
         return std::process::ExitCode::from(EXIT_INTERNAL);
     }
-    // FR-191: `dossier --json` states its report on stdout at exit 3 and 4 too,
-    // where it names the failed source or the quire failure. Only a response
-    // that marks itself does this; another command's refusal prints nothing.
-    if response.outcome.carries_payload() || is_failure_report(&response.payload) {
+    if response.outcome.carries_payload() {
         let Some(rendered) = response
             .payload
             .get("rendered")

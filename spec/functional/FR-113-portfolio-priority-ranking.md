@@ -3,7 +3,7 @@ id: FR-113
 title: "Advisory portfolio priority ranking by weighted, time-discounted, budget-normalized gap to bound"
 type: FR
 relationships:
-  - target: "ix://agent-ix/quoin/FR-045"
+  - target: "ix://agent-ix/dossier/FR-045"
     type: "extends"
   - target: "ix://agent-ix/quoin/FR-107"
     type: "extends"
@@ -14,7 +14,7 @@ relationships:
 ## Description
 
 When engineering-assurance's PLAT-967 steering fields (`weight`, `value_half_life`,
-`budget`) are declared on a `MeasurementPlan`'s `objective`, `quoin report --portfolio`
+`budget`) are declared on a `MeasurementPlan`'s `objective`, `dossier report --portfolio`
 SHALL rank every plan whose `objective` states a `bound` and whose newest value is
 usable evidence, by a score computed from that plan's gap to its bound, weighted,
 discounted by staleness, and normalized by budget. A plan with no `objective`, an
@@ -123,7 +123,7 @@ requirement's tests trace against directly.
 
 ## Dependencies
 
-- FR-045 defines the portfolio view this extends, and the boundary ("no cross-
+- [FR-045](ix://agent-ix/dossier/FR-045) defines the portfolio view this extends, and the boundary ("no cross-
   repository aggregate, no quality verdict") this requirement's advisory ranking
   stays inside.
 - FR-107 defines the stage-verdict machinery this reuses "usable evidence" from, and

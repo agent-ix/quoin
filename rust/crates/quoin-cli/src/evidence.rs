@@ -19,11 +19,11 @@ use crate::core_runtime::invoke;
 pub(crate) use quoin_cli_support::evidence::{
     audit, canonical_timestamp, json_arg, repo_arg, required,
 };
-mod mapping_facts;
+mod normal_suite;
 mod release_provenance;
 mod test_result;
 
-const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n  discharge/<authority>/<set>/<version>/<clause>.json  attested discharge facts\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence record-discharge  store attested clause-discharge facts\n  quoin evidence approval-subject  print the record id and digest an approval tag signs\n  quoin evidence facts-from-mappings  propose discharge facts from effective controls
+const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quoin TRANSCRIBES; the\nconsumer's CI executes — nothing here runs a test.\n\nLayout, under spec/evidence/:\n\n  suites.md        authored suite registry     (validated corpus document)\n  inspections.md   authored inspection acts    (validated corpus document)\n  bindings.json    obligation -> evidence\n  runs/<SUITE-N>/<timestamp>.json  one file = one run of one suite\n  customer-artifacts/<artifact-id>.json  customer-supplied record or document\n  experiments/<recordId>.json      experiment records\n  operational/<recordId>.json       operational evidence\n\nSubcommands:\n  quoin evidence record     transcribe a suite run\n  quoin evidence record-lean-proofs  retain a signed Lean proof report\n  quoin evidence lean-proofs  show authenticated Lean proof evidence\n  quoin evidence trust      record a use-specific producer trust decision\n  quoin evidence record-experiment  publish an immutable experiment record\n  quoin evidence record-operational publish immutable operational evidence\n  quoin evidence record-customer-artifact  retain a record or document the customer supplied\n  quoin evidence suite-context  capture tool context and the expected test inventory\n  quoin evidence retain-suite  retain a suite run with its matrix for release reporting
   quoin evidence audit      read the store and report\n  quoin evidence gc         drop run records superseded by a newer one\n  quoin evidence export-test-result  export runs as an in-toto Test Result statement";
 
 #[implements("FR-030-AC-17")]
@@ -128,9 +128,8 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("timestamp").long("timestamp").help("ISO-8601 run time. Defaults to now."))
                 .arg(json_arg().help("Emit the outcome as JSON.")),
         )
-        .subcommand(crate::discharge::record_command())
-        .subcommand(crate::discharge::approval_subject_command())
-        .subcommand(mapping_facts::command())
+        .subcommand(normal_suite::context_command())
+        .subcommand(normal_suite::retain_command())
         .subcommand(test_result::command())
         .subcommand(release_provenance::command())
         .subcommand(audit::command())
@@ -168,9 +167,8 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
         "record-customer-artifact" => record_customer_artifact(arguments),
         "inspect-mocks" => inspect_mocks(arguments),
         "record" => record_run(arguments),
-        "record-discharge" => crate::discharge::record(arguments),
-        "approval-subject" => crate::discharge::approval_subject(arguments),
-        "facts-from-mappings" => mapping_facts::run(arguments),
+        "suite-context" => normal_suite::context(arguments),
+        "retain-suite" => normal_suite::retain_suite(arguments),
         "export-test-result" => test_result::run(arguments),
         "release-provenance" => release_provenance::run(arguments),
         "audit" => audit::run(arguments),

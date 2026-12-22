@@ -15,7 +15,7 @@ QUIRE ?= quire
 # make spec-validation QUIRE_MODULE_ARGS='--module /tmp/modules/spec-artifacts-iso --module /tmp/modules/spec-artifacts-process ...'
 QUIRE_MODULE_ARGS ?=
 
-.PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-gate build-inputs help evidence test-real spec-validation test-sacm-interop
+.PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-test-jev rust-gate build-inputs help evidence spec-validation
 
 build: rust-build
 
@@ -49,11 +49,14 @@ rust-deny:
 	cd $(RUST_DIR) && cargo deny check
 
 rust-test: build-inputs
-	cd $(RUST_DIR) && cargo run --locked $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- inventory "$(CURDIR)"
-	cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked $(CARGO_TARGET_FLAG)
-	# Alone: other crates enable serde_json/arbitrary_precision, which changes
-	# how quoin-jev reads numbers.
-	cd $(RUST_DIR) && cargo test -p quoin-jev --locked $(CARGO_TARGET_FLAG)
+	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- inventory "$(CURDIR)"
+	cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4
+	$(MAKE) rust-test-jev
+
+# Other workspace crates enable serde_json/arbitrary_precision, which changes
+# how quoin-jev reads numbers.
+rust-test-jev:
+	cd $(RUST_DIR) && cargo test -p quoin-jev --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4
 
 rust-gate: rust-lint rust-deny rust-test workflow-test
 	@echo "rust-gate: fmt, clippy -D warnings, cargo deny, tests and installed workflow scenarios passed"
@@ -92,7 +95,7 @@ evidence: build-inputs
 	printf '[store]\ndir = "%s"\n' "$(CARGO_TARGET)/nextest" > $(NEXTEST_STORE_CONFIG) || exit 1; \
 	( cd $(RUST_DIR) && cargo nextest list $(NEXTEST_WORKSPACE) --message-format json $(NEXTEST_FLAGS) ) > $(EVIDENCE_DIR)/inventory-workspace.json || exit 1; \
 	( cd $(RUST_DIR) && cargo nextest list $(NEXTEST_JEV) --message-format json $(NEXTEST_FLAGS) ) > $(EVIDENCE_DIR)/inventory-jev.json || exit 1; \
-	$(CARGO_TARGET)/debug/quoin validation suite-context --suite SUITE-001 \
+	$(CARGO_TARGET)/debug/quoin evidence suite-context --suite SUITE-001 \
 		--nextest-list $(EVIDENCE_DIR)/inventory-workspace.json --nextest-list $(EVIDENCE_DIR)/inventory-jev.json \
 		--out $(EVIDENCE_DIR)/suite-context.json || exit 1; \
 	status=0; \
@@ -114,34 +117,11 @@ evidence: build-inputs
 		--results $(EVIDENCE_DIR)/junit-traced.xml --json > $(EVIDENCE_DIR)/recorded.json || record_status=$$?; \
 	test $$record_status -le 1 || exit $$record_status; \
 	$(CARGO_TARGET)/debug/quoin matrix --repo $(CURDIR) --json > $(EVIDENCE_DIR)/matrix.json || exit 1; \
-	$(CARGO_TARGET)/debug/quoin validation retain-suite \
+	$(CARGO_TARGET)/debug/quoin evidence retain-suite \
 		--run "$$(jq -er .run_path $(EVIDENCE_DIR)/recorded.json)" \
 		--context $(EVIDENCE_DIR)/suite-context.json \
 		--matrix $(EVIDENCE_DIR)/matrix.json --out $(EVIDENCE_DIR)/normal-suite-record.json || exit 1; \
 	if test $$status -ne 0; then exit $$status; else exit $$record_status; fi
-
-# Narrow external parser check for the GSN Mermaid output. Run through
-# locked-build.sh and supply the real parser explicitly; an unset path is a
-# failure, never a skipped acceptance check.
-test-real:
-	@test -n "$(QUOIN_TEST_MMDR)" || { echo "test-real: QUOIN_TEST_MMDR=<path> is required"; exit 1; }
-	cd $(RUST_DIR) && QUOIN_TEST_MMDR="$(QUOIN_TEST_MMDR)" cargo test --locked -p quoin-assurance --test integration gsn_mmdr:: -- --ignored
-
-.PHONY: test-sacm-metamodel
-test-sacm-metamodel:
-	QUOIN_CARGO_TARGET="$(CARGO_TARGET)" tests/scripts/test_sacm_metamodel.sh
-
-# Interop check against user-installed Assurance Forge 0.3.0-alpha.3 (MIT).
-# The generated XMI is copied byte-for-byte to a .sacm.xml name for the tool's
-# offline importer; no tool binary, plugin, or metamodel is stored in Quoin.
-test-sacm-interop:
-	@test -n "$(QUOIN_SACM_TOOL)" || { echo "QUOIN_SACM_TOOL must name the installed Assurance Forge MCP executable" >&2; exit 1; }
-	@set -e; export_file="$(CARGO_TARGET)/sacm-interop/full-case.xmi"; \
-	  import_file="$(CARGO_TARGET)/sacm-interop/full-case.sacm.xml"; \
-	  rm -f "$$export_file" "$$import_file"; \
-	  cd "$(RUST_DIR)" && QUOIN_SACM_INTEROP_FIXTURE="$$export_file" cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-assurance --features e2e-sacm-interop --test integration tc_sacm_export::export_external_interop_fixture -- --exact; \
-	  cp "$$export_file" "$$import_file"; \
-	  cd "$(CURDIR)" && QUOIN_SACM_TOOL="$(QUOIN_SACM_TOOL)" QUOIN_SACM_INTEROP_FIXTURE="$$import_file" python3 tests/scripts/test_sacm_interop.py
 
 # Set IX_FLOW_PACKAGE to a built local ix-flow package when testing a host API
 # change before its npmjs release; dependencies still resolve from npmjs.
@@ -165,13 +145,6 @@ workflow-test: rust-build workflow-test-runtime
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check --features workflow-test smoke::tests::design_gate_context_is_seeded_and_protected -- --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_runner_without_host_api_before_run_creation -- --ignored --exact --test-threads=4
 	cd $(RUST_DIR) && QUOIN_BINARY=$(CARGO_TARGET)/debug/quoin IX_FLOW_RUNNER=$(CARGO_TARGET)/workflow-runner/node_modules/@agent-ix/ix-flow/bin/ix-flow.js QUOIN_PLUGIN_ROOT=$(CURDIR) cargo test --locked $(CARGO_TARGET_FLAG) -j 4 -p quoin-workflow-check smoke::tests::design_gate_refuses_incompatible_host_api_before_run_creation -- --ignored --exact --test-threads=4
-
-# Real engineering-assurance, git and ssh-keygen against throwaway repositories
-# and keys (PLAT-1789). Fails, never skips, when no verifier is named.
-.PHONY: e2e-signing
-e2e-signing:
-	@test -n "$$QUOIN_TEST_ENGINEERING_ASSURANCE" || { echo "e2e-signing: set QUOIN_TEST_ENGINEERING_ASSURANCE to an engineering-assurance executable" >&2; exit 1; }
-	cd $(RUST_DIR) && cargo test --locked $(CARGO_TARGET_FLAG) -p quoin-cli --test integration tc_plat_1789_signed_approval_chain:: -- --ignored
 
 .PHONY: skill-test
 skill-test:

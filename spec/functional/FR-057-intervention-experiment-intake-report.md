@@ -23,7 +23,7 @@ the record and its governing definition before changing the evidence store.
 When an intervention-experiment record is accepted, Quoin SHALL retain its exact
 semantic content and raw-evidence links as one atomic store entry.
 
-When a report includes intervention-experiment evidence, `quoin report` SHALL
+When a report includes intervention-experiment evidence, `dossier report` SHALL
 render the record under claims, evidence, counterevidence, gaps, owner, and action.
 
 ## Inputs
@@ -63,13 +63,13 @@ render the record under claims, evidence, counterevidence, gaps, owner, and acti
   replacing the retained entry.
 - While a record is failed, inconclusive, or `cause_not_established`, Quoin SHALL
   preserve it as queryable evidence.
-- When rendering a causal claim, `quoin report` SHALL place measured effects and
+- When rendering a causal claim, `dossier report` SHALL place measured effects and
   raw references under evidence.
-- When rendering a causal claim, `quoin report` SHALL place uncontrolled or unknown
+- When rendering a causal claim, `dossier report` SHALL place uncontrolled or unknown
   interactions and confounders under counterevidence.
-- When rendering a causal claim, `quoin report` SHALL place the record's declared
+- When rendering a causal claim, `dossier report` SHALL place the record's declared
   gaps under gaps.
-- `quoin report` SHALL NOT compute or display an overall trust, confidence, or
+- `dossier report` SHALL NOT compute or display an overall trust, confidence, or
   quality score from intervention-experiment records.
 - Human and canonical JSON output SHALL derive from the same deterministically
   ordered report object.

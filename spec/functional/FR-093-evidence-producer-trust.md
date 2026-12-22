@@ -28,8 +28,7 @@ explicit refusal is not accepted. The same producer can therefore be acceptable 
 advisory review use and unacceptable for automatic release approval.
 
 `quoin evidence trust` transcribes completed JSON into the canonical evidence store. It does
-not run or validate the producer. `quoin assurance` renders the assessment as context; the
-assessment does not turn any claim into a supported claim.
+not run or validate the producer. The assessment is available as a typed result for downstream consumers.
 
 ## Acceptance Criteria
 
@@ -41,7 +40,6 @@ assessment does not turn any claim into a supported claim.
 | FR-093-AC-4 | When an accepted decision has no observed context, Quoin reports it as unobserved rather than accepted or rejected. | Test |
 | FR-093-AC-5 | Quoin permits two uses of one producer to carry different reliance decisions. | Test |
 | FR-093-AC-6 | Quoin stores valid decisions canonically and reports unreadable or invalid stored decisions without hiding the remaining decisions. | Test |
-| FR-093-AC-7 | Quoin renders trust assessments as assurance context without altering any claim status. | Test |
 | FR-093-AC-8 | A trust decision is append-only under its id: an identical replay is a no-op, and a different decision under an occupied id is refused with `RecordIntegrity` and the stored decision unchanged. A changed judgement is a new decision with a new id. | Test |
 | FR-093-AC-9 | For one use, the decision with the latest `decidedAt` governs; a revalidation or revocation is a new decision under a new id. Two distinct decisions for the use that share the latest `decidedAt` leave the use with no governing decision, so no reliance is reported. | Test |
 | FR-093-AC-10 | For qualification, a stored decision relies on nothing unless the commit that introduced its exact bytes verifies to an allowed-signers principal (an organization owner). A decision the checked-out commit holds that is missing or edited in the checkout refuses the read, as does a commit admitting no signer that removed or rewrote an admitted decision's bytes the checkout does not hold again. A shallow checkout admits no decision. | Test |
@@ -56,5 +54,5 @@ assessment does not turn any claim into a supported claim.
 
 ## Dependencies
 
-- **Upstream**: [FR-030](./FR-030-evidence-store.md) for canonical machine records and [FR-040](./FR-040-assurance-case.md) for the read-only assurance view.
-- **Downstream**: profile-selected independent verification and release-policy consumers may use the effective state; absence remains neutral.
+- **Upstream**: [FR-030](./FR-030-evidence-store.md) for canonical machine records.
+- **Downstream**: [Dossier FR-093](ix://agent-ix/dossier/FR-093) presents assessments in assurance reports. Profile-selected independent verification and release policy may use the effective state.

@@ -224,22 +224,67 @@ fn tc_fr112_tag_attestation_retains_the_computed_criterion_matrix() {
 
 #[trace("FR-186-AC-9")]
 #[test]
-fn tc_fr112_assurance_handoff_renders_with_the_packaged_release_binary() {
+fn tc_fr186_assurance_handoff_uses_the_checksum_pinned_renderer() {
     let build = workflow("native-release-build.yml");
-    let script = run(step(
+    let install = step(
+        &build,
+        "evidence",
+        "Install the frozen assurance report renderer",
+    );
+    let handoff = step(
         &build,
         "evidence",
         "Produce the frozen assurance package handoff",
-    ));
-    assert!(script.contains("release-artifacts/quoin-${TAG_NAME}-x86_64-unknown-linux-gnu.tar.gz"));
-    assert!(script.contains("tar -xzf \"$renderer_archive\""));
-    assert!(script.contains("--no-same-owner --no-same-permissions quoin"));
+    );
+    let position = |target| {
+        steps(&build, "evidence")
+            .iter()
+            .position(|step| step == target)
+            .expect("step is in the evidence job")
+    };
+    assert!(position(install) < position(handoff));
+    for step in [install, handoff] {
+        assert_eq!(
+            step["if"].as_str(),
+            Some("steps.suite.outputs.evidence_suite_passed == 'true'")
+        );
+    }
+    assert_eq!(
+        install["env"]["RENDERER_ARCHIVE"].as_str(),
+        Some("quoin-v0.46.0-x86_64-unknown-linux-gnu.tar.gz")
+    );
+    assert_eq!(
+        install["env"]["RENDERER_SHA256"].as_str(),
+        Some("94ad8cf3fd5fc89b59688d3b6cc85b3ee0fdba5c718df552b8a643edb44706e2")
+    );
+    let installer = run(install);
+    assert!(installer.starts_with("set -euo pipefail\n"));
+    assert!(installer.contains("gh release download v0.46.0"));
+    assert!(installer.contains("--repo agent-ix/quoin"));
+    assert!(installer.contains("--pattern \"$RENDERER_ARCHIVE\""));
+    assert!(installer.contains("--dir \"$RUNNER_TEMP/quoin-renderer\""));
+    assert!(
+        installer.contains("renderer_archive=\"$RUNNER_TEMP/quoin-renderer/$RENDERER_ARCHIVE\"")
+    );
+    let check = installer
+        .find("printf '%s  %s\\n' \"$RENDERER_SHA256\" \"$renderer_archive\" | sha256sum --check --strict")
+        .expect("the downloaded renderer archive must match its pinned digest");
+    let extract = installer
+        .find("tar -xzf \"$renderer_archive\" -C \"$RUNNER_TEMP/quoin-renderer\"")
+        .expect("extract the verified renderer archive");
+    assert!(check < extract);
+    assert!(installer.contains("--no-same-owner --no-same-permissions quoin"));
+    assert!(
+        installer
+            .contains("test \"$(\"$RUNNER_TEMP/quoin-renderer/quoin\" --version)\" = \"0.46.0\"")
+    );
+
+    let script = run(handoff);
+    assert!(script.contains("--arg artifacts \"$GITHUB_WORKSPACE/release-artifacts\""));
     assert!(script.contains("--arg renderer \"$RUNNER_TEMP/quoin-renderer/quoin\""));
     assert!(script.contains("rendererExecutable:$renderer"));
-    assert!(
-        !script.contains("install -D -m 0755 rust/target/debug/quoin "),
-        "the renderer must be the exact packaged release binary"
-    );
+    assert!(script.contains("quoin.release-assurance-handoff-request/v1"));
+    assert!(!script.contains("renderer_archive"));
 }
 
 fn assert_first_party_crates_are_unpublished() {

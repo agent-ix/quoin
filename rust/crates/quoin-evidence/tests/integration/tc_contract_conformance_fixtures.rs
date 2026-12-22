@@ -10,6 +10,8 @@
     reason = "in a test, a panic IS the failure report"
 )]
 
+use std::collections::BTreeSet;
+
 use ix_trace_rs::trace;
 use quoin_evidence::Outcome;
 use quoin_evidence::adapters::{PROTOCOL, parse_contract_conformance};
@@ -118,8 +120,8 @@ fn adapter_entries_keep_the_existing_run_entry_storage_shape() {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["outcome", "symbol", "traceIds"]
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from(["outcome", "symbol", "traceIds"])
     );
 }
 

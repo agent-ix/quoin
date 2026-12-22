@@ -1,0 +1,24 @@
+schemaVersion: clause-set-v1
+authority: owasp
+id: asvs
+title: Synthetic OWASP profile evaluation
+version: "5.0.0"
+rights:
+  structure: original
+  text: none
+classificationDimensions:
+  baseline:
+    values: [low, high]
+  level:
+    values: ["1", "2"]
+  chapter:
+    values: [V1, V2]
+clauses:
+  - id: V1.1.1
+    force: mandatory
+  - id: V1.1.2
+    force: mandatory
+    applicability: {op: eq, dimension: baseline, value: high}
+  - id: V1.1.3
+    force: mandatory
+    applicability: {op: eq, dimension: chapter, value: V2}

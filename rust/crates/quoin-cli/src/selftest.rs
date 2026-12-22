@@ -206,7 +206,7 @@ fn run_record(
         timestamp,
         results,
         retained_location,
-        crate::validation::EMBEDDED_ANOMALIES,
+        crate::embedded_evidence::EMBEDDED_ANOMALIES,
     )
 }
 
@@ -216,7 +216,7 @@ fn run_record_with_anomaly_documents(
     timestamp: &str,
     results: &[CaseResult],
     retained_location: &str,
-    anomaly_documents: Option<&[crate::validation::EmbeddedFile]>,
+    anomaly_documents: Option<&[crate::embedded_evidence::EmbeddedFile]>,
 ) -> serde_json::Value {
     let tool_version = tool_version.trim_end();
     serde_json::json!({
@@ -229,8 +229,8 @@ fn run_record_with_anomaly_documents(
         "timestamp": timestamp,
         "results": results,
         "retainedLocation": retained_location,
-        "validationInputs": crate::validation::embedded_inputs_value(),
-        "anomalySet": crate::validation::anomaly_set_value(tool_version, anomaly_documents),
+        "validationInputs": crate::embedded_evidence::validation_inputs(),
+        "anomalySet": crate::embedded_evidence::anomaly_set(tool_version, anomaly_documents),
     })
 }
 
@@ -1072,11 +1072,11 @@ mod tests {
     #[trace("FR-236-AC-8")]
     #[test]
     fn tc_230_run_record_preserves_the_embedded_anomaly_set_and_its_provided_state() {
-        let authored = [crate::validation::EmbeddedFile {
+        let authored = [crate::embedded_evidence::EmbeddedFile {
             path: "AN-001.md",
             bytes: b"---\nid: AN-001\n---\n# authored\n",
         }];
-        let record = |documents: Option<&[crate::validation::EmbeddedFile]>| {
+        let record = |documents: Option<&[crate::embedded_evidence::EmbeddedFile]>| {
             run_record_with_anomaly_documents(
                 "0.38.2\n",
                 "2026-11-25T12:00:00Z",
@@ -1151,7 +1151,6 @@ mod tests {
     }
 
     #[trace("FR-236-AC-1", "FR-236-AC-2", "FR-236-AC-4")]
-    #[trace("FR-217-AC-1")]
     #[test]
     fn tc_230_run_record_serializes_run_context_and_case_outcomes() {
         let results = vec![

@@ -42,7 +42,7 @@ policy declares as `class_field`. Quoin holds no field name. The ordered legal v
 The policy file (YAML or JSON) holds `class_field`, a `classes` mapping from class value to that class's entry, and an optional
 `gate` flag (below). An entry holds any of
 `required_methods` (catalog method ids), `mutation_floor`, `independence` (FR-094 dimension names),
-`obligations` ([FR-161](./FR-161-per-class-obligations-report.md)) and a mandatory `rationale`:
+`obligations` ([FR-161](ix://agent-ix/dossier/FR-161)) and a mandatory `rationale`:
 
 ```yaml
 class_field: <carried name>
@@ -161,4 +161,4 @@ reports the same class findings and class column as the audit for the same input
 ## Dependencies
 
 - **Upstream**: [FR-039](./FR-039-mutation-score-threshold.md) (reused rule), [FR-032](./FR-032-evidence-auditor.md), [FR-094](./FR-094-profile-selected-evidence-independence.md) (pairwise rule and dimensions), quire-rs FR-090 (`carried` on requirement entries, `carried_vocabulary` on the top-level report)
-- **Downstream**: [FR-161](./FR-161-per-class-obligations-report.md) (shares the policy file), [NFR-034](../non-functional/NFR-034-class-reports-state-and-never-assign.md)
+- **Downstream**: [FR-161](ix://agent-ix/dossier/FR-161) (shares the policy file), [NFR-034](ix://agent-ix/dossier/NFR-034)

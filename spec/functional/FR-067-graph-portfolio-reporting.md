@@ -11,7 +11,7 @@ relationships:
     type: "satisfies"
   - target: "ix://agent-ix/quoin/US-019"
     type: "implements"
-  - target: "ix://agent-ix/quoin/FR-045"
+  - target: "ix://agent-ix/dossier/FR-045"
     type: "extends"
   - target: "ix://agent-ix/quoin/FR-062"
     type: "requires"
@@ -22,7 +22,7 @@ relationships:
 
 ## Description
 
-When graph reporting is selected, `quoin report --portfolio` SHALL extend each
+When graph reporting is selected, `dossier report --portfolio` SHALL extend each
 repository row with governed graph-quality history, partitions, gaps,
 provenance, raw-evidence identity, and FR-062 structural views. It SHALL compare
 only observations whose plan, definition, producer configuration, and complete
@@ -137,7 +137,7 @@ not abort readable repositories or readable collections in the same store.
 
 ## Dependencies
 
-- **Upstream**: [FR-045](./FR-045-portfolio-measurement-report.md), FR-062
+- **Upstream**: [FR-045](ix://agent-ix/dossier/FR-045), FR-062
   (`agent-ix/quoin#152`), and
   [FR-066](./FR-066-graph-producer-adapters.md).
 - **Downstream**: shared assurance campaigns use this portfolio without

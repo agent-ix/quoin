@@ -15,14 +15,8 @@ default-run = "quoin"
 build = "build.rs"
 
 [features]
-e2e-release-export = []
 # The 10-second NFR is measured against an optimized release CLI.
 nfr-100-performance-test = []
-
-[[test]]
-name = "tc_191_real_release_export"
-path = "tests/tc_191_real_release_export.rs"
-required-features = ["e2e-release-export"]
 
 [[bin]]
 name = "quoin"
@@ -32,25 +26,19 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-quoin-soup = { workspace = true }
 quoin-completeness = { workspace = true }
 ix-trace-rs = { workspace = true }
 ix-cli-kit = { workspace = true }
 clap = { workspace = true }
-quoin-anomaly = { workspace = true }
-quoin-events = { workspace = true }
 quoin-core = { workspace = true }
 quoin-cli-support = { workspace = true }
-quoin-compliance = { workspace = true }
 quoin-modules = { workspace = true }
-# `quoin matrix` renders `matrix.build`'s payload with the domain's own
-# renderer, and wraps the served bindings in the persisted store version.
+# The retained suite carries the matrix's typed output.
 quoin-assurance = { workspace = true }
 quoin-auditor = { workspace = true }
 quoin-evidence = { workspace = true }
 quoin-config = { workspace = true }
 quoin-delivery = { workspace = true }
-quoin-dossier = { workspace = true }
 quoin-graph-analysis = { workspace = true }
 # `quoin measurement verify` (PLAT-985) reads a plan's document and its
 # protected-apparatus paths to check them against git history — the same
@@ -63,7 +51,6 @@ quoin-store = { workspace = true }
 quoin-yaml = { workspace = true }
 quoin-quire = { workspace = true }
 quoin-quire-types = { workspace = true }
-quoin-risk-advice = { workspace = true }
 rustix = { workspace = true }
 filament-contract-model = { workspace = true }
 thiserror = { workspace = true }
@@ -80,13 +67,6 @@ tempfile = { workspace = true }
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
 quoin-test-support = { path = "../quoin-test-support" }
 base64 = { workspace = true }
-# The stub generators the dossier command tests drive (PLAT-1614); the feature
-# reaches the `quoin` binary these tests spawn through feature unification.
-quoin-dossier = { workspace = true, features = ["test-stubs"] }
-# FR-140-AC-11 validates the pack report against the schema derived from its
-# own type, which only exists under the `schema` feature.
-quoin-assurance = { workspace = true, features = ["schema"] }
-quoin-compliance = { workspace = true, features = ["schema"] }
 quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }
 quire-fixtures = { workspace = true }

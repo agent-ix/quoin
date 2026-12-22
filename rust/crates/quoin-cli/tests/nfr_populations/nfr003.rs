@@ -108,8 +108,6 @@ fn tc_3703_a_path_that_does_not_exist_is_named_in_the_refusal() {
             "measurement intervention --definition:missing-path",
             "measurement operational-release --definition:missing-path",
             "measurement record --input:missing-path",
-            "report --portfolio:missing-path",
-            "report --repo:missing-path",
             "validate --repo:missing-path",
         ],
     );

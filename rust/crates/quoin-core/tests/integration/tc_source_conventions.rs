@@ -438,6 +438,9 @@ fn root_forbids_unsafe(source: &str) -> bool {
         .any(|line| line.trim() == "#![forbid(unsafe_code)]")
 }
 
+const WORKSPACE_TEST_RECIPE: &str = "cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4";
+const JEV_TEST_RECIPE: &str = "cd $(RUST_DIR) && cargo test -p quoin-jev --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4";
+
 /// CI keeps the declared format, lint, build, test, and dependency lanes live.
 #[trace("NFR-027-AC-8", "NFR-027-AC-9")]
 #[test]
@@ -451,12 +454,14 @@ fn tc_nfr_027_ci_runs_the_rust_gates_without_softening_them() {
     assert!(ci_runs_rust_gates(&makefile, &workflow));
     for (recipe, narrowed) in [
         (
-            "cargo test --workspace --exclude quoin-jev --locked",
-            "cargo test --workspace -p quoin-core",
+            WORKSPACE_TEST_RECIPE,
+            "cd $(RUST_DIR) && cargo test -p quoin-core --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4",
         ),
-        ("cargo test -p quoin-jev --locked", "true"),
+        ("$(MAKE) rust-test-jev", "true"),
+        (JEV_TEST_RECIPE, "cd $(RUST_DIR) && cargo test -p quoin-jev"),
     ] {
         let narrow_test = makefile.replace(recipe, narrowed);
+        assert_ne!(narrow_test, makefile, "fixture must change {recipe}");
         assert!(!ci_runs_rust_gates(&narrow_test, &workflow), "{recipe}");
     }
     let disabled_lint = workflow.replace(
@@ -489,12 +494,22 @@ fn ci_runs_rust_gates(makefile: &str, workflow: &str) -> bool {
 
 /// The whole workspace, in two runs: `quoin-jev` runs alone.
 fn has_full_workspace_test_recipe(makefile: &str) -> bool {
-    [
-        "cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked $(CARGO_TARGET_FLAG)",
-        "cd $(RUST_DIR) && cargo test -p quoin-jev --locked $(CARGO_TARGET_FLAG)",
-    ]
-    .iter()
-    .all(|recipe| makefile.lines().any(|line| line.trim() == *recipe))
+    make_recipes(makefile, "rust-test: build-inputs")
+        == [
+            "cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- inventory \"$(CURDIR)\"",
+            WORKSPACE_TEST_RECIPE,
+            "$(MAKE) rust-test-jev",
+        ]
+        && make_recipes(makefile, "rust-test-jev:") == [JEV_TEST_RECIPE]
+}
+
+fn make_recipes<'a>(makefile: &'a str, rule: &str) -> Vec<&'a str> {
+    makefile
+        .lines()
+        .skip_while(|line| *line != rule)
+        .skip(1)
+        .map_while(|line| line.strip_prefix('\t'))
+        .collect()
 }
 
 fn required_workflow_step(workflow: &str, name: &str, command: &str) -> bool {
@@ -580,7 +595,6 @@ const EXPECTED_EXECUTABLES: &[&str] = &[
     "node",
     "quoin",
     "quoin-selftest-runner",
-    "quire",
 ];
 
 /// Non-literal executor arguments, each keyed by the file that owns it:
@@ -598,14 +612,9 @@ const KNOWN_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("quoin-cli/src/flow.rs", "resolved", "ix-flow"),
     ("quoin-cli/src/flow.rs", "node_program()", "node"),
     ("quoin-cli/src/config.rs", "&editor", "$EDITOR"),
-    ("quoin-dossier/src/export.rs", "&options.quire", "quire"),
     ("quoin-cli/src/selftest.rs", "binary", "quoin"),
-    // `validation suite-context` observes the version of the running quoin.
-    (
-        "quoin-cli/src/validation/report/normal_suite.rs",
-        "&quoin",
-        "quoin",
-    ),
+    // `evidence suite-context` observes the version of the running quoin.
+    ("quoin-cli/src/evidence/normal_suite.rs", "&quoin", "quoin"),
     (
         "quoin-cli/src/selftest.rs",
         "runner",

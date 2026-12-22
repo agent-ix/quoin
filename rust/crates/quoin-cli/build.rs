@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Embed the native CLI's validation records and self-test case table.
+//! Embed the native CLI's run record inputs and self-test case table.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::{fmt::Write as _, io};
 
 fn main() -> io::Result<()> {
-    embed_validation_inputs()?;
+    embed_run_record_inputs()?;
     embed_selftest_cases()?;
     Ok(())
 }
 
-fn embed_validation_inputs() -> io::Result<()> {
+fn embed_run_record_inputs() -> io::Result<()> {
     use std::fs;
 
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -23,20 +23,8 @@ fn embed_validation_inputs() -> io::Result<()> {
     append_embedded_files(&repository, "spec/validation", "validation", &mut generated)?;
     generated.push_str(";\npub(crate) static EMBEDDED_ANOMALIES: Option<&[EmbeddedFile]> = ");
     append_embedded_files(&repository, "spec/anomalies", "anomalies", &mut generated)?;
-    generated.push_str(";\npub(crate) static EMBEDDED_EXTERNAL_TOOLS_INDEX: Option<&[u8]> = ");
-    let index = repository.join("spec/validation/external-tools.v1.json");
-    println!("cargo:rerun-if-changed={}", index.display());
-    if index.is_file() {
-        let source = index.canonicalize()?;
-        let source = source.to_str().ok_or_else(|| {
-            io::Error::other("external tools index path is not representable as UTF-8")
-        })?;
-        let _ = write!(generated, "Some(include_bytes!({source:?}))");
-    } else {
-        generated.push_str("None");
-    }
     generated.push_str(";\n");
-    fs::write(out_dir.join("embedded_validation.rs"), generated)
+    fs::write(out_dir.join("embedded_evidence.rs"), generated)
 }
 
 fn append_embedded_files(

@@ -39,10 +39,7 @@
 //!
 //! # Why `build_*` and `render_*` both read the store
 //!
-//! `assurance.build_case` hands its caller a case and `assurance.render_case`
-//! takes one back, because `quoin_compliance::RenderableCase` is
-//! `Deserialize`. The measurement report types are not: `MeasurementReport`,
-//! `PortfolioReport` and
+//! The measurement report types `MeasurementReport`, `PortfolioReport` and
 //! `GovernedGraphPortfolioReport` derive `Clone, Debug, PartialEq` and nothing
 //! else, and their canonical JSON is produced by private wire structs inside
 //! each crate's `render_json` module.

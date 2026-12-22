@@ -5,15 +5,19 @@ type: TestMatrix
 relationships:
   - target: "ix://agent-ix/quoin/FR-016"
     type: "covers"
-  - target: "ix://agent-ix/quoin/FR-202"
+  - target: "ix://agent-ix/dossier/FR-202"
     type: "covers"
-  - target: "ix://agent-ix/quoin/FR-207"
+  - target: "ix://agent-ix/dossier/FR-207"
     type: "covers"
-  - target: "ix://agent-ix/quoin/FR-046"
+  - target: "ix://agent-ix/dossier/FR-046"
     type: "covers"
 ---
 
 # TM-001: Default module release pin coverage
+
+This matrix documents the former in-tree release-pin coverage. Dossier owns
+the cases and their requirements as of v0.47.0. For current Quoin evidence,
+run `quoin matrix --repo .`.
 
 ## Functional Requirement Coverage
 

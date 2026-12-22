@@ -69,7 +69,7 @@ obligation. `make evidence` closes that gap in three steps:
    `cargo install cargo-nextest --locked`. Doc tests are not run by nextest.
    As in `make rust-test`, `quoin-jev` is built and run on its own, because
    other crates change how it reads JSON numbers. Both parts are in the
-   expected-test inventory that `quoin validation suite-context` captures
+   expected-test inventory that `quoin evidence suite-context` captures
    before the run, under the identity each test is recorded with.
 2. `quoin-suite-trace` combines the two reports into one run, asks the quire
    engine, which defines the tag grammar, for
@@ -84,6 +84,9 @@ obligation. `make evidence` closes that gap in three steps:
 The target returns the tests' own exit status after recording, so a red suite is
 recorded as red. Tagged tests absent from a run (filtered or ignored) are
 counted in the tool's summary line and bind nothing.
+
+`quoin evidence retain-suite` combines the saved suite context, retained run,
+and matrix as input to the [Dossier validation report](ix://agent-ix/dossier/FR-217).
 
 The former Python runners for `SUITE-004` and `SUITE-005` have been removed.
 Callers must retain their selected ignored-test and cargo-mutants outputs and

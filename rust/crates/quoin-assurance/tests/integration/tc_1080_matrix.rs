@@ -1128,7 +1128,7 @@ fn detail_runs(
 
 /// FR-196-AC-12: the newest retained run of the suite that holds an entry the
 /// audit bound, the file name breaking a timestamp tie; one identity per suite.
-#[trace("FR-196-AC-9", "FR-196-AC-12")]
+#[trace("FR-196-AC-9", "FR-196-AC-12", "FR-228-AC-8")]
 #[test]
 fn the_run_identity_is_the_newest_run_holding_a_bound_entry_per_suite() {
     let runs = [
@@ -1188,7 +1188,7 @@ fn the_run_identity_is_the_newest_run_holding_a_bound_entry_per_suite() {
     );
 }
 
-#[trace("FR-196-AC-11")]
+#[trace("FR-196-AC-11", "FR-228-AC-8")]
 #[test]
 fn a_suite_with_no_retained_run_holding_a_bound_entry_has_no_run_identity() {
     let runs = [run_record(

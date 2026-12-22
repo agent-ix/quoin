@@ -69,12 +69,14 @@ wrong-origin state as a limitation; never normalize it to clean.
 Use existing machine-readable interfaces:
 
 ```bash
-quoin report --format json
-quoin report --series METRIC --format json
+dossier report --format json
+dossier report --series METRIC --format json
 quire provenance --json
 ```
 
-Use `quoin report` to discover active MeasurementPlans and retained values. Use
+When Dossier is available, use `dossier report` to discover active
+MeasurementPlans and retained values. See the
+[v0.47.0 migration note](../../docs/release-notes/v0.47.0.md). Use
 the series view for historical values; do not scrape rendered
 human output when JSON exists. Confirm Quire's provenance schema, CLI and
 engine versions, clean state, and required capabilities before attributing a

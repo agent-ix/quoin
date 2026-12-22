@@ -249,6 +249,8 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
 
     let report: Value = serde_json::from_slice(&fs::read(report_path).expect("report request"))
         .expect("parse report request");
+    assert_eq!(report["protocol"], "quoin.assurance-report-request/v1");
+    assert_eq!(report["schemaVersion"], 1);
     assert_eq!(report["operation"], "generate");
     assert!(
         report["inputs"]
@@ -276,6 +278,19 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     );
     let prepare: Value = serde_json::from_slice(&fs::read(prepare_path).expect("prepare request"))
         .expect("parse prepare request");
+    assert_eq!(
+        prepare["protocol"],
+        "engineering-assurance.assurance-package-prepare-request/v1"
+    );
+    assert_eq!(prepare["version"], 1);
+    assert_eq!(
+        prepare["prepare"]["rendererExecutable"],
+        json!(fs::canonicalize(&renderer).expect("absolute renderer path"))
+    );
+    assert_eq!(
+        prepare["prepare"]["rendererSha256"],
+        digest(&fs::read(renderer).expect("renderer bytes"))
+    );
     assert_eq!(
         prepare["prepare"]["signedStatements"][0]["signer"]["workflow_path"],
         ".github/workflows/native-release-build.yml"
