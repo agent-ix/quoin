@@ -83,6 +83,27 @@ allow = ["AGPL-3.0-or-later"]
 crate = "uluru"
 allow = ["MPL-2.0"]
 
+# mcp-oauth 0.3.1 uses the WebAuthn implementation from kanidm/webauthn-rs.
+# These exact crates are unmodified transitive packages; the applicable MPL-2.0
+# text and source/notices are included under licenses/ and THIRD-PARTY-NOTICES.md.
+# Their source files remain available from the crates.io packages recorded in
+# Cargo.lock. Keep these as per-crate exceptions, not a broad allow-list entry.
+[[licenses.exceptions]]
+crate = "base64urlsafedata"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
 # `quire-code-parse` (agent-ix/quire-code-rs) is AGPL-3.0-or-later, the same
 # licence quoin and quire-rs itself carry. Reached transitively for the first
 # time by PLAT-850's bump: quire-rs (PLAT-843) ports rust.rs symbol
@@ -188,6 +209,28 @@ allow-wildcard-paths = true
 # of the same crate — still fails. This concedes these resolutions, not the
 # check.
 skip = [
+    # PLAT-2369: mcp-oauth 0.3.1 requires base64 ^0.22 and sha2 ^0.11;
+    # rmcp 3.16.0's selected Streamable HTTP feature requires base64 ^0.23.
+    # Keep workspace base64 0.22.1 and sha2 0.10.9 checked; these exact upstream
+    # constrained versions cannot be unified without changing SDK versions.
+    { crate = "sha2@0.11.3", reason = "PLAT-2369: required by mcp-oauth 0.3.1; workspace sha2 0.10.9 remains checked" },
+    # Version pairs introduced by the OAuth/WebAuthn/MCP transitive trees. The
+    # workspace-side versions stay checked; these upstream semver requirements
+    # cannot be unified by this repository.
+    { crate = "block-buffer@0.12.3", reason = "PLAT-2369: mcp-oauth's sha2 0.11 subtree; block-buffer 0.10.4 remains checked" },
+    { crate = "cpufeatures@0.3.1", reason = "PLAT-2369: mcp-oauth's sha2 0.11 subtree; cpufeatures 0.2.17 remains checked" },
+    { crate = "crypto-common@0.2.2", reason = "PLAT-2369: mcp-oauth's sha2 0.11 subtree; crypto-common 0.1.7 remains checked" },
+    { crate = "digest@0.11.3", reason = "PLAT-2369: mcp-oauth's sha2 0.11 subtree; digest 0.10.7 remains checked" },
+    { crate = "jiff@1.1.1", reason = "PLAT-2369: mcp-oauth dependency subtree; jiff 0.2.37 remains checked" },
+    { crate = "jiff-core@1.1.1", reason = "PLAT-2369: mcp-oauth dependency subtree; jiff-core 0.1.1 remains checked" },
+    { crate = "nom@8.0.0", reason = "PLAT-2369: WebAuthn dependency subtree; nom 7.1.3 remains checked" },
+    { crate = "pastey@0.2.3", reason = "PLAT-2369: rmcp 3.16.0 proc-macro subtree; pastey 0.1.1 remains checked" },
+    { crate = "rand@0.10.3", reason = "PLAT-2369: WebAuthn dependency subtree; rand 0.9.5 remains checked" },
+    { crate = "rand_core@0.10.1", reason = "PLAT-2369: WebAuthn dependency subtree; rand_core 0.9.5 remains checked" },
+    { crate = "synstructure@0.14.0", reason = "PLAT-2369: WebAuthn proc-macro subtree; synstructure 0.13.2 remains checked" },
+    { crate = "thiserror@1.0.69", reason = "PLAT-2369: upstream OAuth/MCP dependency subtree; thiserror 2.0.20 remains checked" },
+    { crate = "thiserror-impl@1.0.69", reason = "PLAT-2369: upstream OAuth/MCP dependency subtree; thiserror-impl 2.0.20 remains checked" },
+
     # Quoin's runtime contract preserves semantic-core 0.4.3 and the common
     # and package-manifest bytes from npm. Quire's engine pin still supplies
     # the module manifest. Remove this exception when the runtime bundle migrates.
@@ -256,7 +299,7 @@ skip = [
     # by jsonschema 0.18.3 <- quire-rs <- quoin-quire, so it is the side that
     # must stay counted. 0.23.1 remains reachable only through reqwest under
     # gix-transport. Same entry, better justified.
-    { crate = "base64@0.23.1", reason = "quoin#381, gix-only: reqwest 0.13.5 -> gix-transport -> gix -> quoin-modules. 0.22.1 stays checked -- it is reached outside gix, by jsonschema 0.18.3 -> quire-rs -> quoin-quire, as well as by gix-transport and hyper-util" },
+    { crate = "base64@0.23.1", reason = "quoin#381 and PLAT-2369: reqwest 0.13.5 -> gix-transport -> gix -> quoin-modules, and rmcp 3.16.0 Streamable HTTP. 0.22.1 stays checked -- it is reached outside gix, by jsonschema 0.18.3 -> quire-rs -> quoin-quire, as well as by gix-transport and hyper-util" },
 
     # --- The typesafe-sdk entries (PLAT-837, criterion-strength lens). ---
     #
