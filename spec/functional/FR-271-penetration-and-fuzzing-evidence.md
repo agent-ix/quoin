@@ -41,8 +41,9 @@ because a later run is clean.
   `scope`, `tester`, `independent`, `startedAt`, `endedAt`, and non-empty
   `findings` fields are required. Each finding requires `findingId`,
   `vulnerabilityRef`, and `retest`; `severity` and `message` are optional.
-- `quoin evidence record --adapter cargo-fuzz|libfuzzer|afl++ --results <file>`
-  SHALL accept only the `fuzzing-evidence-v1` JSON object shown below.
+- `quoin evidence record` SHALL accept the `fuzzing-evidence-v1` JSON object
+  shown below as `--results` for the `cargo-fuzz`, `libfuzzer`, and `afl++`
+  adapters.
   `schemaVersion`, `target`, `harness`, positive `durationSeconds`, `corpus`,
   `anomalyRefs`, and `output` are required. Every `anomalyRefs` entry requires
   `artifact` and `anomalyRef`. `output` is the native tool text. cargo-fuzz and
@@ -52,8 +53,13 @@ because a later run is clean.
   and `edges_found`; `saved_crashes` SHALL equal the number of `anomalyRefs`.
 - A vulnerability or anomaly reference SHALL match the qualified syntax
   `ix://<org>/<repo>/spec/<path>/<ID>`: `<org>` and `<repo>` are non-empty
-  single segments; `<path>` is one or more non-empty path segments; `<ID>` is
-  an uppercase document identifier such as `FR-271` or `ANOM-12`. A syntactically
+  single segments; each path segment SHALL start with an ASCII letter or digit
+  and contain only ASCII letters, digits, `.`, `_`, or `-`, and SHALL NOT be
+  `.` or `..`; `<path>` is one or more such segments. `<ID>` SHALL be an
+  uppercase document kind starting with a letter, followed by uppercase
+  letters/digits, a hyphen, and one or more digits, such as `FR-271` or
+  `ANOM-12`. Query strings, fragments and surrounding whitespace are invalid.
+  A syntactically
   valid reference remains an authored link even when it points to a foreign or
   currently absent document. Quoin does not resolve links. Malformed references
   are refused both on adapter intake and when decoding stored scans.
@@ -73,6 +79,7 @@ because a later run is clean.
 | FR-271-AC-4 | The stored scan and `evidence record` response expose typed security-test metadata and links; the JSON verification report exposes them under `securityTests`, and the human report displays each test and its linked records. | Integration |
 | FR-271-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, and empty or unsupported reports are refused before a scan or binding is written. | Test |
 | FR-271-AC-6 | Each adapter accepts text and returns parsed records without invoking an operating-system process or accessing files or networks. | Inspection |
+| FR-271-AC-7 | `quoin evidence record --help` states the versioned envelope names and required fields; this requirement provides complete example envelopes for both input types. | Test |
 
 ## Input examples
 
@@ -113,14 +120,31 @@ because a later run is clean.
       "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-1"
     }
   ],
-  "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\\nTest unit written to artifacts/crash-1"
+  "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\nTest unit written to artifacts/crash-1"
 }
 ```
 
-The AFL++ `output` value is the complete relevant native `fuzzer_stats`
-excerpt, for example `saved_crashes : 1`, `corpus_count : 22`,
-`execs_done : 900`, and `edges_found : 90`. All four values are retained; the
-first must equal the number of linked crash artifacts.
+### Fuzzing report (AFL++)
+
+```json
+{
+  "schemaVersion": "fuzzing-evidence-v1",
+  "target": "parser::afl_target",
+  "harness": "afl++",
+  "durationSeconds": 900,
+  "corpus": "ix://agent-ix/quoin/spec/evidence/corpus/CORPUS-2",
+  "anomalyRefs": [
+    {
+      "artifact": "queue/crash-2",
+      "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-2"
+    }
+  ],
+  "output": "saved_crashes : 1\ncorpus_count : 22\nexecs_done : 900\nedges_found : 90"
+}
+```
+
+All four native AFL++ values are retained; `saved_crashes` must equal the
+number of linked crash artifacts.
 
 ## Dependencies
 

@@ -16,8 +16,8 @@ use super::FindingResult;
 use crate::error::EvidenceError;
 use crate::timestamp::parse_timestamp;
 use crate::types::{
-    CoverageMetric, Finding, FuzzCrashEvidence, PenTestFindingEvidence, RetestState,
-    SecurityTestEvidence,
+    Finding, FuzzCrashEvidence, FuzzMetric, PenTestFindingEvidence, RetestState,
+    SecurityTestEvidence, qualified_spec_reference,
 };
 
 #[derive(Deserialize)]
@@ -71,10 +71,11 @@ pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
             .len()
             != document.scope.len()
         || blank(&document.tester)
+        || document.findings.is_empty()
     {
         return Err(refused(
             "pen-test",
-            "scope and tester must be non-empty and scope entries distinct",
+            "scope, tester, and at least one finding are required; scope entries must be distinct",
         ));
     }
     let started = parse_timestamp(&document.started_at);
@@ -90,7 +91,7 @@ pub fn parse_pen_test(raw: &str) -> Result<FindingResult, EvidenceError> {
     let mut seen = std::collections::BTreeSet::new();
     for report in document.findings {
         if blank(&report.finding_id)
-            || !qualified_ref(&report.vulnerability_ref)
+            || !qualified_spec_reference(&report.vulnerability_ref)
             || !seen.insert(report.finding_id.clone())
         {
             return Err(refused(
@@ -162,7 +163,7 @@ fn parse_fuzz_envelope(raw: &str, adapter: &'static str) -> Result<FuzzDocument,
     let mut artifacts = std::collections::BTreeSet::new();
     if document.anomaly_refs.iter().any(|link| {
         blank(&link.artifact)
-            || !qualified_ref(&link.anomaly_ref)
+            || !qualified_spec_reference(&link.anomaly_ref)
             || !artifacts.insert(link.artifact.as_str())
     }) {
         return Err(refused(
@@ -199,28 +200,25 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
     let mut coverage = None;
     let mut artifacts = Vec::new();
     for line in document.output.lines() {
-        if line.contains("cov:") && line.contains("ft:") {
-            let values = tokens(line);
-            if let (Some(cov), Some(features)) = (
-                values
-                    .get("cov")
-                    .and_then(|value| value.parse::<u64>().ok()),
-                values.get("ft").and_then(|value| value.parse::<u64>().ok()),
-            ) {
-                coverage = Some(vec![metric("edges", cov), metric("features", features)]);
-            }
+        if line.contains("cov:") || line.contains("ft:") {
+            let (cov, features) = libfuzzer_progress(line)?;
+            coverage = Some(vec![metric("edges", cov), metric("features", features)]);
         }
-        if let Some((_, artifact)) = line.split_once("Test unit written to ") {
+        if line.contains("Test unit written to") {
+            let Some(artifact) = line.strip_prefix("Test unit written to ") else {
+                return Err(refused("libfuzzer", "malformed Test unit written to line"));
+            };
             let artifact = artifact.trim();
-            if !artifact.is_empty() {
-                artifacts.push(artifact.to_owned());
+            if artifact.is_empty() {
+                return Err(refused("libfuzzer", "malformed Test unit written to line"));
             }
+            artifacts.push(artifact.to_owned());
         }
     }
     let coverage = coverage
         .ok_or_else(|| refused("libfuzzer", "output has no libFuzzer cov/ft progress row"))?;
     let findings = linked_crashes(&artifacts, &document.anomaly_refs, "libfuzzer")?;
-    Ok(fuzz_result(tool, document, findings, coverage))
+    Ok(fuzz_result(tool, document, findings, coverage, Vec::new()))
 }
 
 /// Parse an AFL++ `fuzzer_stats` document carried in a campaign envelope.
@@ -247,17 +245,15 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
             .and_then(|value| value.parse::<u64>().ok())
             .ok_or_else(|| refused("afl++", format!("fuzzer_stats has no valid {key}")))
     };
-    let crashes = read_count("unique_crashes")?;
-    let crashes = usize::try_from(crashes)
-        .map_err(|_| refused("afl++", "unique_crashes exceeds supported count"))?;
-    if crashes != document.anomaly_refs.len() {
-        return Err(refused(
-            "afl++",
-            "unique_crashes does not match anomalyRefs",
-        ));
+    let saved_crashes = read_count("saved_crashes")?;
+    let crash_count = usize::try_from(saved_crashes)
+        .map_err(|_| refused("afl++", "saved_crashes exceeds supported count"))?;
+    if crash_count != document.anomaly_refs.len() {
+        return Err(refused("afl++", "saved_crashes does not match anomalyRefs"));
     }
+    let corpus_count = read_count("corpus_count")?;
+    let execs_done = read_count("execs_done")?;
     let edges = read_count("edges_found")?;
-    let paths = read_count("paths_total")?;
     let findings = document
         .anomaly_refs
         .iter()
@@ -267,15 +263,27 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
             finding
         })
         .collect();
-    let coverage = vec![metric("edges", edges), metric("paths", paths)];
-    Ok(fuzz_result("afl++", document, findings, coverage))
+    let coverage = vec![metric("edges_found", edges)];
+    let execution_metrics = vec![
+        metric("saved_crashes", saved_crashes),
+        metric("corpus_count", corpus_count),
+        metric("execs_done", execs_done),
+    ];
+    Ok(fuzz_result(
+        "afl++",
+        document,
+        findings,
+        coverage,
+        execution_metrics,
+    ))
 }
 
 fn fuzz_result(
     tool: &'static str,
     document: FuzzDocument,
     findings: Vec<Finding>,
-    coverage: Vec<CoverageMetric>,
+    coverage: Vec<FuzzMetric>,
+    execution_metrics: Vec<FuzzMetric>,
 ) -> FindingResult {
     let crashes = document.anomaly_refs;
     FindingResult {
@@ -290,8 +298,49 @@ fn fuzz_result(
             duration_seconds: document.duration_seconds,
             corpus: document.corpus,
             coverage,
+            execution_metrics,
             crashes,
         }),
+    }
+}
+
+fn libfuzzer_progress(line: &str) -> Result<(u64, u64), EvidenceError> {
+    let mut words = line.split_ascii_whitespace();
+    let Some(iteration) = words.next().and_then(|word| word.strip_prefix('#')) else {
+        return Err(refused("libfuzzer", "malformed libFuzzer progress line"));
+    };
+    if iteration.is_empty() || iteration.parse::<u64>().is_err() {
+        return Err(refused("libfuzzer", "malformed libFuzzer progress line"));
+    }
+    let mut cov = None;
+    let mut features = None;
+    while let Some(word) = words.next() {
+        let Some((key, inline_value)) = word.split_once(':') else {
+            continue;
+        };
+        if key != "cov" && key != "ft" {
+            continue;
+        }
+        let value = if inline_value.is_empty() {
+            words.next().unwrap_or("")
+        } else {
+            inline_value
+        };
+        let parsed = value
+            .parse::<u64>()
+            .map_err(|_| refused("libfuzzer", "malformed libFuzzer progress line"))?;
+        let destination = if key == "cov" {
+            &mut cov
+        } else {
+            &mut features
+        };
+        if destination.replace(parsed).is_some() {
+            return Err(refused("libfuzzer", "duplicate libFuzzer progress field"));
+        }
+    }
+    match (cov, features) {
+        (Some(cov), Some(features)) => Ok((cov, features)),
+        _ => Err(refused("libfuzzer", "malformed libFuzzer progress line")),
     }
 }
 
@@ -345,17 +394,11 @@ fn tokens(line: &str) -> BTreeMap<&str, &str> {
     values
 }
 
-fn metric(name: &str, value: u64) -> CoverageMetric {
-    CoverageMetric {
+fn metric(name: &str, value: u64) -> FuzzMetric {
+    FuzzMetric {
         name: name.to_owned(),
         value,
     }
-}
-
-fn qualified_ref(value: &str) -> bool {
-    value
-        .strip_prefix("ix://")
-        .is_some_and(|target| !blank(target) && target.trim() == target)
 }
 
 fn blank(value: &str) -> bool {

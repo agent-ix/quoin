@@ -161,7 +161,7 @@ fn recording_warning(
 
 /// The finding-shaped half of [`record`]: write the scan, then bind what it
 /// discharges unless the scan was vacuous.
-#[implements("FR-271-AC-4")]
+#[implements("FR-271-AC-4", "FR-271-AC-7")]
 fn record_scan(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::FindingAdapter,
@@ -181,6 +181,9 @@ fn record_scan(
     if let Some(reported) = result.tool.as_deref()
         && reported != request.tool
         && Some(reported) != tool_name(&request.tool)
+        && !adapter.tools.iter().any(|alias| {
+            reported == adapter.name && request.tool.to_ascii_lowercase().contains(alias)
+        })
     {
         return Err(CoreError::new(
             CoreErrorCode::Refused,

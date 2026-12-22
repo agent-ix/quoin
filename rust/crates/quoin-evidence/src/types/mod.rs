@@ -37,8 +37,9 @@ pub use run::{
     MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome, RunEntry,
     RunRecord, Survivor,
 };
+pub(crate) use scan::qualified_spec_reference;
 pub use scan::{
-    CoverageMetric, Finding, FindingRecord, FuzzCrashEvidence, PenTestFindingEvidence, RetestState,
+    Finding, FindingRecord, FuzzCrashEvidence, FuzzMetric, PenTestFindingEvidence, RetestState,
     SecurityTestEvidence,
 };
 pub use trust::{

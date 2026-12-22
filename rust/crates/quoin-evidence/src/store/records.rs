@@ -24,6 +24,7 @@ use crate::store::codec::{canonical_bytes_of, decode};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
     FindingRecord, MockInspectionRecord, RunRecord, STORE_SCHEMA_VERSION, SecurityTestEvidence,
+    qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -210,6 +211,16 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
     let Some(evidence) = &record.security_test else {
         return Ok(());
     };
+    let rule_ids = record
+        .findings
+        .iter()
+        .map(|finding| finding.rule_id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let finding_paths = record
+        .findings
+        .iter()
+        .filter_map(|finding| finding.path.as_deref())
+        .collect::<std::collections::BTreeSet<_>>();
     match evidence {
         SecurityTestEvidence::PenTest {
             scope,
@@ -232,27 +243,28 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                     (Some(start), Some(end)) if start < end
                 )
                 || findings.len() != record.findings.len()
+                || rule_ids.len() != record.findings.len()
             {
                 return Err(invalid(
                     "scan record",
                     "securityTest.penTest: incomplete context, invalid date order, or finding count mismatch",
                 ));
             }
-            let mut ids = std::collections::BTreeSet::new();
-            for finding in findings {
-                if finding.finding_id.trim().is_empty()
-                    || !finding.vulnerability_ref.starts_with("ix://")
-                    || !ids.insert(&finding.finding_id)
-                    || !record
-                        .findings
-                        .iter()
-                        .any(|scan_finding| scan_finding.rule_id == finding.finding_id)
-                {
-                    return Err(invalid(
-                        "scan record",
-                        "securityTest.penTest.findings: invalid or unmatched vulnerability link",
-                    ));
-                }
+            let ids = findings
+                .iter()
+                .map(|finding| finding.finding_id.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            if ids.len() != findings.len()
+                || ids != rule_ids
+                || findings.iter().any(|finding| {
+                    finding.finding_id.trim().is_empty()
+                        || !qualified_spec_reference(&finding.vulnerability_ref)
+                })
+            {
+                return Err(invalid(
+                    "scan record",
+                    "securityTest.penTest.findings: invalid or unmatched vulnerability link",
+                ));
             }
         }
         SecurityTestEvidence::Fuzzing {
@@ -261,10 +273,10 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
             duration_seconds,
             corpus,
             coverage,
+            execution_metrics,
             crashes,
         } => {
             let mut metric_names = std::collections::BTreeSet::new();
-            let mut artifacts = std::collections::BTreeSet::new();
             if target.trim().is_empty()
                 || harness.trim().is_empty()
                 || *duration_seconds == 0
@@ -274,26 +286,69 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                     metric.name.trim().is_empty() || !metric_names.insert(&metric.name)
                 })
                 || crashes.len() != record.findings.len()
+                || finding_paths.len() != record.findings.len()
             {
                 return Err(invalid(
                     "scan record",
                     "securityTest.fuzzing: incomplete context, duplicate metric, or crash count mismatch",
                 ));
             }
-            for crash in crashes {
-                if crash.artifact.trim().is_empty()
-                    || !crash.anomaly_ref.starts_with("ix://")
-                    || !artifacts.insert(&crash.artifact)
-                    || !record
-                        .findings
+            let metric_names = execution_metrics
+                .iter()
+                .map(|metric| metric.name.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            if metric_names.len() != execution_metrics.len()
+                || execution_metrics
+                    .iter()
+                    .any(|metric| metric.name.trim().is_empty())
+            {
+                return Err(invalid(
+                    "scan record",
+                    "securityTest.fuzzing.executionMetrics: empty or duplicate metric name",
+                ));
+            }
+            let execution_values = execution_metrics
+                .iter()
+                .map(|metric| (metric.name.as_str(), metric.value))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let coverage_names = coverage
+                .iter()
+                .map(|metric| metric.name.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            let afl_tool = record.tool.to_ascii_lowercase();
+            if (afl_tool.contains("afl++")
+                || afl_tool.contains("afl-fuzz")
+                || afl_tool.contains("aflplusplus"))
+                && (coverage_names.len() != 1
+                    || !coverage_names.contains("edges_found")
+                    || ["saved_crashes", "corpus_count", "execs_done"]
                         .iter()
-                        .any(|finding| finding.path.as_deref() == Some(crash.artifact.as_str()))
-                {
-                    return Err(invalid(
-                        "scan record",
-                        "securityTest.fuzzing.crashes: invalid or unmatched anomaly link",
-                    ));
-                }
+                        .any(|name| !execution_values.contains_key(name))
+                    || execution_values
+                        .get("saved_crashes")
+                        .and_then(|count| usize::try_from(*count).ok())
+                        != Some(crashes.len()))
+            {
+                return Err(invalid(
+                    "scan record",
+                    "securityTest.fuzzing: AFL++ native metrics are missing or saved_crashes does not match crash links",
+                ));
+            }
+            let crash_paths = crashes
+                .iter()
+                .map(|crash| crash.artifact.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            if crash_paths.len() != crashes.len()
+                || crash_paths != finding_paths
+                || crashes.iter().any(|crash| {
+                    crash.artifact.trim().is_empty()
+                        || !qualified_spec_reference(&crash.anomaly_ref)
+                })
+            {
+                return Err(invalid(
+                    "scan record",
+                    "securityTest.fuzzing.crashes: invalid or unmatched anomaly link",
+                ));
             }
         }
     }

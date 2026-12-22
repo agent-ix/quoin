@@ -379,7 +379,10 @@ fn json_report(
     // Present only under `--class-policy` (FR-160-AC-1).
     if let (Some(object), Some(class)) = (output.as_object_mut(), report.get("classReport")) {
         object.insert("classReport".to_owned(), class.clone());
-        object.insert("unclassified".to_owned(), serde_json::json!(unassigned(class)));
+        object.insert(
+            "unclassified".to_owned(),
+            serde_json::json!(unassigned(class)),
+        );
         object.insert(
             "classIndependence".to_owned(),
             report.get("classIndependence").cloned().unwrap_or_default(),
