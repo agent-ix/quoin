@@ -186,12 +186,25 @@ impl Wind {
         self.write(path, &text.replace(from, to));
     }
 
-    /// Remove every row of one table of an export.
-    fn clear(&self, path: &str, table: &str) {
+    /// Set one field of an export.
+    fn set(&self, path: &str, field: &str, value: Value) {
         let text = fs::read(self.path(path)).expect("export");
         let mut export: Value = serde_json::from_slice(&text).expect("export JSON");
-        export[table] = json!([]);
+        export[field] = value;
         self.write(path, &export.to_string());
+    }
+
+    /// Let the policy record map a second role, which has no grant.
+    fn map_visitor(&self) {
+        self.write(
+            "facility/spec/ROLE-visitor.md",
+            "---\nid: ROLE-visitor\ntitle: Visitor\ntype: role\nobject: role\n---\n",
+        );
+        self.edit(
+            RECORD,
+            "  roles:\n",
+            "  roles:\n    ROLE-visitor: Wind::Role::\"visitor\"\n",
+        );
     }
 
     fn quoin(&self) -> Command {
@@ -507,17 +520,7 @@ fn question_cases() -> Vec<Case> {
         ("a grant was added", Box::new(grant_dispatch), DIFFER),
         (
             "a role was added",
-            Box::new(|wind| {
-                wind.write(
-                    "facility/spec/ROLE-visitor.md",
-                    "---\nid: ROLE-visitor\ntitle: Visitor\ntype: role\nobject: role\n---\n",
-                );
-                wind.edit(
-                    RECORD,
-                    "  roles:\n",
-                    "  roles:\n    ROLE-visitor: Wind::Role::\"visitor\"\n",
-                );
-            }),
+            Box::new(|wind| wind.map_visitor()),
             DIFFER,
         ),
         (
@@ -741,7 +744,7 @@ fn holder_cases() -> Vec<Case> {
             "the partial directory lists no member",
             Box::new(|wind| {
                 wind.edit(DIRECTORY, "\"complete\"", "\"partial\"");
-                wind.clear(DIRECTORY, "memberships");
+                wind.set(DIRECTORY, "memberships", json!([]));
             }),
             INCOMPLETE,
         ),
@@ -757,7 +760,7 @@ fn holder_cases() -> Vec<Case> {
         ),
         (
             "no grant names the asset",
-            Box::new(|wind| wind.clear(DATABASE, "grants")),
+            Box::new(|wind| wind.set(DATABASE, "grants", json!([]))),
             &["asset_not_in_exports"],
         ),
     ]
@@ -839,6 +842,126 @@ fn every_missing_or_doubtful_input_is_a_named_gap() {
     assert_eq!(seen, declared, "each declared gap has a case");
 }
 
+#[trace("FR-279-AC-8")]
+#[test]
+fn two_roles_of_one_environment_refer_to_one_listed_comparison() {
+    let wind = Wind::new();
+    wind.map_visitor();
+    wind.generate();
+    let report = wind.report();
+    let asked: Vec<_> = list(&report["rows"])
+        .iter()
+        .filter(|row| row["verb"] == "dispatch")
+        .collect();
+    assert_eq!(asked.len(), 2);
+    assert_ne!(asked[0]["role"], asked[1]["role"]);
+    let listed: Vec<_> = list(&report["comparisons"])
+        .iter()
+        .filter(|comparison| comparison["environment"] == asked[0]["environment"])
+        .collect();
+    assert_eq!(listed.len(), 1);
+    for row in asked {
+        assert_eq!(row["comparisons"], json!([listed[0]["id"]]));
+    }
+}
+
+const CHILD: &str = "ix://example/wind-access/CHILD";
+const THIRD: &str = "ix://example/wind-access/THIRD";
+
+/// The groups of the directory: `DIAGNOSTICS` and those inside it.
+fn members(edges: &[(&str, &str)]) -> Value {
+    let row = |(index, (group, member)): (usize, &(&str, &str))| {
+        json!({
+            "id": format!("member-{index}"), "group": group, "member": member,
+            "effective_at": "2026-12-01T00:00:00Z"
+        })
+    };
+    edges.iter().enumerate().map(row).collect()
+}
+
+/// An approved record of the nested group, with this tenant field.
+fn approve_child(wind: &Wind, tenant: &str) {
+    wind.write(
+        "access/spec/CHILD.md",
+        &format!(
+            "---\nid: CHILD\ntitle: Child\ntype: access_group\nobject: access_group\n{tenant}---\n"
+        ),
+    );
+}
+
+/// The case, its memberships, the tenant field of the approved record of the
+/// nested group, the holders and the gaps.
+type Nested<'a> = (
+    &'a str,
+    &'a [(&'a str, &'a str)],
+    Option<&'a str>,
+    &'a [&'a str],
+    &'a [&'a str],
+);
+
+#[trace("FR-279-AC-9")]
+#[test]
+fn a_nested_group_gives_the_role_by_the_rules_of_effective_access() {
+    const INCOMPLETE: &[&str] = &["role_holders_incomplete"];
+    const GROUP: &str = "ix://example/wind-access/DIAGNOSTICS";
+    let complete = Wind::new();
+    let nested = [(GROUP, CHILD), (CHILD, VENDOR)];
+    let cases: [Nested<'_>; 7] = [
+        (
+            "approved",
+            &nested,
+            Some("tenant: north-reach\n"),
+            &[VENDOR],
+            &[],
+        ),
+        ("only exported", &nested, None, &[VENDOR], &[]),
+        (
+            "of another tenant",
+            &nested,
+            Some("tenant: south-reach\n"),
+            &[],
+            &["no_role_holder"],
+        ),
+        ("without a tenant", &nested, Some(""), &[VENDOR], INCOMPLETE),
+        ("without rows", &nested[..1], None, &[], INCOMPLETE),
+        (
+            "without rows, beside a person",
+            &[(GROUP, CHILD), (GROUP, VENDOR)],
+            None,
+            &[VENDOR],
+            INCOMPLETE,
+        ),
+        (
+            "an account without a record",
+            &[(GROUP, THIRD), (GROUP, VENDOR)],
+            None,
+            &[THIRD, VENDOR],
+            &[],
+        ),
+    ];
+    for (name, edges, tenant, people, gaps) in cases {
+        let wind = complete.copy();
+        wind.set(DIRECTORY, "memberships", members(edges));
+        // VENDOR has an approved record; THIRD is known by its account only.
+        wind.set(
+            DIRECTORY,
+            "accounts",
+            json!([{ "principal": THIRD, "kind": "person", "status": "active" }]),
+        );
+        if let Some(tenant) = tenant {
+            approve_child(&wind, tenant);
+        }
+        let row = &wind.report()["rows"][0];
+        let listed: Vec<_> = list(&row["holders"])
+            .iter()
+            .map(|holder| &holder["principal"])
+            .collect();
+        assert_eq!(listed, people, "{name}");
+        let gaps: BTreeSet<&str> = gaps.iter().copied().collect();
+        assert_eq!(names(&row["gaps"]), gaps, "{name}");
+    }
+}
+
 #[trace("FR-279-AC-4", "FR-279-AC-6", "FR-279-AC-10")]
 #[test]
 fn an_unusable_request_gives_no_report() {
@@ -890,6 +1013,23 @@ fn an_unusable_request_gives_no_report() {
             }),
         ),
         (
+            "observed before the text of the earlier point",
+            Box::new(|wind| {
+                wind.request["deployed"]["observed_at"] = json!("2026-12-21T09:54:59Z");
+            }),
+        ),
+        (
+            "an export of wind-iam",
+            Box::new(|wind| {
+                let text = fs::read(wind.path("exports/database-11.json")).expect("export");
+                wind.write("exports/iam.json", &String::from_utf8_lossy(&text));
+                wind.set("exports/iam.json", "export_id", json!("iam"));
+                wind.set("exports/iam.json", "source_authority", json!("wind-iam"));
+                let exports = wind.request["exports"].as_array_mut();
+                exports.expect("exports").push(json!("exports/iam.json"));
+            }),
+        ),
+        (
             "previously_deployed needs a previous point",
             without(&["previous"]),
         ),
@@ -904,7 +1044,9 @@ fn an_unusable_request_gives_no_report() {
         assert!(output.stdout.is_empty(), "{reason}");
         assert!(message.contains(reason), "{reason}: {message}");
     }
-    // An observation at its point is accepted.
-    complete.request["deployed"]["observed_at"] = json!(NOW);
-    assert_eq!(complete.report()["rows"][0]["gaps"], json!([]));
+    // An observation at its point is accepted, and one text seen for both points.
+    for observed_at in [NOW, "2026-12-21T09:55:00Z"] {
+        complete.request["deployed"]["observed_at"] = json!(observed_at);
+        assert_eq!(complete.report()["rows"][0]["gaps"], json!([]));
+    }
 }

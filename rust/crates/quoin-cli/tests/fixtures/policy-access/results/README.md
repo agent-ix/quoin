@@ -23,5 +23,6 @@ engineering-assurance cedar-analysis --questions questions/question-set.json --r
 
 The wind example of the documentation has no data classification, no role and no
 role assignment. The records here add them for the test. The category
-`personal` of `CLASS-T7` is not true of a turbine: the Security module has no
-category for an operational asset yet.
+`personal` of `CLASS-T7` is not true of a turbine. The category for an
+operational asset, `physical_operation`, is released in spec-objects-security
+v0.28.0. The module version of these fixtures does not have it yet.

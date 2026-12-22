@@ -161,25 +161,23 @@ fn timestamp(value: &Value) -> Option<OffsetDateTime> {
     }
 }
 
-/// Whether an assignment gives its role to a subject now, by the date and
-/// tenant rules of an operational path.
+/// Whether an assignment is active, by the date rule of an operational path.
 #[implements("FR-279-AC-9")]
-pub(super) fn holds_role(
-    walk: &Walk<'_>,
-    assignment: &Address,
-    subject: &Address,
-    as_of: OffsetDateTime,
-) -> CandidateOutcome {
+pub(super) fn active(record: Option<&Record>, as_of: OffsetDateTime) -> CandidateOutcome {
     let mut assessment = Assessment::new(CandidateOutcome::Allow);
-    match walk.corpus.record(assignment) {
+    match record {
         Some(record) => assessment.validity(record, as_of),
         None => assessment.unknown(Reason::InvalidTime),
     }
-    if let Some(record) = walk.corpus.record(subject)
-        && record.kind() == Some("access_group")
-    {
-        assessment.tenant(record, &walk.request.scope);
-    }
+    assessment.outcome
+}
+
+/// Whether access can pass through an approved group, by the tenant rule of an
+/// operational path.
+#[implements("FR-279-AC-9")]
+pub(crate) fn group_in_tenant(group: &Record, tenant: &str) -> CandidateOutcome {
+    let mut assessment = Assessment::new(CandidateOutcome::Allow);
+    assessment.tenant(group, tenant);
     assessment.outcome
 }
 

@@ -22,7 +22,7 @@
         "resource_type_level", "no_field_level_statement", "granted_access_not_analysed",
         "other_policy_files_not_analysed", "deployed_schema_not_compared",
         "cedar_role_membership_not_observed", "comparison_revisions_not_bound",
-        "comparison_covers_every_role"
+        "comparison_covers_every_role", "assignment_scope_not_applied"
       ]
     }
   },

@@ -20,7 +20,8 @@ pub use types::{
     Reason, read_address, read_limits,
 };
 
-use self::policy::{Conditions, Policy, has_approvals, holds_role, permission_verb};
+pub(crate) use self::policy::group_in_tenant;
+use self::policy::{Conditions, Policy, active, has_approvals, permission_verb};
 use self::walk::{
     APPROVAL, ASSET, ASSIGNMENT_SCOPE, ASSIGNMENT_SUBJECT, DELEGATE, DELEGATION_SCOPE,
     DELEGATION_SOURCE, GRANT_RECIPIENT, GRANT_SCOPE, RESOURCE, SUBJECTS, Walk, administration,
@@ -65,21 +66,21 @@ fn instant(request: &AccessRequest) -> Result<OffsetDateTime, AccessError> {
 }
 
 /// The subjects that approved assignments give one role.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RoleSubjects {
+pub(crate) struct RoleSubjects {
     /// Principals and groups, those of an unknown assignment included.
-    pub subjects: BTreeSet<Address>,
+    pub(crate) subjects: BTreeSet<Address>,
     /// Whether every assignment is decided and the search was exhaustive.
-    pub complete: bool,
+    pub(crate) complete: bool,
 }
 
-/// Find the subjects of one role at the instant and tenant of `request`. The
-/// seed of its query and the asset scope of an assignment are not used.
+/// Find the subjects of one role at the instant of `request`. The seed of its
+/// query, the tenant of a group and the asset scope of an assignment are not
+/// used.
 ///
 /// # Errors
 /// Returns an error for an invalid instant or a path request Quire declines.
 #[implements("FR-279-AC-9")]
-pub fn role_subjects(
+pub(crate) fn role_subjects(
     corpus: &Corpus,
     request: &AccessRequest,
     role: &Address,
@@ -92,21 +93,21 @@ pub fn role_subjects(
         && walk.truncation.is_empty();
     let mut subjects = BTreeSet::new();
     for assignment in &assignments {
-        let mut named = walk
+        let named: Vec<_> = walk
             .supports
             .get(assignment)
             .into_iter()
             .flatten()
-            .filter_map(|path| path.hops.last())
-            .peekable();
-        complete &= named.peek().is_some();
-        for hop in named {
-            match holds_role(&walk, assignment, &hop.reached, as_of) {
-                CandidateOutcome::Inapplicable => continue,
-                CandidateOutcome::Allow => (),
-                CandidateOutcome::Deny | CandidateOutcome::Unknown => complete = false,
-            }
-            subjects.insert(hop.reached.clone());
+            .filter_map(|path| Some(path.hops.last()?.reached.clone()))
+            .collect();
+        let outcome = active(corpus.record(assignment), as_of);
+        complete &= !named.is_empty()
+            && matches!(
+                outcome,
+                CandidateOutcome::Allow | CandidateOutcome::Inapplicable
+            );
+        if outcome != CandidateOutcome::Inapplicable {
+            subjects.extend(named);
         }
     }
     Ok(RoleSubjects { subjects, complete })

@@ -21,7 +21,8 @@ use quoin_evidence::{EvidenceError, EvidenceSource, SuiteId};
 use quoin_quire::paths::{Address, Corpus, Coverage, Record, UtcTime};
 
 use crate::effective_access::{
-    AccessError, AccessQuery, AccessReport, Action, Decision, role_subjects,
+    AccessError, AccessQuery, AccessReport, Action, CandidateOutcome, Decision, group_in_tenant,
+    role_subjects,
 };
 use crate::entitlement_snapshots::{
     Comparison as DriftRequest, DriftReport, History, PointReport, SnapshotError, SourceKind,
@@ -138,6 +139,15 @@ pub fn report<'a>(inputs: &Inputs<'a>, plan: QuestionPlan) -> Result<PolicyAcces
         })
     };
     let set = QuestionSet::parse(staged(QUESTION_SET_FILE)?)?;
+    if let Some(source) = inputs
+        .history
+        .unexpected_source(inputs.entitlements.sources)
+    {
+        return Err(PolicyAccessError::Invalid(format!(
+            "an export of {} ({:?}) is not of one of the sources",
+            source.source_authority, source.source_kind
+        )));
+    }
     let mut unmatched = Vec::new();
     let mut policy = statement(inputs, staged(STAGED_POLICY)?)?;
     if !same_questions(plan, inputs.files)? {
@@ -231,6 +241,14 @@ fn statement(inputs: &Inputs<'_>, analysed: &[u8]) -> Result<PolicyStatement> {
             ));
         }
     };
+    if let (Some(now), Some(before)) = (&now, &before)
+        && now.observation.observed_at < before.observation.observed_at
+    {
+        return Err(PolicyAccessError::Invalid(format!(
+            "deployed policy {}: it was observed before the text of the earlier point",
+            now.observation.file
+        )));
+    }
     let fresh = |seen: Option<&Deployed>| seen.is_some_and(|text| !text.stale);
     let text_change = if !fresh(now.as_ref()) || !fresh(before.as_ref()) {
         gaps.insert(if request.previous.is_some() {
@@ -459,7 +477,7 @@ impl<'a> Inputs<'a> {
 
 /// The people that approved assignments give a role at one point, and whether
 /// the list is complete. The selected directory exports replace each group by
-/// its members.
+/// its members. They also say which unapproved subjects are people.
 fn people(
     approved: &Corpus,
     report: &PointReport<'_>,
@@ -467,16 +485,15 @@ fn people(
 ) -> Result<(BTreeSet<Address>, bool)> {
     let assigned = role_subjects(approved, &report.approved.request, role)?;
     let mut complete = assigned.complete;
-    let mut groups = BTreeSet::new();
+    let (mut groups, mut accounts) = (BTreeSet::new(), BTreeSet::new());
     for source in &report.sources {
         if source.source.source_kind == SourceKind::Directory {
             complete &= source.coverage == Coverage::Complete;
         }
-        let rows = source
-            .snapshot
-            .iter()
-            .flat_map(|export| &export.memberships);
-        groups.extend(rows.map(|row| &row.group));
+        if let Some(export) = source.snapshot {
+            groups.extend(export.memberships.iter().map(|row| &row.group));
+            accounts.extend(export.accounts.iter().map(|row| &row.principal));
+        }
     }
     let mut people = BTreeSet::new();
     let mut seen = BTreeSet::new();
@@ -485,13 +502,22 @@ fn people(
         if !seen.insert(subject.clone()) {
             continue;
         }
-        let kind = approved.record(&subject).and_then(Record::kind);
+        let record = approved.record(&subject);
+        let kind = record.and_then(Record::kind);
         if groups.contains(&subject) || kind == Some("access_group") {
+            let tenant = &report.approved.request.scope;
+            match record.map(|group| group_in_tenant(group, tenant)) {
+                Some(CandidateOutcome::Inapplicable) => continue,
+                None | Some(CandidateOutcome::Allow) => (),
+                Some(CandidateOutcome::Deny | CandidateOutcome::Unknown) => complete = false,
+            }
             let edges = report.membership_origins.iter();
             let members = edges.filter(|edge| edge.group == subject);
             open.extend(members.map(|edge| edge.member.clone()));
-        } else {
+        } else if kind == Some("principal") || accounts.contains(&subject) {
             people.insert(subject);
+        } else {
+            complete = false;
         }
     }
     Ok((people, complete))

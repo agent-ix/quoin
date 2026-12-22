@@ -182,7 +182,8 @@ pub struct Comparison {
     pub from: String,
     /// The later revision, as its caller wrote it.
     pub to: String,
-    /// How the permitted requests changed, when the run established it.
+    /// How the permitted requests changed, `unchanged` included, when the run
+    /// established it.
     pub change: Option<ChangeImpact>,
     /// The recorded answer.
     pub analysis: Answer,
@@ -277,7 +278,7 @@ pub enum Gap {
     NoResult,
     /// The run did not establish an answer.
     NoVerdict,
-    /// No comparison states a change for the environment.
+    /// No run established how the environment changed.
     NoComparison,
     /// The role or the asset is not exactly one record.
     UnresolvedRecord,
@@ -301,4 +302,5 @@ pub(super) const LIMITS: &[&str] = &[
     "cedar_role_membership_not_observed",
     "comparison_revisions_not_bound",
     "comparison_covers_every_role",
+    "assignment_scope_not_applied",
 ];
