@@ -1217,7 +1217,7 @@ fn tc_2472_operator_review_isolated_from_inherited_git_config() {
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "tc_2472_operator_review_bundle_binds_the_canonical_review_to_its_own_signer",
+            "tc_2472_wind_fixture::tc_2472_operator_review_bundle_binds_the_canonical_review_to_its_own_signer",
             "--test-threads=4",
         ])
         .env(

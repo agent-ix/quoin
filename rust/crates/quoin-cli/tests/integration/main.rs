@@ -46,6 +46,7 @@ mod tc_fr034_sarif_record;
 mod tc_fr048_assurance_record_cli;
 mod tc_fr048_record_assurance;
 mod tc_fr069_conformance_record;
+mod tc_fr099_validator_parity;
 mod tc_fr112_npm_update;
 mod tc_graph_command;
 mod tc_ix_config_root;

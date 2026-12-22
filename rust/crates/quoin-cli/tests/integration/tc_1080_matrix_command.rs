@@ -581,7 +581,7 @@ fn statuses(matrix: &Value) -> BTreeMap<String, String> {
 /// A passing binding with a mock inspection, a binding whose run is missing
 /// and no binding at all read as three distinct statuses in one matrix, and
 /// agree with what `quoin evidence audit` reports for the same tree.
-#[trace("FR-115-AC-6", "FR-115-AC-14")]
+#[trace("FR-040-AC-21", "FR-115-AC-6", "FR-115-AC-14")]
 #[test]
 fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
     let fixture = populated();
@@ -602,6 +602,24 @@ fn tc_1080_200_a_real_store_yields_bound_stale_and_undischarged() {
         serde_json::from_str(&fixture.ok(&["evidence", "audit", "--module", ".", "--json"]))
             .unwrap();
     assert_eq!(audit["healthy"], serde_json::json!(["FR-001-AC-1"]));
+    let owner = &matrix["requirements"][0];
+    assert_eq!(owner["id"], "FR-001");
+    let bound = &owner["criteria"][0];
+    assert_eq!(bound["id"], "FR-001-AC-1");
+    let binding = &bound["evidence_detail"]["bindings"][0];
+    assert_eq!(binding["suite"], "unit");
+    let file = binding["run"]["file"].as_str().expect("bound run location");
+    assert_eq!(file, "runs/unit/2026-01-01T00~3A00~3A00Z.json");
+    let run: Value = serde_json::from_slice(
+        &std::fs::read(fixture.repo().join("spec/evidence").join(file))
+            .expect("retained run for the binding"),
+    )
+    .expect("retained run is JSON");
+    assert_eq!(binding["run"]["tool"], run["tool"]);
+    assert_eq!(
+        run["entries"][0]["traceIds"],
+        serde_json::json!(["FR-001-AC-1"])
+    );
     let mut from_audit: Vec<(String, String)> = audit["findings"]
         .as_array()
         .unwrap()
@@ -955,23 +973,73 @@ fn tc_1080_201_renders_markdown_and_canonical_json_deterministically() {
 #[trace("FR-205-AC-5")]
 #[test]
 fn formalization_records_do_not_change_matrix_coverage() {
-    let fixture = repository(MODULE);
+    let fixture = populated();
     let args = ["matrix", "--module", ".", "--json"];
     let before: Value = serde_json::from_str(&fixture.ok(&args)).expect("matrix JSON");
     assert_eq!(
-        statuses(&before).get("FR-001-AC-1").map(String::as_str),
-        Some("undischarged")
+        statuses(&before),
+        BTreeMap::from([
+            ("FR-001-AC-1".to_owned(), "bound".to_owned()),
+            ("FR-001-AC-2".to_owned(), "stale".to_owned()),
+            ("FR-001-AC-3".to_owned(), "undischarged".to_owned()),
+        ])
     );
     fixture.write(
         "spec/evidence/formalization-records.json",
         r#"[
           {"criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-1"},"state":"eligible"},
           {"criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-2"},"state":"eligible"},
-          {"criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-3"},"state":"eligible"}
+          {
+            "criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-3"},
+            "state":"proved",
+            "clause_address":{
+              "package_identity":"fixture",
+              "criterion_id":{"obligation_declaration":"acceptance-criterion","scoped_document":"spec/FR-001-example.md","criterion_id":"FR-001-AC-3"},
+              "clause_id":"proof-1",
+              "source_span":{
+                "start":{"source":{"document":"fixture.qsl","revision":1},"line":1,"column":1,"byte_offset":0},
+                "end":{"source":{"document":"fixture.qsl","revision":1},"line":1,"column":2,"byte_offset":1}
+              }
+            }
+          }
         ]"#,
     );
     let after: Value = serde_json::from_str(&fixture.ok(&args)).expect("matrix JSON with records");
     assert_eq!(after["requirements"], before["requirements"]);
+}
+
+#[trace("FR-115-AC-29")]
+#[test]
+fn matrix_only_lists_requirement_documents_under_spec() {
+    let fixture = repository(MODULE);
+    for (path, id) in [
+        ("skills/FR-002-example.md", "FR-002"),
+        ("docs/FR-003-example.md", "FR-003"),
+        ("tests/fixtures/FR-004-example.md", "FR-004"),
+    ] {
+        fixture.write(path, &SPEC.replace("FR-001", id));
+    }
+    let matrix: Value = serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"]))
+        .expect("matrix JSON");
+    let requirements = matrix["requirements"].as_array().expect("requirements");
+    assert_eq!(requirements.len(), 1, "{matrix}");
+    assert_eq!(requirements[0]["id"], "FR-001");
+    assert!(statuses(&matrix).contains_key("FR-001-AC-1"), "{matrix}");
+}
+
+#[trace("FR-065-CON-4")]
+#[test]
+fn unselected_change_assurance_records_do_not_change_the_evidence_audit() {
+    let fixture = populated();
+    let args = ["evidence", "audit", "--module", ".", "--json"];
+    let before = fixture.ok(&args);
+    let audit: Value = serde_json::from_str(&before).expect("audit JSON");
+    assert_eq!(audit["healthy"], serde_json::json!(["FR-001-AC-1"]));
+    fixture.write(
+        "spec/evidence/change-assurance/records/unselected/1.json",
+        r#"{"record_type":"change_assurance","record_id":"unselected"}"#,
+    );
+    assert_eq!(fixture.ok(&args), before);
 }
 
 /// The CLI JSON render forwards Quire's unbacked claim diagnostics without

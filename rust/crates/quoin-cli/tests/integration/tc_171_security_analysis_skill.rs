@@ -17,12 +17,10 @@
 //! under `tests/fixtures/security-analysis` is committed and checked here: it
 //! validates with `quire validate`, every mapping resolves to a clause of an
 //! installed clause set, and the review records the gaps as findings. The owning
-//! modules are read in place or from the checkouts next to this repository;
-//! nothing of them is copied here. Each variable follows the convention of the
-//! existing tests that read the same module: `SPEC_OBJECTS_SECURITY_DIR` names the
-//! `spec_objects_security` module directory (as in `tc_1515_soup_promote`) and
-//! `SPEC_ARTIFACTS_PROCESS_DIR` names the repository root (as in
-//! `tc_136_anomaly_command`). Validation needs `quire` on `PATH`.
+//! modules are read in place, with the other vocabulary providers from the
+//! installed registry. `SPEC_OBJECTS_SECURITY_DIR` names a security checkout or
+//! module directory, and `SPEC_ARTIFACTS_PROCESS_DIR` names the process checkout.
+//! Validation needs the default modules installed and `quire` on `PATH`.
 //!
 //! FR-172-AC-3 and FR-172-AC-4 need a live skill run over a synthetic licensed
 //! pack; they are demonstration scenarios (`TC-EV-061`, `TC-EV-062` in
@@ -33,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ix_trace_rs::trace;
+use quoin_modules::IxHome;
 use serde_json::Value;
 
 fn repo_root() -> PathBuf {
@@ -110,13 +109,35 @@ fn process_module() -> PathBuf {
     dir
 }
 
-fn validate(module: &Path, file: &Path) {
-    let output = Command::new("quire")
-        .args(["validate", "--module"])
-        .arg(module)
-        .arg(file)
-        .output()
-        .expect("quire on PATH");
+fn validation_modules() -> Vec<PathBuf> {
+    let configured_home = std::env::var("IX_HOME").ok();
+    let system_home = std::env::var_os("HOME").map(PathBuf::from);
+    let modules = IxHome::resolve(configured_home.as_deref(), system_home.as_deref()).modules_dir();
+    let mut roots = BTreeMap::new();
+    for entry in std::fs::read_dir(&modules).unwrap_or_else(|error| {
+        panic!(
+            "installed vocabulary modules at {}: {error}",
+            modules.display()
+        )
+    }) {
+        let entry = entry.expect("installed module directory entry");
+        if entry.path().join("manifest.yaml").is_file() {
+            let root = entry.path().canonicalize().expect("installed module root");
+            roots.insert(entry.file_name(), root);
+        }
+    }
+    roots.insert("spec-objects-security".into(), security_module());
+    roots.insert("spec-artifacts-process".into(), process_module());
+    roots.into_values().collect()
+}
+
+fn validate(modules: &[PathBuf], file: &Path) {
+    let mut command = Command::new("quire");
+    command.arg("validate");
+    for module in modules {
+        command.arg("--module").arg(module);
+    }
+    let output = command.arg(file).output().expect("quire on PATH");
     assert!(
         output.status.success(),
         "{}: {}",
@@ -306,7 +327,7 @@ fn skill_text_writes_typed_artifacts_and_no_section_19() {
 #[trace("FR-171-AC-2")]
 #[test]
 fn shipped_templates_and_examples_validate() {
-    let module = security_module();
+    let modules = validation_modules();
     let assets = skill_dir().join("assets");
     let files = md_files(&assets);
     assert_eq!(
@@ -315,7 +336,7 @@ fn shipped_templates_and_examples_validate() {
         "template and example for control and scope_exclusion"
     );
     for file in files {
-        validate(&module, &file);
+        validate(&modules, &file);
     }
 }
 
@@ -445,17 +466,17 @@ fn every_cited_nist_and_asvs_id_is_a_clause_of_the_cited_release() {
 #[test]
 fn expected_fixture_output_validates_and_every_mapping_resolves() {
     let expected = fixture().join("expected");
-    let security = security_module();
+    let modules = validation_modules();
     let controls = md_files(&expected.join("spec/security"));
     assert_eq!(controls.len(), 4, "three controls and one scope_exclusion");
     for file in &controls {
-        validate(&security, file);
+        validate(&modules, file);
     }
     for file in md_files(&fixture().join("repo/spec/components")) {
-        validate(&security, &file);
+        validate(&modules, &file);
     }
     for file in md_files(&expected.join("reviews")) {
-        validate(&process_module(), &file);
+        validate(&modules, &file);
     }
 
     let requirement_ids: BTreeSet<String> = md_files(&fixture().join("repo/spec/functional"))
