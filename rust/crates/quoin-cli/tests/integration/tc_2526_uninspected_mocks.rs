@@ -374,7 +374,11 @@ fn an_older_inspection_is_not_evaluated_until_the_command_runs_again() {
     fixture.inspect(&["--timestamp", "2026-12-22T00:00:04Z"]);
     let report = fixture.audit();
     assert_eq!(report["healthy"], json!(["FR-001-AC-3"]));
-    assert_eq!(report["findings"][0]["kind"], "mocked-confirmation");
+    let findings = report["findings"].as_array().unwrap();
+    let mut mocked = findings
+        .iter()
+        .filter(|finding| finding["kind"] == "mocked-confirmation");
+    assert_eq!(mocked.next().unwrap()["obligation"], "FR-001-AC-2");
 }
 
 #[trace("FR-032-AC-38")]
