@@ -967,8 +967,10 @@ fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), crit
         .expect("a shipped result");
     let at = |day: u8| format!("2026-03-{day:02}T00:00:00Z");
     let mut result: Value = serde_json::from_str(text).expect("JSON");
-    result["period"] = json!({ "start": at(days.0), "end": at(days.1) });
-    result["covered_until"] = json!(at(days.1));
+    let members = result.as_object_mut().expect("an object");
+    let period = json!({ "start": at(days.0), "end": at(days.1) });
+    members.insert("period".to_owned(), period);
+    members.insert("covered_until".to_owned(), json!(at(days.1)));
     let contracts = Contracts::load().expect("the schemas compile");
     let result = read_result(&contracts, result.to_string().as_bytes()).expect("a valid result");
     let key = SessionKey {
