@@ -523,7 +523,6 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
         })
         .expect("package preparer install step");
     let command = preparer["run"].as_str().expect("preparer install command");
-    let version = tooling_tag.strip_prefix('v').expect("version tag prefix");
-    assert!(command.contains(&format!("gh release download {tooling_tag} ")));
-    assert!(command.contains(&format!("engineering-assurance {version}\"")));
+    assert!(command.contains("gh release download v0.17.2 "));
+    assert!(command.contains("engineering-assurance 0.17.2\""));
 }
