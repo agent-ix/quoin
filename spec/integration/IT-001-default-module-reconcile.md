@@ -27,7 +27,7 @@ path-source fixtures.
 The component under test is `quoin`'s reconcile path (`ensureDefaultModules`,
 backed by `@agent-ix/ts-plugin-kit`). The external dependency is the set of GitHub
 repositories declared as `git-subdir` sources in `default-modules.yaml`. The
-integration exercised is a git checkout of each module's default branch into
+integration exercised is a git checkout of each module's `ref` into
 `<config-root>/filament/modules`.
 
 ## Preconditions
@@ -38,8 +38,8 @@ present with its sources.
 
 ## Inputs
 
-The committed `default-modules.yaml` manifest — ten modules, each a `git-subdir`
-source with no `ref`.
+The committed `default-modules.yaml` manifest: each module a `git-subdir` source
+with a release tag as its `ref`.
 
 ## Test Procedure
 
@@ -49,9 +49,9 @@ Each step performs one discrete action and has its own success criterion.
 list`).
    - IT-001-SC-01: each declared module is materialized under
      `<config-root>/filament/modules/<name>/` with a readable `manifest.yaml` at
-     the default branch's head.
+     its `ref`.
 2. Inspect the assembled catalog.
-   - IT-001-SC-02: the catalog lists all ten default modules and resolves a
+   - IT-001-SC-02: the catalog lists every default module and resolves a
      known type (for example `FR`) to `spec-artifacts-iso`.
 3. Remove network access and repeat the catalog access.
    - IT-001-SC-03: the command succeeds with no git or network activity and
