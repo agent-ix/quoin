@@ -657,7 +657,10 @@ fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> 
     let mut table_started = false;
     for line in record.lines() {
         let trimmed = line.trim();
-        if fence_line(trimmed, &mut fence) {
+        if fence_line(line, &mut fence) {
+            continue;
+        }
+        if is_indented_code(line) {
             continue;
         }
         if trimmed.starts_with("## ") {
@@ -698,7 +701,14 @@ fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> 
 }
 
 fn fence_line(line: &str, fence: &mut Option<(char, usize)>) -> bool {
-    let line = line.trim_start();
+    let indentation = line
+        .chars()
+        .take_while(|character| *character == ' ')
+        .count();
+    if indentation > 3 || line.starts_with('\t') {
+        return fence.is_some();
+    }
+    let line = line.trim_start_matches(' ');
     let Some(marker @ ('`' | '~')) = line.chars().next() else {
         return fence.is_some();
     };
@@ -720,6 +730,10 @@ fn fence_line(line: &str, fence: &mut Option<(char, usize)>) -> bool {
         None => *fence = Some((marker, run_length)),
     }
     true
+}
+
+fn is_indented_code(line: &str) -> bool {
+    line.starts_with("    ") || line.starts_with("\t")
 }
 
 /// Notice rows sent at or after `at`, so an update counts only once its
@@ -784,8 +798,14 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
     for line in record.lines() {
         let trimmed = line.trim();
         let was_fenced = fence.is_some();
-        if fence_line(trimmed, &mut fence) {
+        if fence_line(line, &mut fence) {
             if (separator_seen && !was_fenced) || (header.is_some() && !separator_seen) {
+                break;
+            }
+            continue;
+        }
+        if is_indented_code(line) {
+            if header.is_some() || separator_seen {
                 break;
             }
             continue;
@@ -823,7 +843,7 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
             separator_seen = cells.len() == header.as_ref().map_or(0, |columns| columns.len())
                 && cells.iter().all(|cell| {
                     let divider = cell.trim().trim_matches(':');
-                    divider.len() >= 3 && divider.chars().all(|character| character == '-')
+                    !divider.is_empty() && divider.chars().all(|character| character == '-')
                 });
             if !separator_seen {
                 break;
@@ -878,9 +898,10 @@ fn split_markdown_cells(line: &str) -> Vec<String> {
     let mut consecutive_backslashes = 0;
     let mut collected = characters.collect::<Vec<_>>();
     if collected.last() == Some(&'|') {
-        let preceding_backslashes = collected[..collected.len() - 1]
+        let preceding_backslashes = collected
             .iter()
             .rev()
+            .skip(1)
             .take_while(|character| **character == '\\')
             .count();
         if preceding_backslashes % 2 == 0 {
@@ -1093,6 +1114,10 @@ mod tests {
         let escaped_rows = notice_rows(escaped_pipe);
         assert_eq!(escaped_rows.len(), 2);
         assert_eq!(escaped_rows[0].recipient, "Coordinator CSIRT | ENISA");
+        let single_dash = "## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n| - | - | - | - | - | - |\n| Real | ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1 |\n";
+        assert_eq!(notice_rows(single_dash).len(), 1);
+        let indented_code_table = "## Notices\n\n    | Stage | Recipient | Kind | Due | Sent | Reference |\n    |---|---|---|---|---|---|\n    | Fake | ENISA | regulator | due | 2026-12-01T20:00Z | EXAMPLE |\n";
+        assert!(notice_rows(indented_code_table).is_empty());
         assert!(notice_rows("# INC\n").is_empty());
     }
 }
