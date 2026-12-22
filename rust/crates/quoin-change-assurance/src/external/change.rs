@@ -25,18 +25,24 @@ pub struct ItemChange {
     before_digest: Option<String>,
     after_digest: Option<String>,
     proof_id: ProofId,
+    authorization_id: Option<String>,
 }
 
 impl ItemChange {
+    #[implements("FR-273-AC-2", "FR-273-AC-7")]
     fn read(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
         let fields = Fields::read(value, SUBJECT, "external_configuration.changes")?;
-        fields.exact(&[
+        let mut allowed = vec![
             "item_id",
             "kind",
             "before_digest",
             "after_digest",
             "proof_id",
-        ])?;
+        ];
+        if fields.optional("authorization_id").is_some() {
+            allowed.push("authorization_id");
+        }
+        fields.exact(&allowed)?;
         let before_digest = optional_digest(fields, "before_digest")?;
         let after_digest = optional_digest(fields, "after_digest")?;
         if before_digest == after_digest {
@@ -45,17 +51,23 @@ impl ItemChange {
                 "external_configuration change must differ",
             ));
         }
+        let authorization_id = fields
+            .optional("authorization_id")
+            .map(|_| parse_authorization_id(fields.text("authorization_id")?))
+            .transpose()?;
         Ok(Self {
             item_id: qualified_id(fields, "item_id")?,
             kind: ItemKind::read(fields)?,
             before_digest,
             after_digest,
             proof_id: ProofId::parse(fields.text("proof_id")?, SUBJECT, "proof_id")?,
+            authorization_id,
         })
     }
 
+    #[implements("FR-273-AC-7")]
     fn to_json(&self) -> JsonValue {
-        object(vec![
+        let mut members = vec![
             ("item_id", JsonValue::string(&self.item_id)),
             ("kind", JsonValue::string(self.kind.as_str())),
             (
@@ -69,7 +81,11 @@ impl ItemChange {
                     .map_or(JsonValue::Null, JsonValue::string),
             ),
             ("proof_id", JsonValue::string(self.proof_id.as_str())),
-        ])
+        ];
+        if let Some(authorization_id) = &self.authorization_id {
+            members.push(("authorization_id", JsonValue::string(authorization_id)));
+        }
+        object(members)
     }
 
     /// The affected item's qualified identity.
@@ -101,6 +117,33 @@ impl ItemChange {
     pub const fn proof_id(&self) -> &ProofId {
         &self.proof_id
     }
+
+    /// The external authorization request identifier linked to this item.
+    #[must_use]
+    pub fn authorization_id(&self) -> Option<&str> {
+        self.authorization_id.as_deref()
+    }
+
+    #[implements("FR-273-AC-8")]
+    fn without_authorization(&self) -> Self {
+        let mut change = self.clone();
+        change.authorization_id = None;
+        change
+    }
+}
+
+#[implements("FR-273-AC-7")]
+fn parse_authorization_id(text: &str) -> Result<String, ChangeAssuranceError> {
+    if !text.is_empty()
+        && text.len() <= 256
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"@._:/+-".contains(&byte))
+    {
+        Ok(text.to_owned())
+    } else {
+        Err(malformed(SUBJECT, "authorization_id"))
+    }
 }
 
 fn optional_digest(fields: Fields<'_>, name: &str) -> Result<Option<String>, ChangeAssuranceError> {
@@ -120,7 +163,7 @@ pub struct ExternalConfiguration {
 }
 
 impl ExternalConfiguration {
-    #[implements("FR-273-AC-2", "FR-273-AC-5")]
+    #[implements("FR-273-AC-2", "FR-273-AC-5", "FR-273-AC-7")]
     pub(crate) fn read(
         value: &JsonValue,
         definition: &Definition,
@@ -182,6 +225,7 @@ impl ExternalConfiguration {
         })
     }
 
+    #[implements("FR-273-AC-7")]
     pub(crate) fn to_json(&self) -> Result<JsonValue, ChangeAssuranceError> {
         Ok(object(vec![
             ("prior", self.prior.to_json()?),
@@ -209,6 +253,19 @@ impl ExternalConfiguration {
     #[must_use]
     pub fn changes(&self) -> &[ItemChange] {
         &self.changes
+    }
+
+    #[implements("FR-273-AC-8")]
+    pub(crate) fn without_authorization_references(&self) -> Self {
+        Self {
+            prior: self.prior.clone(),
+            candidate: self.candidate.clone(),
+            changes: self
+                .changes
+                .iter()
+                .map(ItemChange::without_authorization)
+                .collect(),
+        }
     }
 
     #[implements("FR-273-AC-2")]

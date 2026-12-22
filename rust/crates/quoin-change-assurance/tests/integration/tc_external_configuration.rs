@@ -20,8 +20,9 @@ use quoin_change_assurance::external::BaselineManifest;
 use quoin_change_assurance::records::record_bytes;
 use quoin_change_assurance::schemas::{CHANGE_ASSURANCE_RECORD_V2, VERIFICATION_RECEIPT_V2};
 use quoin_change_assurance::{
-    Outcome, Reason, RetainedChangeRecord, VerificationInput, VerificationReceipt,
-    prepare_change_record, record_digest, verify_change_assurance, verify_receipt,
+    Outcome, ProofId, Reason, RetainedChangeRecord, Subject, VerificationInput,
+    VerificationReceipt, external_authorization_subject_digest, prepare_change_record,
+    record_digest, verify_change_assurance, verify_receipt,
 };
 use quoin_jsonschema::SchemaValidator;
 use quoin_store::{JsonValue, canonical_bytes, parse_strict_json};
@@ -348,6 +349,74 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
             duplicate["external_configuration"]["changes"][0][key].clone();
         assert!(prepare_change_record(&native(&duplicate)).is_err(), "{key}");
     }
+}
+
+#[trace("FR-273-AC-7", "FR-273-AC-8")]
+#[test]
+fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof() {
+    let (mut input, mut observation) = with_item(false);
+    let mut body = wire(input.record.document());
+    body["external_configuration"]["changes"][0]["authorization_id"] = json!("request-ot-42");
+    let record = prepare_change_record(&native(&body)).unwrap();
+    let bytes = record_bytes(&record).unwrap();
+    let retained = parse_strict_json(&bytes).unwrap();
+    assert_eq!(
+        retained["external_configuration"]["changes"][0]["authorization_id"].as_str(),
+        Some("request-ot-42")
+    );
+    input.record = RetainedChangeRecord::from_bytes(&bytes).unwrap();
+    observation["record_digest"] = json!(input.record.digest());
+    set_observation(&mut input, &observation);
+    let current_digest = input.record.digest().to_owned();
+    approve(&mut input, &current_digest);
+    assert_eq!(
+        check(&input).external_configuration.unwrap().check.outcome,
+        Outcome::Valid
+    );
+    let too_long = "r".repeat(257);
+    for invalid_id in ["", "request with spaces", too_long.as_str()] {
+        let mut invalid = body.clone();
+        invalid["external_configuration"]["changes"][0]["authorization_id"] = json!(invalid_id);
+        assert!(
+            prepare_change_record(&native(&invalid)).is_err(),
+            "{invalid_id:?}"
+        );
+    }
+
+    let proof_id = ProofId::parse("proof-1", Subject::Record, "proof_id").unwrap();
+    let subject = external_authorization_subject_digest(&record, DEVICE, &proof_id)
+        .unwrap()
+        .unwrap();
+    let mut changed_authorization = wire(&record.to_json().unwrap());
+    changed_authorization["external_configuration"]["changes"][0]["authorization_id"] =
+        json!("request-ot-43");
+    let changed_authorization = prepare_change_record(&native(&changed_authorization)).unwrap();
+    assert_eq!(
+        Some(subject.as_str()),
+        external_authorization_subject_digest(&changed_authorization, DEVICE, &proof_id)
+            .unwrap()
+            .as_deref()
+    );
+
+    let mut changed_reference = wire(&record.to_json().unwrap());
+    changed_reference["external_configuration"]["candidate"]["revision"] = json!(3);
+    let changed = prepare_change_record(&native(&changed_reference)).unwrap();
+    let changed_subject = external_authorization_subject_digest(&changed, DEVICE, &proof_id)
+        .unwrap()
+        .unwrap();
+    assert_ne!(subject, changed_subject);
+
+    assert!(
+        external_authorization_subject_digest(&record, OTHER, &proof_id)
+            .unwrap()
+            .is_none()
+    );
+    let other_proof = ProofId::parse("proof-other", Subject::Record, "proof_id").unwrap();
+    assert!(
+        external_authorization_subject_digest(&record, DEVICE, &other_proof)
+            .unwrap()
+            .is_none()
+    );
 }
 
 fn add_proof_evidence(input: &mut VerificationInput, proof: &str, observation: &Value) {
