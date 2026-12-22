@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/PermissionFrontmatter.json",
+  "type": "object",
+  "properties": {
+    "verb": {
+      "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.4/Identifier.json"
+    },
+    "tenant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resource": {
+      "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.4/SemanticId.json"
+    },
+    "relationships": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "required": [
+    "verb"
+  ],
+  "unevaluatedProperties": {},
+  "anyOf": [
+    {
+      "required": [
+        "resource"
+      ]
+    },
+    {
+      "required": [
+        "relationships"
+      ],
+      "properties": {
+        "relationships": {
+          "contains": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "acts_on"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

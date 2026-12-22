@@ -103,7 +103,8 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
 pub struct MatrixBuilt {
     /// The `matrix.build` response.
     pub response: Response,
-    /// The diagnostics of the `auditor.audit` step.
+    /// The diagnostics of the `auditor.audit` step and of the evidence read,
+    /// which name each damaged policy analysis.
     pub audit_diagnostics: Vec<Diagnostic>,
 }
 
@@ -167,19 +168,18 @@ fn build_with_limit(
             .ok_or_else(|| "quire.coverage did not return obligations".to_owned())?,
     )
     .map_err(|error| format!("quire.coverage obligations are malformed: {error}"))?;
-    let (analysis, design_coverage, design_errors, retained) =
-        match crate::analysis_evidence::compute_for_matrix(
-            repo,
-            options.module_paths(),
-            &audited.store_inputs,
-            &obligations,
-            host,
-        ) {
-            Ok(computed) => computed,
-            Err(Failure::Refused(response)) => return Ok(Built::Declined(response)),
-            Err(Failure::Message(message)) => return Err(message),
-        };
-    let evidence_report = serde_json::to_value(&analysis.report)
+    let analysis = match crate::analysis_evidence::compute_for_matrix(
+        repo,
+        options.module_paths(),
+        &audited.store_inputs,
+        &obligations,
+        host,
+    ) {
+        Ok(computed) => computed,
+        Err(Failure::Refused(response)) => return Ok(Built::Declined(response)),
+        Err(Failure::Message(message)) => return Err(message),
+    };
+    let evidence_report = serde_json::to_value(&analysis.outcome.report)
         .map_err(|error| format!("analysis evidence report is malformed: {error}"))?;
     let mut request = serde_json::Map::new();
     request.insert(
@@ -194,7 +194,7 @@ fn build_with_limit(
         request.insert("coverage".to_owned(), coverage.clone());
     }
     // Display the design rows from the same Quire result as the analysis items.
-    request.insert("design_coverage".to_owned(), design_coverage);
+    request.insert("design_coverage".to_owned(), analysis.design);
     request.insert(
         "parented_target_groups".to_owned(),
         audited
@@ -215,22 +215,26 @@ fn build_with_limit(
             .map_err(|error| format!("the binding graph is malformed: {error}"))?;
     request.insert(
         "runs".to_owned(),
-        serde_json::to_value(quoin_assurance::matrix::bounded_runs(&bindings, &retained))
-            .map_err(|error| format!("the retained runs are malformed: {error}"))?,
+        serde_json::to_value(quoin_assurance::matrix::bounded_runs(
+            &bindings,
+            &analysis.runs,
+        ))
+        .map_err(|error| format!("the retained runs are malformed: {error}"))?,
     );
     keep_spec_documents(&mut request);
     let request = serde_json::Value::Object(request);
     ensure_request_size(&request, request_limit, has_limit_flag)?;
     let response = invoke("matrix.build", &request)?;
     let mut diagnostics = audited.response.diagnostics;
-    diagnostics.extend(design_errors.into_iter().map(|error| Diagnostic {
+    diagnostics.extend(analysis.diagnostics);
+    diagnostics.extend(analysis.design_errors.into_iter().map(|error| Diagnostic {
         code: "design-matrix-partial".to_owned(),
         message: format!(
             "quire-rs dropped a design relation while retaining valid matrix entries: {error}"
         ),
         context: BTreeMap::default(),
     }));
-    diagnostics.extend(unadmitted_observations(&retained)?);
+    diagnostics.extend(unadmitted_observations(&analysis.runs)?);
     Ok(Built::Matrix(MatrixBuilt {
         response,
         audit_diagnostics: diagnostics,

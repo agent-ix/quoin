@@ -12,8 +12,8 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
-    AdapterSelection, matches_declared_tool, refuse_artifact, refuse_policy, select_adapter,
-    select_finding_adapter,
+    AdapterSelection, CEDAR_ANALYSIS, check_cedar_selection, matches_declared_tool,
+    refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
@@ -89,6 +89,8 @@ pub fn record(
         adapter: request.adapter.as_deref(),
         tool: Some(request.tool.as_str()),
     };
+    check_cedar_selection(selection).map_err(|e| map_error(&e, op))?;
+    refuse_cedar_discharges(&request, op)?;
     let host = host(capabilities, op)?;
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
     // default, so a scan that fell through here would be parsed as entries and
@@ -316,6 +318,21 @@ fn refuse_finding_inputs(
         .with_context("op", op));
     }
     Ok(())
+}
+
+/// A policy-analysis result names what each question discharges, so a stated id
+/// has nowhere to go.
+#[implements("FR-276-AC-11")]
+fn refuse_cedar_discharges(request: &RecordRequest, op: &'static str) -> Result<(), CoreError> {
+    if request.adapter.as_deref() != Some(CEDAR_ANALYSIS) || request.discharges.is_empty() {
+        return Ok(());
+    }
+    Err(CoreError::new(
+        CoreErrorCode::BadRequest,
+        format!("discharges_not_supported: the {CEDAR_ANALYSIS} adapter takes no --discharges"),
+    )
+    .with_context("op", op)
+    .with_context("refusal", "discharges_not_supported"))
 }
 
 /// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).

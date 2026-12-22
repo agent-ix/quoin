@@ -19,6 +19,7 @@ mod agent_eval;
 mod audit_script;
 mod cargo_deny;
 mod cargo_mutants;
+mod cedar_analysis;
 mod contract_conformance;
 mod differential_report;
 mod entries;
@@ -36,6 +37,10 @@ pub use agent_eval::parse_agent_eval;
 pub use audit_script::parse_audit_script;
 pub use cargo_deny::parse_cargo_deny;
 pub use cargo_mutants::parse_cargo_mutants;
+pub use cedar_analysis::{
+    CEDAR_ANALYSIS, HOLDS_MEANING, HOLDS_SCOPE, check_cedar_selection, parse_cedar_analysis,
+};
+pub(crate) use cedar_analysis::{open_entries, policy_entries, read_result};
 pub use contract_conformance::{PROTOCOL, parse_contract_conformance};
 pub use differential_report::{
     build_approved_claim_selection, build_approved_formal_rule_selection,
@@ -97,7 +102,8 @@ pub struct AdapterResult {
     /// (agent-ix/quoin#114). The field exists for an external adapter for a
     /// single-purpose tool that legitimately knows.
     pub evidence_kind: Option<String>,
-    /// A closed allowlisted projection retained beside a differential report run.
+    /// The document retained beside the run: a closed allowlisted projection of
+    /// a differential report, or the complete policy-analysis result.
     pub analysis_projection: Option<serde_json::Value>,
 }
 

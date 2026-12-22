@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/AuthorizationPolicyTraceBinding.json",
+  "type": "object",
+  "properties": {
+    "role_id": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/NonWhitespaceText.json"
+    },
+    "asset_id": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/NonWhitespaceText.json"
+    },
+    "verb": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/NonWhitespaceText.json"
+    },
+    "principal_type": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityTypeName.json"
+    },
+    "action": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityUid.json"
+    },
+    "resource_type": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityTypeName.json"
+    },
+    "trace_ids": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/NonWhitespaceText.json"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "trace_ids"
+  ],
+  "unevaluatedProperties": {
+    "not": {}
+  },
+  "description": "Explicit trace ids for one exact authorization-analysis environment.",
+  "oneOf": [
+    {
+      "required": [
+        "role_id",
+        "asset_id",
+        "verb"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "principal_type"
+            ]
+          },
+          {
+            "required": [
+              "action"
+            ]
+          },
+          {
+            "required": [
+              "resource_type"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "principal_type",
+        "action",
+        "resource_type"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "role_id"
+            ]
+          },
+          {
+            "required": [
+              "asset_id"
+            ]
+          },
+          {
+            "required": [
+              "verb"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

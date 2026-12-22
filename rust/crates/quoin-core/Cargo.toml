@@ -22,6 +22,8 @@ workspace = true
 ix-trace-rs = { workspace = true }
 quire-canonical = { workspace = true }
 ix-cli-kit = { workspace = true }
+# The policy-analysis question set (FR-275); its reader checks what is written.
+engineering-assurance = { workspace = true, features = ["policy-analysis"] }
 quoin-assurance = { workspace = true }
 # quoin#501, the Stage 7 cutover of `src/auditor/` and `src/advisor/`. The
 # crate is `Inert` by construction — no handle, no path, no command reaches

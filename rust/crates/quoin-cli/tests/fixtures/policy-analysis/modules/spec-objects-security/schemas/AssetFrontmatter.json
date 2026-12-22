@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/AssetFrontmatter.json",
+  "type": "object",
+  "properties": {
+    "tenant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inventory_record": {
+      "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.4/SemanticId.json"
+    }
+  },
+  "unevaluatedProperties": {}
+}

@@ -28,6 +28,8 @@ workspace = true
 
 [dependencies]
 ix-trace-rs = { workspace = true }
+# The policy-analysis result document and its reader (FR-276).
+engineering-assurance = { workspace = true, features = ["policy-analysis"] }
 filament-analyze = { workspace = true }
 quoin-quire-types = { workspace = true }
 base64 = { workspace = true }
@@ -38,6 +40,7 @@ semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
+time = { workspace = true }
 uuid = { workspace = true }
 # Optional, and enabled by `quoin-schemas` through `quoin-core` rather than by
 # this crate: the derives are what let the schema generator read the boundary's TypeScript

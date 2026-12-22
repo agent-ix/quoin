@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/AuthorizationPolicyFrontmatter.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "const": "authorization_policy"
+    },
+    "object": {
+      "type": "string",
+      "const": "authorization_policy"
+    },
+    "policy_language": {
+      "type": "string",
+      "const": "cedar"
+    },
+    "policy_file": {
+      "type": "string",
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/]+(?:/[^/]+)*\\.cedar$",
+      "minLength": 1
+    },
+    "schema_file": {
+      "type": "string",
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/]+(?:/[^/]+)*\\.cedarschema(?:\\.json)?$",
+      "minLength": 1
+    },
+    "cedar_entities": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityMapping.json"
+    },
+    "question_trace_bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/AuthorizationPolicyTraceBinding.json"
+      },
+      "minItems": 1
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/AuthorizationPolicyRelationship.json"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "type",
+    "object",
+    "policy_language",
+    "policy_file",
+    "schema_file"
+  ],
+  "unevaluatedProperties": {}
+}

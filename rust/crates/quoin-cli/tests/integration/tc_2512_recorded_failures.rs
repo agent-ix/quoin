@@ -47,6 +47,9 @@ const TAGGED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn unit_case() {}\n";
 const REFUTED: &str = include_str!(
     "../../../../../tests/fixtures/evidence/differential-report-v2/agreement-refuted.json"
 );
+const VERDICTS: &str = include_str!(
+    "../../../../../tests/fixtures/evidence/policy-analysis-result-v1/six-verdicts.json"
+);
 
 struct Fixture {
     repo: tempfile::TempDir,
@@ -242,10 +245,10 @@ fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
 }
 
 /// Adapter, tool, results, extra arguments, and why nothing is named if so.
-type AdapterCase = (
+type AdapterCase<'a> = (
     &'static str,
     &'static str,
-    &'static str,
+    &'a str,
     &'static [&'static str],
     Result<(), &'static str>,
 );
@@ -256,7 +259,10 @@ type AdapterCase = (
 fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let discharges: &[&str] = &["--discharges", "FR-001-AC-1"];
     let conformance = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"f","status":"mismatch","trace_ids":["FR-001-AC-1"]}"#;
-    let cases: [AdapterCase; 9] = [
+    // Two questions about the criterion, of which one does not hold: the other
+    // does not bind it (FR-276-AC-20).
+    let analysis = VERDICTS.replace("FR-001-AC-2", "FR-001-AC-1");
+    let cases: [AdapterCase<'_>; 10] = [
         (
             "entries",
             "runner 1.0.0",
@@ -313,6 +319,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             &["--discharges", "FR-001-AC-1", "--run-kind", "analysis"],
             Ok(()),
         ),
+        ("cedar-analysis", "cedar 4.14.1", &analysis, &[], Ok(())),
         ("fsl-monitor", "fsl monitor 1.0.0", "", &[], Ok(())),
     ];
     let covered: std::collections::BTreeSet<&str> = cases.iter().map(|case| case.0).collect();

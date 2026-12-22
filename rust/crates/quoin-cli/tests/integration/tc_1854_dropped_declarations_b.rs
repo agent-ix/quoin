@@ -223,6 +223,24 @@ fn formal_rules_status_without_a_dropped_declaration_reports() {
     assert_eq!(report["protocol"], "quoin.formal-rule-status/v1");
 }
 
+#[trace("FR-276-AC-24")]
+#[test]
+fn formal_rules_coverage_names_a_damaged_policy_analysis() {
+    let formal = Formal::new();
+    formal.scope.write(
+        "spec/evidence/runs/SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json",
+        r#"{"schemaVersion":1,"suite":"SUITE-AUTHZ","tool":"cedar 4.14.1","timestamp":"2026-12-22T00:00:00Z","entries":[]}"#,
+    );
+    let coverage = formal.run("coverage");
+    let stderr = text(&coverage.stderr);
+    assert_eq!(coverage.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("damaged-policy-analysis"), "{stderr}");
+    assert!(
+        stderr.contains("SUITE-AUTHZ at 2026-12-22T00:00:00Z: "),
+        "{stderr}"
+    );
+}
+
 /// With every declaration dropped the model is empty and reads as absent; the
 /// command still names the drop, not the absent-model code QQ-1020.
 #[trace("FR-029-AC-20")]

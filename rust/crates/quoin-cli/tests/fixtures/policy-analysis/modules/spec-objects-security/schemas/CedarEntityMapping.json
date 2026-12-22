@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityMapping.json",
+  "type": "object",
+  "properties": {
+    "principal_type": {
+      "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityTypeName.json"
+    },
+    "roles": {
+      "additionalProperties": {
+        "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityUid.json"
+      },
+      "type": "object"
+    },
+    "resources": {
+      "additionalProperties": {
+        "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityTypeName.json"
+      },
+      "type": "object"
+    },
+    "actions": {
+      "additionalProperties": {
+        "$ref": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/CedarEntityUid.json"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "principal_type",
+    "roles",
+    "resources",
+    "actions"
+  ],
+  "unevaluatedProperties": {
+    "not": {}
+  },
+  "description": "Optional authored mappings from Security ids and verbs to Cedar names.",
+  "allOf": [
+    {
+      "properties": {
+        "roles": {
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "resources": {
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "actions": {
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          }
+        }
+      }
+    }
+  ]
+}
