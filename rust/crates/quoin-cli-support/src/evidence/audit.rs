@@ -1041,8 +1041,8 @@ mod tests {
 
     use super::{
         Assembly, AuditOptions, assemble_with, assemble_with_operation, command, criterion_binders,
-        independence_assessments, json_report, render_text, source_symbols, trace_bindings,
-        untagged_criteria, values, without_stale_bindings,
+        independence_assessments, is_withdrawn, json_report, render_text, source_symbols,
+        trace_bindings, untagged_criteria, values, without_stale_bindings,
     };
 
     /// Provenance: PLAT-2045.
@@ -1371,6 +1371,51 @@ mod tests {
                 {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []}
             ])
         );
+    }
+
+    /// A failing entry is withdrawn exactly when the binding of the same symbol
+    /// would be dropped, whether the test exists, is tagged or carries a path.
+    #[trace("FR-032-AC-29", "FR-030-AC-46")]
+    #[test]
+    fn a_failure_is_withdrawn_exactly_when_its_binding_is_dropped() {
+        let id = "FR-001-AC-1";
+        let (here, there) = ("tests/a.rs", "tests/b.rs");
+        let at = |paths: &[&str]| -> BTreeSet<(String, String)> {
+            let named = |path: &&str| ((*path).to_owned(), "works".to_owned());
+            paths.iter().map(named).collect()
+        };
+        let mut dropped = 0;
+        for untagged in [BTreeSet::new(), BTreeSet::from([id.to_owned()])] {
+            for source in [&[][..], &[here], &[there], &[here, there]] {
+                for bound in [&[][..], &[here], &[there]] {
+                    for path in [None, Some(here)] {
+                        let (sources, binders) = (at(source), at(bound));
+                        let binders = BTreeMap::from([(id.to_owned(), binders)]);
+                        let kept = without_stale_bindings(
+                            &serde_json::json!([{"obligation": id, "suite": "unit", "symbols": ["works"]}]),
+                            &serde_json::json!([{
+                                "schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                                "timestamp": "2026-01-01T00:00:00Z",
+                                "entries": [{"symbol": "works", "outcome": "fail", "path": path}]
+                            }]),
+                            &untagged,
+                            &sources,
+                            &binders,
+                        )
+                        .expect("bindings are filtered");
+                        let withdrawn =
+                            is_withdrawn(id, ("works", path), &untagged, &sources, &binders);
+                        assert_eq!(
+                            kept == serde_json::json!([]),
+                            withdrawn,
+                            "{untagged:?} {source:?} {bound:?} {path:?}"
+                        );
+                        dropped += usize::from(withdrawn);
+                    }
+                }
+            }
+        }
+        assert!(dropped > 0, "some case is withdrawn");
     }
 
     #[trace("FR-094-AC-3")]
