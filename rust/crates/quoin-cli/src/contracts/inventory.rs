@@ -245,7 +245,10 @@ fn candidate(path: &str) -> bool {
 fn read(repo: &Path, path: &str, entry: &git::Entry, budget: &mut usize) -> Source {
     let hint = json::format_hint(path);
     let result = git::blob(repo, entry, budget);
-    if path.ends_with(".proto") {
+    if Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "proto")
+    {
         return parsed(
             result
                 .map_err(|error| error.to_string())

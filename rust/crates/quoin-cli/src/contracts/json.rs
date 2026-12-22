@@ -4,6 +4,7 @@
 //! FR-271 OpenAPI and JSON Schema projections and local references.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use ix_trace_rs::implements;
 use serde_json::{Map, Value};
@@ -39,7 +40,10 @@ pub(super) fn parse(
     text: &str,
     hint: Option<Format>,
 ) -> Result<Option<Parsed>, String> {
-    let value: Value = if path.ends_with(".json") {
+    let is_json = Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "json");
+    let value: Value = if is_json {
         serde_json::from_str(text).map_err(|error| error.to_string())?
     } else {
         quoin_yaml::from_str_bounded(text, 64).map_err(|error| error.to_string())?
@@ -47,7 +51,7 @@ pub(super) fn parse(
     let format = hint.or_else(|| {
         if value.get("openapi").is_some() {
             Some(Format::OpenApi)
-        } else if path.ends_with(".json") && value.get("$schema").is_some() {
+        } else if is_json && value.get("$schema").is_some() {
             Some(Format::JsonSchema)
         } else {
             None
