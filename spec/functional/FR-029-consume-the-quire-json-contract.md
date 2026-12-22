@@ -94,6 +94,15 @@ schema, reads none from the network, and hashes none.
   consume the same typed model also receive the refusal. `quoin completeness`
   and `quoin validate` do not read the model.
 
+- The linked engine **SHALL** read C and C++ test sources beside its other
+  languages, so a tree that holds them is computed, not refused.
+- When the source walk of the engine warns about a file or a declaration,
+  `quoin matrix`, `quoin advise`, `quoin evidence record`,
+  `quoin evidence audit` and `quoin formal-rules coverage` **SHALL** write each
+  warning to stderr with the code `source-warning`, the text of the engine and
+  the path of the file, and the warning **SHALL NOT** change the output on
+  stdout or the exit status.
+
 ## Constraints
 
 | ID | Constraint | Type | Validation |
@@ -128,6 +137,8 @@ schema, reads none from the network, and hashes none.
 | FR-029-AC-21 | For each command named in the Behavior list, a scope with a dropped declaration exits with the `Refused` status, writes `QQ-1022` and each dropped declaration to stderr, writes nothing to stdout and writes no output document. | Test |
 | FR-029-AC-22 | The trace-tag walk behind `quoin-suite-trace`, `quoin formal-rules status`, the formal-rules declaration reader, the evidence compute, and `quoin_quire::assurance::build` each refuse with `QQ-1022` on a scope with a dropped declaration. | Test |
 | FR-029-AC-23 | For each command named in the Behavior list, the same scope without a dropped declaration exits 0 and produces that command's normal output: its report, matrix, export, record or dossier. | Test |
+| FR-029-AC-24 | A tagged C test and a tagged C++ test, under a module that declares a C and a C++ comment tag form, each count as tagged in `quoin matrix`; the same tree under a module without those forms exits 0. | Test |
+| FR-029-AC-25 | For each command named for source warnings, a tree with a source declaration the engine warns about writes `source-warning` with that file to stderr, and writes the same stdout and exit status as the warning-free tree would for the same criteria. | Test |
 
 ## Dependencies
 
