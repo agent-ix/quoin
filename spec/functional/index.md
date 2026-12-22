@@ -165,3 +165,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-272: Report pull request changes against imported and written contracts](./FR-272-report-pull-request-contract-impact.md)
 - [FR-275: Generate never-permits questions from authored authorization-policy mappings](./FR-275-generate-never-permits-questions-from-authored-policy-mappings.md)
 - [FR-276: Record policy-analysis result questions as Quoin run evidence](./FR-276-record-policy-analysis-results-as-evidence.md)
+
+- [FR-277: Record FSL monitor outcomes as Quoin run evidence](./FR-277-fsl-monitor-run-evidence.md)
