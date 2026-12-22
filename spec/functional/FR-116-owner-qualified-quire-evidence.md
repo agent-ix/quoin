@@ -335,6 +335,14 @@ qualifies nothing: for that target it yields no `qualified-record` and no
 non-qualified cause. A target whose material lists any other file is an ordinary
 inspection, is judged as before, and closes nothing.
 
+**Monitoring sessions of a criterion.** A monitoring session is no act of this
+requirement. Its run SHALL qualify nothing. While a suite of sessions of a
+criterion is not in the good state of FR-280, no act SHALL qualify the criterion,
+whatever its declared method is: the result is `unevaluated` with the
+`FR-032 audit` premise, and names the sessions. While every such suite is in a
+good state, its runs add no cause, and the acts are judged as if it were absent.
+The state comes from the function that the FR-032 audit uses.
+
 **Selected targets.** The inventory is the FR-078 `SelectedInventory` that the
 caller supplies. `quoin_quire::evidence` resolves the requested target against
 it: no match is `invalid-target`, several rows with the same rendered ID and no
@@ -418,6 +426,7 @@ qualification and no current downstream discharge.
 | FR-116-AC-25 | A contradictory pair of observations for one selection is `record-conflict`, and a missing run or doctest invocation is `unevaluated`, while a missing lane or example stays `absent` with an `unevaluated` reliance refusal beside it; neither is replaced by an aggregate pass. | Test |
 | FR-116-AC-26 | The workspace members a doctest or gate observation covers are those of `cargo metadata` at the observed commit; an observed package outside that set, or a member of the set with no observation, does not qualify. `--workspace` and `--all` cover every member; `-p` and `--exclude` select and remove packages by name; `--manifest-path` covers none unless `--workspace` or `--all` is also given. A cargo invocation with no package selection covers no package: cargo selects the default package by working directory (a root package, or the `default-members` `cargo metadata` reports, only from the workspace root), and an observation does not record where it ran, so a run must pass `--workspace`, `--all` or `-p`. | Test |
 | FR-116-AC-27 | A target whose material lists session files only gives its criterion neither a `qualified-record` nor a non-qualified cause, whatever the declared method of the criterion is and whether or not it closes a violation. With a failing finding, an empty note or no question it closes none. An attestation for the same criterion that lists a session file beside another file, or no session file, is qualified as before and closes nothing. | Test |
+| FR-116-AC-28 | A criterion with a qualifying act, once for each of the methods `Analysis`, `Inspection` and `Test`, has no `qualified-record` while a monitoring session for it recorded an open violation, is not accepted, or is the newest and no `pass`. Its cause is `unevaluated` and names the session. `quoin matrix` and `quoin formal-rules coverage` show the same. With every suite of sessions in a good state the act qualifies as it does without sessions, and a session alone never qualifies. | Test |
 
 ## Dependencies
 

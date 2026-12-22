@@ -52,8 +52,9 @@ which this requirement adopts unchanged. The predicate fields conform to the
 ## Behavior
 
 - When a user runs `quoin evidence export-test-result`, Quoin SHALL read only
-  the retained run records, `bindings.json`, the maintained suite declarations
-  at `spec/evidence/suites.md`, and the execution-provenance file. Quoin SHALL
+  the retained run records and the documents of monitoring sessions beside them,
+  `bindings.json`, the maintained suite declarations at
+  `spec/evidence/suites.md`, and the execution-provenance file. Quoin SHALL
   NOT read Git state, access the network, or spawn a process.
 - The statement SHALL contain exactly `_type`, `subject`, `predicateType` and
   `predicate`, with `_type` equal to
@@ -184,7 +185,28 @@ which this requirement adopts unchanged. The predicate fields conform to the
   more than one entry for a bound symbol, any `skip` entry warns the obligation
   unless a `fail` or `error` entry makes it stale.
 - When an obligation is not stale and every bound symbol has outcome `pass`,
-  Quoin SHALL put it in `passedTests`.
+  Quoin SHALL put it in `passedTests`, unless a suite of monitoring sessions
+  forbids it as the next items state.
+- For each required obligation Quoin SHALL evaluate the state of its suites of
+  monitoring sessions with the function that `quoin evidence audit` uses
+  ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)), over every session in the store, whether or not the
+  provenance names the suite and whether or not a session ever bound the
+  obligation. When a suite is not in a good state, Quoin SHALL NOT put the
+  obligation in `passedTests`. It goes to `failedTests` where the audit gives
+  `stale-evidence`, which is an open violation or a session that is not accepted.
+  Where the audit gives `vacuous-evidence` it goes to `warnedTests`, unless
+  another rule puts it in `failedTests`.
+- The provenance does not cover those sessions. Quoin SHALL let them take a pass
+  away and SHALL NOT let them give one. A session suite that the provenance does not name is still
+  a suite without a run for an obligation bound to it.
+- The export verifies no signature and reads no Git state (FR-185-CON-1), so it
+  cannot tell that a person closed a violation. Quoin SHALL treat every recorded
+  violation as open.
+- The predicate has no member for a reason. Quoin SHALL write one diagnostic to
+  stderr for each obligation that a monitoring session keeps out of
+  `passedTests`, with the obligation, suite, timestamp and outcome of the session.
+- When a session stops the audit because no criterion is known for it (FR-280),
+  Quoin SHALL refuse the export with `evidence_store_invalid`.
 - This export SHALL NOT define a second staleness rule.
 - Quoin SHALL sort and deduplicate the three test lists.
 - Quoin SHALL place each obligation in exactly one list.
@@ -229,6 +251,7 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-11 | Quoin verifies the maintained suite-declaration file against the signed `suiteDeclarationsSha256`; a missing or changed file refuses export. | Test |
 | FR-185-AC-12 | A valid source-workflow provenance signature, authenticated by the Engineering Assurance verifier, with matching suite-declaration digest, complete matrix, matching present run-record digests, and matching subject revision permits verdict evaluation. A signed null run digest lists affected obligations in `failedTests`; a non-null digest whose run record is missing or changed refuses export without output. Missing, malformed, or subject-mismatched provenance, a run record for the wrong suite, and a non-hex or empty matrix also refuse export. Signature and trust failures are the Engineering Assurance verifier's refusals (FR-069). Version-1 RunRecord values remain readable without acquiring revision fields. | Test |
 | FR-185-AC-13 | A provenance whose `testMatrix` is the `requirements` array `quoin matrix --json` wrote for a repository exports, and its result lists cover exactly the criterion ids of that array. | Test |
+| FR-185-AC-14 | An obligation whose provenance-bound test passes is in `failedTests` when a monitoring session recorded a violation for it or is not accepted, and in `warnedTests` when the newest session is `incomplete` or `nothing_observed`. It is never in `passedTests`. This holds when the provenance does not name the session suite and when no session ever bound the obligation, and stderr names the suite and timestamp. With only sessions in a good state, in a suite that never bound it, the obligation is in `passedTests`. A violation that a signed attestation closed still gives `failedTests`. | Test |
 
 ## Dependencies
 

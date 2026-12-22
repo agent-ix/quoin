@@ -281,6 +281,11 @@ or a mistaken `--to`, stays the newest until a session reaches further. The rule
 errs on this side on purpose. A person who has established the mistake can remove
 both files in a commit, which the history of the repository keeps.
 
+Every reader that can call a criterion passed or qualified SHALL use this one
+state: the audit, the matrix, the in-toto export
+([FR-185](./FR-185-in-toto-test-result-export.md)) and the qualification of acts
+([FR-116](./FR-116-owner-qualified-quire-evidence.md)).
+
 This rule needs a session that names the criterion. A criterion without one is
 judged as before.
 
