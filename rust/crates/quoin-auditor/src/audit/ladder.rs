@@ -16,6 +16,7 @@
 
 use std::collections::BTreeSet;
 
+use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_combinatorial::{
     Configuration, DimensionName, DimensionValue, parse_space, tway_coverage,
@@ -64,7 +65,7 @@ pub(super) fn run(
     }
 
     if bindings.is_empty() {
-        pass.findings.push(undischarged(obligation));
+        pass.findings.push(undischarged(indexed, obligation));
         return Ok(pass);
     }
     if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
@@ -206,15 +207,31 @@ fn independence_failed(
     failed
 }
 
-/// Nothing is bound to this obligation.
-fn undischarged(obligation: &Obligation) -> Finding {
+/// Nothing is bound to this obligation: it never ran, or it ran and failed.
+#[implements("FR-032-AC-22", "FR-032-AC-23")]
+fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
+    let failures: Vec<String> = indexed
+        .failures
+        .iter()
+        .filter(|failure| failure.obligation == obligation.id)
+        .map(ToString::to_string)
+        .collect();
+    let summary = if failures.is_empty() {
+        format!("no evidence is bound to {}", obligation.id)
+    } else {
+        format!(
+            "{} ran and failed, and no passing run is bound: {}",
+            obligation.id,
+            failures.join("; ")
+        )
+    };
     Finding::new(
         FindingKind::UNDISCHARGED,
         &obligation.id,
         // Medium, not high: an unwritten test is ordinary work in progress.
         // What is high is evidence that *claims* to exist and does not hold.
         Severity::medium(),
-        format!("no evidence is bound to {}", obligation.id),
+        summary,
     )
 }
 

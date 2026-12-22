@@ -150,12 +150,16 @@ fn build_with_limit(
         Assembly::Audited(audited) => audited,
         Assembly::Declined(response) => return Ok(Built::Declined(response)),
     };
-    let report = audited
+    let mut report = audited
         .response
         .payload
         .get("report")
         .cloned()
         .ok_or_else(|| "auditor.audit did not return report".to_owned())?;
+    // The matrix reads findings only; the list would count toward its request.
+    if let Some(report) = report.as_object_mut() {
+        report.remove("recordedFailures");
+    }
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited
             .coverage

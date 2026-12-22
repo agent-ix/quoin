@@ -14,7 +14,7 @@ use quoin_evidence::SuiteId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::mock_inspection::mock_inspection_input;
 use quoin_evidence::store::{
-    latest_runs, latest_scans, read_bindings, read_trust_decisions, scan_is_vacuous,
+    audit_runs, latest_scans, read_bindings, read_trust_decisions, scan_is_vacuous,
 };
 use quoin_evidence::trust::assess_trust;
 use quoin_evidence::types::Binding;
@@ -134,7 +134,7 @@ pub fn audit_inputs(
         let bindings = read_bindings(source)
             .map_err(|e| map_error(&e, op))?
             .bindings;
-        let runs = latest_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
+        let runs = audit_runs(source, &mut skipped).map_err(|e| map_error(&e, op))?;
         let scans = latest_scans(source, &mut skipped).map_err(|e| map_error(&e, op))?;
         let (mock_inspection_suites, injections) =
             mock_inspection_input(source).map_err(|e| map_error(&e, op))?;
@@ -170,7 +170,8 @@ pub fn audit_inputs(
         skipped.dedup();
         value(&AuditInputsPayload {
             bindings: bindings.clone(),
-            runs,
+            runs: runs.newest,
+            run_history: runs.failure_history,
             scans,
             injections,
             mock_inspection_suites,

@@ -32,6 +32,11 @@ pub struct AuditInput {
     /// Every run record the store holds, newest per suite.
     #[serde(default)]
     pub runs: Vec<RunRecord>,
+    /// The failures and passes the standing-failure rule reads, and nothing
+    /// else does (FR-032-AC-28). Each failing entry's trace ids name its
+    /// obligations. Absent, `runs` is the history.
+    #[serde(default)]
+    pub run_history: Option<Vec<RunRecord>>,
     /// What each suite's tests INJECT in place of real behaviour (#204).
     ///
     /// Supplied by the caller because the auditor reads the store, not source.

@@ -6,10 +6,15 @@
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
-use quoin_core::protocol::Response;
+use quoin_core::ops::auditor::MAX_AUDITOR_REQUEST_BYTES;
+use quoin_core::ops::request_size;
+use quoin_core::protocol::{Diagnostic, Response};
 use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
-use quoin_evidence::types::{Binding, IndependencePolicy, RunRecord};
+use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
+use quoin_finding_types::RecordedFailure;
+use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -86,6 +91,9 @@ pub struct AuditOptions {
     mutation_floor: Vec<String>,
     independence_policy: Option<String>,
     class_policy: Option<String>,
+    /// The request size above which the run history is left out, when it is not
+    /// the auditor's own limit.
+    pub(crate) history_limit: Option<usize>,
 }
 
 impl AuditOptions {
@@ -98,6 +106,7 @@ impl AuditOptions {
             mutation_floor: values(arguments, "mutation-floor"),
             independence_policy: arguments.get_one::<String>("independence-policy").cloned(),
             class_policy: arguments.get_one::<String>("class-policy").cloned(),
+            history_limit: None,
         }
     }
 
@@ -230,11 +239,19 @@ fn assemble_with_operation(
         payload.insert("bindings".to_owned(), bindings.clone());
         payload.insert("independence".to_owned(), independence.clone());
     }
+    let history = resolved_history(
+        &mut store.payload,
+        &coverage.payload,
+        &untagged,
+        &source_symbols,
+        &current_binders,
+    )?;
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
         "runs": runs,
+        "runHistory": history,
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -248,16 +265,22 @@ fn assemble_with_operation(
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
     }
-    let audit_input = input.clone();
-    let request = serde_json::json!({ "input": input });
-    let audited = operation("auditor.audit", &request)?;
+    let mut request = serde_json::json!({ "input": input });
+    let left_out = drop_oversized_history(&mut request, options.history_limit)?;
+    let mut audited = operation("auditor.audit", &request)?;
+    let report = audited.payload.get_mut("report");
+    if let (Some(notice), Some(report)) = (&left_out, report.and_then(|r| r.as_object_mut())) {
+        let code = notice.code.clone().into();
+        report.insert("recordedFailuresOmitted".to_owned(), code);
+    }
+    audited.diagnostics.extend(left_out);
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
     Ok(Assembly::Audited(Box::new(Audited {
         coverage: coverage.payload,
         bindings,
-        audit_input,
+        audit_input: field(&request, "input")?,
         response: audited,
         store_inputs: store.payload,
     })))
@@ -285,20 +308,13 @@ fn trace_bindings(
                 if !known.contains(obligation.as_str()) {
                     continue;
                 }
-                if untagged.contains(&obligation)
-                    && source_symbol_paths(
-                        source_symbols,
-                        entry.symbol.as_str(),
-                        entry.path.as_deref(),
-                    )
-                    && !current_binders.get(&obligation).is_some_and(|symbols| {
-                        current_binder_matches(
-                            symbols,
-                            entry.symbol.as_str(),
-                            entry.path.as_deref(),
-                        )
-                    })
-                {
+                if is_withdrawn(
+                    &obligation,
+                    (entry.symbol.as_str(), entry.path.as_deref()),
+                    untagged,
+                    source_symbols,
+                    current_binders,
+                ) {
                     continue;
                 }
                 let binding = bindings.iter_mut().find(|binding| {
@@ -327,6 +343,86 @@ fn trace_bindings(
     });
     serde_json::to_value(bindings)
         .map_err(|error| format!("cannot serialize in-memory trace bindings: {error}"))
+}
+
+/// Whether FR-030-AC-46 stops counting an entry's trace id: the criterion is
+/// untagged and the entry's test still exists without naming it.
+fn is_withdrawn(
+    obligation: &str,
+    (symbol, path): (&str, Option<&str>),
+    untagged: &BTreeSet<String>,
+    source_symbols: &BTreeSet<(String, String)>,
+    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
+) -> bool {
+    untagged.contains(obligation)
+        && source_symbol_paths(source_symbols, symbol, path)
+        && !current_binders
+            .get(obligation)
+            .is_some_and(|symbols| current_binder_matches(symbols, symbol, path))
+}
+
+/// Take the store's run history and name, in each failing entry's trace ids,
+/// the obligations a passing one would bind; `null` when the store served none.
+///
+/// The FR-030-AC-46 withdrawal is decided per obligation and entry, after the
+/// join, so it holds however the entry named the criterion.
+#[implements("FR-032-AC-29")]
+fn resolved_history(
+    store: &mut serde_json::Value,
+    coverage: &serde_json::Value,
+    untagged: &BTreeSet<String>,
+    source_symbols: &BTreeSet<(String, String)>,
+    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
+) -> Result<serde_json::Value, String> {
+    let Some(history) = store
+        .as_object_mut()
+        .and_then(|store| store.remove("run_history"))
+    else {
+        return Ok(serde_json::Value::Null);
+    };
+    let malformed = |error| format!("the audit's run history inputs are malformed: {error}");
+    let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
+    let obligations: Vec<Obligation> =
+        serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
+    let matrix = coverage.get("coverage_matrix").cloned().unwrap_or_default();
+    let matrix: Option<Vec<CoverageMatrixRequirement>> =
+        serde_json::from_value(matrix).map_err(malformed)?;
+    let matrix = matrix.unwrap_or_default();
+    let join = ObligationJoin::new(&obligations, &matrix);
+    for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
+        if entry.outcome != RunOutcome::Pass {
+            let test = (entry.symbol.as_str(), entry.path.as_deref());
+            let mut named = join.obligations_of(entry);
+            named.retain(|id| !is_withdrawn(id, test, untagged, source_symbols, current_binders));
+            entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
+        }
+    }
+    serde_json::to_value(history).map_err(malformed)
+}
+
+/// Empty the run history of a request it would push over the auditor's limit,
+/// and say so. The history only adds information, so it never costs the audit.
+#[implements("FR-032-AC-31")]
+fn drop_oversized_history(
+    request: &mut serde_json::Value,
+    limit: Option<usize>,
+) -> Result<Option<Diagnostic>, String> {
+    let limit = limit.unwrap_or(MAX_AUDITOR_REQUEST_BYTES);
+    if request_size(request).map_err(|error| error.to_string())? <= limit {
+        return Ok(None);
+    }
+    let history = request.pointer_mut("/input/runHistory");
+    let Some(history) = history.filter(|history| !history.is_null()) else {
+        return Ok(None);
+    };
+    *history = serde_json::json!([]);
+    Ok(Some(Diagnostic {
+        code: "run-history-left-out".to_owned(),
+        message: "the run history does not fit the audit request, so this audit names no \
+                  recorded failure; its findings are otherwise complete"
+            .to_owned(),
+        context: BTreeMap::from([("limit_bytes".to_owned(), limit.to_string())]),
+    }))
 }
 
 fn untagged_criteria(coverage: &serde_json::Value) -> BTreeSet<String> {
@@ -620,6 +716,13 @@ fn json_report(
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
     });
+    // Present only when a failure stands (FR-032-AC-27), or when the run
+    // history did not fit the request (FR-032-AC-31).
+    for name in ["recordedFailures", "recordedFailuresOmitted"] {
+        if let (Some(object), Some(member)) = (output.as_object_mut(), report.get(name)) {
+            object.insert(name.to_owned(), member.clone());
+        }
+    }
     // Present only under `--class-policy` (FR-160-AC-1).
     if let (Some(object), Some(class)) = (output.as_object_mut(), report.get("classReport")) {
         object.insert("classReport".to_owned(), class.clone());
@@ -797,6 +900,7 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
         .ok_or_else(|| format!("core response did not return {name}"))
 }
 
+#[implements("FR-032-AC-27")]
 fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
     let mut lines = Vec::new();
     let findings = reported
@@ -806,7 +910,22 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         .get("unevaluated")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
-    if findings.is_empty() && unevaluated.is_empty() {
+    let failures: Vec<RecordedFailure> = report
+        .get("recordedFailures")
+        .map_or_else(
+            || Ok(Vec::new()),
+            |value| serde_json::from_value(value.clone()),
+        )
+        .map_err(|error| format!("auditor.audit recordedFailures are malformed: {error}"))?;
+    let mut listed: Vec<String> = failures
+        .iter()
+        .map(|failure| format!("- {}: {failure}", failure.obligation))
+        .collect();
+    let omitted = report.get("recordedFailuresOmitted");
+    listed.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
+        format!("- not listed: the run history does not fit the audit request ({code})")
+    }));
+    if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() {
         lines.push(format!(
             "{} obligation(s) with healthy evidence; nothing to report",
             report
@@ -849,7 +968,9 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
                     .unwrap_or("")
             ));
         }
-        lines.push(String::new());
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
         lines.push(format!(
             "{} finding(s), {} check(s) not evaluated, {} healthy",
             findings.len(),
@@ -859,6 +980,11 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
                 .and_then(serde_json::Value::as_array)
                 .map_or(0, Vec::len),
         ));
+    }
+    if !listed.is_empty() {
+        lines.push(String::new());
+        lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
+        lines.append(&mut listed);
     }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());
@@ -914,9 +1040,9 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        Assembly, AuditOptions, assemble_with_operation, command, criterion_binders,
-        independence_assessments, source_symbols, trace_bindings, untagged_criteria, values,
-        without_stale_bindings,
+        Assembly, AuditOptions, assemble_with, assemble_with_operation, command, criterion_binders,
+        independence_assessments, is_withdrawn, json_report, render_text, source_symbols,
+        trace_bindings, untagged_criteria, values, without_stale_bindings,
     };
 
     /// Provenance: PLAT-2045.
@@ -971,6 +1097,91 @@ mod tests {
                 .iter()
                 .all(|(name, _)| name != "quire.document_snapshot")
         );
+    }
+
+    const MODULE: &str = "name: left-out-fixture\nversion: 0.1.0\ndescription: Fixture\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: FR-{next:03d}\ntraceability:\n  trace_targets:\n    - name: acceptance-criterion\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n  obligations:\n    - name: acceptance-criterion\n      target: acceptance-criterion\n      statement_column: Criteria\n      method_column: Verification\n";
+    const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | It works. |  |\n";
+    const RUN: &str = r#"{"schemaVersion":1,"suite":"SUITE-1","tool":"t 1.0.0","timestamp":"2026-12-22T00:00:00Z","entries":[{"symbol":"s","outcome":"fail","traceIds":["FR-404-AC-1"]}]}"#;
+
+    /// A history that alone takes the request over the limit is left out, and
+    /// the JSON and the text of both commands say so. One that fits leaves both
+    /// without a word of it.
+    #[trace("FR-032-AC-31")]
+    #[test]
+    fn a_history_over_the_request_limit_is_left_out_and_both_commands_say_so() {
+        let repo = tempfile::tempdir().expect("a repository");
+        let write = |path: &str, text: &str| {
+            let path = repo.path().join(path);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+            std::fs::write(path, text).expect("a fixture file");
+        };
+        write("manifest.yaml", MODULE);
+        write("spec/FR-001.md", SPEC);
+        write(
+            "spec/evidence/runs/SUITE-1/2026-12-22T00~3A00~3A00Z.json",
+            RUN,
+        );
+        let root = repo.path().to_str().expect("a UTF-8 path").to_owned();
+        let outputs = |history_limit| {
+            let options = AuditOptions {
+                history_limit,
+                ..AuditOptions::for_modules(vec![root.clone()])
+            };
+            let audited = match assemble_with(&options, &root).expect("an audit") {
+                Assembly::Audited(audited) => Some(audited),
+                Assembly::Declined(_) => None,
+            }
+            .expect("an audited assembly");
+            let report = &audited.response.payload["report"];
+            let json = json_report(
+                report,
+                &report["findings"],
+                &serde_json::Value::Null,
+                &audited.store_inputs,
+            );
+            let text = render_text(report, &report["findings"]).expect("audit text");
+            let codes: Vec<String> = audited
+                .response
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code.clone())
+                .collect();
+            let host = crate::analysis_evidence::HostInputs::without_git();
+            let matrix = match crate::matrix::build(&options, &root, &host).expect("a matrix") {
+                crate::matrix::Built::Matrix(built) => Some(built.response.payload),
+                crate::matrix::Built::Declined(_) => None,
+            }
+            .expect("a built matrix");
+            let output = serde_json::from_value(matrix.clone()).expect("a matrix output");
+            let markdown = quoin_assurance::matrix::render_markdown(&output);
+            (json, text, codes, matrix, markdown)
+        };
+
+        let (mut json, text, codes, mut matrix, markdown) = outputs(Some(1));
+        assert_eq!(codes, ["run-history-left-out"]);
+        assert_eq!(json["recordedFailuresOmitted"], "run-history-left-out");
+        assert!(json.get("recordedFailures").is_none());
+        let audit_note = "\n\nRecorded failures (no effect on findings or exit code):\n\
+             - not listed: the run history does not fit the audit request (run-history-left-out)";
+        assert!(text.ends_with(audit_note), "{text}");
+        assert_eq!(matrix["recorded_failures_omitted"], "run-history-left-out");
+        let matrix_note = "\nRecorded failures are not named: the run history does not fit the \
+             audit request (run-history-left-out).\n";
+        assert!(markdown.contains(matrix_note), "{markdown}");
+
+        // Without the member and the note, both answers are those of the audit
+        // that had the history.
+        let (json_with, text_with, codes_with, matrix_with, markdown_with) = outputs(None);
+        assert_eq!(codes_with.len(), 0);
+        for (value, name) in [
+            (&mut json, "recordedFailuresOmitted"),
+            (&mut matrix, "recorded_failures_omitted"),
+        ] {
+            value.as_object_mut().expect("an object").remove(name);
+        }
+        assert_eq!((json, matrix), (json_with, matrix_with));
+        assert_eq!(text.replace(audit_note, ""), text_with);
+        assert_eq!(markdown.replace(matrix_note, ""), markdown_with);
     }
 
     /// Repeatable `--module` arguments reach the producer one by one and in the
@@ -1160,6 +1371,51 @@ mod tests {
                 {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []}
             ])
         );
+    }
+
+    /// A failing entry is withdrawn exactly when the binding of the same symbol
+    /// would be dropped, whether the test exists, is tagged or carries a path.
+    #[trace("FR-032-AC-29", "FR-030-AC-46")]
+    #[test]
+    fn a_failure_is_withdrawn_exactly_when_its_binding_is_dropped() {
+        let id = "FR-001-AC-1";
+        let (here, there) = ("tests/a.rs", "tests/b.rs");
+        let at = |paths: &[&str]| -> BTreeSet<(String, String)> {
+            let named = |path: &&str| ((*path).to_owned(), "works".to_owned());
+            paths.iter().map(named).collect()
+        };
+        let mut dropped = 0;
+        for untagged in [BTreeSet::new(), BTreeSet::from([id.to_owned()])] {
+            for source in [&[][..], &[here], &[there], &[here, there]] {
+                for bound in [&[][..], &[here], &[there]] {
+                    for path in [None, Some(here)] {
+                        let (sources, binders) = (at(source), at(bound));
+                        let binders = BTreeMap::from([(id.to_owned(), binders)]);
+                        let kept = without_stale_bindings(
+                            &serde_json::json!([{"obligation": id, "suite": "unit", "symbols": ["works"]}]),
+                            &serde_json::json!([{
+                                "schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                                "timestamp": "2026-01-01T00:00:00Z",
+                                "entries": [{"symbol": "works", "outcome": "fail", "path": path}]
+                            }]),
+                            &untagged,
+                            &sources,
+                            &binders,
+                        )
+                        .expect("bindings are filtered");
+                        let withdrawn =
+                            is_withdrawn(id, ("works", path), &untagged, &sources, &binders);
+                        assert_eq!(
+                            kept == serde_json::json!([]),
+                            withdrawn,
+                            "{untagged:?} {source:?} {bound:?} {path:?}"
+                        );
+                        dropped += usize::from(withdrawn);
+                    }
+                }
+            }
+        }
+        assert!(dropped > 0, "some case is withdrawn");
     }
 
     #[trace("FR-094-AC-3")]

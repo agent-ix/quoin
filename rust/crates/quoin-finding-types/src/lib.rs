@@ -67,7 +67,7 @@ mod report;
 mod severity;
 
 pub use finding::{Finding, FindingKind, StaleCause};
-pub use report::{AuditReport, UnevaluatedCheck};
+pub use report::{AuditReport, RecordedFailure, UnevaluatedCheck};
 pub use severity::Severity;
 
 /// Members the producer wrote that no type here declares.

@@ -23,6 +23,7 @@ quoin-assurance = { workspace = true }
 quoin-config = { workspace = true }
 quoin-core = { workspace = true }
 quoin-evidence = { workspace = true }
+quoin-finding-types = { workspace = true }
 quoin-quire = { workspace = true }
 quoin-quire-types = { workspace = true }
 quoin-store = { workspace = true }
