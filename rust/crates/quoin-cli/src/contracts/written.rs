@@ -245,6 +245,7 @@ fn link(verb: &str, target: &str) -> Result<Link, &'static str> {
     })
 }
 
+#[implements("FR-272-AC-3", "FR-272-AC-4")]
 fn relationship_rows(
     sections: &[QuireSection],
     links: &mut BTreeSet<Link>,
@@ -252,25 +253,92 @@ fn relationship_rows(
     for section in sections {
         if section.heading == "Relationships" {
             for table in parse_tables(&section.content) {
-                if table.headers != ["Name", "Verb", "Target", "Multiplicity"] {
+                let headers: Vec<_> = table
+                    .headers
+                    .iter()
+                    .map(|cell| relationship_cell(cell))
+                    .collect();
+                if !matches!(
+                    headers.as_slice(),
+                    ["Name", "Verb", "Target", "Multiplicity"]
+                        | [
+                            "Name",
+                            "Verb",
+                            "Target",
+                            "Multiplicity",
+                            "Source Multiplicity"
+                        ]
+                ) {
                     return Err(
-                        "expected Name, Verb, Target and Multiplicity relationship columns",
+                        "expected Name, Verb, Target, Multiplicity and optional final Source Multiplicity",
                     );
                 }
                 for row in table.rows {
-                    let [name, verb, target, multiplicity] = row.as_slice() else {
+                    let [name, verb, target, multiplicity, source @ ..] = row.as_slice() else {
                         return Err("incomplete relationship table row");
                     };
-                    if name.is_empty() || multiplicity.is_empty() {
-                        return Err("relationship row is missing name or multiplicity");
+                    if relationship_cell(name).is_empty() {
+                        return Err("relationship row is missing Name");
                     }
-                    links.insert(link(verb, target)?);
+                    if !valid_multiplicity(relationship_cell(multiplicity)) {
+                        return Err("invalid relationship Multiplicity");
+                    }
+                    if let Some(source) = source.first().map(|cell| relationship_cell(cell))
+                        && !source.is_empty()
+                        && !valid_multiplicity(source)
+                    {
+                        return Err("invalid relationship Source Multiplicity");
+                    }
+                    links.insert(link(relationship_cell(verb), relationship_cell(target))?);
                 }
             }
         }
         relationship_rows(&section.children, links)?;
     }
     Ok(())
+}
+
+fn relationship_cell(cell: &str) -> &str {
+    let trimmed = cell.trim();
+    trimmed
+        .strip_prefix('`')
+        .and_then(|body| body.strip_suffix('`'))
+        .unwrap_or(trimmed)
+        .trim()
+}
+
+/// FR-104 bounds use the FR-071 authored syntax and the located carrier's
+/// nonnegative int32 range. The impact projection needs only admission.
+fn valid_multiplicity(cell: &str) -> bool {
+    let mut parts = cell.split_whitespace();
+    let Some(bounds) = parts.next() else {
+        return false;
+    };
+    let Some((lower, upper)) = multiplicity_bounds(bounds) else {
+        return false;
+    };
+    if upper.is_some_and(|maximum| lower > maximum) {
+        return false;
+    }
+    let collection = upper.is_none_or(|maximum| maximum > 1);
+    parts.all(|flag| collection && matches!(flag, "ordered" | "unique"))
+}
+
+fn multiplicity_bounds(bounds: &str) -> Option<(i32, Option<i32>)> {
+    let numeric = |text: &str| i32::try_from(text.parse::<u32>().ok()?).ok();
+    if bounds == "*" {
+        Some((0, None))
+    } else if let Some((lower, upper)) = bounds.split_once("..") {
+        let upper = if upper == "*" {
+            None
+        } else {
+            Some(numeric(upper)?)
+        };
+        Some((numeric(lower)?, upper))
+    } else {
+        let value = numeric(bounds)?;
+        Some((value, Some(value)))
+    }
 }
 
 fn valid_id(id: &str) -> bool {

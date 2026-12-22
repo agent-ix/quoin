@@ -97,7 +97,7 @@ FR-272 uses the FR-271 inventory, Quire FR-099 source impact, and optional
 FR-062 evidence graph inputs. The ISO types come from
 [`spec-artifacts-iso`](https://github.com/agent-ix/spec-artifacts-iso),
 the Architecture types come from
-[`spec-objects-architecture`](https://github.com/agent-ix/spec-objects-architecture),
+[`spec-objects-architecture`](https://github.com/agent-ix/spec-objects-architecture).
 Quire FR-037 owns the frontmatter relationship form. Quoin FR-104 and
 Quire FR-076 own the located relationship table form.
 

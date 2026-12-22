@@ -806,10 +806,21 @@ fn resolved_edges_are_capped_before_expanding_full_target_sets() {
     );
 }
 
+const FOUR_COLUMN_RELATIONSHIPS: &str = r"| Name | Verb | Target | Multiplicity |
+|---|---|---|---|
+| order | reads | order_schema | 1..1 |
+";
+const LOCATED_RELATIONSHIPS: &str = r"| Name | Verb | Target | Multiplicity | Source Multiplicity |
+|---|---|---|---|---|
+| order | reads | order_schema | 1..* ordered unique | 2..4 |
+| default | reads | order_schema | 1..1 | |
+";
+
 fn architecture_fixture() -> (TempDir, String, String) {
     let repo = repository();
     let path = repo.path();
-    let endpoint = r"---
+    let endpoint = format!(
+        r"---
 id: order_endpoint
 title: Orders
 type: api_endpoint
@@ -825,7 +836,7 @@ Read the order by its ID.
 
 | Method | Path | Operation |
 |---|---|---|
-| GET | /orders/{id} | read_order |
+| GET | /orders/{{id}} | read_order |
 
 ## Operations
 
@@ -835,11 +846,9 @@ Returns: String[1..1]
 
 ## Relationships
 
-| Name | Verb | Target | Multiplicity |
-|---|---|---|---|
-| order | reads | order_schema | 1..1 |
-";
-    write(path, "spec/endpoint.md", endpoint);
+{FOUR_COLUMN_RELATIONSHIPS}"
+    );
+    write(path, "spec/endpoint.md", &endpoint);
     write(
         path,
         "spec/order.md",
@@ -888,7 +897,9 @@ relationships:
     write(
         path,
         "spec/endpoint.md",
-        &endpoint.replace("Read the order by its ID.", "Read the order by its UUID."),
+        &endpoint
+            .replace("Read the order by its ID.", "Read the order by its UUID.")
+            .replace(FOUR_COLUMN_RELATIONSHIPS, LOCATED_RELATIONSHIPS),
     );
     write(
         path,
@@ -901,7 +912,7 @@ relationships:
 
 #[trace("FR-272-AC-3", "FR-272-AC-4")]
 #[test]
-fn joins_a_catalog_endpoint_and_flags_a_changed_unsupported_kind() {
+fn joins_catalog_endpoint_relationships_and_flags_an_unsupported_kind() {
     let (repo, base, head) = architecture_fixture();
     let path = repo.path();
     let data = report(
@@ -925,15 +936,17 @@ fn joins_a_catalog_endpoint_and_flags_a_changed_unsupported_kind() {
         ("order_schema", "contract", "reads order_schema"),
         ("orders_service", "service", "owned_by"),
     ] {
-        assert!(
-            written.iter().any(|row| row["site"]["side"] == "head"
-                && row["kind"] == kind
-                && row["id"] == format!("ix://example/shop/{id}")
-                && row["reason"]
-                    .as_str()
-                    .is_some_and(|text| text.contains(reason))),
-            "{data}"
-        );
+        for side in ["base", "head"] {
+            assert!(
+                written.iter().any(|row| row["site"]["side"] == side
+                    && row["kind"] == kind
+                    && row["id"] == format!("ix://example/shop/{id}")
+                    && row["reason"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(reason))),
+                "{data}"
+            );
+        }
     }
     assert!(
         data["gaps"]
@@ -948,6 +961,97 @@ fn joins_a_catalog_endpoint_and_flags_a_changed_unsupported_kind() {
             }),
         "{data}"
     );
+}
+
+#[trace("FR-272-AC-3", "FR-272-AC-4")]
+#[test]
+fn malformed_relationship_columns_and_bounds_leave_the_head_join_unavailable() {
+    let (repo, _, base) = architecture_fixture();
+    let path = repo.path();
+    let valid = fs::read_to_string(path.join("spec/endpoint.md")).expect("valid endpoint fixture");
+    for (target, source, diagnostic) in [
+        ("many", "2..4", "invalid relationship Multiplicity"),
+        ("5..2", "2..4", "invalid relationship Multiplicity"),
+        ("", "2..4", "invalid relationship Multiplicity"),
+        ("1 ordered", "2..4", "invalid relationship Multiplicity"),
+        ("1", "4..2", "invalid relationship Source Multiplicity"),
+        (
+            "1",
+            "2147483648",
+            "invalid relationship Source Multiplicity",
+        ),
+        ("many", "5..2", "invalid relationship Multiplicity"),
+    ] {
+        let invalid = valid.replace(
+            "1..* ordered unique | 2..4",
+            &format!("{target} | {source}"),
+        );
+        assert_invalid_relationship(path, &base, &invalid, diagnostic);
+    }
+    let reversed = valid.replace(
+        "| Multiplicity | Source Multiplicity |",
+        "| Source Multiplicity | Multiplicity |",
+    );
+    assert_invalid_relationship(
+        path,
+        &base,
+        &reversed,
+        "expected Name, Verb, Target, Multiplicity",
+    );
+}
+
+fn assert_invalid_relationship(path: &Path, base: &str, invalid: &str, diagnostic: &str) {
+    write(path, "spec/endpoint.md", invalid);
+    let head = commit(path);
+    let data = report(
+        &run(
+            path,
+            "impact",
+            &[
+                "--namespace",
+                "example/shop",
+                "--base",
+                base,
+                "--head",
+                &head,
+            ],
+        ),
+        1,
+    );
+    assert!(
+        data["gaps"]
+            .as_array()
+            .expect("relationship coverage gap")
+            .iter()
+            .any(|gap| {
+                gap["code"] == "written_unavailable"
+                    && gap["side"] == "head"
+                    && gap["revision"] == head
+                    && gap["path"] == "spec/endpoint.md"
+                    && gap["detail"]
+                        .as_str()
+                        .is_some_and(|detail| detail.starts_with(diagnostic))
+            }),
+        "{data}"
+    );
+    let written = data["written"]
+        .as_array()
+        .expect("retained base relationships");
+    for id in ["order_endpoint", "order_schema"] {
+        let id = format!("ix://example/shop/{id}");
+        assert!(
+            written
+                .iter()
+                .any(|row| row["id"] == id && row["site"]["side"] == "base"),
+            "{data}"
+        );
+        assert!(
+            !written
+                .iter()
+                .any(|row| row["id"] == id && row["site"]["side"] == "head"),
+            "{data}"
+        );
+    }
 }
 
 #[trace("FR-272-AC-4")]
