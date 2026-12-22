@@ -103,8 +103,8 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
             "scope": ["api://payments"],
             "tester": "independent-assessor",
             "independent": true,
-            "startedAt": "2026-12-20T10:00:00Z",
-            "endedAt": "2026-12-20T11:00:00Z",
+            "started_at": "2026-12-20T10:00:00Z",
+            "ended_at": "2026-12-20T11:00:00Z",
             "findings": [{
                 "findingId": "PT-001",
                 "vulnerabilityRef": "ix://agent-ix/quoin/spec/security/VULN-001",
@@ -250,7 +250,11 @@ fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
         "independent": true,
         "startedAt": "2026-12-21T11:00:00Z",
         "endedAt": "2026-12-21T10:00:00Z",
-        "findings": [],
+        "findings": [{
+            "findingId": "PT-BAD-DATE",
+            "vulnerabilityRef": "ix://agent-ix/quoin/spec/security/VULN-001",
+            "retest": "open"
+        }],
     })
     .to_string();
     let error = rejected(
