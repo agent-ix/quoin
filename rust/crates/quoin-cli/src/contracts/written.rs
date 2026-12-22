@@ -88,9 +88,11 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
         let text = match git::blob(repo, entry, &mut budget) {
             Ok(text) => text,
             Err(error) => {
-                catalog
-                    .gaps
-                    .push(inventory::gap(GapCode::WrittenUnavailable, path, error));
+                catalog.gaps.push(inventory::gap(
+                    GapCode::WrittenUnavailable,
+                    path,
+                    error.to_string(),
+                ));
                 continue;
             }
         };
@@ -139,7 +141,7 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
 }
 
 fn spec_path(path: &str) -> bool {
-    path.starts_with("spec/") && path.ends_with(".md")
+    path.starts_with("spec/") && Path::new(path).extension().is_some_and(|ext| ext == "md")
 }
 
 fn artifact(path: &str, text: &str) -> Result<Option<Artifact>, &'static str> {
@@ -285,7 +287,7 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
 
 fn traced_code<'a>(
     input: &Input<'_>,
-    changed: impl Iterator<Item = &'a String>,
+    touched_paths: impl Iterator<Item = &'a String>,
     seeds: &mut Seeds,
 ) {
     let mut base = SourceSnapshot {
@@ -298,7 +300,7 @@ fn traced_code<'a>(
     };
     let mut changes = Vec::new();
     let mut budget = git::MAX_INPUT_BYTES;
-    for (index, path) in changed.enumerate() {
+    for (index, path) in touched_paths.enumerate() {
         if index >= MAX_CODE_FILES || budget == 0 {
             seeds.gaps.push(inventory::gap(
                 GapCode::InputLimit,
@@ -310,8 +312,7 @@ fn traced_code<'a>(
         load_code(
             input,
             path,
-            &mut base,
-            &mut head,
+            (&mut base, &mut head),
             &mut changes,
             &mut budget,
             &mut seeds.gaps,
@@ -324,20 +325,7 @@ fn traced_code<'a>(
         .chain(input.head_catalog.owners.keys())
         .cloned()
         .collect();
-    let traceability = TraceabilityModel {
-        trace_tags: TraceTagGrammar {
-            implements: vec![TraceMarkerForm {
-                syntax: Some(TraceMarkerSyntax::RustAttribute),
-                name: "implements".to_owned(),
-                language: SourceLanguage::Rust,
-                pattern: r"#\[implements\(([^)]*)\)\]".to_owned(),
-                template: Some("#[implements({ids})]".to_owned()),
-                entry_paths: None,
-            }],
-            ..TraceTagGrammar::default()
-        },
-        ..TraceabilityModel::default()
-    };
+    let traceability = traceability();
     let report = analyze(ImpactInput {
         base: Some(&base),
         head: Some(&head),
@@ -362,13 +350,15 @@ fn traced_code<'a>(
             return;
         }
         Err(error) => {
-            seeds
-                .gaps
-                .push(inventory::gap(GapCode::TraceIncomplete, "", error));
+            seeds.gaps.push(inventory::gap(
+                GapCode::TraceIncomplete,
+                "",
+                error.to_string(),
+            ));
             return;
         }
     };
-    for symbol in report.changed_symbols {
+    for symbol in &report.changed_symbols {
         let (target, catalog) = match symbol.side {
             RevisionSide::Base => (&mut seeds.base, input.base_catalog),
             RevisionSide::Head => (&mut seeds.head, input.head_catalog),
@@ -388,6 +378,10 @@ fn traced_code<'a>(
             }
         }
     }
+    collect_trace_gaps(seeds, report);
+}
+
+fn collect_trace_gaps(seeds: &mut Seeds, report: quoin_quire::contract_impact::ImpactReport) {
     for finding in report.findings {
         let detail = quoin_core::protocol::canonical_json(&finding)
             .unwrap_or_else(|_| format!("{finding:?}"));
@@ -407,15 +401,32 @@ fn traced_code<'a>(
     }
 }
 
+fn traceability() -> TraceabilityModel {
+    TraceabilityModel {
+        trace_tags: TraceTagGrammar {
+            implements: vec![TraceMarkerForm {
+                syntax: Some(TraceMarkerSyntax::RustAttribute),
+                name: "implements".to_owned(),
+                language: SourceLanguage::Rust,
+                pattern: r"#\[implements\(([^)]*)\)\]".to_owned(),
+                template: Some("#[implements({ids})]".to_owned()),
+                entry_paths: None,
+            }],
+            ..TraceTagGrammar::default()
+        },
+        ..TraceabilityModel::default()
+    }
+}
+
 fn load_code(
     input: &Input<'_>,
     path: &str,
-    base: &mut SourceSnapshot,
-    head: &mut SourceSnapshot,
+    snapshots: (&mut SourceSnapshot, &mut SourceSnapshot),
     changes: &mut Vec<FileChange>,
     budget: &mut usize,
     gaps: &mut Vec<Gap>,
 ) {
+    let (base, head) = snapshots;
     let (Ok(base_entries), Ok(head_entries)) = (&input.base.entries, &input.head.entries) else {
         return;
     };
@@ -429,7 +440,11 @@ fn load_code(
                     files.insert(path.to_owned(), text);
                 }
                 Err(error) => {
-                    gaps.push(inventory::gap(GapCode::TraceIncomplete, path, error));
+                    gaps.push(inventory::gap(
+                        GapCode::TraceIncomplete,
+                        path,
+                        error.to_string(),
+                    ));
                     return;
                 }
             }
@@ -440,14 +455,18 @@ fn load_code(
             let hunks = diff.lines().filter_map(|line| hunk(path, line));
             changes.extend(hunks);
         }
-        Err(error) => gaps.push(inventory::gap(GapCode::TraceIncomplete, path, error)),
+        Err(error) => gaps.push(inventory::gap(
+            GapCode::TraceIncomplete,
+            path,
+            error.to_string(),
+        )),
     }
 }
 
 fn hunk(path: &str, line: &str) -> Option<FileChange> {
     let mut parts = line.strip_prefix("@@ -")?.split_whitespace();
-    let base = range(parts.next()?)?;
-    let head = range(parts.next()?.strip_prefix('+')?)?;
+    let base = range(parts.next()?).ok()?;
+    let head = range(parts.next()?.strip_prefix('+')?).ok()?;
     Some(FileChange {
         path: path.to_owned(),
         base,
@@ -455,16 +474,16 @@ fn hunk(path: &str, line: &str) -> Option<FileChange> {
     })
 }
 
-fn range(value: &str) -> Option<Option<LineRange>> {
+fn range(value: &str) -> Result<Option<LineRange>, ()> {
     let (start, length) = value.split_once(',').unwrap_or((value, "1"));
-    let start = start.parse::<usize>().ok()?;
-    let length = length.parse::<usize>().ok()?;
+    let start = start.parse::<usize>().map_err(|_| ())?;
+    let length = length.parse::<usize>().map_err(|_| ())?;
     if length == 0 {
-        Some(None)
+        Ok(None)
     } else {
-        Some(Some(LineRange {
+        Ok(Some(LineRange {
             start,
-            end: start.checked_add(length - 1)?,
+            end: start.checked_add(length - 1).ok_or(())?,
         }))
     }
 }
@@ -523,7 +542,7 @@ pub(super) fn join(
             local_gaps.push(inventory::gap(
                 GapCode::WrittenLinkUnresolved,
                 &artifact.path,
-                target,
+                *target,
             ));
         }
         let mut connected = false;

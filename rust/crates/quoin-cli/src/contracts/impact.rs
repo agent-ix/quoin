@@ -91,16 +91,16 @@ pub(super) fn compare(input: &Comparison<'_>, gaps: &mut Vec<LocatedGap>) -> BTr
                     ));
                 }
             }
-            (None, Some(after)) => {
-                if comparable(input.base, id, Side::Base, input.base_revision, gaps) {
-                    hits.insert(hit(
-                        after,
-                        Change::Added,
-                        Side::Head,
-                        input.head_revision,
-                        "definition added",
-                    ));
-                }
+            (None, Some(after))
+                if comparable(input.base, id, Side::Base, input.base_revision, gaps) =>
+            {
+                hits.insert(hit(
+                    after,
+                    Change::Added,
+                    Side::Head,
+                    input.head_revision,
+                    "definition added",
+                ));
             }
             _ => (),
         }

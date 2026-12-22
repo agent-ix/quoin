@@ -132,7 +132,7 @@ pub mod model {
 /// Quire's parser and source-change engine for contract impact reports.
 pub mod contract_impact {
     pub use quire_rs::impact::{
-        FileChange, ImpactInput, LineRange, RevisionSide, SourceSnapshot, analyze,
+        FileChange, ImpactInput, ImpactReport, LineRange, RevisionSide, SourceSnapshot, analyze,
     };
     pub use quire_rs::traceability::{
         SourceLanguage, TraceMarkerForm, TraceMarkerSyntax, TraceTagGrammar, TraceabilityModel,

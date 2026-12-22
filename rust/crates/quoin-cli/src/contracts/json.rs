@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! FR-271 OpenAPI and JSON Schema projections and local references.
+//! FR-271 `OpenAPI` and JSON Schema projections and local references.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -238,7 +238,14 @@ fn openapi_item(
         .iter()
         .filter(|(method, _)| METHODS.contains(&method.as_str()))
     {
-        records.push(operation(path, root, item, body, pointer, method, service)?);
+        records.push(operation(
+            path,
+            root,
+            item,
+            body,
+            (pointer, method),
+            service,
+        )?);
     }
     if let Some(methods) = item.get("additionalOperations") {
         for (method, body) in object(methods)? {
@@ -247,8 +254,10 @@ fn openapi_item(
                 root,
                 item,
                 body,
-                pointer,
-                &format!("additionalOperations/{}", segment(method)),
+                (
+                    pointer,
+                    &format!("additionalOperations/{}", segment(method)),
+                ),
                 service,
             )?);
         }
@@ -261,11 +270,11 @@ fn operation(
     root: &Value,
     item: &Map<String, Value>,
     body: &Value,
-    pointer: &str,
-    method: &str,
+    location: (&str, &str),
     service: Option<&str>,
 ) -> Result<Record, String> {
     object(body)?;
+    let (pointer, method) = location;
     let mut result = definition(
         Format::OpenApi,
         path,

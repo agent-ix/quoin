@@ -269,7 +269,7 @@ fn openapi_only_review_formats_the_changed_endpoint_and_agent_status() {
 fn reports_shared_schema_impact_but_a_parse_gap_does_not_prove_removal() {
     let repo = repository();
     let path = repo.path();
-    let consumer = r#"openapi: 3.0.3
+    let consumer = r"openapi: 3.0.3
 info: {title: Shared API, version: '1'}
 paths:
   /shared:
@@ -281,7 +281,7 @@ paths:
             application/json:
               schema:
                 $ref: model.schema.json
-"#;
+";
     write(path, "openapi.yaml", consumer);
     write(path, "model.schema.json", r#"{"type":"string"}"#);
     write(path, "malformed.openapi.yaml", &openapi("Present"));
@@ -473,9 +473,7 @@ fn pull_request_comparison_excludes_changes_only_on_the_target_branch() {
     );
 }
 
-#[trace("FR-272-AC-4")]
-#[test]
-fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
+fn accepted_graph_fixture() -> (TempDir, String, String) {
     let repo = repository();
     let path = repo.path();
     let modules = serde_json::json!([{
@@ -551,6 +549,14 @@ fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
     ] {
         write(path, name, &value.to_string());
     }
+    (repo, base, head)
+}
+
+#[trace("FR-272-AC-4")]
+#[test]
+fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
+    let (repo, base, head) = accepted_graph_fixture();
+    let path = repo.path();
     let opts = [
         "--base",
         &base,

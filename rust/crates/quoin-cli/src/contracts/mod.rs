@@ -266,8 +266,7 @@ fn attribution(actor: Option<u64>, accounts: Option<&BTreeSet<u64>>) -> Attribut
 pub(crate) fn run(operation: &str, args: &ArgMatches) -> Result<Response, String> {
     let repo = args
         .get_one::<PathBuf>("repo")
-        .map(PathBuf::as_path)
-        .unwrap_or_else(|| Path::new("."));
+        .map_or_else(|| Path::new("."), PathBuf::as_path);
     match operation {
         "contracts" => run_inventory(repo, args),
         "impact" => run_impact(repo, args),
@@ -327,7 +326,7 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         inventory::import(repo, &head),
     );
     let mut gaps = Vec::new();
-    let mut contracts = impact::compare(
+    let contracts = impact::compare(
         &impact::Comparison {
             base: &before,
             head: &after,
@@ -342,34 +341,73 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         &base.revision,
         &head.revision,
     ));
-    let base_catalog = written::catalog(repo, &base);
-    let head_catalog = written::catalog(repo, &head);
+    let mut report = Report {
+        schema_version: IMPACT_VERSION,
+        base_revision: &base.revision,
+        head_revision: &head.revision,
+        actor_id,
+        attribution: attribution(actor_id, args.get_one("agent_ids")),
+        complete: false,
+        contracts,
+        written: BTreeSet::new(),
+        gaps,
+    };
+    add_written_impact(
+        repo,
+        args,
+        namespace,
+        (&base, &head),
+        (&before, &after),
+        &mut report,
+    );
+    report.gaps.sort_unstable();
+    report.gaps.dedup();
+    report.complete = report.gaps.is_empty();
+    let rendered = if args.get_flag("markdown") {
+        summary::render(&report)
+    } else {
+        canonical_json(&report).map_err(|error| error.to_string())?
+    };
+    Ok(response(rendered, report.complete))
+}
+
+fn add_written_impact(
+    repo: &Path,
+    args: &ArgMatches,
+    namespace: &str,
+    trees: (&git::Tree, &git::Tree),
+    inventories: (&Inventory, &Inventory),
+    report: &mut Report<'_>,
+) {
+    let (base, head) = trees;
+    let (before, after) = inventories;
+    let base_catalog = written::catalog(repo, base);
+    let head_catalog = written::catalog(repo, head);
     let mut seeds = written::seeds(&written::Input {
         repo,
-        base: &base,
-        head: &head,
+        base,
+        head,
         base_catalog: &base_catalog,
         head_catalog: &head_catalog,
     });
-    gaps.extend(
+    report.gaps.extend(
         seeds
             .gaps
             .drain(..)
             .map(|gap| LocatedGap::new(Side::Head, &head.revision, gap)),
     );
-    let mut written = BTreeSet::new();
     written::seed_native_links(
         &base_catalog,
         namespace,
         Side::Base,
-        &contracts,
+        &report.contracts,
         &mut seeds.base,
     );
     written::seed_native_links(
         &head_catalog,
         namespace,
         Side::Head,
-        &contracts,
+        &report.contracts,
         &mut seeds.head,
     );
     expand_graph(
@@ -378,20 +416,20 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         &head.revision,
         namespace,
         &mut seeds.head,
-        &mut gaps,
+        &mut report.gaps,
     );
     for (side, revision, inventory, catalog, seeds) in [
         (
             Side::Base,
             base.revision.as_str(),
-            &before,
+            before,
             base_catalog,
             &seeds.base,
         ),
         (
             Side::Head,
             head.revision.as_str(),
-            &after,
+            after,
             head_catalog,
             &seeds.head,
         ),
@@ -406,31 +444,12 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
                 side,
             },
             seeds,
-            &mut written,
+            &mut report.written,
             &mut linked,
-            &mut gaps,
+            &mut report.gaps,
         );
-        impact::linked(inventory, side, revision, linked, &mut contracts);
+        impact::linked(inventory, side, revision, linked, &mut report.contracts);
     }
-    gaps.sort_unstable();
-    gaps.dedup();
-    let report = Report {
-        schema_version: IMPACT_VERSION,
-        base_revision: &base.revision,
-        head_revision: &head.revision,
-        actor_id,
-        attribution: attribution(actor_id, args.get_one("agent_ids")),
-        complete: gaps.is_empty(),
-        contracts,
-        written,
-        gaps,
-    };
-    let rendered = if args.get_flag("markdown") {
-        summary::render(&report)
-    } else {
-        canonical_json(&report).map_err(|error| error.to_string())?
-    };
-    Ok(response(rendered, report.complete))
 }
 
 fn collect_gaps(
@@ -490,7 +509,7 @@ fn expand_graph(
             Side::Head,
             head,
             gap(GapCode::GraphUnavailable, "", detail),
-        ))
+        ));
     };
     if revision != head {
         unavailable("FR-062 graph revision does not match the exact head");
@@ -540,7 +559,10 @@ fn refused(error: git::ReadError) -> Response {
 
 fn response(rendered: String, complete: bool) -> Response {
     Response {
-        payload: serde_json::json!({ "rendered": rendered }),
+        payload: Value::Object(serde_json::Map::from_iter([(
+            "rendered".to_owned(),
+            Value::String(rendered),
+        )])),
         diagnostics: Vec::new(),
         outcome: if complete {
             Outcome::Ok

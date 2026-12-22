@@ -119,11 +119,11 @@ pub(super) struct Gap {
     pub(super) detail: String,
 }
 
-pub(super) fn gap(code: GapCode, path: impl Into<String>, detail: impl ToString) -> Gap {
+pub(super) fn gap(code: GapCode, path: impl Into<String>, detail: impl Into<String>) -> Gap {
     Gap {
         code,
         path: path.into(),
-        detail: detail.to_string(),
+        detail: detail.into(),
     }
 }
 
@@ -166,7 +166,7 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
         Ok(entries) => entries,
         Err(error) => {
             return Inventory {
-                gaps: vec![gap(GapCode::TreeUnavailable, "", error)],
+                gaps: vec![gap(GapCode::TreeUnavailable, "", error.to_string())],
                 ..Inventory::default()
             };
         }
