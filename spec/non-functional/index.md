@@ -37,3 +37,4 @@ description: "Index of non-functional requirements (NFR) for quoin."
 - [NFR-042: Behavioral mutation evidence for decision and binding kernels](./NFR-042-behavioral-mutation-evidence-for-decision-kernels.md)
 - [NFR-043: Self-test fixtures are repository-owned](./NFR-043-selftest-fixtures-are-repository-owned.md)
 - [NFR-044: Self-tests run offline](./NFR-044-selftest-is-offline-and-isolated.md)
+- [NFR-045: Policy-analysis evidence never claims more than the analyzer reported](./NFR-045-policy-analysis-evidence-preserves-verdicts.md)

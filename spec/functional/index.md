@@ -163,3 +163,5 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-270: Compare dated entitlement evidence with approved access](./FR-270-entitlement-snapshots.md)
 - [FR-271: Import API and schema definitions as source-owned contracts](./FR-271-import-api-and-schema-contracts.md)
 - [FR-272: Report pull request changes against imported and written contracts](./FR-272-report-pull-request-contract-impact.md)
+- [FR-275: Generate never-permits questions from authored authorization-policy mappings](./FR-275-generate-never-permits-questions-from-authored-policy-mappings.md)
+- [FR-276: Record policy-analysis result questions as Quoin run evidence](./FR-276-record-policy-analysis-results-as-evidence.md)
