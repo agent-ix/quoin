@@ -5,8 +5,6 @@ type: FR
 relationships:
   - target: "ix://agent-ix/engineering-assurance/FR-115"
     type: depends_on
-  - target: "ix://agent-ix/dossier/FR-153"
-    type: depends_on
 ---
 
 # FR-276: Record policy-analysis result questions as Quoin run evidence
