@@ -30,6 +30,7 @@ mod registry;
 mod sarif;
 mod sbom;
 mod security_testing;
+mod tool_identity;
 
 pub use agent_eval::parse_agent_eval;
 pub use audit_script::parse_audit_script;
@@ -55,6 +56,7 @@ pub use sbom::{DeclaredLicence, SbomComponent, parse_sbom, read_components};
 pub use security_testing::{
     parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
 };
+pub use tool_identity::is_canonical_semver;
 
 use crate::types::RunEntry;
 

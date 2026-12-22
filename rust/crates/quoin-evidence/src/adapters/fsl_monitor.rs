@@ -167,11 +167,91 @@ pub fn validate_monitor_log(log: &str) -> Result<(), EvidenceError> {
         if members.len() != 2
             || !members.contains_key("observation")
             || !members.contains_key("stamp")
-            || !members.get("observation").is_some_and(Value::is_object)
-            || !members.get("stamp").is_some_and(Value::is_string)
         {
             return Err(refuse(format!(
                 "observation log line {} is not an FR-055 observation",
+                index + 1
+            )));
+        }
+        validate_observation(&value, index)?;
+    }
+    Ok(())
+}
+
+fn validate_observation(line: &Value, index: usize) -> Result<(), EvidenceError> {
+    let stamp = line
+        .get("stamp")
+        .and_then(Value::as_str)
+        .filter(|stamp| stamp.bytes().all(|byte| byte.is_ascii_digit()))
+        .ok_or_else(|| {
+            refuse(format!(
+                "observation log line {} has an invalid position stamp",
+                index + 1
+            ))
+        })?;
+    let expected_stamp = index.to_string();
+    if stamp != expected_stamp {
+        return Err(refuse(format!(
+            "observation log line {} has stamp {stamp:?}, expected {expected_stamp:?}",
+            index + 1
+        )));
+    }
+    let observation = line
+        .get("observation")
+        .and_then(Value::as_object)
+        .filter(|observation| observation.len() == 1)
+        .ok_or_else(|| {
+            refuse(format!(
+                "observation log line {} has malformed observation envelope",
+                index + 1
+            ))
+        })?;
+    let sample = observation
+        .get("sample")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            refuse(format!(
+                "observation log line {} has no sample object",
+                index + 1
+            ))
+        })?;
+    const FIELDS: [&str; 5] = ["kind", "actor", "item", "action", "classification"];
+    if sample.len() != FIELDS.len() || FIELDS.iter().any(|field| !sample.contains_key(*field)) {
+        return Err(refuse(format!(
+            "observation log line {} does not have the FR-055 sample fields",
+            index + 1
+        )));
+    }
+    let valid_kind = sample
+        .get("kind")
+        .and_then(Value::as_object)
+        .filter(|kind| kind.len() == 1)
+        .and_then(|kind| kind.get("integer"))
+        .and_then(Value::as_str)
+        .and_then(|kind| {
+            kind.parse::<u8>()
+                .ok()
+                .filter(|parsed| parsed.to_string() == kind)
+        })
+        .is_some_and(|kind| kind <= 2);
+    if !valid_kind {
+        return Err(refuse(format!(
+            "observation log line {} has an invalid kind",
+            index + 1
+        )));
+    }
+    for field in ["actor", "item", "action", "classification"] {
+        let valid_text = sample
+            .get(field)
+            .and_then(Value::as_object)
+            .filter(|text| text.len() == 2)
+            .is_some_and(|text| {
+                text.get("kind").and_then(Value::as_str) == Some("string")
+                    && text.get("text").is_some_and(Value::is_string)
+            });
+        if !valid_text {
+            return Err(refuse(format!(
+                "observation log line {} has an invalid {field} field",
                 index + 1
             )));
         }
@@ -277,11 +357,102 @@ fn validate_clause_members(clause: &Value) -> Result<(), EvidenceError> {
         }
     }
     if !members.get("settled").is_some_and(Value::is_boolean)
-        || !members.get("basis").is_some_and(Value::is_string)
-        || !members.get("disposition").is_some_and(Value::is_object)
-        || !members.get("settlement").is_some_and(Value::is_object)
+        || !members
+            .get("basis")
+            .and_then(Value::as_str)
+            .is_some_and(|basis| !basis.is_empty())
     {
         return Err(refuse("monitor summary clause has a malformed field"));
+    }
+    let category = members
+        .get("category")
+        .and_then(Value::as_str)
+        .filter(|category| !category.is_empty())
+        .ok_or_else(|| refuse("monitor summary clause has no category"))?;
+    let disposition = members
+        .get("disposition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| refuse("monitor summary clause disposition is not an object"))?;
+    if disposition.get("category").and_then(Value::as_str) != Some(category) {
+        return Err(refuse(
+            "monitor summary clause category differs from its disposition category",
+        ));
+    }
+    let settlement = members
+        .get("settlement")
+        .ok_or_else(|| refuse("monitor summary clause lacks settlement"))?;
+    let settled = members
+        .get("settled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| refuse("monitor summary clause settled is not a boolean"))?;
+    validate_settlement(settlement, settled)?;
+    Ok(())
+}
+
+fn validate_settlement(settlement: &Value, settled: bool) -> Result<(), EvidenceError> {
+    let members = settlement
+        .as_object()
+        .ok_or_else(|| refuse("monitor summary clause settlement is not an object"))?;
+    let allowed = [
+        "step", "trigger", "cause", "basis", "horizon", "through", "position",
+    ];
+    if let Some(member) = members
+        .keys()
+        .find(|member| !allowed.contains(&member.as_str()))
+    {
+        return Err(refuse(format!(
+            "monitor summary settlement has unknown member {member:?}"
+        )));
+    }
+    let step = members
+        .get("step")
+        .and_then(Value::as_str)
+        .filter(|step| !step.is_empty() && step.bytes().all(|byte| byte.is_ascii_digit()))
+        .ok_or_else(|| refuse("monitor summary settlement step is not a decimal string"))?;
+    if step
+        .parse::<u64>()
+        .ok()
+        .map(|parsed| parsed.to_string())
+        .as_deref()
+        != Some(step)
+    {
+        return Err(refuse("monitor summary settlement step is not canonical"));
+    }
+    let trigger = members
+        .get("trigger")
+        .and_then(Value::as_str)
+        .ok_or_else(|| refuse("monitor summary settlement has no trigger"))?;
+    if !matches!(trigger, "decided" | "finish" | "cancelled") {
+        return Err(refuse("monitor summary settlement has an unknown trigger"));
+    }
+    if settled != (trigger == "decided") {
+        return Err(refuse(
+            "monitor summary clause settled flag disagrees with its settlement trigger",
+        ));
+    }
+    if trigger == "cancelled" {
+        if !matches!(
+            members.get("cause").and_then(Value::as_str),
+            Some("requested" | "deadline")
+        ) {
+            return Err(refuse("cancelled monitor settlement lacks a valid cause"));
+        }
+    } else if members.contains_key("cause") {
+        return Err(refuse("non-cancelled monitor settlement contains a cause"));
+    }
+    for field in ["basis", "horizon", "through"] {
+        if members.contains_key(field) && !members.get(field).is_some_and(Value::is_string) {
+            return Err(refuse(format!(
+                "monitor summary settlement {field} is not a string"
+            )));
+        }
+    }
+    if members.contains_key("position")
+        && !members.get("position").is_some_and(|position| {
+            position.is_null() || position.as_str().is_some_and(|value| !value.is_empty())
+        })
+    {
+        return Err(refuse("monitor summary settlement position is malformed"));
     }
     Ok(())
 }

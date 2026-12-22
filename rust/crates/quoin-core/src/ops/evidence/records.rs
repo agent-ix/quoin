@@ -464,8 +464,7 @@ fn valid_fsl_tool_identity(tool: &str) -> bool {
     let Some(version) = tool.strip_prefix("fsl monitor ") else {
         return false;
     };
-    !version.is_empty()
-        && semver::Version::parse(version).is_ok_and(|parsed| parsed.to_string() == version)
+    quoin_evidence::adapters::is_canonical_semver(version)
 }
 
 /// Answer an `evidence.trust_decision`.

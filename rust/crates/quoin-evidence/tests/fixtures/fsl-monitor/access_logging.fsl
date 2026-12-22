@@ -1,0 +1,31 @@
+language "ix:native" edition "1-draft";
+profile v = "filament.value.complete/v1";
+profile t = "filament.temporal.timed/v1";
+dimension Time;
+unit position : Time = rational(1, 1);
+
+// kind: 0 access, 1 audit, 2 window_close
+record AccessObservation {
+  kind: Int[0, 2];
+  actor: String;
+  item: String;
+  action: String;
+  classification: String;
+}
+
+function Watched using v(classification: String): Boolean pure {
+  classification = "health"
+}
+
+temporal AccessIsAudited using t over (o: AccessObservation) clock "observations"
+  on each (a: AccessObservation) when (a.kind = 0 and Watched(a.classification)) {
+  capture actor: String = a.actor;
+  capture item: String = a.item;
+  holds(not (o.kind = 2)) until
+    holds(o.kind = 1 and o.actor = actor and o.item = item)
+}
+
+temporal AccessHasNoClose using t over (o: AccessObservation) clock "observations"
+  on each (a: AccessObservation) when (a.kind = 0 and Watched(a.classification)) {
+  holds(not (o.kind = 2))
+}

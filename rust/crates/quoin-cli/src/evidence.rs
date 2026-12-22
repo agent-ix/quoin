@@ -10,8 +10,8 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::adapters::{
-    AdapterSelection, FindingParser, matches_declared_tool, osv_advisory_artifact, refuse_artifact,
-    select_finding_adapter,
+    AdapterSelection, FindingParser, is_canonical_semver, matches_declared_tool,
+    osv_advisory_artifact, refuse_artifact, select_finding_adapter,
 };
 use time::OffsetDateTime;
 
@@ -41,10 +41,7 @@ fn validate_tool_identity(tool: &str) -> Result<(), String> {
     if name.trim().is_empty() || name.trim() != name || version.is_empty() {
         return Err("--tool must be a tool name followed by an exact semantic version".to_owned());
     }
-    let parsed = semver::Version::parse(version).map_err(|_| {
-        "--tool must end in an exact semantic version (for example 3.2.4)".to_owned()
-    })?;
-    if parsed.to_string() != version {
+    if !is_canonical_semver(version) {
         return Err(
             "--tool must use the canonical exact semantic version (without a v prefix)".to_owned(),
         );

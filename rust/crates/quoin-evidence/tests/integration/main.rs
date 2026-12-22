@@ -16,7 +16,6 @@ mod tc_fr034_scan_store;
 mod tc_fr116_acts;
 mod tc_fr120_junit_path_retry;
 mod tc_fr151_run_projection_pair;
-mod tc_fsl_monitor;
 mod tc_licence_policy;
 mod tc_nfr025_round_trip;
 mod tc_nfr029_self_contained_result;

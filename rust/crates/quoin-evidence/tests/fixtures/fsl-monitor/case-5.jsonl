@@ -1,0 +1,2 @@
+{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":"u1"},"item":{"kind":"string","text":"r1"},"action":{"kind":"string","text":"read"},"classification":{"kind":"string","text":"health"}}},"stamp":"0"}
+{"end":true}
