@@ -10,7 +10,7 @@ use ix_trace_rs::implements;
 use regex::Regex;
 
 use super::lexer::{Language, Lexed};
-use super::title::Title;
+use super::title::{Title, holds_function};
 
 /// One test function's span in a source file.
 #[derive(Debug, Clone)]
@@ -161,19 +161,29 @@ fn rust_markers(source: &Lexed<'_>) -> Vec<TestMarker> {
     let modules = rust_modules(source, found.iter().map(|found| found.at));
     let found = found.into_iter().zip(modules);
     found
-        .map(|(found, modules)| {
-            let open = source.code_from(found.name_at).find('{');
-            TestMarker {
-                at: found.at,
-                end: open.and_then(|open| source.closing(found.name_at + open)),
-                symbol: found.name,
-                form: Form::Rust {
-                    cases: found.cases,
-                    modules,
-                },
-            }
+        .map(|(found, modules)| TestMarker {
+            at: found.at,
+            end: rust_body_end(source, found.name_at + found.name.len()),
+            symbol: found.name,
+            form: Form::Rust {
+                cases: found.cases,
+                modules,
+            },
         })
         .collect()
+}
+
+/// Where the body of a function ends, given the offset after its name. A brace
+/// in its parameters opens no body.
+#[implements("FR-032-AC-47")]
+fn rust_body_end(source: &Lexed<'_>, after_name: usize) -> Option<usize> {
+    let mut at = source.next_code(after_name);
+    if source.code_from(at).starts_with('<') {
+        at = source.next_code(source.type_arguments_end(at)? + 1);
+    }
+    let parameters = source.closing(at)?;
+    let body = source.code_from(parameters).find('{')?;
+    source.closing(parameters + body)
 }
 
 pattern!(
@@ -203,12 +213,30 @@ fn python_markers(source: &Lexed<'_>) -> Vec<TestMarker> {
     let tests = tests.into_iter().zip(classes);
     tests
         .map(|(test, classes)| TestMarker {
-            at: test.at,
+            at: decorated_from(source, test.at),
             end: test.end,
             symbol: test.name,
             form: Form::Python { expanded, classes },
         })
         .collect()
+}
+
+/// Where the first decorator of the function on the line of `at` starts, or
+/// `at` when it has none.
+#[implements("FR-032-AC-47")]
+fn decorated_from(source: &Lexed<'_>, at: usize) -> usize {
+    let mut first = at;
+    let above = source.code.get(..at).unwrap_or("");
+    let mut above = above.trim_end_matches(|c| c != '\n');
+    while let Some(line) = above.trim_end().rsplit('\n').next() {
+        let start = above.trim_end().len() - line.len();
+        if !line.trim_start().starts_with('@') {
+            break;
+        }
+        first = start;
+        above = above.get(..start).unwrap_or("");
+    }
+    first
 }
 
 pattern!(
@@ -244,6 +272,11 @@ fn script_markers(source: &Lexed<'_>, aliases: &BTreeSet<String>) -> Vec<TestMar
             let name = title.0;
             groups.push(Scope { at, end, name });
         } else {
+            // A body that is defined elsewhere was not read.
+            let end = end.filter(|end| {
+                let arguments = source.code.get(call.open..*end);
+                arguments.is_some_and(holds_function)
+            });
             tests.push(Scope {
                 at,
                 end,

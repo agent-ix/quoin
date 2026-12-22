@@ -53,8 +53,7 @@ impl Title {
             // `test(value)` is an ordinary call.
             let arguments = source.code.get(at..source.closing(open)?)?;
             let first = arguments.split(',').next()?.trim();
-            let is_function = |text: &str| text.contains("=>") || text.contains("function");
-            let is_titled = !is_function(first) && is_function(arguments);
+            let is_titled = !holds_function(first) && holds_function(arguments);
             let shown = source.text.get(at..at + first.len())?;
             return is_titled.then(|| (Self(vec![String::new(); 2]), squeeze(shown)));
         }
@@ -131,6 +130,11 @@ impl Title {
             .filter_map(|at| text.get(..at))
             .collect()
     }
+}
+
+/// Whether arguments, with their strings blanked, hold a function literal.
+pub(super) fn holds_function(arguments: &str) -> bool {
+    arguments.contains("=>") || arguments.contains("function")
 }
 
 /// The text of a string between its `${…}` holes.
