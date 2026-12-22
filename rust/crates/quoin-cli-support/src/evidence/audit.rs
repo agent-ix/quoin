@@ -144,10 +144,15 @@ pub fn assemble_with(options: &AuditOptions, repo: &str) -> Result<Assembly, Str
 }
 
 /// Assemble a matrix audit using quire-rs `design_matrix` for its coverage input.
-pub(crate) fn assemble_for_matrix_with(
-    options: &AuditOptions,
-    repo: &str,
-) -> Result<Assembly, String> {
+///
+/// The inventory includes in-memory bindings derived from retained run trace
+/// IDs within the selected coverage population.
+///
+/// # Errors
+///
+/// Returns an error if any audit operation or input fails.
+#[implements("FR-115-AC-26")]
+pub fn assemble_for_matrix_with(options: &AuditOptions, repo: &str) -> Result<Assembly, String> {
     assemble_with_coverage_operation(options, repo, "quire.design_matrix")
 }
 
