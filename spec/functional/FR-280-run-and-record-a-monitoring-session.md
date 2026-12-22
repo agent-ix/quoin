@@ -424,6 +424,8 @@ otherwise keep its criterion unhealthy for ever.
 ### What stays undetected
 
 - A change of the rule file that was undone before the next comparison.
+- An `fsl` executable that was replaced during a session. The record names the
+  version it had at the start.
 - A session that was killed so that it could run no more code, or lost with the
   power. No record is written, and nothing in the store says that it was started.
   What it had found by then is only on stderr.
