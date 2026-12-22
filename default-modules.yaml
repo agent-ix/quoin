@@ -71,7 +71,7 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      ref: v0.29.0
+      ref: v0.30.0
 
   - name: spec-objects-safety
     defaultEnabled: true
