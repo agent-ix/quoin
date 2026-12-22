@@ -1,85 +1,122 @@
 # T7 wind farm maintenance window
 
-This offline walkthrough uses the immutable wind reference fixture revision 1
-from `tests/fixtures/wind-reference/v1`. It shows how an operator's declared
-approval and the configured group path agree during a maintenance window,
-then how a second, unapproved group leaves access behind after expiry. No live
-service or equipment is involved.
+This offline walkthrough joins two evidence sets:
+
+- The immutable wind reference revision 1 at `tests/fixtures/wind-reference/v1`, which owns case identities, UTC times, declared approval, source observations, and the authored expected decision objects.
+- The small local corpus under `inputs/`, which projects those access and flow records into Quoin's merged effective-access and field-lineage query interfaces. The included module manifests select Quire path policy `regulated-assurance` version 1.
+
+Every identity and input is synthetic. No network service or equipment is
+used. The query corpus is a deterministic translation of the T7 scenario,
+not an extra runtime observation. Its results below come from running the
+merged `quoin` binary; they are kept separate from the wind fixture's authored
+expected objects.
 
 The operator and asset owner is **North Reach Wind** (`NORTH-OP`). The
-supplier is **Mere Turbine Works** (`MERE-SUP`), whose only diagnostician is
+supplier is **Mere Turbine Works** (`MERE-SUP`), whose diagnostician is
 `VENDOR`. **`OP-APPROVER`** issues approval `A-T7`; **`OP-GROUP-ADMIN`** is the
-administrator recorded on both membership paths and is the corrective-action
-owner. These identities and roles are in `artifacts/identities.json` and
-`records.json`.
+membership administrator and the corrective-action owner on the residual
+path. The wind fixture records those identities in
+`tests/fixtures/wind-reference/v1/artifacts/identities.json` and the approval
+in `records.json`.
 
-## Replay the four point queries
+## Build and run the engine
 
-The T7 approval is for `read_vibration` on `LEGACY/T7`, from 09:00 inclusive
-to 11:00 exclusive UTC on 2026-02-10. The configured `DIAGNOSTICS` grant and
-`VENDOR` membership use the same interval. Configuration changes
-(`change_settings`) and dispatch are separate actions; the approval does not
-cover either one.
-
-For each row, select the case in `manifest.json`, load only its `input_ids`
-from `records.json` and the named artifacts, then compare with the matching
-file in `expected/`. The complete fixture is under version control and the
-case clocks are fixed, so these queries are repeatable without the wall clock.
-
-| Query (`as_of`) | Declared authority | Configured path | Expected result |
-| --- | --- | --- | --- |
-| `WIND-T7-BEFORE` (08:59:59) | `A-T7` is not active yet | No active T7 grant | `WF-D001`: `out_of_scope`, configured `absent` |
-| `WIND-T7-OPEN` (09:00:00) | `A-T7` allows `read_vibration` | `M-T7` → `DIAGNOSTICS` → `G-T7` | `WF-D002`: `allowed`, configured `present`, grant `G-T7` |
-| `WIND-T7-EXPIRED` (11:00:00) | `A-T7` has expired | `M-RESIDUAL` → `RESIDUAL-DIAGNOSTICS` → `G-RESIDUAL` still exists | `WF-D003`: `residual_access`, declared `out_of_scope`, configured `present`, owner `OP-GROUP-ADMIN`; the audit coverage is partial |
-| `WIND-T7-CLOSED` (11:15:00) | `A-T7` remains expired | Fresh full `ACCESS-T7-CLOSED` has no T7 memberships or grants | `WF-D004`: `closed`, configured `absent` |
-
-Read the expected decision objects directly:
+From the repository root, build the current CLI once. Cargo stays inside the
+shared build scheduler, and the target directory is explicit:
 
 ```sh
-jq '.decisions[] | {decision_id, outcome, owner_id, access}' tests/fixtures/wind-reference/v1/expected/WIND-T7-BEFORE.json
-jq '.decisions[] | {decision_id, outcome, owner_id, access, audit}' tests/fixtures/wind-reference/v1/expected/WIND-T7-OPEN.json
-jq '.decisions[] | {decision_id, outcome, owner_id, access, audit}' tests/fixtures/wind-reference/v1/expected/WIND-T7-EXPIRED.json
-jq '.decisions[] | {decision_id, outcome, owner_id, access}' tests/fixtures/wind-reference/v1/expected/WIND-T7-CLOSED.json
+cd rust
+ix-build run --class point --units 2 --memory 6GB --ticket PLAT-2451 -- cargo build -j 4 --locked --target-dir target -p quoin-cli --bin quoin
+cd ..
 ```
 
-The boundary is visible in the fixture: `A-T7` and `G-T7` stop at exactly
-11:00, while the distinct residual path is active from 10:30 through 12:00.
-The correction is to remove that remaining membership and grant. The closed
-case cites both the expired and fresh closed snapshots, and closure is only
-established by the fresh full snapshot. A partial post-removal snapshot would
-leave closure unknown.
-
-## Check permitted actions and destinations
-
-`WIND-T7-OPEN` records two allowed vibration reads: `VENDOR` reads to
-`HISTORIAN` (`EV-T7-HIST-ATTEMPT` / `EV-T7-HIST-EXEC`) and
-`SUPPLIER-ANALYTICS` (`EV-T7-SUP-ATTEMPT` / `EV-T7-SUP-EXEC`). It separately
-records a `dispatch` attempt and denial, with no execution in the fully
-covered interval. The approval itself names only `read_vibration`, so it
-does not confer `change_settings` or `dispatch` access.
-
-Inspect the source rows and the expected decision without copying or
-modifying fixture data:
+Run the four access queries against their dated, complete synthetic snapshots:
 
 ```sh
-jq '.rows[] | {record_id, actor_id, action, event, attempt_id, recipient}' tests/fixtures/wind-reference/v1/artifacts/audit-t7-open.json
-jq '.decisions[0] | {decision_id, outcome, basis_ids, access, audit}' tests/fixtures/wind-reference/v1/expected/WIND-T7-OPEN.json
-jq '.decisions[0] | {decision_id, outcome, owner_id, basis_ids, access, gap_codes}' tests/fixtures/wind-reference/v1/expected/WIND-T7-EXPIRED.json
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-before.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-expired.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-closed.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
 ```
 
-These are fixture decision examples, not a claim that an event was executed
-by a live monitor or service. The expected objects have `tools: []`; PLAT-2453
-covers replaying supplied runtime and audit observations separately from a
-monitor verdict. The audit rows here contain event metadata and destinations,
-not vibration values or operational payloads.
+Actual output from those commands:
+
+```json
+{"as_of":"2026-02-10T08:59:59Z","access_snapshot":[{"revision":"ACCESS-T7-BEFORE","coverage":"complete"}],"absence":"deny","decisions":[],"status":"complete"}
+{"as_of":"2026-02-10T09:00:00Z","access_snapshot":[{"revision":"ACCESS-T7-OPEN","coverage":"complete"}],"absence":"deny","decisions":[{"action":"read_vibration","decision":"allow","grants":["ix://example/wind-access/G-T7"]}],"status":"complete"}
+{"as_of":"2026-02-10T11:00:00Z","access_snapshot":[{"revision":"ACCESS-T7-EXPIRED","coverage":"complete"}],"absence":"deny","decisions":[{"action":"read_vibration","decision":"allow","grants":["ix://example/wind-access/G-RESIDUAL"]}],"status":"complete"}
+{"as_of":"2026-02-10T11:15:00Z","access_snapshot":[{"revision":"ACCESS-T7-CLOSED","coverage":"complete"}],"absence":"deny","decisions":[],"status":"complete"}
+```
+
+The 09:00 result follows `VENDOR` → `DIAGNOSTICS` → `G-T7` →
+`read_vibration` → `T7`. At 11:00, the original grant is expired and the
+independent `RESIDUAL-DIAGNOSTICS` path still allows the read. `change_settings`
+and `dispatch` are separate permission records with no applicable grant;
+the complete report's `absence: deny` preserves that boundary. The 11:15
+request uses a new full snapshot with no active T7 membership or grant and
+finds no effective path.
+
+## Trace the telemetry fields
+
+The flow corpus starts at `T7-VIBRATION` and declares two mapping branches:
+`MAP-HISTORIAN` reaches `HISTORIAN`, and `MAP-SUPPLIER` reaches
+`SUPPLIER-ANALYTICS`. Each request binds those destinations to the T7 asset
+and the `read_vibration` action. The source sensor location is also bound so
+the complete report has no missing-access-binding gap.
+
+Run the downstream field-lineage query at the same four times:
+
+```sh
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-before.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-open.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-expired.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-closed.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+```
+
+Actual output from those commands:
+
+```json
+{"as_of":"2026-02-10T08:59:59Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"historian":{"declaration":"declared","vendor_access":"no effective path"},"supplier_analytics":{"declaration":"declared","vendor_access":"no effective path"}}
+{"as_of":"2026-02-10T09:00:00Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"historian":{"declaration":"declared","vendor_access":"allow"},"supplier_analytics":{"declaration":"declared","vendor_access":"allow"}}
+{"as_of":"2026-02-10T11:00:00Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"historian":{"declaration":"declared","vendor_access":"allow"},"supplier_analytics":{"declaration":"declared","vendor_access":"allow"}}
+{"as_of":"2026-02-10T11:15:00Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"historian":{"declaration":"declared","vendor_access":"no effective path"},"supplier_analytics":{"declaration":"declared","vendor_access":"no effective path"}}
+```
+
+Field lineage establishes the two **declared** routes and carries the access
+decision for the bound T7 asset. It does not claim a telemetry read or export
+occurred. The wind fixture separately supplies an allowed read to the
+historian, an allowed read to supplier analytics, and a denied dispatch
+attempt in `WIND-T7-OPEN`. Those audit rows contain event metadata and
+destinations, not vibration values or operational payloads; their expected
+object has `tools: []` and is not a live monitor verdict.
+
+## Keep fixture expectations separate
+
+The normative source fixture's authored outputs are still useful as a
+scenario check. They are not the engine results above. Inspect them separately:
+
+```sh
+jq '.decisions[0] | {decision_id,outcome,owner_id,access}' tests/fixtures/wind-reference/v1/expected/WIND-T7-BEFORE.json
+jq '.decisions[0] | {decision_id,outcome,owner_id,access,audit}' tests/fixtures/wind-reference/v1/expected/WIND-T7-OPEN.json
+jq '.decisions[0] | {decision_id,outcome,owner_id,access,audit}' tests/fixtures/wind-reference/v1/expected/WIND-T7-EXPIRED.json
+jq '.decisions[0] | {decision_id,outcome,owner_id,access}' tests/fixtures/wind-reference/v1/expected/WIND-T7-CLOSED.json
+```
+
+The expected cases are `out_of_scope/absent` before the window,
+`allowed/present` during it, `out_of_scope/present` at expiry with
+`G-RESIDUAL` and partial audit coverage, then `closed/absent` after the
+administrator removes the surviving path and a fresh full snapshot confirms
+closure. This comparison separates declared authority from configured access
+without treating incomplete audit coverage as proof that no action occurred.
 
 ## Reset
 
-The committed `v1` inputs are immutable. To experiment, copy the complete
-`tests/fixtures/wind-reference/v1` directory to a new local directory and
-discard that copy when finished. Do not edit the committed artifacts.
+All files under this example are synthetic, committed inputs. To experiment,
+copy the complete `inputs/` directory and edit only the copy. The published
+wind fixture remains immutable.
 
-The normative scenario and output semantics are in
-[`FR-266`](../../../spec/functional/FR-266-wind-reference-scenario.md),
-[`FR-267`](../../../spec/functional/FR-267-wind-reference-replay.md), and
+The normative contracts are [`FR-266`](../../../spec/functional/FR-266-wind-reference-scenario.md),
+[`FR-267`](../../../spec/functional/FR-267-wind-reference-replay.md),
+[`FR-268`](../../../spec/functional/FR-268-effective-access.md),
+[`FR-269`](../../../spec/functional/FR-269-field-lineage.md), and
 [`IT-006`](../../../spec/integration/IT-006-wind-reference-offline-replay.md).

@@ -1,0 +1,79 @@
+manifest_version: 1.0.0
+name: wind-governance
+version: 1.0.0
+semantic:
+  package: agent-ix/spec-objects-governance
+  contract_version: 1.0.0
+  exports: [principal, access_group, grant, role_assignment, delegation, organizational_unit, team, governance_policy, RoleSpec]
+  targets: [json-schema, markdown]
+  mappings: [relationships]
+object_types:
+  - {name: principal, data_schema: {type: object}}
+  - {name: access_group, data_schema: {type: object}}
+  - {name: grant, data_schema: {type: object}}
+  - {name: role_assignment, data_schema: {type: object}}
+  - {name: delegation, data_schema: {type: object}}
+  - {name: organizational_unit, data_schema: {type: object}}
+  - {name: team, data_schema: {type: object}}
+  - {name: governance_policy, data_schema: {type: object}}
+  - {name: RoleSpec, data_schema: {type: object}}
+edge_types:
+  has_member: {description: membership, category: structural}
+  owned_by_principal: {description: group owner, category: structural}
+  granted_to: {description: grant recipient, category: structural}
+  confers_permission: {description: granted permission, category: structural}
+  approval_participant: {description: approval participant, category: structural}
+  assigned_principal: {description: assignment subject, category: structural}
+  assigned_role: {description: assigned role, category: structural}
+  applies_to_scope: {description: scoped resource, category: structural}
+  delegated_from: {description: delegation source, category: structural}
+  delegated_to: {description: delegation recipient, category: structural}
+  administers_grant: {description: administered grant, category: structural}
+  administers_membership: {description: administered group, category: structural}
+  administers_policy: {description: administered policy, category: structural}
+traceability:
+  path_families:
+    agent-ix/spec-objects-governance:has_member: {verb: has_member, from_types: [access_group], to_types: [access_group, principal], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:owned_by_principal: {verb: owned_by_principal, from_types: [access_group], to_types: [principal], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:granted_to: {verb: granted_to, from_types: [grant], to_types: [principal, access_group], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:confers_permission: {verb: confers_permission, from_types: [grant], to_types: [permission], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:approval_participant: {verb: approval_participant, from_types: [grant], to_types: [principal], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:assigned_principal: {verb: assigned_principal, from_types: [role_assignment], to_types: [principal, access_group], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:assigned_role: {verb: assigned_role, from_types: [role_assignment], to_types: [RoleSpec, role], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:access_scope: {verb: applies_to_scope, from_types: [role_assignment, grant], to_types: [organizational_unit, team, asset], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:delegated_from: {verb: delegated_from, from_types: [delegation], to_types: [role_assignment], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:delegated_to: {verb: delegated_to, from_types: [delegation], to_types: [principal], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:administers_grant: {verb: administers_grant, from_types: [delegation], to_types: [grant], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:administers_membership: {verb: administers_membership, from_types: [delegation], to_types: [access_group], declarations: [frontmatter], edge_fields: {}}
+    agent-ix/spec-objects-governance:administers_policy: {verb: administers_policy, from_types: [delegation], to_types: [governance_policy], declarations: [frontmatter], edge_fields: {}}
+  path_policies:
+    - id: regulated-assurance
+      version: '1'
+      families:
+        'agent-ix/spec-objects-governance:has_member': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:owned_by_principal': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:granted_to': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:confers_permission': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:approval_participant': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:assigned_principal': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:assigned_role': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:access_scope': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:delegated_from': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:delegated_to': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:administers_grant': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:administers_membership': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-governance:administers_policy': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-security:grants_permission': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-security:acts_on': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-security:reclassifies_from': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-security:reclassifies_to': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-security:protects': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:maps_from': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:maps_to': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:located_in': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:carries': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:via_connection': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:crosses': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:delivers_to': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:scopes_field_lineage': {directions: [forward, reverse], minimum_confidence: declared}
+        'agent-ix/spec-objects-architecture:has_reclassification': {directions: [forward, reverse], minimum_confidence: declared}

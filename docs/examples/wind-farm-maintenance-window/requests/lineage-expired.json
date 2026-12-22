@@ -1,0 +1,20 @@
+{
+  "evaluation": {
+    "scope": "cedar",
+    "as_of": "2026-02-10T11:00:00Z",
+    "seed": "ix://example/wind-flow/T7-VIBRATION",
+    "direction": "downstream",
+    "limits": {"max_depth": 12, "max_paths": 100, "max_work": 10000},
+    "destinations": [
+      {"destination": "ix://example/wind-flow/T7-SENSOR", "asset": "ix://example/wind-facility/T7", "action": "read_vibration"},
+      {"destination": "ix://example/wind-flow/HISTORIAN", "asset": "ix://example/wind-facility/T7", "action": "read_vibration"},
+      {"destination": "ix://example/wind-flow/SUPPLIER-ANALYTICS", "asset": "ix://example/wind-facility/T7", "action": "read_vibration"}
+    ]
+  },
+  "members": [
+    {"snapshot": {"repo": "example/wind-identity", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/identity"},
+    {"snapshot": {"repo": "example/wind-facility", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/facility"},
+    {"snapshot": {"repo": "example/wind-access", "revision": "ACCESS-T7-EXPIRED", "coverage": "complete"}, "root": "../inputs/access-expired"},
+    {"snapshot": {"repo": "example/wind-flow", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/flow"}
+  ]
+}
