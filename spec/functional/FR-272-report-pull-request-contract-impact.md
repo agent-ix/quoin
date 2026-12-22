@@ -1,0 +1,112 @@
+---
+id: FR-272
+title: "Report pull request changes against imported and written contracts"
+type: FR
+relationships:
+  - target: "ix://agent-ix/quoin/FR-271"
+    type: depends_on
+  - target: "ix://agent-ix/quoin/FR-062"
+    type: depends_on
+  - target: "ix://agent-ix/quire-rs/FR-099"
+    type: depends_on
+---
+
+# FR-272: Report pull request changes against imported and written contracts
+
+## Description
+
+When a pull request changes an imported contract or a written specification,
+Quoin SHALL report the affected contracts, requirements and services to the
+reviewer. When the configured actor identifies a coding agent, Quoin SHALL
+label the author as an agent. Quoin SHALL apply the same analysis to each author.
+
+## Inputs
+
+Quoin SHALL accept a local Git repository, comparison base and exact head
+through `quoin import impact --repo <DIR> --base <COMMIT> --head <COMMIT>`.
+When the caller selects `--merge-base`, Quoin SHALL compare the unique common
+ancestor of the base and head with the exact head.
+The caller MAY set the repository's qualified specification namespace and
+supply actor identity and maintainer-configured agent account identifiers.
+The written specification source is Markdown under `spec/`. The caller MAY
+supply accepted FR-062 export, premises and audit paths for additional
+requirement reach.
+
+Quoin SHALL accept the ISO artifact module's `FR`, `NFR`, `StR` and `US`
+requirements and the Architecture module's `api_endpoint`, `interface`,
+`external_contract` and `data_schema` contracts. Quoin SHALL treat an
+Architecture `part` tagged `service` as a service. The Quoin projection
+also accepts project-local `contract`, `api_contract`, `service` and
+`component` with `object: service`. Quoin SHALL report a coverage gap
+when a changed Architecture declaration belongs to an unsupported kind
+such as `queue` or an untagged `part`.
+
+Quoin SHALL accept Quire's typed frontmatter `relationships` entries
+(`target` and optional `type`, defaulting to `references`) and the
+Architecture module's located relationship tables under `Relationships`.
+Quoin SHALL accept the ordered columns `Name | Verb | Target | Multiplicity`
+with an optional final `Source Multiplicity` column. Quoin SHALL require a
+valid target multiplicity and validate any nonempty source multiplicity
+against FR-104. A target SHALL be a local artifact
+ID or a qualified `ix://` address. Quoin SHALL preserve the declared verb
+in its relationship evidence. Quoin SHALL report malformed, unresolvable,
+or unsupported declarations as coverage gaps.
+
+## Outputs
+
+Quoin SHALL emit a deterministic versioned JSON report by default or a
+Markdown check summary with `--markdown`. Both views SHALL include the
+resolved revision pair, attribution, evidence for each reported impact,
+and coverage gaps. The comparison SHALL provide a partial result if part
+of a successfully resolved revision pair is unavailable. Invalid revision
+arguments SHALL yield an error.
+
+## Behavior
+
+- Quoin SHALL compare FR-271 inventories by source identity and normalized
+  definition, report confirmed additions, alterations and removals, and
+  follow reverse reference reachability on both revisions. When a source
+  could not be read or parsed on either side, Quoin SHALL report a gap and
+  withhold that source's unconfirmed differences. When a tree read succeeds
+  and a source path is absent, Quoin SHALL report that source's removal.
+  When a tree is unavailable, Quoin SHALL report indeterminate source presence.
+- Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
+  Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
+  collect bound trace ids for changed source symbols. Quoin SHALL resolve
+  criterion ids to their declared owner on the matching revision. Quoin SHALL
+  retain the path, side and reason for each seed, including deleted
+  requirements on the base side. Quoin SHALL surface unavailable or unlinked
+  inputs as gaps. Quoin SHALL retain the source path, revision and side
+  declared by a trace gap. For a gap without a specific source revision,
+  Quoin SHALL identify the comparison as the source.
+- Quoin SHALL use repository-qualified written artifact identities and
+  explicit, revision-matched links to find written contracts and services,
+  and any linked native records. Quoin SHALL use accepted FR-062 inputs
+  for further requirement reach when supplied. Quoin SHALL preserve
+  unresolved links and SHALL NOT infer a binding from a shared name.
+- Quoin SHALL provide a consumer GitHub workflow example that reads PR
+  event actor data against maintainer-controlled agent account identifiers
+  and runs a trusted Quoin executable using read-only permissions.
+  When actor evidence is insufficient, Quoin SHALL show unknown attribution.
+  Quoin SHALL display coverage gaps in the check summary. The check SHALL
+  report impact and coverage only.
+
+## Dependencies
+
+FR-272 uses the FR-271 inventory, Quire FR-099 source impact, and optional
+FR-062 evidence graph inputs. The ISO types come from
+[`spec-artifacts-iso`](https://github.com/agent-ix/spec-artifacts-iso),
+the Architecture types come from
+[`spec-objects-architecture`](https://github.com/agent-ix/spec-objects-architecture).
+Quire FR-037 owns the frontmatter relationship form. Quoin FR-104 and
+Quire FR-076 own the located relationship table form.
+
+## Acceptance Criteria
+
+| ID | Criteria | Verification |
+|----|----------|--------------|
+| FR-272-AC-1 | With only an OpenAPI file in the two revisions, the check summary reports the changed endpoint and declared service without listing an untouched operation or inventing a requirement. Configured agent and ordinary authors receive identical impact with distinct attribution; absent actor evidence is unknown. | Test |
+| FR-272-AC-2 | An edit to a shared local definition reports its dependent operations. A malformed source in the head yields a gap without removing its base records; a separate source confirmed absent still reports removal. | Test |
+| FR-272-AC-3 | With identical native inventories, a changed traced symbol, a changed written requirement and a removed written requirement each report their linked requirement, contract and service at the relevant revision, retaining path and reason. The written route recognizes a standard Architecture endpoint and its typed relationships. | Test |
+| FR-272-AC-4 | An optional accepted FR-062 input expands the requirement results; unavailable and unlinked evidence remains visible and an unbound artifact with the same name supplies no relationship. A trace gap for a deleted symbol names the base revision and source path, and a changed unsupported Architecture kind produces a coverage gap. | Test |
+| FR-272-AC-5 | The documented GitHub check displays the report as a job summary from the trusted native command and supplies the base, head and author data via GitHub's pull request event. | Inspection |

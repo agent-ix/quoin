@@ -1,0 +1,938 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! FR-272 source impact and explicit joins to written Quire artifacts.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::Path;
+
+use ix_trace_rs::implements;
+use quoin_quire::contract_impact::{
+    FileChange, ImpactFinding, ImpactInput, ImpactReport, LineRange, QuireSection, RevisionSide,
+    SourceLanguage, SourceSnapshot, TraceMarkerForm, TraceMarkerSyntax, TraceTagGrammar,
+    TraceabilityModel, analyze, parse_document, parse_tables,
+};
+use serde::Serialize;
+use serde_json::Value;
+
+use super::git;
+use super::inventory::{self, Gap, GapCode, Id, Inventory};
+use super::{LocatedGap, Side, Site};
+
+const MAX_DOCUMENTS: usize = 4096;
+const MAX_CODE_FILES: usize = 512;
+const MAX_JOINS: usize = 64_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Kind {
+    Requirement,
+    Contract,
+    Service,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(super) struct Hit {
+    pub(super) kind: Kind,
+    pub(super) id: String,
+    pub(super) site: Site,
+    pub(super) reason: String,
+}
+
+struct Artifact {
+    id: String,
+    kind: Kind,
+    path: String,
+    criteria: BTreeSet<String>,
+    links: BTreeSet<Link>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Link {
+    verb: String,
+    target: String,
+}
+
+enum Document {
+    Artifact(Artifact),
+    Unsupported(String),
+    Other,
+}
+
+#[derive(Default)]
+pub(super) struct Catalog {
+    artifacts: BTreeMap<String, Artifact>,
+    owners: BTreeMap<String, String>,
+    path_ids: BTreeMap<String, String>,
+    unsupported: BTreeMap<String, String>,
+    gaps: Vec<Gap>,
+}
+
+#[derive(Default)]
+pub(super) struct Seeds {
+    pub(super) base: BTreeMap<String, BTreeSet<String>>,
+    pub(super) head: BTreeMap<String, BTreeSet<String>>,
+    pub(super) gaps: Vec<LocatedGap>,
+}
+
+pub(super) type NativeLinks = BTreeMap<Id, BTreeSet<String>>;
+
+#[implements("FR-272-AC-3")]
+pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
+    let Ok(entries) = &tree.entries else {
+        return Catalog::default();
+    };
+    let mut catalog = Catalog::default();
+    let mut budget = git::MAX_INPUT_BYTES;
+    let mut ambiguous = BTreeSet::new();
+    for (index, (path, entry)) in entries
+        .iter()
+        .filter(|(path, _)| spec_path(path))
+        .enumerate()
+    {
+        if index >= MAX_DOCUMENTS || budget == 0 {
+            catalog.gaps.push(inventory::gap(
+                GapCode::InputLimit,
+                path,
+                "written corpus limit",
+            ));
+            break;
+        }
+        let text = match git::blob(repo, entry, &mut budget) {
+            Ok(text) => text,
+            Err(error) => {
+                catalog.gaps.push(inventory::gap(
+                    GapCode::WrittenUnavailable,
+                    path,
+                    error.to_string(),
+                ));
+                continue;
+            }
+        };
+        let artifact = match artifact(path, &text) {
+            Ok(Document::Artifact(artifact)) => artifact,
+            Ok(Document::Unsupported(kind)) => {
+                catalog.unsupported.insert(path.clone(), kind);
+                continue;
+            }
+            Ok(Document::Other) => continue,
+            Err(error) => {
+                catalog
+                    .gaps
+                    .push(inventory::gap(GapCode::WrittenUnavailable, path, error));
+                continue;
+            }
+        };
+        if catalog.artifacts.contains_key(&artifact.id) {
+            ambiguous.insert(artifact.id.clone());
+            catalog.gaps.push(inventory::gap(
+                GapCode::WrittenUnavailable,
+                path,
+                format!("duplicate artifact {}", artifact.id),
+            ));
+        } else {
+            catalog.artifacts.insert(artifact.id.clone(), artifact);
+        }
+    }
+    catalog.artifacts.retain(|id, _| !ambiguous.contains(id));
+    let mut ambiguous_ids = BTreeSet::new();
+    for (id, artifact) in &catalog.artifacts {
+        catalog.path_ids.insert(artifact.path.clone(), id.clone());
+        if artifact.kind == Kind::Requirement {
+            for item in std::iter::once(id).chain(&artifact.criteria) {
+                if catalog.owners.insert(item.clone(), id.clone()).is_some() {
+                    ambiguous_ids.insert(item.clone());
+                }
+            }
+        }
+    }
+    for id in ambiguous_ids {
+        catalog.owners.remove(&id);
+        catalog.gaps.push(inventory::gap(
+            GapCode::WrittenUnavailable,
+            "",
+            format!("duplicate requirement or criterion {id}"),
+        ));
+    }
+    catalog
+}
+
+fn spec_path(path: &str) -> bool {
+    path.starts_with("spec/") && Path::new(path).extension().is_some_and(|ext| ext == "md")
+}
+
+#[implements("FR-272-AC-3", "FR-272-AC-4")]
+fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
+    let parsed = parse_document(text);
+    let Some(frontmatter) = parsed.frontmatter else {
+        return if text.trim_start_matches('\u{feff}').starts_with("---") {
+            Err("unparseable artifact frontmatter")
+        } else {
+            Ok(Document::Other)
+        };
+    };
+    let Some(kind) = frontmatter.get("type").and_then(Value::as_str) else {
+        return Ok(Document::Other);
+    };
+    let kind = match kind {
+        "FR" | "NFR" | "StR" | "US" => Kind::Requirement,
+        "api_endpoint" | "interface" | "contract" | "external_contract" | "api_contract"
+        | "data_schema" => Kind::Contract,
+        "service" => Kind::Service,
+        "part"
+            if frontmatter
+                .get("tags")
+                .and_then(Value::as_array)
+                .is_some_and(|tags| tags.iter().any(|tag| tag.as_str() == Some("service"))) =>
+        {
+            Kind::Service
+        }
+        "component" if frontmatter.get("object").and_then(Value::as_str) == Some("service") => {
+            Kind::Service
+        }
+        "part" | "queue" | "action" | "data_sink" | "ui_component" | "extension_point"
+        | "binary_format" | "rate_limit" | "port" | "connection" | "allocation" => {
+            return Ok(Document::Unsupported(kind.to_owned()));
+        }
+        _ => return Ok(Document::Other),
+    };
+    let id = frontmatter
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| valid_id(id))
+        .ok_or("missing or invalid artifact identity")?
+        .to_owned();
+    let mut criteria = BTreeSet::new();
+    if kind == Kind::Requirement {
+        criterion_ids(&parsed.sections, &mut criteria);
+    }
+    let mut links = BTreeSet::new();
+    if let Some(relations) = frontmatter.get("relationships") {
+        let relations = relations
+            .as_array()
+            .ok_or("relationships must be an array")?;
+        for relation in relations {
+            let target = relation
+                .get("target")
+                .and_then(Value::as_str)
+                .ok_or("relationship is missing a target")?;
+            let verb = match relation.get("type") {
+                None => "references",
+                Some(verb) => verb.as_str().ok_or("relationship type must be a string")?,
+            };
+            links.insert(link(verb, target)?);
+        }
+    }
+    if kind != Kind::Requirement {
+        relationship_rows(&parsed.sections, &mut links)?;
+    }
+    Ok(Document::Artifact(Artifact {
+        id,
+        kind,
+        path: path.to_owned(),
+        criteria,
+        links,
+    }))
+}
+
+fn link(verb: &str, target: &str) -> Result<Link, &'static str> {
+    if !valid_id(verb) || !(valid_id(target) || target.starts_with("ix://")) {
+        return Err("unsupported relationship verb or target address");
+    }
+    Ok(Link {
+        verb: verb.to_owned(),
+        target: target.to_owned(),
+    })
+}
+
+#[implements("FR-272-AC-3", "FR-272-AC-4")]
+fn relationship_rows(
+    sections: &[QuireSection],
+    links: &mut BTreeSet<Link>,
+) -> Result<(), &'static str> {
+    for section in sections {
+        if section.heading == "Relationships" {
+            for table in parse_tables(&section.content) {
+                let headers: Vec<_> = table
+                    .headers
+                    .iter()
+                    .map(|cell| relationship_cell(cell))
+                    .collect();
+                if !matches!(
+                    headers.as_slice(),
+                    ["Name", "Verb", "Target", "Multiplicity"]
+                        | [
+                            "Name",
+                            "Verb",
+                            "Target",
+                            "Multiplicity",
+                            "Source Multiplicity"
+                        ]
+                ) {
+                    return Err(
+                        "expected Name, Verb, Target, Multiplicity and optional final Source Multiplicity",
+                    );
+                }
+                for row in table.rows {
+                    let [name, verb, target, multiplicity, source @ ..] = row.as_slice() else {
+                        return Err("incomplete relationship table row");
+                    };
+                    if relationship_cell(name).is_empty() {
+                        return Err("relationship row is missing Name");
+                    }
+                    if !valid_multiplicity(relationship_cell(multiplicity)) {
+                        return Err("invalid relationship Multiplicity");
+                    }
+                    if let Some(source) = source.first().map(|cell| relationship_cell(cell))
+                        && !source.is_empty()
+                        && !valid_multiplicity(source)
+                    {
+                        return Err("invalid relationship Source Multiplicity");
+                    }
+                    links.insert(link(relationship_cell(verb), relationship_cell(target))?);
+                }
+            }
+        }
+        relationship_rows(&section.children, links)?;
+    }
+    Ok(())
+}
+
+fn relationship_cell(cell: &str) -> &str {
+    let trimmed = cell.trim();
+    trimmed
+        .strip_prefix('`')
+        .and_then(|body| body.strip_suffix('`'))
+        .unwrap_or(trimmed)
+        .trim()
+}
+
+/// FR-104 bounds use the FR-071 authored syntax and the located carrier's
+/// nonnegative int32 range. The impact projection needs only admission.
+fn valid_multiplicity(cell: &str) -> bool {
+    let mut parts = cell.split_whitespace();
+    let Some(bounds) = parts.next() else {
+        return false;
+    };
+    let Some((lower, upper)) = multiplicity_bounds(bounds) else {
+        return false;
+    };
+    if upper.is_some_and(|maximum| lower > maximum) {
+        return false;
+    }
+    let collection = upper.is_none_or(|maximum| maximum > 1);
+    parts.all(|flag| collection && matches!(flag, "ordered" | "unique"))
+}
+
+fn multiplicity_bounds(bounds: &str) -> Option<(i32, Option<i32>)> {
+    let numeric = |text: &str| i32::try_from(text.parse::<u32>().ok()?).ok();
+    if bounds == "*" {
+        Some((0, None))
+    } else if let Some((lower, upper)) = bounds.split_once("..") {
+        let upper = if upper == "*" {
+            None
+        } else {
+            Some(numeric(upper)?)
+        };
+        Some((numeric(lower)?, upper))
+    } else {
+        let value = numeric(bounds)?;
+        Some((value, Some(value)))
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn criterion_ids(sections: &[QuireSection], ids: &mut BTreeSet<String>) {
+    for section in sections {
+        if matches!(
+            section.heading.as_str(),
+            "Acceptance Criteria" | "Verification Criteria" | "Examples"
+        ) {
+            for table in parse_tables(&section.content) {
+                if let Some(column) = table
+                    .headers
+                    .iter()
+                    .position(|header| header.eq_ignore_ascii_case("ID"))
+                {
+                    ids.extend(
+                        table
+                            .rows
+                            .iter()
+                            .filter_map(|row| row.get(column))
+                            .filter(|id| valid_id(id))
+                            .cloned(),
+                    );
+                }
+            }
+        }
+        criterion_ids(&section.children, ids);
+    }
+}
+
+fn code_path(path: &str) -> bool {
+    !path.starts_with("spec/")
+        && [
+            ".rs", ".ts", ".tsx", ".js", ".py", ".go", ".java", ".cs", ".c", ".cpp", ".sh",
+        ]
+        .iter()
+        .any(|ext| path.ends_with(ext))
+}
+
+pub(super) struct Input<'a> {
+    pub(super) repo: &'a Path,
+    pub(super) base: &'a git::Tree,
+    pub(super) head: &'a git::Tree,
+    pub(super) base_catalog: &'a Catalog,
+    pub(super) head_catalog: &'a Catalog,
+}
+
+#[implements("FR-272-AC-3", "FR-272-AC-4")]
+pub(super) fn seeds(input: &Input<'_>) -> Seeds {
+    let mut seeds = Seeds::default();
+    let (Ok(base), Ok(head)) = (&input.base.entries, &input.head.entries) else {
+        return seeds;
+    };
+    let changed: BTreeSet<_> = base
+        .keys()
+        .chain(head.keys())
+        .filter(|path| base.get(*path) != head.get(*path))
+        .collect();
+    for path in changed.iter().copied().filter(|path| spec_path(path)) {
+        for (catalog, target, side, revision) in [
+            (
+                input.base_catalog,
+                &mut seeds.base,
+                Side::Base,
+                &input.base.revision,
+            ),
+            (
+                input.head_catalog,
+                &mut seeds.head,
+                Side::Head,
+                &input.head.revision,
+            ),
+        ] {
+            if let Some(id) = catalog.path_ids.get(path) {
+                target
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(format!("written artifact changed: {path}"));
+            }
+            if let Some(kind) = catalog.unsupported.get(path) {
+                seeds.gaps.push(LocatedGap::new(
+                    side,
+                    revision,
+                    inventory::gap(
+                        GapCode::WrittenUnavailable,
+                        path,
+                        format!("unsupported Architecture kind: {kind}"),
+                    ),
+                ));
+            }
+        }
+    }
+    if changed.iter().any(|path| code_path(path)) {
+        traced_code(
+            input,
+            changed.into_iter().filter(|path| code_path(path)),
+            &mut seeds,
+        );
+    }
+    seeds
+}
+
+fn traced_code<'a>(
+    input: &Input<'_>,
+    touched_paths: impl Iterator<Item = &'a String>,
+    seeds: &mut Seeds,
+) {
+    let mut base = SourceSnapshot {
+        revision: input.base.revision.clone(),
+        files: BTreeMap::new(),
+    };
+    let mut head = SourceSnapshot {
+        revision: input.head.revision.clone(),
+        files: BTreeMap::new(),
+    };
+    let mut changes = Vec::new();
+    let mut budget = git::MAX_INPUT_BYTES;
+    for (index, path) in touched_paths.enumerate() {
+        if index >= MAX_CODE_FILES || budget == 0 {
+            seeds.gaps.push(LocatedGap::comparison(inventory::gap(
+                GapCode::InputLimit,
+                path,
+                "traced code source limit",
+            )));
+            break;
+        }
+        load_code(
+            input,
+            path,
+            (&mut base, &mut head),
+            &mut changes,
+            &mut budget,
+            &mut seeds.gaps,
+        );
+    }
+    let available_spec_ids = input
+        .base_catalog
+        .owners
+        .keys()
+        .chain(input.head_catalog.owners.keys())
+        .cloned()
+        .collect();
+    let traceability = traceability();
+    let report = analyze(ImpactInput {
+        base: Some(&base),
+        head: Some(&head),
+        changes: &changes,
+        traceability: &traceability,
+        available_spec_ids: &available_spec_ids,
+        unavailable_spec_ids: &BTreeSet::new(),
+        caller_search_depth: None,
+    });
+    let report = match report {
+        Ok(report)
+            if report.base_revision == base.revision && report.head_revision == head.revision =>
+        {
+            report
+        }
+        Ok(_) => {
+            seeds.gaps.push(LocatedGap::comparison(inventory::gap(
+                GapCode::TraceIncomplete,
+                "",
+                "Quire returned a different revision pair",
+            )));
+            return;
+        }
+        Err(error) => {
+            seeds.gaps.push(LocatedGap::comparison(inventory::gap(
+                GapCode::TraceIncomplete,
+                "",
+                error.to_string(),
+            )));
+            return;
+        }
+    };
+    for symbol in &report.changed_symbols {
+        let (target, catalog) = match symbol.side {
+            RevisionSide::Base => (&mut seeds.base, input.base_catalog),
+            RevisionSide::Head => (&mut seeds.head, input.head_catalog),
+        };
+        for id in &symbol.implemented_ids {
+            if let Some(owner) = catalog.owners.get(id) {
+                target.entry(owner.clone()).or_default().insert(format!(
+                    "{}:{} {} implements {id}",
+                    symbol.path, symbol.lines.start, symbol.name
+                ));
+            } else {
+                seeds.gaps.push(trace_gap(
+                    &report,
+                    symbol.side,
+                    &symbol.path,
+                    format!("unresolved trace id {id}"),
+                ));
+            }
+        }
+    }
+    collect_trace_gaps(seeds, &report, &changes);
+}
+
+#[implements("FR-272-AC-4")]
+fn collect_trace_gaps(seeds: &mut Seeds, report: &ImpactReport, changes: &[FileChange]) {
+    for finding in &report.findings {
+        let detail = quoin_core::protocol::canonical_json(finding)
+            .unwrap_or_else(|_| format!("{finding:?}"));
+        let locations = finding_locations(finding, report, changes);
+        if locations.is_empty() {
+            let path = match finding {
+                ImpactFinding::UnlinkedSymbol { path, .. }
+                | ImpactFinding::UnsupportedSource { path } => path.as_str(),
+                _ => "",
+            };
+            seeds.gaps.push(LocatedGap::comparison(inventory::gap(
+                GapCode::TraceIncomplete,
+                path,
+                detail,
+            )));
+        } else {
+            seeds.gaps.extend(
+                locations
+                    .into_iter()
+                    .map(|(side, path)| trace_gap(report, side, path, detail.as_str())),
+            );
+        }
+    }
+    for change in &report.unmapped_changes {
+        seeds.gaps.push(trace_gap(
+            report,
+            change.side,
+            &change.path,
+            format!(
+                "no traced symbol at lines {}–{}",
+                change.lines.start, change.lines.end
+            ),
+        ));
+    }
+}
+
+fn trace_gap(
+    report: &ImpactReport,
+    side: RevisionSide,
+    path: &str,
+    detail: impl Into<String>,
+) -> LocatedGap {
+    let (side, revision) = match side {
+        RevisionSide::Base => (Side::Base, &report.base_revision),
+        RevisionSide::Head => (Side::Head, &report.head_revision),
+    };
+    LocatedGap::new(
+        side,
+        revision,
+        inventory::gap(GapCode::TraceIncomplete, path, detail),
+    )
+}
+
+fn finding_locations<'a>(
+    finding: &'a ImpactFinding,
+    report: &'a ImpactReport,
+    changes: &'a [FileChange],
+) -> BTreeSet<(RevisionSide, &'a str)> {
+    match finding {
+        ImpactFinding::ExtractionUnavailable { path, side, .. }
+        | ImpactFinding::UnresolvedId { path, side, .. }
+        | ImpactFinding::UnavailableSpecification { path, side, .. }
+        | ImpactFinding::NonBindingMarker { path, side, .. } => {
+            BTreeSet::from([(*side, path.as_str())])
+        }
+        ImpactFinding::LanguagesUnavailable { side, .. } => BTreeSet::from([(*side, "")]),
+        ImpactFinding::CallerSearchIncomplete { path, .. } => {
+            BTreeSet::from([(RevisionSide::Head, path.as_str())])
+        }
+        ImpactFinding::UnlinkedSymbol {
+            path,
+            symbol,
+            changed_lines,
+        } => report
+            .changed_symbols
+            .iter()
+            .filter(|changed| {
+                changed.path == *path
+                    && changed.name == *symbol
+                    && changed.lines.start <= changed_lines.end
+                    && changed_lines.start <= changed.lines.end
+            })
+            .map(|changed| (changed.side, changed.path.as_str()))
+            .collect(),
+        ImpactFinding::TraceSearchUnavailable { trace_id, .. } => report
+            .changed_symbols
+            .iter()
+            .filter(|symbol| symbol.implemented_ids.contains(trace_id))
+            .map(|symbol| (symbol.side, symbol.path.as_str()))
+            .collect(),
+        ImpactFinding::UnsupportedSource { path } => changes
+            .iter()
+            .filter(|change| change.path == *path)
+            .flat_map(|change| {
+                [
+                    change.base.map(|_| (RevisionSide::Base, path.as_str())),
+                    change.head.map(|_| (RevisionSide::Head, path.as_str())),
+                ]
+            })
+            .flatten()
+            .collect(),
+    }
+}
+
+fn traceability() -> TraceabilityModel {
+    TraceabilityModel {
+        trace_tags: TraceTagGrammar {
+            implements: vec![TraceMarkerForm {
+                syntax: Some(TraceMarkerSyntax::RustAttribute),
+                name: "implements".to_owned(),
+                language: SourceLanguage::Rust,
+                pattern: r"#\[implements\(([^)]*)\)\]".to_owned(),
+                template: Some("#[implements({ids})]".to_owned()),
+                entry_paths: None,
+            }],
+            ..TraceTagGrammar::default()
+        },
+        ..TraceabilityModel::default()
+    }
+}
+
+fn load_code(
+    input: &Input<'_>,
+    path: &str,
+    snapshots: (&mut SourceSnapshot, &mut SourceSnapshot),
+    changes: &mut Vec<FileChange>,
+    budget: &mut usize,
+    gaps: &mut Vec<LocatedGap>,
+) {
+    let (base, head) = snapshots;
+    let (Ok(base_entries), Ok(head_entries)) = (&input.base.entries, &input.head.entries) else {
+        return;
+    };
+    for (entries, files, side, revision) in [
+        (base_entries, &mut base.files, Side::Base, &base.revision),
+        (head_entries, &mut head.files, Side::Head, &head.revision),
+    ] {
+        if let Some(entry) = entries.get(path) {
+            match git::blob(input.repo, entry, budget) {
+                Ok(text) => {
+                    files.insert(path.to_owned(), text);
+                }
+                Err(error) => {
+                    gaps.push(LocatedGap::new(
+                        side,
+                        revision,
+                        inventory::gap(GapCode::TraceIncomplete, path, error.to_string()),
+                    ));
+                    return;
+                }
+            }
+        }
+    }
+    match git::diff(input.repo, &input.base.revision, &input.head.revision, path) {
+        Ok(diff) => {
+            let hunks = diff.lines().filter_map(|line| hunk(path, line));
+            changes.extend(hunks);
+        }
+        Err(error) => gaps.push(LocatedGap::comparison(inventory::gap(
+            GapCode::TraceIncomplete,
+            path,
+            error.to_string(),
+        ))),
+    }
+}
+
+fn hunk(path: &str, line: &str) -> Option<FileChange> {
+    let mut parts = line.strip_prefix("@@ -")?.split_whitespace();
+    let base = range(parts.next()?).ok()?;
+    let head = range(parts.next()?.strip_prefix('+')?).ok()?;
+    Some(FileChange {
+        path: path.to_owned(),
+        base,
+        head,
+    })
+}
+
+fn range(value: &str) -> Result<Option<LineRange>, ()> {
+    let (start, length) = value.split_once(',').unwrap_or((value, "1"));
+    let start = start.parse::<usize>().map_err(|_| ())?;
+    let length = length.parse::<usize>().map_err(|_| ())?;
+    if length == 0 {
+        Ok(None)
+    } else {
+        Ok(Some(LineRange {
+            start,
+            end: start.checked_add(length - 1).ok_or(())?,
+        }))
+    }
+}
+
+pub(super) struct Join<'a> {
+    pub(super) catalog: Catalog,
+    pub(super) inventory: &'a Inventory,
+    pub(super) namespace: &'a str,
+    pub(super) revision: &'a str,
+    pub(super) side: Side,
+}
+
+type Edges<'a> = BTreeMap<&'a str, Vec<(&'a str, &'a Link)>>;
+
+#[implements("FR-272-AC-3", "FR-272-AC-4")]
+pub(super) fn join(
+    mut input: Join<'_>,
+    seeds: &BTreeMap<String, BTreeSet<String>>,
+    hits: &mut BTreeSet<Hit>,
+    native: &mut NativeLinks,
+    gaps: &mut Vec<super::LocatedGap>,
+) {
+    let mut reach = BTreeMap::new();
+    let mut pending = VecDeque::new();
+    let mut local_gaps = std::mem::take(&mut input.catalog.gaps);
+    let (edges, native_edges, unresolved) = edges(&input, &mut local_gaps);
+    for (id, reasons) in seeds {
+        if input.catalog.artifacts.contains_key(id) {
+            reach.insert(id.as_str(), reasons.clone());
+            pending.push_back(id.as_str());
+        }
+    }
+    let mut steps = 0;
+    while let Some(id) = pending.pop_front() {
+        let Some(artifact) = input.catalog.artifacts.get(id) else {
+            continue;
+        };
+        steps += 1;
+        if steps > MAX_JOINS {
+            local_gaps.push(inventory::gap(
+                GapCode::InputLimit,
+                "",
+                "written impact walk limit",
+            ));
+            break;
+        }
+        for reason in reach.get(id).into_iter().flatten() {
+            hits.insert(Hit {
+                kind: artifact.kind,
+                id: qualify(input.namespace, id),
+                site: Site::at(input.side, input.revision, &artifact.path),
+                reason: reason.clone(),
+            });
+        }
+        for target in unresolved.get(id).into_iter().flatten() {
+            local_gaps.push(inventory::gap(
+                GapCode::WrittenLinkUnresolved,
+                &artifact.path,
+                format!("{} {}", target.verb, target.target),
+            ));
+        }
+        let mut connected = false;
+        for (other, relation) in edges.get(id).into_iter().flatten() {
+            if let Some(target) = input.catalog.artifacts.get(*other)
+                && (artifact.kind != Kind::Requirement || target.kind != Kind::Requirement)
+            {
+                connected = true;
+                if !reach.contains_key(other) {
+                    let reason = format!(
+                        "linked to {} by {} {}",
+                        qualify(input.namespace, id),
+                        relation.verb,
+                        relation.target
+                    );
+                    reach.insert(other, BTreeSet::from([reason]));
+                    pending.push_back(other);
+                }
+            }
+        }
+        for (target, relation) in native_edges.get(id).into_iter().flatten() {
+            connected = true;
+            native.entry((*target).clone()).or_default().insert(format!(
+                "linked to {} by {}",
+                qualify(input.namespace, id),
+                relation.verb
+            ));
+        }
+        if !connected && artifact.kind == Kind::Requirement {
+            local_gaps.push(inventory::gap(
+                GapCode::UnlinkedRequirement,
+                &artifact.path,
+                qualify(input.namespace, id),
+            ));
+        }
+    }
+    gaps.extend(
+        local_gaps
+            .into_iter()
+            .map(|gap| super::LocatedGap::new(input.side, input.revision, gap)),
+    );
+}
+
+type NativeEdges<'a> = BTreeMap<&'a str, Vec<(&'a Id, &'a Link)>>;
+type Unresolved<'a> = BTreeMap<&'a str, Vec<&'a Link>>;
+
+fn edges<'a>(
+    input: &'a Join<'_>,
+    gaps: &mut Vec<Gap>,
+) -> (Edges<'a>, NativeEdges<'a>, Unresolved<'a>) {
+    let mut edges: Edges<'_> = BTreeMap::new();
+    let mut native_edges: NativeEdges<'_> = BTreeMap::new();
+    let mut unresolved: Unresolved<'_> = BTreeMap::new();
+    let native: BTreeMap<_, _> = input
+        .inventory
+        .records
+        .keys()
+        .map(|key| (native_uri(input.namespace, key), key))
+        .collect();
+    for (index, (id, relation)) in input
+        .catalog
+        .artifacts
+        .iter()
+        .flat_map(|(id, artifact)| {
+            artifact
+                .links
+                .iter()
+                .map(move |relation| (id.as_str(), relation))
+        })
+        .enumerate()
+    {
+        if index >= MAX_JOINS {
+            gaps.push(inventory::gap(
+                GapCode::InputLimit,
+                "",
+                "written relationship limit",
+            ));
+            break;
+        }
+        let local = unqualify(input.namespace, &relation.target)
+            .or_else(|| valid_id(&relation.target).then_some(relation.target.as_str()));
+        if let Some(target) = local.and_then(|local| {
+            input
+                .catalog
+                .artifacts
+                .get_key_value(local)
+                .map(|(id, _)| id)
+                .or_else(|| input.catalog.path_ids.get(local))
+        }) {
+            edges.entry(id).or_default().push((target, relation));
+            edges.entry(target).or_default().push((id, relation));
+        } else if let Some(key) = native.get(&relation.target) {
+            native_edges.entry(id).or_default().push((key, relation));
+        } else {
+            unresolved.entry(id).or_default().push(relation);
+        }
+    }
+    (edges, native_edges, unresolved)
+}
+
+pub(super) fn qualify(namespace: &str, id: &str) -> String {
+    format!("ix://{namespace}/{id}")
+}
+
+pub(super) fn unqualify<'a>(namespace: &str, id: &'a str) -> Option<&'a str> {
+    id.strip_prefix("ix://")?
+        .strip_prefix(namespace)?
+        .strip_prefix('/')
+}
+
+pub(super) fn seed_native_links(
+    catalog: &Catalog,
+    namespace: &str,
+    side: Side,
+    contracts: &BTreeSet<super::impact::Hit>,
+    seeds: &mut BTreeMap<String, BTreeSet<String>>,
+) {
+    let impacted: BTreeSet<_> = contracts
+        .iter()
+        .filter(|hit| hit.site.side == side)
+        .map(|hit| native_uri(namespace, &hit.id))
+        .collect();
+    for artifact in catalog.artifacts.values() {
+        for relation in artifact
+            .links
+            .iter()
+            .filter(|relation| impacted.contains(&relation.target))
+        {
+            seeds
+                .entry(artifact.id.clone())
+                .or_default()
+                .insert(format!(
+                    "linked by {} to changed native contract {}",
+                    relation.verb, relation.target
+                ));
+        }
+    }
+}
+
+fn native_uri(namespace: &str, id: &Id) -> String {
+    let locator = id.locator.strip_prefix('#').unwrap_or(&id.locator);
+    qualify(namespace, &format!("{}#{locator}", id.path))
+}

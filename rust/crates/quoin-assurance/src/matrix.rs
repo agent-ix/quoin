@@ -527,6 +527,7 @@ type DesignSources = BTreeMap<String, Vec<DesignSource>>;
 /// deliberately an open string, and an unrecognised kind is not evidence that
 /// the criterion is sound.
 #[implements("FR-165-AC-22")]
+#[must_use]
 pub fn bucket(kind: &str) -> u8 {
     if SUSPECT_KINDS.contains(&kind) {
         0
@@ -787,6 +788,7 @@ fn analysis_items(
 /// result for the same native criterion. The lookup still needs one unique
 /// source, document, origin, id and rendered row.
 #[implements("FR-040-AC-17")]
+#[must_use]
 pub fn same_native_target(left: &TargetLocus, right: &TargetLocus) -> bool {
     left == right
         || (matches!(
@@ -801,6 +803,7 @@ pub fn same_native_target(left: &TargetLocus, right: &TargetLocus) -> bool {
 
 /// Match one analysis item to its unique native target and compatible line.
 #[implements("FR-040-AC-17")]
+#[must_use]
 pub fn matches_analysis_target(identity: &TargetLocus, item: &serde_json::Value) -> bool {
     item.get("target")
         .and_then(|target| serde_json::from_value::<TargetLocus>(target.clone()).ok())
@@ -1016,6 +1019,7 @@ fn status(healthy: bool, detail: &EvidenceDetail) -> EvidenceStatus {
 /// [`status`] from the most serious finding's [`bucket`], for callers that
 /// hold findings rather than a built detail.
 #[implements("FR-040-AC-17")]
+#[must_use]
 pub fn status_of(healthy: bool, worst_bucket: Option<u8>) -> EvidenceStatus {
     if healthy {
         return EvidenceStatus::Bound;

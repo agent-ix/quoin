@@ -16,6 +16,7 @@ mod analysis_package;
 mod catalog;
 mod change_assurance;
 mod config;
+mod contracts;
 mod core_runtime;
 mod effective_access;
 mod embedded_evidence;
