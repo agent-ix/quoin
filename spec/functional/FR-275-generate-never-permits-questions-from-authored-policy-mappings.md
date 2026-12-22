@@ -41,9 +41,9 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   exits non-zero, and writes no output files.
 - The question set has exactly these top-level fields: `schema`, `status`,
   `policy_path`, `schema_path`, `source_policy_path`, `source_schema_path`,
-  `environments`, and `questions`. `schema` is the protocol id; `status` is
-  `ready` or `no_work`; all paths are normalized relative paths with `/`
-  separators and no `.` or `..` component.
+  `environments`, `change_impact_bindings`, and `questions`. `schema` is the
+  protocol id; `status` is `ready` or `no_work`; all paths are normalized
+  relative paths with `/` separators and no `.` or `..` component.
 - `environments` is the sorted, unique list of
   `{principal_type, action, resource_type}` request environments from the
   authored mappings. `questions` is a closed tagged union. A
@@ -59,12 +59,20 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   `inputs/schema.cedarschema.json`; `source_policy_path` and
   `source_schema_path` name the original repository-relative paths used by
   change-impact. There are no unknown properties.
+- `change_impact_bindings` is a required, sorted array of closed objects with
+  exactly `principal_type`, `action`, `resource_type`, and non-empty sorted
+  unique `trace_ids`. Each environment tuple appears at most once. It contains
+  only explicitly authored exact-environment trace bindings; never-permits
+  question bindings do not populate it. No matching binding emits an empty
+  array. The AuthorizationPolicy source extension for this second binding key
+  is pending the overlapping spec-objects-security PR #111; until that
+  amendment lands, Quoin emits `[]` and does not infer these traces.
 - The generic TypeSpec model `AuthorizationPolicyQuestionSet` on
   `@agent-ix/semantic-core` defines the closed protocol
   `authorization-policy-analysis-question-set/v1`. Its generated JSON Schema
-  is authoritative. Quoin and Engineering Assurance consume this same model
-  and schema; neither maintains hand-written schema JSON or a private wire
-  variant.
+  is authoritative, including the required `change_impact_bindings` array.
+  Quoin and Engineering Assurance consume this same model and schema; neither
+  maintains hand-written schema JSON or a private wire variant.
 - `QuestionTraceBinding` is a separate generic semantic-core TypeSpec model
   with exactly `role_id`, `asset_id`, `verb`, and non-empty `trace_ids`. The
   additive AuthorizationPolicy field is an array of these bindings. A duplicate
@@ -158,6 +166,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-12 | A policy-wide trace link is not inherited by generated questions. Exact question bindings supply only their own trace ids; in a same-policy pair with one `holds` and one `does_not_hold`, only the explicitly bound question carries the criterion id. | Test |
 | FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real Engineering Assurance FR-117 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Test |
 | FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
+| FR-275-AC-15 | Every question set contains `change_impact_bindings`; exact-environment bindings are sorted with sorted unique trace ids and duplicate environment tuples are refused. With no authored source binding, the field is `[]`; never-permits question traces are not copied into it. | Test |
 
 ## Dependencies
 

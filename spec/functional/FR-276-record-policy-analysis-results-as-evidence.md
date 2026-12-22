@@ -80,12 +80,13 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   is a typed pair-integrity refusal. Ordinary question kinds must not contain
   `trace_binding`. This check reads no policy source or object state.
 - For ordinary questions, traces come only from the exact question-specific
-  binding emitted by FR-275. For a `change_impact` question, the producer uses
-  the selected `change_impact_binding` in the Engineering Assurance result,
-  as FR-115 and FR-116 specify. The adapter validates and preserves those
-  supplied traces and binding; it never derives a union from other question
-  kinds, policy-wide traces, or source object state, or copies traces to
-  unrelated questions.
+  binding emitted by FR-275. For a `change_impact` question, Engineering
+  Assurance selects at most one entry from the input question set's
+  `change_impact_bindings` and emits it as the result's nullable
+  `trace_binding`, as FR-115 and FR-116 specify. The adapter validates and
+  preserves those supplied result traces and binding; it never derives a union
+  from other question kinds, policy-wide traces, or source object state, or
+  copies traces to unrelated questions.
 - An empty `questions` array is refused; missing questions SHALL not be
   treated as an empty passing run.
 - Duplicate aggregate question ids or child step ids are refused before any
@@ -137,6 +138,8 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-13 | After a mixed result is recorded and reopened, the current `dossier assurance` handoff reads the passing and failing entries and durable source result, including a failure-only trace without a prior binding; no `quoin assurance` command is invoked. | Test |
 | FR-276-AC-14 | A result whose aggregate verdict or `change_impact` classification contradicts its ordered child verdicts is refused at intake before any run, companion or binding is written. | Test |
 | FR-276-AC-15 | After a valid pair is recorded, reopening refuses analysis qualification if the companion's question verdict, authored traces, or Cedar release no longer matches its stored run entries and immutable tool identity; this check is distinct from occupied-key replay refusal. | Test |
+| FR-276-AC-16 | Intake refuses a change-impact result before any write when a non-null `trace_binding` tuple differs from `request_env`, its sorted ids differ from `traces`, or a null binding accompanies non-empty `traces`. This test uses the result's output field `trace_binding`, not the question-set input field `change_impact_bindings`. | Test |
+| FR-276-AC-17 | Reopening a preseeded stored pair with a change-impact result whose `trace_binding` tuple or trace ids disagree with its `request_env` or `traces` returns a located pair-integrity refusal before analysis qualification; it does not consult the question-set input or object source. | Test |
 
 ## Dependencies
 
