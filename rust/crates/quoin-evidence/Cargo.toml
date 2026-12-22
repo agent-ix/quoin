@@ -27,6 +27,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+agent-ix-monitoring-contracts = { workspace = true }
 # `Identifier.json`, to which the monitoring schemas refer (FR-280).
 agent-ix-semantic-schema = { workspace = true }
 ix-trace-rs = { workspace = true }
@@ -57,6 +58,7 @@ schemars = { workspace = true, optional = true }
 schema = ["dep:schemars", "quoin-quire-types/schema"]
 
 [dev-dependencies]
+agent-ix-monitoring-contracts = { workspace = true, features = ["examples"] }
 tempfile = "=3.27.0"
 # On in the shipped binary, and what keeps the sign of an integer `-0`, which
 # the adapter tests feed in.
