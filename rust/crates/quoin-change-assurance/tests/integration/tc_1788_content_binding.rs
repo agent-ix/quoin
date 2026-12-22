@@ -15,8 +15,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 
 use std::fmt::Write as _;
 

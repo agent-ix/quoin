@@ -25,14 +25,14 @@ use crate::model::record::{
 ///
 /// The committed value is the canonical JSON object containing protocol
 /// `quoin.external-authorization-subject/v1`, the entire canonical change
-/// record with every `authorization_id` member omitted, and the selected
-/// `item_id` and `proof_id`. Removing all authorization references avoids a
-/// circular dependency while retaining the record identity, revision,
-/// baseline references, governed scope, and every other change field.
+/// record without any `authorization_id` member, and the selected `item_id` and
+/// `proof_id`. A subject without authorization references is not circular, and
+/// keeps the record identity, revision, baseline references, governed scope,
+/// and every other change field.
 ///
 /// The item/proof pair must occur in the record's external configuration. The
-/// subject can be derived before `authorization_id` is written; Dossier checks
-/// that the reference is present and matches the signed request separately.
+/// subject can be derived before `authorization_id` is written. This crate does
+/// not check that reference against the signed request it names; Dossier does.
 ///
 /// Returns `None` when the record has no matching external item/proof pair.
 ///
@@ -75,7 +75,7 @@ pub fn external_authorization_subject_bytes(
 ///
 /// # Errors
 ///
-/// As [`external_authorization_subject_bytes`].
+/// The same as deriving the subject bytes.
 #[implements("FR-273-AC-8")]
 pub fn external_authorization_subject_digest(
     record: &ChangeAssuranceRecord,

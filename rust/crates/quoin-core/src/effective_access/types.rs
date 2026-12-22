@@ -47,19 +47,18 @@ fn read_limits<'de, D: serde::Deserializer<'de>>(input: D) -> Result<QueryLimits
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Limits {
-        max_depth: usize,
-        max_paths: usize,
-        max_work: usize,
+        #[serde(rename = "max_depth")]
+        depth: usize,
+        #[serde(rename = "max_paths")]
+        paths: usize,
+        #[serde(rename = "max_work")]
+        work: usize,
     }
-    let Limits {
-        max_depth,
-        max_paths,
-        max_work,
-    } = Limits::deserialize(input)?;
+    let limits = Limits::deserialize(input)?;
     Ok(QueryLimits {
-        max_depth,
-        max_paths,
-        max_work,
+        max_depth: limits.depth,
+        max_paths: limits.paths,
+        max_work: limits.work,
     })
 }
 

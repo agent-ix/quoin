@@ -118,7 +118,8 @@ impl ItemChange {
         &self.proof_id
     }
 
-    /// The external authorization request identifier linked to this item.
+    /// The external authorization request identifier linked to this item. It is
+    /// a retained reference: this crate does not verify the request it names.
     #[must_use]
     pub fn authorization_id(&self) -> Option<&str> {
         self.authorization_id.as_deref()

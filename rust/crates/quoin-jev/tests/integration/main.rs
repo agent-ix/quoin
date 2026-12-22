@@ -3,6 +3,17 @@
 
 //! Integration tests for quoin-jev.
 
+#[path = "../eval_v2_support/mod.rs"]
+mod eval_v2_support;
+#[path = "../gap_battery_support/mod.rs"]
+mod gap_battery_support;
+#[path = "../gap_remaining4_support/mod.rs"]
+mod gap_remaining4_support;
+#[path = "../gap_semantic_support/mod.rs"]
+mod gap_semantic_support;
+#[path = "../support/mod.rs"]
+mod support;
+
 mod corpus_adequacy;
 mod ears_grading_math;
 mod eval_v2_corpus;

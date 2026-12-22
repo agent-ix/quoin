@@ -10,8 +10,7 @@
     reason = "in a test, a panic IS the failure report"
 )]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use ix_trace_rs::trace;
 use quoin_graph_analysis::{GraphAnalysis, analyze_fan_out, render_graph_analysis_json};

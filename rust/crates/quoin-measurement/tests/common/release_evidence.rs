@@ -10,8 +10,11 @@
 //! the tree.
 
 #![allow(
-    dead_code,
-    reason = "each test binary includes this module and uses a different subset"
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
 use std::path::Path;

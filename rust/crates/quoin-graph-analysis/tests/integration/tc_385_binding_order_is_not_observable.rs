@@ -31,8 +31,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use ix_trace_rs::trace;
 use quoin_graph_analysis::model::binding::{Binding, BindingInput};

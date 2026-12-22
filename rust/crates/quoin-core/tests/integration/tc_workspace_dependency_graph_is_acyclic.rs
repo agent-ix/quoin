@@ -156,10 +156,8 @@ fn compliance_boundary_violations(
                 Some("spec" | "evidence")
             )
         })
-        .filter_map(|name| {
-            reaches_compliance(name, edges, roles, &mut BTreeSet::new())
-                .then(|| (name.clone(), "compliance".to_owned()))
-        })
+        .filter(|name| reaches_compliance(name, edges, roles, &mut BTreeSet::new()))
+        .map(|name| (name.clone(), "compliance".to_owned()))
         .collect()
 }
 

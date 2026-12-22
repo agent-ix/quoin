@@ -93,10 +93,10 @@ impl Fixture {
             ]),
             0,
         );
-        fixture.record_digest = result["record_digest"]
+        result["record_digest"]
             .as_str()
             .expect("stored record digest")
-            .to_owned();
+            .clone_into(&mut fixture.record_digest);
 
         fixture.write("observation.json", &json!({
             "schema_version": 1, "candidate": candidate, "record_digest": fixture.record_digest,
@@ -370,11 +370,11 @@ fn change_assurance_external_receipt_distinguishes_manifest_input_failures() {
         .expect("candidate is readable but over the limit");
     let oversized = fixture.receipt("receipt", &[]);
     assert_exit(&oversized, 2);
-    assert!(oversized.stdout.is_empty());
+    assert_eq!(oversized.stdout, b"");
     for invalid_path in ["", "-"] {
         let invalid = fixture.receipt_with("receipt", "proof-1=att-1", invalid_path, &[]);
         assert_exit(&invalid, 2);
-        assert!(invalid.stdout.is_empty());
+        assert_eq!(invalid.stdout, b"");
     }
 }
 
@@ -460,7 +460,7 @@ fn change_assurance_external_claim_can_be_reverified_with_independent_trust() {
         .expect("ssh-keygen runs");
     assert_exit(&keygen, 0);
     let public = fs::read_to_string(fixture.path("fixture-key.pub")).expect("public key");
-    let allowed = format!("{PRINCIPAL} {}", public);
+    let allowed = format!("{PRINCIPAL} {public}");
     fs::write(fixture.path("event-signers"), &allowed).expect("event trust");
     fs::write(fixture.path("relying-signers"), allowed).expect("independent trust");
     fs::write(

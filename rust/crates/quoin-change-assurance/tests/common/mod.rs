@@ -27,7 +27,8 @@ use quoin_change_assurance::proof_integrity::{
 };
 use quoin_change_assurance::record_digest;
 use quoin_change_assurance::verify::input::{
-    AuditReport, RetainedAttestation, RetainedAudit, Selection, VerificationInput,
+    AuditReport, RetainedAttestation, RetainedAudit, RetainedExternalBaselines, Selection,
+    VerificationInput,
 };
 use quoin_change_assurance::{
     ChangeAssuranceError, ProofAttestation, RetainedChangeRecord, VerificationReceipt,
@@ -337,7 +338,7 @@ pub(crate) fn base_input() -> VerificationInput {
         record_id: RecordId::parse("change-1", Subject::Record, "record_id").unwrap(),
         record_revision: Revision::new(1, Subject::Record, "revision").unwrap(),
         record: retained_record(&json(&record_text())),
-        external_baselines: Default::default(),
+        external_baselines: RetainedExternalBaselines::default(),
         parents: Vec::new(),
         candidate_revision: "candidate-1".to_owned(),
         selections: vec![Selection {

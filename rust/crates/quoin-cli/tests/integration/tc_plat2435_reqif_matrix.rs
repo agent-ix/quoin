@@ -13,8 +13,9 @@
 use ix_trace_rs::trace;
 use serde_json::Value;
 use sha2::Digest;
+use std::fmt::Write as _;
 use std::fs;
-use std::io::Write;
+use std::io::Write as _;
 use std::process::Command;
 
 fn run_quoin(
@@ -97,6 +98,10 @@ fn matrix_criterion<'a>(matrix: &'a Value, id: &str) -> Option<&'a Value> {
     "FR-254-AC-8",
     "FR-254-AC-9"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one repository is imported, matrixed and re-imported, and each step reads the last"
+)]
 fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
     let repo = tempfile::tempdir().expect("repository fixture");
     let home = tempfile::tempdir().expect("isolated IX home");
@@ -142,11 +147,11 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
                   transport_id: &str| {
         let attrs = definitions
             .iter()
-            .map(|(key, id)| {
+            .fold(String::new(), |mut attrs, (key, id)| {
                 if (*key == "IX_SOURCE_REVISION" && revision.is_none())
                     || (*key == "IX_SOURCE_LAST_CHANGED" && timestamp.is_none())
                 {
-                    return String::new();
+                    return attrs;
                 }
                 let value = match *key {
                     "IX_SOURCE_NAMESPACE" => "vendor/project".to_owned(),
@@ -186,13 +191,18 @@ fn reqif_imported_criterion_traces_through_matrix_after_reimport() {
                     _ => unreachable!(),
                 };
                 let encoded = value.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
-                format!("<ATTRIBUTE-VALUE-STRING THE-VALUE=\"{encoded}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{id}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>")
-            })
-            .collect::<String>();
+                let _ = write!(attrs, "<ATTRIBUTE-VALUE-STRING THE-VALUE=\"{encoded}\"><DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>{id}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION></ATTRIBUTE-VALUE-STRING>");
+                attrs
+            });
         let declared = definitions
             .iter()
-            .map(|(_, id)| format!("<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"))
-            .collect::<String>();
+            .fold(String::new(), |mut declared, (_, id)| {
+                let _ = write!(
+                    declared,
+                    "<ATTRIBUTE-DEFINITION-STRING IDENTIFIER=\"{id}\"/>"
+                );
+                declared
+            });
         format!(
             "<REQ-IF xmlns=\"http://www.omg.org/spec/ReqIF/20110401/reqif.xsd\"><CORE-CONTENT><REQ-IF-CONTENT><SPEC-TYPES><SPEC-OBJECT-TYPE IDENTIFIER=\"type-1\"><SPEC-ATTRIBUTES>{declared}</SPEC-ATTRIBUTES></SPEC-OBJECT-TYPE></SPEC-TYPES><SPEC-OBJECTS><SPEC-OBJECT IDENTIFIER=\"{transport_id}\"><VALUES>{attrs}</VALUES></SPEC-OBJECT></SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>"
         )

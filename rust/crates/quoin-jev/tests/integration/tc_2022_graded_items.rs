@@ -10,8 +10,7 @@
     reason = "in a test, a panic IS the failure report"
 )]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use std::collections::BTreeMap;
 

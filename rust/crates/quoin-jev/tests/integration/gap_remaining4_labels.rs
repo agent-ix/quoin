@@ -19,12 +19,9 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../gap_battery_support/mod.rs"]
-mod gap_battery_support;
-#[path = "../gap_remaining4_support/mod.rs"]
-mod gap_remaining4_support;
-#[path = "../gap_semantic_support/mod.rs"]
-mod gap_semantic_support;
+use crate::gap_battery_support;
+use crate::gap_remaining4_support;
+use crate::gap_semantic_support;
 
 use std::collections::BTreeMap;
 

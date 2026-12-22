@@ -16,8 +16,7 @@
 //! tests check what is deterministic: what the skill ships and the fixtures hold,
 //! and how the engine lists the synthetic pack fixture.
 
-#[path = "../pack_support/mod.rs"]
-mod pack_support;
+use crate::pack_support;
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};

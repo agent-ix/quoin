@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Stored pen-test and fuzz evidence reaches the evidence-audit renderers (FR-271).
+//! Stored pen-test and fuzz evidence reaches the evidence-audit renderers (FR-278).
 
 #![allow(
     clippy::expect_used,
@@ -15,7 +15,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-const MODULE: &str = r##"name: quoin-cli-fr271-security-testing
+const MODULE: &str = r##"name: quoin-cli-fr278-security-testing
 version: 0.1.0
 description: Minimal module for security evidence report tests
 artifact_types:
@@ -50,9 +50,9 @@ struct Fixture {
     input: PathBuf,
 }
 
-#[trace("FR-271-AC-7")]
+#[trace("FR-278-AC-7")]
 #[test]
-fn tc_fr271_record_help_names_security_envelope_versions_and_required_fields() {
+fn tc_fr278_record_help_names_security_envelope_versions_and_required_fields() {
     let output = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["evidence", "record", "--help"])
         .output()
@@ -164,9 +164,9 @@ impl Fixture {
     }
 }
 
-#[trace("FR-271-AC-4")]
+#[trace("FR-278-AC-4")]
 #[test]
-fn tc_fr271_stored_pen_test_and_fuzz_links_reach_json_and_human_audit_reports() {
+fn tc_fr278_stored_pen_test_and_fuzz_links_reach_json_and_human_audit_reports() {
     let fixture = Fixture::new();
     let pen_test = json!({
         "schemaVersion": "pen-test-evidence-v1",
