@@ -64,9 +64,9 @@ fn required(name: &str) -> PathBuf {
     std::env::var_os(name).map_or_else(|| panic!("{name} must be set to run this test"), Into::into)
 }
 
-/// A log of FR-055 observations and its end line. `A`, `U` and `C` are an
-/// access by a new actor to a watched item, the audit of the latest access, and
-/// a window close.
+/// A log of FR-055 observations and its end line. `A`, `U`, `C` and `X` are an
+/// access by a new actor to a watched item, the audit of the latest access, a
+/// window close and a line of unknown kind.
 fn log(kinds: &str) -> String {
     let mut text = String::new();
     let mut accesses = 0;
@@ -76,6 +76,7 @@ fn log(kinds: &str) -> String {
         let (kind, who, class) = match kind {
             'A' => ("0", latest.as_str(), "health"),
             'U' => ("1", latest.as_str(), ""),
+            'X' => ("3", latest.as_str(), "health"),
             _ => ("2", "", ""),
         };
         let string = |text: &str| json!({ "kind": "string", "text": text });
@@ -218,6 +219,9 @@ impl Workflow {
             .arg(results)
             .output()
             .expect("quoin evidence record starts");
+        if !recorded.status.success() {
+            return Err(String::from_utf8(recorded.stderr).unwrap());
+        }
         let response = json_output(&recorded);
         let path = self
             .repo
@@ -351,6 +355,20 @@ fn pending_and_incomplete_runs_are_recorded_and_are_no_pass() {
         json!([entry("AccessIsAudited", "error")])
     );
     assert_eq!(response["bound"], json!([]));
+}
+
+/// FR-055 case 6: the monitor refuses a line, exits 0 and reports `success`.
+#[trace("FR-277-AC-5", "FR-277-AC-7")]
+#[test]
+fn a_run_that_refused_a_line_records_nothing() {
+    let workflow = Workflow::new();
+    let run = workflow.monitor(&shipped_request(), &log("AXUC")).unwrap();
+    assert_eq!(run.status, 0);
+    assert_eq!(run.categories(), ["success"]);
+    assert!(!run.whole_log_passed());
+    let refusal = workflow.record(&run, "2026-12-22T00:00:00Z").unwrap_err();
+    assert!(refusal.contains("refused is not 0"), "{refusal}");
+    assert!(!workflow.evidence().exists());
 }
 
 /// A run whose status disagrees with its categories never reaches `quoin`.

@@ -130,10 +130,9 @@ fn validate_observation(position: usize, line: &str) -> Result<(), EvidenceError
         ["kind", "actor", "item", "action", "classification"],
         &[],
     )?;
+    // A kind outside FR-055's range is the monitor's to refuse.
     let [kind] = members(what, kind, ["integer"], &[])?;
-    if !matches!(text(what, kind)?, "0" | "1" | "2") {
-        return Err(refuse(format!("{what} has a kind other than 0, 1 or 2")));
-    }
+    text(what, kind)?;
     for field in [actor, item, action, classification] {
         let [kind, value] = members(what, field, ["kind", "text"], &[])?;
         text(what, value)?;

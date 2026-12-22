@@ -833,8 +833,8 @@ fn tc_fr277_a_refused_observation_log_leaves_the_store_unchanged() {
         log(r#""stamp":"0""#, r#""stamp":"1""#, "stamp is not 0"),
         log(
             r#"{"integer":"0"}"#,
-            r#"{"integer":"3"}"#,
-            "kind other than",
+            r#"{"integer":"0","unit":"s"}"#,
+            "unknown member \"unit\"",
         ),
         log(
             r#""action":{"kind":"string","text":"read"},"#,
