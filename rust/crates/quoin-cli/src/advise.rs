@@ -109,7 +109,10 @@ fn run_with_operations(
     } else {
         render(&shown, all.as_array().map_or(&[], Vec::as_slice))?
     };
-    Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
+    Ok(Response {
+        diagnostics: inputs.diagnostics,
+        ..Response::ok(serde_json::json!({ "rendered": rendered }))
+    })
 }
 
 fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, String> {

@@ -215,7 +215,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     )?;
     let rendered = render_report(&report, arguments.get_flag("json"))?;
     Ok(Response {
-        diagnostics: damaged,
+        diagnostics: coverage.diagnostics.into_iter().chain(damaged).collect(),
         ..Response::ok(json!({"rendered": rendered}))
     })
 }

@@ -248,6 +248,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         }),
     )?;
     response.diagnostics.extend(unreadable);
+    response.diagnostics.splice(0..0, coverage.diagnostics);
     render(response, |payload| {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());

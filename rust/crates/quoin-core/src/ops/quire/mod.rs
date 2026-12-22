@@ -41,16 +41,14 @@
 //! the boundary actually carries — is decided with no disk at all, and the
 //! tests below prove it against an in-memory host.
 //!
-//! # One report field the boundary deliberately drops
+//! # Notices
 //!
 //! `quoin_quire` returns advisory [`Notice`](quoin_quire::Notice)s from the
-//! module, corpus and symbol walks. They are **not** on either payload, except
-//! the source files that could not be read: without them a test in such a file
-//! looks deleted (FR-030-AC-49).
-//! `runQuire` piped quire's stderr and discarded it on a successful run, so no
-//! quoin command has ever shown a notice to anyone; surfacing them now would be
-//! a user-visible change to six commands' output, which the retire-after-parity rule says a cutover
-//! does not get to make. Reported as quoin#513 rather than absorbed.
+//! module, corpus and symbol walks. Two parts of the symbol walk are carried:
+//! the engine's warnings about source it could not count, as diagnostics
+//! (`source-warning`, FR-029), and the files it could not read, on the payload:
+//! without them a test in such a file looks deleted (FR-030-AC-49). Module and
+//! corpus notices are not carried.
 
 mod taxonomy;
 mod wire;
@@ -73,7 +71,7 @@ use serde::{Deserialize, Serialize};
 use crate::capabilities::{Capabilities, QuireHost};
 use crate::error::{CoreError, CoreErrorCode};
 use crate::ops::{refusal, request_size};
-use crate::protocol::Response;
+use crate::protocol::{Diagnostic, Response};
 
 pub use self::taxonomy::{declarations_dropped, map_error};
 pub use self::wire::{
@@ -147,10 +145,10 @@ pub fn coverage(
     // which the retained TypeScript read exactly two fields across six
     // commands. Carrying the rest would put quire's whole rollup vocabulary on
     // quoin's boundary for nobody.
-    ok(&coverage_payload(
-        &outcome,
-        request.include_formalization_identities,
-    ))
+    ok_with_source_warnings(
+        &coverage_payload(&outcome, request.include_formalization_identities),
+        &outcome.notices,
+    )
 }
 
 /// Load coverage and property shapes for `quoin advise` from one Quire `Spec`.
@@ -171,10 +169,13 @@ pub fn advise_inputs(
     let inputs = host(capabilities, OP)?
         .advise_inputs(Path::new(&request.scope), &paths(&request.modules))
         .map_err(|error| map_error(&error, OP))?;
-    ok(&AdviseInputsPayload {
-        coverage: coverage_payload(&inputs.coverage, false),
-        properties: properties_payload(&inputs.properties),
-    })
+    ok_with_source_warnings(
+        &AdviseInputsPayload {
+            coverage: coverage_payload(&inputs.coverage, false),
+            properties: properties_payload(&inputs.properties),
+        },
+        &inputs.coverage.notices,
+    )
 }
 
 fn coverage_payload(
@@ -298,16 +299,19 @@ pub fn design_matrix(
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))?;
-    ok(&DesignMatrixPayload {
-        obligations,
-        diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
-        coverage_matrix,
-        source_symbols: outcome.source_symbols,
-        unreadable_sources: outcome.unread,
-        design_matrix_errors,
-        parented_target_groups,
-        carried_vocabulary: outcome.report.carried_vocabulary,
-    })
+    ok_with_source_warnings(
+        &DesignMatrixPayload {
+            obligations,
+            diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
+            coverage_matrix,
+            source_symbols: outcome.source_symbols,
+            unreadable_sources: outcome.unread,
+            design_matrix_errors,
+            parented_target_groups,
+            carried_vocabulary: outcome.report.carried_vocabulary,
+        },
+        &outcome.notices,
+    )
 }
 
 /// Answer a `quire.design_join` over the same scope and modules as coverage.
@@ -532,6 +536,29 @@ fn ok<T: Serialize>(payload: &T) -> Result<Response, CoreError> {
     let value = serde_json::to_value(payload)
         .map_err(|e| CoreError::new(CoreErrorCode::Io, e.to_string()))?;
     Ok(Response::ok(value))
+}
+
+/// [`ok`], with each warning of the source walk as a diagnostic.
+#[implements("FR-029-AC-25")]
+fn ok_with_source_warnings<T: Serialize>(
+    payload: &T,
+    notices: &[quoin_quire::Notice],
+) -> Result<Response, CoreError> {
+    let mut response = ok(payload)?;
+    response.diagnostics = notices
+        .iter()
+        .filter(|notice| notice.kind == quoin_quire::NoticeKind::SymbolExtraction)
+        .map(|notice| Diagnostic {
+            code: "source-warning".to_owned(),
+            message: notice.message.clone(),
+            context: notice
+                .path
+                .iter()
+                .map(|path| ("path".to_owned(), path.clone()))
+                .collect(),
+        })
+        .collect();
+    Ok(response)
 }
 
 /// The granted quire host, or the internal fault of having none.

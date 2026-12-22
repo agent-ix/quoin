@@ -274,6 +274,7 @@ fn assemble_with_operation(
     audited
         .diagnostics
         .extend(unreadable_sources(&coverage.payload));
+    audited.diagnostics.splice(0..0, coverage.diagnostics);
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }

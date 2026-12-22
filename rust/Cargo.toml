@@ -82,7 +82,7 @@ base64 = "=0.22.1"
 # rmcp is Apache-2.0. Their transitive version requirements are recorded in deny.toml.
 mcp-oauth = "=0.3.1"
 rmcp = { version = "=3.16.0", default-features = false, features = ["macros", "transport-streamable-http-server"] }
-quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.72.0" }
+quire-fixtures = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.73.1" }
 agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent-ix/filament-core-data", rev = "fb2f6ccdd8a24ad50821ddf60db39d04d31d18af" }
 # Exact bytes of npm semantic-core 0.4.3 and semantic-schema 0.5.0's common
 # and package manifest schemas. The engine pin supplies the module manifest.

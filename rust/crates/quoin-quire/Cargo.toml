@@ -38,7 +38,10 @@ ix-trace-rs = { workspace = true }
 quoin-jsonschema = { workspace = true }
 quoin-yaml = { workspace = true }
 rayon = { workspace = true }
-quire-rs = { version = "=0.72.0", git = "https://github.com/agent-ix/quire-rs", tag = "v0.72.0" }
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", tag = "v0.73.1", features = [
+    "c-symbols",
+    "cpp-symbols",
+] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
