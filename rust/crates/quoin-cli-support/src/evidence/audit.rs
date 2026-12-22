@@ -1132,7 +1132,7 @@ mod tests {
         );
     }
 
-    #[trace("FR-030-AC-46")]
+    #[trace("FR-094-AC-3")]
     #[test]
     fn tc_2503_independence_requirements_ignore_other_obligation_bindings() {
         let policy = serde_json::json!({
