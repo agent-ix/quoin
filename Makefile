@@ -8,6 +8,8 @@
 RUST_DIR := $(CURDIR)/rust
 CARGO_TARGET := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),$(RUST_DIR)/target)
 CARGO_TARGET_FLAG := --target-dir $(CARGO_TARGET)
+CHANGE_ASSURANCE := $(RUST_DIR)/crates/quoin-change-assurance
+CHANGE_ASSURANCE_SCHEMA_OUTPUT := $(CARGO_TARGET)/change-assurance-schemas
 QUIRE ?= quire
 # Pass explicit roots for the complete isolated module set. In particular,
 # spec-artifacts-process must be the current revision that registers
@@ -16,6 +18,7 @@ QUIRE ?= quire
 QUIRE_MODULE_ARGS ?=
 
 .PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-test-jev rust-gate build-inputs help evidence spec-validation
+.PHONY: emit-change-assurance-schemas change-assurance-schemas change-assurance-schemas-check
 
 build: rust-build
 
@@ -25,6 +28,17 @@ build-inputs:
 	@pnpm install --frozen-lockfile --config.userconfig=/dev/null --registry=https://registry.npmjs.org/ --@agent-ix:registry=https://registry.npmjs.org/ --store-dir $(CARGO_TARGET)/pnpm-store || { rc=$$?; \
 	  echo "build-inputs: 'pnpm install --frozen-lockfile' failed (exit $$rc); the pnpm error is above. It uses npmjs with a target-local store and an empty user config. Retry waits are bounded by pnpm-workspace.yaml." >&2; \
 	  exit $$rc; }
+
+emit-change-assurance-schemas:
+	node_modules/.bin/tsp compile "$(CHANGE_ASSURANCE)/typespec" --output-dir "$(CHANGE_ASSURANCE_SCHEMA_OUTPUT)"
+
+change-assurance-schemas: emit-change-assurance-schemas
+	cp "$(CHANGE_ASSURANCE_SCHEMA_OUTPUT)/change-assurance-record-v2.schema.json" "$(CHANGE_ASSURANCE)/schemas/"
+	cp "$(CHANGE_ASSURANCE_SCHEMA_OUTPUT)/verification-receipt-v2.schema.json" "$(CHANGE_ASSURANCE)/schemas/"
+
+change-assurance-schemas-check: emit-change-assurance-schemas
+	diff -u "$(CHANGE_ASSURANCE)/schemas/change-assurance-record-v2.schema.json" "$(CHANGE_ASSURANCE_SCHEMA_OUTPUT)/change-assurance-record-v2.schema.json"
+	diff -u "$(CHANGE_ASSURANCE)/schemas/verification-receipt-v2.schema.json" "$(CHANGE_ASSURANCE_SCHEMA_OUTPUT)/verification-receipt-v2.schema.json"
 
 test: rust-gate
 

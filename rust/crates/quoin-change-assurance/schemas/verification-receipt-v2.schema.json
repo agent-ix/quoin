@@ -1,345 +1,513 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agent-ix.github.io/quoin/schemas/verification-receipt-v2.schema.json",
-  "title": "VerificationReceiptV2",
-  "$comment": "governing_plan_id and diff_paths_supplied (PLAT-1015, FR-111) and claimed_approval are required on every receipt. A non-null claimed_approval carries exactly one of signed_at with signed_at_source, or signed_at_missing (PLAT-1592). Version 1 receipts are not read.",
-  "type": "object",
-  "required": [
-    "schema_version",
-    "record_type",
-    "record_id",
-    "record_revision",
-    "candidate_revision",
-    "decision_event",
-    "checks",
-    "proofs",
-    "unknowns",
-    "outcome",
-    "reasons",
-    "governing_plan_id",
-    "diff_paths_supplied"
-  ],
-  "properties": {
-    "external_configuration": { "$ref": "#/$defs/external_configuration" },
-    "schema_version": { "const": 2 },
-    "record_type": { "const": "verification_receipt" },
-    "record_id": { "$ref": "#/$defs/identity" },
-    "record_revision": { "type": "integer", "minimum": 1 },
-    "candidate_revision": { "type": "string", "minLength": 1 },
-    "decision_event": {
-      "anyOf": [{ "$ref": "#/$defs/decision_event" }, { "type": "null" }]
-    },
-    "checks": {
-      "type": "object",
-      "required": ["record", "lineage", "review", "impact"],
-      "properties": {
-        "record": { "$ref": "#/$defs/check" },
-        "lineage": { "$ref": "#/$defs/check" },
-        "review": { "$ref": "#/$defs/check" },
-        "impact": { "$ref": "#/$defs/check" }
-      },
-      "additionalProperties": false
-    },
-    "proofs": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/proof_receipt" }
-    },
-    "unknowns": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["id", "disposition"],
-        "properties": {
-          "id": { "$ref": "#/$defs/identity" },
-          "disposition": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://agent-ix.github.io/quoin/schemas/verification-receipt-v2.schema.json",
+    "type": "object",
+    "properties": {
+        "schema_version": {
+            "type": "number",
+            "const": 2
+        },
+        "record_type": {
             "type": "string",
-            "enum": ["open", "accepted", "deferred", "resolved"]
-          }
+            "const": "verification_receipt"
         },
-        "additionalProperties": false
-      }
-    },
-    "outcome": { "$ref": "#/$defs/outcome" },
-    "reasons": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/reason" }
-    },
-    "governing_plan_id": {
-      "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
-    },
-    "diff_paths_supplied": { "type": "boolean" }
-  },
-  "$defs": {
-    "qualified_external_id": {
-      "type": "string",
-      "maxLength": 256,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
-    },
-    "external_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "external_baseline_reference": {
-      "type": "object",
-      "required": ["baseline_id", "revision", "digest"],
-      "properties": {
-        "baseline_id": { "$ref": "#/$defs/qualified_external_id" },
-        "revision": { "type": "integer", "minimum": 1 },
-        "digest": { "$ref": "#/$defs/external_digest" }
-      },
-      "additionalProperties": false
-    },
-    "external_configuration": {
-      "type": "object",
-      "required": ["record_digest", "prior", "candidate", "check"],
-      "properties": {
-        "record_digest": { "$ref": "#/$defs/external_digest" },
-        "prior": { "$ref": "#/$defs/external_baseline_reference" },
-        "candidate": { "$ref": "#/$defs/external_baseline_reference" },
-        "check": { "$ref": "#/$defs/check" }
-      },
-      "additionalProperties": false
-    },
-    "identity": {
-      "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
-    },
-    "outcome": {
-      "type": "string",
-      "enum": ["valid", "invalid", "incomplete"]
-    },
-    "reason": {
-      "type": "string",
-      "enum": [
-        "schema_invalid",
-        "record_revision_mismatch",
-        "parent_missing",
-        "parent_invalid",
-        "parent_mismatch",
-        "revision_gap",
-        "impact_incomplete",
-        "impact_truncated",
-        "unresolved_unknown",
-        "decision_missing",
-        "event_chain_missing",
-        "event_chain_invalid",
-        "decision_mismatch",
-        "approval_record_mismatch",
-        "policy_weakened",
-        "approval_signer_untrusted",
-        "approval_signature_bad",
-        "approval_unverified",
-        "approval_meaning_missing",
-        "approval_missing",
-        "external_baseline_invalid",
-        "external_baseline_mismatch",
-        "external_baseline_missing",
-        "external_coverage_incomplete",
-        "external_delta_mismatch",
-        "external_observation_invalid",
-        "external_observation_mismatch",
-        "external_scope_mismatch",
-        "review_rejected",
-        "review_revision_requested",
-        "attestation_missing",
-        "attestation_schema_invalid",
-        "attestation_id_mismatch",
-        "output_missing",
-        "output_size_mismatch",
-        "output_integrity_mismatch",
-        "proof_integrity_statement_missing",
-        "proof_integrity_mismatch",
-        "proof_integrity_checkpoint_untrusted",
-        "proof_integrity_checkpoint_bad",
-        "proof_integrity_unavailable",
-        "record_binding_mismatch",
-        "candidate_revision_mismatch",
-        "proof_id_mismatch",
-        "command_mismatch",
-        "tool_identity_mismatch",
-        "configuration_mismatch",
-        "result_failed",
-        "result_unavailable",
-        "result_not_computed",
-        "evidence_stale",
-        "evidence_vacuous",
-        "evidence_unrelated",
-        "audit_finding",
-        "audit_not_evaluated",
-        "apparatus_touched",
-        "negative_control_uncaught",
-        "diff_missing"
-      ]
-    },
-    "check": {
-      "type": "object",
-      "required": ["outcome", "reasons"],
-      "properties": {
-        "outcome": { "$ref": "#/$defs/outcome" },
-        "reasons": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/reason" }
-        }
-      },
-      "additionalProperties": false
-    },
-    "decision_event": {
-      "type": "object",
-      "required": [
-        "run_id",
-        "event_id",
-        "sequence",
-        "recorded_actor",
-        "decision",
-        "claimed_approval"
-      ],
-      "properties": {
-        "run_id": { "$ref": "#/$defs/identity" },
-        "event_id": { "$ref": "#/$defs/identity" },
-        "sequence": { "type": "integer", "minimum": 1 },
-        "recorded_actor": { "type": "string", "minLength": 1 },
-        "decision": {
-          "type": "string",
-          "enum": ["approved", "rejected", "revise"]
+        "record_id": {
+            "$ref": "#/$defs/EvidenceId"
         },
-        "claimed_approval": {
-          "anyOf": [{ "$ref": "#/$defs/claimed_approval" }, { "type": "null" }]
-        }
-      },
-      "additionalProperties": false
-    },
-    "claimed_approval": {
-      "type": "object",
-      "required": [
-        "protocol",
-        "tag",
-        "record_digest",
-        "trust",
-        "approver",
-        "meaning",
-        "signature_kind"
-      ],
-      "properties": {
-        "protocol": {
-          "const": "engineering-assurance.approval-verify-result/v1"
+        "record_revision": {
+            "$ref": "#/$defs/PositiveInteger"
         },
-        "tag": { "type": "string", "minLength": 1 },
-        "trust": {
-          "type": "object",
-          "required": ["allowed_signers"],
-          "properties": {
-            "allowed_signers": { "type": "string", "minLength": 1 },
-            "gitsign": {
-              "type": "object",
-              "required": [
-                "certificate_identity",
-                "certificate_oidc_issuer",
-                "principal"
-              ],
-              "properties": {
-                "certificate_identity": { "type": "string", "minLength": 1 },
-                "certificate_oidc_issuer": { "type": "string", "minLength": 1 },
-                "principal": { "type": "string", "minLength": 1 }
-              },
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
+        "candidate_revision": {
+            "$ref": "#/$defs/NonEmptyText"
         },
-        "record_digest": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "approver": { "type": "string", "minLength": 1 },
-        "meaning": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string" }
-        },
-        "signature_kind": { "type": "string", "enum": ["ssh", "gitsign"] },
-        "signed_at": {
-          "type": "string",
-          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
-        },
-        "signed_at_source": {
-          "type": "string",
-          "enum": ["tagger_date"]
-        },
-        "signed_at_missing": {
-          "type": "string",
-          "enum": ["tagger_date_unreadable"]
-        }
-      },
-      "oneOf": [
-        {
-          "required": ["signed_at", "signed_at_source"],
-          "not": { "required": ["signed_at_missing"] }
-        },
-        {
-          "required": ["signed_at_missing"],
-          "not": {
+        "decision_event": {
             "anyOf": [
-              { "required": ["signed_at"] },
-              { "required": ["signed_at_source"] }
+                {
+                    "$ref": "#/$defs/DecisionEvent"
+                },
+                {
+                    "type": "null"
+                }
             ]
-          }
+        },
+        "checks": {
+            "$ref": "#/$defs/Checks"
+        },
+        "proofs": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/ProofReceipt"
+            }
+        },
+        "unknowns": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/ReceiptUnknown"
+            }
+        },
+        "outcome": {
+            "$ref": "#/$defs/Outcome"
+        },
+        "reasons": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Reason"
+            }
+        },
+        "governing_plan_id": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "diff_paths_supplied": {
+            "type": "boolean"
+        },
+        "external_configuration": {
+            "$ref": "#/$defs/ExternalVerification"
         }
-      ],
-      "additionalProperties": false
     },
-    "audit_finding": {
-      "type": "object",
-      "required": ["obligation_id", "kind"],
-      "properties": {
-        "obligation_id": { "$ref": "#/$defs/identity" },
-        "kind": { "type": "string", "minLength": 1 }
-      },
-      "additionalProperties": false
-    },
-    "proof_receipt": {
-      "type": "object",
-      "required": [
-        "proof_id",
-        "obligation_ids",
-        "attestation_id",
-        "content_digest",
-        "integrity_statement_digest",
-        "integrity_tag_object_id",
-        "integrity_checkpoint_status",
-        "audit_findings",
+    "required": [
+        "schema_version",
+        "record_type",
+        "record_id",
+        "record_revision",
+        "candidate_revision",
+        "decision_event",
+        "checks",
+        "proofs",
+        "unknowns",
         "outcome",
-        "reasons"
-      ],
-      "properties": {
-        "proof_id": { "$ref": "#/$defs/identity" },
-        "obligation_ids": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/$defs/identity" }
+        "reasons",
+        "governing_plan_id",
+        "diff_paths_supplied"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "$comment": "Generated from typespec/main.tsp. Regenerate with make change-assurance-schemas.",
+    "title": "VerificationReceiptV2",
+    "$defs": {
+        "EvidenceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
         },
-        "attestation_id": {
-          "anyOf": [{ "$ref": "#/$defs/identity" }, { "type": "null" }]
+        "PositiveInteger": {
+            "type": "integer",
+            "minimum": 1
         },
-        "content_digest": {
-          "anyOf": [
-            { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-            { "type": "null" }
-          ]
+        "NonEmptyText": {
+            "type": "string",
+            "minLength": 1
         },
-        "integrity_statement_digest": {
-          "anyOf": [
-            { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-            { "type": "null" }
-          ]
+        "DecisionEvent": {
+            "type": "object",
+            "properties": {
+                "run_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "event_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "sequence": {
+                    "$ref": "#/$defs/PositiveInteger"
+                },
+                "recorded_actor": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "decision": {
+                    "$ref": "#/$defs/Decision"
+                },
+                "claimed_approval": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ClaimedApproval"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "run_id",
+                "event_id",
+                "sequence",
+                "recorded_actor",
+                "decision",
+                "claimed_approval"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        "integrity_tag_object_id": {
-          "anyOf": [
-            { "type": "string", "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$" },
-            { "type": "null" }
-          ]
+        "Checks": {
+            "type": "object",
+            "properties": {
+                "record": {
+                    "$ref": "#/$defs/Check"
+                },
+                "lineage": {
+                    "$ref": "#/$defs/Check"
+                },
+                "review": {
+                    "$ref": "#/$defs/Check"
+                },
+                "impact": {
+                    "$ref": "#/$defs/Check"
+                }
+            },
+            "required": [
+                "record",
+                "lineage",
+                "review",
+                "impact"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        "integrity_checkpoint_status": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
+        "ProofReceipt": {
+            "type": "object",
+            "properties": {
+                "proof_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "obligation_ids": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceId"
+                    },
+                    "minItems": 1
+                },
+                "attestation_id": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceId"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "content_digest": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ContentDigest"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "integrity_statement_digest": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ContentDigest"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "integrity_tag_object_id": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ObjectId"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "integrity_checkpoint_status": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/CheckpointStatus"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "audit_findings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/AuditFinding"
+                    }
+                },
+                "outcome": {
+                    "$ref": "#/$defs/Outcome"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Reason"
+                    }
+                }
+            },
+            "required": [
+                "proof_id",
+                "obligation_ids",
+                "attestation_id",
+                "content_digest",
+                "integrity_statement_digest",
+                "integrity_tag_object_id",
+                "integrity_checkpoint_status",
+                "audit_findings",
+                "outcome",
+                "reasons"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "ReceiptUnknown": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "disposition": {
+                    "$ref": "#/$defs/UnknownDisposition"
+                }
+            },
+            "required": [
+                "id",
+                "disposition"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "Outcome": {
+            "type": "string",
+            "enum": [
+                "valid",
+                "invalid",
+                "incomplete"
+            ]
+        },
+        "Reason": {
+            "type": "string",
+            "enum": [
+                "schema_invalid",
+                "record_revision_mismatch",
+                "parent_missing",
+                "parent_invalid",
+                "parent_mismatch",
+                "revision_gap",
+                "impact_incomplete",
+                "impact_truncated",
+                "unresolved_unknown",
+                "decision_missing",
+                "event_chain_missing",
+                "event_chain_invalid",
+                "decision_mismatch",
+                "approval_record_mismatch",
+                "policy_weakened",
+                "approval_signer_untrusted",
+                "approval_signature_bad",
+                "approval_unverified",
+                "approval_meaning_missing",
+                "approval_missing",
+                "external_baseline_invalid",
+                "external_baseline_mismatch",
+                "external_baseline_missing",
+                "external_coverage_incomplete",
+                "external_delta_mismatch",
+                "external_observation_invalid",
+                "external_observation_mismatch",
+                "external_scope_mismatch",
+                "review_rejected",
+                "review_revision_requested",
+                "attestation_missing",
+                "attestation_schema_invalid",
+                "attestation_id_mismatch",
+                "output_missing",
+                "output_size_mismatch",
+                "output_integrity_mismatch",
+                "proof_integrity_statement_missing",
+                "proof_integrity_mismatch",
+                "proof_integrity_checkpoint_untrusted",
+                "proof_integrity_checkpoint_bad",
+                "proof_integrity_unavailable",
+                "record_binding_mismatch",
+                "candidate_revision_mismatch",
+                "proof_id_mismatch",
+                "command_mismatch",
+                "tool_identity_mismatch",
+                "configuration_mismatch",
+                "result_failed",
+                "result_unavailable",
+                "result_not_computed",
+                "evidence_stale",
+                "evidence_vacuous",
+                "evidence_unrelated",
+                "audit_finding",
+                "audit_not_evaluated",
+                "apparatus_touched",
+                "negative_control_uncaught",
+                "diff_missing"
+            ]
+        },
+        "ExternalVerification": {
+            "type": "object",
+            "properties": {
+                "record_digest": {
+                    "$ref": "#/$defs/ContentDigest"
+                },
+                "prior": {
+                    "$ref": "#/$defs/BaselineReference"
+                },
+                "candidate": {
+                    "$ref": "#/$defs/BaselineReference"
+                },
+                "check": {
+                    "$ref": "#/$defs/Check"
+                }
+            },
+            "required": [
+                "record_digest",
+                "prior",
+                "candidate",
+                "check"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "Decision": {
+            "type": "string",
+            "enum": [
+                "approved",
+                "rejected",
+                "revise"
+            ]
+        },
+        "ClaimedApproval": {
+            "type": "object",
+            "properties": {
+                "protocol": {
+                    "type": "string",
+                    "const": "engineering-assurance.approval-verify-result/v1"
+                },
+                "tag": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "trust": {
+                    "$ref": "#/$defs/ClaimedTrust"
+                },
+                "record_digest": {
+                    "$ref": "#/$defs/NonEmptyText",
+                    "maxLength": 256
+                },
+                "approver": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "meaning": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1
+                },
+                "signature_kind": {
+                    "$ref": "#/$defs/SignatureKind"
+                },
+                "signed_at": {
+                    "$ref": "#/$defs/UtcSeconds"
+                },
+                "signed_at_source": {
+                    "type": "string",
+                    "const": "tagger_date"
+                },
+                "signed_at_missing": {
+                    "type": "string",
+                    "const": "tagger_date_unreadable"
+                }
+            },
+            "required": [
+                "protocol",
+                "tag",
+                "trust",
+                "record_digest",
+                "approver",
+                "meaning",
+                "signature_kind"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            },
+            "oneOf": [
+                {
+                    "required": [
+                        "signed_at",
+                        "signed_at_source"
+                    ],
+                    "not": {
+                        "required": [
+                            "signed_at_missing"
+                        ]
+                    }
+                },
+                {
+                    "required": [
+                        "signed_at_missing"
+                    ],
+                    "not": {
+                        "anyOf": [
+                            {
+                                "required": [
+                                    "signed_at"
+                                ]
+                            },
+                            {
+                                "required": [
+                                    "signed_at_source"
+                                ]
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        "Check": {
+            "type": "object",
+            "properties": {
+                "outcome": {
+                    "$ref": "#/$defs/Outcome"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Reason"
+                    }
+                }
+            },
+            "required": [
+                "outcome",
+                "reasons"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "ContentDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "ObjectId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"
+        },
+        "CheckpointStatus": {
+            "type": "string",
+            "enum": [
                 "not_configured",
                 "verified",
                 "wrong_checkpoint",
@@ -347,23 +515,111 @@
                 "signed_bad",
                 "unsigned",
                 "unverifiable"
-              ]
+            ]
+        },
+        "AuditFinding": {
+            "type": "object",
+            "properties": {
+                "obligation_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "kind": {
+                    "$ref": "#/$defs/NonEmptyText"
+                }
             },
-            { "type": "null" }
-          ]
+            "required": [
+                "obligation_id",
+                "kind"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        "audit_findings": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/audit_finding" }
+        "UnknownDisposition": {
+            "type": "string",
+            "enum": [
+                "open",
+                "accepted",
+                "deferred",
+                "resolved"
+            ]
         },
-        "outcome": { "$ref": "#/$defs/outcome" },
-        "reasons": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/reason" }
+        "BaselineReference": {
+            "type": "object",
+            "properties": {
+                "baseline_id": {
+                    "$ref": "#/$defs/QualifiedItemId"
+                },
+                "revision": {
+                    "$ref": "#/$defs/PositiveInteger"
+                },
+                "digest": {
+                    "$ref": "#/$defs/ContentDigest"
+                }
+            },
+            "required": [
+                "baseline_id",
+                "revision",
+                "digest"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "ClaimedTrust": {
+            "type": "object",
+            "properties": {
+                "allowed_signers": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "gitsign": {
+                    "$ref": "#/$defs/CertificateTrust"
+                }
+            },
+            "required": [
+                "allowed_signers"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "SignatureKind": {
+            "type": "string",
+            "enum": [
+                "ssh",
+                "gitsign"
+            ]
+        },
+        "UtcSeconds": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
+        },
+        "QualifiedItemId": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "CertificateTrust": {
+            "type": "object",
+            "properties": {
+                "certificate_identity": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "certificate_oidc_issuer": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "principal": {
+                    "$ref": "#/$defs/NonEmptyText"
+                }
+            },
+            "required": [
+                "certificate_identity",
+                "certificate_oidc_issuer",
+                "principal"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         }
-      },
-      "additionalProperties": false
     }
-  },
-  "additionalProperties": false
 }

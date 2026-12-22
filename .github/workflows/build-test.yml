@@ -69,6 +69,8 @@ jobs:
       # rather than hidden inside the first Make target that happens to need it.
       - name: Install frozen dependency graph
         run: make build-inputs
+      - name: Check generated change-assurance schemas
+        run: make change-assurance-schemas-check
       - name: Format and lint
         run: make rust-lint
       - name: Build
