@@ -145,7 +145,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
             "testType": "fuzzing",
             "target": "parser::fuzz_target",
             "harness": "libfuzzer",
-            "durationSeconds": 600,
+            "duration_seconds": 600,
             "corpus": "sha256:corpus-a",
             "coverage": [
                 {"name": "edges", "value": 3},
