@@ -150,7 +150,7 @@ impl BaselineManifest {
     ///
     /// # Errors
     ///
-    /// As [quoin_store::canonical_bytes].
+    /// As [`quoin_store::canonical_bytes`].
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, ChangeAssuranceError> {
         Ok(canonical_bytes(&object(vec![
             ("schema_version", number(1)?),
@@ -171,7 +171,7 @@ impl BaselineManifest {
     ///
     /// # Errors
     ///
-    /// As [Self::canonical_bytes].
+    /// As [`Self::canonical_bytes`].
     pub fn reference(&self) -> Result<BaselineReference, ChangeAssuranceError> {
         Ok(BaselineReference {
             baseline_id: self.baseline_id.clone(),

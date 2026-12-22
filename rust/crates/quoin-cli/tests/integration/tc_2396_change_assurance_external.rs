@@ -10,8 +10,9 @@
 )]
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use ix_trace_rs::trace;
 use quoin_store::attachment::sha256_hex;
@@ -289,20 +290,27 @@ fn git(fixture: &Fixture, args: &[&str]) {
 fn approval_result(fixture: &Fixture, trust: &str, record_digest: &str) -> Value {
     let executable = std::env::var_os("QUOIN_TEST_ENGINEERING_ASSURANCE")
         .expect("QUOIN_TEST_ENGINEERING_ASSURANCE names an approval-capable EA executable");
-    let request = fixture.path("ea-request.json");
-    fixture.write(
-        "ea-request.json",
-        &json!({
-            "protocol": "engineering-assurance.approval-verify-request/v1",
-            "repository": fixture.path("repo"), "tag": TAG, "record_id": "change-1",
-            "record_digest": record_digest, "allowed_signers": fixture.path(trust),
-        }),
-    );
-    let result = Command::new(executable)
-        .args(["approval-verify", "--request"])
-        .arg(request)
-        .output()
+    let request = json!({
+        "protocol": "engineering-assurance.approval-verify-request/v1",
+        "repository": fixture.path("repo"), "tag": TAG, "record_id": "change-1",
+        "record_digest": record_digest, "allowed_signers": fixture.path(trust),
+    });
+    let mut child = Command::new(executable)
+        .args(["approval-verify", "--request", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .expect("Engineering Assurance runs");
+    child
+        .stdin
+        .take()
+        .expect("approval request stdin")
+        .write_all(request.to_string().as_bytes())
+        .expect("send approval request");
+    let result = child
+        .wait_with_output()
+        .expect("approval verification result");
     json_output(&result, 0)
 }
 
