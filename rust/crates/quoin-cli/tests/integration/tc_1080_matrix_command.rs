@@ -562,7 +562,7 @@ fn populated() -> Fixture {
     fixture
 }
 
-/// Record one JUnit case for `suite`, at `second`, with an optional trace.
+/// Record one test case for `suite`, at `second`, with an optional trace.
 fn record_case(
     fixture: &Fixture,
     suite: &str,
