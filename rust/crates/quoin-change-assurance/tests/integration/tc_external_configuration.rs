@@ -370,13 +370,13 @@ fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof()
     body["external_configuration"]["changes"][0]["authorization_id"] = json!("request-ot-42");
     let record = prepare_change_record(&native(&body)).unwrap();
     let bytes = record_bytes(&record).unwrap();
-    let retained_authorization = record
+    let round_trip = read_change_record_json(&parse_strict_json(&bytes).unwrap()).unwrap();
+    let retained_authorization = round_trip
         .external_configuration
         .as_ref()
         .and_then(|configuration| configuration.changes().first())
         .and_then(|change| change.authorization_id());
     assert_eq!(retained_authorization, Some("request-ot-42"));
-    let round_trip = read_change_record_json(&parse_strict_json(&bytes).unwrap()).unwrap();
     assert_eq!(record_bytes(&round_trip).unwrap(), bytes);
     assert_eq!(
         external_authorization_subject_bytes(&record, DEVICE, &proof_id)
