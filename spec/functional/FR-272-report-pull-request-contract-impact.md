@@ -47,9 +47,9 @@ arguments SHALL yield an error.
   definition, report confirmed additions, alterations and removals, and
   follow reverse reference reachability on both revisions. When a source
   could not be read or parsed on either side, Quoin SHALL report a gap and
-  withhold that source's unconfirmed differences. A successful tree read
-  with an absent source establishes source removal. An unavailable tree
-  SHALL never establish absence.
+  withhold that source's unconfirmed differences. When a tree read succeeds
+  and a source path is absent, Quoin SHALL report that source's removal.
+  When a tree is unavailable, Quoin SHALL report indeterminate source presence.
 - Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
   Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
   collect bound trace ids for changed source symbols. Quoin SHALL resolve
@@ -64,10 +64,10 @@ arguments SHALL yield an error.
   unresolved links and SHALL NOT infer a binding from a shared name.
 - Quoin SHALL provide a consumer GitHub workflow example that reads PR
   event actor data against maintainer-controlled agent account identifiers
-  and runs a trusted Quoin executable using read-only permissions. Quoin
-  SHALL show unknown attribution when actor evidence is insufficient and
-  display coverage gaps in the check summary. The check SHALL report impact
-  and coverage only.
+  and runs a trusted Quoin executable using read-only permissions.
+  When actor evidence is insufficient, Quoin SHALL show unknown attribution.
+  Quoin SHALL display coverage gaps in the check summary. The check SHALL
+  report impact and coverage only.
 
 ## Dependencies
 
