@@ -11,7 +11,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "agent-ix-engineering-assurance-campaign"
 version = "0.0.0"
-source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.17.4#a95bcbd57a4d7eb1d30eaf8785f2524071a647cc"
+source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.19.0#cadb732bb150c0bc16e8379243e5d2bd557009ff"
 dependencies = [
  "serde",
 ]
@@ -805,10 +805,12 @@ dependencies = [
 
 [[package]]
 name = "engineering-assurance"
-version = "0.17.4"
-source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.17.4#a95bcbd57a4d7eb1d30eaf8785f2524071a647cc"
+version = "0.19.0"
+source = "git+https://github.com/agent-ix/engineering-assurance.git?tag=v0.19.0#cadb732bb150c0bc16e8379243e5d2bd557009ff"
 dependencies = [
  "agent-ix-engineering-assurance-campaign",
+ "ix-trace-rs",
+ "jsonschema 0.56.0",
  "nix",
  "rustix",
  "serde",
@@ -4001,6 +4003,7 @@ name = "quoin-evidence"
 version = "0.47.1"
 dependencies = [
  "base64 0.22.1",
+ "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs",
  "quoin-quire-types",
