@@ -266,20 +266,38 @@ The table declares the record's top-level fields and their cardinality. The sche
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
     },
     "change_request": {
-      "type": "object",
-      "required": ["tracker", "workspace", "issue"],
-      "properties": {
-        "tracker": { "const": "linear" },
-        "workspace": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["tracker", "workspace", "issue"],
+          "properties": {
+            "tracker": { "const": "linear" },
+            "workspace": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "issue": { "$ref": "#/$defs/change_request_issue" }
+          },
+          "additionalProperties": false
         },
-        "issue": {
-          "type": "string",
-          "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
+        {
+          "type": "object",
+          "required": ["tracker", "site", "issue"],
+          "properties": {
+            "tracker": { "const": "jira" },
+            "site": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            },
+            "issue": { "$ref": "#/$defs/change_request_issue" }
+          },
+          "additionalProperties": false
         }
-      },
-      "additionalProperties": false
+      ]
+    },
+    "change_request_issue": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
     },
     "source_connection": {
       "type": "object",
@@ -437,31 +455,35 @@ repository paths continue to identify the governing files.
 A change request lives in the client's own issue tracker, not in Quoin. A record
 names the tracker issues it implements in its optional `change_requests` member,
 so the decision on a record and the issue that asked for the change travel
-together. Linear is the one tracker this version accepts.
+together. Linear and Jira Cloud are the supported trackers.
 
-Each entry is the closed object `{tracker, workspace, issue}`:
+Each entry SHALL match exactly one of the following closed objects:
 
 | Member | Value |
 | --- | --- |
-| tracker | exactly `linear` |
-| workspace | the Linear workspace URL key: 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter or digit |
-| issue | the Linear issue identifier `TEAM-N`: `TEAM` of 1 to 10 characters from `A-Z` and `0-9` starting with a letter, and `N` a decimal number from 1 to 999999999 without leading zeros |
+| tracker | exactly `linear` or `jira` |
+| workspace | required only for `linear`: the Linear workspace URL key, 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter or digit |
+| site | required only for `jira`: the single Jira Cloud site label preceding `.atlassian.net`, 1 to 63 characters from `a-z`, `0-9` and `-`, starting and ending with a letter or digit |
+| issue | the issue identifier `KEY-N`: `KEY` of 1 to 10 characters from `A-Z` and `0-9` starting with a letter, and `N` a decimal number from 1 to 999999999 without leading zeros |
 
-The issue's address is `https://linear.app/<workspace>/issue/<issue>`. A reader
-derives it from the two members; the record does not store a URL, so a renamed
-issue title, which changes the slug Linear appends to its links, never changes
-the record.
+The reader SHALL derive the issue address as
+`https://linear.app/<workspace>/issue/<issue>` for Linear and
+`https://<site>.atlassian.net/browse/<issue>` for Jira Cloud. The record stores
+the tracker and its issue coordinates only. A renamed issue title does not
+change the record.
 
 When present, `change_requests` SHALL hold at least one entry. A record with no
 linked issue omits the member. Write preparation SHALL sort entries by `issue`,
-then by `workspace`, before reader validation. The record reader SHALL reject
-entries in any other order and reject repeated `workspace` and `issue` pairs.
+then `tracker`, then `workspace` for Linear or `site` for Jira, in lexicographic
+order before reader validation. The record reader SHALL reject entries in any
+other order and repeated triples of these fields. A matching issue identifier
+and workspace or site on different trackers represents distinct links.
 The schema validates the structure of each entry and the minimum list length.
 
 The member is part of the record body, so the record digest covers it and an
 approval of a revision is an approval of the issues it names. Changing the
 linked issues is a new revision. Quoin checks only the grammar above: it does
-not contact Linear, confirm that an issue exists, or read its title or status
+not contact either tracker, confirm that an issue exists, or read its title or status
 (FR-063-CON-1). The member is optional so that a version 2 record written before
 it existed keeps its bytes and its record digest.
 
@@ -613,9 +635,9 @@ standing, that Quoin retains and does not check.
 | FR-063-AC-16 | A `signed_approval` with `required` true and no `signature_kinds`, with `required` false and any kind or approver, with a repeated or unknown kind, or with an empty or repeated approver, is refused when the record is written, and the published schema refuses the same; a record without `signed_approval` is refused as v2; changing `signed_approval` changes the record digest; and the schema has no member that names an allowed-signers file, a revision, a gitsign identity, an issuer or a key. | Test |
 | FR-063-AC-17 | A well-formed `approved` `verified_approval` carries exactly one of `signed_at` with `signed_at_source`, or `signed_at_missing`, and each is retained and reported unchanged; both forms, neither, a lone `signed_at` or `signed_at_source`, a `signed_at` not of the form `YYYY-MM-DDTHH:MM:SSZ`, a `transparency_log` or other unknown source, an unknown reason, and any time member on a status other than `approved` make the event a refused candidate. | Test |
 | FR-063-AC-18 | The `.gitattributes` line the `record-digest` and `write-record` help pages state, placed in a repository root, unsets the `text` attribute of `spec/evidence/change-assurance/records/<record_id>/<revision>.json`. | Test |
-| FR-063-AC-19 | A record with two Linear `change_requests` entries given out of order is written with the entries sorted by `issue` then `workspace`, re-reads unchanged, and validates against the published schema; a record without the member is read and written without one. | Test |
-| FR-063-AC-20 | Write preparation and the published schema each refuse an empty `change_requests`, an entry with an undeclared member, a `tracker` other than `linear`, a `workspace` with an upper-case letter or longer than 64 characters, and an `issue` with a lower-case team, a leading zero or no number. Write preparation and the record reader both refuse repeated `workspace` and `issue` pairs. The record reader refuses out-of-order stored entries. The published schema accepts structurally valid duplicate and out-of-order entries. | Test |
-| FR-063-AC-21 | Adding, removing or changing a `change_requests` entry changes the record digest of the written revision. | Test |
+| FR-063-AC-19 | A record with two Linear `change_requests` entries given out of order is written with the entries sorted by `issue` then `workspace`, re-reads unchanged, and validates against the published schema. A mixed list of Linear and Jira entries is written sorted by `issue`, then `tracker`, then the workspace or site, re-reads unchanged and validates against the published schema. The reader derives the two tracker-specific URLs from those entries. A record without the member is read and written without one. | Test |
+| FR-063-AC-20 | Write preparation and the published schema each refuse an empty `change_requests`, an entry with an undeclared member, an unknown `tracker`, a `workspace` with an upper-case letter or longer than 64 characters, a Jira entry missing `site` or with a `workspace`, a Linear entry with a `site`, a Jira site with a non-label character, a leading or trailing hyphen, upper-case letters, or more than 63 characters, and an `issue` with a lower-case key, a leading zero or no number. Write preparation and the record reader both refuse a repeated tracker, issue, and workspace or site triple. The record reader refuses out-of-order stored entries. The published schema accepts structurally valid duplicate and out-of-order entries. | Test |
+| FR-063-AC-21 | Adding, removing or changing a `change_requests` entry changes the record digest of the written revision, including changing its tracker, site or issue. | Test |
 
 ## Dependencies
 
