@@ -76,7 +76,7 @@ fn malformed_log_and_summary_shapes_are_refused() {
         (
             valid.as_str(),
             "{\"observation\":{},\"stamp\":\"0\"}\n{\"end\":true}\n",
-            "sample",
+            "observation envelope",
         ),
         (
             valid.as_str(),
@@ -93,7 +93,7 @@ fn malformed_log_and_summary_shapes_are_refused() {
         (
             "{\"format\":\"filament.monitor-event/1\",\"record\":0}",
             LOG,
-            "summary",
+            "format",
         ),
         (
             "{\"format\":\"wrong\",\"clauses\":[],\"records\":2,\"refused\":0}",
@@ -125,6 +125,15 @@ fn malformed_log_and_summary_shapes_are_refused() {
         let error = parse_fsl_monitor(output, log).expect_err("malformed input is refused");
         assert!(error.to_string().contains(expected), "{error}");
     }
+
+    let duplicate_member = r#"{"format":"filament.monitor-summary/1","format":"filament.monitor-summary/1","clauses":[],"records":2,"refused":0}"#;
+    let duplicate_error = parse_fsl_monitor(duplicate_member, LOG)
+        .expect_err("duplicate JSON members are refused before interpretation");
+    assert!(
+        duplicate_error
+            .to_string()
+            .contains("duplicate JSON member")
+    );
 
     let bad_disposition = summary(vec![json!({
         "clause": "Access", "settled": true, "category": "success", "basis": "closed-scope",

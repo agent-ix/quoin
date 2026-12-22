@@ -8,8 +8,11 @@
 //! clause categories into run entries.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use ix_trace_rs::implements;
+use serde::Deserialize;
+use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::{AdapterResult, UnrepresentedResult};
@@ -260,7 +263,96 @@ fn validate_observation(line: &Value, index: usize) -> Result<(), EvidenceError>
 }
 
 fn parse_object(raw: &str, what: &str) -> Result<Value, EvidenceError> {
-    let value: Value = serde_json::from_str(raw)
+    struct UniqueValue(Value);
+
+    impl<'de> Deserialize<'de> for UniqueValue {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct UniqueVisitor;
+
+            impl<'de> Visitor<'de> for UniqueVisitor {
+                type Value = UniqueValue;
+
+                fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    formatter.write_str("a JSON value with unique object members")
+                }
+
+                fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::Bool(value)))
+                }
+
+                fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::from(value)))
+                }
+
+                fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::from(value)))
+                }
+
+                fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+                where
+                    E: de::Error,
+                {
+                    Value::from_f64(value)
+                        .map(UniqueValue)
+                        .ok_or_else(|| E::custom("non-finite JSON number"))
+                }
+
+                fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::String(value.to_owned())))
+                }
+
+                fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::String(value)))
+                }
+
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::Null))
+                }
+
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(UniqueValue(Value::Null))
+                }
+
+                fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
+                where
+                    A: SeqAccess<'de>,
+                {
+                    let mut values = Vec::new();
+                    while let Some(value) = sequence.next_element::<UniqueValue>()? {
+                        values.push(value.0);
+                    }
+                    Ok(UniqueValue(Value::Array(values)))
+                }
+
+                fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+                where
+                    A: MapAccess<'de>,
+                {
+                    let mut values = serde_json::Map::new();
+                    while let Some((key, value)) = map.next_entry::<String, UniqueValue>()? {
+                        if values.insert(key.clone(), value.0).is_some() {
+                            return Err(de::Error::custom(format!(
+                                "duplicate JSON member {key:?}"
+                            )));
+                        }
+                    }
+                    Ok(UniqueValue(Value::Object(values)))
+                }
+            }
+
+            deserializer.deserialize_any(UniqueVisitor)
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_str(raw);
+    let value = UniqueValue::deserialize(&mut deserializer)
+        .map_err(|error| refuse(format!("{what} is not valid JSON: {error}")))?
+        .0;
+    deserializer
+        .end()
         .map_err(|error| refuse(format!("{what} is not valid JSON: {error}")))?;
     if !value.is_object() {
         return Err(refuse(format!("{what} is not a JSON object")));
@@ -373,6 +465,19 @@ fn validate_clause_members(clause: &Value) -> Result<(), EvidenceError> {
         .get("disposition")
         .and_then(Value::as_object)
         .ok_or_else(|| refuse("monitor summary clause disposition is not an object"))?;
+    let disposition_fields = ["category", "basis", "reason", "detail"];
+    if disposition.is_empty()
+        || disposition
+            .keys()
+            .any(|field| !disposition_fields.contains(&field.as_str()))
+        || disposition
+            .values()
+            .any(|value| !value.as_str().is_some_and(|text| !text.trim().is_empty()))
+    {
+        return Err(refuse(
+            "monitor summary clause disposition has malformed members",
+        ));
+    }
     if disposition.get("category").and_then(Value::as_str) != Some(category) {
         return Err(refuse(
             "monitor summary clause category differs from its disposition category",
