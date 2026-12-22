@@ -202,20 +202,38 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
     },
     "change_request": {
-      "type": "object",
-      "required": ["tracker", "workspace", "issue"],
-      "properties": {
-        "tracker": { "const": "linear" },
-        "workspace": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["tracker", "workspace", "issue"],
+          "properties": {
+            "tracker": { "const": "linear" },
+            "workspace": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "issue": { "$ref": "#/$defs/change_request_issue" }
+          },
+          "additionalProperties": false
         },
-        "issue": {
-          "type": "string",
-          "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
+        {
+          "type": "object",
+          "required": ["tracker", "site", "issue"],
+          "properties": {
+            "tracker": { "const": "jira" },
+            "site": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            },
+            "issue": { "$ref": "#/$defs/change_request_issue" }
+          },
+          "additionalProperties": false
         }
-      },
-      "additionalProperties": false
+      ]
+    },
+    "change_request_issue": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
     },
     "source_connection": {
       "type": "object",

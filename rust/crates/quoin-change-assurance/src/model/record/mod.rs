@@ -29,6 +29,7 @@ pub use self::normalize::normalize_record;
 use self::read::read_record;
 use self::write::write_record;
 
+use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::error::{ChangeAssuranceError, FieldFailure, Subject};
@@ -245,32 +246,53 @@ fn is_normalized_relative_posix_path(path: &str) -> bool {
             .any(|segment| segment.is_empty() || segment == "." || segment == "..")
 }
 
-/// The one tracker a change request may name in this version.
+/// The Linear tracker discriminator.
 pub const LINEAR_TRACKER: &str = "linear";
+/// The Jira Cloud tracker discriminator.
+pub const JIRA_TRACKER: &str = "jira";
 
 /// A tracker issue the change implements (FR-063, Change requests).
 ///
-/// Only Linear is accepted. The record keeps the workspace URL key and the
-/// issue identifier; the issue's address is derived from them and never
-/// stored, so a renamed issue title cannot change the record.
+/// The record keeps the tracker-specific issue coordinates, from which the
+/// issue's address is derived.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChangeRequest {
-    /// The Linear workspace URL key.
-    pub workspace: String,
-    /// The Linear issue identifier, `TEAM-N`.
-    pub issue: String,
+pub enum ChangeRequest {
+    /// A Linear issue.
+    Linear {
+        /// The Linear workspace URL key.
+        workspace: String,
+        /// The Linear issue identifier, `KEY-N`.
+        issue: String,
+    },
+    /// A Jira Cloud issue.
+    Jira {
+        /// The site label preceding `.atlassian.net`.
+        site: String,
+        /// The Jira issue key, `KEY-N`.
+        issue: String,
+    },
 }
 
 impl ChangeRequest {
-    /// The issue's address in Linear.
+    /// Derive the issue's address from its tracker coordinates.
+    #[implements("FR-063-AC-19")]
     #[must_use]
     pub fn url(&self) -> String {
-        format!("https://linear.app/{}/issue/{}", self.workspace, self.issue)
+        match self {
+            Self::Linear { workspace, issue } => {
+                format!("https://linear.app/{workspace}/issue/{issue}")
+            }
+            Self::Jira { site, issue } => format!("https://{site}.atlassian.net/browse/{issue}"),
+        }
     }
 
-    /// The sort key: `issue`, then `workspace`.
-    pub(crate) fn order_key(&self) -> (&str, &str) {
-        (self.issue.as_str(), self.workspace.as_str())
+    /// The sort key: issue, then tracker, then workspace or site.
+    #[implements("FR-063-AC-19", "FR-063-AC-20")]
+    pub(crate) fn order_key(&self) -> (&str, &str, &str) {
+        match self {
+            Self::Linear { workspace, issue } => (issue, LINEAR_TRACKER, workspace),
+            Self::Jira { site, issue } => (issue, JIRA_TRACKER, site),
+        }
     }
 }
 
@@ -287,11 +309,20 @@ pub fn is_linear_workspace(value: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
 }
 
-/// Whether `value` is a Linear issue identifier `TEAM-N`: a team of 1 to 10
+/// Whether `value` is a Jira Cloud site label of 1 to 63 characters, made of
+/// lowercase ASCII letters, digits, and interior hyphens.
+#[implements("FR-063-AC-20")]
+#[must_use]
+pub fn is_jira_site(value: &str) -> bool {
+    value.len() <= 63 && !value.ends_with('-') && is_linear_workspace(value)
+}
+
+/// Whether `value` is an issue identifier `KEY-N`: a key of 1 to 10
 /// characters from `A-Z` and `0-9` starting with a letter, and a number from
 /// 1 to 999999999 without leading zeros.
 #[must_use]
-pub fn is_linear_issue(value: &str) -> bool {
+#[implements("FR-063-AC-20")]
+pub fn is_change_request_issue(value: &str) -> bool {
     let Some((team, number)) = value.split_once('-') else {
         return false;
     };
@@ -454,8 +485,8 @@ pub struct ChangeAssuranceRecord {
     pub definition: Definition,
     /// The review workflow binding.
     pub review_workflow: ReviewWorkflow,
-    /// The tracker issues the change implements, sorted by `issue` then
-    /// `workspace`. Empty means the record has no `change_requests` member.
+    /// The tracker issues the change implements, sorted by issue, tracker,
+    /// then workspace or site. Empty means there is no `change_requests` member.
     pub change_requests: Vec<ChangeRequest>,
     /// The sealed delta of outside configuration items, when declared.
     pub external_configuration: Option<crate::external::ExternalConfiguration>,

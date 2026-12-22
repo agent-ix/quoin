@@ -3,9 +3,9 @@
 //! A record's links to the tracker issues it implements (FR-063, Change
 //! requests).
 //!
-//! Linear is the one tracker. A record names each issue by workspace key and
-//! issue identifier; the member is optional, never empty when present, and
-//! covered by the record digest. Every workspace and issue here is made up.
+//! A record names each Linear or Jira Cloud issue by workspace or site and
+//! issue identifier. The member is optional, never empty when present, and
+//! covered by the record digest. Every workspace, site and issue here is made up.
 
 #![allow(
     clippy::unwrap_used,
@@ -34,6 +34,14 @@ fn request(workspace: &str, issue: &str) -> JsonValue {
     let mut fields = quoin_store::JsonObject::new();
     fields.set("tracker", JsonValue::string("linear"));
     fields.set("workspace", JsonValue::string(workspace));
+    fields.set("issue", JsonValue::string(issue));
+    JsonValue::Object(fields)
+}
+
+fn jira_request(site: &str, issue: &str) -> JsonValue {
+    let mut fields = quoin_store::JsonObject::new();
+    fields.set("tracker", JsonValue::string("jira"));
+    fields.set("site", JsonValue::string(site));
     fields.set("issue", JsonValue::string(issue));
     JsonValue::Object(fields)
 }
@@ -129,6 +137,50 @@ fn tc_change_requests_are_sorted_retained_and_optional() {
     );
 }
 
+/// Mixed tracker links round-trip in canonical order, even when their issue
+/// and workspace or site happen to match. URLs are derived from stored coordinates.
+#[trace("FR-063-AC-19")]
+#[test]
+fn tc_change_requests_mixed_trackers_round_trip() {
+    let links = vec![
+        request("example-co", "ENG-12"),
+        jira_request("example-two", "ENG-12"),
+        jira_request("example-co", "ENG-12"),
+        request("example-two", "APP-7"),
+        jira_request("example-co", "OPS-1"),
+    ];
+    let stored = written(&with_requests(links));
+    let expected = with_requests(vec![
+        request("example-two", "APP-7"),
+        jira_request("example-co", "ENG-12"),
+        jira_request("example-two", "ENG-12"),
+        request("example-co", "ENG-12"),
+        jira_request("example-co", "OPS-1"),
+    ]);
+    assert_eq!(
+        stored.as_object().unwrap().get("change_requests"),
+        expected.as_object().unwrap().get("change_requests"),
+    );
+    let reread = read_change_record_json(&stored).unwrap();
+    assert_eq!(written(&stored), stored);
+    assert!(validator().is_valid(&as_instance(&stored)));
+    let urls: Vec<_> = reread
+        .change_requests
+        .iter()
+        .map(|request| request.url())
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://linear.app/example-two/issue/APP-7",
+            "https://example-co.atlassian.net/browse/ENG-12",
+            "https://example-two.atlassian.net/browse/ENG-12",
+            "https://linear.app/example-co/issue/ENG-12",
+            "https://example-co.atlassian.net/browse/OPS-1",
+        ]
+    );
+}
+
 /// The schema checks shape, and the reader also checks uniqueness and order.
 #[trace("FR-063-AC-20")]
 #[test]
@@ -138,15 +190,20 @@ fn tc_change_requests_refuse_malformed_links() {
     if let JsonValue::Object(fields) = &mut extra {
         fields.set("url", JsonValue::string("https://example.invalid/x"));
     }
-    let mut jira = request("example-co", "ENG-1");
-    if let JsonValue::Object(fields) = &mut jira {
+    let mut jira_without_site = request("example-co", "ENG-1");
+    if let JsonValue::Object(fields) = &mut jira_without_site {
         fields.set("tracker", JsonValue::string("jira"));
+    }
+    let mut unknown = request("example-co", "ENG-1");
+    if let JsonValue::Object(fields) = &mut unknown {
+        fields.set("tracker", JsonValue::string("unknown"));
     }
     let long_workspace = "a".repeat(65);
     for (label, requests) in [
         ("an empty list", vec![]),
         ("an undeclared member", vec![extra]),
-        ("another tracker", vec![jira]),
+        ("unknown tracker", vec![unknown]),
+        ("Jira without site", vec![jira_without_site]),
         ("an upper-case workspace", vec![request("Example", "ENG-1")]),
         ("a long workspace", vec![request(&long_workspace, "ENG-1")]),
         ("a workspace starting with -", vec![request("-co", "ENG-1")]),
@@ -217,6 +274,86 @@ fn tc_change_requests_refuse_malformed_links() {
     }
 }
 
+/// Jira site and issue coordinates must be structurally valid. Stored mixed
+/// lists also have unique triples and canonical tracker/site order.
+#[trace("FR-063-AC-20")]
+#[test]
+fn tc_change_requests_refuse_malformed_jira_links() {
+    let validator = validator();
+    let mut mixed_fields = jira_request("example-co", "ENG-1");
+    if let JsonValue::Object(fields) = &mut mixed_fields {
+        fields.set("workspace", JsonValue::string("example-co"));
+    }
+    let mut linear_with_site = request("example-co", "ENG-1");
+    if let JsonValue::Object(fields) = &mut linear_with_site {
+        fields.set("site", JsonValue::string("example-co"));
+    }
+    let mut jira_with_url = jira_request("example-co", "ENG-1");
+    if let JsonValue::Object(fields) = &mut jira_with_url {
+        fields.set(
+            "url",
+            JsonValue::string("https://example-co.atlassian.net/browse/ENG-1"),
+        );
+    }
+    for bad in [
+        mixed_fields,
+        linear_with_site,
+        jira_with_url,
+        jira_request("", "ENG-1"),
+        jira_request("Example", "ENG-1"),
+        jira_request("-example", "ENG-1"),
+        jira_request("example-", "ENG-1"),
+        jira_request("example.atlassian.net", "ENG-1"),
+        jira_request("evil.invalid/", "ENG-1"),
+        jira_request("example@evil", "ENG-1"),
+        jira_request(&"a".repeat(64), "ENG-1"),
+        jira_request("example", "eng-1"),
+        jira_request("example", "ENG-01"),
+        jira_request("example", "ENG-"),
+    ] {
+        let record = with_requests(vec![bad.clone()]);
+        assert!(
+            prepare_change_record(&record).is_err(),
+            "writer accepted {bad:?}"
+        );
+        assert!(
+            read_change_record_json(&record).is_err(),
+            "reader accepted {bad:?}"
+        );
+        assert!(
+            !validator.is_valid(&as_instance(&record)),
+            "schema accepted {bad:?}"
+        );
+    }
+    for good in [
+        jira_request("a", "A-1"),
+        jira_request(&"a".repeat(63), "ABCDEFGHIJ-999999999"),
+    ] {
+        let record = with_requests(vec![good]);
+        assert!(prepare_change_record(&record).is_ok());
+        assert!(validator.is_valid(&as_instance(&record)));
+    }
+    let duplicate = with_requests(vec![
+        jira_request("example-co", "ENG-1"),
+        jira_request("example-co", "ENG-1"),
+    ]);
+    assert!(prepare_change_record(&duplicate).is_err());
+    assert!(read_change_record_json(&duplicate).is_err());
+    assert!(validator.is_valid(&as_instance(&duplicate)));
+    for unsorted in [
+        vec![
+            request("example-co", "ENG-1"),
+            jira_request("example-co", "ENG-1"),
+        ],
+        vec![jira_request("b", "ENG-1"), jira_request("a", "ENG-1")],
+    ] {
+        let record = with_requests(unsorted);
+        assert!(read_change_record_json(&record).is_err());
+        assert!(prepare_change_record(&record).is_ok());
+        assert!(validator.is_valid(&as_instance(&record)));
+    }
+}
+
 /// The links are part of the reviewed record: adding, removing or changing one
 /// changes the record digest.
 #[trace("FR-063-AC-21")]
@@ -234,7 +371,19 @@ fn tc_change_requests_change_the_record_digest() {
     ]));
     let other = digest(&with_requests(vec![request("example-co", "ENG-3")]));
     let other_workspace = digest(&with_requests(vec![request("example-two", "ENG-1")]));
-    let all = [&none, &one, &two, &other, &other_workspace];
+    let jira = digest(&with_requests(vec![jira_request("example-co", "ENG-1")]));
+    let jira_other_site = digest(&with_requests(vec![jira_request("example-two", "ENG-1")]));
+    let jira_other_issue = digest(&with_requests(vec![jira_request("example-co", "ENG-2")]));
+    let all = [
+        &none,
+        &one,
+        &two,
+        &other,
+        &other_workspace,
+        &jira,
+        &jira_other_site,
+        &jira_other_issue,
+    ];
     for (index, left) in all.iter().enumerate() {
         for right in &all[index + 1..] {
             assert_ne!(left, right);

@@ -14,9 +14,9 @@ use crate::external::ExternalConfiguration;
 use crate::ids::{RecordId, Revision};
 use crate::model::json::{number, object, string_values};
 use crate::model::record::{
-    ChangeRequest, DECISION_EVENT_KIND, Definition, ImpactSnapshot, LINEAR_TRACKER, RECORD_TYPE,
-    RecordSubject, ReviewWorkflow, SCHEMA_VERSION, SignedApprovalPolicy, SourceConnection,
-    Statement,
+    ChangeRequest, DECISION_EVENT_KIND, Definition, ImpactSnapshot, JIRA_TRACKER, LINEAR_TRACKER,
+    RECORD_TYPE, RecordSubject, ReviewWorkflow, SCHEMA_VERSION, SignedApprovalPolicy,
+    SourceConnection, Statement,
 };
 
 /// Build the JSON form of a record.
@@ -113,12 +113,17 @@ pub(super) fn write_record(
             JsonValue::Array(
                 change_requests
                     .iter()
-                    .map(|request| {
-                        object(vec![
+                    .map(|request| match request {
+                        ChangeRequest::Linear { workspace, issue } => object(vec![
                             ("tracker", JsonValue::string(LINEAR_TRACKER)),
-                            ("workspace", JsonValue::string(&request.workspace)),
-                            ("issue", JsonValue::string(&request.issue)),
-                        ])
+                            ("workspace", JsonValue::string(workspace)),
+                            ("issue", JsonValue::string(issue)),
+                        ]),
+                        ChangeRequest::Jira { site, issue } => object(vec![
+                            ("tracker", JsonValue::string(JIRA_TRACKER)),
+                            ("site", JsonValue::string(site)),
+                            ("issue", JsonValue::string(issue)),
+                        ]),
                     })
                     .collect(),
             ),
