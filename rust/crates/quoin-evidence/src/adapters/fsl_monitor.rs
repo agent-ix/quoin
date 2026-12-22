@@ -295,8 +295,8 @@ fn parse_object(raw: &str, what: &str) -> Result<Value, EvidenceError> {
                 where
                     E: de::Error,
                 {
-                    Value::from_f64(value)
-                        .map(UniqueValue)
+                    serde_json::Number::from_f64(value)
+                        .map(|number| UniqueValue(Value::Number(number)))
                         .ok_or_else(|| E::custom("non-finite JSON number"))
                 }
 
