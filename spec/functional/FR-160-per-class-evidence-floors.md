@@ -150,6 +150,7 @@ reports the same class findings and class column as the audit for the same input
 | FR-160-AC-14 | A `class-2` obligation whose bound symbol of the required method's kind has outcome `fail`, `error` or `skip`, or is absent from the run, yields `class-method-missing` stating the bound evidence did not pass, even while another test of the run passes; the same obligation with its bound symbol `pass` yields none even while a test it is not bound to fails; a bound scan record of the kind yields none. | Test |
 | FR-160-AC-15 | Every finding a class policy causes carries a `class` member naming the class, and a criticality-caused finding for the same obligation carries none. | Test |
 | FR-160-AC-16 | With `gate: true`, `quoin evidence audit --class-policy` over an obligation with a class finding exits `Partial` (exit 1) without `--strict`, with the report unchanged; over obligations with only non-class findings, or with none, it exits as without the policy; with the policy lacking `gate`, or `gate: false`, the same class finding does not change the exit status. | Test |
+| FR-160-AC-17 | A bound test that is withdrawn or not evaluated under FR-030-AC-46 meets no class method. When a test of the required kind is not evaluated and no counted evidence meets the method, `class-method-missing` says that the evidence of that kind is not evaluated, not that none is bound. | Test |
 
 ## Constraints
 

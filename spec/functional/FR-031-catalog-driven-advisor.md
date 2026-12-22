@@ -147,6 +147,7 @@ against another.
 | FR-031-AC-27 | Each `quoin advise --json` recommendation carries the catalog entry's complete `applicability` and ordered `tooling` alongside the existing fields. | Test |
 | FR-031-AC-28 | With a catalog declaring neither new comparison fact, advice retains the prior recommendations, reasons, relative ordering and agreement flags for statements that mint the new facts. | Test |
 | FR-031-AC-29 | Advice readers accept earlier recommendations with either `applicability` or `tooling` absent by defaulting each missing field to an empty value. Human advice output retains its existing presentation. | Test |
+| FR-031-AC-30 | `quoin advise` counts stored tests by FR-030-AC-46: an obligation whose bound tests are all withdrawn or not evaluated reads as having no binding, and the score of such a test mints no fault-detection fact. | Test |
 
 The comparison facts describe what a statement asks to verify. They carry no
 execution record or conclusion about oracle independence, findings, or

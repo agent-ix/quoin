@@ -61,7 +61,7 @@ Every criterion in the population gets exactly one of:
 | `stale` | The auditor reports `stale-evidence`: a binding names a suite with **no recorded run** at all, or its bound run failed or errored. |
 | `suspect` | The auditor distrusts the binding: `mocked-confirmation` (a stand-in for the verified behavior), `insufficient-independence` (a separation-axis violation), or `vacuous-evidence` (every bound symbol was skipped or absent from its run). All three are the auditor's own "claims to exist and does not hold" class. |
 | `undischarged` | No binding exists for this criterion while the store holds bindings for others, or the auditor's remaining finding kinds apply (`undischarged`, `unknown-method`, `method-conformance`, `insufficient-multiplicity`, `insufficient-mutation-score`, `unmeasured-mutation-score`, `surviving-mutant`, `combinatorial-gap`), or the criterion has an `unevaluated` entry, or it appears in none of `healthy`/`findings`/`unevaluated`. |
-| `no run evidence` | The evidence store's binding graph is **empty** — no criterion in this run has ever been discharged. |
+| `no run evidence` | The evidence store's binding graph is **empty** — no criterion in this run has ever been discharged. A graph whose tests are all withdrawn or not evaluated is not empty. |
 
 That is all 12 `FindingKind` values this FR reads
 (`quoin-finding-types::FindingKind::ALL`): `mocked-confirmation`,
@@ -136,7 +136,8 @@ through **the same code path `quoin evidence audit` already uses** — not a
 second, parallel assembly. The mock-inspection, catalog, and independence
 inputs are the identical values `quoin evidence audit` would supply for the
 same working tree. Before invoking the auditor, `quoin matrix` adds the
-in-memory trace associations defined by AC-26. `quoin evidence audit` continues
+in-memory trace associations defined by AC-26, and both commands then count the
+associations by the rule of FR-030-AC-46. `quoin evidence audit` continues
 to use only the persisted binding graph. No commit is resolved or supplied.
 
 ### Grouping diverges deliberately from quire's own grouping
@@ -331,7 +332,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 |----|----------|--------------|
 | FR-115-AC-1 | `matrix.build` is registered in `quoin-core`'s `OPERATIONS` list and dispatched by an exhaustive `match` arm identically in shape to `assurance.build_case`'s (no capabilities), covered by the existing `the_operations_const_is_every_operation_dispatch_routes` drift test. | Test |
 | FR-115-AC-2 | The request is a `#[serde(deny_unknown_fields)]` struct carrying optional `coverage` and optional FR-153 `analysis_evidence`, and required `bindings` (the persisted `BindingsFile` shape) and `audit`; a request missing `bindings` or `audit`, or carrying an unrecognized field, is refused with `CoreErrorCode::BadRequest` naming `op`; a request over `MAX_MATRIX_BUILD_BYTES` is refused with `CoreErrorCode::Refused` naming `op`, `limit_bytes`, `observed_bytes`. | Test |
-| FR-115-AC-3 | When `bindings.bindings` is empty, every criterion's `evidence_status` is `no run evidence`, regardless of what `audit` contains; `evidence_detail` is still computed per AC-9 and is not suppressed by this override. | Test |
+| FR-115-AC-3 | When `bindings.bindings` is empty and `audit.unbackedTests` is absent or empty, every criterion's `evidence_status` is `no run evidence`, regardless of what `audit` contains; `evidence_detail` is still computed per AC-9 and is not suppressed by this override. | Test |
 | FR-115-AC-4 | When `bindings.bindings` is non-empty: a criterion whose id is in `audit.healthy` is `bound`; else a criterion with a `mocked-confirmation`, `insufficient-independence`, or `vacuous-evidence` finding is `suspect`; else a criterion with a `stale-evidence` finding is `stale`; else (any other finding kind, an `unevaluated` entry, or absence from `healthy`/`findings`/`unevaluated`) is `undischarged`. | Test |
 | FR-115-AC-5 | An `audit` naming one obligation id in both `healthy` and a `Finding` or `UnevaluatedCheck` refuses the whole `matrix.build` call with `CoreErrorCode::Refused` (exit 2), `context` carrying `reason: "contradictory-audit"` and the offending id; no partial `MatrixOutput` is emitted. | Test |
 | FR-115-AC-6 | A fixture evidence store holding one passing binding **with a mock inspection recorded** (so its obligation reaches `healthy` rather than an `unevaluated` entry), one binding whose suite has no recorded run (`stale-evidence`), and one criterion with zero bindings (while the store holds the other two) yields three distinct `evidence_status` values (`bound`, `stale`, `undischarged`) in one `matrix.build` call. | Test |
@@ -354,10 +355,12 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-23 | An `audit` finding of a kind other than `stale-evidence` that carries a `cause` is refused with `Refused` and `context.reason` `invalid-stale-cause` naming the obligation id. | Test |
 | FR-115-AC-24 | An obligation with a `missing-run` and a `failed-run` `stale-evidence` finding lists both in `evidence_detail.findings`, `failed-run` first, whatever order `audit.findings` supplies them, and is `stale`. | Test |
 | FR-115-AC-25 | Two `matrix.build` calls over one fixture that differ only in whether the `stale-evidence` findings carry `cause` produce identical `evidence_status` values, `summary` text, `bindings` lists and `unevaluated` lists. | Test |
-| FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the latest retained run entries that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. Unknown trace ids are ignored; no binding or run record is written or changed, and `quoin evidence audit` continues to use only the persisted graph. | Test |
+| FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the latest retained run entries that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. Such an entry has no stored origin, so FR-030-AC-46 counts it only while its test carries the tag, keeps it when it failed, and otherwise lists it as not evaluated; an entry whose test is already in the binding follows the stored origin. Unknown trace ids are ignored; no binding or run record is written or changed, and `quoin evidence audit` continues to use only the persisted graph. | Test |
 | FR-115-AC-27 | `matrix.build` accepts requests up to its documented hard ceiling below the core transport ceiling. `quoin matrix` defaults to 64 MiB, checks the serialized request before invoking the core, and accepts a positive `--max-request-bytes` override (which takes precedence over `quoin.matrix_max_request_bytes`); matrix-backed Dossier sources use the same configured limit. An over-limit refusal names the observed size and selected limit, gives the config key and repeatable `--module` scoped alternative, and mentions `--max-request-bytes` only when the invoking command provides that flag. Help documents the default, hard ceiling, override and config key. Hand-written sizes immediately below and above a limit respectively pass and refuse; an override raises the selected limit. | Test |
 | FR-115-AC-28 | Before matrix assembly, `quoin matrix` writes one concise progress line to stderr so a long run is distinguishable from a hang; the matrix payload remains on stdout unchanged. | Test |
 | FR-115-AC-29 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `quoin matrix --json` lists only the requirements of the documents under `spec/`. | Test |
+| FR-115-AC-30 | The text of `quoin matrix` shows `bound by <suite> (run <timestamp>)` with the timestamp of the newest run that holds a counted test, without a verdict on its age and without a revision; a binding without such a run shows the suite only. | Test |
+| FR-115-AC-31 | The detail text of a criterion names suite, test and reason of every stored test that is withdrawn, not evaluated or kept only because it failed, also when the criterion is `bound`. The JSON output has no new member: the summary of an `undischarged` finding names a withdrawn test, and `unevaluated` holds `test-origin`. | Test |
 
 ## Dependencies
 
@@ -373,6 +376,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   FR to `review` and `to-plan` only (see its own CR note);
   [FR-167](ix://agent-ix/dossier/FR-167), which projects
   `evidence_detail.findings`, `cause` included, into `open_findings`.
+
+> **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-3 and FR-115-AC-26 follow the
+> shared rule of FR-030-AC-46. FR-115-AC-30 and FR-115-AC-31 are new.
 
 > **CR-001 (2026-09-27, PLAT-1080):** quoin depends on quire-rs by git revision in `Cargo.toml`
 > — not a vendored copy — whose

@@ -122,6 +122,21 @@ which this requirement adopts unchanged. The predicate fields conform to the
   binding has no symbols, SHALL appear in `failedTests`. An obligation SHALL
   NOT disappear because its run, binding, or symbols are missing. Bindings
   outside the required population SHALL NOT add obligations to result lists.
+- Quoin SHALL decide which bound tests count by the shared rule of
+  [FR-030](./FR-030-evidence-store.md)-AC-46, with the signed `testMatrix` as the
+  source: a test carries a criterion when that criterion's `binders` name it. The
+  statement is about the signed revision, so Quoin SHALL NOT read the source of the
+  day, and a later rename does not change the export. The signed matrix does not
+  list untagged tests, so it cannot say whether a test without the tag was still in
+  the source:
+  - A stored origin `tagged` without a binder is withdrawn.
+  - A stored origin `untagged` without a binder is not evaluated.
+  - Every other origin follows the table in FR-030.
+- An obligation with no test that counts SHALL appear in `warnedTests` when one of
+  its tests is not evaluated, and otherwise in `failedTests` as an obligation
+  without a binding. It SHALL NOT appear in `passedTests`. An obligation with a
+  test that counts is judged by the tests that count.
+- A bound test whose entry failed or errored stays failed, whatever its origin.
 - For each declared obligation, Quoin SHALL inspect the latest run of every
   bound suite and the symbols named by that binding.
 - Each subject descriptor SHALL carry a non-empty `annotations.revision` equal
@@ -229,6 +244,8 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-11 | Quoin verifies the maintained suite-declaration file against the signed `suiteDeclarationsSha256`; a missing or changed file refuses export. | Test |
 | FR-185-AC-12 | A valid source-workflow provenance signature, authenticated by the Engineering Assurance verifier, with matching suite-declaration digest, complete matrix, matching present run-record digests, and matching subject revision permits verdict evaluation. A signed null run digest lists affected obligations in `failedTests`; a non-null digest whose run record is missing or changed refuses export without output. Missing, malformed, or subject-mismatched provenance, a run record for the wrong suite, and a non-hex or empty matrix also refuse export. Signature and trust failures are the Engineering Assurance verifier's refusals (FR-069). Version-1 RunRecord values remain readable without acquiring revision fields. | Test |
 | FR-185-AC-13 | A provenance whose `testMatrix` is the `requirements` array `quoin matrix --json` wrote for a repository exports, and its result lists cover exactly the criterion ids of that array. | Test |
+| FR-185-AC-14 | A passing bound test whose stored origin is `tagged` and which no binder of the signed `testMatrix` names puts its obligation in `failedTests` when nothing else counts; the same test without a stored origin, or with the origin `untagged`, puts it in `warnedTests`; with a binder in the signed matrix it is in `passedTests`. A failing entry stays in `failedTests` in every case. | Test |
+| FR-185-AC-15 | Renaming or deleting the test in the working tree after the signed revision leaves the exported bytes unchanged. | Test |
 
 ## Dependencies
 
