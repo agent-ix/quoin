@@ -26,7 +26,6 @@
 )]
 
 use crate::eval_v2_support;
-use crate::gap_semantic_support;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

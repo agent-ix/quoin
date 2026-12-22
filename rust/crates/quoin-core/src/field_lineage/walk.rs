@@ -163,9 +163,9 @@ impl<'a> Walk<'a> {
     pub(super) fn links(
         &mut self,
         seed: &Address,
-        step: Step,
+        step: &Step,
     ) -> Result<Vec<PathWitness>, LineageError> {
-        let (paths, _) = self.links_with_truncation(seed, &step)?;
+        let (paths, _) = self.links_with_truncation(seed, step)?;
         Ok(paths)
     }
 
@@ -200,7 +200,7 @@ impl<'a> Walk<'a> {
 
         attached.extend(self.search(std::slice::from_ref(seed), &[LOCATION_OF.reversed()])?);
         if kind == Some("data_sink") {
-            self.links(seed, DELIVERS.reversed())?;
+            self.links(seed, &DELIVERS.reversed())?;
             attached.extend(self.search(
                 std::slice::from_ref(seed),
                 &[DELIVERS.reversed(), VIA.reversed(), MAPS_TO],

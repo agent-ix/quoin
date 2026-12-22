@@ -45,8 +45,8 @@ fn manifest(revision: u64, scope: &str, items: &[Value]) -> Value {
         "revision": revision, "coverage_scope_id": scope, "items": items})
 }
 
-fn manifest_bytes(revision: u64, scope: &str, items: Vec<Value>) -> Vec<u8> {
-    BaselineManifest::from_json(&native(&manifest(revision, scope, &items)))
+fn manifest_bytes(revision: u64, scope: &str, items: &[Value]) -> Vec<u8> {
+    BaselineManifest::from_json(&native(&manifest(revision, scope, items)))
         .unwrap()
         .canonical_bytes()
         .unwrap()
@@ -83,9 +83,9 @@ fn canonical_baseline_preserves_kinds_and_distinct_ids_with_identical_bytes() {
         item("operator:firmware", "firmware", b"same"),
         item(DEVICE, "device_configuration", b"original"),
     ];
-    let first = manifest_bytes(1, SCOPE, parts.clone());
+    let first = manifest_bytes(1, SCOPE, &parts);
     parts.reverse();
-    assert_eq!(manifest_bytes(1, SCOPE, parts.clone()), first);
+    assert_eq!(manifest_bytes(1, SCOPE, &parts), first);
     let prepared = BaselineManifest::from_bytes(&first).unwrap();
     let entries: Vec<_> = prepared
         .items()
@@ -165,7 +165,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     let before = manifest_bytes(
         1,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "device_configuration", b"before"),
             retained.clone(),
         ],
@@ -174,7 +174,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     if !removal {
         after_rows.push(item(DEVICE, "device_configuration", b"after"));
     }
-    let after = manifest_bytes(2, SCOPE, after_rows);
+    let after = manifest_bytes(2, SCOPE, &after_rows);
     let candidate = reference(2, &after);
     let mut record = wire(input.record.document());
     record["review_workflow"]["signed_approval"] = json!({
@@ -213,7 +213,7 @@ fn with_three_changes() -> (VerificationInput, Value) {
     let before = manifest_bytes(
         1,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "device_configuration", b"before"),
             item("operator:patch", "patch", b"remove"),
         ],
@@ -221,7 +221,7 @@ fn with_three_changes() -> (VerificationInput, Value) {
     let after = manifest_bytes(
         2,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "device_configuration", b"after"),
             item("operator:firmware", "firmware", b"add"),
         ],
@@ -311,7 +311,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     let different = manifest_bytes(
         2,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "firmware", b"after"),
             item("operator:firmware", "firmware", b"add"),
         ],
@@ -344,7 +344,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     let wrong_scope = manifest_bytes(
         2,
         "operator:elsewhere",
-        vec![item(DEVICE, "device_configuration", b"after")],
+        &[item(DEVICE, "device_configuration", b"after")],
     );
     record["external_configuration"]["candidate"] = reference(2, &wrong_scope);
     set_record(&mut input, &record);
@@ -745,7 +745,7 @@ fn approval_of_exact_record_bytes_is_separate_from_observation() {
     let alternate = manifest_bytes(
         2,
         SCOPE,
-        vec![item(DEVICE, "device_configuration", b"substitute")],
+        &[item(DEVICE, "device_configuration", b"substitute")],
     );
     swapped["external_configuration"]["candidate"] = reference(2, &alternate);
     swapped["external_configuration"]["changes"][0]["after_digest"] =

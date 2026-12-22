@@ -22,7 +22,6 @@
 )]
 
 use crate::eval_v2_support;
-use crate::gap_semantic_support;
 
 use ix_trace_rs::trace;
 use std::collections::{BTreeMap, BTreeSet};

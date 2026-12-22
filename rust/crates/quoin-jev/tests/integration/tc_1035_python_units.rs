@@ -21,7 +21,6 @@
 )]
 
 use crate::eval_v2_support;
-use crate::gap_semantic_support;
 
 use serde_json::{Value, json};
 
