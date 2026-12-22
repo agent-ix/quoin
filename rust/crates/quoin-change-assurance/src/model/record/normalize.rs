@@ -11,6 +11,7 @@ use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::model::json::{compare_utf16, sort_utf16, string_values};
+use crate::model::record::{JIRA_TRACKER, LINEAR_TRACKER};
 
 /// Sort every collection a record declares, as `normalizeRecord` does.
 ///
@@ -68,33 +69,44 @@ pub fn normalize_record(value: &JsonValue) -> JsonValue {
     JsonValue::Object(normalized)
 }
 
-/// Sort `change_requests` by `issue`, then `workspace`, leaving the member
-/// alone if any entry lacks either as a string.
-#[implements("FR-063-AC-19")]
+/// Sort `change_requests` by issue, tracker, then workspace or site. Leave
+/// the member alone if any entry lacks a sorting field or has an unknown tracker.
+#[implements("FR-063-AC-19", "FR-063-AC-22")]
 fn sort_change_requests(owner: &mut quoin_store::JsonObject) {
     let Some(JsonValue::Array(entries)) = owner.get("change_requests") else {
         return;
     };
-    let mut sortable: Vec<((String, String), JsonValue)> = Vec::with_capacity(entries.len());
+    let mut sortable = Vec::with_capacity(entries.len());
     for entry in entries {
         let Ok(fields) = entry.as_object() else {
             return;
         };
-        let (Some(issue), Some(workspace)) = (
+        let (Some(issue), Some(tracker)) = (
             fields.get("issue").and_then(JsonValue::as_str),
-            fields.get("workspace").and_then(JsonValue::as_str),
+            fields.get("tracker").and_then(JsonValue::as_str),
         ) else {
             return;
         };
-        sortable.push(((issue.to_owned(), workspace.to_owned()), entry.clone()));
+        let location_member = match tracker {
+            LINEAR_TRACKER => "workspace",
+            JIRA_TRACKER => "site",
+            _ => return,
+        };
+        let Some(location) = fields.get(location_member).and_then(JsonValue::as_str) else {
+            return;
+        };
+        sortable.push(((issue, tracker, location), entry));
     }
-    sortable.sort_by(|left, right| {
-        compare_utf16(&left.0.0, &right.0.0).then_with(|| compare_utf16(&left.0.1, &right.0.1))
+    sortable.sort_by(|(left, _), (right, _)| {
+        compare_utf16(left.0, right.0)
+            .then_with(|| compare_utf16(left.1, right.1))
+            .then_with(|| compare_utf16(left.2, right.2))
     });
-    owner.set(
-        "change_requests",
-        JsonValue::Array(sortable.into_iter().map(|(_, entry)| entry).collect()),
-    );
+    let sorted = sortable
+        .into_iter()
+        .map(|(_, entry)| entry.clone())
+        .collect();
+    owner.set("change_requests", JsonValue::Array(sorted));
 }
 
 fn sort_string_member(owner: &mut quoin_store::JsonObject, member: &str) {

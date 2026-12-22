@@ -19,10 +19,10 @@ use crate::model::approval::SignatureKind;
 use crate::model::json::{Fields, number, require_sorted, require_unique_values};
 use crate::model::record::{
     ChangeAssuranceRecord, ChangeRequest, CommandBinding, Completeness, DECISION_EVENT_KIND,
-    Definition, Disposition, ImpactSnapshot, LINEAR_TRACKER, ProofObligation, RECORD_TYPE,
-    RecordSubject, ReviewWorkflow, SCHEMA_VERSION, SUBJECT, SignedApprovalPolicy, SourceConnection,
-    SourceKind, Statement, Unknown, is_linear_issue, is_linear_workspace,
-    is_normalized_relative_posix_path,
+    Definition, Disposition, ImpactSnapshot, JIRA_TRACKER, LINEAR_TRACKER, ProofObligation,
+    RECORD_TYPE, RecordSubject, ReviewWorkflow, SCHEMA_VERSION, SUBJECT, SignedApprovalPolicy,
+    SourceConnection, SourceKind, Statement, Unknown, is_change_request_issue, is_jira_site,
+    is_linear_workspace, is_normalized_relative_posix_path,
 };
 
 /// Read the record shape.
@@ -85,36 +85,67 @@ pub(super) fn read_record(
     })
 }
 
-#[implements("FR-063-AC-19", "FR-063-AC-20")]
+#[implements("FR-063-AC-19", "FR-063-AC-20", "FR-063-AC-22")]
 fn read_change_requests(root: Fields<'_>) -> Result<Vec<ChangeRequest>, ChangeAssuranceError> {
     let entries = root.array("change_requests", true)?;
     let mut requests = Vec::with_capacity(entries.len());
     for entry in entries {
         let fields = Fields::read(entry, SUBJECT, "change_requests")?;
-        fields.exact(&["tracker", "workspace", "issue"])?;
-        fields.equals("tracker", &JsonValue::string(LINEAR_TRACKER))?;
-        let workspace = fields.text("workspace")?;
-        if !is_linear_workspace(workspace) {
-            return Err(ChangeAssuranceError::shape(
-                SUBJECT,
-                FieldFailure::malformed("change request workspace must be a Linear workspace key"),
-            ));
-        }
         let issue = fields.text("issue")?;
-        if !is_linear_issue(issue) {
+        if !is_change_request_issue(issue) {
             return Err(ChangeAssuranceError::shape(
                 SUBJECT,
-                FieldFailure::malformed("change request issue must be a Linear issue identifier"),
+                FieldFailure::malformed("change request issue must be a KEY-N identifier"),
             ));
         }
-        requests.push(ChangeRequest {
-            workspace: workspace.to_owned(),
-            issue: issue.to_owned(),
-        });
+        let request = match fields.text("tracker")? {
+            LINEAR_TRACKER => {
+                fields.exact(&["tracker", "workspace", "issue"])?;
+                let workspace = fields.text("workspace")?;
+                if !is_linear_workspace(workspace) {
+                    return Err(ChangeAssuranceError::shape(
+                        SUBJECT,
+                        FieldFailure::malformed(
+                            "change request workspace must be a Linear workspace key",
+                        ),
+                    ));
+                }
+                ChangeRequest::Linear {
+                    workspace: workspace.to_owned(),
+                    issue: issue.to_owned(),
+                }
+            }
+            JIRA_TRACKER => {
+                fields.exact(&["tracker", "site", "issue"])?;
+                let site = fields.text("site")?;
+                if !is_jira_site(site) {
+                    return Err(ChangeAssuranceError::shape(
+                        SUBJECT,
+                        FieldFailure::malformed(
+                            "change request site must be a Jira Cloud site label",
+                        ),
+                    ));
+                }
+                ChangeRequest::Jira {
+                    site: site.to_owned(),
+                    issue: issue.to_owned(),
+                }
+            }
+            _ => {
+                return Err(ChangeAssuranceError::shape(
+                    SUBJECT,
+                    FieldFailure::malformed("unknown change request tracker"),
+                ));
+            }
+        };
+        requests.push(request);
     }
     let keys: Vec<String> = requests
         .iter()
-        .map(|request| format!("{}\u{0}{}", request.issue, request.workspace))
+        .map(|request| {
+            let (issue, tracker, location) = request.order_key();
+            format!("{issue}\u{0}{tracker}\u{0}{location}")
+        })
         .collect();
     require_unique_values(keys.iter().map(String::as_str), SUBJECT, "change request")?;
     if requests
@@ -123,7 +154,9 @@ fn read_change_requests(root: Fields<'_>) -> Result<Vec<ChangeRequest>, ChangeAs
     {
         return Err(ChangeAssuranceError::shape(
             SUBJECT,
-            FieldFailure::malformed("change_requests must be sorted by issue then workspace"),
+            FieldFailure::malformed(
+                "change_requests must be sorted by issue, tracker, then workspace or site",
+            ),
         ));
     }
     Ok(requests)
