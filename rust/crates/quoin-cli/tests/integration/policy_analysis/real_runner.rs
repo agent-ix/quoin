@@ -24,7 +24,7 @@ use super::{Clinic, stderr};
 const BILLING: &str = "never-permits:ROLE-billing:view:ASSET-patient-record";
 
 fn program(variable: &str) -> String {
-    std::env::var(variable).unwrap_or_else(|_| panic!("{variable} names the program to run"))
+    std::env::var(variable).expect(variable)
 }
 
 fn analyze(clinic: &Clinic) -> Output {
@@ -47,18 +47,18 @@ fn answer(clinic: &Clinic) -> (Value, Value) {
     clinic.generate("out", &[]);
     let output = analyze(clinic);
     let bytes = fs::read(clinic.path("result.json"))
-        .unwrap_or_else(|_| panic!("no result: {}", stderr(&output)));
+        .map_err(|_| stderr(&output))
+        .expect("the analyzer writes a result");
     let result: Value = serde_json::from_slice(&bytes).expect("result JSON");
     assert_eq!(result["questions"][0]["id"], BILLING);
 
     let arguments = ["--tool", "cedar 4.14.1", "--adapter", "cedar-analysis"];
     let recorded = record(clinic, &clinic.path("result.json"), &arguments);
     assert_eq!(recorded.status.code(), Some(0), "{}", stderr(&recorded));
-    let run: Value = serde_json::from_slice(
-        &fs::read(clinic.path("spec/evidence/runs/SUITE-AUTHZ/2026-12-22T00-00-00Z.json"))
-            .expect("the run record"),
-    )
-    .expect("run JSON");
+    let response: Value = serde_json::from_slice(&recorded.stdout).expect("JSON response");
+    let path = response["run_path"].as_str().expect("the run path");
+    let run: Value = serde_json::from_slice(&fs::read(clinic.path(path)).expect("the run record"))
+        .expect("run JSON");
     (result["questions"][0].clone(), run["entries"][0].clone())
 }
 

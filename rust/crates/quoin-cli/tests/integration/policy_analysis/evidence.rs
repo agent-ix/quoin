@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Output;
@@ -10,7 +11,7 @@ use quoin_evidence::store::read_policy_analysis;
 use quoin_evidence::{DiskEvidence, Outcome, SuiteId};
 use serde_json::{Value, json};
 
-use super::{Clinic, stderr, stdout};
+use super::{Clinic, stderr, stdout, tree};
 
 const SIX: &str = include_str!(
     "../../../../../../tests/fixtures/evidence/policy-analysis-result-v1/six-verdicts.json"
@@ -157,7 +158,11 @@ fn a_refused_recording_writes_no_evidence() {
         let output = record(&clinic, &results, &arguments);
         assert_ne!(output.status.code(), Some(0), "{arguments:?}");
         assert!(stderr(&output).contains(expected), "{}", stderr(&output));
-        assert!(!clinic.path("spec/evidence").exists(), "{arguments:?}");
+        if clinic.path("spec/evidence").exists() {
+            // Taking the store lock creates the directory.
+            let written = tree(&clinic.path("spec/evidence"));
+            assert_eq!(written, BTreeMap::new(), "{arguments:?}");
+        }
     }
 }
 

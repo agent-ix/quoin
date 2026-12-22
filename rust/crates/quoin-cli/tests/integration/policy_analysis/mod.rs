@@ -178,8 +178,7 @@ impl Clinic {
         let diagnostics = stderr(&result);
         assert_ne!(result.status.code(), Some(0), "{code}");
         assert_eq!(stdout(&result), "", "{code}");
-        let parsed: Value =
-            serde_json::from_str(&diagnostics).unwrap_or_else(|_| panic!("{diagnostics}"));
+        let parsed: Value = serde_json::from_str(&diagnostics).expect("one JSON diagnostic list");
         let context = &parsed[0]["context"];
         assert_eq!(context["refusal"], code, "{diagnostics}");
         assert_eq!(context["field"], field, "{diagnostics}");

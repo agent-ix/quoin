@@ -202,7 +202,8 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 
 ## Dependencies
 
-- **Upstream**: spec-objects-security FR-054, its additive `cedar_entities`
+- **Upstream**: spec-objects-security
+  [FR-054](ix://agent-ix/spec-objects-security/FR-054), its additive `cedar_entities`
   and `AuthorizationPolicyTraceBinding` contract; the PLAT-1441
   regulated-category field.
 - **Downstream**: Engineering Assurance FR-117 consumes the question set and

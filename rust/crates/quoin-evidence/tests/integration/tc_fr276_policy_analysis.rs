@@ -31,8 +31,8 @@ const CHANGES: &str = include_str!(
 );
 const TOOL: &str = "cedar 4.14.1";
 const STAMP: &str = "2026-12-22T00:00:00Z";
-const RUN: &str = "runs/SUITE-AUTHZ/2026-12-22T00-00-00Z.json";
-const COMPANION: &str = "analysis-reports/SUITE-AUTHZ/2026-12-22T00-00-00Z.json";
+const RUN: &str = "runs/SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json";
+const COMPANION: &str = "analysis-reports/SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json";
 
 fn document(text: &str) -> Value {
     serde_json::from_str(text).expect("fixture JSON")
@@ -233,157 +233,20 @@ fn changed(text: &str, pointer: &str, value: Value) -> Value {
     document
 }
 
-/// Duplicate ids are Quoin's half of Engineering Assurance FR-115-AC-11.
-#[trace(
-    "FR-276-AC-4",
-    "FR-276-AC-8",
-    "FR-276-AC-10",
-    "FR-276-AC-14",
-    "FR-276-AC-16",
-    "NFR-045"
-)]
-#[test]
-fn a_document_that_does_not_conform_is_refused_at_its_first_fault() {
-    let billing = "never-permits:ROLE-billing:view:ASSET-patient-record";
-    let other_env = json!({
-        "principal_type": "ClinicApp::User",
-        "action": "ClinicApp::Action::\"view\"",
-        "resource_type": "ClinicApp::Document",
-        "trace_ids": ["FR-001-AC-2"]
-    });
-    let shape = EvidenceErrorCode::AdapterInput;
-    let pair = EvidenceErrorCode::RecordIntegrity;
-    let duplicate_step = format!("{billing}:run");
-    for (text, pointer, value, code, expected) in [
-        (
-            SIX,
-            "/schema",
-            Value::Null,
-            shape,
-            vec!["/schema", "absent"],
-        ),
-        (
-            SIX,
-            "/schema",
-            json!("other/v1"),
-            shape,
-            vec!["/schema", "other/v1"],
-        ),
-        (SIX, "/questions", json!([]), shape, vec!["/questions"]),
-        (
-            SIX,
-            "/analysis_feature",
-            json!("symcc"),
-            shape,
-            vec!["/analysis_feature"],
-        ),
-        (
-            SIX,
-            "/cvc5_version",
-            Value::Null,
-            shape,
-            vec!["cvc5_version"],
-        ),
-        (SIX, "/note", json!("x"), shape, vec!["note"]),
-        (
-            SIX,
-            "/questions/0/kind",
-            json!("other"),
-            shape,
-            vec!["/questions/0/kind", billing, "other"],
-        ),
-        (
-            SIX,
-            "/questions/0/verdict",
-            json!("maybe"),
-            shape,
-            vec!["/questions/0/verdict", billing, "maybe"],
-        ),
-        (
-            SIX,
-            "/questions/0/traces",
-            Value::Null,
-            shape,
-            vec!["/questions/0", "traces"],
-        ),
-        (
-            SIX,
-            "/questions/0/note",
-            json!("x"),
-            shape,
-            vec!["/questions/0"],
-        ),
-        (
-            SIX,
-            "/questions/0/steps/0/id",
-            Value::Null,
-            shape,
-            vec!["/questions/0/steps/0/id"],
-        ),
-        (
-            SIX,
-            "/questions/0/steps/0/verdict",
-            json!("maybe"),
-            shape,
-            vec!["/questions/0/steps/0/verdict"],
-        ),
-        (
-            SIX,
-            "/questions/1/id",
-            json!(billing),
-            pair,
-            vec!["/questions/1", billing, "twice"],
-        ),
-        (
-            SIX,
-            "/questions/1/steps/0/id",
-            json!(duplicate_step),
-            pair,
-            vec!["/questions/1/steps/0/id", "twice"],
-        ),
-        (
-            SIX,
-            "/questions/1/verdict",
-            json!("holds"),
-            pair,
-            vec!["/questions/1", "contradicts"],
-        ),
-        (
-            CHANGES,
-            "/questions/1/change_impact",
-            json!("narrowed"),
-            pair,
-            vec!["/questions/1", "contradicts"],
-        ),
-        (
-            CHANGES,
-            "/questions/1/verdict",
-            json!("holds"),
-            pair,
-            vec!["/questions/1", "contradicts"],
-        ),
-        (
-            CHANGES,
-            "/questions/1/trace_binding",
-            other_env,
-            pair,
-            vec!["/questions/1", "trace binding"],
-        ),
-        (
-            CHANGES,
-            "/questions/1/trace_binding/trace_ids",
-            json!(["FR-001-AC-1"]),
-            pair,
-            vec!["/questions/1"],
-        ),
-        (
-            CHANGES,
-            "/questions/0/traces",
-            json!(["FR-001-AC-1"]),
-            pair,
-            vec!["/questions/0"],
-        ),
-    ] {
+/// A document, the member to change, its new value, and the refusal expected.
+type Fault = (
+    &'static str,
+    &'static str,
+    Value,
+    EvidenceErrorCode,
+    Vec<&'static str>,
+);
+
+const BILLING: &str = "never-permits:ROLE-billing:view:ASSET-patient-record";
+
+/// Each fault is refused with its place and value, and nothing is written.
+fn assert_refused(faults: Vec<Fault>) {
+    for (text, pointer, value, code, expected) in faults {
         let mut source = MemoryEvidence::new();
         let error = record(&mut source, &changed(text, pointer, value), TOOL)
             .expect_err("the document is refused");
@@ -393,14 +256,203 @@ fn a_document_that_does_not_conform_is_refused_at_its_first_fault() {
             assert!(message.contains(part), "{pointer}: {message}");
         }
         assert!(!message.contains("principal: "), "{message}");
-        assert_eq!(stored(&source, RUN), None);
-        assert_eq!(stored(&source, COMPANION), None);
-        assert_eq!(stored(&source, "bindings.json"), None);
+        for path in [RUN, COMPANION, "bindings.json"] {
+            assert_eq!(stored(&source, path), None);
+        }
     }
+}
+
+#[trace("FR-276-AC-4", "FR-276-AC-8", "FR-276-AC-14", "NFR-045")]
+#[test]
+fn a_document_without_the_shape_is_refused_at_its_first_fault() {
+    assert_refused(vec![
+        (
+            SIX,
+            "/schema",
+            Value::Null,
+            EvidenceErrorCode::AdapterInput,
+            vec!["/schema", "absent"],
+        ),
+        (
+            SIX,
+            "/schema",
+            json!("other/v1"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/schema", "other/v1"],
+        ),
+        (
+            SIX,
+            "/questions",
+            json!([]),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions"],
+        ),
+        (
+            SIX,
+            "/analysis_feature",
+            json!("symcc"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/analysis_feature"],
+        ),
+        (
+            SIX,
+            "/cvc5_version",
+            Value::Null,
+            EvidenceErrorCode::AdapterInput,
+            vec!["cvc5_version"],
+        ),
+        (
+            SIX,
+            "/note",
+            json!("x"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["note"],
+        ),
+        (
+            SIX,
+            "/questions/0/kind",
+            json!("other"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions/0/kind", BILLING, "other"],
+        ),
+        (
+            SIX,
+            "/questions/0/verdict",
+            json!("maybe"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions/0/verdict", BILLING, "maybe"],
+        ),
+        (
+            SIX,
+            "/questions/0/traces",
+            Value::Null,
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions/0", "traces"],
+        ),
+        (
+            SIX,
+            "/questions/0/note",
+            json!("x"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions/0"],
+        ),
+        (
+            SIX,
+            "/questions/0/steps/0/id",
+            Value::Null,
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions/0/steps/0/id"],
+        ),
+        (
+            SIX,
+            "/questions/0/steps/0/verdict",
+            json!("maybe"),
+            EvidenceErrorCode::AdapterInput,
+            vec!["/questions/0/steps/0/verdict"],
+        ),
+    ]);
     for text in [&SIX[..SIX.len() / 2], "", "{\"schema\":1,\"schema\":2}"] {
         let error = parse_cedar_analysis(text).expect_err("not one document");
-        assert_eq!(error.code(), shape);
+        assert_eq!(error.code(), EvidenceErrorCode::AdapterInput);
     }
+}
+
+/// Duplicate ids are Quoin's half of Engineering Assurance FR-115-AC-11.
+#[trace("FR-276-AC-4", "FR-276-AC-10", "FR-276-AC-16", "NFR-045")]
+#[test]
+fn a_document_that_contradicts_itself_is_refused() {
+    let other_environment = json!({
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document",
+        "trace_ids": ["FR-001-AC-2"]
+    });
+    assert_refused(vec![
+        (
+            SIX,
+            "/questions/1/id",
+            json!(BILLING),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1", BILLING, "twice"],
+        ),
+        (
+            SIX,
+            "/questions/1/steps/0/id",
+            json!(format!("{BILLING}:run")),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1/steps/0/id", "twice"],
+        ),
+        (
+            SIX,
+            "/questions/1/verdict",
+            json!("holds"),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1", "contradicts"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/change_impact",
+            json!("narrowed"),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1", "contradicts"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/verdict",
+            json!("holds"),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1", "contradicts"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/trace_binding",
+            other_environment,
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1", "trace binding"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/trace_binding/trace_ids",
+            json!(["FR-001-AC-1"]),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/1"],
+        ),
+        (
+            CHANGES,
+            "/questions/0/traces",
+            json!(["FR-001-AC-1"]),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["/questions/0"],
+        ),
+        (
+            SIX,
+            "/questions/0/steps/0/stdout_excerpt",
+            json!(""),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["contradicts"],
+        ),
+        (
+            SIX,
+            "/questions/0/steps/0/exit_code",
+            json!(1),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["contradicts"],
+        ),
+        (
+            SIX,
+            "/questions/1/steps/0/counterexample",
+            Value::Null,
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["contradicts"],
+        ),
+        (
+            SIX,
+            "/questions/1/steps/0/stdout_excerpt",
+            json!("DOES NOT HOLD"),
+            EvidenceErrorCode::RecordIntegrity,
+            vec!["contradicts"],
+        ),
+    ]);
 }
 
 #[trace("FR-276-AC-6")]

@@ -147,11 +147,21 @@ fn only_an_asset_of_a_watched_category_is_asked_about() {
     assert_eq!(ids(&clinic.generate("financial", &["financial"])), invoice);
 }
 
+/// A change to the clinic, and the refusal's code, field and value.
+type Refusal = (fn(&Clinic), &'static str, &'static str, &'static str);
+
+fn assert_each_refused(cases: &[Refusal]) {
+    for (change, code, field, value) in cases {
+        let clinic = Clinic::new();
+        change(&clinic);
+        clinic.refuses(code, field, value);
+    }
+}
+
 #[trace("FR-275-AC-4")]
 #[test]
 fn a_mapping_that_does_not_match_the_records_is_refused() {
-    type Change = fn(&Clinic);
-    let cases: [(Change, &str, &str, &str); 11] = [
+    assert_each_refused(&[
         (
             |clinic| {
                 clinic.edit(
@@ -201,6 +211,13 @@ fn a_mapping_that_does_not_match_the_records_is_refused() {
             "id",
             "AUTH-POLICY-clinic",
         ),
+    ]);
+}
+
+#[trace("FR-275-AC-4")]
+#[test]
+fn a_missing_record_or_cedar_file_is_refused() {
+    assert_each_refused(&[
         (
             |clinic| clinic.edit("spec/ROLE-clinician.md", "PERM-view-record", "PERM-gone"),
             "unresolved_reference",
@@ -252,12 +269,7 @@ fn a_mapping_that_does_not_match_the_records_is_refused() {
             "schema_file",
             "policies/clinic.cedarschema",
         ),
-    ];
-    for (change, code, field, value) in cases {
-        let clinic = Clinic::new();
-        change(&clinic);
-        clinic.refuses(code, field, value);
-    }
+    ]);
 }
 
 #[trace("FR-275-AC-5")]
@@ -272,7 +284,7 @@ fn a_grant_of_a_referenced_role_is_not_inherited() {
     let billing = "never-permits:ROLE-billing:view:ASSET-patient-record";
     assert_eq!(ids(&clinic.generate("linked", &[])), [billing]);
     clinic.record("ROLE-billing", "role", GRANTS_VIEW);
-    assert!(ids(&clinic.generate("granted", &[])).is_empty());
+    assert_eq!(clinic.generate("granted", &[])["status"], "no_work");
 }
 
 #[trace("FR-275-AC-6")]
@@ -364,9 +376,12 @@ fn a_link_out_of_the_repository_is_refused() {
 #[trace("FR-275-AC-9", "FR-275-AC-14")]
 #[test]
 fn a_permission_names_its_asset_in_one_of_two_ways() {
-    let both = "verb: view\nresource: ASSET-patient-record\nrelationships:\n  - {type: acts_on, target: ASSET-patient-record}\n";
+    let both = "verb: view\nresource: ix://example-org/clinic/ASSET-patient-record\nrelationships:\n  - {type: acts_on, target: ASSET-patient-record}\n";
     let acts_on = "verb: view\nrelationships:\n  - {type: acts_on, target: ASSET-patient-record}\n";
-    for fields in [acts_on, "verb: view\nresource: ASSET-patient-record\n"] {
+    for fields in [
+        acts_on,
+        "verb: view\nresource: ix://example-org/clinic/ASSET-patient-record\n",
+    ] {
         let clinic = Clinic::new();
         clinic.record("PERM-view-record", "permission", fields);
         assert_eq!(
@@ -379,7 +394,7 @@ fn a_permission_names_its_asset_in_one_of_two_ways() {
     clinic.refuses(
         "ambiguous_permission_resource",
         "PERM-view-record.resource",
-        "ASSET-patient-record, ASSET-patient-record",
+        "ASSET-patient-record, ix://example-org/clinic/ASSET-patient-record",
     );
 }
 
@@ -411,7 +426,7 @@ fn one_cedar_name_stands_for_one_authored_key() {
     clinic.record(
         "PERM-edit-record",
         "permission",
-        "verb: edit\nresource: ASSET-patient-record\n",
+        "verb: edit\nresource: ix://example-org/clinic/ASSET-patient-record\n",
     );
     clinic.edit(
         POLICY,
@@ -525,7 +540,7 @@ fn an_environment_binding_supplies_only_change_impact_traces() {
             binding("ClinicApp::Archive", "FR-003-AC-1")
         ),
     );
-    let set = clinic.generate("out", &[]);
+    let set = clinic.generate("first", &[]);
     let expected = |resource: &str, ids: &[&str]| {
         json!({
             "principal_type": "ClinicApp::User",
