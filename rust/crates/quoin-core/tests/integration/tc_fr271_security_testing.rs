@@ -309,7 +309,7 @@ fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
     let error = rejected(
         &dir,
         "SUITE-BAD-AFL-WRAPPER",
-        "",
+        "afl++",
         "afl-fuzz wrapper 4.31c",
         &json!({
             "schemaVersion": "fuzzing-evidence-v1",

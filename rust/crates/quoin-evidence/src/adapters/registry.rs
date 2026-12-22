@@ -307,8 +307,7 @@ pub fn select_finding_adapter(selection: AdapterSelection<'_>) -> Option<Finding
         .copied()
 }
 
-/// Whether a declared tool alias exactly matches an identity with an optional
-/// version suffix.
+/// Whether a declared tool alias exactly matches an identity with a version.
 #[must_use]
 pub fn matches_declared_tool(requested: &str, alias: &str) -> bool {
     if requested.trim() != requested {
@@ -323,9 +322,6 @@ pub fn matches_declared_tool(requested: &str, alias: &str) -> bool {
     let Some(suffix) = requested.get(alias.len()..) else {
         return false;
     };
-    if suffix.is_empty() {
-        return true;
-    }
     let Some(version) = suffix.strip_prefix(char::is_whitespace).map(str::trim) else {
         return false;
     };
@@ -610,6 +606,7 @@ mod tests {
         assert_eq!(select_by_tool("not-afl-fuzz 4.31c", "afl++"), "(none)");
         assert!(matches_declared_tool("afl-fuzz 4.31.0", "afl-fuzz"));
         assert!(matches_declared_tool("AFL-FUZZ 4.31c", "afl-fuzz"));
+        assert!(!matches_declared_tool("afl-fuzz", "afl-fuzz"));
         assert!(!matches_declared_tool(
             "afl-fuzz wrapper 4.31.0",
             "afl-fuzz"

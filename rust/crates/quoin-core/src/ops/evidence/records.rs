@@ -179,14 +179,23 @@ fn record_scan(
     // The scanner's own claim about its identity, checked against the suite's
     // declared tool. A scan recorded under the wrong tool is a transcript that
     // names a producer that did not produce it.
-    if let Some(reported) = result.tool.as_deref()
-        && reported != request.tool
-        && Some(reported) != tool_name(&request.tool)
-        && !adapter
-            .tools
-            .iter()
-            .any(|alias| reported == adapter.name && matches_declared_tool(&request.tool, alias))
-    {
+    let tool_identity_matches = result.tool.as_deref().is_none_or(|reported| {
+        if adapter.name == "afl++" {
+            reported == adapter.name
+                && adapter
+                    .tools
+                    .iter()
+                    .any(|alias| matches_declared_tool(&request.tool, alias))
+        } else {
+            reported == request.tool
+                || Some(reported) == tool_name(&request.tool)
+                || adapter.tools.iter().any(|alias| {
+                    reported == adapter.name && matches_declared_tool(&request.tool, alias)
+                })
+        }
+    });
+    if !tool_identity_matches {
+        let reported = result.tool.as_deref().unwrap_or("unknown");
         return Err(CoreError::new(
             CoreErrorCode::Refused,
             format!(

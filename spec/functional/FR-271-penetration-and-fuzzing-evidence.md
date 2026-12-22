@@ -63,8 +63,8 @@ because a later run is clean.
   output SHALL contain numeric `saved_crashes`, `corpus_count`, `execs_done`,
   and `edges_found`; `saved_crashes` SHALL equal the number of `anomalyRefs`.
 - Tool selection and result identity SHALL match a declared tool alias as a
-  complete case-insensitive name, optionally followed by one valid version
-  token such as `4.31c` or `1.0.0`; extra name tokens are invalid.
+  complete case-insensitive name followed by one valid version token such as
+  `4.31c` or `1.0.0`; missing versions or extra name tokens are invalid.
 - A vulnerability or anomaly reference SHALL match the qualified syntax
   `ix://<org>/<repo>/spec/<path>/<ID>`: `<org>` and `<repo>` are non-empty
   single segments; each path segment SHALL start with an ASCII letter or digit
