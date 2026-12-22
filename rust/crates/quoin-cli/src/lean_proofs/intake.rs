@@ -732,11 +732,11 @@ traceability:
         let input = inputs.path().join(SUBJECT);
         let bundle = inputs.path().join("proof.sigstore.json");
         let verifier = compiled_verifier(inputs.path());
-        let verified = inputs.path().join(VERIFIER_RESULT);
+        let answer = inputs.path().join(VERIFIER_RESULT);
         fs::write(&input, &retained.report).expect("candidate proof observation");
         fs::write(&bundle, &retained.bundle).expect("candidate bundle fixture");
         fs::write(
-            &verified,
+            &answer,
             json!({
                 "protocol":"engineering-assurance.execution-observation-verify-result/v1",
                 "status":"verified", "repository":"fixture/lean", "commit":report.manifest.revision(),
@@ -802,7 +802,7 @@ traceability:
         assert!(!displayed.contains(QUOTED_AXIOM));
         assert!(!displayed.contains('\u{009b}'));
 
-        fs::remove_file(&verified).expect("make re-verification fail");
+        fs::remove_file(&answer).expect("make re-verification fail");
         assert!(
             view(&view_args)
                 .expect_err("refuse an unauthenticated current receipt")

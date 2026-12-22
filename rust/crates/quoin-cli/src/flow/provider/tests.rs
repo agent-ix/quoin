@@ -1976,13 +1976,11 @@ fn checked_analysis_graph(claims: &[(&str, &str)]) -> (Value, Vec<ExpectedClaimS
         .map(|(_, identity)| *identity)
         .chain([draft_identity])
         .collect::<BTreeSet<_>>();
-    let definitions =
-        |identities: BTreeSet<&str>| identities.into_iter().map(source).collect::<Vec<_>>();
     let checked = json!({
         "contract_version":"filament.checked-package/v2",
         "name":package_name,
         "lock":{
-            "sources":definitions(sources),
+            "sources":sources.into_iter().map(source).collect::<Vec<_>>(),
             "edition":{"role":"edition","definition":{"authority":"repo","identity":"test/edition"}},
             "profile_selections":[],"definition_selections":[],
             "required_features":["filament.value.complete/v1"],"dependency_selections":[],

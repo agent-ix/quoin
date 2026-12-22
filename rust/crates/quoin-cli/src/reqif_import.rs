@@ -760,7 +760,7 @@ fn read_bounded_regular(path: &Path, limit: usize, label: &str) -> Result<Vec<u8
             format!("{}: {error}", path.display()),
         )
     })?;
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(limit));
     file.take((limit + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|error| ImportFailure::refused("reqif.input-unreadable", error.to_string()))?;
