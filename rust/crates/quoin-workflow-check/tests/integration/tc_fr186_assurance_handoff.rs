@@ -467,7 +467,7 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
     let tooling_tag = attest["with"]["ea_tooling_tag"]
         .as_str()
         .expect("pinned Engineering Assurance tag");
-    assert_eq!(tooling_tag, "v0.17.2");
+    assert_eq!(tooling_tag, "v0.18.0");
     assert_eq!(attest["with"]["quoin_tooling_tag"], "0.40.1");
     assert_eq!(
         attest["with"]["assurance_package_artifact"],
