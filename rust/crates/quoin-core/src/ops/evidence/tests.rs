@@ -696,126 +696,16 @@ fn fsl_request(tool: &str, results: &str, log: &str) -> serde_json::Value {
     })
 }
 
-/// Each row spoils one member of an accepted recording. The refusal carries the
-/// adapter's error code and leaves the earlier run and its bindings as they were.
-#[trace("FR-277-AC-5", "FR-277-AC-8")]
-#[test]
-fn tc_fr277_a_refused_monitor_recording_leaves_the_store_unchanged() {
+/// Record a valid run, then each `(output, log, diagnostic)` row. The refusal
+/// carries the adapter's error code and leaves the store as it was.
+fn assert_refusals_leave_the_store_unchanged(rows: &[(String, String, &str)]) {
     let host = TestHost::empty();
     let capabilities = Capabilities::with_evidence(&host);
     let tool = "fsl monitor 0.3.1";
     record(&fsl_request(tool, FSL_SUMMARY, FSL_LOG), &capabilities).unwrap();
     let before = host.store.borrow().clone();
-
-    let summary = |from: &str, to: &str| {
-        assert!(FSL_SUMMARY.contains(from), "{from}");
-        (FSL_SUMMARY.replacen(from, to, 1), FSL_LOG.to_owned())
-    };
-    let log = |from: &str, to: &str| {
-        assert!(FSL_LOG.contains(from), "{from}");
-        (FSL_SUMMARY.to_owned(), FSL_LOG.replacen(from, to, 1))
-    };
-    let output = |text: &str| (text.to_owned(), FSL_LOG.to_owned());
-    let settlement = r#""settlement":{"basis":"closed-scope","horizon":"0","position":"0","step":"1","trigger":"decided"}"#;
-    let clause = FSL_SUMMARY
-        .strip_prefix(r#"{"clauses":["#)
-        .and_then(|rest| rest.split_once(r#"],"format""#))
-        .unwrap()
-        .0;
-    let end = "{\"end\":true}\n";
-    let rows = [
-        (output(""), "final output line is not"),
-        (
-            output(r#"{"format":"filament.monitor-event/1","record":0}"#),
-            "final output line is not",
-        ),
-        (
-            output(r#"{"category":"refusal","format":"filament-outcome/1","items":[]}"#),
-            "final output line is not",
-        ),
-        (
-            output(&format!("{{}}\n{FSL_SUMMARY}")),
-            "before the final output line",
-        ),
-        (summary(r#""refused":0}"#, r#""refused":0"#), "is not JSON"),
-        (
-            summary(r#""refused":0"#, r#""refused":0,"items":[]"#),
-            "unknown member \"items\"",
-        ),
-        (
-            summary(r#""refused":0"#, r#""refused":0,"registry":[]"#),
-            "unknown member \"registry\"",
-        ),
-        (
-            summary(r#""refused":0"#, r#""refused":1"#),
-            "refused is not 0",
-        ),
-        (summary(r#""records":2"#, r#""records":3"#), "line count 2"),
-        (
-            summary(r#""records":2"#, r#""records":2,"records":2"#),
-            "duplicate",
-        ),
-        (
-            summary(clause, &format!("{clause},{clause}")),
-            "repeats clause name \"Audited\"",
-        ),
-        (summary(r#""stage":"evaluate","#, ""), "has no stage"),
-        (
-            summary(
-                r#""disposition":{"category":"success""#,
-                r#""disposition":{"category":"violation""#,
-            ),
-            "differs from its disposition",
-        ),
-        (
-            summary(r#""position":"0""#, r#""position":"first""#),
-            "not decimal",
-        ),
-        (
-            summary(r#""trigger":"decided""#, r#""trigger":"finish""#),
-            "settlement has unknown member",
-        ),
-        (
-            summary(
-                settlement,
-                r#""settlement":{"step":"1","trigger":"finish"}"#,
-            ),
-            "settled flag disagrees",
-        ),
-        (log(end, ""), "must end with one"),
-        (
-            log(end, "{\"end\":true}\n{\"end\":true}\n"),
-            "line 2 has unknown member \"end\"",
-        ),
-        (
-            log(end, "{\"end\":true}\n{\"checkpoint\":\"rel.json\"}\n"),
-            "must end with one",
-        ),
-        (
-            log(end, "{\"checkpoint\":\"rel.json\"}\n{\"end\":true}\n"),
-            "line 2 has unknown member \"checkpoint\"",
-        ),
-        (log(r#","stamp":"0"}"#, ""), "line 1 is not JSON"),
-        (
-            log(r#""stamp":"0""#, r#""stamp":"0","stamp":"0""#),
-            "duplicate",
-        ),
-        (
-            log(r#""text":"u1""#, r#""text":"u1","text":"u2""#),
-            "duplicate",
-        ),
-        (log(r#""stamp":"0""#, r#""stamp":"1""#), "stamp is not 0"),
-        (
-            log(r#"{"integer":"0"}"#, r#"{"integer":"3"}"#),
-            "kind other than",
-        ),
-        (
-            log(r#""action":{"kind":"string","text":"read"},"#, ""),
-            "lacks one of kind, actor, item, action",
-        ),
-    ];
-    for ((results, log), diagnostic) in rows {
-        let error = record(&fsl_request(tool, &results, &log), &capabilities).unwrap_err();
+    for (results, log, diagnostic) in rows {
+        let error = record(&fsl_request(tool, results, log), &capabilities).unwrap_err();
         assert!(
             error.message.contains(diagnostic),
             "{diagnostic}: {}",
@@ -828,6 +718,130 @@ fn tc_fr277_a_refused_monitor_recording_leaves_the_store_unchanged() {
         );
         assert_eq!(*host.store.borrow(), before, "{diagnostic}");
     }
+}
+
+/// Replace one part of a valid text that must hold it.
+fn spoiled(valid: &str, from: &str, to: &str) -> String {
+    assert!(valid.contains(from), "{from}");
+    valid.replacen(from, to, 1)
+}
+
+#[trace("FR-277-AC-5", "FR-277-AC-8")]
+#[test]
+fn tc_fr277_a_refused_monitor_output_leaves_the_store_unchanged() {
+    let output = |text: &str, diagnostic| (text.to_owned(), FSL_LOG.to_owned(), diagnostic);
+    let summary =
+        |from: &str, to: &str, diagnostic| output(&spoiled(FSL_SUMMARY, from, to), diagnostic);
+    let settlement = r#""settlement":{"basis":"closed-scope","horizon":"0","position":"0","step":"1","trigger":"decided"}"#;
+    let clause = FSL_SUMMARY
+        .strip_prefix(r#"{"clauses":["#)
+        .and_then(|rest| rest.split_once(r#"],"format""#))
+        .unwrap()
+        .0;
+    assert_refusals_leave_the_store_unchanged(&[
+        output("", "final output line is not"),
+        output(
+            r#"{"format":"filament.monitor-event/1","record":0}"#,
+            "final output line is not",
+        ),
+        output(
+            r#"{"category":"refusal","format":"filament-outcome/1","items":[]}"#,
+            "final output line is not",
+        ),
+        output(
+            &format!("{{}}\n{FSL_SUMMARY}"),
+            "before the final output line",
+        ),
+        summary(r#""refused":0}"#, r#""refused":0"#, "is not JSON"),
+        summary(
+            r#""refused":0"#,
+            r#""refused":0,"items":[]"#,
+            "unknown member \"items\"",
+        ),
+        summary(
+            r#""refused":0"#,
+            r#""refused":0,"registry":[]"#,
+            "unknown member \"registry\"",
+        ),
+        summary(r#""refused":0"#, r#""refused":1"#, "refused is not 0"),
+        summary(r#""records":2"#, r#""records":3"#, "line count 2"),
+        summary(
+            r#""records":2"#,
+            r#""records":2,"records":2"#,
+            "duplicate object name",
+        ),
+        summary(
+            clause,
+            &format!("{clause},{clause}"),
+            "repeats clause name \"Audited\"",
+        ),
+        summary(r#""stage":"evaluate","#, "", "has no stage"),
+        summary(
+            r#""disposition":{"category":"success""#,
+            r#""disposition":{"category":"violation""#,
+            "differs from its disposition",
+        ),
+        summary(r#""position":"0""#, r#""position":"first""#, "not decimal"),
+        summary(
+            r#""trigger":"decided""#,
+            r#""trigger":"finish""#,
+            "settlement has unknown member",
+        ),
+        summary(
+            settlement,
+            r#""settlement":{"step":"1","trigger":"finish"}"#,
+            "settled flag disagrees",
+        ),
+    ]);
+}
+
+#[trace("FR-277-AC-5")]
+#[test]
+fn tc_fr277_a_refused_observation_log_leaves_the_store_unchanged() {
+    let log = |from: &str, to: &str, diagnostic| {
+        (
+            FSL_SUMMARY.to_owned(),
+            spoiled(FSL_LOG, from, to),
+            diagnostic,
+        )
+    };
+    let end = "{\"end\":true}\n";
+    assert_refusals_leave_the_store_unchanged(&[
+        log(end, "", "must end with one"),
+        log(end, &end.repeat(2), "line 2 has unknown member \"end\""),
+        log(
+            end,
+            &format!("{end}{{\"checkpoint\":\"rel.json\"}}\n"),
+            "must end with one",
+        ),
+        log(
+            end,
+            &format!("{{\"checkpoint\":\"rel.json\"}}\n{end}"),
+            "line 2 has unknown member \"checkpoint\"",
+        ),
+        log(r#","stamp":"0"}"#, "", "line 1 is not JSON"),
+        log(
+            r#""stamp":"0""#,
+            r#""stamp":"0","stamp":"0""#,
+            "duplicate object name",
+        ),
+        log(
+            r#""text":"u1""#,
+            r#""text":"u1","text":"u2""#,
+            "duplicate object name",
+        ),
+        log(r#""stamp":"0""#, r#""stamp":"1""#, "stamp is not 0"),
+        log(
+            r#"{"integer":"0"}"#,
+            r#"{"integer":"3"}"#,
+            "kind other than",
+        ),
+        log(
+            r#""action":{"kind":"string","text":"read"},"#,
+            "",
+            "lacks one of kind, actor, item, action",
+        ),
+    ]);
 }
 
 /// A monitor run is recorded under the exact version FSL prints, and only with

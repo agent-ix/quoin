@@ -195,10 +195,10 @@ fn read_clause(clause: &JsonValue) -> Result<(&str, &str), EvidenceError> {
     let disposition = disposition
         .as_object()
         .map_err(|error| refuse(format!("{what} disposition: {error}")))?;
-    if !disposition
+    if disposition
         .get("stage")
         .and_then(JsonValue::as_str)
-        .is_some_and(|stage| !stage.is_empty())
+        .is_none_or(str::is_empty)
     {
         return Err(refuse(format!("{what} disposition has no stage")));
     }

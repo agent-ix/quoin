@@ -295,8 +295,8 @@ fn stated_obligations(discharges: &[String]) -> Vec<String> {
     ids
 }
 
-/// A run-shaped adapter reads the results alone: no policy and no producer
-/// artifact.
+/// A run-shaped adapter reads no policy and no producer artifact, and only
+/// `fsl-monitor` reads a log.
 fn refuse_finding_inputs(
     request: &RecordRequest,
     adapter: &str,
@@ -308,15 +308,50 @@ fn refuse_finding_inputs(
     if request.artifact.is_some() {
         return Err(map_error(&refuse_artifact(adapter), op));
     }
+    if request.log.is_some() && adapter != "fsl-monitor" {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!("--log applies only to the fsl-monitor adapter; {adapter} refuses it"),
+        )
+        .with_context("op", op));
+    }
     Ok(())
 }
 
 /// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).
 const DISCHARGING_ADAPTERS: [&str; 3] = ["sbom", "differential-report", "fsl-monitor"];
 
+/// Read a monitor summary with its log, under the exact version FSL printed.
+#[implements("FR-277-AC-5", "FR-277-AC-7")]
+fn fsl_monitor_result(
+    request: &RecordRequest,
+    op: &'static str,
+) -> Result<quoin_evidence::adapters::AdapterResult, CoreError> {
+    if !request
+        .tool
+        .strip_prefix("fsl monitor ")
+        .is_some_and(quoin_evidence::adapters::is_canonical_semver)
+    {
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            "fsl-monitor requires --tool \"fsl monitor <semver>\" with an exact semantic version",
+        )
+        .with_context("op", op));
+    }
+    let log = request.log.as_deref().ok_or_else(|| {
+        CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--log is required for fsl-monitor",
+        )
+        .with_context("op", op)
+    })?;
+    quoin_evidence::adapters::parse_fsl_monitor(&request.results, log)
+        .map_err(|error| map_error(&error, op))
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
-#[implements("FR-030-AC-18", "FR-277-AC-5", "FR-277-AC-6", "FR-277-AC-7")]
+#[implements("FR-030-AC-18", "FR-277-AC-6")]
 fn record_entries(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::RunAdapter,
@@ -325,35 +360,7 @@ fn record_entries(
 ) -> Result<serde_json::Value, CoreError> {
     refuse_finding_inputs(request, adapter.name, op)?;
     let result = if adapter.name == "fsl-monitor" {
-        if !request
-            .tool
-            .strip_prefix("fsl monitor ")
-            .is_some_and(quoin_evidence::adapters::is_canonical_semver)
-        {
-            return Err(CoreError::new(
-                CoreErrorCode::Refused,
-                "fsl-monitor requires --tool \"fsl monitor <semver>\" with an exact semantic version",
-            )
-            .with_context("op", op));
-        }
-        let log = request.log.as_deref().ok_or_else(|| {
-            CoreError::new(
-                CoreErrorCode::BadRequest,
-                "--log is required for fsl-monitor",
-            )
-            .with_context("op", op)
-        })?;
-        quoin_evidence::adapters::parse_fsl_monitor(&request.results, log)
-            .map_err(|error| map_error(&error, op))?
-    } else if request.log.is_some() {
-        return Err(CoreError::new(
-            CoreErrorCode::BadRequest,
-            format!(
-                "--log applies only to fsl-monitor; the {} adapter refuses it",
-                adapter.name
-            ),
-        )
-        .with_context("op", op));
+        fsl_monitor_result(request, op)?
     } else if adapter.name == "differential-report" {
         let run_kind = request.run_kind.as_deref().ok_or_else(|| {
             CoreError::new(
