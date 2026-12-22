@@ -17,14 +17,15 @@ relationships:
 
 When a pull request changes an imported contract or a written specification,
 Quoin SHALL report the affected contracts, requirements and services to the
-reviewer. When the configured actor metadata identifies a coding agent, Quoin
-SHALL identify the author as an agent. Quoin SHALL apply the same analysis to each author.
+reviewer. When the configured actor identifies a coding agent, Quoin SHALL
+label the author as an agent. Quoin SHALL apply the same analysis to each author.
 
 ## Inputs
 
-Quoin SHALL accept a local Git repository, comparison base and exact
-head to `quoin import impact --repo <DIR> --base <COMMIT> --head <COMMIT>`.
-When the caller selects `--merge-base`, Quoin SHALL compare the unique common ancestor of the base and head with the exact head.
+Quoin SHALL accept a local Git repository, comparison base and exact head
+through `quoin import impact --repo <DIR> --base <COMMIT> --head <COMMIT>`.
+When the caller selects `--merge-base`, Quoin SHALL compare the unique common
+ancestor of the base and head with the exact head.
 The caller MAY set the repository's qualified specification namespace and
 supply actor identity and maintainer-configured agent account identifiers.
 The written specification source is Markdown under `spec/`. The caller MAY
@@ -49,12 +50,13 @@ arguments SHALL yield an error.
   withhold that source's unconfirmed differences. A successful tree read
   with an absent source establishes source removal. An unavailable tree
   SHALL never establish absence.
-- Quoin SHALL join changed Git paths and ranges to their Quire-parsed
-  written artifacts and use the Quire FR-099 impact engine to collect bound
-  trace ids for changed source symbols. Quoin SHALL resolve criterion ids
-  to their declared owner on the matching revision. Quoin SHALL retain the path,
-  side and reason for each seed, including deleted requirements on the
-  base side. Quoin SHALL surface unavailable or unlinked inputs as gaps.
+- Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
+  Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
+  collect bound trace ids for changed source symbols. Quoin SHALL resolve
+  criterion ids to their declared owner on the matching revision. Quoin SHALL
+  retain the path, side and reason for each seed, including deleted
+  requirements on the base side. Quoin SHALL surface unavailable or unlinked
+  inputs as gaps.
 - Quoin SHALL use repository-qualified written artifact identities and
   explicit, revision-matched links to find written contracts and services,
   and any linked native records. Quoin SHALL use accepted FR-062 inputs
@@ -64,8 +66,8 @@ arguments SHALL yield an error.
   event actor data against maintainer-controlled agent account identifiers
   and runs a trusted Quoin executable using read-only permissions. Quoin
   SHALL show unknown attribution when actor evidence is insufficient and
-  display coverage gaps in the check summary. The check SHALL neither
-  approve changes or enforce a merge rule.
+  display coverage gaps in the check summary. The check SHALL report impact
+  and coverage only.
 
 ## Dependencies
 
