@@ -51,10 +51,26 @@ Actual output from those commands:
 The 09:00 result follows `VENDOR` → `DIAGNOSTICS` → `G-T7` →
 `read_vibration` → `T7`. At 11:00, the original grant is expired and the
 independent `RESIDUAL-DIAGNOSTICS` path still allows the read. `change_settings`
-and `dispatch` are separate permission records with no applicable grant;
-the complete report's `absence: deny` preserves that boundary. The 11:15
+and `dispatch` are separate permission records with no applicable grant. The
+request API evaluates every reachable action for the principal, so the
+action-specific checks below select each permission from the complete report
+and resolve a missing decision through its `absence: deny` result. The 11:15
 request uses a new full snapshot with no active T7 membership or grant and
 finds no effective path.
+
+Check the two separately declared permissions against the open snapshot:
+
+```sh
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,action:"change_settings",permission:"ix://example/wind-facility/PERM-change-settings",decision:([.decisions[]|select(.action.value=="change_settings")|.decision][0]//.absence),matching_decisions:([.decisions[]|select(.action.value=="change_settings")]|length),status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json --module docs/examples/wind-farm-maintenance-window/modules/governance --module docs/examples/wind-farm-maintenance-window/modules/security --module docs/examples/wind-farm-maintenance-window/modules/architecture | jq '{as_of:.request.as_of,action:"dispatch",permission:"ix://example/wind-facility/PERM-dispatch",decision:([.decisions[]|select(.action.value=="dispatch")|.decision][0]//.absence),matching_decisions:([.decisions[]|select(.action.value=="dispatch")]|length),status}'
+```
+
+Actual output:
+
+```json
+{"as_of":"2026-02-10T09:00:00Z","action":"change_settings","permission":"ix://example/wind-facility/PERM-change-settings","decision":"deny","matching_decisions":0,"status":"complete"}
+{"as_of":"2026-02-10T09:00:00Z","action":"dispatch","permission":"ix://example/wind-facility/PERM-dispatch","decision":"deny","matching_decisions":0,"status":"complete"}
+```
 
 ## Trace the telemetry fields
 
