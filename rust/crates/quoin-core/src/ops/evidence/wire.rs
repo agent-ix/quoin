@@ -349,6 +349,10 @@ pub struct RecordRequest {
     pub formal_rule_selection: Option<serde_json::Value>,
     /// The producer document's text, as the caller read it.
     pub results: String,
+    /// The exact FSL monitor observation log supplied to the `fsl-monitor`
+    /// adapter. Any other adapter refuses this input.
+    #[serde(default)]
+    pub log: Option<String>,
     /// Obligation ids the recording was produced to check.
     ///
     /// A finding-shaped scan binds them directly, since a clean scan carries no

@@ -10,8 +10,8 @@
 
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
-    contract_conformance, differential_report, entries, junit, licence_policy, osv_scanner, sarif,
-    sbom, security_testing,
+    contract_conformance, differential_report, entries, fsl_monitor, junit, licence_policy,
+    osv_scanner, sarif, sbom, security_testing,
 };
 use crate::error::EvidenceError;
 
@@ -181,6 +181,12 @@ pub static ADAPTERS: &[RunAdapter] = &[
         summary: "filament-analyze differential report (filament.differential-report/v2) — one analysis request judged by two SMT engines.",
         tools: &["differential-report", "filament-analyze"],
         parse: differential_report::parse_differential_report,
+    },
+    RunAdapter {
+        name: "fsl-monitor",
+        summary: "FSL monitor summary plus its observation log (filament.monitor-summary/1).",
+        tools: &["fsl monitor"],
+        parse: fsl_monitor::parse_summary_without_log,
     },
 ];
 
@@ -434,6 +440,7 @@ mod tests {
                 "agent-eval",
                 "contract-conformance",
                 "differential-report",
+                "fsl-monitor",
                 "sarif",
                 "audit-script",
                 "cargo-audit",
@@ -516,6 +523,7 @@ mod tests {
             ("sbom", "sbom"),
             ("agent-eval", "agent-eval"),
             ("audit-script", "audit-script"),
+            ("fsl-monitor", "fsl-monitor"),
         ];
         for (adapter, expected) in by_name {
             let chosen = select(adapter, expected);
@@ -527,6 +535,7 @@ mod tests {
             ("cli-agent-evals 0.4.0", "agent-eval"),
             ("make ci", "audit-script"),
             ("import-linter 2.0", "audit-script"),
+            ("fsl monitor 1.0.0", "fsl-monitor"),
         ];
         for (tool, expected) in by_tool {
             let chosen = select_by_tool(tool, expected);

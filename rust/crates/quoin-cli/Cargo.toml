@@ -17,10 +17,16 @@ build = "build.rs"
 [features]
 # The 10-second NFR is measured against an optimized release CLI.
 nfr-100-performance-test = []
+# Runs the real `fsl` and `dossier` programs named by the environment (FR-277).
+fsl-monitor-integration = []
 
 [[bin]]
 name = "quoin"
 path = "src/main.rs"
+
+[[test]]
+name = "fsl_monitor"
+required-features = ["fsl-monitor-integration"]
 
 [lints]
 workspace = true

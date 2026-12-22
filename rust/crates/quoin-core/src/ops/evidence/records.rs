@@ -169,6 +169,13 @@ fn record_scan(
     host: &dyn EvidenceHost,
     op: &'static str,
 ) -> Result<serde_json::Value, CoreError> {
+    if request.log.is_some() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--log applies only to the fsl-monitor adapter",
+        )
+        .with_context("op", op));
+    }
     let result = adapter
         .run_with_artifact(
             &request.results,
@@ -288,8 +295,8 @@ fn stated_obligations(discharges: &[String]) -> Vec<String> {
     ids
 }
 
-/// A run-shaped adapter reads the results alone: no policy and no producer
-/// artifact.
+/// A run-shaped adapter reads no policy and no producer artifact, and only
+/// `fsl-monitor` reads a log.
 fn refuse_finding_inputs(
     request: &RecordRequest,
     adapter: &str,
@@ -301,23 +308,56 @@ fn refuse_finding_inputs(
     if request.artifact.is_some() {
         return Err(map_error(&refuse_artifact(adapter), op));
     }
+    if request.log.is_some() && adapter != "fsl-monitor" {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!("--log applies only to the fsl-monitor adapter; {adapter} refuses it"),
+        )
+        .with_context("op", op));
+    }
     Ok(())
 }
 
-/// Run adapters that accept `--discharges` (FR-041, FR-152).
-const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
+/// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).
+const DISCHARGING_ADAPTERS: [&str; 3] = ["sbom", "differential-report", "fsl-monitor"];
 
-/// The run-shaped half of [`record`]: transcribe the entries and let
-/// `quoin_evidence::record::record_run` update the binding graph.
-#[implements("FR-030-AC-18")]
-fn record_entries(
+/// Read a monitor summary with its log, under the exact version FSL printed.
+#[implements("FR-277-AC-5", "FR-277-AC-7")]
+fn fsl_monitor_result(
+    request: &RecordRequest,
+    op: &'static str,
+) -> Result<quoin_evidence::adapters::AdapterResult, CoreError> {
+    if !request
+        .tool
+        .strip_prefix("fsl monitor ")
+        .is_some_and(quoin_evidence::adapters::is_canonical_semver)
+    {
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            "fsl-monitor requires --tool \"fsl monitor <semver>\" with an exact semantic version",
+        )
+        .with_context("op", op));
+    }
+    let log = request.log.as_deref().ok_or_else(|| {
+        CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--log is required for fsl-monitor",
+        )
+        .with_context("op", op)
+    })?;
+    quoin_evidence::adapters::parse_fsl_monitor(&request.results, log)
+        .map_err(|error| map_error(&error, op))
+}
+
+/// Read the results with the parser and the request members the adapter needs.
+fn transcribe(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::RunAdapter,
-    host: &dyn EvidenceHost,
     op: &'static str,
-) -> Result<serde_json::Value, CoreError> {
-    refuse_finding_inputs(request, adapter.name, op)?;
-    let result = if adapter.name == "differential-report" {
+) -> Result<quoin_evidence::adapters::AdapterResult, CoreError> {
+    if adapter.name == "fsl-monitor" {
+        fsl_monitor_result(request, op)
+    } else if adapter.name == "differential-report" {
         let run_kind = request.run_kind.as_deref().ok_or_else(|| {
             CoreError::new(
                 CoreErrorCode::BadRequest,
@@ -330,15 +370,28 @@ fn record_entries(
             run_kind,
             request.formal_rule_selection.as_ref(),
         )
-        .map_err(|error| map_error(&error, op))?
+        .map_err(|error| map_error(&error, op))
     } else {
         if adapter.name == "junit" {
             quoin_evidence::adapters::parse_junit_for_tool(&request.results, &request.tool)
         } else {
             (adapter.parse)(&request.results)
         }
-        .map_err(|e| map_error(&e, op))?
-    };
+        .map_err(|e| map_error(&e, op))
+    }
+}
+
+/// The run-shaped half of [`record`]: transcribe the entries and let
+/// `quoin_evidence::record::record_run` update the binding graph.
+#[implements("FR-030-AC-18", "FR-277-AC-6")]
+fn record_entries(
+    request: &RecordRequest,
+    adapter: quoin_evidence::adapters::RunAdapter,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
+    refuse_finding_inputs(request, adapter.name, op)?;
+    let result = transcribe(request, adapter, op)?;
     let unrepresented = result.unrepresented.as_deref().map(unrepresented_views);
     let analysis_projection = result.analysis_projection;
     // An inventory (SBOM) names no obligation, so the recorder states which
@@ -346,8 +399,8 @@ fn record_entries(
     // states goes onto every entry as a trace id, which is the one join
     // `record_run` already makes, so only a passing entry binds. An id no
     // obligation states is reported `unmatched` here, so an inventory with no
-    // entries cannot swallow it. Only the sbom and differential-report adapters
-    // (FR-152) take `--discharges`: on a test run it would let a red suite
+    // entries cannot swallow it. Only the adapters in
+    // `DISCHARGING_ADAPTERS` take `--discharges`: on a test run it would let a red suite
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
     if !stated.is_empty() && !DISCHARGING_ADAPTERS.contains(&adapter.name) {
