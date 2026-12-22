@@ -349,18 +349,14 @@ fn fsl_monitor_result(
         .map_err(|error| map_error(&error, op))
 }
 
-/// The run-shaped half of [`record`]: transcribe the entries and let
-/// `quoin_evidence::record::record_run` update the binding graph.
-#[implements("FR-030-AC-18", "FR-277-AC-6")]
-fn record_entries(
+/// Read the results with the parser and the request members the adapter needs.
+fn transcribe(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::RunAdapter,
-    host: &dyn EvidenceHost,
     op: &'static str,
-) -> Result<serde_json::Value, CoreError> {
-    refuse_finding_inputs(request, adapter.name, op)?;
-    let result = if adapter.name == "fsl-monitor" {
-        fsl_monitor_result(request, op)?
+) -> Result<quoin_evidence::adapters::AdapterResult, CoreError> {
+    if adapter.name == "fsl-monitor" {
+        fsl_monitor_result(request, op)
     } else if adapter.name == "differential-report" {
         let run_kind = request.run_kind.as_deref().ok_or_else(|| {
             CoreError::new(
@@ -374,15 +370,28 @@ fn record_entries(
             run_kind,
             request.formal_rule_selection.as_ref(),
         )
-        .map_err(|error| map_error(&error, op))?
+        .map_err(|error| map_error(&error, op))
     } else {
         if adapter.name == "junit" {
             quoin_evidence::adapters::parse_junit_for_tool(&request.results, &request.tool)
         } else {
             (adapter.parse)(&request.results)
         }
-        .map_err(|e| map_error(&e, op))?
-    };
+        .map_err(|e| map_error(&e, op))
+    }
+}
+
+/// The run-shaped half of [`record`]: transcribe the entries and let
+/// `quoin_evidence::record::record_run` update the binding graph.
+#[implements("FR-030-AC-18", "FR-277-AC-6")]
+fn record_entries(
+    request: &RecordRequest,
+    adapter: quoin_evidence::adapters::RunAdapter,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
+    refuse_finding_inputs(request, adapter.name, op)?;
+    let result = transcribe(request, adapter, op)?;
     let unrepresented = result.unrepresented.as_deref().map(unrepresented_views);
     let analysis_projection = result.analysis_projection;
     // An inventory (SBOM) names no obligation, so the recorder states which
