@@ -135,13 +135,26 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   policy analysis. A companion that cannot be read and has no run is an entry
   whose error says that its kind could not be determined. A run that cannot be
   read, when nothing identifies a policy analysis, is no entry.
-- A policy-analysis companion is not a `quoin.analysis-report-projection/v1`
-  projection of a differential report. Analysis qualification reads its run as
-  a run without a projection, so the criterion is not qualified by it and no
-  conflict is reported.
-- A broken pair that is known to be a policy analysis does not stop the
-  qualification of the other retained runs, and takes no part in it. Every
-  other unreadable run record still stops it.
+- The `tool` of a run that can be read decides whether the run is a policy
+  analysis; the companion does not. The companion of a policy analysis is not a
+  `quoin.analysis-report-projection/v1` projection of a differential report.
+  Analysis qualification reads the run as a run without a projection, so the
+  criterion is not qualified by it and no conflict is reported.
+- A damaged pair SHALL never make anything look better. In the qualification of
+  the retained runs:
+  - A run that can be read counts, whatever is wrong with its companion. A
+    failing run stays the latest word of its suite when its companion is lost.
+  - A run that is missing or cannot be read, and whose companion says that it
+    is a policy analysis, could have failed. It is left out together with every
+    earlier run of the same suite, so no older pass takes its place. Later runs
+    of the suite still count. If its file name spells no time, no run of the
+    suite counts.
+  - Every other run record, and every companion of another tool's run, that
+    cannot be read stops the qualification.
+- `quoin matrix` and `quoin formal-rules coverage` name every damaged pair on
+  stderr with code `damaged-policy-analysis`, its suite, its timestamp and the
+  refusal, and say when earlier runs are left out. The library returns these
+  diagnostics and prints nothing.
 - Quoin's part of the handoff ends at the stored pair and its readers. The
   entries and the reopened result carry each question id, its verdict and its
   exact authored trace ids, also for a failed question whose trace has no
@@ -180,8 +193,9 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-19 | The stored entry of each question that `holds` carries `config.holds_scope` and the `config.holds_meaning` of its kind, `never_permits`, `action_closed` or `change_impact`, with the exact documented text; an entry that does not hold carries neither. | Test |
 | FR-276-AC-20 | A criterion named by one question that `holds` and by another whose verdict is `does_not_hold`, `analysis_failed`, `unavailable`, `timed_out` or `unrecognized_output` is not bound, also when the other question names it by a test case id. When both hold, it is bound. The run entries are the same as without the rule. | Test |
 | FR-276-AC-21 | Listing a store returns its policy analyses sorted by suite, then by the instant of the timestamp, so `...00Z` comes before `...00.5Z`. A pair with one missing, unreadable or disagreeing member is an entry with its error when a readable member identifies it. An unreadable companion without a run is an entry whose error says that the kind could not be determined. An unreadable run that nothing identifies, and another analysis, are no entries. | Test |
-| FR-276-AC-22 | A broken policy-analysis pair does not stop the qualification of the other retained runs; an unreadable run record that nothing identifies as a policy analysis still does. | Test |
+| FR-276-AC-22 | A suite has a pass and a later failing policy analysis. With the companion of the failing run deleted, the criterion reads exactly as before. With the failing run missing or unreadable, no run of the suite up to it counts and the criterion is not evaluated; a later valid run counts. A run of another tool counts also when its companion is a policy-analysis result. An unreadable run record that its companion does not identify as a policy analysis stops the qualification. | Test |
 | FR-276-AC-23 | A valid policy-analysis pair whose question holds and names a criterion verified by Analysis gives that criterion the same analysis evidence as a run with the same entries and no projection: no conflict, and not qualified. A differential-report projection that does not match its run still reports the conflict. | Test |
+| FR-276-AC-24 | `quoin matrix` and `quoin formal-rules coverage` name each damaged pair on stderr with its suite, timestamp and refusal, and still answer on stdout. | Test |
 
 ## Dependencies
 

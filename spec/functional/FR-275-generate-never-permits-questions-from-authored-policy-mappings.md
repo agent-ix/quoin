@@ -121,6 +121,10 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   resolves the semantic record of a document from `object` alone, so a record
   with another `type` still carries the policy fields there; those fields do
   not make it a policy declaration.
+- A record whose `object` is `authorization_policy`, `role`, `permission`,
+  `asset` or `data_classification` and whose `type` is not the same is refused
+  as `mismatched_record_type`, naming the file and both values. A misspelled
+  `type` would otherwise leave the record out unseen.
 - An asset is watched when it references a `data_classification` whose
   authored `regulated_categories` intersects the watched-category set. The
   contract and the links of every asset record are checked before this is
@@ -133,8 +137,10 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   permission record is read for this, so each must name its one asset.
 - A role that the policy record links to and that has no `cedar_entities.roles`
   mapping is refused as `unmapped_governed_role`.
-- These are not refused. Stderr names the asset and why nothing is asked about
-  it:
+- These are not refused. Stderr names the role or asset and why nothing is asked
+  about it:
+  - `unmapped_role`: a role record that the policy neither maps nor links to,
+    with or without a grant;
   - `unclassified_asset`: an unmapped asset without a `references` link to a
     `data_classification`;
   - `unwatched_asset`: an asset of which no classification has a watched
@@ -254,6 +260,8 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-19 | `--watch helth`, `--watch health,financial`, and `--watch health --watch finacial` are each refused as `unknown_watched_category` with the value and the allowed values. These come from the loaded module's contract: with a module that allows another value, that value is accepted. | Test |
 | FR-275-AC-20 | An unmapped verb of a permission on a watched asset, an unmapped role that the policy governs, and a mapped asset without a classification link are each refused, naming the verb, role or asset. | Test |
 | FR-275-AC-21 | An unmapped asset without a classification link, an asset of which no classification has a watched category, and an asset link of another type that does not resolve are each named on stderr with their code. The command succeeds, and stdout is the one specified line. | Test |
+| FR-275-AC-22 | For each of the five record types, a record with that `object` and a misspelled `type`, such as `assett` or `permision`, is refused as `mismatched_record_type`, naming the file and both values. | Test |
+| FR-275-AC-23 | A role record that the policy neither maps nor links to is named on stderr as `unmapped_role`, one diagnostic per role, with and without a grant. The command succeeds. | Test |
 
 ## Dependencies
 
