@@ -43,18 +43,49 @@ MODULES=(
   "${MODULES[@]}" | jq '{as_of:.request.as_of, absence, decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
 ./rust/target/debug/quoin field-lineage \
   --request docs/examples/wind-farm-maintenance-window/requests/lineage-open.json \
-  "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],destinations:(.destinations|with_entries(.value |= {declaration}))}'
+  "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],destinations:(.destinations|with_entries(.value |= {declaration,access:[.access.decisions[]?|{principal,decision}]}))}'
 ```
 
 The focused engine outputs are:
 
 ```json
-{"as_of":"2026-02-10T09:00:00Z","absence":"deny","decisions":[{"action":"read_vibration","decision":"allow","paths":["ix://example/wind-access/G-T7"]}],"status":"complete"}
+{"as_of":"2026-02-10T09:00:00Z","absence":"deny","decisions":[{"action":"read_vibration","decision":"allow","grants":["ix://example/wind-access/G-T7"]}],"status":"complete"}
 ```
 
 ```json
-{"as_of":"2026-02-10T09:00:00Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"destinations":{"ix://example/wind-flow/HISTORIAN":{"declaration":"declared"},"ix://example/wind-flow/SUPPLIER-ANALYTICS":{"declaration":"declared"},"ix://example/wind-flow/T7-SENSOR":{"declaration":"declared"}}}
+{"as_of":"2026-02-10T09:00:00Z","status":"complete","paths":["ix://example/wind-flow/MAP-HISTORIAN","ix://example/wind-flow/MAP-SUPPLIER"],"destinations":{"ix://example/wind-flow/HISTORIAN":{"declaration":"declared","access":[{"principal":"ix://example/wind-access/DIAGNOSTICS","decision":"allow"},{"principal":"ix://example/wind-identity/VENDOR","decision":"allow"}]},"ix://example/wind-flow/SUPPLIER-ANALYTICS":{"declaration":"declared","access":[{"principal":"ix://example/wind-access/DIAGNOSTICS","decision":"allow"},{"principal":"ix://example/wind-identity/VENDOR","decision":"allow"}]},"ix://example/wind-flow/T7-SENSOR":{"declaration":"declared","access":[{"principal":"ix://example/wind-access/DIAGNOSTICS","decision":"allow"},{"principal":"ix://example/wind-identity/VENDOR","decision":"allow"}]}}}
 ```
+
+For the unmatched T8 observation, the fixture has no T8 access snapshot or
+T8 effective-access request. The event therefore remains a supplied,
+unmatched observation; it is not evaluated using the T7 allow result, and its
+access decision is unknown. The undeclared-export URI has no modeled sink
+endpoint in the complete lineage snapshot. Adding it as a request destination
+returns `invalid_lineage_request` because the endpoint does not resolve. Its
+declaration verdict is therefore unassessed, not structurally absent. The T7
+read allow result is distinct from this unassessed sink.
+
+The event correlation can be reproduced with projections over the two
+supplied streams. These commands retain provenance and coverage metadata:
+
+```sh
+jq '{snapshot:.snapshot|{record_id,source_id,artifact_id,known_at,coverage,expected_count,seen_count,completeness}, observations:[.rows[]|{record_id,source_id,artifact_id,known_at,occurred_at,actor_id,action,item_id:.equipment_id,destination_id:.recipient,event,attempt_id}]}' \
+  tests/fixtures/wind-reference/v1/artifacts/audit-t7-open.json
+jq '{artifact_id,provenance,observations}' \
+  docs/examples/wind-farm-maintenance-window/replay/synthetic-observations.json
+jq '{snapshot:.snapshot|{record_id,source_id,artifact_id,known_at,coverage,expected_count,seen_count,completeness},coverage_units}' \
+  tests/fixtures/wind-reference/v1/artifacts/audit-t7-expired.json
+```
+
+The engine queries do not consume audit data. This projection sequence joins
+the independently supplied rows with engine reports by actor, action, item,
+destination and UTC event time, while retaining each evidence cutoff and
+source coverage. Fixture audit observations have no deployed version field,
+so `deployed_version` is `unknown`; replay-tool and dependency versions are
+separate fields in the synthetic artifact. This run used Quoin
+`0.46.0-3-gbe3e236c` with quire-rs `0.72.0` at `eeb122d5`. The expired source
+reports a missing observation interval as partial coverage, not as proof that
+no action occurred.
 
 The exact whole reports can be inspected directly, avoiding the jq projection:
 
@@ -70,8 +101,8 @@ The exact whole reports can be inspected directly, avoiding the jq projection:
 | `EV-T7-HIST-EXEC`, `VENDOR` / `read_vibration` / T7 / `HISTORIAN` | `T7-VIBRATION` → `MAP-HISTORIAN` → declared `HISTORIAN` sink | allow through `G-T7` | executed at 09:01:01Z; `AUDIT-T7-OPEN`, full coverage `[09:00,09:05)`, known 09:05Z | Declared sink and allowed action match supplied destination. This records an observed event, not proof of payload contents or sink receipt. |
 | `EV-T7-SUP-EXEC`, `VENDOR` / `read_vibration` / T7 / `SUPPLIER-ANALYTICS` | `T7-VIBRATION` → `MAP-SUPPLIER` → declared supplier analytics sink | allow through `G-T7` | executed at 09:02:01Z; same full audit artifact and cutoff | Declared sink and allowed action match supplied destination. |
 | `EV-T7-DISPATCH-ATTEMPT` + `EV-T7-DISPATCH-DENIED`, `VENDOR` / `dispatch` / T7 | No matching declared telemetry path is asserted | no dispatch decision in the query result; `absence: deny` | attempted 09:03:00Z, denied 09:03:01Z; same full artifact | Request/denial is observed; there is no supplied executed event. A denial is not an execution. |
-| `SYN-T7-UNMATCHED-READ`, `VENDOR` / `read_vibration` / T8 / `HISTORIAN` | T7 flow path is scoped to T7; this event's T8 item does not match that declaration | the T7 query's allow result does not cover T8; the parent walkthrough's before-window request demonstrates no matching grant path, and this row is only synthetic observation | executed 09:04:00Z, known 09:05Z; `PLAT-2453-SYNTHETIC-OBSERVATIONS-1` | Unmatched item is a scope mismatch, not an inference that the engine evaluated or denied this T8 event. |
-| `SYN-T7-UNEXPECTED-EXPORT`, `VENDOR` / `read_vibration` / T7 / `UNDECLARED-EXPORT` | Field lineage declares historian and supplier analytics only | allow on the action does not authorize or declare this extra destination; no destination verdict is fabricated | executed 09:04:30Z, known 09:05Z; same separately authored synthetic artifact | Observed destination has no declared sink path. This is a declaration mismatch, not evidence of receipt or a Quoin monitor verdict. |
+| `SYN-T7-UNMATCHED-READ`, `VENDOR` / `read_vibration` / T8 / `HISTORIAN` | T7 flow path is scoped to T7; this event's T8 item does not match that declaration | unknown: no T8 effective-access snapshot or request is present | executed 09:04:00Z, known 09:05Z; `PLAT-2453-SYNTHETIC-OBSERVATIONS-1` | Supplied observation is unmatched to this T7 case; no T8 engine decision is claimed. |
+| `SYN-T7-UNEXPECTED-EXPORT`, `VENDOR` / `read_vibration` / T7 / `UNDECLARED-EXPORT` | Field lineage declares historian and supplier analytics only; the extra endpoint is unresolved | allow on the action; sink declaration verdict unassessed | executed 09:04:30Z, known 09:05Z; same separately authored synthetic artifact | Supplied destination is outside the declared modeled sinks. No structural-absence claim, receipt claim, or Quoin monitor verdict is made. |
 | `AUDIT-T7-EXPIRED` (no rows) | T7 flow declarations remain separate from observation coverage | open snapshot's query is not a later decision | partial, four of five units, `[10:55,11:00)`, known at 11:00Z | Coverage gap only. The empty rows cannot support “no access” or “no export.” |
 
 The only engine outputs in this walkthrough are the `effective-access` and

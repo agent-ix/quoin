@@ -3,7 +3,9 @@
   "provenance": "separately authored synthetic supplied input; not part of wind-reference/v1",
   "scenario_id": "wind-reference",
   "fixture_revision": 1,
-  "deployed_version": "quoin 0.72.0 (local merged-engine demonstration)",
+  "deployed_version": "unknown",
+  "replay_tool": "quoin 0.46.0-3-gbe3e236c",
+  "dependency_versions": {"quire-rs": "0.72.0 (eeb122d5)"},
   "observations": [
     {
       "record_id": "SYN-T7-UNMATCHED-READ",
