@@ -242,8 +242,7 @@ fn record_scan(
         )
         .map_err(|e| map_error(&e, op))?;
 
-        let mut bound_ids = Vec::new();
-        let mut unknown = Vec::new();
+        let (mut bound_ids, mut unknown) = (Vec::new(), Vec::new());
         // A rule-less scan reports zero findings and proves nothing, so binding
         // on it would put the store's strongest claim behind its weakest
         // evidence (FR-034 vacuity).
