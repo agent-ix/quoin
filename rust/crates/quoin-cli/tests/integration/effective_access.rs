@@ -25,7 +25,7 @@ use quoin_quire::paths::{
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
 
-mod access_modules;
+use super::access_modules;
 
 const ID: &str = "example/identity";
 const PLANT: &str = "example/facility";

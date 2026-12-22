@@ -8,7 +8,7 @@
     reason = "fixture preparation and result assertions"
 )]
 
-mod access_modules;
+use super::access_modules;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,27 +33,27 @@ use serde_json::{Value, json};
 const FIXTURES: [(&str, &str); 6] = [
     (
         "directory.json",
-        include_str!("fixtures/entitlement-snapshots/directory.json"),
+        include_str!("../fixtures/entitlement-snapshots/directory.json"),
     ),
     (
         "cloud-0900.json",
-        include_str!("fixtures/entitlement-snapshots/cloud-0900.json"),
+        include_str!("../fixtures/entitlement-snapshots/cloud-0900.json"),
     ),
     (
         "cloud-1100.json",
-        include_str!("fixtures/entitlement-snapshots/cloud-1100.json"),
+        include_str!("../fixtures/entitlement-snapshots/cloud-1100.json"),
     ),
     (
         "cloud-1200.json",
-        include_str!("fixtures/entitlement-snapshots/cloud-1200.json"),
+        include_str!("../fixtures/entitlement-snapshots/cloud-1200.json"),
     ),
     (
         "database.json",
-        include_str!("fixtures/entitlement-snapshots/database.json"),
+        include_str!("../fixtures/entitlement-snapshots/database.json"),
     ),
     (
         "repository.json",
-        include_str!("fixtures/entitlement-snapshots/repository.json"),
+        include_str!("../fixtures/entitlement-snapshots/repository.json"),
     ),
 ];
 const DIRECTORY: &str = "example/directory";

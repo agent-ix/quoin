@@ -9,8 +9,6 @@
     reason = "fixture and result assertions"
 )]
 
-mod access_modules;
-
 use std::{
     fmt::Write as _,
     fs,
@@ -18,7 +16,6 @@ use std::{
     process::{Command, Output},
 };
 
-use access_modules::Family;
 use ix_trace_rs::trace;
 use quoin_core::effective_access::Decision;
 use quoin_core::field_lineage::{
@@ -31,6 +28,8 @@ use quoin_quire::paths::{
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
+
+use super::access_modules::{self, Family};
 
 const REPO: &str = "example/lineage";
 const ARCH: &str = "agent-ix/spec-objects-architecture";

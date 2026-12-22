@@ -3,6 +3,12 @@
 
 //! Integration tests for quoin-cli.
 
+#[path = "../access_modules/mod.rs"]
+mod access_modules;
+mod effective_access;
+mod entitlement_snapshots;
+mod field_lineage;
+mod lean_proof_observation;
 mod tc_020_workflow_launcher;
 mod tc_063_record_attributes_help;
 mod tc_099_config_commands;
@@ -25,6 +31,7 @@ mod tc_1854_dropped_declarations_b;
 mod tc_1915_completeness_advisory;
 mod tc_1946_campaign_cli;
 mod tc_217_suite_records;
+mod tc_2472_wind_fixture;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
 mod tc_961_verify_command;
