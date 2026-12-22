@@ -51,7 +51,6 @@ quoin-store = { workspace = true }
 quoin-yaml = { workspace = true }
 quoin-quire = { workspace = true }
 quoin-quire-types = { workspace = true }
-rustix = { workspace = true }
 filament-contract-model = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
@@ -65,6 +64,9 @@ protox-parse = { workspace = true }
 semver = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 tempfile = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
 
 [dev-dependencies]
 filament-exact = { git = "https://github.com/agent-ix/filament-exact", rev = "e6b18d79c25923c6453c49bfc79759257de009e2" }
