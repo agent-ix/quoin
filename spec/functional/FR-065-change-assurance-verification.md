@@ -84,6 +84,12 @@ The normative contract is the generated
 The `quoin change-assurance schema --name verification-receipt-v2.schema.json`
 command serves the same schema bytes.
 
+```json
+{
+  "$ref": "../../rust/crates/quoin-change-assurance/schemas/verification-receipt-v2.schema.json"
+}
+```
+
 ## Selection and checks
 
 The verifier input SHALL carry an explicit array of selection entries, each

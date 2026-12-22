@@ -68,6 +68,12 @@ The normative contract is the generated
 The `quoin change-assurance schema --name change-assurance-record-v2.schema.json`
 command serves the same schema bytes.
 
+```json
+{
+  "$ref": "../../rust/crates/quoin-change-assurance/schemas/change-assurance-record-v2.schema.json"
+}
+```
+
 Every array SHALL be sorted by its identity key before the record is written. A meaningful
 empty `preservation_constraints` or `unknowns` array SHALL remain present.
 Duplicate requirement, constraint, proof, unknown, or source identities SHALL
