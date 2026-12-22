@@ -219,6 +219,19 @@ const STORIES: &[Story] = &[
         detail: FAILED_WITHOUT_TAG,
     },
     Story {
+        name: "deleted, failing, until its suite is recorded again",
+        steps: &[
+            Source(TWO),
+            Record(1, PASS),
+            Record(2, FAIL),
+            Other(3, &[("other", "pass")]),
+            Source(TWO_WITHOUT_WORKS),
+            Record(4, &[("other", "pass")]),
+        ],
+        status: "bound",
+        detail: "bound by SUITE-1 (run 2026-12-22T00:00:04Z)",
+    },
+    Story {
         name: "one of two tests deleted, passing",
         steps: &[
             Source(TWO),

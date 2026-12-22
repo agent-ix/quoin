@@ -1142,6 +1142,28 @@ mod tests {
         assert_eq!(listed, serde_json::json!([]));
     }
 
+    /// A clean scan's binding names no test, so a run entry of the same suite
+    /// does not turn it into a binding that stands or falls with that test.
+    #[trace("FR-115-AC-26")]
+    #[test]
+    fn a_binding_that_names_no_test_takes_no_trace_id_symbols() {
+        let scan = serde_json::json!({
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": []
+        });
+        let entries = serde_json::json!([
+            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+        ]);
+        let stored = serde_json::json!([scan]);
+        let (bindings, _) = counted(&stored, &entries, &coverage(&[("works", true)]), true);
+        let added = serde_json::json!({
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"]
+        });
+        assert_eq!(bindings, serde_json::json!([scan, added]));
+        let (bindings, listed) = counted(&stored, &entries, &coverage(&[]), true);
+        assert_eq!(bindings, serde_json::json!([scan]));
+        assert_eq!(listed[0]["symbol"], "works");
+    }
+
     /// A payload names the unreadable files, and their tests are not evaluated.
     #[trace("FR-030-AC-49")]
     #[test]
