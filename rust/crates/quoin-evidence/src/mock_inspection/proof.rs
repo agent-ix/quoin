@@ -12,7 +12,7 @@ use super::files::{Files, Named};
 use super::lexer::Language;
 use super::markers::Form;
 use super::title::{Title, comparable, is_made_of};
-use super::tools::{languages, test_entries};
+use super::tools::{languages, own_name, test_entries};
 use super::unread::Names;
 use super::{Sources, StandIn, Test, examples::Examples};
 use crate::error::EvidenceError;
@@ -289,11 +289,12 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
     // Results that a file in an unread language may hold.
     let mut in_doubt: Vec<(usize, BTreeSet<String>)> = Vec::new();
     let mut wanted = Names::default();
-    let mut examples = Examples::default();
+    let mut examples = Examples::new(source);
     for entry in test_entries(run) {
-        let decision = decide_one(source, entry, known, index, files, &mut examples)?;
+        let name = own_name(run, entry.symbol.as_str());
+        let decision = decide_one(entry, name, known, index, files, &mut examples)?;
         if decision.by_name_alone {
-            let names = names_of(entry.symbol.as_str());
+            let names = names_of(name);
             for name in &names {
                 wanted.add(name.clone());
             }
@@ -321,12 +322,12 @@ struct Decision {
 }
 
 fn decide_one<S: EvidenceSource + ?Sized>(
-    source: &S,
     entry: &RunEntry,
+    symbol: &str,
     known: Option<&'static [Language]>,
     index: &Index<'_>,
     files: &mut Files<'_, S>,
-    examples: &mut Examples,
+    examples: &mut Examples<'_, S>,
 ) -> Result<Decision, EvidenceError> {
     use UninspectedReason::{LanguageNotRead, NoTestFound};
     const ALL: &[Language] = &[Language::Rust, Language::Python, Language::Script];
@@ -342,14 +343,13 @@ fn decide_one<S: EvidenceSource + ?Sized>(
             by_name_alone: true,
         });
     }
-    let symbol = entry.symbol.as_str();
     let example = documentation_example(symbol).filter(|_| languages.contains(&Language::Rust));
     let named = entry.path.as_deref().or(example.map(|(path, _)| path));
     let mut named = named.map(|path| files.named(path));
     if let Some((_, line)) = example {
         let state = match named {
             Some(Named::Read(paths)) => {
-                let found = examples.read(source, &paths, line)?;
+                let found = examples.read(&paths, line)?;
                 judge(found, &index.sources.unplaced)
             }
             Some(Named::NotRead(reason, path)) => refused(reason, path),

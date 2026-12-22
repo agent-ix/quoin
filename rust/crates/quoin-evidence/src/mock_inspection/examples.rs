@@ -14,26 +14,32 @@ use crate::error::EvidenceError;
 use crate::source::EvidenceSource;
 
 /// The lines of the files that hold an example, read once.
-#[derive(Default)]
-pub(super) struct Examples(HashMap<String, Vec<String>>);
+pub(super) struct Examples<'s, S: ?Sized> {
+    source: &'s S,
+    lines: HashMap<String, Vec<String>>,
+}
 
-impl Examples {
+impl<'s, S: EvidenceSource + ?Sized> Examples<'s, S> {
+    pub(super) fn new(source: &'s S) -> Self {
+        let lines = HashMap::new();
+        Self { source, lines }
+    }
+
     /// The example that opens on the 1-based `line` of each of these files.
     #[implements("FR-032-AC-48")]
-    pub(super) fn read<S: EvidenceSource + ?Sized>(
+    pub(super) fn read(
         &mut self,
-        source: &S,
         paths: &[String],
         line: usize,
     ) -> Result<Vec<Found>, EvidenceError> {
         let mut found = Vec::new();
         for path in paths {
-            if !self.0.contains_key(path) {
-                let text = source.source_text(path)?;
+            if !self.lines.contains_key(path) {
+                let text = self.source.source_text(path)?;
                 let lines = text.lines().map(str::to_owned).collect();
-                self.0.insert(path.clone(), lines);
+                self.lines.insert(path.clone(), lines);
             }
-            let lines = self.0.get(path).map_or(&[][..], Vec::as_slice);
+            let lines = self.lines.get(path).map_or(&[][..], Vec::as_slice);
             if is_opening(lines, line) {
                 let end = closing(lines, line);
                 found.push(Found {

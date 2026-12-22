@@ -26,6 +26,9 @@ const PYTHON: &[Language] = &[Language::Python];
 const SCRIPT: &[Language] = &[Language::Script];
 const NOT_READ: &[Language] = &[];
 
+/// Node's own test runner.
+const NODE: &str = "node";
+
 /// The tools this knows, by name in lower case with a space for `-` and `_`. A
 /// longer name stands before one that it starts with.
 #[implements("FR-032-AC-37")]
@@ -47,6 +50,7 @@ const TOOLS: &[(&str, Runs)] = &[
     ("jest", Runs::Tests(SCRIPT)),
     ("vitest", Runs::Tests(SCRIPT)),
     ("mocha", Runs::Tests(SCRIPT)),
+    (NODE, Runs::Tests(SCRIPT)),
     ("playwright", Runs::Tests(SCRIPT)),
     ("@playwright/test", Runs::Tests(SCRIPT)),
     ("ctest", Runs::Tests(NOT_READ)),
@@ -79,7 +83,7 @@ const KINDS_WITHOUT_TESTS: [&str; 6] = [
 
 /// The table's row for a tool as a run records it: a name, with or without a
 /// folder, a launcher and a version.
-fn known(tool: &str) -> Option<Runs> {
+fn known(tool: &str) -> Option<(&'static str, Runs)> {
     let tool = tool.to_lowercase();
     let words = tool.split_whitespace().map(|word| {
         // `@playwright/test` is a package name and no path.
@@ -96,16 +100,24 @@ fn known(tool: &str) -> Option<Runs> {
         rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '@']))
     };
     let mut rows = TOOLS.iter();
-    rows.find(|(known, _)| is_named(known))
-        .map(|(_, runs)| *runs)
+    rows.find(|(known, _)| is_named(known)).copied()
 }
 
 /// The languages a run's tests can be in, or `None` when its tool does not say.
 pub(super) fn languages(run: &RunRecord) -> Option<&'static [Language]> {
-    match known(&run.tool)? {
+    match known(&run.tool)?.1 {
         Runs::Tests(languages) | Runs::TestsAndChecks(languages) => Some(languages),
         Runs::Proofs => None,
     }
+}
+
+/// The name of a result without what is no part of it: Node's report gives
+/// every test the class `test`.
+#[implements("FR-032-AC-37")]
+pub(super) fn own_name<'n>(run: &RunRecord, symbol: &'n str) -> &'n str {
+    let is_node = known(&run.tool).is_some_and(|(name, _)| name == NODE);
+    let own = symbol.strip_prefix("test::").filter(|_| is_node);
+    own.unwrap_or(symbol)
 }
 
 /// The entries of a run that are results of test functions.
@@ -113,7 +125,7 @@ pub(super) fn languages(run: &RunRecord) -> Option<&'static [Language]> {
 pub(super) fn test_entries(run: &RunRecord) -> impl Iterator<Item = &RunEntry> {
     let kind = run.evidence_kind.as_deref().unwrap_or_default();
     let has_tests = reports_tests(&run.tool)
-        && match known(&run.tool) {
+        && match known(&run.tool).map(|row| row.1) {
             Some(Runs::Tests(_)) => true,
             Some(Runs::Proofs) => false,
             Some(Runs::TestsAndChecks(_)) | None => !KINDS_WITHOUT_TESTS.contains(&kind),
@@ -143,12 +155,13 @@ mod tests {
             ("@playwright/test 1.49.0", Some(Runs::Tests(SCRIPT))),
             ("C:\\tools\\ctest.exe 3.28.1", Some(Runs::Tests(NOT_READ))),
             ("CppUTest 4.0", Some(Runs::Tests(NOT_READ))),
+            ("node 22.22.1", Some(Runs::Tests(SCRIPT))),
             ("cargonaut 1.0.0", None),
             ("jester 1.0.0", None),
             ("my pytest 1.0.0", None),
             ("", None),
         ] {
-            assert_eq!(known(tool), runs, "{tool}");
+            assert_eq!(known(tool).map(|row| row.1), runs, "{tool}");
         }
     }
 }
