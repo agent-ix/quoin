@@ -115,11 +115,8 @@ fn the_real_analyzer_answers_the_generated_question() {
     );
     clinic.generate("out", &[]);
     let output = analyze(&clinic);
-    assert_ne!(output.status.code(), Some(0));
-    assert!(
-        stderr(&output).contains("cedar_analysis_no_questions"),
-        "{}",
-        stderr(&output)
-    );
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    let refusal: Value = serde_json::from_slice(&output.stdout).expect("the typed error");
+    assert_eq!(refusal["code"], "cedar_analysis_no_questions", "{refusal}");
     assert!(!clinic.path("result.json").exists());
 }

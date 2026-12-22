@@ -441,7 +441,7 @@ fn a_document_that_contradicts_itself_is_refused() {
         (
             SIX,
             "/questions/1/steps/0/counterexample",
-            Value::Null,
+            json!("no witness"),
             EvidenceErrorCode::RecordIntegrity,
             vec!["contradicts"],
         ),
