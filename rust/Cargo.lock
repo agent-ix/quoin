@@ -875,8 +875,8 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "filament-analyze"
-version = "0.3.0"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=41b96eff8e03ff48fc7ecf2914dbd8e0918773a6#41b96eff8e03ff48fc7ecf2914dbd8e0918773a6"
+version = "0.3.1"
+source = "git+https://github.com/agent-ix/filament-analyze?tag=v0.3.1#f9e78432eb3ca9814a7061be36e833d6b44dabc5"
 dependencies = [
  "filament-analyze-method-contract",
  "filament-contract-model",
@@ -892,7 +892,7 @@ dependencies = [
 [[package]]
 name = "filament-analyze-method-contract"
 version = "0.1.0"
-source = "git+https://github.com/agent-ix/filament-analyze?rev=41b96eff8e03ff48fc7ecf2914dbd8e0918773a6#41b96eff8e03ff48fc7ecf2914dbd8e0918773a6"
+source = "git+https://github.com/agent-ix/filament-analyze?tag=v0.3.1#f9e78432eb3ca9814a7061be36e833d6b44dabc5"
 
 [[package]]
 name = "filament-canonical"
@@ -920,7 +920,7 @@ dependencies = [
 [[package]]
 name = "filament-contract-model"
 version = "0.1.3"
-source = "git+https://github.com/agent-ix/filament-contract-ir?rev=fb0c855f4e0c8c823bfbaa055ba380269c41937a#fb0c855f4e0c8c823bfbaa055ba380269c41937a"
+source = "git+https://github.com/agent-ix/filament-contract-ir?rev=dc3eb79dcab8d34aa39f837b847b804634a6f053#dc3eb79dcab8d34aa39f837b847b804634a6f053"
 dependencies = [
  "filament-canonical",
  "filament-exact",
@@ -980,8 +980,8 @@ dependencies = [
 
 [[package]]
 name = "filament-specification-qualification"
-version = "0.2.1"
-source = "git+https://github.com/agent-ix/filament-specification?rev=bbafd1b776be34ab86dd6f98a0a538c00b13500a#bbafd1b776be34ab86dd6f98a0a538c00b13500a"
+version = "0.2.2"
+source = "git+https://github.com/agent-ix/filament-specification?tag=v0.2.2#797661962372c9123822efdabf0662ea068d159c"
 dependencies = [
  "ix-trace-rs",
  "serde_json",
@@ -989,8 +989,8 @@ dependencies = [
 
 [[package]]
 name = "filament-verification-contracts"
-version = "0.3.1"
-source = "git+https://github.com/agent-ix/filament-verification-contracts?rev=852840f0f5487f376ebbefbd1451abc7fc75c495#852840f0f5487f376ebbefbd1451abc7fc75c495"
+version = "0.3.2"
+source = "git+https://github.com/agent-ix/filament-verification-contracts?tag=v0.3.2#a40682c691319cec2165d24ec55112a397014149"
 dependencies = [
  "filament-canonical",
  "filament-specification-qualification",
