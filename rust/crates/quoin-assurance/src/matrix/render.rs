@@ -14,6 +14,12 @@ use super::{EvidenceDetail, MatrixCriterion, MatrixOutput, MatrixRequirement, UN
 #[must_use]
 pub fn render_markdown(matrix: &MatrixOutput) -> String {
     let mut out = String::from("# Test Matrix\n");
+    if let Some(code) = &matrix.recorded_failures_omitted {
+        let _ = write!(
+            out,
+            "\nRecorded failures are not named: the run history does not fit the audit request ({code}).\n"
+        );
+    }
     if let Some(reason) = &matrix.reason {
         let _ = write!(out, "\n{reason}\n");
         if matrix.requirements.is_empty() {

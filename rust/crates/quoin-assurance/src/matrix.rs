@@ -221,6 +221,10 @@ pub struct MatrixOutput {
     /// empty, so a consumer can tell "nothing to show" from "all clear".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The audit's reason code when it ran without the run history, so its
+    /// findings name no recorded failure (FR-032-AC-31); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded_failures_omitted: Option<String>,
     /// How many criteria state no software safety class (FR-160). Present
     /// exactly when the audit ran under a class policy, which is also when each
     /// criterion carries its class column; absent otherwise.
@@ -722,10 +726,13 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
             }
         })
         .collect();
+    let omitted = input.audit.other.get("recordedFailuresOmitted");
+    let omitted = omitted.and_then(serde_json::Value::as_str);
     Ok(MatrixOutput {
         requirements,
         parented_target_groups: input.parented_target_groups.clone(),
         reason,
+        recorded_failures_omitted: omitted.map(str::to_owned),
         unclassified,
     })
 }
