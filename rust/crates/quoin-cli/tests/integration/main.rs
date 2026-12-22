@@ -9,6 +9,10 @@ mod effective_access;
 mod entitlement_snapshots;
 mod field_lineage;
 mod lean_proof_observation;
+#[path = "../pack_support/mod.rs"]
+mod pack_support;
+#[path = "../signed_observation_support/mod.rs"]
+mod signed_observation_support;
 mod tc_020_workflow_launcher;
 mod tc_063_record_attributes_help;
 mod tc_099_config_commands;
@@ -40,6 +44,7 @@ mod tc_985_tamper_command;
 mod tc_997_change_assurance_receipt_apparatus;
 mod tc_authoring_catalog;
 mod tc_catalog_command;
+mod tc_contract_impact;
 mod tc_fr001_fr002_cli_contract;
 mod tc_fr030_tool_identity;
 mod tc_fr031_advice_filters;

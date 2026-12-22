@@ -459,4 +459,6 @@ fn evidence_record_help_lists_every_adapter_name() {
     for adapter in quoin_evidence::adapters::adapter_names() {
         assert!(names(&help, adapter), "{adapter} missing from:\n{help}");
     }
+    assert!(!names("aflplusplus, afl++", "afl"));
+    assert!(!names("afl++x", "afl++"));
 }

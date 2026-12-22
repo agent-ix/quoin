@@ -84,7 +84,7 @@ impl Fixture {
         command
     }
 
-    fn set_driver(&self, driver: Value) {
+    fn set_driver(&self, driver: &Value) {
         std::fs::write(
             &self.results,
             json!({"version":"2.1.0","runs":[{"tool":{"driver":driver},"results":[]}]}).to_string(),
@@ -159,10 +159,10 @@ fn tc_fr034_clean_sarif_records_scan_with_rule_count_and_no_run() {
 #[test]
 fn audit_distinguishes_zero_rules_from_unreported_rule_count() {
     let fixture = Fixture::new();
-    fixture.set_driver(json!({"name":"semgrep","rules":[]}));
+    fixture.set_driver(&json!({"name":"semgrep","rules":[]}));
     let zero = fixture.record("SUITE-VACUOUS", &[]);
     assert_eq!(fixture.read_scan(&zero)["rulesEvaluated"], 0);
-    fixture.set_driver(json!({"name":"semgrep"}));
+    fixture.set_driver(&json!({"name":"semgrep"}));
     let unknown = fixture.record("SUITE-UNKNOWN", &[]);
     assert!(fixture.read_scan(&unknown).get("rulesEvaluated").is_none());
 
@@ -197,7 +197,7 @@ fn audit_distinguishes_zero_rules_from_unreported_rule_count() {
 #[test]
 fn only_the_clean_scan_binds_its_stated_discharge() {
     let fixture = Fixture::new();
-    fixture.set_driver(json!({"name":"semgrep","rules":[]}));
+    fixture.set_driver(&json!({"name":"semgrep","rules":[]}));
     let zero = fixture.record("SUITE-VACUOUS", &["--discharges", "FR-001-AC-1"]);
     assert_eq!(zero["bound"], json!([]));
     assert_eq!(zero["unknown"], json!([]));
@@ -205,7 +205,7 @@ fn only_the_clean_scan_binds_its_stated_discharge() {
     let bindings = fixture.repo.path().join("spec/evidence/bindings.json");
     assert!(!bindings.exists());
 
-    fixture.set_driver(json!({"name":"semgrep","rules":[{"id":"S001"}]}));
+    fixture.set_driver(&json!({"name":"semgrep","rules":[{"id":"S001"}]}));
     let clean = fixture.record("SUITE-CLEAN", &["--discharges", "FR-001-AC-1"]);
     assert_eq!(clean["findings"], json!([]));
     assert_eq!(clean["bound"], json!(["FR-001-AC-1"]));
@@ -213,5 +213,36 @@ fn only_the_clean_scan_binds_its_stated_discharge() {
     assert_eq!(
         graph["bindings"],
         json!([{"obligation":"FR-001-AC-1","suite":"SUITE-CLEAN","symbols":[]}])
+    );
+}
+
+/// A scan binding names no symbol, so an untagged criterion cannot make it stale.
+#[trace("FR-034-AC-9", "FR-030-AC-46")]
+#[test]
+fn audit_keeps_a_clean_scan_discharge_of_an_untagged_criterion() {
+    let fixture = Fixture::new();
+    let clean = fixture.record("SUITE-CLEAN", &["--discharges", "FR-001-AC-1"]);
+    assert_eq!(clean["bound"], json!(["FR-001-AC-1"]));
+    let output = fixture
+        .command()
+        .args(["evidence", "audit", "--module", ".", "--json"])
+        .output()
+        .unwrap();
+    let audit = payload(&output);
+    let kinds = |obligation: &str| -> Vec<&str> {
+        audit["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| finding["obligation"] == obligation)
+            .map(|finding| finding["kind"].as_str().unwrap())
+            .collect()
+    };
+    // `unknown-method` needs no evidence; the fixture declares no method catalog.
+    assert_eq!(kinds("FR-001-AC-1"), ["unknown-method"], "{audit}");
+    assert_eq!(
+        kinds("FR-001-AC-2"),
+        ["undischarged", "unknown-method"],
+        "{audit}"
     );
 }
