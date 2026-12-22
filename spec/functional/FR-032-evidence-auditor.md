@@ -64,7 +64,9 @@ audit tells the two apart without changing what counts as evidence:
 
 - A criterion with no binding and a standing failure keeps the `undischarged`
   finding. Its summary says that the criterion ran and failed and names each
-  standing failure. "no evidence is bound" is kept for a criterion with none.
+  standing failure. "no evidence is bound" is kept for a criterion with none,
+  except one with a suite of monitoring sessions that is not in a good state:
+  its summary names those sessions (AC-34).
 - Every standing failure in the runs the audit was given is also listed in the
   report's `recordedFailures`, beside whatever the criterion's findings say. A
   passing clause or suite does not hide the failure of another one. The list is information: it is no
@@ -94,11 +96,13 @@ violation that a monitoring session recorded
 record closes it, and while it is open its criterion is not healthy. After that it
 still needs a session over a later period that passes.
 
-Another suite does not speak for the monitored period either. So a criterion with
-monitoring sessions is healthy only when **every** suite that recorded a session
-for it is in the good state that FR-280 defines, whatever other suites say and
-whether or not the session suite ever bound it. This is the one exception to the
-rule that a single passing suite is evidence, and it holds for sessions only.
+Another suite does not speak for the monitored period either. So a criterion
+with monitoring sessions is healthy only when **every** suite that recorded a
+session for it is in the good state that FR-280 defines, whatever other suites
+say and whether or not the session suite ever bound it. A suite that a person
+has retired is left out, and another suite of sessions then has to reach further
+than it. This is the one exception to the rule that a single passing suite is
+evidence, and it holds for sessions only.
 
 What the store cannot tell, the audit cannot either:
 
@@ -220,7 +224,7 @@ What the store cannot tell, the audit cannot either:
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-032-AC-1 | An obligation whose suite has a recorded run and whose symbols passed produces no finding and is reported healthy. | Test |
+| FR-032-AC-1 | An obligation whose suite has a recorded run and whose symbols passed produces no finding and is reported healthy, except with a suite of monitoring sessions that is not in a good state (AC-34). | Test |
 | FR-032-AC-2 | Withdrawn (CR note, 2026-10-29): required a high-severity suspect-link finding naming the stamped and current statement hashes. Bindings carry no hash, so the finding is removed. | Withdrawn |
 | FR-032-AC-3 | A binding naming a suite with no recorded run is high severity. Withdrawn: the medium finding for a run behind HEAD; no record carries a commit to compare. | Test |
 | FR-032-AC-4 | Vacuity fires when every bound symbol was skipped or absent from the run, and does not fire when at least one passed, except for a suite of monitoring sessions that is not in a good state (AC-34). | Test |
@@ -239,7 +243,7 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-19 | A binding whose suite's newest recorded run reports `fail` or `error` for a bound symbol yields a `stale-evidence` finding with `cause` `failed-run`. | Test |
 | FR-032-AC-20 | An obligation bound to one suite with no run and another whose newest run failed yields exactly one `stale-evidence` finding, whose suite, symbol and `cause` are those of the first stale suite in bytewise suite-name order. | Test |
 | FR-032-AC-21 | A finding of any kind other than `stale-evidence` serializes with no `cause` key, and `cause` changes no `summary` text, severity, finding order or healthy set. | Test |
-| FR-032-AC-22 | An obligation with no binding and no standing failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key. | Test |
+| FR-032-AC-22 | An obligation with no binding and no standing failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key, except with a suite of monitoring sessions that is not in a good state (AC-34). | Test |
 | FR-032-AC-23 | An obligation whose recorded runs all failed yields one `undischarged` finding at medium severity whose summary says it ran and failed and names each standing failure's suite, symbol and run timestamp; it is not healthy, and `--strict` still exits non-zero. | Test |
 | FR-032-AC-24 | A standing failure of a symbol the obligation is not bound to, beside a passing symbol it is bound to, in the same run, in an earlier run of the same suite or in another suite, is listed in `recordedFailures` with its obligation, suite, symbol, outcome and run timestamp, while the findings, the healthy set, the unevaluated checks and the `--strict` exit code are those of the same store without the failure. A failure of a bound symbol in its suite's newest run is listed too and stays the `stale-evidence` finding of AC-19. An open monitoring violation is the exception: it takes its criterion out of the healthy set (AC-32). | Test |
 | FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol, in another suite or, when both entries carry a path, at another path leaves it listed. When either entry carries no path, the symbol decides. | Test |
@@ -251,7 +255,7 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-33), give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
 | FR-032-AC-32 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
 | FR-032-AC-33 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
-| FR-032-AC-34 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session gives the same report as before, byte for byte. | Test |
+| FR-032-AC-34 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A retired suite that no other suite of sessions reaches past yields `vacuous-evidence` that says so. A store without a monitoring session gives the same report as before, byte for byte. | Test |
 
 ## Dependencies
 
@@ -262,7 +266,7 @@ What the store cannot tell, the audit cannot either:
 > recorded is not superseded by a later pass and keeps its criterion out of the
 > healthy set until a signed record closes it and a later period passes. Every
 > suite of sessions of a criterion has to be in a good state, which is the
-> exception AC-4, AC-8, AC-24 and AC-31 name. AC-32..34 are new. Nothing changes
+> exception AC-1, AC-4, AC-8, AC-22, AC-24 and AC-31 name. AC-32..34 are new. Nothing changes
 > for any other run.
 >
 > **CR note (PLAT-2512, 2026-12-22):** The audit said "no evidence is bound" both

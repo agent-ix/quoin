@@ -200,13 +200,14 @@ which this requirement adopts unchanged. The predicate fields conform to the
   away and SHALL NOT let them give one. A session suite that the provenance does not name is still
   a suite without a run for an obligation bound to it.
 - The export verifies no signature and reads no Git state (FR-185-CON-1), so it
-  cannot tell that a person closed a violation. Quoin SHALL treat every recorded
-  violation as open.
+  cannot tell that a person closed a violation or retired a suite. Quoin SHALL
+  treat every recorded violation as open and every suite as not retired.
 - The predicate has no member for a reason. Quoin SHALL write one diagnostic to
   stderr for each obligation that a monitoring session keeps out of
   `passedTests`, with the obligation, suite, timestamp and outcome of the session.
-- When a session stops the audit because no criterion is known for it (FR-280),
-  Quoin SHALL refuse the export with `evidence_store_invalid`.
+- When a session stops the audit because no criterion is known for it, or
+  because its document has no run (FR-280), Quoin SHALL refuse the export with
+  `evidence_store_invalid`.
 - This export SHALL NOT define a second staleness rule.
 - Quoin SHALL sort and deduplicate the three test lists.
 - Quoin SHALL place each obligation in exactly one list.

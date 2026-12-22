@@ -330,17 +330,18 @@ material lists files of monitoring sessions
 the sessions it lists when it is admitted by the same signature and the same
 trusted signers file, the listed files are unchanged, it has at least one
 question, every finding is `pass`, and every finding has a note that is not
-empty. Otherwise it closes nothing, and the audit says why. In both cases it
+empty. When it lists the files of every session of a suite, it also retires that
+suite. Otherwise it closes nothing, and the audit says why. In each case it
 qualifies nothing: for that target it yields no `qualified-record` and no
 non-qualified cause. A target whose material lists any other file is an ordinary
 inspection, is judged as before, and closes nothing.
 
 **Monitoring sessions of a criterion.** A monitoring session is no act of this
-requirement. Its run SHALL qualify nothing. While a suite of sessions of a
-criterion is not in the good state of FR-280, no act SHALL qualify the criterion,
-whatever its declared method is: the result is `unevaluated` with the
-`FR-032 audit` premise, and names the sessions. While every such suite is in a
-good state, its runs add no cause, and the acts are judged as if it were absent.
+requirement. Its run SHALL qualify nothing. While the monitoring sessions of a
+criterion keep it from being healthy under FR-280, no act SHALL qualify the
+criterion, whatever its declared method is: the result is `unevaluated` with the
+`FR-032 audit` premise, and names the sessions. Otherwise their runs add no
+cause, and the acts are judged as if the sessions were absent.
 The state comes from the function that the FR-032 audit uses.
 
 **Selected targets.** The inventory is the FR-078 `SelectedInventory` that the
