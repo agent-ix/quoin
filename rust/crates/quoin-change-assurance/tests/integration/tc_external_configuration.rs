@@ -359,11 +359,12 @@ fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof()
     body["external_configuration"]["changes"][0]["authorization_id"] = json!("request-ot-42");
     let record = prepare_change_record(&native(&body)).unwrap();
     let bytes = record_bytes(&record).unwrap();
-    let retained = parse_strict_json(&bytes).unwrap();
-    assert_eq!(
-        retained["external_configuration"]["changes"][0]["authorization_id"].as_str(),
-        Some("request-ot-42")
-    );
+    let retained_authorization = record
+        .external_configuration
+        .as_ref()
+        .and_then(|configuration| configuration.changes().first())
+        .and_then(|change| change.authorization_id());
+    assert_eq!(retained_authorization, Some("request-ot-42"));
     input.record = RetainedChangeRecord::from_bytes(&bytes).unwrap();
     observation["record_digest"] = json!(input.record.digest());
     set_observation(&mut input, &observation);
