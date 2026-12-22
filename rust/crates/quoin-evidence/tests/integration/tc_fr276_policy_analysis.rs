@@ -15,6 +15,7 @@ use quoin_evidence::adapters::{
     AdapterResult, AdapterSelection, CEDAR_ANALYSIS, HOLDS_MEANING, HOLDS_SCOPE,
     check_cedar_selection, parse_cedar_analysis,
 };
+use quoin_evidence::paths::record_stem;
 use quoin_evidence::record::{RecordOutcome, RecordRequest, record_run_with_analysis_projection};
 use quoin_evidence::store::{read_policy_analyses, read_policy_analysis};
 use quoin_evidence::{
@@ -763,4 +764,40 @@ fn a_listing_names_every_policy_analysis_and_each_broken_pair() {
         let error = listed[index].2.as_deref().expect("an error");
         assert!(error.contains(expected), "{error}");
     }
+}
+
+/// As text, `.5Z` sorts before `Z` and an offset hides the hour.
+#[trace("FR-276-AC-21")]
+#[test]
+fn a_listing_is_in_the_order_of_time() {
+    let mut source = MemoryEvidence::new();
+    for timestamp in ["2026-12-22T00:00:00.500Z", STAMP] {
+        let key = ("SUITE-A", timestamp);
+        record_at(&mut source, &document(SIX), TOOL, key, &[]).expect("recorded");
+    }
+    let expected = [
+        "2026-12-22T01:00:00+02:00",
+        "2026-12-22T00:00:00Z",
+        "2026-12-22T00:00:00.5Z",
+        "2026-12-22T00:30:00Z",
+    ];
+    for timestamp in expected {
+        let stem = record_stem(timestamp);
+        source
+            .write(
+                &format!("analysis-reports/SUITE-B/{stem}.json"),
+                SIX.as_bytes(),
+            )
+            .expect("a result without its run");
+    }
+    let listed = read_policy_analyses(&source).expect("the store lists");
+    let times = |suite: &str| {
+        listed
+            .iter()
+            .filter(|entry| entry.suite.as_str() == suite)
+            .map(|entry| entry.timestamp.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(times("SUITE-A"), [STAMP, "2026-12-22T00:00:00.500Z"]);
+    assert_eq!(times("SUITE-B"), expected);
 }

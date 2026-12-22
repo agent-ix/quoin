@@ -3,7 +3,7 @@
 
 //! Host-side assembly for the read-only FR-153 analysis evidence bridge.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Output;
@@ -589,17 +589,22 @@ fn retained_runs(
             as_committed(repo, path, bytes)
         }
     };
-    let broken = broken_policy_analyses(&source)?;
+    let analyses = policy_analysis_runs(&source)?;
     for suite in list_recorded_suites(&source).map_err(|error| error.to_string())? {
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
             let path = format!("{directory}/{name}");
-            if broken.contains(&path) {
+            let analysis = analyses.get(&path);
+            if analysis == Some(&false) {
                 continue;
             }
-            let Some(snapshot) = RunSnapshot::read(&source, path, as_stored)? else {
+            let Some(mut snapshot) = RunSnapshot::read(&source, path, as_stored)? else {
                 continue;
             };
+            if analysis.is_some() {
+                // Its companion is not the projection of a differential report.
+                snapshot.projection = None;
+            }
             snapshots.push(snapshot);
         }
     }
@@ -645,15 +650,18 @@ fn retained_runs(
     Ok((runs, bindings))
 }
 
-/// The run paths of the policy analyses that cannot be used. Their own reader
-/// reports each; here they would only hide the evidence of every other run.
-#[implements("FR-276-AC-22")]
-fn broken_policy_analyses(source: &DiskEvidence) -> Result<BTreeSet<String>, String> {
+/// The run path of each policy analysis, and whether its pair can be used. The
+/// analysis reader reports one that cannot; here it would only hide the evidence
+/// of every other run.
+#[implements("FR-276-AC-22", "FR-276-AC-23")]
+fn policy_analysis_runs(source: &DiskEvidence) -> Result<BTreeMap<String, bool>, String> {
     Ok(read_policy_analyses(source)
         .map_err(|error| error.to_string())?
         .into_iter()
-        .filter(|entry| entry.record.is_err())
-        .map(|entry| record_path(RUNS_DIR, &entry.suite, &entry.timestamp))
+        .map(|entry| {
+            let run = record_path(RUNS_DIR, &entry.suite, &entry.timestamp);
+            (run, entry.record.is_ok())
+        })
         .collect())
 }
 

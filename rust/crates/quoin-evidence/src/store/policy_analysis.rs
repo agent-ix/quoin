@@ -10,6 +10,8 @@ use engineering_assurance::policy_analysis::{AnalysisResult, RESULT_PROTOCOL};
 use ix_trace_rs::implements;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::adapters::{open_entries, policy_entries, read_result};
 use crate::error::EvidenceError;
@@ -18,7 +20,6 @@ use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path, stem_timestamp};
 use crate::source::EvidenceSource;
 use crate::store::codec::decode;
 use crate::store::records::validate_run_record;
-use crate::timestamp::parse_timestamp;
 use crate::types::{RunEntry, RunRecord};
 
 /// One recorded policy analysis, checked as a pair.
@@ -139,6 +140,12 @@ pub fn read_policy_analysis<S: EvidenceSource + ?Sized>(
     Ok(None)
 }
 
+/// The instant a timestamp names. A key whose pair is refused for its spelling
+/// is listed too, so this reads every RFC 3339 form and not only the stored one.
+fn instant(timestamp: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(timestamp, &Rfc3339).ok()
+}
+
 /// One key of the store that holds a policy analysis.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PolicyAnalysisEntry {
@@ -203,7 +210,7 @@ pub fn read_policy_analyses<S: EvidenceSource + ?Sized>(
         a.suite
             .as_str()
             .cmp(b.suite.as_str())
-            .then_with(|| parse_timestamp(&a.timestamp).cmp(&parse_timestamp(&b.timestamp)))
+            .then_with(|| instant(&a.timestamp).cmp(&instant(&b.timestamp)))
             .then_with(|| a.timestamp.cmp(&b.timestamp))
     });
     Ok(entries)

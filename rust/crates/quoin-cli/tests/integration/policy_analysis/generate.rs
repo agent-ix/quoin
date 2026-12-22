@@ -150,12 +150,26 @@ fn only_an_asset_of_a_watched_category_is_asked_about() {
 /// A change to the clinic, and the refusal's code, field and value.
 type Refusal = (fn(&Clinic), &'static str, &'static str, &'static str);
 
+/// Every case runs, so one that is not refused does not hide the next.
 fn assert_each_refused(cases: &[Refusal]) {
-    for (change, code, field, value) in cases {
-        let clinic = Clinic::new();
-        change(&clinic);
-        clinic.refuses(code, field, value);
-    }
+    let wrong: Vec<_> = cases
+        .iter()
+        .filter(|(change, code, field, value)| {
+            std::panic::catch_unwind(|| {
+                let clinic = Clinic::new();
+                change(&clinic);
+                clinic.refuses(code, field, value);
+            })
+            .is_err()
+        })
+        .map(|(_, code, field, value)| (code, field, value))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} of {}: {wrong:?}",
+        wrong.len(),
+        cases.len()
+    );
 }
 
 #[trace("FR-275-AC-4")]
@@ -681,28 +695,57 @@ fn a_foreign_grant_does_not_make_a_role_a_granting_role() {
 #[trace("FR-275-AC-18")]
 #[test]
 fn a_damaged_classification_link_is_refused_on_an_unmapped_asset() {
-    for relationships in [
-        "relationships: {type: references, target: CLASS-health}\n",
-        "relationships:\n  - {type: references, to: CLASS-health}\n",
-        "relationships:\n  - {type: references, target: [CLASS-health]}\n",
-        "relationships:\n  - {type: reference, target: CLASS-health}\n",
-    ] {
-        let clinic = Clinic::new();
-        clinic.record("ASSET-lab", "asset", relationships);
-        clinic.refuses("invalid_record", "id", "ASSET-lab");
-    }
+    let refusal = ("invalid_record", "id", "ASSET-lab");
+    let shapes: [fn(&Clinic); 4] = [
+        |clinic| {
+            clinic.record(
+                "ASSET-lab",
+                "asset",
+                "relationships: {type: references, target: CLASS-health}\n",
+            );
+        },
+        |clinic| {
+            clinic.record(
+                "ASSET-lab",
+                "asset",
+                "relationships:\n  - {type: references, to: CLASS-health}\n",
+            );
+        },
+        |clinic| {
+            clinic.record(
+                "ASSET-lab",
+                "asset",
+                "relationships:\n  - {type: references, target: [CLASS-health]}\n",
+            );
+        },
+        |clinic| {
+            clinic.record(
+                "ASSET-lab",
+                "asset",
+                "relationships:\n  - {type: reference, target: CLASS-health}\n",
+            );
+        },
+    ];
+    assert_each_refused(&shapes.map(|shape| (shape, refusal.0, refusal.1, refusal.2)));
 }
 
 #[trace("FR-275-AC-19")]
 #[test]
 fn a_watched_category_is_one_that_the_module_declares() {
     let mut clinic = Clinic::new();
-    for (watched, value) in [
+    let cases = [
         (vec!["helth"], "helth"),
         (vec!["health,financial"], "health,financial"),
         (vec!["health", "finacial"], "finacial"),
         (vec!["genetic"], "genetic"),
-    ] {
+    ];
+    let accepted: Vec<_> = cases
+        .iter()
+        .filter(|(watched, value)| clinic.run(POLICY, value, watched).status.success())
+        .map(|(_, value)| *value)
+        .collect();
+    assert_eq!(accepted, [""; 0]);
+    for (watched, value) in cases {
         let expected = ("unknown_watched_category", "--watch", value);
         let refusal = clinic.refuses_watch(POLICY, "out", &watched, expected);
         assert!(refusal.contains("health, personal, financial"), "{refusal}");
@@ -751,7 +794,7 @@ fn a_verb_role_or_asset_that_the_mapping_leaves_out_is_refused() {
                 clinic.edit(
                     POLICY,
                     "relationships:\n",
-                    "relationships:\n  - {type: governs, target: ROLE-auditor}\n",
+                    "relationships:\n  - {type: governs, target: ix://example-org/clinic/ROLE-auditor}\n",
                 );
             },
             "unmapped_governed_role",

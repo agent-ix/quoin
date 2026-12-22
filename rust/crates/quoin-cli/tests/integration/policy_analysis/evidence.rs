@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::process::Output;
+use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
 use quoin_evidence::store::read_policy_analysis;
@@ -181,5 +181,80 @@ fn help_lists_the_adapter_with_its_summary() {
             "cedar-analysis: Cedar policy analysis (authorization-policy-analysis-result/v1)"
         ),
         "{help}"
+    );
+}
+
+/// What the matrix says about the analysis evidence of FR-001-AC-1.
+fn analysis_rows(clinic: &Clinic) -> Vec<Value> {
+    let output = clinic
+        .quoin()
+        .args(["matrix", "--repo", ".", "--module", "criteria", "--json"])
+        .output()
+        .expect("quoin runs");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let matrix: Value = serde_json::from_slice(&output.stdout).expect("matrix JSON");
+    matrix["requirements"]
+        .as_array()
+        .expect("requirements")
+        .iter()
+        .filter_map(|requirement| requirement["criteria"].as_array())
+        .flatten()
+        .find(|row| row["id"] == "FR-001-AC-1")
+        .expect("the criterion")["analysis_evidence"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The result of a policy analysis is no differential report, so an Analysis
+/// criterion that it names reads as it does for any run without a report.
+#[trace("FR-276-AC-23")]
+#[test]
+fn a_policy_analysis_is_not_read_as_a_differential_report() {
+    let clinic = with_criteria();
+    clinic.edit(
+        "spec/FR-001.md",
+        "Billing never views a patient record. | Test |",
+        "Billing never views a patient record. | Analysis |",
+    );
+    let results = clinic.path("result.json");
+    fs::write(&results, SIX).expect("result file");
+    let output = record(&clinic, &results, &CEDAR);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    for arguments in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &["commit", "-q", "-m", "clinic"],
+    ] {
+        let status = Command::new("git")
+            .current_dir(clinic.repo.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(arguments)
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "{arguments:?}");
+    }
+    let analysis = analysis_rows(&clinic);
+
+    // The same entries, recorded by a tool that supplies no companion.
+    let key = "SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json";
+    clinic.edit(
+        &format!("spec/evidence/runs/{key}"),
+        "cedar 4.14.1",
+        "other 4.14.1",
+    );
+    fs::remove_file(clinic.path(&format!("spec/evidence/analysis-reports/{key}")))
+        .expect("no companion");
+    let plain = analysis_rows(&clinic);
+    assert_eq!(analysis, plain);
+    let statuses: Vec<_> = plain
+        .iter()
+        .filter_map(|row| row["status"].as_str())
+        .collect();
+    assert!(!statuses.is_empty(), "{plain:?}");
+    assert!(
+        !statuses.contains(&"record-conflict") && !statuses.contains(&"qualified-record"),
+        "{plain:?}"
     );
 }
