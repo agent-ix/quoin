@@ -47,7 +47,10 @@ pub use differential_report::{
     parse_differential_report, parse_differential_report_for_run,
 };
 pub use entries::parse_entries;
-pub use fsl_monitor::{parse_fsl_monitor, parse_summary_without_log, validate_monitor_log};
+pub use fsl_monitor::{
+    MonitorCategory, MonitorClause, monitor_exit_status, parse_fsl_monitor,
+    parse_summary_without_log, read_monitor_summary, validate_monitor_log,
+};
 pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
 pub use licence_policy::parse_licence_policy;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};

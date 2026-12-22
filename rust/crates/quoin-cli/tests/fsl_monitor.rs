@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ix_trace_rs::trace;
-use quoin_evidence::adapters::{is_canonical_semver, validate_monitor_log};
+use quoin_evidence::adapters::{
+    MonitorCategory, is_canonical_semver, monitor_exit_status, validate_monitor_log,
+};
 use serde_json::{Value, json};
 
 const MODULE: &str = r"name: quoin-cli-fsl-monitor-fixture
@@ -118,24 +120,12 @@ impl Run {
 
     /// The exit status FSL FR-285 derives from every final clause category.
     fn expected_status(&self) -> i32 {
-        const MOST_SEVERE_FIRST: [i32; 7] = [30, 20, 21, 22, 10, 11, 0];
-        let codes: Vec<i32> = self
+        let categories: Vec<MonitorCategory> = self
             .categories()
             .iter()
-            .map(|category| match category.as_str() {
-                "success" | "pending" => 0,
-                "violation" | "undefined" => 10,
-                "indeterminate" => 11,
-                "refusal" => 20,
-                "unsupported" => 21,
-                "incomplete" | "inconclusive" => 22,
-                _ => 30,
-            })
+            .map(|category| MonitorCategory::from_code(category))
             .collect();
-        MOST_SEVERE_FIRST
-            .into_iter()
-            .find(|code| codes.contains(code))
-            .expect("at least one clause")
+        monitor_exit_status(&categories).expect("at least one clause")
     }
 
     fn whole_log_passed(&self) -> bool {
