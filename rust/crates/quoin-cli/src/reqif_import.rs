@@ -127,6 +127,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         Path::new(module),
         Path::new(mapping),
         accept_unversioned_change,
+        |_| {},
     ) {
         Ok(result) => Ok(result.response(json)),
         Err(error) => Ok(refused(error)),
@@ -320,6 +321,7 @@ fn import_reqif(
     module_path: &Path,
     mapping_path: &Path,
     accept_unversioned_change: bool,
+    before_journal_write: impl FnOnce(&Path),
 ) -> Result<ImportResult, ImportFailure> {
     validate_module(module_path)?;
     let mapping = read_mapping(mapping_path)?;
@@ -597,49 +599,76 @@ fn import_reqif(
     }
 
     if state.items.iter().any(|entry| entry.pending.is_some()) {
+        before_journal_write(&scope);
         write_state(&scope, &state_path, &state)?;
         reconcile_pending(&scope, &state_path, &mut state)?;
     }
     Ok(result)
 }
 
+#[cfg(not(windows))]
 fn lock_scope(scope: &Path) -> io::Result<File> {
-    let file = open_scope_lock(scope)?;
+    // File::lock uses flock on Unix, so older Quoin importers contend for
+    // the same directory lock.
+    let file = File::open(scope)?;
     file.lock()?;
     Ok(file)
 }
 
-#[cfg(not(windows))]
-fn open_scope_lock(scope: &Path) -> io::Result<File> {
-    // On Unix, File::lock uses flock on the directory inode, so older Quoin
-    // importers contend for the same lock.
-    File::open(scope)
+#[cfg(windows)]
+fn lock_scope(scope: &Path) -> io::Result<File> {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match try_lock_scope(scope) {
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+fn try_lock_scope(scope: &Path) -> io::Result<File> {
+    let file = File::open(scope)?;
+    file.try_lock()?;
+    Ok(file)
 }
 
 #[cfg(windows)]
-fn open_scope_lock(scope: &Path) -> io::Result<File> {
+fn try_lock_scope(scope: &Path) -> io::Result<File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
-    const FILE_SHARE_READ: u32 = 0x0000_0001;
     const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
-    // Keep the sidecar in place between imports so every opener uses the same
-    // file. Deny deletion and renames while any importer has it open.
+    // Windows sharing denies another read handle on this directory while the
+    // importer holds it. Opening the directory creates no lock artifact.
     let file = OpenOptions::new()
         .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(scope.join(".quoin-reqif-import.lock"))?;
+        .share_mode(FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(scope)
+        .map_err(|error| {
+            if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) {
+                io::Error::new(io::ErrorKind::WouldBlock, error)
+            } else {
+                error
+            }
+        })?;
     let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "ReqIF scope lock must be a regular file",
+            "ReqIF scope lock requires a directory",
         ));
     }
     Ok(file)
@@ -2379,28 +2408,6 @@ mod tests {
     use super::*;
     use ix_trace_rs::trace;
 
-    #[test]
-    #[trace("FR-254-AC-10")]
-    fn scope_lock_excludes_same_scope_until_dropped() {
-        let scope = tempfile::tempdir().expect("first scope");
-        let other_scope = tempfile::tempdir().expect("independent scope");
-        let held = lock_scope(scope.path()).expect("first import locks its scope");
-        let contender = open_scope_lock(scope.path()).expect("separate handle to the same lock");
-        assert!(matches!(
-            contender.try_lock(),
-            Err(fs::TryLockError::WouldBlock)
-        ));
-        let independent = open_scope_lock(other_scope.path()).expect("handle to independent lock");
-        independent
-            .try_lock()
-            .expect("different scope is available");
-
-        drop(held);
-        contender
-            .try_lock()
-            .expect("first import released the lock");
-    }
-
     fn mapping() -> MappingFile {
         let attribute_definitions = REQUIRED_ATTRIBUTES
             .iter()
@@ -3011,7 +3018,8 @@ mod tests {
         .expect("mapping file");
         let input_path = temp.path().join("input.reqif");
         fs::write(&input_path, xml()).expect("ReqIF file");
-        let failure = match import_reqif(&input_path, &scope, &module, &mapping_path, false) {
+        let failure = match import_reqif(&input_path, &scope, &module, &mapping_path, false, |_| {})
+        {
             Ok(_) => panic!("incompatible module is refused before import writes"),
             Err(failure) => failure,
         };
@@ -3026,7 +3034,13 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-254-AC-1", "FR-254-AC-4", "FR-254-AC-8")]
+    #[trace(
+        "FR-254-AC-1",
+        "FR-254-AC-2",
+        "FR-254-AC-4",
+        "FR-254-AC-8",
+        "FR-254-AC-10"
+    )]
     fn imports_to_source_owned_record_and_replays_without_changes() {
         let temp = tempfile::tempdir().expect("temporary directory");
         let scope = temp.path().join("scope");
@@ -3050,7 +3064,6 @@ mod tests {
         )
         .expect("mapping file");
         let input_path = temp.path().join("input.reqif");
-        fs::write(&input_path, xml()).expect("ReqIF file");
         let invoke = || {
             let arguments = command()
                 .try_get_matches_from([
@@ -3068,13 +3081,47 @@ mod tests {
                 .expect("command arguments parse");
             run(&arguments).expect("command dispatch succeeds")
         };
-        let first = invoke();
+        fs::write(
+            &input_path,
+            xml_with(&[("IX_REQUIREMENT_DEPENDENCIES", r#"["missing"]"#)], None),
+        )
+        .expect("ReqIF with unresolved dependency");
+        let refused = invoke();
+        assert_eq!(refused.diagnostics[0].code, "reqif.dependency-unresolved");
+        assert_eq!(fs::read_dir(&scope).expect("scope root").count(), 1);
+        assert_eq!(
+            fs::read_dir(scope.join("spec/functional"))
+                .expect("records directory")
+                .count(),
+            0
+        );
+
+        fs::write(&input_path, xml()).expect("valid ReqIF file");
+        let unrelated = tempfile::tempdir().expect("independent scope");
+        let mut journal_lock_checked = false;
+        let first = import_reqif(
+            &input_path,
+            &scope,
+            &module,
+            &mapping_path,
+            false,
+            |scope| {
+                let error = try_lock_scope(scope).expect_err("journal write excludes a contender");
+                assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+                drop(try_lock_scope(unrelated.path()).expect("a separate scope is available"));
+                journal_lock_checked = true;
+            },
+        )
+        .expect("first import succeeds")
+        .response(false);
+        assert!(journal_lock_checked, "import reached its journal write");
         assert_eq!(first.outcome, Outcome::Partial);
         assert_eq!(first.diagnostics[0].code, "reqif.unversioned-source");
         let record_path = scope.join("spec/functional/FR-001-a-requirement.md");
         let record = fs::read_to_string(&record_path).expect("generated record");
         assert!(record.contains("sourceNamespace: \"vendor/project\""));
         assert!(record.contains("FR-001-AC-1 | it works | Test"));
+        drop(try_lock_scope(&scope).expect("completed import released its scope lock"));
         let replay = invoke();
         assert_eq!(replay.outcome, Outcome::Partial);
         assert!(replay.payload.to_string().contains("1 unchanged"));
