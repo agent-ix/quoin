@@ -37,7 +37,17 @@ service, the normalized source definition and its declared references.
   Quoin SHALL accept OpenAPI in YAML or JSON, protobuf source, and JSON
   Schema in JSON. A source with a recognized name and invalid contents,
   unsupported dialect, or unreadable data SHALL produce a source gap.
+- Quoin SHALL require string `info.title` and `info.version` in OpenAPI 3.
+  For OpenAPI 3.0, Quoin SHALL require an object-valued `paths` member.
+  For OpenAPI 3.1 and 3.2, Quoin SHALL require at least one object-valued
+  `paths`, `components` or `webhooks` member. A present empty `paths`
+  object supplies an empty operation inventory.
 - Quoin SHALL resolve repo-relative references within the selected revision.
+  Quoin SHALL load referenced JSON or YAML schema fragments from tracked
+  blobs, including fragments without a format marker or standard file name.
+  The importer SHALL limit the expanded dependency graph to 64,000 edges.
+  When a reference would exceed that limit, Quoin SHALL omit its target
+  set and report incomplete coverage.
   A remote reference, unsupported reference form, invalid local path or
   unresolved target SHALL produce a coverage gap. Quoin SHALL bound source
   reads and parsing, treat source metadata as data, and make no network
@@ -57,5 +67,5 @@ FR-271 reads the local Git object store and supplies the inventory to FR-272.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-271-AC-1 | The importer emits stable source records for OpenAPI operations and components, protobuf declarations, and JSON Schema resources and definitions. Updating each format changes the relevant normalized records, removing a definition removes its record, and unrelated records keep their identities. | Test |
-| FR-271-AC-2 | Local references resolve against the selected commit. Remote or unresolved references report a gap and cause no network reads. | Test |
-| FR-271-AC-3 | Malformed, unsupported or oversized recognized inputs are named as unavailable. Running the command twice on the same commit produces byte-identical output even when the checkout has uncommitted edits. | Test |
+| FR-271-AC-2 | Local references, including references to a bare YAML schema, resolve against the selected commit. A reference whose expanded targets would exceed the edge limit yields an incomplete result without those targets. Remote or unresolved references report a gap and cause no network reads. | Test |
+| FR-271-AC-3 | Malformed, unsupported or oversized recognized inputs are named as unavailable. An OpenAPI 3.0 document with missing `paths` or `info.version` is unavailable, while a valid empty `paths` object establishes an empty operation inventory. Running the command twice on the same commit produces byte-identical output even when the checkout has uncommitted edits. | Test |
