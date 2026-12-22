@@ -70,12 +70,14 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   `--tool cedar <semver>`. Before publish and on reopen, the store requires
   every represented run entry's `traceIds` to equal its question's `traces`;
   any release or trace mismatch is a typed pair-integrity refusal.
-- For ordinary questions, traces come only from the exact question-specific
-  binding emitted by FR-275. For a `change_impact` question, the producer uses
-  the sorted unique union of `traces` from question-set questions whose full
-  `request_env` equals the aggregate environment, as FR-116 specifies. The
-  adapter validates and preserves those supplied traces; it never derives
-  policy-wide traces or copies traces to unrelated questions.
+- For `never_permits` and `action_closed` questions, traces come only from the
+  exact question-specific binding emitted by FR-275. A `change_impact`
+  question uses only the exact-environment `change_impact_binding` emitted in
+  the question set by FR-275, as FR-116 specifies. The adapter refuses a
+  change-impact result whose trace ids do not equal that binding or that has
+  inherited never-permits/action-closed traces. No matching binding requires
+  `traces: []`. It never derives policy-wide traces or copies traces to
+  unrelated questions.
 - An empty `questions` array is refused; missing questions SHALL not be
   treated as an empty passing run.
 - Duplicate aggregate question ids or child step ids are refused before any
@@ -118,7 +120,7 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-4 | Missing/wrong schema, truncated JSON, empty questions, unknown kind/verdict, missing field, or unknown property returns typed refusal and writes no evidence. | Test |
 | FR-276-AC-5 | Recording a mixed result makes the current `dossier assurance` handoff show a failing entry for `does_not_hold` and passing entry for `holds` on exact authored question traces; a failure with no existing passing binding still appears with its question and trace ids. | Test |
 | FR-276-AC-6 | `quoin evidence record --help` lists `cedar-analysis` with its summary; omitting `--adapter`, using bare `--tool cedar`, using `cedar@4.14.1`, a mismatched semantic version, a tool id other than exact `cedar`, or explicit selection with another adapter refuses before dispatch. Prefix/suffix tool names never select Cedar analysis. Only `--tool 'cedar 4.14.1'` passes for the measured result. | Test |
-| FR-276-AC-7 | A valid change-impact aggregate with multiple child steps creates one entry for the aggregate `cedar:<question id>` only; `holds` classifications `unchanged`/`narrowed` pass and `does_not_hold` classifications `widened`/`widened_and_narrowed` fail. | Test |
+| FR-276-AC-7 | A valid change-impact aggregate with multiple child steps creates one entry for the aggregate `cedar:<question id>` only; `holds` classifications `unchanged`/`narrowed` map to `Pass` and `does_not_hold` classifications `widened`/`widened_and_narrowed` map to `Fail`, using only the exact-environment `change_impact_binding` trace ids. With no binding the entry has empty traces; a policy that is unchanged but violates a never-permits predicate cannot pass that criterion through a change-impact entry. | Test |
 | FR-276-AC-8 | A child step with malformed shape or missing stable caller step id causes typed refusal and writes no evidence; child verdicts are never recorded as independent requirements. | Test |
 | FR-276-AC-9 | The six verdicts `holds`, `does_not_hold`, `analysis_failed`, `unavailable`, `timed_out`, and `unrecognized_output` are recorded, the store is reopened, and the retained source result still distinguishes all six while RunEntry outcomes map only as specified. | Test |
 | FR-276-AC-10 | Duplicate question ids with mixed `holds`/`does_not_hold` verdicts, duplicate child ids, wrong/missing schema, and unknown verdicts each produce a located typed refusal before any run, companion or binding is written. | Test |

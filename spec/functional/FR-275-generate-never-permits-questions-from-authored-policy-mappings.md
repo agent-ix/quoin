@@ -41,7 +41,8 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   exits non-zero, and writes no output files.
 - The question set has exactly these top-level fields: `schema`, `status`,
   `policy_path`, `schema_path`, `source_policy_path`, `source_schema_path`,
-  `environments`, and `questions`. `schema` is the protocol id; `status` is
+  `environments`, `questions`, and `change_impact_bindings`. `schema` is the
+  protocol id; `status` is
   `ready` or `no_work`; all paths are normalized relative paths with `/`
   separators and no `.` or `..` component.
 - `environments` is the sorted, unique list of
@@ -59,17 +60,25 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   `inputs/schema.cedarschema.json`; `source_policy_path` and
   `source_schema_path` name the original repository-relative paths used by
   change-impact. There are no unknown properties.
+- `change_impact_bindings` is a sorted array of closed objects with exactly
+  `principal_type`, `action`, `resource_type`, and non-empty `trace_ids`. Each
+  tuple is unique. It is populated only from an authored `QuestionTraceBinding`
+  using the environment key form; role/asset/verb question bindings do not
+  populate it. An absent binding produces an empty array.
 - The generic TypeSpec model `AuthorizationPolicyQuestionSet` on
   `@agent-ix/semantic-core` defines the closed protocol
   `authorization-policy-analysis-question-set/v1`. Its generated JSON Schema
   is authoritative. Quoin and Engineering Assurance consume this same model
   and schema; neither maintains hand-written schema JSON or a private wire
   variant.
-- `QuestionTraceBinding` is a separate generic semantic-core TypeSpec model
-  with exactly `role_id`, `asset_id`, `verb`, and non-empty `trace_ids`. The
-  additive AuthorizationPolicy field is an array of these bindings. A duplicate
-  role/asset/verb tuple is a typed `duplicate_question_trace_binding` refusal;
-  an absent exact tuple yields no trace ids.
+- `QuestionTraceBinding` is a generic semantic-core TypeSpec model with
+  non-empty `trace_ids` and exactly one complete key form: `role_id`, `asset_id`,
+  `verb`; or `principal_type`, `action`, `resource_type`. No fields from both
+  forms may occur together. The additive AuthorizationPolicy field
+  `question_trace_bindings` is an array of these bindings. Duplicate keys in
+  either form are typed `duplicate_question_trace_binding` refusals; a missing
+  exact key yields no trace ids. The generated schema, not hand-written JSON,
+  defines the closed wire type.
 
 ## Behavior
 
@@ -111,6 +120,12 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   question. The object-spec amendment to FR-054 defines this generic binding
   on the existing AuthorizationPolicy; until that amendment lands, no object
   PR is opened from this PR.
+- `change_impact_bindings` contains only bindings whose exact key form is
+  `(principal_type, action, resource_type)`. A never-permits binding on the
+  same tuple cannot become a change-impact binding. The current object-spec
+  amendment is pending the overlapping spec-objects-security PR #111; this
+  generator-spec contract does not authorize changing FR-054 before that
+  overlap is resolved.
 - For this analysis, each mapped Cedar resource type is authored as the
   identity of one mapped asset. The generator refuses a second asset mapped to
   the same resource type; it never widens a question to another asset's type.
@@ -158,6 +173,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-12 | A policy-wide trace link is not inherited by generated questions. Exact question bindings supply only their own trace ids; in a same-policy pair with one `holds` and one `does_not_hold`, only the explicitly bound question carries the criterion id. | Test |
 | FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real FR-114 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Test |
 | FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
+| FR-275-AC-15 | An authored exact `(principal_type, action, resource_type)` binding appears only in `change_impact_bindings`; ordinary role/asset/verb bindings never transfer. Duplicate environment-key bindings refuse before writing, and absence produces an empty array. | Test |
 
 ## Dependencies
 
