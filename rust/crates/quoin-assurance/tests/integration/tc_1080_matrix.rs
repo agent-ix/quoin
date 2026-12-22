@@ -19,7 +19,7 @@
 use ix_trace_rs::trace;
 use quoin_assurance::matrix::{
     EMPTY_REASON, EvidenceStatus, MatrixInput, MatrixOutput, MatrixRefusal, MatrixRun,
-    bounded_runs, build, render_markdown, render_markdown_with,
+    bounded_runs, build, render_markdown,
 };
 use quoin_evidence::qualify::{RetainedRun, RunObservation};
 use quoin_evidence::types::Binding;
@@ -220,7 +220,7 @@ fn analysis_evidence_joins_only_the_exact_target_and_renders_every_item() {
         "actor authority premise: no admission"
     );
     assert_eq!(criterion.evidence_status, EvidenceStatus::Bound);
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(rendered.contains("test-signer"));
     assert!(rendered.contains("actor authority premise: no admission"));
 
@@ -655,7 +655,7 @@ fn tc_1080_008_an_absent_matrix_renders_its_reason() {
     let output = build(&request).unwrap();
     assert_eq!(output.requirements.len(), 0);
     assert_eq!(output.reason.as_deref(), Some(EMPTY_REASON));
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert_eq!(rendered, format!("# Test Matrix\n\n{EMPTY_REASON}\n"));
     assert!(!rendered.contains('|'), "no table for an empty population");
 }
@@ -677,7 +677,7 @@ fn tc_1080_009_markdown_renders_one_table_per_requirement() {
     ))
     .unwrap();
     assert_eq!(
-        render_markdown(&output),
+        render_markdown(&output, &[]),
         "# Test Matrix\n\
          \n\
          ## FR-001\n\
@@ -711,10 +711,7 @@ fn the_text_dates_the_evidence_and_names_the_tests_that_do_not_count() {
         let output = build(&request).unwrap();
         let json = serde_json::to_string(&output).unwrap();
         assert!(!json.contains("unbacked"), "{json}");
-        (
-            statuses(&output)[0].1,
-            render_markdown_with(&output, &named),
-        )
+        (statuses(&output)[0].1, render_markdown(&output, &named))
     };
     let withdrawn = "unit:gone is withdrawn: the test is no longer in the source";
 
@@ -787,7 +784,7 @@ fn tc_1080_012_gaps_render_with_the_check_token() {
         ])),
     )]))
     .unwrap();
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(
         rendered.contains(
             "| FR-001 | FR-001-AC-1 | IMPL-1 (Component), no design element (implemented) |"
@@ -825,7 +822,7 @@ fn tc_1080_012b_each_uncovered_block_is_its_own_design_gap_line() {
     assert_eq!(value["requirements"][0]["design"], a);
     assert_eq!(value["requirements"][1]["design"], b);
     assert_eq!(value["requirements"][2]["design"], c);
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     let section = |id: &str| {
         let start = rendered.find(&format!("## {id}\n")).unwrap();
         let rest = &rendered[start + 1..];
@@ -880,8 +877,8 @@ fn tc_1080_013_absent_and_empty_design_are_distinct() {
             .get("design_elements")
             .is_none()
     );
-    assert!(render_markdown(&output).contains("| FR-001 | FR-001-AC-1 | n/a |"));
-    assert!(render_markdown(&output).contains("| FR-002 | FR-002-AC-1 | (none) |"));
+    assert!(render_markdown(&output, &[]).contains("| FR-001 | FR-001-AC-1 | n/a |"));
+    assert!(render_markdown(&output, &[]).contains("| FR-002 | FR-002-AC-1 | (none) |"));
 }
 
 /// Criteria-less design entries remain requirements and keep the empty reason semantics.
@@ -903,7 +900,7 @@ fn tc_1080_014_criteria_less_design_entry_is_rendered_without_a_table() {
         output.requirements[0].criteria,
         [] as [quoin_assurance::matrix::MatrixCriterion; 0]
     );
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(
         rendered.contains("## FR-009\n\nDesign gap: no design element (specified)"),
         "{rendered}"
@@ -972,7 +969,7 @@ fn tc_1080_016_design_column_renders_kind_and_untyped_id() {
             { "id": "PLAIN", "path": "src/main.rs", "verb": "implements", "realized_criteria": [] }
         ]))])),
     )])).unwrap();
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(
         rendered.contains("| Requirement | Criterion | Design | Method |"),
         "{rendered}"
@@ -1001,7 +998,7 @@ fn tc_1080_017_dangling_and_kind_mismatch_render() {
             { "relation": "r", "check": "c", "state": "covered", "elements": [], "dangling": [{ "reference": "IMPL-X", "verb": "implements" }], "kind_mismatch": [{ "id": "DOC-X", "archetype": "Plan", "verb": "implements", "accepted": ["Component"] }] }
         ])),
     )])).unwrap();
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(rendered.contains("-> IMPL-X (dangling)"), "{rendered}");
     assert!(
         rendered.contains("kind mismatch: DOC-X (Plan)"),
@@ -1116,7 +1113,7 @@ fn tc_160_matrix_001_no_policy_means_no_class_column_key_or_count() {
             .get("class")
             .is_none()
     );
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(!rendered.contains("Class"), "{rendered}");
 }
 
@@ -1137,7 +1134,7 @@ fn tc_160_matrix_002_the_class_column_shows_the_value_and_unassigned() {
     assert!(criteria[1].get("class").is_none(), "{criteria}");
     assert_eq!(payload["unclassified"], 1);
 
-    let rendered = render_markdown(&output);
+    let rendered = render_markdown(&output, &[]);
     assert!(rendered.contains("| Class |"), "{rendered}");
     assert!(rendered.contains("| class-2 |"), "{rendered}");
     assert!(rendered.contains("| unassigned |"), "{rendered}");

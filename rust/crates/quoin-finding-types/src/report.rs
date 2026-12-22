@@ -125,9 +125,12 @@ impl std::fmt::Display for UnbackedTest {
         // A new run settles what the store does not know. It does not make a
         // file readable, and it says nothing about a test that is withdrawn.
         let remedy = match self.reason {
-            UnbackedReason::OriginNotRecorded
-            | UnbackedReason::CriterionUntagged
-            | UnbackedReason::AbsentWhenRecorded => "; run the suite again and record it",
+            UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged => {
+                "; run the suite again and record it"
+            }
+            UnbackedReason::AbsentWhenRecorded => {
+                "; record a run without it, or give it the tag and a name that is in the source"
+            }
             _ => "",
         };
         let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());

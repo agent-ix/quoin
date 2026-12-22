@@ -50,6 +50,7 @@ fn an_entry_is_joined_by_id_test_case_or_an_unambiguous_symbol() {
         document: "spec/FR-9.md".to_owned(),
         carried: None,
         criteria: vec![CoverageMatrixCriterion {
+            test_case_binders: None,
             id: ID.to_owned(),
             method: None,
             binders: binders.into_iter().map(binder).collect(),

@@ -67,7 +67,8 @@ impl<'a> ObligationJoin<'a> {
     }
 
     /// The obligations a trace id names, directly or as a test case.
-    pub(crate) fn by_trace_id(&self, id: &str) -> Vec<&'a str> {
+    #[must_use]
+    pub fn by_trace_id(&self, id: &str) -> Vec<&'a str> {
         self.ids.get(id).map_or_else(
             || self.targets.get(id).cloned().unwrap_or_default(),
             |id| vec![*id],

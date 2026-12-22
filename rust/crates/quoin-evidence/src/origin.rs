@@ -32,6 +32,8 @@ fn add(places: &mut Places, path: &str, test: &str) {
 pub struct SourceState {
     carriers: BTreeMap<String, Places>,
     tests: Places,
+    /// The criteria whose list of carriers may be incomplete.
+    partial: BTreeSet<String>,
     /// Whether every source file was read, or `None` when nobody walked them: a
     /// test that is not named may still be there then.
     all_read: Option<bool>,
@@ -58,7 +60,8 @@ impl SourceState {
     ) -> Self {
         let mut state = Self::default();
         for criterion in coverage_matrix.iter().flat_map(|entry| &entry.criteria) {
-            for binder in &criterion.binders {
+            let named = criterion.test_case_binders.iter().flatten();
+            for binder in criterion.binders.iter().chain(named) {
                 state.add_carrier(&criterion.id, &binder.path, &binder.qualified_name);
             }
         }
@@ -76,6 +79,11 @@ impl SourceState {
         self.add_test(path, test);
     }
 
+    /// State that more tests may carry a criterion than the ones named.
+    pub fn set_partial(&mut self, criterion: &str) {
+        self.partial.insert(criterion.to_owned());
+    }
+
     /// Name a test, whatever it carries.
     pub fn add_test(&mut self, path: &str, test: &str) {
         add(&mut self.tests, path, test);
@@ -85,6 +93,11 @@ impl SourceState {
     /// gone unless a file could not be read.
     pub const fn set_scanned(&mut self, has_unreadable: bool) {
         self.all_read = Some(!has_unreadable);
+    }
+
+    /// Whether every source file was read, so a test that is not named is gone.
+    pub(crate) fn is_complete(&self) -> bool {
+        self.all_read == Some(true)
     }
 
     /// Where `test` is now, given the files its results name.
@@ -124,18 +137,19 @@ impl SourceState {
         before: Option<SymbolOrigin>,
         is_replay: bool,
     ) -> Option<SymbolOrigin> {
-        use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, Tagged, Untagged};
+        use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
         let results = entries.iter().filter(|entry| entry.symbol == *test);
         let now = self.locate(criterion, test.as_str(), paths_of(results).as_ref());
         if is_replay {
             return before.or((now == Now::Tagged).then_some(Tagged));
         }
         match (now, before) {
-            (Now::Tagged, _) => Some(Tagged),
-            (Now::Untagged, Some(Tagged | Lost)) | (Now::NotTagged, _) => before,
+            (Now::Tagged, _) | (Now::Untagged, Some(Tagged | LostTagged)) => Some(Tagged),
             (Now::Untagged, _) => Some(Untagged),
-            (Now::Gone, _) if self.all_read != Some(true) => before,
-            (Now::Gone, Some(Tagged | Untagged | Lost)) => Some(Lost),
+            (Now::NotTagged, _) => before,
+            (Now::Gone, _) if !self.is_complete() => before,
+            (Now::Gone, Some(Tagged | LostTagged)) => Some(LostTagged),
+            (Now::Gone, Some(Untagged | Lost)) => Some(Lost),
             (Now::Gone, _) if self.carriers.contains_key(criterion) => Some(AbsentCriterionTagged),
             (Now::Gone, _) => Some(Absent),
         }
@@ -149,10 +163,13 @@ impl SourceState {
         origin: Option<SymbolOrigin>,
         now: Now,
     ) -> Option<UnbackedReason> {
-        use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, Tagged, Untagged};
+        use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
         match (origin, now) {
-            (Some(Lost), _) => Some(UnbackedReason::AbsentWhenRecorded),
+            (Some(Lost | LostTagged), _) => Some(UnbackedReason::AbsentWhenRecorded),
             (Some(Absent), _) | (_, Now::Tagged) | (Some(Untagged), Now::Untagged) => None,
+            (Some(Tagged), Now::NotTagged) if self.partial.contains(criterion) => {
+                Some(UnbackedReason::SourceUnreadable)
+            }
             (Some(Tagged), Now::Untagged | Now::NotTagged) => Some(UnbackedReason::TagRemoved),
             (Some(AbsentCriterionTagged), _) if self.carriers.contains_key(criterion) => None,
             (None, Now::Untagged) => Some(UnbackedReason::OriginNotRecorded),
@@ -230,6 +247,8 @@ pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -
             });
             failed
         });
+        let left = &binding.symbols;
+        binding.origins.retain(|symbol, _| left.contains(symbol));
         if !binding.symbols.is_empty() {
             counted.bindings.push(binding);
         }

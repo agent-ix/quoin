@@ -31,6 +31,7 @@ fn obligation(id: &str) -> Obligation {
 
 fn criterion(id: &str, path: &str) -> CoverageMatrixCriterion {
     CoverageMatrixCriterion {
+        test_case_binders: None,
         id: id.to_owned(),
         method: Some("Test".to_owned()),
         binders: vec![CoverageMatrixBinder {

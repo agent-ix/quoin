@@ -47,6 +47,8 @@ pub struct Outcome {
     pub notices: Vec<Notice>,
     /// All extracted source symbols, including untagged tests.
     pub source_symbols: Vec<CoverageMatrixBinder>,
+    /// Each trace id that a source test carries, beside that test.
+    pub test_claims: Vec<(String, CoverageMatrixBinder)>,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -92,6 +94,7 @@ pub(crate) fn compute_with_spec_loader(
         graph,
         notices,
         source_symbols,
+        test_claims,
         ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
@@ -105,6 +108,7 @@ pub(crate) fn compute_with_spec_loader(
         report,
         notices,
         source_symbols,
+        test_claims,
         documents,
     })
 }
@@ -157,6 +161,7 @@ pub(crate) struct Walked {
     pub(crate) graph: quire_rs::symbols::trace::SymbolGraph,
     pub(crate) notices: Vec<Notice>,
     pub(crate) source_symbols: Vec<CoverageMatrixBinder>,
+    pub(crate) test_claims: Vec<(String, CoverageMatrixBinder)>,
     lean_source_paths: std::collections::BTreeSet<String>,
 }
 
@@ -242,12 +247,28 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
             ignored: symbol.ignored,
         })
         .collect();
+    let test_claims = graph
+        .verifies
+        .iter()
+        .map(|claim| {
+            let test = CoverageMatrixBinder {
+                path: claim.path.clone(),
+                line: u64::try_from(claim.line).unwrap_or(u64::MAX),
+                column: u64::try_from(claim.column).unwrap_or(u64::MAX),
+                qualified_name: claim.symbol.clone(),
+                kind: claim.kind.as_str().to_owned(),
+                ignored: claim.ignored,
+            };
+            (claim.trace_id.clone(), test)
+        })
+        .collect();
     Ok(Walked {
         registry,
         spec,
         graph,
         notices,
         source_symbols,
+        test_claims,
         lean_source_paths: extraction.lean_source_paths,
     })
 }

@@ -99,6 +99,7 @@ fn entry(obligation: &str, carried: &Value) -> CoverageMatrixRequirement {
         document: format!("spec/{obligation}.md"),
         carried: carried.as_object().cloned(),
         criteria: vec![CoverageMatrixCriterion {
+            test_case_binders: None,
             id: obligation.to_owned(),
             method: None,
             binders: Vec::new(),

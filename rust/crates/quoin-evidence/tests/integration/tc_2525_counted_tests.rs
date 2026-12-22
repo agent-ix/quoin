@@ -29,12 +29,13 @@ const ID: &str = "FR-001-AC-1";
 const SUITE: &str = "SUITE-1";
 const HERE: &str = "tests/a.rs";
 
-const ORIGINS: [&str; 6] = [
+const ORIGINS: [&str; 7] = [
     "tagged",
     "untagged",
     "absent-criterion-tagged",
     "absent",
     "lost",
+    "lost-tagged",
     "nothing",
 ];
 const NOW: [&str; 3] = ["tagged", "untagged", "gone"];
@@ -167,7 +168,7 @@ fn the_rule_gives_the_result_of_the_one_row_that_fits() {
             }
         }
     }
-    assert_eq!(cases, 216);
+    assert_eq!(cases, 252);
     assert!(hits.iter().all(|hit| *hit > 0), "{hits:?}");
 }
 
@@ -299,7 +300,7 @@ fn stored(store: &MemoryEvidence) -> BTreeMap<String, Option<SymbolOrigin>> {
 #[trace("FR-030-AC-47", "FR-030-AC-49")]
 #[test]
 fn a_recording_stores_the_origin_of_each_state() {
-    use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, Tagged, Untagged};
+    use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
     let results = [RunEntry::new("works", Outcome::Pass)];
     for before in ORIGINS.map(origin) {
         for elsewhere in YES_NO {
@@ -307,14 +308,14 @@ fn a_recording_stores_the_origin_of_each_state() {
                 let state = source(now, elsewhere, unreadable);
                 state.origin_at_recording(ID, &SymbolId::new("works"), &results, before, false)
             };
-            let was_in_source = matches!(before, Some(Tagged | Untagged | Lost));
-            let gone = match (was_in_source, elsewhere) {
-                (true, _) => Lost,
-                (false, "yes") => AbsentCriterionTagged,
-                (false, _) => Absent,
+            let gone = match (before, elsewhere) {
+                (Some(Tagged | LostTagged), _) => LostTagged,
+                (Some(Untagged | Lost), _) => Lost,
+                (_, "yes") => AbsentCriterionTagged,
+                _ => Absent,
             };
             let untagged = match before {
-                Some(Tagged | Lost) => before,
+                Some(Tagged | LostTagged) => Some(Tagged),
                 _ => Some(Untagged),
             };
             for unreadable in [false, true] {
@@ -374,8 +375,7 @@ fn an_older_run_and_an_unreadable_file_remove_nothing() {
     }
 }
 
-/// A test that fails in the new run and still names the criterion keeps its
-/// binding, so the failure is reported.
+/// A test that fails in the new run keeps its binding, so the failure is reported.
 #[trace("FR-030-AC-46", "FR-032-AC-34")]
 #[test]
 fn a_withdrawn_test_that_fails_in_the_new_run_stays_bound() {
@@ -398,7 +398,94 @@ fn old_results_recorded_as_a_new_run_leave_the_test_lost() {
     let mut store = MemoryEvidence::new();
     record(&mut store, 1, &["works"], &source("tagged", "no", false));
     record(&mut store, 2, &["works"], &source("gone", "yes", false));
-    assert_eq!(stored(&store)["works"], Some(SymbolOrigin::Lost));
+    assert_eq!(stored(&store)["works"], Some(SymbolOrigin::LostTagged));
+
+    let mut never_tagged = MemoryEvidence::new();
+    record(
+        &mut never_tagged,
+        1,
+        &["works"],
+        &source("untagged", "yes", false),
+    );
+    record(
+        &mut never_tagged,
+        2,
+        &["works"],
+        &source("gone", "yes", false),
+    );
+    assert_eq!(stored(&never_tagged)["works"], Some(SymbolOrigin::Lost));
+}
+
+/// A newer run decides again for a stored test it does not hold: what counts
+/// stays, and the rest leaves, unless a file could not be read or the run was
+/// stored before.
+#[trace("FR-030-AC-46", "FR-030-AC-48", "FR-030-AC-49")]
+#[test]
+fn a_newer_run_decides_again_for_the_tests_it_does_not_hold() {
+    let old_store = || {
+        let mut store = MemoryEvidence::new();
+        record(&mut store, 1, &["works"], &SourceState::default());
+        assert_eq!(stored(&store)["works"], None);
+        store
+    };
+    for (now, has_unreadable, stays) in [
+        ("tagged", false, true),
+        ("untagged", false, false),
+        ("gone", false, false),
+        ("untagged", true, true),
+        ("gone", true, true),
+    ] {
+        let mut store = old_store();
+        let state = source(now, "yes", has_unreadable);
+        record(&mut store, 2, &["other"], &state);
+        let label = format!("{now}, unreadable {has_unreadable}");
+        assert_eq!(stored(&store).contains_key("works"), stays, "{label}");
+        assert!(stored(&store).contains_key("other"), "{label}");
+    }
+}
+
+/// A criterion whose test leaves and is bound again by the same recording is not
+/// named as newly bound.
+#[trace("FR-030-AC-46")]
+#[test]
+fn a_recording_names_only_the_criteria_it_binds_for_the_first_time() {
+    let mut store = MemoryEvidence::new();
+    let mut bound = Vec::new();
+    for second in [1, 2] {
+        let request = request(second, &[("works", Outcome::Pass)]);
+        let state = if second == 1 {
+            SourceState::default()
+        } else {
+            source("gone", "yes", false)
+        };
+        let outcome =
+            record_run_with_coverage_matrix(&mut store, &request, &[obligation()], &[], &state)
+                .expect("the run is recorded");
+        bound.push(outcome.bound);
+    }
+    assert_eq!(bound, [vec![ObligationId::new(ID)], Vec::new()]);
+    assert!(stored(&store).contains_key("works"));
+}
+
+/// The two tests of one stored binding are read by their own origins.
+#[trace("FR-030-AC-46", "FR-030-AC-47")]
+#[test]
+fn one_binding_is_read_by_the_origin_of_each_test() {
+    let mut store = MemoryEvidence::new();
+    let at_first = source("tagged", "no", false);
+    record(&mut store, 1, &["works", "generated"], &at_first);
+    let bindings = read_bindings(&store).expect("the store reads").bindings;
+    let newest = request(1, &[("generated", Outcome::Pass), ("works", Outcome::Pass)]);
+
+    let counted = count(
+        bindings,
+        &[run(newest.entries)],
+        &source("gone", "yes", false),
+    );
+
+    assert_eq!(counted.bindings[0].symbols, [SymbolId::new("generated")]);
+    assert_eq!(counted.unbacked.len(), 1);
+    assert_eq!(counted.unbacked[0].symbol, "works");
 }
 
 /// Recording a stored run again changes no origin and removes nothing; a test
@@ -411,6 +498,16 @@ fn a_replay_changes_no_origin_and_removes_nothing() {
     let before = stored(&store);
     record(&mut store, 1, &["works"], &source("gone", "no", false));
     assert_eq!(stored(&store), before);
+
+    // The newest run holds a part of the suite, and is recorded a second time.
+    let both = source("tagged", "yes", false);
+    let mut partial = MemoryEvidence::new();
+    record(&mut partial, 1, &["works", "other"], &both);
+    record(&mut partial, 2, &["other"], &both);
+    let before = stored(&partial);
+    record(&mut partial, 2, &["other"], &source("gone", "yes", false));
+    assert_eq!(stored(&partial), before);
+    assert!(before.contains_key("works"));
 
     for (now, expected) in [("tagged", Some(SymbolOrigin::Tagged)), ("untagged", None)] {
         let mut old = MemoryEvidence::new();

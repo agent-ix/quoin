@@ -12,7 +12,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_finding_types::UnbackedTest;
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
 use crate::error::EvidenceError;
@@ -98,7 +97,7 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 /// ambiguous and does not bind through the symbol join. Explicit trace ids are
 /// processed independently and continue to bind.
 /// Each bound test gets its origin from `state`, and the suite's bindings lose
-/// the tests that `state` withdraws (FR-030-AC-46).
+/// the tests that no longer count (FR-030-AC-46).
 ///
 /// # Errors
 ///
@@ -134,6 +133,7 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     record_run_inner(source, request, obligations, &[], state, Some(projection))
 }
 
+#[implements("FR-030-AC-46")]
 fn record_run_inner<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
@@ -180,9 +180,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         .filter(|binding| binding.suite == request.suite)
         .map(|binding| (binding.obligation.clone(), binding.origins.clone()))
         .collect();
-    if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
-        let join = ObligationJoin::new(obligations, coverage_matrix);
-        drop_withdrawn(&mut bindings, &run, state, &join);
+    // The suite's newest run decides again for each of its stored tests. The rule
+    // keeps a test that failed in it, and `bind` puts back one that it connects.
+    if !is_replay
+        && state.is_complete()
+        && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run)
+    {
+        bindings = count(bindings, std::slice::from_ref(&run), state).bindings;
     }
     let mut bound = Vec::new();
 
@@ -214,8 +218,9 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
             },
         );
         bindings = outcome.bindings;
-        if outcome.created {
-            bound.push(ObligationId::new(id));
+        let id = ObligationId::new(id);
+        if !before.contains_key(&id) {
+            bound.push(id);
         }
     }
 
@@ -228,39 +233,6 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         unmatched: unmatched.into_iter().collect(),
         ambiguous: ambiguous.into_iter().collect(),
     })
-}
-
-/// Take out of `bindings` the tests of `run`'s suite that the source withdraws.
-///
-/// `run` is the suite's newest, so an earlier failure of such a test ends here.
-/// One that fails in `run` itself and still names the criterion stays.
-#[implements("FR-030-AC-46")]
-fn drop_withdrawn(
-    bindings: &mut Vec<Binding>,
-    run: &RunRecord,
-    state: &SourceState,
-    join: &ObligationJoin<'_>,
-) {
-    let still_fails = |test: &UnbackedTest| {
-        run.entries.iter().any(|entry| {
-            entry.symbol.as_str() == test.symbol
-                && matches!(entry.outcome, Outcome::Fail | Outcome::Error)
-                && join.obligations_of(entry).contains(&*test.obligation)
-        })
-    };
-    let mut withdrawn = count(bindings.clone(), std::slice::from_ref(run), state).unbacked;
-    withdrawn.retain(|test| test.reason.is_withdrawn() && !still_fails(test));
-    for test in withdrawn {
-        let is_kept = |symbol: &SymbolId| symbol.as_str() != test.symbol;
-        bindings.retain_mut(|binding| {
-            if binding.suite != run.suite || binding.obligation.as_str() != test.obligation {
-                return true;
-            }
-            binding.symbols.retain(is_kept);
-            binding.origins.retain(|symbol, _| is_kept(symbol));
-            !binding.symbols.is_empty()
-        });
-    }
 }
 
 /// What a run's entries say about today's obligations.

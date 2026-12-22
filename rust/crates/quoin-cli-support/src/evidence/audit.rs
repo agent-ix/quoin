@@ -75,8 +75,6 @@ pub struct Audited {
     /// The store's whole host input, used by the FR-153 evidence bridge, with the
     /// counted bindings and `unbacked_tests`.
     pub store_inputs: serde_json::Value,
-    /// Every stored test that the source no longer backs (FR-032-AC-32).
-    pub unbacked_tests: Vec<UnbackedTest>,
 }
 
 /// What [`assemble`] produced.
@@ -217,7 +215,7 @@ fn assemble_with_operation(
         return Ok(Assembly::Declined(catalog));
     }
     let with_trace_ids = coverage_operation == "quire.design_matrix";
-    let unbacked_tests = count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
+    count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
     let independence = independence_assessments(&policy, &bindings)?;
@@ -229,7 +227,7 @@ fn assemble_with_operation(
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
-        "unbackedTests": unbacked_tests,
+        "unbackedTests": field(&store.payload, "unbacked_tests")?,
         "runs": runs,
         "runHistory": history,
         "scans": scans,
@@ -266,13 +264,13 @@ fn assemble_with_operation(
         audit_input: field(&request, "input")?,
         response: audited,
         store_inputs: store.payload,
-        unbacked_tests,
     })))
 }
 
 /// Put the counted bindings of FR-030 in the place of the stored ones in an
 /// `evidence.audit_inputs` payload, and the tests that the source no longer
-/// backs beside them as `unbacked_tests`, which it also returns.
+/// backs beside them as `unbacked_tests`. `stored_bindings` holds the counted tests
+/// that the store itself binds.
 ///
 /// `coverage` is the Quire payload that names the source's tests. With
 /// `with_trace_ids` the newest runs' trace ids count as bindings too, which only
@@ -286,22 +284,27 @@ pub fn count_stored(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     with_trace_ids: bool,
-) -> Result<Vec<UnbackedTest>, String> {
+) -> Result<(), String> {
     let malformed =
         |error| format!("evidence.audit_inputs bindings or runs are malformed: {error}");
     let mut bindings: Vec<Binding> =
         serde_json::from_value(field(store, "bindings")?).map_err(malformed)?;
     let runs: Vec<RunRecord> = serde_json::from_value(field(store, "runs")?).map_err(malformed)?;
+    let source = source_state(coverage)?;
+    // Qualification judges the stored tests only: a trace id of a run does not
+    // answer a question that the recording left open (FR-276-AC-20).
+    let stored = count(bindings.clone(), &runs, &source).bindings;
     if with_trace_ids {
         bindings = trace_bindings(bindings, &runs, &field(coverage, "obligations")?);
     }
-    let counted = count(bindings, &runs, &source_state(coverage)?);
+    let counted = count(bindings, &runs, &source);
     if let Some(store) = store.as_object_mut() {
         store.insert("bindings".to_owned(), serde_json::json!(counted.bindings));
+        store.insert("stored_bindings".to_owned(), serde_json::json!(stored));
         let unbacked = serde_json::json!(counted.unbacked);
         store.insert("unbacked_tests".to_owned(), unbacked);
     }
-    Ok(counted.unbacked)
+    Ok(())
 }
 
 /// Add in-memory matrix bindings for criterion ids carried by retained runs. An
@@ -1003,7 +1006,7 @@ mod tests {
             }
             .expect("a built matrix");
             let output = serde_json::from_value(matrix.clone()).expect("a matrix output");
-            let markdown = quoin_assurance::matrix::render_markdown(&output);
+            let markdown = quoin_assurance::matrix::render_markdown(&output, &[]);
             (json, text, codes, matrix, markdown)
         };
 

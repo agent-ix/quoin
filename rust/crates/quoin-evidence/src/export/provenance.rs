@@ -299,7 +299,13 @@ fn parse_subjects(values: Vec<Value>) -> Result<BTreeSet<ProvenanceSubject>, Pro
 /// remain in signed provenance but are not Test Result obligations. A row or
 /// criterion without an id, `static_status` or method refuses. Beside them, the
 /// tests that the matrix names for each criterion.
-#[implements("FR-185-AC-10", "FR-185-AC-13", "FR-185-AC-14", "FR-186-AC-6")]
+#[implements(
+    "FR-185-AC-10",
+    "FR-185-AC-13",
+    "FR-185-AC-14",
+    "FR-185-AC-16",
+    "FR-186-AC-6"
+)]
 fn active_criteria(rows: &[Value]) -> Result<(BTreeSet<String>, SourceState), ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
     let mut required = BTreeSet::new();
@@ -326,8 +332,12 @@ fn active_criteria(rows: &[Value]) -> Result<(BTreeSet<String>, SourceState), Pr
             if status != "retired" && method == "Test" {
                 required.insert(id.to_owned());
             }
-            let binders = criterion.get("binders").and_then(Value::as_array);
-            for binder in binders.into_iter().flatten() {
+            let list = |name: &str| criterion.get(name).and_then(Value::as_array);
+            let named = list("test_case_binders");
+            if named.is_none() {
+                source.set_partial(id);
+            }
+            for binder in list("binders").into_iter().chain(named).flatten() {
                 let text = |name: &str| binder.get(name).and_then(Value::as_str);
                 if let (Some(path), Some(test)) = (text("path"), text("qualified_name")) {
                     source.add_carrier(id, path, test);

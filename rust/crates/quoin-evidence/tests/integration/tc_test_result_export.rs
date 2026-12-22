@@ -515,6 +515,24 @@ fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     ));
 }
 
+/// A signed matrix that does not say which tests carry a test case id cannot
+/// withdraw a tagged test; one that says so can.
+#[trace("FR-185-AC-14", "FR-185-AC-16")]
+#[test]
+fn a_matrix_without_all_carriers_leaves_a_tagged_test_undecided() {
+    let full = required(&["FR-9-AC-1"]);
+    let (mut bindings, runs) = passing_pair();
+    bindings[0].origins = [(SymbolId::new("ok"), SymbolOrigin::Tagged)].into();
+    let mut partial = SourceState::default();
+    partial.set_partial("FR-9-AC-1");
+    let mut other = SourceState::default();
+    other.set_partial("FR-9-AC-2");
+    for (source, expected) in [(&partial, TestResult::Warned), (&other, TestResult::Failed)] {
+        let statement = build_statement(subject(), &bindings, &runs, scope(&full, source)).unwrap();
+        assert_eq!(statement.predicate.result, expected, "{source:?}");
+    }
+}
+
 /// The signed matrix is the source of the export: a test it no longer names is
 /// failed or warned by the origin that was stored, and a failure stays failed.
 #[trace("FR-185-AC-14")]

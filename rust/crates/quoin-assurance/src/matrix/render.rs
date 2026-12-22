@@ -13,17 +13,11 @@ use super::{EvidenceDetail, MatrixCriterion, MatrixOutput, MatrixRequirement, UN
 /// Render the matrix as markdown.
 ///
 /// One `##` section per requirement, in the payload's order, each holding one
-/// table. An empty matrix renders its reason, never an empty table.
+/// table. An empty matrix renders its reason, never an empty table. Each
+/// criterion's detail names the tests in `unbacked`, which the source no longer
+/// backs and the matrix payload has no member for.
 #[must_use]
-pub fn render_markdown(matrix: &MatrixOutput) -> String {
-    render_markdown_with(matrix, &[])
-}
-
-/// [`render_markdown`], naming in each criterion's detail the stored tests that
-/// the source no longer backs. The matrix payload is closed and has no member
-/// for them.
-#[must_use]
-pub fn render_markdown_with(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> String {
+pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> String {
     let mut out = String::from("# Test Matrix\n");
     if let Some(code) = &matrix.recorded_failures_omitted {
         let _ = write!(

@@ -919,12 +919,78 @@ fn the_signed_matrix_and_not_the_working_tree_backs_a_test() {
     fs::remove_file(&test).expect("the test is deleted");
     assert_eq!(export(&named), before);
 
-    let bare =
-        json!({"id": "FR-1-AC-1", "static_status": "untagged", "method": "Test", "binders": []});
+    let bare = json!({
+        "id": "FR-1-AC-1", "static_status": "untagged", "method": "Test",
+        "binders": [], "test_case_binders": []
+    });
     let unnamed = write_provenance_with_criteria(&evidence, &[bare], &["suite-pass"], REVISION);
     let statement: Value = serde_json::from_slice(&export(&unnamed)).expect("JSON");
     assert_eq!(
         statement.pointer("/predicate/warnedTests"),
         Some(&json!(["FR-1-AC-1"]))
     );
+}
+
+/// A test that carries a test case id of the criterion's row passes when the
+/// signed matrix names it, fails when a complete matrix does not, and is warned
+/// when the matrix was signed before the member existed.
+#[trace("FR-185-AC-14", "FR-185-AC-16")]
+#[test]
+fn a_signed_matrix_with_and_without_the_test_case_binders() {
+    let (root, subject, evidence) = all_passing();
+    let store = evidence.join("bindings.json");
+    let mut bindings: Value =
+        serde_json::from_slice(&fs::read(&store).expect("the store")).expect("JSON");
+    for binding in bindings
+        .get_mut("bindings")
+        .and_then(Value::as_array_mut)
+        .expect("bindings")
+    {
+        let symbols = binding
+            .get("symbols")
+            .and_then(Value::as_array)
+            .expect("symbols")
+            .clone();
+        let origins = symbols
+            .iter()
+            .map(|symbol| (symbol.as_str().expect("a name").to_owned(), json!("tagged")))
+            .collect::<serde_json::Map<_, _>>();
+        let binding = binding.as_object_mut().expect("a binding");
+        binding.insert("origins".to_owned(), Value::Object(origins));
+    }
+    fs::write(&store, bindings.to_string()).expect("the store");
+    let named = json!([{
+        "path": "tests/a.rs", "line": 1, "column": 1, "qualified_name": "pass",
+        "kind": "test_function", "ignored": false
+    }]);
+    for (member, list) in [
+        (Some(named), "passedTests"),
+        (Some(json!([])), "failedTests"),
+        (None, "warnedTests"),
+    ] {
+        let mut criterion = json!({
+            "id": "FR-1-AC-1", "static_status": "untagged", "method": "Test", "binders": []
+        });
+        if let Some(member) = member {
+            let fields = criterion.as_object_mut().expect("a criterion");
+            fields.insert("test_case_binders".to_owned(), member);
+        }
+        let provenance =
+            write_provenance_with_criteria(&evidence, &[criterion], &["suite-pass"], REVISION);
+        let output = root.path().join("statement.json");
+        let result = invoke_with(&subject, &output, &evidence, &provenance);
+        assert_eq!(result.status.code(), Some(0), "{list}");
+        let statement: Value =
+            serde_json::from_slice(&fs::read(&output).expect("statement")).expect("JSON");
+        for each in ["passedTests", "failedTests", "warnedTests"] {
+            let expected = if each == list {
+                json!(["FR-1-AC-1"])
+            } else {
+                json!([])
+            };
+            let stated = statement.pointer(&format!("/predicate/{each}"));
+            assert_eq!(stated, Some(&expected), "{list}: {each}");
+        }
+        fs::remove_file(&output).expect("remove");
+    }
 }

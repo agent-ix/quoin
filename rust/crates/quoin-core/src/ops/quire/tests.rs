@@ -121,6 +121,7 @@ impl QuireHost for FakeEngine {
                 path: None,
             }],
             source_symbols: Vec::new(),
+            test_claims: Vec::new(),
             documents: Vec::new(),
         })
     }
@@ -143,6 +144,7 @@ impl QuireHost for FakeEngine {
                 report,
                 notices: Vec::new(),
                 source_symbols: Vec::new(),
+                test_claims: Vec::new(),
                 documents: self.snapshot.clone(),
             },
             properties: quoin_quire::properties::Outcome {
@@ -200,6 +202,7 @@ impl QuireHost for FakeEngine {
             }),
             notices: Vec::new(),
             source_symbols: Vec::new(),
+            test_claims: Vec::new(),
         })
     }
 
@@ -659,6 +662,7 @@ fn coverage_projects_the_engine_matrix_in_its_own_spelling() {
     let mut expected = serde_json::to_value(engine_matrix()).unwrap();
     for criterion in expected[0]["criteria"].as_array_mut().unwrap() {
         criterion.as_object_mut().unwrap().remove("statement");
+        criterion["test_case_binders"] = json!([]);
     }
     assert_eq!(payload(&response)["coverage_matrix"], expected);
     assert_eq!(

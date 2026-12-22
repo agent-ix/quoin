@@ -64,8 +64,11 @@ pub enum SymbolOrigin {
     AbsentCriterionTagged,
     /// No such test was in the source, and no test carried the criterion.
     Absent,
-    /// The test was in the source at an earlier recording and not at this one.
+    /// The test was in the source at an earlier recording and not at this one. It
+    /// never carried the criterion's tag.
     Lost,
+    /// The same for a test that once carried the tag.
+    LostTagged,
 }
 
 /// One obligation bound to the evidence that discharges it.

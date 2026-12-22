@@ -63,6 +63,7 @@ use std::path::{Path, PathBuf};
 
 use ix_trace_rs::implements;
 use quoin_auditor::advise::PropertyShape;
+use quoin_evidence::join::ObligationJoin;
 use quoin_quire_types::{
     CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement,
     CoverageMatrixUnbackedClaim, Obligation,
@@ -81,6 +82,8 @@ pub use self::wire::{
     DocumentSnapshotRequest, FormalizationIdentity, MAX_REQUEST_BYTES, MAX_SCALAR_BYTES,
     PropertiesPayload, PropertiesRequest,
 };
+
+type TestCaseBinders = BTreeMap<String, Vec<CoverageMatrixBinder>>;
 
 /// Return the canonical `spec/` document contents loaded by Quire's walker.
 ///
@@ -179,13 +182,15 @@ fn coverage_payload(
     include_formalization_identities: bool,
 ) -> CoveragePayload {
     let report = &outcome.report;
+    let obligations: Vec<Obligation> = report.obligations.iter().map(obligation).collect();
+    let named = test_case_binders(&obligations, &outcome.test_claims);
     CoveragePayload {
-        obligations: report.obligations.iter().map(obligation).collect(),
+        obligations,
         diagnostics: report.diagnostics.iter().map(diagnostic).collect(),
         coverage_matrix: report
             .coverage_matrix
             .iter()
-            .map(matrix_requirement)
+            .map(|entry| matrix_requirement(entry, &named))
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
         unreadable_sources: unreadable_sources(&outcome.notices),
@@ -202,6 +207,26 @@ fn coverage_payload(
                 .collect()
         }),
     }
+}
+
+/// The tests that carry a test case id, by the criterion whose row names it. The
+/// mapping is the one that binds a run entry (FR-030-AC-15).
+#[implements("FR-030-AC-50")]
+fn test_case_binders(
+    obligations: &[Obligation],
+    claims: &[(String, CoverageMatrixBinder)],
+) -> TestCaseBinders {
+    let join = ObligationJoin::new(obligations, &[]);
+    let mut named = TestCaseBinders::new();
+    for (id, test) in claims {
+        for criterion in join.by_trace_id(id).into_iter().filter(|own| own != id) {
+            let tests = named.entry(criterion.to_owned()).or_default();
+            if !tests.contains(test) {
+                tests.push(test.clone());
+            }
+        }
+    }
+    named
 }
 
 #[implements("FR-030-AC-49")]
@@ -244,13 +269,27 @@ pub fn design_matrix(
                 map_error(&error, OP)
             }
         })?;
-    let coverage_matrix = outcome
+    let obligations: Vec<Obligation> = outcome.report.obligations.iter().map(obligation).collect();
+    let named = test_case_binders(&obligations, &outcome.test_claims);
+    let mut coverage_matrix = outcome
         .design_matrix
         .entries
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))?;
+    for criterion in coverage_matrix
+        .iter_mut()
+        .filter_map(|entry| entry.get_mut("criteria")?.as_array_mut())
+        .flatten()
+    {
+        let id = criterion.get("id").and_then(serde_json::Value::as_str);
+        let tests = id.and_then(|id| named.get(id)).cloned();
+        if let Some(criterion) = criterion.as_object_mut() {
+            let tests = serde_json::json!(tests.unwrap_or_default());
+            criterion.insert("test_case_binders".to_owned(), tests);
+        }
+    }
     let design_matrix_errors = outcome
         .design_matrix
         .errors
@@ -266,7 +305,7 @@ pub fn design_matrix(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))?;
     ok(&DesignMatrixPayload {
-        obligations: outcome.report.obligations.iter().map(obligation).collect(),
+        obligations,
         diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
         coverage_matrix,
         source_symbols: outcome.source_symbols,
@@ -387,21 +426,28 @@ fn diagnostic(source: &quoin_quire::model::CoverageDiagnostic) -> CoverageDiagno
 /// Project one engine `coverage_matrix` entry onto the reader quoin carries.
 fn matrix_requirement(
     source: &quoin_quire::model::CoverageMatrixRequirement,
+    named: &TestCaseBinders,
 ) -> CoverageMatrixRequirement {
     CoverageMatrixRequirement {
         document: source.document.clone(),
         carried: source.carried.clone(),
-        criteria: source.criteria.iter().map(matrix_criterion).collect(),
+        criteria: source
+            .criteria
+            .iter()
+            .map(|criterion| matrix_criterion(criterion, named))
+            .collect(),
     }
 }
 
 fn matrix_criterion(
     source: &quoin_quire::model::CoverageMatrixCriterion,
+    named: &TestCaseBinders,
 ) -> CoverageMatrixCriterion {
     CoverageMatrixCriterion {
         id: source.id.clone(),
         method: source.method.clone(),
         binders: source.binders.iter().map(matrix_binder).collect(),
+        test_case_binders: Some(named.get(&source.id).cloned().unwrap_or_default()),
         identity: source
             .identity
             .as_ref()

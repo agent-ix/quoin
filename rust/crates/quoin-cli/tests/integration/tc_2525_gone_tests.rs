@@ -25,19 +25,33 @@ const RENAMED: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn renamed() {}\n";
 const TWO: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn works() {}\n#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
 const TWO_WITHOUT_WORKS: &str = "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn other() {}\n";
 const OTHER_ONLY: &str = "#[test]\nfn unrelated() {}\n";
+const RENAMED_BESIDE_WORKS: &str =
+    "#[trace(\"FR-001-AC-1\")]\n#[test]\nfn renamed() {}\n#[test]\nfn works() {}\n";
+const CASE_TAGGED: &str = "#[trace(\"TC-001\")]\n#[test]\nfn works() {}\n";
+const CASE_ON_ANOTHER: &str =
+    "#[test]\nfn works() {}\n#[trace(\"TC-001\")]\n#[test]\nfn never_run() {}\n";
+const CASE_ROW: &str = "(TC-001)";
 
 const TAG_REMOVED: &str = "SUITE-1:works is withdrawn: the test no longer carries";
 const TEST_REMOVED: &str = "SUITE-1:works is withdrawn: the test is no longer in the source";
 const LOST: &str = "SUITE-1:works is not evaluated: the test left the source before its result";
+const LOST_REMEDY: &str =
+    "; record a run without it, or give it the tag and a name that is in the source";
 const NOT_RECORDED: &str = "SUITE-1:works is not evaluated: the store does not say";
 const UNREADABLE: &str = "SUITE-1:works is not evaluated: the test was not found and";
 const FAILED_WITHOUT_TAG: &str = "SUITE-1:works failed and stays until its suite is recorded";
 const BOUND: &str = "bound by SUITE-1 (run 2026-12-22T00:00:01Z)";
+const BOUND_BY_2: &str = "bound by SUITE-1 (run 2026-12-22T00:00:02Z)";
+const BOUND_BY_3: &str = "bound by SUITE-1 (run 2026-12-22T00:00:03Z)";
+const NO_EVIDENCE: &str = "undischarged: no evidence is bound to FR-001-AC-1 |";
 
 /// One thing that happens to the repository.
+#[derive(Clone, Copy)]
 enum Step {
     /// `tests/a.rs` holds this text.
     Source(&'static str),
+    /// The criterion's row states this verification method.
+    Row(&'static str),
     /// `tests/a.rs` moves to `tests/b.rs`.
     Move,
     /// `tests/a.rs` is deleted.
@@ -47,15 +61,23 @@ enum Step {
     /// The suite is recorded at this second with these results, each of which
     /// names the criterion.
     Record(u32, &'static [(&'static str, &'static str)]),
+    /// The same, with results that name the test case and not the criterion.
+    RecordCase(u32, &'static [(&'static str, &'static str)]),
+    /// The same, with results that name neither.
+    RecordBare(u32, &'static [(&'static str, &'static str)]),
     /// The same for a second suite.
     Other(u32, &'static [(&'static str, &'static str)]),
     /// The stored origins are dropped, as in a store of an earlier version.
     ForgetOrigins,
 }
-use Step::{Delete, ForgetOrigins, Garble, Move, Other, Record, Source};
+use Step::{
+    Delete, ForgetOrigins, Garble, Move, Other, Record, RecordBare, RecordCase, Row, Source,
+};
 
 const PASS: &[(&str, &str)] = &[("works", "pass")];
 const FAIL: &[(&str, &str)] = &[("works", "fail")];
+const OTHER_PASS: &[(&str, &str)] = &[("other", "pass")];
+const UNRELATED: &[(&str, &str)] = &[("unrelated", "skip")];
 
 struct Story {
     name: &'static str,
@@ -247,12 +269,176 @@ const STORIES: &[Story] = &[
         status: "undischarged",
         detail: NOT_RECORDED,
     },
+    Story {
+        name: "tag removed, old results recorded as a new run",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(UNTAGGED),
+            Record(2, PASS),
+        ],
+        status: "undischarged",
+        detail: TAG_REMOVED,
+    },
+    Story {
+        name: "lost, then an untagged test takes the old name",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(RENAMED),
+            Record(2, PASS),
+            Source(RENAMED_BESIDE_WORKS),
+            Record(3, PASS),
+        ],
+        status: "undischarged",
+        detail: TAG_REMOVED,
+    },
+    Story {
+        name: "never tagged, recorded without it, restored and recorded again",
+        steps: &[
+            Source(UNTAGGED),
+            Record(1, PASS),
+            Source(OTHER_ONLY),
+            Record(2, PASS),
+            Source(UNTAGGED),
+            Record(3, PASS),
+        ],
+        status: "bound",
+        detail: BOUND_BY_3,
+    },
+    Story {
+        name: "a tagged test became a generated one",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(OTHER_ONLY),
+            Record(2, PASS),
+            Record(3, PASS),
+        ],
+        status: "undischarged",
+        detail: LOST_REMEDY,
+    },
+    Story {
+        name: "old store, failing, deleted and recorded without it",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Record(2, FAIL),
+            ForgetOrigins,
+            Source(OTHER_ONLY),
+            RecordBare(3, UNRELATED),
+        ],
+        status: "no run evidence",
+        detail: NO_EVIDENCE,
+    },
+    Story {
+        name: "old store, tag removed and recorded without the criterion",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            ForgetOrigins,
+            Source(UNTAGGED),
+            RecordBare(2, PASS),
+        ],
+        status: "no run evidence",
+        detail: NO_EVIDENCE,
+    },
+    Story {
+        name: "stated limit: a test that left the store is judged as new",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(RENAMED),
+            Record(2, &[("renamed", "pass")]),
+            Record(3, PASS),
+        ],
+        status: "bound",
+        detail: BOUND_BY_3,
+    },
+    Story {
+        name: "a partial recording does not hold the only test",
+        steps: &[Source(TAGGED), Record(1, PASS), Record(2, UNRELATED)],
+        status: "suspect",
+        detail: "vacuous-evidence",
+    },
+    Story {
+        name: "test case tag kept",
+        steps: &[Row(CASE_ROW), Source(CASE_TAGGED), RecordCase(1, PASS)],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "test case tag removed",
+        steps: &[
+            Row(CASE_ROW),
+            Source(CASE_TAGGED),
+            RecordCase(1, PASS),
+            Source(UNTAGGED),
+        ],
+        status: "undischarged",
+        detail: TAG_REMOVED,
+    },
+    Story {
+        name: "test case tag moved to a test that never ran",
+        steps: &[
+            Row(CASE_ROW),
+            Source(CASE_TAGGED),
+            RecordCase(1, PASS),
+            Source(CASE_ON_ANOTHER),
+        ],
+        status: "undischarged",
+        detail: TAG_REMOVED,
+    },
+    Story {
+        name: "test case tag, test deleted",
+        steps: &[
+            Row(CASE_ROW),
+            Source(CASE_TAGGED),
+            RecordCase(1, PASS),
+            Delete,
+        ],
+        status: "undischarged",
+        detail: TEST_REMOVED,
+    },
+    Story {
+        name: "old store, test case tag kept",
+        steps: &[
+            Row(CASE_ROW),
+            Source(CASE_TAGGED),
+            RecordCase(1, PASS),
+            ForgetOrigins,
+        ],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "old store, reported name is not in the source",
+        steps: &[
+            Source(TAGGED),
+            Record(1, &[("alarm-crate::alarm::works", "pass")]),
+            ForgetOrigins,
+        ],
+        status: "undischarged",
+        detail: "SUITE-1:alarm-crate::alarm::works is not evaluated: the store does not say",
+    },
+    Story {
+        name: "old store, reported name is not in the source, recorded once more",
+        steps: &[
+            Source(TAGGED),
+            Record(1, &[("alarm-crate::alarm::works", "pass")]),
+            ForgetOrigins,
+            Record(2, &[("alarm-crate::alarm::works", "pass")]),
+        ],
+        status: "bound",
+        detail: BOUND_BY_2,
+    },
 ];
 
-fn record(fixture: &Fixture, suite: &str, second: u32, results: &[(&str, &str)]) {
+/// Record `results`, each of which names `ids`.
+fn record(fixture: &Fixture, suite: &str, second: u32, ids: &[&str], results: &[(&str, &str)]) {
     let entries: Vec<Value> = results
         .iter()
-        .map(|(symbol, outcome)| json!({"symbol": symbol, "outcome": outcome, "traceIds": [ID]}))
+        .map(|(symbol, outcome)| json!({"symbol": symbol, "outcome": outcome, "traceIds": ids}))
         .collect();
     let results = json!({ "entries": entries }).to_string();
     fixture.record(suite, second, ["entries", "t 1.0.0"], &results, &[]);
@@ -263,6 +449,7 @@ fn play(steps: &[Step]) -> Fixture {
     let fixture = Fixture::new();
     let tests = fixture.repo.path().join("tests");
     let file = tests.join("a.rs");
+    let spec = fixture.repo.path().join("spec/FR-001.md");
     let store = fixture.repo.path().join("spec/evidence/bindings.json");
     for step in steps {
         match step {
@@ -270,8 +457,20 @@ fn play(steps: &[Step]) -> Fixture {
             Move => fs::rename(&file, tests.join("b.rs")).unwrap(),
             Delete => fs::remove_file(&file).unwrap(),
             Garble => fs::write(&file, b"fn works() {} // \xff\xfe\n").unwrap(),
-            Record(second, results) => record(&fixture, "SUITE-1", *second, results),
-            Other(second, results) => record(&fixture, "SUITE-2", *second, results),
+            Record(second, results) => record(&fixture, "SUITE-1", *second, &[ID], results),
+            RecordCase(second, results) => {
+                record(&fixture, "SUITE-1", *second, &["TC-001"], results);
+            }
+            RecordBare(second, results) => record(&fixture, "SUITE-1", *second, &[], results),
+            Other(second, results) => record(&fixture, "SUITE-2", *second, &[ID], results),
+            Row(method) => {
+                let text = fs::read_to_string(&spec).unwrap();
+                fs::write(
+                    &spec,
+                    text.replace("It works. |  |", &format!("It works. | {method} |")),
+                )
+                .unwrap();
+            }
             ForgetOrigins => {
                 let mut stored: Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
                 stored["bindings"][0]
@@ -301,6 +500,7 @@ fn matrix(fixture: &Fixture) -> (Value, String) {
 #[trace(
     "FR-030-AC-46",
     "FR-030-AC-47",
+    "FR-030-AC-50",
     "FR-032-AC-32",
     "FR-032-AC-33",
     "FR-032-AC-34",
@@ -444,4 +644,87 @@ fn the_audit_lists_each_test_that_does_not_count() {
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains(NOT_RECORDED), "{text}");
+}
+
+/// A test that left the store is not named any more, and a criterion without
+/// evidence is not better than one that is not evaluated.
+#[trace("FR-030-AC-46", "FR-032-AC-32", "FR-032-AC-33")]
+#[test]
+fn no_evidence_is_not_better_than_evidence_that_is_not_evaluated() {
+    let strict = |fixture: &Fixture| {
+        let output = fixture.quoin(&["evidence", "audit", "--module", ".", "--strict"]);
+        output.status.code()
+    };
+    for later in [UNTAGGED, RENAMED, OTHER_ONLY] {
+        let old = [Source(TAGGED), Record(1, PASS), ForgetOrigins];
+        let undecided = play(&[&old[..], &[Source(later)]].concat());
+        assert_eq!(matrix(&undecided).0["evidence_status"], "undischarged");
+        assert_eq!(strict(&undecided), Some(1));
+
+        let left = play(&[&old[..], &[Source(later), RecordBare(2, UNRELATED)]].concat());
+        let (criterion, text) = matrix(&left);
+        assert_eq!(criterion["evidence_status"], "no run evidence", "{text}");
+        assert!(!text.contains("works"), "{text}");
+        assert_eq!(strict(&left), Some(1));
+        let report = left.json();
+        assert_eq!(report["healthy"], json!([]));
+        assert_eq!(report["findings"][0]["kind"], "undischarged");
+        assert!(report.get("unbackedTests").is_none(), "{report}");
+    }
+
+    let kept = [
+        Source(TWO),
+        Record(1, &[("works", "pass"), ("other", "pass")]),
+    ];
+    let next = [
+        ForgetOrigins,
+        Source(TWO_WITHOUT_WORKS),
+        Record(2, OTHER_PASS),
+    ];
+    let (criterion, text) = matrix(&play(&[&kept[..], &next].concat()));
+    assert_eq!(criterion["evidence_status"], "bound", "{text}");
+    assert!(!text.contains("works"), "{text}");
+}
+
+/// Running the suite again is named only where it helps.
+#[trace("FR-032-AC-32")]
+#[test]
+fn a_remedy_is_named_only_where_it_works() {
+    let again = "run the suite again";
+    let old = play(&[Source(UNTAGGED), Record(1, PASS), ForgetOrigins]);
+    assert!(matrix(&old).1.contains(again));
+    for steps in [
+        &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(OTHER_ONLY),
+            Record(2, PASS),
+        ][..],
+        &[Source(TAGGED), Record(1, PASS), Garble],
+        &[Source(TAGGED), Record(1, PASS), Delete],
+    ] {
+        let text = matrix(&play(steps)).1;
+        assert!(!text.contains(again), "{text}");
+    }
+}
+
+/// The matrix names the tests that carry a test case id apart from `binders`,
+/// which stays as Quire gives it, and so does the static status.
+#[trace("FR-030-AC-50", "FR-115-AC-32")]
+#[test]
+fn the_matrix_names_the_tests_that_carry_a_test_case_id() {
+    let named = matrix(&play(&[Row(CASE_ROW), Source(CASE_TAGGED)])).0;
+    let tests = named["test_case_binders"].as_array().unwrap();
+    assert_eq!(tests.len(), 1, "{named}");
+    assert_eq!(tests[0]["qualified_name"], "works");
+    assert_eq!(tests[0]["path"], "tests/a.rs");
+
+    let without = matrix(&play(&[Row(CASE_ROW), Source(UNTAGGED)])).0;
+    assert_eq!(without["test_case_binders"], json!([]));
+    for member in ["binders", "static_status"] {
+        assert_eq!(named[member], without[member], "{member}");
+    }
+    let direct = matrix(&play(&[Source(TAGGED)])).0;
+    assert_eq!(direct["test_case_binders"], json!([]));
+    assert_eq!(direct["binders"][0]["qualified_name"], "works");
 }

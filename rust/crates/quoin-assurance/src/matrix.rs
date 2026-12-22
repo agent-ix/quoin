@@ -26,7 +26,7 @@ use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixUnbackedClaim, Targe
 use serde::{Deserialize, Serialize};
 
 mod render;
-pub use self::render::{design_cell, render_markdown, render_markdown_with};
+pub use self::render::{design_cell, render_markdown};
 
 /// The `matrix.build` request: the three inputs, supplied whole.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -192,6 +192,9 @@ pub struct MatrixCoverageCriterion {
     pub method: Option<String>,
     /// Quire's binding test symbols.
     pub binders: Vec<CoverageMatrixBinder>,
+    /// The tests that carry the id of a test case the criterion's row names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_case_binders: Option<Vec<CoverageMatrixBinder>>,
     /// The exact native selected identity when the upstream payload carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<TargetLocus>,
@@ -262,6 +265,10 @@ pub struct MatrixCriterion {
     pub static_status: String,
     /// quire's binders, verbatim.
     pub binders: Vec<CoverageMatrixBinder>,
+    /// The tests that carry the id of a test case the criterion's row names,
+    /// verbatim; omitted when the input does not have the member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_case_binders: Option<Vec<CoverageMatrixBinder>>,
     /// Quire's diagnostic-only source claims with no matrix backing, verbatim.
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -895,6 +902,7 @@ fn add_criterion(
             method: criterion.method.clone(),
             static_status: criterion.status.clone(),
             binders: criterion.binders.clone(),
+            test_case_binders: criterion.test_case_binders.clone(),
             unbacked_claims: criterion.unbacked_claims.clone(),
             class: classes
                 .and_then(|classes| classes.get(id))
