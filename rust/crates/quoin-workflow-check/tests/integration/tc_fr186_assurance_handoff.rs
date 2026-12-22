@@ -507,7 +507,13 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
         .filter(|identity| identity["role"] == "release_attester")
         .map(|identity| identity["ref"].as_str().expect("release attester ref"))
         .collect();
-    assert_eq!(release_attester_refs, [format!("refs/tags/{tooling_tag}")]);
+    let workflow_ref = attest["uses"]
+        .as_str()
+        .expect("pinned Engineering Assurance workflow")
+        .rsplit_once('@')
+        .map(|(_, reference)| reference)
+        .expect("workflow reference includes a ref");
+    assert_eq!(release_attester_refs, [format!("refs/tags/{workflow_ref}")]);
 
     let preparer = steps
         .iter()
