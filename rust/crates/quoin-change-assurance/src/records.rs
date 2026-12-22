@@ -21,7 +21,7 @@ use crate::model::record::{
     ChangeAssuranceRecord, DECISION_EVENT_KIND, SignedApprovalPolicy, normalize_record,
 };
 
-/// Derive the versioned Signet subject digest for one authorized external item.
+/// Derive the versioned external-authorization subject bytes for one item/proof.
 ///
 /// The committed value is the canonical JSON object containing protocol
 /// `quoin.external-authorization-subject/v1`, the entire canonical change
@@ -30,26 +30,28 @@ use crate::model::record::{
 /// circular dependency while retaining the record identity, revision,
 /// baseline references, governed scope, and every other change field.
 ///
-/// Returns `None` when the record has no external item with this item/proof
-/// pair and a linked authorization request ID.
+/// The item/proof pair must occur in the record's external configuration. The
+/// subject can be derived before `authorization_id` is written; Dossier checks
+/// that the reference is present and matches the signed request separately.
+///
+/// Returns `None` when the record has no matching external item/proof pair.
 ///
 /// # Errors
 ///
 /// As [`ChangeAssuranceRecord::to_json`] and [`quoin_store::canonical_bytes`].
 #[implements("FR-273-AC-8")]
-pub fn external_authorization_subject_digest(
+pub fn external_authorization_subject_bytes(
     record: &ChangeAssuranceRecord,
     item_id: &str,
     proof_id: &ProofId,
-) -> Result<Option<String>, ChangeAssuranceError> {
+) -> Result<Option<Vec<u8>>, ChangeAssuranceError> {
     let Some(configuration) = record.external_configuration.as_ref() else {
         return Ok(None);
     };
-    let linked = configuration.changes().iter().any(|change| {
-        change.item_id() == item_id
-            && change.proof_id() == proof_id
-            && change.authorization_id().is_some()
-    });
+    let linked = configuration
+        .changes()
+        .iter()
+        .any(|change| change.item_id() == item_id && change.proof_id() == proof_id);
     if !linked {
         return Ok(None);
     }
@@ -66,7 +68,25 @@ pub fn external_authorization_subject_digest(
         ("proof_id", JsonValue::string(proof_id.as_str())),
     ]);
     let bytes = canonical_bytes(&binding)?;
-    Ok(Some(record_digest(&bytes)))
+    Ok(Some(bytes))
+}
+
+/// Derive the versioned Signet subject digest for one external item/proof pair.
+///
+/// # Errors
+///
+/// As [`external_authorization_subject_bytes`].
+#[implements("FR-273-AC-8")]
+pub fn external_authorization_subject_digest(
+    record: &ChangeAssuranceRecord,
+    item_id: &str,
+    proof_id: &ProofId,
+) -> Result<Option<String>, ChangeAssuranceError> {
+    Ok(
+        external_authorization_subject_bytes(record, item_id, proof_id)?
+            .as_deref()
+            .map(record_digest),
+    )
 }
 use crate::verify::approval::judge_approval;
 

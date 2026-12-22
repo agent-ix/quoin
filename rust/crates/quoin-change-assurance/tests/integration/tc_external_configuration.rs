@@ -21,7 +21,8 @@ use quoin_change_assurance::records::record_bytes;
 use quoin_change_assurance::schemas::{CHANGE_ASSURANCE_RECORD_V2, VERIFICATION_RECEIPT_V2};
 use quoin_change_assurance::{
     Outcome, ProofId, Reason, RetainedChangeRecord, Subject, VerificationInput,
-    VerificationReceipt, external_authorization_subject_digest, prepare_change_record,
+    VerificationReceipt, external_authorization_subject_bytes,
+    external_authorization_subject_digest, prepare_change_record, read_change_record_json,
     record_digest, verify_change_assurance, verify_receipt,
 };
 use quoin_jsonschema::SchemaValidator;
@@ -61,10 +62,14 @@ fn check(input: &VerificationInput) -> VerificationReceipt {
 }
 
 fn validate_asset(asset: &str, instance: &Value) {
+    assert!(asset_is_valid(asset, instance), "{instance}");
+}
+
+fn asset_is_valid(asset: &str, instance: &Value) -> bool {
     let schema = serde_json::from_str(asset).unwrap();
     let validator =
         SchemaValidator::compile_vendored(Path::new("external.json"), &schema, &[]).unwrap();
-    assert!(validator.is_valid(instance), "{instance}");
+    validator.is_valid(instance)
 }
 
 const SCOPE: &str = "operator:equipment-a";
@@ -356,6 +361,12 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
 fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof() {
     let (mut input, mut observation) = with_item(false);
     let mut body = wire(input.record.document());
+    let unreferenced_record = prepare_change_record(&native(&body)).unwrap();
+    let proof_id = ProofId::parse("proof-1", Subject::Record, "proof_id").unwrap();
+    let subject_before_reference =
+        external_authorization_subject_bytes(&unreferenced_record, DEVICE, &proof_id)
+            .unwrap()
+            .unwrap();
     body["external_configuration"]["changes"][0]["authorization_id"] = json!("request-ot-42");
     let record = prepare_change_record(&native(&body)).unwrap();
     let bytes = record_bytes(&record).unwrap();
@@ -365,6 +376,15 @@ fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof()
         .and_then(|configuration| configuration.changes().first())
         .and_then(|change| change.authorization_id());
     assert_eq!(retained_authorization, Some("request-ot-42"));
+    let round_trip = read_change_record_json(&parse_strict_json(&bytes).unwrap()).unwrap();
+    assert_eq!(record_bytes(&round_trip).unwrap(), bytes);
+    assert_eq!(
+        external_authorization_subject_bytes(&record, DEVICE, &proof_id)
+            .unwrap()
+            .as_deref(),
+        Some(subject_before_reference.as_slice())
+    );
+    assert!(asset_is_valid(CHANGE_ASSURANCE_RECORD_V2, &body));
     input.record = RetainedChangeRecord::from_bytes(&bytes).unwrap();
     observation["record_digest"] = json!(input.record.digest());
     set_observation(&mut input, &observation);
@@ -382,9 +402,12 @@ fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof()
             prepare_change_record(&native(&invalid)).is_err(),
             "{invalid_id:?}"
         );
+        assert!(
+            !asset_is_valid(CHANGE_ASSURANCE_RECORD_V2, &invalid),
+            "{invalid_id:?}"
+        );
     }
 
-    let proof_id = ProofId::parse("proof-1", Subject::Record, "proof_id").unwrap();
     let subject = external_authorization_subject_digest(&record, DEVICE, &proof_id)
         .unwrap()
         .unwrap();
@@ -418,6 +441,103 @@ fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof()
             .unwrap()
             .is_none()
     );
+}
+
+#[trace("FR-273-AC-8")]
+#[test]
+fn authorization_subject_canonical_bytes_match_the_versioned_envelope() {
+    let mut body = wire(common::base_input().record.document());
+    body["review_workflow"]["signed_approval"] = json!({
+        "required": true,
+        "signature_kinds": ["ssh"],
+        "approvers": [],
+    });
+    body["external_configuration"] = json!({
+        "prior": {
+            "baseline_id": "operator:inventory",
+            "revision": 1,
+            "digest": format!("sha256:{}", "0".repeat(64)),
+        },
+        "candidate": {
+            "baseline_id": "operator:inventory",
+            "revision": 2,
+            "digest": format!("sha256:{}", "1".repeat(64)),
+        },
+        "changes": [{
+            "item_id": DEVICE,
+            "kind": "device_configuration",
+            "before_digest": format!("sha256:{}", "2".repeat(64)),
+            "after_digest": format!("sha256:{}", "3".repeat(64)),
+            "proof_id": "proof-1",
+        }],
+    });
+    let record = prepare_change_record(&native(&body)).unwrap();
+    let proof_id = ProofId::parse("proof-1", Subject::Record, "proof_id").unwrap();
+    let actual = external_authorization_subject_bytes(&record, DEVICE, &proof_id)
+        .unwrap()
+        .unwrap();
+    const EXPECTED: &str = concat!(
+        r#"{"item_id":"operator:device-a","proof_id":"proof-1","protocol":"quoin.external-authorization-subject/v1","record":{"definition":{"preservation_constraints":[],"proof_obligations":[{"command":{"argv":["cargo","test"],"working_directory":"."},"configuration_ref":"config/test.toml","evidence_kind":"Unit","obligation_ids":["FR-063-AC-1"],"proof_id":"proof-1","statement":"tests pass","tool_identity":"cargo"}],"requirements":[{"id":"FR-063","source_ids":["FR-063"],"statement":"record it"}],"unknowns":[]},"external_configuration":{"candidate":{"baseline_id":"operator:inventory","digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","revision":2},"changes":[{"after_digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","before_digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","item_id":"operator:device-a","kind":"device_configuration","proof_id":"proof-1"}],"prior":{"baseline_id":"operator:inventory","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","revision":1}},"impact_snapshot":{"completeness":"complete","gaps":[],"identity":"impact-1","revision":"1","truncated":false},"record_id":"change-1","record_type":"change_assurance","review_workflow":{"decision_event_kind":"change_assurance.review_decided","run_id":"run-1","signed_approval":{"approvers":[],"required":true,"signature_kinds":["ssh"]}},"revision":1,"schema_version":2,"source_connections":[{"kind":"requirement","path":"spec/functional/FR-063-change-assurance-record-integrity.md","revision":"1","source_id":"FR-063"}],"subject":{"base_revision":"abc123","repository":"agent-ix/quoin","scope":["src/evidence"]}}}"#
+    );
+    assert_eq!(actual, EXPECTED.as_bytes());
+}
+
+#[trace("FR-273-AC-8")]
+#[test]
+fn two_authorization_selections_in_one_record_have_distinct_subjects() {
+    let mut body = wire(common::base_input().record.document());
+    body["review_workflow"]["signed_approval"] = json!({
+        "required": true,
+        "signature_kinds": ["ssh"],
+        "approvers": [],
+    });
+    let mut second_proof = body["definition"]["proof_obligations"][0].clone();
+    second_proof["proof_id"] = json!("proof-2");
+    second_proof["statement"] = json!("verify a second item");
+    body["definition"]["proof_obligations"]
+        .as_array_mut()
+        .unwrap()
+        .push(second_proof);
+    body["external_configuration"] = json!({
+        "prior": {
+            "baseline_id": "operator:inventory",
+            "revision": 1,
+            "digest": format!("sha256:{}", "0".repeat(64)),
+        },
+        "candidate": {
+            "baseline_id": "operator:inventory",
+            "revision": 2,
+            "digest": format!("sha256:{}", "1".repeat(64)),
+        },
+        "changes": [
+            {
+                "item_id": DEVICE,
+                "kind": "device_configuration",
+                "before_digest": format!("sha256:{}", "2".repeat(64)),
+                "after_digest": format!("sha256:{}", "3".repeat(64)),
+                "proof_id": "proof-1",
+                "authorization_id": "request-1",
+            },
+            {
+                "item_id": OTHER,
+                "kind": "device_configuration",
+                "before_digest": format!("sha256:{}", "4".repeat(64)),
+                "after_digest": format!("sha256:{}", "5".repeat(64)),
+                "proof_id": "proof-2",
+                "authorization_id": "request-2",
+            },
+        ],
+    });
+    let record = prepare_change_record(&native(&body)).unwrap();
+    let first_proof = ProofId::parse("proof-1", Subject::Record, "proof_id").unwrap();
+    let second_proof = ProofId::parse("proof-2", Subject::Record, "proof_id").unwrap();
+    let first = external_authorization_subject_digest(&record, DEVICE, &first_proof)
+        .unwrap()
+        .unwrap();
+    let second = external_authorization_subject_digest(&record, OTHER, &second_proof)
+        .unwrap()
+        .unwrap();
+    assert_ne!(first, second);
 }
 
 fn add_proof_evidence(input: &mut VerificationInput, proof: &str, observation: &Value) {
