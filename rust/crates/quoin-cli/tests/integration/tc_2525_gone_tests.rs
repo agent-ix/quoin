@@ -329,7 +329,7 @@ const STORIES: &[Story] = &[
             RecordBare(3, UNRELATED),
         ],
         status: "no run evidence",
-        detail: NO_EVIDENCE,
+        detail: "undischarged: FR-001-AC-1 ran and failed, and no passing run is bound",
     },
     Story {
         name: "old store, tag removed and recorded without the criterion",
@@ -450,7 +450,6 @@ fn play(steps: &[Step]) -> Fixture {
     let tests = fixture.repo.path().join("tests");
     let file = tests.join("a.rs");
     let spec = fixture.repo.path().join("spec/FR-001.md");
-    let store = fixture.repo.path().join("spec/evidence/bindings.json");
     for step in steps {
         match step {
             Source(text) => fs::write(&file, text).unwrap(),
@@ -471,17 +470,20 @@ fn play(steps: &[Step]) -> Fixture {
                 )
                 .unwrap();
             }
-            ForgetOrigins => {
-                let mut stored: Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
-                stored["bindings"][0]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("origins");
-                fs::write(&store, stored.to_string()).unwrap();
-            }
+            ForgetOrigins => forget_origins(&fixture),
         }
     }
     fixture
+}
+
+fn forget_origins(fixture: &Fixture) {
+    let store = fixture.repo.path().join("spec/evidence/bindings.json");
+    let mut stored: Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
+    stored["bindings"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("origins");
+    fs::write(&store, stored.to_string()).unwrap();
 }
 
 /// The criterion of `quoin matrix --json`, and the text of `quoin matrix`.
@@ -727,4 +729,38 @@ fn the_matrix_names_the_tests_that_carry_a_test_case_id() {
     let direct = matrix(&play(&[Source(TAGGED)])).0;
     assert_eq!(direct["test_case_binders"], json!([]));
     assert_eq!(direct["binders"][0]["qualified_name"], "works");
+}
+
+/// A cargo-nextest report, as `quoin-suite-trace` annotates it, names a test by
+/// its binary and module path, which the source does not. After an update one new
+/// recording is enough, and the next one keeps it.
+#[trace("FR-030-AC-46", "FR-030-AC-47")]
+#[test]
+fn a_nextest_report_in_an_old_store_needs_one_new_recording() {
+    let report = r#"<testsuites name="nextest-run" tests="1" failures="0" errors="0"><testsuite name="alarm-crate" tests="1" disabled="0" errors="0" failures="0"><testcase name="alarm::works" classname="alarm-crate" time="0.004" file="tests/a.rs"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite></testsuites>"#;
+    let fixture = play(&[Source(TAGGED)]);
+    let record = |second| {
+        fixture.record(
+            "SUITE-1",
+            second,
+            ["junit", "cargo-nextest 0.9.100"],
+            report,
+            &[],
+        );
+        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+        matrix(&fixture)
+    };
+    assert_eq!(record(1).0["evidence_status"], "bound");
+    forget_origins(&fixture);
+    let (criterion, text) = matrix(&fixture);
+    assert_eq!(criterion["evidence_status"], "undischarged", "{text}");
+    assert!(
+        text.contains("alarm-crate::alarm::works is not evaluated"),
+        "{text}"
+    );
+    for second in [2, 3] {
+        let (criterion, text) = record(second);
+        assert_eq!(criterion["evidence_status"], "bound", "{text}");
+        assert!(!text.contains("not evaluated"), "{text}");
+    }
 }
