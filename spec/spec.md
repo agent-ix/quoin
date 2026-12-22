@@ -215,6 +215,11 @@ index; the files are authoritative.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
 - [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
+
+**Authorization policy analysis**
+
+- [FR-275](./functional/FR-275-generate-never-permits-questions-from-authored-policy-mappings.md) — generate stable never-permits questions from authored mappings.
+- [FR-276](./functional/FR-276-record-policy-analysis-results-as-evidence.md) — adapt analyzer question results into Quoin evidence.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.
@@ -319,6 +324,7 @@ index; the files are authoritative.
 - [NFR-029](./non-functional/NFR-029-self-contained-result-evidence.md) — a result artifact is interpretable without its source tree.
 - [NFR-032](./non-functional/NFR-032-differential-report-intake-is-bounded-and-deterministic.md) — differential report intake refuses input over `MAX_REPORT_BYTES` unparsed and is deterministic.
 - [NFR-033](./non-functional/NFR-033-analysis-counting-never-infers-a-binding.md) — counting an analysis result infers no binding and gives the same result in any record order.
+- [NFR-045](./non-functional/NFR-045-policy-analysis-evidence-preserves-verdicts.md) — preserve analyzer verdicts without turning failures or unknown output into passing evidence.
 
 ### Integration Tests
 
