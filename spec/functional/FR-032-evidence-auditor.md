@@ -65,9 +65,9 @@ audit tells the two apart without changing what counts as evidence:
 - A criterion with no binding and a standing failure keeps the `undischarged`
   finding. Its summary says that the criterion ran and failed and names each
   standing failure. "no evidence is bound" is kept for a criterion with none.
-- Every standing failure is also listed in the report's `recordedFailures`,
-  beside whatever the criterion's findings say. A passing clause or suite does
-  not hide the failure of another one. The list is information: it is no
+- Every standing failure in the runs the audit was given is also listed in the
+  report's `recordedFailures`, beside whatever the criterion's findings say. A
+  passing clause or suite does not hide the failure of another one. The list is information: it is no
   finding, it takes no criterion out of the healthy set and it moves no exit
   code.
 
@@ -96,6 +96,11 @@ What the store cannot tell, the audit cannot either:
 - **`quoin evidence gc` ends the memory of an earlier run.** It keeps the newest
   run of each suite and, of the others, only outcome counts, so a failure that
   stood only in a collected run is no longer named.
+- **A suite holding a run record that cannot be read is left out without a
+  notice.** The store serves neither its newest run nor its history
+  (FR-030-AC-29), so none of its failures is named, and nothing in the output
+  says that the suite was left out. An empty or absent `recordedFailures` therefore does not prove that no
+  failure stands.
 - **An entry that names no criterion names none here.** `cargo-mutants` writes
   no criterion id and reports source functions, not tests: its `fail` is a
   surviving mutant, not a failed criterion. `sbom` records only passes. A failing
@@ -118,8 +123,8 @@ What the store cannot tell, the audit cannot either:
   what to do; `stale-evidence` findings additionally carry an optional `cause`
   (`missing-run` or `failed-run`), omitted when not determined
 - The set of obligations whose evidence is healthy
-- `recordedFailures`: every standing failure as `{obligation, suite, symbol, outcome, timestamp}`, omitted when there is none
-- `recordedFailuresOmitted`: the reason code when the audit ran without the run history, omitted otherwise
+- `recordedFailures`: every standing failure in the runs the audit was given, as `{obligation, suite, symbol, outcome, timestamp}`, omitted when there is none
+- `recordedFailuresOmitted`: the reason code when the run history did not fit the audit request, omitted otherwise
 - Under `--strict`, a non-zero exit when any reported finding remains; and, when a class policy sets `gate: true` ([FR-160](./FR-160-per-class-evidence-floors.md)), a non-zero exit when a finding that policy caused remains
 
 ## Behavior
@@ -197,10 +202,10 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol, in another suite or, when both entries carry a path, at another path leaves it listed. When either entry carries no path, the symbol decides. | Test |
 | FR-032-AC-26 | A symbol with several standing failures is listed once per obligation and suite, with the latest of them; `error` is listed rather than `fail` at one instant; and the list is in obligation, suite and symbol order whatever order the runs are supplied in. | Test |
 | FR-032-AC-27 | `quoin evidence audit` prints standing failures in their own section, headed `Recorded failures (no effect on findings or exit code):`, and `--json` carries them as `recordedFailures`; both omit it when there is none. | Test |
-| FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, so the history does not grow with the number of runs; it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
+| FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, so the history does not grow with the number of runs; for suites whose runs can all be read, it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
 | FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
-| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure, give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the history was read. | Test |
+| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure, give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
 
 ## Dependencies
 

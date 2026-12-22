@@ -93,8 +93,8 @@ pub struct AuditReport {
     pub healthy: Vec<String>,
     /// Checks that could not run, sorted by obligation then check.
     pub unevaluated: Vec<UnevaluatedCheck>,
-    /// Every standing failure, sorted by obligation, suite and symbol; absent
-    /// from the wire when there is none.
+    /// Every standing failure in the runs the audit was given, sorted by
+    /// obligation, suite and symbol; absent from the wire when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recorded_failures: Vec<RecordedFailure>,
     /// Every member the producer wrote that this type does not declare —

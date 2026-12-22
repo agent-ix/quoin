@@ -221,8 +221,8 @@ pub struct MatrixOutput {
     /// empty, so a consumer can tell "nothing to show" from "all clear".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The audit's reason code when it ran without the run history, so its
-    /// findings name no recorded failure (FR-032-AC-31); absent otherwise.
+    /// The audit's reason code when the run history did not fit its request, so
+    /// its findings name no recorded failure (FR-032-AC-31); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recorded_failures_omitted: Option<String>,
     /// How many criteria state no software safety class (FR-160). Present

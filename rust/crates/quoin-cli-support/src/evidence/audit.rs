@@ -716,8 +716,8 @@ fn json_report(
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
     });
-    // Present only when a failure stands (FR-032-AC-27), or when the audit could
-    // not tell (FR-032-AC-31).
+    // Present only when a failure stands (FR-032-AC-27), or when the run
+    // history did not fit the request (FR-032-AC-31).
     for name in ["recordedFailures", "recordedFailuresOmitted"] {
         if let (Some(object), Some(member)) = (output.as_object_mut(), report.get(name)) {
             object.insert(name.to_owned(), member.clone());
