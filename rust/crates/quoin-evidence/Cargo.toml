@@ -55,3 +55,6 @@ schema = ["dep:schemars", "quoin-quire-types/schema"]
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+# On in the shipped binary, and what keeps the sign of an integer `-0`, which
+# the adapter tests feed in.
+serde_json = { workspace = true, features = ["arbitrary_precision"] }

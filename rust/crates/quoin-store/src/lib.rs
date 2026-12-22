@@ -57,6 +57,7 @@ pub mod trusted_git;
 pub use bounded_read::read_regular_file_bounded;
 pub use error::{StoreError, StoreErrorCode};
 pub use json::canonical::{canonical_bytes, canonicalize_jcs};
+pub use json::external::{drop_zero_sign, parse_external};
 pub use json::parse::{parse_strict_json, parse_strict_json_str};
 pub use json::pretty::{canonical_json, canonical_json_bytes};
 pub use json::value::{JsonNumber, JsonObject, JsonValue};

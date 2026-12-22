@@ -26,6 +26,7 @@ fn canonical_bytes_match_shared_owner_and_literal_vectors() -> Result<(), Box<dy
         ),
         (r#"{"2":2,"10":10}"#, r#"{"10":10,"2":2}"#),
         (r#"{"z":-0.0,"n":1e21}"#, r#"{"n":1e+21,"z":0}"#),
+        (r#"{"z":-0,"a":[-0]}"#, r#"{"a":[0],"z":0}"#),
     ];
     for (input, expected) in cases {
         let store = quoin_store::json::parse::parse_strict_json_str(input)?;

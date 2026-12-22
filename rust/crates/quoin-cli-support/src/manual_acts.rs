@@ -208,9 +208,10 @@ pub(crate) fn discover(
 
 /// The protocol a record states and the whole value, for a record that may not
 /// have this build's shape.
+#[implements("FR-116-AC-2", "FR-116-AC-17")]
 fn stated(file: &str, bytes: &[u8]) -> Result<(String, serde_json::Value), String> {
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|error| format!("cannot parse {file}: {error}"))?;
+    let value = quoin_store::parse_external(bytes)
+        .map_err(|error| format!("cannot parse {file}: {error}"))?;
     let protocol = value
         .get("protocol")
         .and_then(serde_json::Value::as_str)
@@ -911,6 +912,40 @@ mod tests {
         assert_eq!(only.signed.commit, None);
         assert!(matches!(only.signed.signer, Signer::Unavailable(_)));
         assert_eq!(only.material_current, [None]);
+    }
+
+    /// A record of a protocol this build does not read keeps the target it names
+    /// when that target states `-0`, so the obligation stays reported.
+    #[trace("FR-116-AC-2", "FR-116-AC-17")]
+    #[test]
+    fn an_unread_record_keeps_a_target_on_row_negative_zero() {
+        let target =
+            r#"{"source":"s","document":"d","id":"FR-1-AC-1","origin":"o","row":-0,"line":-0}"#;
+        let repo = tempfile::tempdir().expect("repository");
+        for (file, stored) in [
+            (
+                FILE,
+                format!(r#"{{"protocol":"other/v9","targets":[{{"target":{target}}}]}}"#),
+            ),
+            (
+                "spec/evidence/waivers/w.json",
+                format!(r#"{{"protocol":"other/v9","target":{target}}}"#),
+            ),
+        ] {
+            let path = repo.path().join(file);
+            fs::create_dir_all(path.parent().expect("directory")).expect("directory");
+            fs::write(path, stored).expect("record");
+        }
+        let (inspections, waivers) =
+            records_on_disk(repo.path().to_str().expect("path")).expect("records");
+        let inspected = &inspections[0].signed.record.targets;
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(
+            (inspected[0].target.row, inspected[0].target.line),
+            (Some(0), Some(0))
+        );
+        assert_eq!(waivers.len(), 1);
+        assert_eq!(waivers[0].record.obligation, "FR-1-AC-1");
     }
 
     /// Stored Inspection attestations and waivers, written out as the store

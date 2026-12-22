@@ -14,6 +14,7 @@
 //! already models it: the run envelope is the proof of execution, independent
 //! of whether anything was reported.
 
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::FindingResult;
@@ -26,8 +27,9 @@ use crate::types::Finding;
 ///
 /// Refuses input that is not JSON, a log with no `runs` array, and a log whose
 /// `runs` array is empty.
+#[implements("FR-034-AC-3")]
 pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
-    let log: Value = serde_json::from_str(raw)
+    let log = quoin_store::parse_external(raw.as_bytes())
         .map_err(|error| EvidenceError::adapter("sarif", format!("input is not JSON: {error}")))?;
     let runs = log.get("runs").and_then(Value::as_array).ok_or_else(|| {
         EvidenceError::adapter("sarif", "no `runs` array — expected a SARIF 2.1.0 log")
@@ -128,8 +130,9 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
 /// # Errors
 ///
 /// Refuses input that is not JSON and input with no `vulnerabilities` object.
+#[implements("FR-034-AC-6", "FR-034-AC-20")]
 pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
-    let report: Value = serde_json::from_str(raw).map_err(|error| {
+    let report = quoin_store::parse_external(raw.as_bytes()).map_err(|error| {
         EvidenceError::adapter("cargo-audit", format!("input is not JSON: {error}"))
     })?;
     let vulnerabilities = report.get("vulnerabilities").ok_or_else(|| {
@@ -390,6 +393,29 @@ mod tests {
         assert_eq!(result.findings[0].path.as_deref(), Some("p@1"));
         assert_eq!(result.findings[1].path.as_deref(), Some("q"));
         assert_eq!(result.findings[2].path, None);
+    }
+
+    /// A count of `-0` is a database of ZERO advisories, not an unstated count.
+    #[trace("FR-034-AC-6", "FR-034-AC-20")]
+    #[test]
+    fn a_negative_zero_advisory_count_is_a_count_of_zero() {
+        let result = parse_cargo_audit(
+            r#"{"database":{"advisory-count":-0},"vulnerabilities":{"list":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(result.rules_evaluated, Some(0));
+    }
+
+    /// A line of `-0` stays the line the result states.
+    #[trace("FR-034-AC-3")]
+    #[test]
+    fn a_negative_zero_start_line_is_line_zero() {
+        let result = parse_sarif(
+            r#"{"runs":[{"results":[{"ruleId":"r","locations":[
+                {"physicalLocation":{"region":{"startLine":-0}}}]}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(result.findings[0].line, Some(0));
     }
 
     /// Output that is not cargo-audit's, and text that is not JSON at all.
