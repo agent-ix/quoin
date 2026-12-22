@@ -17,7 +17,8 @@ pub enum Refusal {
     TooLong,
     /// The line is not UTF-8.
     NotText,
-    /// The line is no JSON value, or repeats a member.
+    /// The line is not exactly one JSON value, repeats a member or holds an
+    /// unpaired surrogate.
     Damaged,
     /// The event schema refuses the value.
     AgainstSchema,
@@ -34,7 +35,9 @@ impl std::fmt::Display for Refusal {
         formatter.write_str(match self {
             Self::TooLong => "the line is over the length limit",
             Self::NotText => "the line is not UTF-8",
-            Self::Damaged => "the line is no JSON value without a repeated member",
+            Self::Damaged => {
+                "the line is not one JSON object without a repeated member or an unpaired surrogate"
+            }
             Self::AgainstSchema => "the line is no numbered-monitor-event/v1",
             Self::NotWhole => "an integer is written with a fraction or an exponent, or as -0",
             Self::NoSuchTime => "a time names no real instant",

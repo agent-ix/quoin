@@ -10,6 +10,7 @@ use ix_trace_rs::implements;
 
 use super::{list_recorded_suites, read_runs};
 use crate::error::EvidenceError;
+use crate::monitoring::is_session_run;
 use crate::source::EvidenceSource;
 use crate::timestamp::parse_timestamp;
 use crate::types::{Outcome, RunEntry, RunRecord};
@@ -40,12 +41,20 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
     let mut found = AuditRuns::default();
     for suite in list_recorded_suites(source)? {
         let skipped_before = skipped.len();
-        let mut runs = read_runs(source, &suite, skipped)?;
+        let runs = read_runs(source, &suite, skipped)?;
         if skipped.len() != skipped_before {
             continue;
         }
-        found.failure_history.extend(failure_history(&runs));
-        found.newest.extend(runs.pop());
+        // A violation of a monitoring session is not ended by a later pass, and
+        // the audit is told about it with the sessions (FR-032-AC-33).
+        let mut history = failure_history(&runs);
+        history.retain(|run| !is_session_run(run));
+        found.failure_history.extend(history);
+        // A suite of sessions speaks through its newest session, also when
+        // another run was put into it.
+        let newest = runs.iter().rposition(is_session_run);
+        let newest = newest.unwrap_or(runs.len().saturating_sub(1));
+        found.newest.extend(runs.into_iter().nth(newest));
     }
     Ok(found)
 }

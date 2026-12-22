@@ -25,9 +25,10 @@ pub mod scores;
 
 mod failures;
 mod ladder;
+mod sessions;
 mod stale;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quoin_combinatorial::js;
 use quoin_evidence::types::{
@@ -49,6 +50,9 @@ use crate::error::AuditorError;
 
 /// What the loop reads, indexed once rather than per obligation.
 struct Indexed<'a> {
+    /// The obligations with a binding to any suite, retired ones included.
+    bound: BTreeSet<&'a str>,
+    /// The bindings to suites that a person has not retired.
     bindings_by_obligation: BTreeMap<&'a str, Vec<&'a Binding>>,
     runs_by_suite: BTreeMap<&'a str, &'a RunRecord>,
     scans_by_suite: BTreeMap<&'a str, &'a FindingRecord>,
@@ -71,7 +75,19 @@ impl<'a> Indexed<'a> {
         // Keying on the obligation alone was what let the second suite's
         // binding overwrite the first (agent-ix/quoin#102).
         let mut bindings_by_obligation: BTreeMap<&str, Vec<&Binding>> = BTreeMap::new();
+        let mut bound = BTreeSet::new();
         for binding in &input.bindings {
+            bound.insert(binding.obligation.as_str());
+            // A retired suite of monitoring sessions speaks for nothing
+            // (FR-280-AC-29).
+            if input
+                .monitoring
+                .iter()
+                .flat_map(|monitoring| &monitoring.retired)
+                .any(|suite| suite == binding.suite.as_str())
+            {
+                continue;
+            }
             bindings_by_obligation
                 .entry(binding.obligation.as_str())
                 .or_default()
@@ -110,6 +126,7 @@ impl<'a> Indexed<'a> {
                 .insert(requirement.obligation.as_str(), requirement.id.as_str());
         }
         Self {
+            bound,
             bindings_by_obligation,
             runs_by_suite,
             scans_by_suite,
@@ -122,7 +139,10 @@ impl<'a> Indexed<'a> {
             vacuous_suites: input.vacuous_scan_suites.clone().unwrap_or_default(),
             independence_by_obligation,
             class,
-            failures: failures::standing(input),
+            failures: sessions::with_open_violations(
+                failures::standing(input),
+                input.monitoring.as_ref(),
+            ),
         }
     }
 }
@@ -272,6 +292,15 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
             }
         }
         other.insert("independence".to_owned(), records);
+    }
+
+    // Not a declared member for the reason `independence` is not one.
+    if let Some(monitoring) = &input.monitoring {
+        other.insert(
+            "monitoringSessions".to_owned(),
+            serde_json::to_value(&monitoring.sessions)
+                .map_err(|error| AuditorError::report_not_serialisable(&error))?,
+        );
     }
 
     if let Some(report) = class_report {

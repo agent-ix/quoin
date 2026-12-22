@@ -9,12 +9,17 @@
 //! started, no clock is read, no file is touched, and no rule is evaluated: only
 //! `fsl monitor` decides whether a rule holds in a window, and the caller runs it.
 
+mod closing;
 mod contracts;
 mod document;
 mod event;
 mod moment;
+mod report;
 mod session;
+mod state;
+mod stored;
 
+pub use closing::{ClosedBy, Closing, Introduced, Listed, listed_sessions};
 pub use contracts::Contracts;
 pub use document::{
     Counts, GapRange, Gaps, ResultRefusal, ResultSchema, Rule, SessionIdentity, SessionResult,
@@ -22,9 +27,19 @@ pub use document::{
 };
 pub use event::Refusal;
 pub use moment::{Moment, Period};
+pub use report::{
+    MonitoringReport, MonitoringStop, RetirementReport, SessionFault, SessionReport,
+    ViolationReport, ViolationStanding, coverage_words, judge_sessions, outcome_words,
+};
 pub use session::{
     End, Findings, Judgement, Limit, LimitNote, Limits, Line, Plan, Refused, Session, Step, Window,
 };
+pub use state::{Fault, Standing, SuiteSessions, SuiteState, collectable, suite_states};
+pub use stored::{
+    OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions, is_session_run,
+    session_run, session_symbol, session_tool,
+};
+pub(crate) use stored::{differing_member, document_says_violation, entry_says_violation};
 
 use serde::{Deserialize, Serialize};
 

@@ -55,3 +55,7 @@ pub use trust::{
 /// change-assurance side; they are restated rather than shared because the two
 /// stores version independently and a single constant would couple them.
 pub const STORE_SCHEMA_VERSION: u32 = 1;
+
+/// The `schemaVersion` of the run of a monitoring session. A Quoin that knows
+/// no sessions refuses the record instead of misreading it (FR-280-AC-28).
+pub const SESSION_RUN_VERSION: u32 = 2;

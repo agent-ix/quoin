@@ -28,6 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use quoin_evidence::monitoring::StoredSessions;
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
     MockInjection, RunEntry, RunRecord, TrustAssessment, TrustTrigger,
@@ -389,6 +390,10 @@ pub enum RecordPayload {
     Run {
         /// Where it was written, as an **absolute** path.
         run_path: String,
+        /// Where the document of a monitoring session was written, as an
+        /// **absolute** path.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        document_path: Option<String>,
         /// Obligations bound for the first time, sorted.
         bound: Vec<ObligationId>,
         /// Trace ids matching no derived obligation, sorted.
@@ -616,4 +621,9 @@ pub struct AuditInputsPayload {
     pub independence: Vec<IndependenceAssessment>,
     /// Store paths that would not parse, named rather than counted.
     pub skipped: Vec<String>,
+    /// Every monitoring session, with what is wrong with one that is not
+    /// accepted (FR-280). Absent for a store without a session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<serde_json::Value>"))]
+    pub monitoring_sessions: Option<StoredSessions>,
 }

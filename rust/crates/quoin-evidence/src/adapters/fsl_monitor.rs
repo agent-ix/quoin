@@ -14,6 +14,7 @@ use quoin_store::{JsonValue, parse_strict_json_str};
 
 use super::{AdapterResult, UnrepresentedResult};
 use crate::error::EvidenceError;
+use crate::monitoring::SESSION_ADAPTER;
 use crate::types::{Outcome, RunEntry};
 
 const SUMMARY_FORMAT: &str = "filament.monitor-summary/1";
@@ -116,6 +117,19 @@ pub fn monitor_exit_status(categories: &[MonitorCategory]) -> Option<i32> {
 pub fn parse_summary_without_log(_output: &str) -> Result<AdapterResult, EvidenceError> {
     Err(refuse(
         "--log <file> is required to validate the monitor summary",
+    ))
+}
+
+/// Refuse the result document of a session as entries.
+///
+/// # Errors
+///
+/// Always: a session is stored as a run with its document, which the recorder
+/// writes, and the document names no criterion.
+pub fn parse_session_without_store(_document: &str) -> Result<AdapterResult, EvidenceError> {
+    Err(EvidenceError::adapter(
+        SESSION_ADAPTER,
+        "a session document is read only when it is recorded, with --suite, --timestamp and --discharges",
     ))
 }
 

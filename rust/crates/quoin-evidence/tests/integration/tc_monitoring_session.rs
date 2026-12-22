@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 use agent_ix_monitoring_contracts::{EXAMPLES, Example};
 use ix_trace_rs::trace;
 use quoin_evidence::monitoring::{
-    Counts, End, GapRange, Judgement, LARGEST, LISTED, Limit, LimitNote, Limits, Line, Reason,
-    Refusal, Session, SessionOutcome, Violation, Window,
+    Counts, End, GapRange, Judgement, LARGEST, LISTED, Limit, LimitNote, Limits, Line, Plan,
+    Reason, Refusal, Session, SessionOutcome, Violation, Window,
 };
 use serde_json::{Value, json};
 
@@ -483,6 +483,82 @@ fn tc_1555_029_a_session_without_an_event_gives_one_reason() {
         assert_eq!(ran.findings.outcome, SessionOutcome::Incomplete);
         assert_eq!(reasons(&ran), ["no_window"]);
     }
+}
+
+/// A strict reader refuses the escape wherever it stands, also in a member that
+/// the schema would refuse later.
+#[trace("FR-280-AC-4")]
+#[test]
+fn tc_1555_036_an_unpaired_surrogate_in_any_member_is_a_damaged_line() {
+    let mut stream = Stream::new();
+    let line = stream.access().text().lines().next().unwrap().to_owned();
+    let mut texts: Vec<String> = Vec::new();
+    for value in ["\"ward-records\"", "\"2026-03-02T08:00:00Z\""] {
+        assert!(line.contains(value));
+        texts.push(line.replacen(value, "\"\\ud800\"", 1));
+        texts.push(line.replacen(value, "\"\\udc00\"", 1));
+    }
+    // In a member that the schema does not know, in a name, and in a member of
+    // the observation.
+    texts.push(line.replacen('{', "{\"other\":\"\\ud800x\",", 1));
+    texts.push(line.replacen('{', "{\"\\ud800\":1,", 1));
+    texts.push(line.replacen(
+        "\"observation\":{",
+        "\"observation\":{\"other\":\"\\ud800\",",
+        1,
+    ));
+    for text in texts {
+        assert_ne!(text, line);
+        let ran = run(Stream::plan(), &text, &mut holds);
+        assert_eq!(ran.steps[0].refused.unwrap().refusal, Refusal::Damaged);
+        assert_eq!(reasons(&ran), ["event_refused", "no_window"]);
+    }
+}
+
+#[trace("FR-280-AC-4")]
+#[test]
+fn tc_1555_037_a_refused_close_cuts_the_stream_only_after_an_event() {
+    let unasked = || Plan {
+        asked: None,
+        ..Stream::plan()
+    };
+    let refused = |stream: &mut Stream| {
+        stream
+            .close()
+            .change("/time", json!("2026-02-30T08:00:00Z"));
+    };
+
+    let mut alone = Stream::new();
+    refused(&mut alone);
+    let ran = run(unasked(), &alone.text(), &mut holds);
+    assert_eq!(reasons(&ran), ["event_refused", "no_window"]);
+
+    let mut first = Stream::new();
+    refused(&mut first);
+    let ran = run(unasked(), &first.access().close().text(), &mut holds);
+    assert_eq!(reasons(&ran), ["event_refused"]);
+    assert_eq!(ran.findings.gaps.count, 0);
+
+    let mut after = Stream::new();
+    refused(after.access());
+    let ran = run(unasked(), &after.text(), &mut holds);
+    assert_eq!(reasons(&ran), ["event_refused", "stream_cut", "no_window"]);
+}
+
+#[trace("FR-280-AC-4")]
+#[test]
+fn tc_1555_038_the_last_line_break_makes_no_empty_line_and_an_empty_line_is_damaged() {
+    let mut stream = Stream::new();
+    let text = stream.access().close().text();
+    assert!(text.ends_with('\n'));
+    let plan = || Plan {
+        asked: None,
+        ..Stream::plan()
+    };
+    let ran = run(plan(), &text, &mut holds);
+    assert_eq!(ran.findings.outcome, SessionOutcome::Pass);
+    let ran = run(plan(), &format!("{text}\n"), &mut holds);
+    assert_eq!(reasons(&ran), ["event_refused"]);
 }
 
 #[trace("FR-280-AC-15")]

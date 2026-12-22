@@ -136,11 +136,16 @@ it. Otherwise the first window opens after `--from`, which is a `stream_cut`.
 - Quoin holds only a few lines that wait for the monitor. When the monitor is
   slower than the source, Quoin reads no further and the source waits on the
   pipe.
-- An empty line, a last line without a line break that is not a whole event,
-  text that is not UTF-8, an object that repeats a member, and a `time` that
-  names no real instant or has second 60 are each a damaged line
-  (`event_refused`). So is an integer written with a fraction or an exponent,
-  such as `41.0`, or as `-0`.
+- A line that is not exactly one JSON object in valid UTF-8 is a damaged line
+  (`event_refused`): an empty line, a last line without a line break that is not
+  a whole event, an object that repeats a member, and an unpaired surrogate such
+  as `\ud800` in any member. So is a line with a `time` that names no real
+  instant or has second 60, or with an integer written with a fraction or an
+  exponent, such as `41.0`, or as `-0`. The line break after the last line does
+  not make an empty line.
+- A refused window close cuts the stream (`stream_cut`) only when an event was
+  received before it. As the only line it gives `no_window` without `stream_cut`,
+  and as the first line it makes no gap.
 - For the same events received and the same period asked for, the result SHALL be
   the same from stdin and from a file. Quoin's clock enters the result only where
   FR-061 says so: when no window close was received and no period was asked for.
