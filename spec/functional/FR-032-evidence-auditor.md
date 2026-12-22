@@ -295,7 +295,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-47 | A test function whose end cannot be determined is `end-not-found`, and so is a JavaScript or TypeScript test whose title is a string and whose call passes no function literal. The body of a Rust test starts after its parameter list, and a Python test starts at its first decorator. Brackets and quotes in comments, in JavaScript regular expressions, template strings and JSX text, and in every form of Python and Rust string do not end a test. | Test |
 | FR-032-AC-48 | A Rust documentation example recorded as `<path> - <item> (line <n>)`, with or without ` - compile`, ` - compile fail` or ` - should panic` after it, is inspected in the example that opens on that line, with the path matched as in AC-44. It is `no-test-found` when no example opens there. | Test |
 | FR-032-AC-49 | The work to match a run grows with the number of its results plus the number of test functions, not with their product: a result is compared only with test functions that share its name or a word of its title, and with those of the file it names whose title the source does not show. | Test |
-| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43; and when it is in no test function that was found, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside a test function. | Test |
+| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43. It is placed only when a result of the run leads to at least one of those functions, whatever the outcome of that result and whether or not it is inspected; a result that several test functions fit leads to each of them. A function that looks like a test and has no result, such as a pytest fixture `test_press`, a test that a filter left out or the test around a `t.test(…)` that Node reports alone, places nothing. When a stand-in is not placed, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line of the first such stand-in. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside every test function that a result leads to. | Test |
 
 ## Dependencies
 
@@ -312,7 +312,8 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 > and a test without a mock is reported for the mock of its namesake in another
 > class. So the tool decides the languages, a named file binds, every class and
 > title in the name must match, a tie is no answer, and a stand-in that is in no
-> known test leaves its whole file without an answer. Existing inspection
+> test of the run leaves its whole file without an answer: the source alone
+> cannot say that a function named like a test is one. Existing inspection
 > records carry no statement, so their suites are not evaluated until
 > `quoin evidence inspect-mocks` runs again. C and C++ inspection is not built.
 >
