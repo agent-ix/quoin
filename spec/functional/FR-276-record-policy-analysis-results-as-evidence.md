@@ -140,6 +140,7 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-15 | After a valid pair is recorded, reopening refuses analysis qualification if the companion's question verdict, authored traces, or Cedar release no longer matches its stored run entries and immutable tool identity; this check is distinct from occupied-key replay refusal. | Test |
 | FR-276-AC-16 | Intake refuses a change-impact result before any write when a non-null `trace_binding` tuple differs from `request_env`, its sorted ids differ from `traces`, or a null binding accompanies non-empty `traces`. This test uses the result's output field `trace_binding`, not the question-set input field `change_impact_bindings`. | Test |
 | FR-276-AC-17 | Reopening a preseeded stored pair with a change-impact result whose `trace_binding` tuple or trace ids disagree with its `request_env` or `traces` returns a located pair-integrity refusal before analysis qualification; it does not consult the question-set input or object source. | Test |
+| FR-276-AC-18 | A valid change-impact result with non-null `trace_binding` exactly matching `request_env` and `traces` is recorded as one aggregate entry with those exact trace ids; reopening the suite/timestamp pair preserves the same binding, trace ids, and aggregate verdict and qualifies without rereading the input question set. | Test |
 
 ## Dependencies
 

@@ -64,9 +64,11 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   unique `trace_ids`. Each environment tuple appears at most once. It contains
   only explicitly authored exact-environment trace bindings; never-permits
   question bindings do not populate it. No matching binding emits an empty
-  array. The AuthorizationPolicy source extension for this second binding key
-  is pending the overlapping spec-objects-security PR #111; until that
-  amendment lands, Quoin emits `[]` and does not infer these traces.
+  array. Its source is the exact-environment key variant on
+  `AuthorizationPolicy.question_trace_bindings`, defined by
+  spec-objects-security FR-054's PLAT-1547 amendment. Merged PR #111 implements
+  PLAT-1444 and did not add this field. Until the FR-054 amendment is available,
+  Quoin emits `[]` and does not infer these traces.
 - The generic TypeSpec model `AuthorizationPolicyQuestionSet` on
   `@agent-ix/semantic-core` defines the closed protocol
   `authorization-policy-analysis-question-set/v1`. Its generated JSON Schema
@@ -171,7 +173,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 ## Dependencies
 
 - **Upstream**: spec-objects-security FR-054, its additive `cedar_entities`
-  contract and pending `QuestionTraceBinding` amendment; the PLAT-1441
+  and `QuestionTraceBinding` contract; the PLAT-1441
   regulated-category field.
 - **Downstream**: Engineering Assurance FR-117 consumes the question set and
   runs each primitive through Cedar symbolic analysis.
