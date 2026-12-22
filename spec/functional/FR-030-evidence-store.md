@@ -303,14 +303,17 @@ another file with its name and tag still counts.
 | 12 | absent-criterion-tagged | untagged or gone | no | no | not failed | not evaluated: criterion-untagged |
 | 13 | absent-criterion-tagged | untagged or gone | no | yes | not failed | not evaluated: source-unreadable |
 | 14 | absent | any | any | any | not failed | counts |
-| 15 | lost | any | any | any | not failed | not evaluated: absent-when-recorded |
+| 15 | lost or lost-tagged | any | any | any | not failed | not evaluated: absent-when-recorded |
 | 16 | nothing | tagged | any | any | not failed | counts |
 | 17 | nothing | untagged | any | any | not failed | not evaluated: origin-not-recorded |
 | 18 | nothing | gone | any | no | not failed | not evaluated: origin-not-recorded |
 | 19 | nothing | gone | any | yes | not failed | not evaluated: source-unreadable |
 
 "Tagged", "untagged" and "gone" say whether the test is in the source and carries
-the criterion's tag. "Not failed" is a pass, a skip or no entry for the test;
+the criterion's tag. A test carries a criterion through the criterion's own id, or
+through the id of a test case that the criterion's row names. The second route uses
+the same mapping that binds a run entry (FR-030-AC-15), and Quoin lists its tests per
+criterion as `test_case_binders`. "Not failed" is a pass, a skip or no entry for the test;
 "failed" is `fail` or `error`. "Stays" means that the binding keeps the test, so
 its failure stays a `stale-evidence` finding until the suite is recorded again. If
 the same case without the failure would not count, the list names the test with
@@ -324,17 +327,38 @@ The origin that a recording stores:
 | Found in the source at this recording | Stored before | Stored now |
 |---|---|---|
 | the test carries the criterion | any | tagged |
-| the test does not carry it | tagged or lost | as before |
+| the test does not carry it | tagged or lost-tagged | tagged |
 | the test does not carry it | anything else | untagged |
-| no such test | tagged, untagged or lost | lost |
+| no such test | tagged or lost-tagged | lost-tagged |
+| no such test | untagged or lost | lost |
 | no such test | anything else | absent-criterion-tagged if another test carries the criterion, else absent |
 | no such test, and a source file could not be read | any | as before |
+
+A run that is the suite's newest, and that the store did not hold before, decides
+again for every test stored for that suite, from the source at that recording:
+
+| The stored test | After the recording |
+|---|---|
+| counts | stays, also when the run does not report it, so a partial run removes no evidence |
+| does not count, and the run reports it as failed or errored | stays, so the failure stays visible |
+| does not count, and the run connects a pass of it to the criterion | stays, with the origin of the table above |
+| does not count, in every other case | leaves the binding |
+
+If a source file could not be read, no test leaves. Recording a stored run again
+removes nothing. A criterion whose last test leaves has no evidence, which is not
+better than evidence that is not evaluated: the audit reports it as `undischarged` and
+`--strict` fails.
 
 What this cannot tell:
 
 - **Results must be recorded on the source that they ran on.** For a store without
   origins, for a test already removed from the store, and for a test whose name was
   never in the source, an old results file recorded as a new run looks like a new run.
+- **A test that has left the store is forgotten.** A later recording of its old
+  results is judged like a first recording, so it can count while another test
+  carries the criterion.
+- **Results without a path name a test by its name only.** When a test is deleted and
+  another file holds a test of the same name, the deleted test reads as that one.
 - **A test whose reported name never matches the source** (a generated name) stays
   counted while its criterion is tagged on any test.
 - **Quire reports no Python syntax error.** The tests of such a file look removed.
@@ -429,16 +453,17 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
 | FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
-| FR-030-AC-46 | Matrix and audit reads count a stored test by the table in "Which recorded tests still count", for every combination of its columns. When a suite is recorded with a run that is the suite's newest and was not stored before, the store removes from that suite's bindings only the tests that the table withdraws, except one that fails in the new run and still names the criterion there. The other tests of the binding, the bindings of other suites, and tests that count or are not evaluated stay, also when the new run holds only a part of the suite. | Test |
-| FR-030-AC-47 | `bindings.json` holds an optional `origins` member per binding, with one entry per test whose origin is known: `tagged`, `untagged`, `absent-criterion-tagged`, `absent` or `lost`. Each recording path that binds a test, a policy analysis included, stores it by the table of stored origins, so two tests of one binding can have different origins. The schema version stays 1, and a binding without the member reads as before. | Test |
+| FR-030-AC-46 | Matrix and audit reads count a stored test by the table in "Which recorded tests still count", for every combination of its columns. When a suite is recorded with a run that is the suite's newest and was not stored before, the store removes from that suite's bindings only the tests that do not count, except one that failed in the new run and one that the new run connects to the criterion with a pass. Tests that count and the bindings of other suites stay, also when the new run holds only a part of the suite. Nothing is removed when a source file could not be read. | Test |
+| FR-030-AC-47 | `bindings.json` holds an optional `origins` member per binding, with one entry per test whose origin is known: `tagged`, `untagged`, `absent-criterion-tagged`, `absent`, `lost` or `lost-tagged`. Each recording path that binds a test, a policy analysis included, stores it by the table of stored origins, so two tests of one binding can have different origins. The schema version stays 1, and a binding without the member reads as before. | Test |
 | FR-030-AC-48 | Recording a stored run again keeps every stored origin, stores one for a test that has none only when the test carries the tag now, and removes nothing. | Test |
 | FR-030-AC-49 | When Quire reports a source file that it could not read, `quoin evidence record` stores no origin for a test that it did not find, and `quoin matrix`, `quoin evidence audit` and `quoin evidence record` name the file in a `source-unreadable` diagnostic. | Test |
+| FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
 
 > **CR note (PLAT-2525, 2026-12-22):** The store records the origin of each bound
 > test, and one rule decides for every reader which tests still count. FR-030-AC-46
 > is restated: a renamed or deleted test no longer counts, a failing test stays,
 > a test that was never tagged is no longer withdrawn, and a recording no longer
-> removes a whole binding. FR-030-AC-47 to FR-030-AC-49 are new.
+> removes a whole binding for one withdrawn test. FR-030-AC-47 to FR-030-AC-50 are new.
 
 > **CR note (PLAT-2503, 2026-12-22):** A source test's old binding no longer
 > counts when the current source no longer tags that criterion; explicit runtime
