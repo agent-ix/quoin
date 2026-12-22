@@ -45,7 +45,11 @@ struct Place {
 
 /// The module paths of the repository's Rust files.
 #[derive(Default)]
-pub(super) struct RustPaths(HashMap<String, Vec<Place>>);
+pub(super) struct RustPaths {
+    places: HashMap<String, Vec<Place>>,
+    /// The integration targets that a file is named for, with their package.
+    targets: BTreeSet<(Option<String>, String)>,
+}
 
 pattern!(
     DECLARATION,
@@ -197,6 +201,11 @@ fn place_of(path: &str, packages: &BTreeMap<String, Option<String>>) -> Place {
     }
 }
 
+/// A package or target name as a path writes it.
+fn plain(name: &str) -> String {
+    name.replace('-', "_")
+}
+
 /// Whether the file is a crate root, or a `mod.rs`, by its path.
 fn is_root(path: &str) -> bool {
     let folder = folder_of(path);
@@ -212,9 +221,18 @@ impl RustPaths {
     ) -> Self {
         let mut declared: HashMap<&str, Vec<Declaration>> = HashMap::new();
         let mut places: HashMap<String, Vec<Place>> = HashMap::new();
+        let mut targets = BTreeSet::new();
         for (path, source) in files {
             declared.insert(path, declarations(source));
-            places.insert(path.to_owned(), vec![place_of(path, packages)]);
+            let place = place_of(path, packages);
+            if let ([target], true, false) = (
+                place.modules.as_slice(),
+                place.is_test_target,
+                path.ends_with("/mod.rs"),
+            ) {
+                targets.insert((place.package.clone(), plain(target)));
+            }
+            places.insert(path.to_owned(), vec![place]);
         }
         // A file that a path attribute names has its modules beside it.
         let mut roots: BTreeSet<String> = BTreeSet::new();
@@ -247,7 +265,7 @@ impl RustPaths {
                 }
             }
         }
-        Self(places)
+        Self { places, targets }
     }
 
     /// Whether `named`, the path in front of a test's name, leads to `modules`
@@ -256,14 +274,19 @@ impl RustPaths {
     pub(super) fn leads_to(&self, named: &[&str], path: &str, modules: &[String]) -> bool {
         // nextest names a binary `press::bin/line`.
         let named: Vec<&str> = named.iter().flat_map(|part| part.split('/')).collect();
-        let mut places = self.0.get(path).into_iter().flatten();
-        places.any(|place| place.is_named(&named, modules))
+        let mut places = self.places.get(path).into_iter().flatten();
+        places.any(|place| place.is_named(&named, modules, &self.targets))
     }
 }
 
 impl Place {
     /// The package and the target stand before the modules.
-    fn is_named(&self, named: &[&str], modules: &[String]) -> bool {
+    fn is_named(
+        &self,
+        named: &[&str],
+        modules: &[String],
+        targets: &BTreeSet<(Option<String>, String)>,
+    ) -> bool {
         let own: Vec<&String> = self.modules.iter().chain(modules).collect();
         let pairs = named.iter().rev().zip(own.iter().rev());
         let same = pairs
@@ -274,13 +297,14 @@ impl Place {
         let Some((package, target)) = front.split_first() else {
             return true;
         };
-        let plain = |name: &str| name.replace('-', "_");
         let known = self.package.as_deref();
         known.is_some_and(|known| plain(known) == plain(package))
             && match target {
                 [] | ["bench" | "example"] | ["bin", _] => left == 0,
-                // An integration test's target can be named unlike its file.
-                [_] if self.is_test_target => left <= 1,
+                // The manifest can name an integration target unlike its file.
+                [target] if self.is_test_target => {
+                    left <= 1 && !targets.contains(&(self.package.clone(), plain(target)))
+                }
                 _ => false,
             }
     }
