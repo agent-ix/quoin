@@ -77,12 +77,36 @@ affected.
 | No test function of this name was found | Check that the run's test names come from this source tree. Quoin does not find tests that a macro generates or that a Python class inherits. For a title that the source does not show, such as `it.each(rows)('%s')` or `it(NAME, ...)`, record the test's file: only the file can lead to such a test. |
 | Several tests have this name | At least one of them uses a stand-in, and Quoin cannot tell which test ran. Record the test's file or its classes, or give the tests different names. |
 | Where its test ends could not be determined | The body of the test is a function defined elsewhere, or Quoin lost track of a quote or a bracket in that file. Write the body in the call of the test, or have a person review it. |
-| A file uses a stand-in outside every test function that was found | The message names the file and the line. Set-up code, a helper or a test that Quoin did not recognize uses the stand-in, so any test of the file can depend on it. Move it into the tests that need it, or have a person review the file. |
+| A file uses a stand-in outside every test function that was found | The tests of this file may confirm the stand-in and not the real thing. See [Act on a stand-in outside the tests](#act-on-a-stand-in-outside-the-tests). |
 | The inspection record does not say which tests it read | An earlier version of Quoin wrote the record. Run `quoin evidence inspect-mocks` again. |
 | The inspection does not cover the suite's newest run | The suite ran again after the inspection. Run `quoin evidence inspect-mocks` again. |
 
 When you run the command again with `--timestamp`, use a new time. Quoin keeps
 each record and refuses a different one at the same time.
+
+## Act on a stand-in outside the tests
+
+```text
+- press::stops: src/press.rs:12 uses a stand-in outside every test function that was found, so this test may confirm the stand-in and not the real thing
+```
+
+Set-up code, a helper or a test that Quoin did not recognize uses the stand-in at
+that line. Any test of the file can depend on it, so none of them counts as
+healthy. Have a person look at the line and at the tests that use it, then choose:
+
+- **The stand-in replaces what the criterion is about.** Give the criterion a test
+  that runs the real thing, in a file without such a stand-in.
+- **The stand-in is harmless for the criterion**, such as a fake clock in a test of
+  a parser. Create it inside each test function that needs it. Quoin then records
+  it for that test, and the audit compares its name with the words of the
+  criterion. It reports the test when they match.
+
+Do not move the stand-in to a helper in another file. The message goes away, but
+the tests still depend on the stand-in, and Quoin no longer sees it.
+
+There is no way to accept such a stand-in in the audit. A
+[waiver](how-to-record-inspections-and-waivers.md) covers only criteria with the
+verification method `Inspection`, and does not change this check.
 
 ## Results that need no test source
 
@@ -115,7 +139,8 @@ to look for these:
   `vi.mock("./press")`.
 - **Code in other files.** Set-up code, fixtures and helpers that a test uses from
   another file, such as `conftest.py` or `tests/common/mod.rs`, are not followed.
-  For Node's own test runner, the code of a test around `t.test(...)` is not in
+  A stand-in that moves from the test's file to such a file takes the message away
+  and leaves the problem. For Node's own test runner, the code of a test around `t.test(...)` is not in
   the report, so its stand-ins are recorded but accuse no result.
 - **Namesakes under a tool that Quoin does not know.** If a shell script reports a
   test with the name of a Rust function, Quoin inspects the Rust function. Record
