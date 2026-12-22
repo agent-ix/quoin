@@ -472,6 +472,19 @@ fn tc_1555_023_a_session_ends_at_the_close_that_reaches_the_period() {
     );
 }
 
+/// An empty stream did not break off: only the window is missing.
+#[trace("FR-280-AC-4")]
+#[test]
+fn tc_1555_029_a_session_without_an_event_gives_one_reason() {
+    for asked in [None, Some(("2026-03-02T08:00:00Z", "2026-03-02T08:10:00Z"))] {
+        let mut plan = Stream::plan();
+        plan.asked = asked.map(period);
+        let ran = run(plan, "", &mut holds);
+        assert_eq!(ran.findings.outcome, SessionOutcome::Incomplete);
+        assert_eq!(reasons(&ran), ["no_window"]);
+    }
+}
+
 #[trace("FR-280-AC-15")]
 #[test]
 fn tc_1555_024_a_session_that_joins_begins_after_the_next_close() {
@@ -567,6 +580,18 @@ fn tc_1555_026_a_refused_line_is_named_by_its_number_and_a_closed_reason() {
         (
             with(close, "\"events\":2", "\"events\":2.0"),
             Refusal::NotWhole,
+        ),
+        (
+            with(close, "\"accesses\":1", "\"accesses\":-0"),
+            Refusal::NotWhole,
+        ),
+        (
+            with(
+                access,
+                "2026-03-02T08:01:12.250+01:00",
+                "2026-03-02T23:59:60Z",
+            ),
+            Refusal::NoSuchTime,
         ),
         (
             with(access, "2026-03-02", "2026-02-30"),
