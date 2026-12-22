@@ -32,17 +32,17 @@
 
 #![allow(
     dead_code,
-    reason = "each test binary links this module separately, so items only one binary uses read as dead in the other"
+    reason = "the `live-api` tests use items that read as dead without that feature"
 )]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../support/grading.rs"]
-pub(crate) mod grading;
+pub(crate) use crate::support::grading;
 
 use std::collections::BTreeMap;
 

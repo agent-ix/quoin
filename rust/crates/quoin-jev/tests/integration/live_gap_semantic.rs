@@ -86,10 +86,8 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../gap_semantic_support/mod.rs"]
-mod gap_semantic_support;
-#[path = "../support/mod.rs"]
-mod support;
+use crate::gap_semantic_support;
+use crate::support;
 
 use std::time::{Duration, Instant};
 

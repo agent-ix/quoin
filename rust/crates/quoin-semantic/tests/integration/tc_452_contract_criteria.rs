@@ -11,8 +11,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -75,8 +74,8 @@ fn tc_2492_materializes_exact_contract_at_runtime_paths() {
     );
     let validator =
         SchemaValidator::compile(&language, &schema, &[]).expect("compile ClauseLanguage");
-    assert!(validator.errors(&json!("quire")).is_empty());
-    assert!(!validator.errors(&json!("filament")).is_empty());
+    assert_eq!(validator.errors(&json!("quire")), []);
+    assert_ne!(validator.errors(&json!("filament")), []);
 }
 
 /// Parse one JSON file.

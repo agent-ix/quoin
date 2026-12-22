@@ -21,8 +21,7 @@ use filament_contract_model::{
 };
 use ix_trace_rs::trace;
 
-#[path = "../signed_observation_support/mod.rs"]
-mod signed_observation_support;
+use crate::signed_observation_support;
 
 const DISAGREEMENT: &str =
     include_str!("../../../../../tests/fixtures/evidence/differential-report-v2/disagreement.json");
@@ -498,8 +497,8 @@ fn a_real_run_package_report_is_recorded_and_reaches_the_qualified_record_consum
         .map_err(|error| format!("cannot observe Analyze version: {error}"))?;
     assert!(version.status.success(), "{}", stderr(&version));
     let reported_version = stdout(&version);
-    assert!(!reported_version.trim().is_empty());
-    let false_path = std::fs::canonicalize("/usr/bin/false").expect("system false executable");
+    assert_ne!(reported_version.trim(), "");
+    let false_path = std::fs::canonicalize("/usr/bin/false").unwrap();
     let produced = Command::new(binary)
         .current_dir(fixture.repo.path())
         .args([

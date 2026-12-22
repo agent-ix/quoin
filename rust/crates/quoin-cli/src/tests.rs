@@ -302,9 +302,10 @@ fn tc_1650_graph_refusals_keep_the_core_exit_taxonomy() {
     assert_eq!(response.diagnostics.len(), 1);
 }
 
-/// Whether `page` names `word` as a whole token.
+/// Whether `page` names `word` as a whole token. `+` belongs to a token: the
+/// adapter `afl++` is not the word `afl`.
 fn names(page: &str, word: &str) -> bool {
-    page.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+    page.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '+')))
         .any(|token| token == word)
 }
 
@@ -458,4 +459,6 @@ fn evidence_record_help_lists_every_adapter_name() {
     for adapter in quoin_evidence::adapters::adapter_names() {
         assert!(names(&help, adapter), "{adapter} missing from:\n{help}");
     }
+    assert!(!names("aflplusplus, afl++", "afl"));
+    assert!(!names("afl++x", "afl++"));
 }

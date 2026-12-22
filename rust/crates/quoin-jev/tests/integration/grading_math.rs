@@ -27,8 +27,7 @@
               so no cast here can truncate, lose a sign, or lose precision"
 )]
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::{
     Graded, Tier, Verdict, calibration, class_stats, corpus, defect_recall, disagreement,

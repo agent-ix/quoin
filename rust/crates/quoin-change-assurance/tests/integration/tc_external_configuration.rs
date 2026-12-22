@@ -10,8 +10,7 @@
     reason = "the test inputs are owned fixtures and a panic identifies a failed premise"
 )]
 
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 
 use std::path::Path;
 
@@ -41,12 +40,12 @@ fn item(id: &str, kind: &str, bytes: &[u8]) -> Value {
     json!({"item_id": id, "kind": kind, "digest": record_digest(bytes)})
 }
 
-fn manifest(revision: u64, scope: &str, items: Vec<Value>) -> Value {
+fn manifest(revision: u64, scope: &str, items: &[Value]) -> Value {
     json!({"schema_version": 1, "baseline_id": "operator:inventory",
         "revision": revision, "coverage_scope_id": scope, "items": items})
 }
 
-fn manifest_bytes(revision: u64, scope: &str, items: Vec<Value>) -> Vec<u8> {
+fn manifest_bytes(revision: u64, scope: &str, items: &[Value]) -> Vec<u8> {
     BaselineManifest::from_json(&native(&manifest(revision, scope, items)))
         .unwrap()
         .canonical_bytes()
@@ -84,9 +83,9 @@ fn canonical_baseline_preserves_kinds_and_distinct_ids_with_identical_bytes() {
         item("operator:firmware", "firmware", b"same"),
         item(DEVICE, "device_configuration", b"original"),
     ];
-    let first = manifest_bytes(1, SCOPE, parts.clone());
+    let first = manifest_bytes(1, SCOPE, &parts);
     parts.reverse();
-    assert_eq!(manifest_bytes(1, SCOPE, parts.clone()), first);
+    assert_eq!(manifest_bytes(1, SCOPE, &parts), first);
     let prepared = BaselineManifest::from_bytes(&first).unwrap();
     let entries: Vec<_> = prepared
         .items()
@@ -108,7 +107,7 @@ fn canonical_baseline_preserves_kinds_and_distinct_ids_with_identical_bytes() {
 
     let mut duplicate = parts.clone();
     duplicate.push(duplicate[0].clone());
-    assert!(BaselineManifest::from_json(&native(&manifest(1, SCOPE, duplicate))).is_err());
+    assert!(BaselineManifest::from_json(&native(&manifest(1, SCOPE, &duplicate))).is_err());
     for (key, value) in [
         ("item_id", json!("unqualified")),
         ("digest", json!("sha256:123")),
@@ -117,7 +116,7 @@ fn canonical_baseline_preserves_kinds_and_distinct_ids_with_identical_bytes() {
         let mut altered = parts.clone();
         altered[0][key] = value;
         assert!(
-            BaselineManifest::from_json(&native(&manifest(1, SCOPE, altered))).is_err(),
+            BaselineManifest::from_json(&native(&manifest(1, SCOPE, &altered))).is_err(),
             "{key}"
         );
     }
@@ -166,7 +165,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     let before = manifest_bytes(
         1,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "device_configuration", b"before"),
             retained.clone(),
         ],
@@ -175,7 +174,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     if !removal {
         after_rows.push(item(DEVICE, "device_configuration", b"after"));
     }
-    let after = manifest_bytes(2, SCOPE, after_rows);
+    let after = manifest_bytes(2, SCOPE, &after_rows);
     let candidate = reference(2, &after);
     let mut record = wire(input.record.document());
     record["review_workflow"]["signed_approval"] = json!({
@@ -207,20 +206,14 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     (input, observation)
 }
 
-#[trace("FR-273-AC-2")]
-#[test]
-fn delta_lists_every_net_change_and_preserves_ordinary_records() {
-    let plain = common::base_input().record;
-    let plain_record = prepare_change_record(plain.document()).unwrap();
-    assert_eq!(
-        record_bytes(&plain_record).unwrap(),
-        canonical_bytes(plain.document()).unwrap()
-    );
+/// A selection whose record adds, changes and removes one item each, with
+/// proof evidence for every row, and the record body it was built from.
+fn with_three_changes() -> (VerificationInput, Value) {
     let (mut input, _) = with_item(false);
     let before = manifest_bytes(
         1,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "device_configuration", b"before"),
             item("operator:patch", "patch", b"remove"),
         ],
@@ -228,7 +221,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     let after = manifest_bytes(
         2,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "device_configuration", b"after"),
             item("operator:firmware", "firmware", b"add"),
         ],
@@ -275,9 +268,22 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
         add_proof_evidence(&mut input, proof, &observation);
     }
     input.external_baselines.prior = Some(before);
-    input.external_baselines.candidate = Some(after.clone());
+    input.external_baselines.candidate = Some(after);
     let digest = input.record.digest().to_owned();
     approve(&mut input, &digest);
+    (input, record)
+}
+
+#[trace("FR-273-AC-2")]
+#[test]
+fn delta_lists_every_net_change_and_preserves_ordinary_records() {
+    let plain = common::base_input().record;
+    let plain_record = prepare_change_record(plain.document()).unwrap();
+    assert_eq!(
+        record_bytes(&plain_record).unwrap(),
+        canonical_bytes(plain.document()).unwrap()
+    );
+    let (mut input, mut record) = with_three_changes();
     assert_eq!(check(&input).outcome, Outcome::Valid);
     validate_asset(CHANGE_ASSURANCE_RECORD_V2, &wire(input.record.document()));
     let mut unsigned = wire(input.record.document());
@@ -305,7 +311,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     let different = manifest_bytes(
         2,
         SCOPE,
-        vec![
+        &[
             item(DEVICE, "firmware", b"after"),
             item("operator:firmware", "firmware", b"add"),
         ],
@@ -338,7 +344,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     let wrong_scope = manifest_bytes(
         2,
         "operator:elsewhere",
-        vec![item(DEVICE, "device_configuration", b"after")],
+        &[item(DEVICE, "device_configuration", b"after")],
     );
     record["external_configuration"]["candidate"] = reference(2, &wrong_scope);
     set_record(&mut input, &record);
@@ -446,6 +452,7 @@ fn authorization_reference_is_retained_and_subject_binds_record_item_and_proof()
 #[trace("FR-273-AC-8")]
 #[test]
 fn authorization_subject_canonical_bytes_match_the_versioned_envelope() {
+    const EXPECTED: &str = r#"{"item_id":"operator:device-a","proof_id":"proof-1","protocol":"quoin.external-authorization-subject/v1","record":{"definition":{"preservation_constraints":[],"proof_obligations":[{"command":{"argv":["cargo","test"],"working_directory":"."},"configuration_ref":"config/test.toml","evidence_kind":"Unit","obligation_ids":["FR-063-AC-1"],"proof_id":"proof-1","statement":"tests pass","tool_identity":"cargo"}],"requirements":[{"id":"FR-063","source_ids":["FR-063"],"statement":"record it"}],"unknowns":[]},"external_configuration":{"candidate":{"baseline_id":"operator:inventory","digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","revision":2},"changes":[{"after_digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","before_digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","item_id":"operator:device-a","kind":"device_configuration","proof_id":"proof-1"}],"prior":{"baseline_id":"operator:inventory","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","revision":1}},"impact_snapshot":{"completeness":"complete","gaps":[],"identity":"impact-1","revision":"1","truncated":false},"record_id":"change-1","record_type":"change_assurance","review_workflow":{"decision_event_kind":"change_assurance.review_decided","run_id":"run-1","signed_approval":{"approvers":[],"required":true,"signature_kinds":["ssh"]}},"revision":1,"schema_version":2,"source_connections":[{"kind":"requirement","path":"spec/functional/FR-063-change-assurance-record-integrity.md","revision":"1","source_id":"FR-063"}],"subject":{"base_revision":"abc123","repository":"agent-ix/quoin","scope":["src/evidence"]}}}"#;
     let mut body = wire(common::base_input().record.document());
     body["review_workflow"]["signed_approval"] = json!({
         "required": true,
@@ -476,9 +483,6 @@ fn authorization_subject_canonical_bytes_match_the_versioned_envelope() {
     let actual = external_authorization_subject_bytes(&record, DEVICE, &proof_id)
         .unwrap()
         .unwrap();
-    const EXPECTED: &str = concat!(
-        r#"{"item_id":"operator:device-a","proof_id":"proof-1","protocol":"quoin.external-authorization-subject/v1","record":{"definition":{"preservation_constraints":[],"proof_obligations":[{"command":{"argv":["cargo","test"],"working_directory":"."},"configuration_ref":"config/test.toml","evidence_kind":"Unit","obligation_ids":["FR-063-AC-1"],"proof_id":"proof-1","statement":"tests pass","tool_identity":"cargo"}],"requirements":[{"id":"FR-063","source_ids":["FR-063"],"statement":"record it"}],"unknowns":[]},"external_configuration":{"candidate":{"baseline_id":"operator:inventory","digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","revision":2},"changes":[{"after_digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","before_digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","item_id":"operator:device-a","kind":"device_configuration","proof_id":"proof-1"}],"prior":{"baseline_id":"operator:inventory","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","revision":1}},"impact_snapshot":{"completeness":"complete","gaps":[],"identity":"impact-1","revision":"1","truncated":false},"record_id":"change-1","record_type":"change_assurance","review_workflow":{"decision_event_kind":"change_assurance.review_decided","run_id":"run-1","signed_approval":{"approvers":[],"required":true,"signature_kinds":["ssh"]}},"revision":1,"schema_version":2,"source_connections":[{"kind":"requirement","path":"spec/functional/FR-063-change-assurance-record-integrity.md","revision":"1","source_id":"FR-063"}],"subject":{"base_revision":"abc123","repository":"agent-ix/quoin","scope":["src/evidence"]}}}"#
-    );
     assert_eq!(actual, EXPECTED.as_bytes());
 }
 
@@ -558,7 +562,7 @@ fn add_proof_evidence(input: &mut VerificationInput, proof: &str, observation: &
         });
     input.attestations.push(pair);
     let mut audit = input.audits[0].clone();
-    audit.proof_id = proof.to_owned();
+    proof.clone_into(&mut audit.proof_id);
     input.audits.push(audit);
 }
 
@@ -741,7 +745,7 @@ fn approval_of_exact_record_bytes_is_separate_from_observation() {
     let alternate = manifest_bytes(
         2,
         SCOPE,
-        vec![item(DEVICE, "device_configuration", b"substitute")],
+        &[item(DEVICE, "device_configuration", b"substitute")],
     );
     swapped["external_configuration"]["candidate"] = reference(2, &alternate);
     swapped["external_configuration"]["changes"][0]["after_digest"] =

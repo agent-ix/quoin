@@ -26,6 +26,10 @@ pub trait OperationExtension {
     fn operations(&self) -> &'static [&'static str];
 
     /// Dispatch one spelling declared by [`OperationExtension::operations`].
+    ///
+    /// # Errors
+    ///
+    /// Returns whatever refusal or fault the operation itself reports.
     fn dispatch(
         &self,
         operation: &str,
@@ -132,6 +136,11 @@ pub fn dispatch(
 }
 
 /// Route a request through a caller-supplied extension, then the core table.
+///
+/// # Errors
+///
+/// [`CoreErrorCode::UnknownOp`] when neither the extension nor the core table
+/// implements `op`, or whatever the operation itself returns.
 #[implements("FR-100-AC-13")]
 pub fn dispatch_with_extension(
     op: &str,

@@ -20,10 +20,7 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../eval_v2_support/mod.rs"]
-mod eval_v2_support;
-#[path = "../gap_semantic_support/mod.rs"]
-mod gap_semantic_support;
+use crate::eval_v2_support;
 
 use serde_json::{Value, json};
 

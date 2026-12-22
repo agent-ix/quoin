@@ -10,8 +10,7 @@
     reason = "invalid fixture corpus is a test failure"
 )]
 
-#[path = "../common/mod.rs"]
-mod common;
+use crate::common;
 
 use std::fs;
 

@@ -3,6 +3,9 @@
 
 //! Integration tests for quoin-quire.
 
+#[path = "../support/record_sections.rs"]
+mod record_sections;
+
 mod analysis_counting;
 mod bundle_package;
 mod capabilities;

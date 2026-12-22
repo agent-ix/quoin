@@ -14,11 +14,8 @@ use super::walk::{
 
 const SCOPE: &str = "scopes_field_lineage";
 
-#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
-pub(super) fn enrich(
-    walk: &mut Walk<'_>,
-    branches: &[Branch],
-) -> Result<BTreeSet<Address>, LineageError> {
+/// Every field and every mapping the branches pass through.
+fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>) {
     let mut fields = BTreeSet::new();
     let mut mappings = BTreeSet::new();
     for branch in branches {
@@ -28,17 +25,25 @@ pub(super) fn enrich(
             mappings.insert(mapping.address.clone());
         }
     }
+    (fields, mappings)
+}
 
+#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
+pub(super) fn enrich(
+    walk: &mut Walk<'_>,
+    branches: &[Branch],
+) -> Result<BTreeSet<Address>, LineageError> {
+    let (fields, mappings) = branch_members(branches);
     let mut destinations = BTreeSet::new();
     let mut scoped_connections = BTreeSet::new();
     for field in fields {
-        let locations = walk.links(&field, LOCATION_OF)?;
+        let locations = walk.links(&field, &LOCATION_OF)?;
         if locations.len() != 1 || declared_count(walk.corpus.record(&field), LOCATION_OF.name) != 1
         {
             walk.gap(LineageGapCode::MissingLocation, &field);
         }
         destinations.extend(locations.iter().filter_map(reached).cloned());
-        walk.links(&field, CLASSIFICATION)?;
+        walk.links(&field, &CLASSIFICATION)?;
         scoped_connections.extend(
             walk.corpus
                 .related_sources(&field, SCOPE)
@@ -73,7 +78,7 @@ pub(super) fn enrich(
     );
     let connections = mapping_context(walk, mappings)?;
     for connection in scoped_connections {
-        let (candidates, truncated) = walk.links_with_truncation(&connection, VIA.reversed())?;
+        let (candidates, truncated) = walk.links_with_truncation(&connection, &VIA.reversed())?;
         if candidates.is_empty() && !truncated {
             walk.gap(LineageGapCode::MissingConnectionMapping, &connection);
         }
@@ -85,11 +90,11 @@ pub(super) fn enrich(
         }
     }
     for connection in connections.union(&seed_connections) {
-        walk.links(connection, CROSSES)?;
-        walk.links(connection, CLASSIFICATION)?;
+        walk.links(connection, &CROSSES)?;
+        walk.links(connection, &CLASSIFICATION)?;
         if connections.contains(connection) {
             destinations.extend(
-                walk.links(connection, DELIVERS)?
+                walk.links(connection, &DELIVERS)?
                     .iter()
                     .filter_map(reached)
                     .cloned(),
@@ -104,7 +109,7 @@ pub(super) fn enrich(
         .collect();
     for part in parts {
         destinations.extend(
-            walk.links(&part, DELIVERS)?
+            walk.links(&part, &DELIVERS)?
                 .iter()
                 .filter_map(reached)
                 .cloned(),
@@ -112,7 +117,7 @@ pub(super) fn enrich(
     }
     for target in &destinations {
         if kind(walk, target) == Some("data_sink") {
-            walk.links(target, CLASSIFICATION)?;
+            walk.links(target, &CLASSIFICATION)?;
         }
     }
     if !branches.is_empty()
@@ -134,21 +139,21 @@ fn mapping_context(
     let mut decisions = BTreeSet::new();
     for mapping in mappings {
         connections.extend(
-            walk.links(&mapping, VIA)?
+            walk.links(&mapping, &VIA)?
                 .iter()
                 .filter_map(reached)
                 .cloned(),
         );
         decisions.extend(
-            walk.links(&mapping, APPROVED_CHANGE)?
+            walk.links(&mapping, &APPROVED_CHANGE)?
                 .iter()
                 .filter_map(reached)
                 .cloned(),
         );
     }
     for decision in decisions {
-        walk.links(&decision, RECLASSIFIES_FROM)?;
-        walk.links(&decision, RECLASSIFIES_TO)?;
+        walk.links(&decision, &RECLASSIFIES_FROM)?;
+        walk.links(&decision, &RECLASSIFIES_TO)?;
     }
     Ok(connections)
 }

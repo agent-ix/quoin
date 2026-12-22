@@ -16,8 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-#[path = "../pack_support/mod.rs"]
-mod pack_support;
+use crate::pack_support;
 
 fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(destination)?;
@@ -188,7 +187,7 @@ fn consumer(text: &str) -> String {
         .replace("targets: [json-schema, markdown]", "targets: [json-schema, rust]")
 }
 
-const PATH_MODULE: &str = r#"
+const PATH_MODULE: &str = r"
 name: spec-objects-paths
 manifest_version: 1.0.0
 version: 0.1.0
@@ -219,7 +218,7 @@ traceability:
       version: '1'
       families:
         agent-ix/spec-objects-paths:connection: {directions: [forward], minimum_confidence: declared}
-"#;
+";
 
 fn path_module(root: &Path, manifest: &str) -> PathBuf {
     let source = pack_support::write_module(root, "spec-objects-paths", "none");

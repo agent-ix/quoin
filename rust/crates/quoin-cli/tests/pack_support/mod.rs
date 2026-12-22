@@ -9,7 +9,7 @@
     dead_code,
     clippy::expect_used,
     clippy::unwrap_used,
-    reason = "each test binary uses a different subset; in a test, a panic IS the failure report"
+    reason = "each test module uses a different subset; in a test, a panic IS the failure report"
 )]
 
 #[path = "../installed_binary/mod.rs"]

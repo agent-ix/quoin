@@ -50,6 +50,10 @@ fn package_files(root: &std::path::Path, relative: &std::path::Path, output: &mu
 
 #[trace("FR-186-AC-9")]
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one release fixture goes through the producer twice, and each check reads its output"
+)]
 fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     let temp = tempdir().expect("temporary fixture root");
     let root = temp.path();
@@ -65,7 +69,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     fs::create_dir_all(&checkout).expect("release checkout");
     fs::create_dir_all(&artifacts).expect("release artifacts");
     fs::create_dir_all(&evidence).expect("release evidence");
-    fs::create_dir_all(&protected.join(".engineering-assurance"))
+    fs::create_dir_all(protected.join(".engineering-assurance"))
         .expect("protected assurance inputs");
     fs::copy(
         source_path(".engineering-assurance/assurance-package-verify-request-v2.json"),
@@ -243,7 +247,7 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     let absent =
         fs::read(package.join("evidence/normal-suite/status.json")).expect("absent suite marker");
     assert_eq!(
-        serde_json::from_slice::<Value>(&absent).unwrap()["status"],
+        serde_json::from_slice::<Value>(&absent).expect("parse absent suite marker")["status"],
         "absent"
     );
 
@@ -272,8 +276,8 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     assert_eq!(
         failed_input["sha256"],
         digest(
-            &fs::read(package.join("evidence/normal-suite/report-inputs/failed-run.json"),)
-                .unwrap()
+            &fs::read(package.join("evidence/normal-suite/report-inputs/failed-run.json"))
+                .expect("failed suite run bytes")
         )
     );
     let prepare: Value = serde_json::from_slice(&fs::read(prepare_path).expect("prepare request"))
@@ -392,12 +396,17 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     );
 }
 
+/// One of this repository's workflow files.
+fn workflow(name: &str) -> YamlValue {
+    let source = fs::read_to_string(source_path(&format!(".github/workflows/{name}")))
+        .expect("read workflow");
+    serde_yaml_ng::from_str(&source).expect("parse workflow")
+}
+
 #[trace("FR-186-AC-9")]
 #[test]
-fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
-    let source = fs::read_to_string(source_path(".github/workflows/native-release-build.yml"))
-        .expect("read native release workflow");
-    let native: YamlValue = serde_yaml_ng::from_str(&source).expect("parse native workflow");
+fn release_build_uploads_the_handoff_only_after_a_passing_suite() {
+    let native = workflow("native-release-build.yml");
     let evidence = &native["jobs"]["evidence"];
     let steps = evidence["steps"].as_sequence().expect("evidence job steps");
     assert_eq!(
@@ -455,10 +464,12 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
         steps[producer]["env"]["SOURCE_REVISION"],
         "${{ github.sha }}"
     );
+}
 
-    let source = fs::read_to_string(source_path(".github/workflows/tag-attestation.yml"))
-        .expect("read tag attestation workflow");
-    let tag: YamlValue = serde_yaml_ng::from_str(&source).expect("parse tag workflow");
+#[trace("FR-186-AC-9")]
+#[test]
+fn tag_workflow_passes_the_handoff_to_the_pinned_assurance_workflow() {
+    let tag = workflow("tag-attestation.yml");
     let attest = &tag["jobs"]["attest"];
     assert_eq!(
         attest["uses"],
@@ -509,7 +520,10 @@ fn tag_workflow_uploads_handoff_before_calling_pinned_assurance_workflow() {
         .collect();
     assert_eq!(release_attester_refs, [format!("refs/tags/{tooling_tag}")]);
 
-    let preparer = steps
+    let native = workflow("native-release-build.yml");
+    let preparer = native["jobs"]["evidence"]["steps"]
+        .as_sequence()
+        .expect("evidence job steps")
         .iter()
         .find(|step| {
             step["name"].as_str()

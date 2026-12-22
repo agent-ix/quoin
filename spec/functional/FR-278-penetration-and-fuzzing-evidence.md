@@ -1,5 +1,5 @@
 ---
-id: FR-271
+id: FR-278
 title: "Record penetration-test and fuzzing evidence"
 type: FR
 relationships:
@@ -9,7 +9,7 @@ relationships:
     type: traces_to
 ---
 
-# FR-271: Record penetration-test and fuzzing evidence
+# FR-278: Record penetration-test and fuzzing evidence
 
 ## Description
 
@@ -71,7 +71,7 @@ because a later run is clean.
   and contain only ASCII letters, digits, `.`, `_`, or `-`, and SHALL NOT be
   `.` or `..`; `<path>` is one or more such segments. `<ID>` SHALL be an
   uppercase document kind starting with a letter, followed by uppercase
-  letters/digits, a hyphen, and one or more digits, such as `FR-271` or
+  letters/digits, a hyphen, and one or more digits, such as `FR-278` or
   `ANOM-12`. Query strings, fragments and surrounding whitespace are invalid.
   A syntactically
   valid reference remains an authored link even when it points to a foreign or
@@ -87,13 +87,13 @@ because a later run is clean.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-271-AC-1 | A complete penetration-test envelope writes a finding-shaped record containing scope, tester, independence, dates, vulnerability references and retest states; missing required fields and invalid date order are refused without a write. | Test |
-| FR-271-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus identifier, coverage and reported corpus count/size, and map each crash artifact to its explicitly supplied anomaly reference; native status and both complete crash-announcement forms are accepted, slow-unit announcements remain non-crashes, and malformed forms are refused. | Test |
-| FR-271-AC-3 | An AFL++ `fuzzer_stats` sample preserves its reported execution and coverage metrics and maps each reported unique crash to exactly one explicitly supplied anomaly reference; mismatched crash counts are refused. | Test |
-| FR-271-AC-4 | The stored scan and `evidence record` response expose typed security-test metadata and links; the JSON verification report exposes them under `securityTests`, and the human report displays each test and its linked records. | Integration |
-| FR-271-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, undeclared tool names or extra identity words, and empty or unsupported reports are refused before a scan or binding is written. | Test |
-| FR-271-AC-6 | Each adapter accepts text and returns parsed records without invoking an operating-system process or accessing files or networks. | Inspection |
-| FR-271-AC-7 | `quoin evidence record --help` states the versioned envelope names and required fields; this requirement provides complete example envelopes for both input types. | Test |
+| FR-278-AC-1 | A complete penetration-test envelope writes a finding-shaped record containing scope, tester, independence, dates, vulnerability references and retest states; missing required fields and invalid date order are refused without a write. | Test |
+| FR-278-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus identifier, coverage and reported corpus count/size, and map each crash artifact to its explicitly supplied anomaly reference; native status and both complete crash-announcement forms are accepted, slow-unit announcements remain non-crashes, and malformed forms are refused. | Test |
+| FR-278-AC-3 | An AFL++ `fuzzer_stats` sample preserves its reported execution and coverage metrics and maps each reported unique crash to exactly one explicitly supplied anomaly reference; mismatched crash counts are refused. | Test |
+| FR-278-AC-4 | The stored scan and `evidence record` response expose typed security-test metadata and links; the JSON verification report exposes them under `securityTests`, and the human report displays each test and its linked records. | Integration |
+| FR-278-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, undeclared tool names or extra identity words, and empty or unsupported reports are refused before a scan or binding is written. | Test |
+| FR-278-AC-6 | Each adapter accepts text and returns parsed records without invoking an operating-system process or accessing files or networks. | Inspection |
+| FR-278-AC-7 | `quoin evidence record --help` states the versioned envelope names and required fields; this requirement provides complete example envelopes for both input types. | Test |
 
 ## Input examples
 

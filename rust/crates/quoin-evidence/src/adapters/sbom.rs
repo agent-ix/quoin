@@ -517,10 +517,9 @@ mod tests {
     use super::{DeclaredLicence, parse_sbom, read_components};
     use ix_trace_rs::trace;
 
-    #[trace("FR-041-AC-2", "FR-041-AC-10", "FR-041-AC-11", "FR-141-AC-18")]
-    #[test]
-    fn tc_2436_spdx3_json_ld_exposes_the_same_soup_component_facts_as_spdx23() {
-        let spdx23 = serde_json::json!({
+    /// Three named packages and an anonymous one, as SPDX 2.3 JSON.
+    fn tag_value_document() -> serde_json::Value {
+        serde_json::json!({
             "spdxVersion": "SPDX-2.3",
             "packages": [
                 {
@@ -552,8 +551,12 @@ mod tests {
                 },
                 {"name": "", "versionInfo": "1"}
             ]
-        });
-        let spdx3 = serde_json::json!({
+        })
+    }
+
+    /// The same packages as an SPDX 3 JSON-LD graph.
+    fn graph_document() -> serde_json::Value {
+        serde_json::json!({
             "@context": [
                 "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
                 {"example": "https://example.invalid/"}
@@ -621,29 +624,36 @@ mod tests {
                     "software_packageVersion": "1"
                 }
             ]
-        });
+        })
+    }
 
-        let mut spdx3_components = read_components(&spdx3.to_string()).unwrap();
-        let mut spdx23_components = read_components(&spdx23.to_string()).unwrap();
-        spdx3_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
-        spdx23_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
-        assert_eq!(spdx3_components, spdx23_components);
+    #[trace("FR-041-AC-2", "FR-041-AC-10", "FR-041-AC-11", "FR-141-AC-18")]
+    #[test]
+    fn tc_2436_spdx3_json_ld_exposes_the_same_soup_component_facts_as_spdx23() {
+        let tag_value = tag_value_document();
+        let graph = graph_document();
 
-        let mut spdx3_symbols: Vec<_> = parse_sbom(&spdx3.to_string())
+        let mut graph_components = read_components(&graph.to_string()).unwrap();
+        let mut tag_value_components = read_components(&tag_value.to_string()).unwrap();
+        graph_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        tag_value_components.sort_by(|left, right| left.symbol.cmp(&right.symbol));
+        assert_eq!(graph_components, tag_value_components);
+
+        let mut graph_symbols: Vec<_> = parse_sbom(&graph.to_string())
             .unwrap()
             .entries
             .into_iter()
             .map(|entry| entry.symbol.to_string())
             .collect();
-        let mut spdx23_symbols: Vec<_> = parse_sbom(&spdx23.to_string())
+        let mut tag_value_symbols: Vec<_> = parse_sbom(&tag_value.to_string())
             .unwrap()
             .entries
             .into_iter()
             .map(|entry| entry.symbol.to_string())
             .collect();
-        spdx3_symbols.sort();
-        spdx23_symbols.sort();
-        assert_eq!(spdx3_symbols, spdx23_symbols);
+        graph_symbols.sort();
+        tag_value_symbols.sort();
+        assert_eq!(graph_symbols, tag_value_symbols);
     }
 
     #[trace(

@@ -36,10 +36,8 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
-#[path = "../common/census.rs"]
-mod census;
-#[path = "../common/paths.rs"]
-mod paths;
+use crate::census;
+use crate::paths;
 
 use census::rust_files;
 use ix_trace_rs::trace;

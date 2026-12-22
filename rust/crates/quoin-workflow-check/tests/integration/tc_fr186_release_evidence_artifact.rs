@@ -30,6 +30,14 @@ fn workflow() -> Value {
         .unwrap_or_else(|error| panic!("parse workflow {}: {error}", path.display()))
 }
 
+/// The workflow's shell. A host `BASH_ENV` file runs before the script and can
+/// put host tools ahead of the fixture `PATH`, so it is not inherited.
+fn bash() -> Command {
+    let mut command = Command::new("bash");
+    command.env_remove("BASH_ENV");
+    command
+}
+
 fn git(repo: &Path, args: &[&str]) -> Output {
     Command::new("git")
         .args(args)
@@ -212,7 +220,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
     let current_path = env::var_os("PATH").expect("PATH exists");
     let path = env::join_paths(std::iter::once(bin.clone()).chain(env::split_paths(&current_path)))
         .expect("fixture PATH is valid");
-    let mut run_evidence = Command::new("bash");
+    let mut run_evidence = bash();
     run_evidence
         .args(["-euo", "pipefail", "-c", script])
         .current_dir(&repo)
@@ -244,7 +252,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
         .expect("fresh run record exists before signing");
     let fake_bundle = temp.path().join("signed-bundle.json");
     fs::write(&fake_bundle, b"signed bundle bytes").expect("fixture bundle");
-    let retain_output = Command::new("bash")
+    let retain_output = bash()
         .args([
             "-euo",
             "pipefail",
@@ -405,7 +413,7 @@ fn tc_fr186_uploaded_artifact_contains_maintained_and_fresh_evidence_without_com
 
     let failed_bundle = temp.path().join("failed-signed-bundle.json");
     fs::write(&failed_bundle, b"signed failure bundle bytes").expect("fixture failure bundle");
-    let failed_retain = Command::new("bash")
+    let failed_retain = bash()
         .args([
             "-euo",
             "pipefail",

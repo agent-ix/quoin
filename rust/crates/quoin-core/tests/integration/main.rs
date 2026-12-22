@@ -3,6 +3,9 @@
 
 //! Integration tests for quoin-core.
 
+#[path = "../common/mod.rs"]
+mod common;
+
 mod tc_1045_spec_integrity;
 mod tc_1080_matrix_boundary;
 mod tc_127_goldens_root;
@@ -22,9 +25,9 @@ mod tc_961_measurement_verify;
 mod tc_fr050_quoin_decision_reconciliation;
 mod tc_fr096_boundary_constraints;
 mod tc_fr096_refusals;
-mod tc_fr271_security_testing;
 mod tc_fr117_semantic_module_architecture;
 mod tc_fr188_verifier_stdin_broken_pipe;
+mod tc_fr278_security_testing;
 mod tc_library_containment;
 mod tc_native_suites_spawn_no_retained_implementation;
 mod tc_nfr013_architecture_metrics;

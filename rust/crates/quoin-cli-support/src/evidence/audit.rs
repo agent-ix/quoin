@@ -11,6 +11,7 @@ use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::types::{Binding, IndependencePolicy, RunRecord};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use super::{json_arg, repo_arg, required};
 use crate::core_runtime::invoke;
@@ -225,8 +226,10 @@ fn assemble_with_operation(
         )?;
     }
     let independence = independence_assessments(&policy, &bindings)?;
-    store.payload["bindings"] = bindings.clone();
-    store.payload["independence"] = independence.clone();
+    if let Some(payload) = store.payload.as_object_mut() {
+        payload.insert("bindings".to_owned(), bindings.clone());
+        payload.insert("independence".to_owned(), independence.clone());
+    }
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
@@ -363,6 +366,7 @@ fn collect_untagged(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
     }
 }
 
+#[implements("FR-030-AC-46")]
 fn without_stale_bindings(
     bindings: &serde_json::Value,
     runs: &serde_json::Value,
@@ -378,7 +382,9 @@ fn without_stale_bindings(
         bindings
             .into_iter()
             .filter_map(|mut binding| {
-                if !untagged.contains(binding.obligation.as_str()) {
+                // A clean scan binds through `--discharges` and names no symbol
+                // (FR-034-AC-16), so no source test can make it stale.
+                if binding.symbols.is_empty() || !untagged.contains(binding.obligation.as_str()) {
                     return Some(binding);
                 }
                 let current = current_binders.get(binding.obligation.as_str());
@@ -449,7 +455,7 @@ fn collect_criterion_binders(
                 object.get("id").and_then(serde_json::Value::as_str),
                 object.get("binders").and_then(serde_json::Value::as_array),
             ) {
-                let symbols = binders.entry(id.to_owned()).or_insert_with(BTreeSet::new);
+                let symbols = binders.entry(id.to_owned()).or_default();
                 for binder in rows {
                     if let (Some(path), Some(symbol)) = (
                         binder.get("path").and_then(serde_json::Value::as_str),
@@ -600,7 +606,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 fn json_report(
     report: &serde_json::Value,
     findings: &serde_json::Value,
@@ -629,7 +635,7 @@ fn json_report(
     output
 }
 
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 fn security_test_records(store_inputs: &serde_json::Value) -> Vec<serde_json::Value> {
     store_inputs
         .get("scans")
@@ -649,7 +655,7 @@ fn security_test_records(store_inputs: &serde_json::Value) -> Vec<serde_json::Va
         .collect()
 }
 
-#[implements("FR-271-AC-4")]
+#[implements("FR-278-AC-4")]
 fn render_security_tests(records: &[serde_json::Value]) -> String {
     if records.is_empty() {
         return String::new();
@@ -667,8 +673,8 @@ fn render_security_tests(records: &[serde_json::Value]) -> String {
             .get("testType")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("unknown");
-        rendered.push_str(&format!("- {suite}: {kind}\n"));
-        rendered.push_str(&format!("  {}\n", test));
+        // Writing to a string cannot fail.
+        let _ = writeln!(rendered, "- {suite}: {kind}\n  {test}");
     }
     rendered
 }
@@ -1129,6 +1135,30 @@ mod tests {
                 "suite": "import",
                 "symbols": ["runtime_attachment"]
             }])
+        );
+    }
+
+    #[trace("FR-030-AC-46")]
+    #[test]
+    fn tc_2513_a_binding_that_names_no_symbol_is_not_stale() {
+        let bindings = serde_json::json!([
+            {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []},
+            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["unit_case"]}
+        ]);
+        let filtered = without_stale_bindings(
+            &bindings,
+            &serde_json::json!([]),
+            &BTreeSet::from(["FR-001-AC-1".to_owned()]),
+            &BTreeSet::from([("tests/unit.rs".to_owned(), "unit_case".to_owned())]),
+            &BTreeMap::new(),
+        )
+        .expect("bindings are filtered");
+
+        assert_eq!(
+            filtered,
+            serde_json::json!([
+                {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []}
+            ])
         );
     }
 
