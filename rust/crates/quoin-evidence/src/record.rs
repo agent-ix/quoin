@@ -89,10 +89,14 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 /// An unpathed qualified name that appears in multiple files is reported as
 /// ambiguous and does not bind through the symbol join. Explicit trace ids are
 /// processed independently and continue to bind.
+/// Bindings for obligations currently reported as untagged with no binders are
+/// withdrawn from the graph, so a removed trace tag cannot leave old evidence
+/// bound to a criterion that no test names anymore.
 ///
 /// # Errors
 ///
 /// Returns the same errors as [`record_run`].
+#[implements("FR-030-AC-45")]
 pub fn record_run_with_coverage_matrix<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
@@ -149,6 +153,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     } = discharge_entries(&request.entries, obligations, coverage_matrix);
 
     let mut bindings = read_bindings(source)?.bindings;
+    let untagged: BTreeSet<&str> = coverage_matrix
+        .iter()
+        .flat_map(|requirement| requirement.criteria.iter())
+        .filter(|criterion| criterion.status == "untagged" && criterion.binders.is_empty())
+        .map(|criterion| criterion.id.as_str())
+        .collect();
+    bindings.retain(|binding| !untagged.contains(binding.obligation.as_str()));
     let mut bound = Vec::new();
 
     // `BTreeMap` iteration is already the plain byte order the retained source
