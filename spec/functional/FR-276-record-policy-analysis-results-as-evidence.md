@@ -66,13 +66,29 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   authored `traces` as `traceIds`. Counterexamples remain only in the retained
   result document. A question with no trace ids stays untraced and does not
   satisfy or discharge any requirement.
+- In one recorded result, a criterion is bound only if every question of that
+  result that names it holds. A question with another verdict,
+  `unrecognized_output` included, that names the same criterion, by its own id
+  or by a test case id that stands for it, prevents the binding. The run
+  entries do not change. This rule is this adapter's; FR-030's rule for other
+  entries stays as it is.
 - The entry of a `holds` states what the proof covers in the entry's existing
-  `config` map, as FR-030 does for other inputs that limit a result.
-  `config.holds_scope` is `Covers only entities that fit the schema.` for every
-  question kind. For a `never_permits` question `config.holds_meaning` is `This
-  role gives no access to a person who holds none of the granting roles
-  separately.`, the meaning defined in FR-275. An entry with another verdict has
-  no `config`.
+  `config` map, as FR-030 does for other inputs that limit a result. An entry
+  with another verdict has no `config`. The texts SHALL be true for every
+  question set, one written by hand included.
+  - `config.holds_scope`, for every question kind: `Covers only requests and
+    entities that conform to the supplied schema. It says nothing about a
+    service that does not validate against that schema.`
+  - `config.holds_meaning` for `never_permits`: `In this environment, no request
+    is permitted by both the application policy and the question's own policy.
+    For a set written by quoin policy-analysis generate, this means that the
+    role alone gives no access to a person who holds none of the granting roles
+    separately.`
+  - `config.holds_meaning` for `action_closed`: `In this environment, the
+    application policy permits no request.`
+  - `config.holds_meaning` for `change_impact`: `In this environment, the later
+    policy permits no request that the earlier policy does not permit. It does
+    not say that the earlier policy is correct.`
 - The result's `cedar_version` must match the exact semantic version in
   `--tool cedar <semver>`. Before publish and on reopen, the store requires
   every represented run entry's `traceIds` to equal its question's `traces`;
@@ -111,14 +127,23 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   suite/timestamp key validates the companion and recovers each original
   verdict, including `unrecognized_output`; it does not reconstruct the
   distinction from the RunRecord or immediate `unrepresented` response.
-- The current consumer handoff is `dossier assurance`, delivered through
-  Dossier FR-153 and rendered in the derived assurance view under FR-040. It
-  reads the retained Quoin run and analysis companion through the existing
-  evidence-store path.
-  It displays each question and verdict by `cedar:<question id>` and lists its
-  exact authored trace ids, including failed questions whose trace has no
-  existing passing binding; it does not require a prior binding to display a
-  failure. No removed `quoin assurance` command is part of this contract.
+- A reader can list every recorded policy analysis of a store: one entry per
+  suite and timestamp for which a run or a companion exists, sorted by suite,
+  then by timestamp. An entry holds the checked pair, or the error that stopped
+  it, so one broken pair does not hide the others. If one member cannot be
+  read, the readable one decides whether the key is a policy analysis. A
+  companion that cannot be read and has no run is an entry whose error says
+  that its kind could not be determined. A run that cannot be read, when
+  nothing identifies a policy analysis, is no entry.
+- A broken pair that is known to be a policy analysis does not stop the
+  qualification of the other retained runs, and takes no part in it. Every
+  other unreadable run record still stops it.
+- Quoin's part of the handoff ends at the stored pair and its readers. The
+  entries and the reopened result carry each question id, its verdict and its
+  exact authored trace ids, also for a failed question whose trace has no
+  passing binding. The display is `dossier assurance`: Dossier FR-153-AC-13 to
+  FR-153-AC-16 own it. No removed `quoin assurance` command is part of this
+  contract.
 - The recording command is
   `quoin evidence record --suite <suite> --tool 'cedar 4.14.1' --adapter
   cedar-analysis --results <file> [--timestamp <timestamp>]` for the measured
@@ -134,7 +159,7 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-2 | `analysis_failed`, `unavailable`, and `timed_out` each map to `Error`; none may map to `Pass`. | Test |
 | FR-276-AC-3 | `unrecognized_output` is preserved verbatim in `unrepresented` and emits no run entry. | Test |
 | FR-276-AC-4 | Missing/wrong schema, truncated JSON, empty questions, unknown kind/verdict, missing field, or unknown property returns typed refusal and writes no evidence. | Test |
-| FR-276-AC-5 | Recording a mixed result makes the current `dossier assurance` handoff show a failing entry for `does_not_hold` and passing entry for `holds` on exact authored question traces; a failure with no existing passing binding still appears with its question and trace ids. | Test |
+| FR-276-AC-5 | Recording a mixed result stores a failing entry for `does_not_hold` and a passing entry for `holds`, each with its exact authored question traces; a failure whose trace has no passing binding is stored with its question and trace ids. Dossier FR-153-AC-13 to FR-153-AC-16 own the display. | Test |
 | FR-276-AC-6 | `quoin evidence record --help` lists `cedar-analysis` with its summary; omitting `--adapter`, using bare `--tool cedar`, using `cedar@4.14.1`, a mismatched semantic version, a tool id other than exact `cedar`, or explicit selection with another adapter refuses before dispatch. Prefix/suffix tool names never select Cedar analysis. Only `--tool 'cedar 4.14.1'` passes for the measured result. | Test |
 | FR-276-AC-7 | A valid change-impact aggregate with multiple child steps creates one entry for the aggregate `cedar:<question id>` only; `holds` classifications `unchanged`/`narrowed` pass and `does_not_hold` classifications `widened`/`widened_and_narrowed` fail. | Test |
 | FR-276-AC-8 | A child step with malformed shape or missing stable caller step id causes typed refusal and writes no evidence; child verdicts are never recorded as independent requirements. | Test |
@@ -142,19 +167,21 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-10 | Duplicate question ids with mixed `holds`/`does_not_hold` verdicts, duplicate child ids, wrong/missing schema, and unknown verdicts each produce a located typed refusal before any run, companion or binding is written. | Test |
 | FR-276-AC-11 | `--discharges FR-001-AC-1` returns `discharges_not_supported`, names `cedar-analysis`, and writes no evidence. | Test |
 | FR-276-AC-12 | A same-policy pair has one question-specific binding to a criterion and mixed `holds`/`does_not_hold` results; only the explicitly bound question has that trace id and only its passing entry can bind it. | Test |
-| FR-276-AC-13 | After a mixed result is recorded and reopened, the current `dossier assurance` handoff reads the passing and failing entries and durable source result, including a failure-only trace without a prior binding; no `quoin assurance` command is invoked. | Test |
+| FR-276-AC-13 | After a mixed result is recorded and reopened, the reader returns the passing and failing entries and the complete source result, including a failure-only trace without a prior binding. Dossier FR-153-AC-13 to FR-153-AC-16 own the display. | Test |
 | FR-276-AC-14 | A result whose aggregate verdict or `change_impact` classification contradicts its ordered child verdicts is refused at intake before any run, companion or binding is written. | Test |
 | FR-276-AC-15 | After a valid pair is recorded, reopening refuses analysis qualification if the companion's question verdict, authored traces, or Cedar release no longer matches its stored run entries and immutable tool identity; this check is distinct from occupied-key replay refusal. | Test |
 | FR-276-AC-16 | Intake refuses a change-impact result before any write when a non-null `trace_binding` tuple differs from `request_env`, its sorted ids differ from `traces`, or a null binding accompanies non-empty `traces`. This test uses the result's output field `trace_binding`, not the question-set input field `change_impact_bindings`. | Test |
 | FR-276-AC-17 | Reopening a preseeded stored pair with a change-impact result whose `trace_binding` tuple or trace ids disagree with its `request_env` or `traces` returns a located pair-integrity refusal before analysis qualification; it does not consult the question-set input or object source. | Test |
 | FR-276-AC-18 | A valid change-impact result with non-null `trace_binding` exactly matching `request_env` and `traces` is recorded as one aggregate entry with those exact trace ids; reopening the suite/timestamp pair preserves the same binding, trace ids, and aggregate verdict and qualifies without rereading the input question set. | Test |
-| FR-276-AC-19 | The stored entry of a `never_permits` question that `holds` carries `config.holds_scope` and `config.holds_meaning` with the exact documented text; the entry of another kind that `holds` carries only `config.holds_scope`; an entry that does not hold carries neither. | Test |
+| FR-276-AC-19 | The stored entry of each question that `holds` carries `config.holds_scope` and the `config.holds_meaning` of its kind, `never_permits`, `action_closed` or `change_impact`, with the exact documented text; an entry that does not hold carries neither. | Test |
+| FR-276-AC-20 | A criterion named by one question that `holds` and by another whose verdict is `does_not_hold`, `analysis_failed`, `unavailable`, `timed_out` or `unrecognized_output` is not bound, also when the other question names it by a test case id. When both hold, it is bound. The run entries are the same as without the rule. | Test |
+| FR-276-AC-21 | Listing a store returns its policy analyses sorted by suite, then timestamp. A pair with one missing, unreadable or disagreeing member is an entry with its error when a readable member identifies it. An unreadable companion without a run is an entry whose error says that the kind could not be determined. An unreadable run that nothing identifies, and another analysis, are no entries. | Test |
+| FR-276-AC-22 | A broken policy-analysis pair does not stop the qualification of the other retained runs; an unreadable run record that nothing identifies as a policy analysis still does. | Test |
 
 ## Dependencies
 
 - **Upstream**: Engineering Assurance FR-115 defines the result protocol;
   FR-275 defines generated question ids and traces.
 - **Downstream**: Policy change-impact results from Engineering Assurance
-  FR-116 flow through this adapter. Dossier FR-153-AC-13 owns the failure-only
-  analysis evidence display from the retained companion in the FR-040 derived
-  assurance view.
+  FR-116 flow through this adapter. Dossier FR-153-AC-13 to FR-153-AC-16 own the
+  display of the recorded analyses in `dossier assurance`.

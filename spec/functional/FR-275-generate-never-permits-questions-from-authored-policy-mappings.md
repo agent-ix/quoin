@@ -27,6 +27,10 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 - A watched-category set, defaulting to `[health]`, and output directory.
 - The current directory is the repository root. Records are read below its
   document root `spec/`; the policy record is one of them.
+- The identity `<org>/<repo>` of this repository, read from the `origin` remote
+  in its git configuration.
+- The regulated-category vocabulary: the values that the loaded module's
+  contract for `data_classification` allows in `regulated_categories`.
 
 ## Outputs
 
@@ -35,12 +39,17 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   closed `authorization-policy-analysis-question-set/v1` document named
   `question-set.json` and generated policy files beneath the output directory.
   No `--watch` defaults to `[health]`; repeated `--watch` values are deduplicated
-  and sorted.
+  and sorted. Each `--watch` names one category of the regulated-category
+  vocabulary. Any other value, a comma-separated list included, is refused as
+  `unknown_watched_category`, which lists the allowed values.
 - On success, stdout is exactly one line
   `question_set=question-set.json status=<ready|no_work> questions=<count>
   generated_policy_files=<count>` and exit status 0. A refusal emits the
   existing typed Quoin CLI error naming its code and offending field/value,
   exits non-zero, and writes no output files.
+- On success, stderr holds one Quoin diagnostic for each asset or link that
+  Behavior says is named there. It is empty when there is none. Stdout and the
+  exit status do not change.
 - The question set has exactly these top-level fields: `schema`, `status`,
   `policy_path`, `schema_path`, `source_policy_path`, `source_schema_path`,
   `environments`, `change_impact_bindings`, and `questions`. `schema` is the
@@ -87,6 +96,21 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 
 ## Behavior
 
+- Whatever could remove a question SHALL be a typed refusal or a diagnostic on
+  stderr. It is never silent.
+- A reference resolves only to a record of this repository. A qualified id is
+  exactly `ix://<org>/<repo>/<id>`, and its `<org>/<repo>` SHALL equal the
+  identity of this repository, compared without regard to ASCII case. An id
+  without `ix://` belongs to this repository. This holds for grants, `acts_on`,
+  `resource`, an asset's references and governed records. A link to another
+  repository is refused as `unresolved_reference`, also when this repository
+  holds a record with the same last part. So is a qualified id when the
+  identity of this repository is not known.
+- The `relationships` of a record that decides a question are a list of
+  mappings, each with a text `target` and, if present, a text `type`; an entry
+  without `type` is a `references` link. Any other shape is refused as
+  `invalid_record`. This holds for the policy record, the mapped roles, and
+  every permission and asset record, mapped or not.
 - The policy record SHALL have both `type: authorization_policy` and
   `object: authorization_policy`. Any other value of either field is refused
   as `not_an_authorization_policy`, naming the field and its value. Quire
@@ -94,7 +118,27 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   with another `type` still carries the policy fields there; those fields do
   not make it a policy declaration.
 - An asset is watched when it references a `data_classification` whose
-  authored `regulated_categories` intersects the watched-category set.
+  authored `regulated_categories` intersects the watched-category set. The
+  contract and the links of every asset record are checked before this is
+  decided. A link from an asset to a `data_classification` with a type other
+  than `references` is refused as `invalid_record`.
+- A mapped asset without a `references` link to a `data_classification` is
+  refused as `unclassified_mapped_asset`.
+- A permission on a watched asset whose verb has no `cedar_entities.actions`
+  mapping is refused as `unmapped_permission_verb`, granted or not. Every
+  permission record is read for this, so each must name its one asset.
+- A role that the policy record links to and that has no `cedar_entities.roles`
+  mapping is refused as `unmapped_governed_role`.
+- These are not refused. Stderr names the asset and why nothing is asked about
+  it:
+  - `unclassified_asset`: an unmapped asset without a `references` link to a
+    `data_classification`;
+  - `unwatched_asset`: an asset of which no classification has a watched
+    regulated category. The diagnostic lists the categories it has, or says
+    that it has none;
+  - `unresolved_asset_link`: an asset's link of another type whose target is not
+    a record of this repository, because that type could be a misspelled
+    `references`.
 - For every mapped role `R`, watched mapped asset `A`, and mapped permission
   verb `V`, the generator SHALL examine permissions granted directly by `R`.
   It resolves a current permission through its single `acts_on` target or the
@@ -104,9 +148,10 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   identifies an asset, generation is refused. If no direct permission
   identifies `A` with verb `V`, it emits id
   `never-permits:<role id>:<verb>:<asset id>`.
-- A direct grant, a permission's asset, or an asset reference whose target
-  record is not in the repository is refused as `unresolved_reference`, because
-  it could name a matching permission or a watched classification.
+- A direct grant, a permission's asset, a governed record, or an asset
+  reference whose target record is not in the repository is refused as
+  `unresolved_reference`, because it could name a matching permission, an
+  unmapped role or a watched classification.
 - Role inheritance is not followed. A permission reached only through a
   role-to-role `references` link does not count as a direct grant.
 - Cedar role EntityUIDs are exclusive identities in this analysis mapping: one
@@ -145,7 +190,8 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   generation is refused as `duplicate_resource_type`; it does not emit a
   permit that could cover another asset.
 - Each question's `traces` contains only ids from an explicit
-  `QuestionTraceBinding` whose role, asset, and verb exactly match the question.
+  `AuthorizationPolicyTraceBinding` whose role, asset, and verb exactly match
+  the question.
   An absent binding yields `[]`. Policy-wide links are never copied to every
   question.
 - For this analysis, each mapped Cedar resource type is authored as the
@@ -199,6 +245,11 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
 | FR-275-AC-15 | Every question set contains `change_impact_bindings`; exact-environment bindings are sorted with sorted unique trace ids and duplicate environment tuples are refused. With no authored source binding, the field is `[]`; never-permits question traces are not copied into it. | Test |
 | FR-275-AC-16 | A record whose `type` is not `authorization_policy`, such as `type: role` with `object: authorization_policy` and all policy fields, and a record whose `object` is not `authorization_policy` are each refused with a diagnostic naming the field and its value, and no file is written. | Test |
+| FR-275-AC-17 | A grant, `acts_on`, `resource`, asset reference or governed record that names `ix://<other org>/<other repo>/<id>` is refused as `unresolved_reference` although this repository holds `<id>`. With two asked roles, of which one has such a grant, no set is written that treats that role as granting. The same id under this repository's own `<org>/<repo>` resolves. Without a known repository identity every qualified id is refused. | Test |
+| FR-275-AC-18 | On an unmapped asset, `relationships` that is a mapping instead of a list, an entry without `target`, a `target` that is a list, and a link of another type to a `data_classification` are each refused as `invalid_record` naming the asset. | Test |
+| FR-275-AC-19 | `--watch helth`, `--watch health,financial`, and `--watch health --watch finacial` are each refused as `unknown_watched_category` with the value and the allowed values. These come from the loaded module's contract: with a module that allows another value, that value is accepted. | Test |
+| FR-275-AC-20 | An unmapped verb of a permission on a watched asset, an unmapped role that the policy governs, and a mapped asset without a classification link are each refused, naming the verb, role or asset. | Test |
+| FR-275-AC-21 | An unmapped asset without a classification link, an asset of which no classification has a watched category, and an asset link of another type that does not resolve are each named on stderr with their code. The command succeeds, and stdout is the one specified line. | Test |
 
 ## Dependencies
 
