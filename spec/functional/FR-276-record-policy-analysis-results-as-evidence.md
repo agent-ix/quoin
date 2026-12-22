@@ -47,8 +47,8 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   Bare `--tool cedar` is refused under FR-030.
 - The adapter accepts only schema
   `authorization-policy-analysis-result/v1`, with its closed shape validated
-  against the JSON Schema generated from semantic-core TypeSpec and embedded
-  in the released binary. Recording validates input bytes only; it reads no
+  against the JSON Schema generated from Engineering Assurance's TypeSpec and
+  embedded in the released binary. Recording validates input bytes only; it reads no
   schema file or network resource and remains offline.
 - The adapter validates every child step and stable caller step id but emits at most one
   `RunEntry` for each aggregate question. It maps only the top-level `verdict`
@@ -66,6 +66,13 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   authored `traces` as `traceIds`. Counterexamples remain only in the retained
   result document. A question with no trace ids stays untraced and does not
   satisfy or discharge any requirement.
+- The entry of a `holds` states what the proof covers in the entry's existing
+  `config` map, as FR-030 does for other inputs that limit a result.
+  `config.holds_scope` is `Covers only entities that fit the schema.` for every
+  question kind. For a `never_permits` question `config.holds_meaning` is `This
+  role gives no access to a person who holds none of the granting roles
+  separately.`, the meaning defined in FR-275. An entry with another verdict has
+  no `config`.
 - The result's `cedar_version` must match the exact semantic version in
   `--tool cedar <semver>`. Before publish and on reopen, the store requires
   every represented run entry's `traceIds` to equal its question's `traces`;
@@ -141,6 +148,7 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-16 | Intake refuses a change-impact result before any write when a non-null `trace_binding` tuple differs from `request_env`, its sorted ids differ from `traces`, or a null binding accompanies non-empty `traces`. This test uses the result's output field `trace_binding`, not the question-set input field `change_impact_bindings`. | Test |
 | FR-276-AC-17 | Reopening a preseeded stored pair with a change-impact result whose `trace_binding` tuple or trace ids disagree with its `request_env` or `traces` returns a located pair-integrity refusal before analysis qualification; it does not consult the question-set input or object source. | Test |
 | FR-276-AC-18 | A valid change-impact result with non-null `trace_binding` exactly matching `request_env` and `traces` is recorded as one aggregate entry with those exact trace ids; reopening the suite/timestamp pair preserves the same binding, trace ids, and aggregate verdict and qualifies without rereading the input question set. | Test |
+| FR-276-AC-19 | The stored entry of a `never_permits` question that `holds` carries `config.holds_scope` and `config.holds_meaning` with the exact documented text; the entry of another kind that `holds` carries only `config.holds_scope`; an entry that does not hold carries neither. | Test |
 
 ## Dependencies
 

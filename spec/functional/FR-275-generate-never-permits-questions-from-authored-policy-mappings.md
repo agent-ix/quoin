@@ -20,11 +20,13 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   referenced policy and schema files, and any explicit question-trace bindings.
 - Directly governed roles and permissions, mapped assets, and each asset's
   authored data-classification links and regulated categories.
-- Authored `QuestionTraceBinding` records keyed to exact role, asset, and
-  permission-verb tuples. This generic TypeSpec model is part of the additive
-  AuthorizationPolicy contract; policy-wide `traces_to` links are not
-  question traces.
+- Authored `AuthorizationPolicyTraceBinding` records keyed to exact role,
+  asset, and permission-verb tuples, or to exact principal-type, action, and
+  resource-type tuples. They are part of the AuthorizationPolicy contract;
+  policy-wide `traces_to` links are not question traces.
 - A watched-category set, defaulting to `[health]`, and output directory.
+- The current directory is the repository root. Records are read below its
+  document root `spec/`; the policy record is one of them.
 
 ## Outputs
 
@@ -64,25 +66,33 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   unique `trace_ids`. Each environment tuple appears at most once. It contains
   only explicitly authored exact-environment trace bindings; never-permits
   question bindings do not populate it. No matching binding emits an empty
-  array. Its source is the exact-environment key variant on
+  array. Its source is the exact-environment key form of
   `AuthorizationPolicy.question_trace_bindings`, defined by
-  spec-objects-security FR-054's PLAT-1547 amendment. Merged PR #111 implements
-  PLAT-1444 and did not add this field. Until the FR-054 amendment is available,
-  Quoin emits `[]` and does not infer these traces.
-- The generic TypeSpec model `AuthorizationPolicyQuestionSet` on
-  `@agent-ix/semantic-core` defines the closed protocol
+  spec-objects-security FR-054. Quoin does not infer these traces.
+- The two wire models, `AuthorizationPolicyQuestionSet` and
+  `AuthorizationPolicyAnalysisResult`, are defined in Engineering Assurance's
+  TypeSpec (`typespec/authorization-policy-analysis.tsp`), not in
+  `@agent-ix/semantic-core` itself. The first defines the closed protocol
   `authorization-policy-analysis-question-set/v1`. Its generated JSON Schema
   is authoritative, including the required `change_impact_bindings` array.
-  Quoin and Engineering Assurance consume this same model and schema; neither
-  maintains hand-written schema JSON or a private wire variant.
-- `QuestionTraceBinding` is a separate generic semantic-core TypeSpec model
-  with exactly `role_id`, `asset_id`, `verb`, and non-empty `trace_ids`. The
-  additive AuthorizationPolicy field is an array of these bindings. A duplicate
-  role/asset/verb tuple is a typed `duplicate_question_trace_binding` refusal;
-  an absent exact tuple yields no trace ids.
+  Quoin uses the Rust type and reader that Engineering Assurance publishes for
+  this model; it maintains no hand-written schema JSON or private wire variant.
+- `AuthorizationPolicyTraceBinding` is the closed record model declared in
+  spec-objects-security FR-054. The `AuthorizationPolicy` field is an array of
+  bindings with exactly one complete environment key and non-empty unique
+  `trace_ids`. A duplicate role/asset/verb tuple or a duplicate
+  principal-type/action/resource-type tuple is a typed
+  `duplicate_question_trace_binding` refusal; an absent exact tuple yields no
+  trace ids.
 
 ## Behavior
 
+- The policy record SHALL have both `type: authorization_policy` and
+  `object: authorization_policy`. Any other value of either field is refused
+  as `not_an_authorization_policy`, naming the field and its value. Quire
+  resolves the semantic record of a document from `object` alone, so a record
+  with another `type` still carries the policy fields there; those fields do
+  not make it a policy declaration.
 - An asset is watched when it references a `data_classification` whose
   authored `regulated_categories` intersects the watched-category set.
 - For every mapped role `R`, watched mapped asset `A`, and mapped permission
@@ -94,6 +104,9 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   identifies an asset, generation is refused. If no direct permission
   identifies `A` with verb `V`, it emits id
   `never-permits:<role id>:<verb>:<asset id>`.
+- A direct grant, a permission's asset, or an asset reference whose target
+  record is not in the repository is refused as `unresolved_reference`, because
+  it could name a matching permission or a watched classification.
 - Role inheritance is not followed. A permission reached only through a
   role-to-role `references` link does not count as a direct grant.
 - Cedar role EntityUIDs are exclusive identities in this analysis mapping: one
@@ -109,18 +122,32 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   `cedar_entities.principal_type`, the action UID mapped for `V`, the resource
   type mapped for `A`, and the authorization-policy's application policy file
   as `policies1`. The generated permit uses the role's EntityUID, mapped action
-  UID, and mapped resource type, in this exact form:
-  `permit(principal in <role EntityUID>, action == <Action UID>, resource is
-  <resource type>);`. A resource type SHALL identify at most one
+  UID, and mapped resource type. A granting role is another mapped role with a
+  direct authored grant for the same verb and asset. The file is one line, in
+  this exact form, where `<R>` is the asked role's EntityUID and `<G>` a
+  granting role's EntityUID:
+  `permit(principal in <R>, action == <Action UID>, resource is
+  <resource type>) unless { principal in <G> && !(<R> in <G>) };`.
+  There is one exclusion `principal in <G> && !(<R> in <G>)` per granting role,
+  joined with ` || ` in role-id order. With no granting role there is no
+  `unless` part: `permit(principal in <R>, action == <Action UID>, resource is
+  <resource type>);`. A role that grants the same access but has no
+  `cedar_entities.roles` entry has no Cedar name, so it adds no exclusion; the
+  question is then stricter, never weaker.
+- `holds` for such a question means: this role gives no access to a person who
+  holds none of the granting roles separately. It covers only entities that
+  fit the schema. The last term of an exclusion keeps the question open when
+  the asked role is itself nested in the granting role. If the schema lets
+  roles nest, a policy that relies on roles can therefore not be proven, and
+  the counterexample shows the nesting. That is intended.
+- A resource type SHALL identify at most one
   mapped asset in the complete record. If two assets share a resource type,
   generation is refused as `duplicate_resource_type`; it does not emit a
   permit that could cover another asset.
 - Each question's `traces` contains only ids from an explicit
   `QuestionTraceBinding` whose role, asset, and verb exactly match the question.
   An absent binding yields `[]`. Policy-wide links are never copied to every
-  question. The object-spec amendment to FR-054 defines this generic binding
-  on the existing AuthorizationPolicy; until that amendment lands, no object
-  PR is opened from this PR.
+  question.
 - For this analysis, each mapped Cedar resource type is authored as the
   identity of one mapped asset. The generator refuses a second asset mapped to
   the same resource type; it never widens a question to another asset's type.
@@ -146,7 +173,9 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   `policies/000256.cedar` in question-id order. The same valid model and watched
   set yield byte-identical files. Output is atomic: an invalid mapping,
   over-budget set, or write failure leaves no partial question set or policy
-  files.
+  files. The output directory SHALL be absent or empty before the run; one that
+  holds anything is refused as `output_directory_not_empty` and stays
+  unchanged.
 - Quoin reads records through `quoin-quire`; it SHALL not parse Cedar policy
   source, infer a grant from code, or implement symbolic analysis.
 
@@ -155,25 +184,26 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-275-AC-1 | Given clinician and billing roles, a view-record permission for the patient-record asset granted only to clinician, and a health classification, the generator emits exactly `never-permits:ROLE-billing:view:ASSET-patient-record`. | Test |
-| FR-275-AC-2 | The question names the mapped principal type, action UID, resource type, policy path, and authored trace ids; its `policies2` file contains exactly the documented one-line permit. | Test |
+| FR-275-AC-2 | The question names the mapped principal type, action UID, resource type, policy path, and authored trace ids; its `policies2` file contains exactly the documented one-line permit: one exclusion per directly granting role, joined with ` \|\| ` in role-id order, and no `unless` part when no role has a direct grant. | Test |
 | FR-275-AC-3 | A financial-only asset emits no question for watched categories `[health]` and emits a question for `[health, financial]`. | Test |
 | FR-275-AC-4 | An unmapped watched asset, missing role/asset/verb record, or malformed mapping returns a typed refusal naming the cause and writes no question set. | Test |
 | FR-275-AC-5 | A grant reached only through a role-to-role `references` link does not suppress a question; a direct matching grant does. | Test |
 | FR-275-AC-6 | Two runs on the same model and watched set yield byte-identical question-set bytes and generated policy files in stable id order. | Test |
 | FR-275-AC-7 | Inspection finds no parsed Cedar source, inferred grant, or inferred trace id in the generator. | Inspection |
-| FR-275-AC-8 | `quoin policy-analysis generate` writes the exact closed protocol fields and normalized relative paths; Engineering Assurance consumes the emitted file unchanged, and traversal, missing, non-regular, or duplicate question-trace bindings are refused with a typed diagnostic naming the field/value and no partial files. | Test |
+| FR-275-AC-8 | `quoin policy-analysis generate` writes the exact closed protocol fields and normalized relative paths; Engineering Assurance consumes the emitted file unchanged, and traversal, missing, non-regular, or duplicate question-trace bindings are refused with a typed diagnostic naming the field/value and no partial files. A non-empty output directory is refused and stays unchanged. | Test |
 | FR-275-AC-9 | Current `acts_on` grants and legacy `resource` grants each suppress the exact matching question when present alone; a declaration containing both forms refuses; two assets mapped to the same Cedar resource type are refused before any file is written. | Test |
 | FR-275-AC-10 | A 256-question selection writes 259 total files (set, two staged inputs, 256 policy files); a 257-question selection returns `question_budget_exceeded` with no partial files. | Test |
 | FR-275-AC-11 | A selection with no never-permits questions emits stdout `question_set=question-set.json status=no_work questions=0 generated_policy_files=0` and a set with empty `questions`, mapped `environments`, and no generated policy files; the normal analyzer returns `cedar_analysis_no_questions` before launch and creates no passing result. | Test |
 | FR-275-AC-12 | A policy-wide trace link is not inherited by generated questions. Exact question bindings supply only their own trace ids; in a same-policy pair with one `holds` and one `does_not_hold`, only the explicitly bound question carries the criterion id. | Test |
-| FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real Engineering Assurance FR-117 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Test |
+| FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real Engineering Assurance FR-117 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. With a schema that lets roles nest, the clinician-only question yields `does_not_hold`; a policy that also permits a role without an authored grant yields `does_not_hold`. | Test |
 | FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
 | FR-275-AC-15 | Every question set contains `change_impact_bindings`; exact-environment bindings are sorted with sorted unique trace ids and duplicate environment tuples are refused. With no authored source binding, the field is `[]`; never-permits question traces are not copied into it. | Test |
+| FR-275-AC-16 | A record whose `type` is not `authorization_policy`, such as `type: role` with `object: authorization_policy` and all policy fields, and a record whose `object` is not `authorization_policy` are each refused with a diagnostic naming the field and its value, and no file is written. | Test |
 
 ## Dependencies
 
 - **Upstream**: spec-objects-security FR-054, its additive `cedar_entities`
-  and `QuestionTraceBinding` contract; the PLAT-1441
+  and `AuthorizationPolicyTraceBinding` contract; the PLAT-1441
   regulated-category field.
 - **Downstream**: Engineering Assurance FR-117 consumes the question set and
   runs each primitive through Cedar symbolic analysis.
