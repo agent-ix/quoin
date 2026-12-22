@@ -378,7 +378,7 @@ fn tc_fr271_crash_path_named_slow_unit_still_requires_and_keeps_link() {
     );
 }
 
-#[trace("FR-271-AC-2")]
+#[trace("FR-271-AC-5")]
 #[test]
 fn tc_fr271_fuzzer_identity_rejects_wrapper_for_declared_alias() {
     let dir = repo();
