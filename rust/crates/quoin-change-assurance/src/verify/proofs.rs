@@ -19,6 +19,7 @@ use crate::model::receipt::{AuditFinding, CheckpointStatus, ProofIntegrity, Proo
 use crate::model::record::ProofObligation;
 use crate::proof_integrity::{ProofIntegritySource, ProofIntegrityStatement, ProofScope};
 use crate::verify::audit::{AuditState, adapt_audit, map_audit_finding};
+use crate::verify::external::ExternalChecks;
 use crate::verify::input::{RetainedAttestation, RetainedAudit, Selection};
 use crate::verify::integrity::judge_integrity;
 
@@ -48,6 +49,14 @@ pub struct ProofContext<'a> {
 pub fn judge(
     context: &ProofContext<'_>,
     integrity: Option<&mut dyn ProofIntegritySource>,
+) -> ProofResult {
+    judge_with_external(context, integrity, None)
+}
+
+pub(super) fn judge_with_external(
+    context: &ProofContext<'_>,
+    integrity: Option<&mut dyn ProofIntegritySource>,
+    external: Option<&ExternalChecks<'_>>,
 ) -> ProofResult {
     let mut reasons: Vec<Reason> = Vec::new();
 
@@ -80,6 +89,12 @@ pub fn judge(
     let mut content_digest = None;
     if let (Some(pair), Some(attestation)) = (pair, verified.as_ref()) {
         content_digest = judge_attestation(context, pair, attestation, &mut reasons);
+    }
+    if reasons.is_empty()
+        && content_digest.is_some()
+        && let (Some(external), Some(output)) = (external, pair.and_then(|p| p.output.as_deref()))
+    {
+        reasons.extend(external.check_observation(&context.obligation.proof_id, output));
     }
     // Only exact bytes that matched their commitment can be checked against a
     // stored statement; every other case is already refused above.

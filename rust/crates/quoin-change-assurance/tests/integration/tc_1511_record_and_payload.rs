@@ -29,7 +29,7 @@ use quoin_change_assurance::{
     prepare_change_record, read_change_record_json, read_change_record_with_digest, record_digest,
     write_change_record,
 };
-use quoin_store::JsonValue;
+use quoin_store::{JsonValue, canonical_bytes};
 
 use self::common::{
     base_input, digest_of, history, json, record_text, replacing, verify_change_assurance,
@@ -182,7 +182,7 @@ fn tc_1511_the_digest_is_sha256_of_the_stored_bytes() {
 
 /// Two writes of one body store identical bytes and report one digest; a
 /// one-byte change reports another; the record body, the schema and the stored
-/// file hold no digest member.
+/// file hold no self digest.
 #[trace("FR-063-AC-15")]
 #[test]
 fn tc_1511_the_digest_is_stable_across_writes_and_sensitive_to_a_byte() {
@@ -210,7 +210,14 @@ fn tc_1511_the_digest_is_stable_across_writes_and_sensitive_to_a_byte() {
 
     let text = String::from_utf8(stored).unwrap();
     assert!(!text.contains("digest"), "{text}");
-    assert!(!quoin_change_assurance::schemas::CHANGE_ASSURANCE_RECORD_V2.contains("digest"));
+    let schema = json(quoin_change_assurance::schemas::CHANGE_ASSURANCE_RECORD_V2);
+    assert!(
+        common::member(&schema, "properties")
+            .as_object()
+            .unwrap()
+            .get("digest")
+            .is_none()
+    );
     assert!(
         read_change_record_json(&replacing(
             &json(&record_text()),
@@ -262,7 +269,12 @@ fn tc_1511_a_changed_stored_byte_breaks_a_claim_bound_to_the_old_digest() {
         verify_change_assurance(&input).unwrap().outcome,
         Outcome::Valid
     );
-    input.record_digest = record_digest(b"the record as a checkout rewrote it");
+    let mut altered = canonical_bytes(input.record.document()).unwrap();
+    altered.push(b'\n');
+    let changed = quoin_change_assurance::RetainedChangeRecord::from_bytes(&altered).unwrap();
+    assert_eq!(changed.document(), input.record.document());
+    assert_ne!(changed.digest(), input.record.digest());
+    input.record = changed;
     let receipt = verify_change_assurance(&input).unwrap();
     assert_eq!(receipt.outcome, Outcome::Invalid);
     assert_eq!(

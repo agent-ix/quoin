@@ -72,6 +72,7 @@ receipt reports it as `not_configured`.
 | reasons             | JsonObject | 0..*         |                                        |
 | governing_plan_id   | JsonObject | 1..1         |                                        |
 | diff_paths_supplied | Boolean    | 1..1         |                                        |
+| external_configuration | JsonObject | 0..1    |                                        |
 
 The table declares the record's top-level fields and their cardinality. Which keys are required, which values may be null, and the cross-field rules are stated only by the schema below, which is the full contract.
 
@@ -100,6 +101,7 @@ The table declares the record's top-level fields and their cardinality. Which ke
     "diff_paths_supplied"
   ],
   "properties": {
+    "external_configuration": { "$ref": "#/$defs/external_configuration" },
     "schema_version": { "const": 2 },
     "record_type": { "const": "verification_receipt" },
     "record_id": { "$ref": "#/$defs/identity" },
@@ -149,6 +151,36 @@ The table declares the record's top-level fields and their cardinality. Which ke
     "diff_paths_supplied": { "type": "boolean" }
   },
   "$defs": {
+    "qualified_external_id": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "external_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "external_baseline_reference": {
+      "type": "object",
+      "required": ["baseline_id", "revision", "digest"],
+      "properties": {
+        "baseline_id": { "$ref": "#/$defs/qualified_external_id" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "digest": { "$ref": "#/$defs/external_digest" }
+      },
+      "additionalProperties": false
+    },
+    "external_configuration": {
+      "type": "object",
+      "required": ["record_digest", "prior", "candidate", "check"],
+      "properties": {
+        "record_digest": { "$ref": "#/$defs/external_digest" },
+        "prior": { "$ref": "#/$defs/external_baseline_reference" },
+        "candidate": { "$ref": "#/$defs/external_baseline_reference" },
+        "check": { "$ref": "#/$defs/check" }
+      },
+      "additionalProperties": false
+    },
     "identity": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
@@ -184,6 +216,14 @@ The table declares the record's top-level fields and their cardinality. Which ke
         "approval_unverified",
         "approval_meaning_missing",
         "approval_missing",
+        "external_baseline_invalid",
+        "external_baseline_mismatch",
+        "external_baseline_missing",
+        "external_coverage_incomplete",
+        "external_delta_mismatch",
+        "external_observation_invalid",
+        "external_observation_mismatch",
+        "external_scope_mismatch",
         "review_rejected",
         "review_revision_requested",
         "attestation_missing",
@@ -554,6 +594,12 @@ not `resolved` SHALL make the receipt incomplete. It SHALL remain visible so an
 advisory workflow may proceed without misreporting complete verification.
 
 ## Determinism
+
+Where the record carries an [external configuration
+delta](./FR-273-external-configuration-change-evidence.md), Quoin SHALL retain
+the technical judgment and its exact record and manifest references in
+`external_configuration`. Quoin SHALL combine its reasons using the
+existing receipt precedence.
 
 The receipt SHALL order proofs by proof id, findings by obligation id then kind,
 unknowns by id, and reasons lexicographically by code. The receipt carries no

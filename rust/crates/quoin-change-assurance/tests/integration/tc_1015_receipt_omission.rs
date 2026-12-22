@@ -49,6 +49,7 @@ fn minimal() -> VerificationReceipt {
         reasons: Vec::new(),
         governing_plan_id: None,
         diff_paths_supplied: false,
+        external_configuration: None,
     }
 }
 

@@ -68,6 +68,9 @@ pub const MAX_RECOVER_BYTES: usize = 8 * 1024;
 /// decision history and the retained audit reports.
 pub const MAX_RECEIPT_BYTES: usize = 32 * 1024 * 1024;
 
+/// The ceiling for each retained external manifest, before wire encoding.
+pub const MAX_EXTERNAL_BASELINE_BYTES: usize = 4 * 1024 * 1024;
+
 /// The largest `change_assurance.verify_receipt` request this domain will
 /// decide over, in bytes.
 ///
@@ -261,6 +264,10 @@ pub struct ReceiptRequest {
     /// input bytes. Absent means no audit was retained, which stays distinct
     /// from an audit with no findings.
     pub audits_hex: Option<String>,
+    /// Exact bytes of the retained prior external manifest, as hex.
+    pub prior_external_baseline_hex: Option<String>,
+    /// Exact bytes of the retained candidate external manifest, as hex.
+    pub candidate_external_baseline_hex: Option<String>,
     /// The repository-relative, `/`-separated paths the candidate change's
     /// diff touches, exactly as `git diff --name-only` prints them (FR-111,
     /// PLAT-997).

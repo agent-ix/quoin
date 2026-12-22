@@ -137,6 +137,22 @@ reasons! {
     ApprovalMeaningMissing => "approval_meaning_missing", true;
     /// The record's policy requires a claimed approval and the event carries none.
     ApprovalMissing => "approval_missing", true;
+    /// At least one referenced manifest was not supplied.
+    ExternalBaselineMissing => "external_baseline_missing", true;
+    /// A supplied inventory was malformed or its bytes were not canonical.
+    ExternalBaselineInvalid => "external_baseline_invalid", false;
+    /// A supplied inventory did not match its sealed reference.
+    ExternalBaselineMismatch => "external_baseline_mismatch", false;
+    /// The sealed item changes did not match the manifest differences.
+    ExternalDeltaMismatch => "external_delta_mismatch", false;
+    /// Manifest or observation coverage applied to another scope.
+    ExternalScopeMismatch => "external_scope_mismatch", false;
+    /// A selected, committed output had an invalid observation shape.
+    ExternalObservationInvalid => "external_observation_invalid", false;
+    /// The selected observation contradicted a sealed binding or item state.
+    ExternalObservationMismatch => "external_observation_mismatch", false;
+    /// A removal lacked a complete observation of the governed scope.
+    ExternalCoverageIncomplete => "external_coverage_incomplete", true;
     /// The review decision was a rejection.
     ReviewRejected => "review_rejected", false;
     /// The review decision requested a revision.
@@ -302,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_eighteen_reasons_leave_the_outcome_incomplete() {
+    fn exactly_twenty_reasons_leave_the_outcome_incomplete() {
         let incomplete: Vec<&str> = Reason::ALL
             .iter()
             .filter(|reason| reason.is_incomplete())
@@ -320,6 +336,8 @@ mod tests {
                 "approval_unverified",
                 "approval_meaning_missing",
                 "approval_missing",
+                "external_baseline_missing",
+                "external_coverage_incomplete",
                 "attestation_missing",
                 "output_missing",
                 "proof_integrity_statement_missing",

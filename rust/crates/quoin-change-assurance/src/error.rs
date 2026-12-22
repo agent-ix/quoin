@@ -29,6 +29,8 @@ pub enum ChangeAssuranceErrorCode {
     ReceiptInvalid,
     /// A decision history or ix-flow event did not satisfy its shape.
     DecisionHistoryInvalid,
+    /// An external baseline or observation did not satisfy its shape.
+    ExternalConfigurationInvalid,
     /// A parent chain did not satisfy strict N-1 lineage.
     LineageInvalid,
     /// Retained output bytes did not have the declared size.
@@ -47,11 +49,12 @@ pub enum ChangeAssuranceErrorCode {
 
 impl ChangeAssuranceErrorCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::RecordInvalid,
         Self::AttestationInvalid,
         Self::ReceiptInvalid,
         Self::DecisionHistoryInvalid,
+        Self::ExternalConfigurationInvalid,
         Self::LineageInvalid,
         Self::OutputIntegrityMismatch,
         Self::ContentCollision,
@@ -69,6 +72,7 @@ impl ChangeAssuranceErrorCode {
             Self::AttestationInvalid => "QCA-ATTESTATION-INVALID",
             Self::ReceiptInvalid => "QCA-RECEIPT-INVALID",
             Self::DecisionHistoryInvalid => "QCA-DECISION-HISTORY-INVALID",
+            Self::ExternalConfigurationInvalid => "QCA-EXTERNAL-CONFIGURATION-INVALID",
             Self::LineageInvalid => "QCA-LINEAGE-INVALID",
             Self::OutputIntegrityMismatch => "QCA-OUTPUT-INTEGRITY-MISMATCH",
             Self::ContentCollision => "QCA-CONTENT-COLLISION",
@@ -212,6 +216,10 @@ pub enum Subject {
     Receipt,
     /// A retained decision history or one of its ix-flow events.
     DecisionHistory,
+    /// A retained external configuration baseline manifest.
+    ExternalBaseline,
+    /// A selected external configuration observation.
+    ExternalObservation,
 }
 
 impl Subject {
@@ -223,6 +231,8 @@ impl Subject {
             Self::Attestation => "proof attestation",
             Self::Receipt => "verification receipt",
             Self::DecisionHistory => "decision history",
+            Self::ExternalBaseline => "external configuration baseline",
+            Self::ExternalObservation => "external configuration observation",
         }
     }
 }
@@ -333,6 +343,9 @@ impl ChangeAssuranceError {
                 Subject::Attestation => ChangeAssuranceErrorCode::AttestationInvalid,
                 Subject::Receipt => ChangeAssuranceErrorCode::ReceiptInvalid,
                 Subject::DecisionHistory => ChangeAssuranceErrorCode::DecisionHistoryInvalid,
+                Subject::ExternalBaseline | Subject::ExternalObservation => {
+                    ChangeAssuranceErrorCode::ExternalConfigurationInvalid
+                }
             },
             Self::Lineage { .. } | Self::LineageParent { .. } => {
                 ChangeAssuranceErrorCode::LineageInvalid

@@ -42,6 +42,7 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use quoin_change_assurance::schemas;
@@ -57,6 +58,7 @@ use crate::capabilities::Capabilities;
 use crate::error::{CoreError, CoreErrorCode};
 use crate::ops::{refusal, request_size};
 use crate::protocol::Response;
+use ix_trace_rs::implements;
 
 use self::support::{
     attestation_id_of, check_bound, check_receipt_bounds, decode_hex, governing_plan, host,
@@ -65,13 +67,13 @@ use self::support::{
 };
 use self::taxonomy::map_error;
 pub use self::wire::{
-    IntakePayload, IntakeRequest, MAX_DIFF_PATHS, MAX_INTAKE_BYTES, MAX_PREPARE_ATTESTATION_BYTES,
-    MAX_RECEIPT_BYTES, MAX_RECORD_DIGEST_BYTES, MAX_RECOVER_BYTES, MAX_SCALAR_BYTES,
-    MAX_SCHEMA_BYTES, MAX_VERIFY_RECEIPT_BYTES, MAX_WRITE_RECORD_BYTES, PrepareAttestationPayload,
-    PrepareAttestationRequest, ReceiptPayload, ReceiptRequest, RecordDigestPayload,
-    RecordDigestRequest, RecoverPayload, RecoverRequest, SchemaAssetPayload, SchemaAssetRequest,
-    SelectionRequest, VerifyReceiptPayload, VerifyReceiptRequest, WriteRecordPayload,
-    WriteRecordRequest,
+    IntakePayload, IntakeRequest, MAX_DIFF_PATHS, MAX_EXTERNAL_BASELINE_BYTES, MAX_INTAKE_BYTES,
+    MAX_PREPARE_ATTESTATION_BYTES, MAX_RECEIPT_BYTES, MAX_RECORD_DIGEST_BYTES, MAX_RECOVER_BYTES,
+    MAX_SCALAR_BYTES, MAX_SCHEMA_BYTES, MAX_VERIFY_RECEIPT_BYTES, MAX_WRITE_RECORD_BYTES,
+    PrepareAttestationPayload, PrepareAttestationRequest, ReceiptPayload, ReceiptRequest,
+    RecordDigestPayload, RecordDigestRequest, RecoverPayload, RecoverRequest, SchemaAssetPayload,
+    SchemaAssetRequest, SelectionRequest, VerifyReceiptPayload, VerifyReceiptRequest,
+    WriteRecordPayload, WriteRecordRequest,
 };
 
 /// Answer a `change_assurance.write_record`.
@@ -151,11 +153,11 @@ pub fn record_digest(
         .map_err(|e| map_error(&e, OP))?;
     let host = host(capabilities, OP)?;
     let store = host.store(Path::new(&request.repo));
-    let (_, digest) = stored_record(store.as_ref(), &record_id, revision, OP)?;
+    let (_, record) = stored_record(store.as_ref(), &record_id, revision, OP)?;
     ok(&RecordDigestPayload {
         record_id: request.record_id,
         revision: request.revision,
-        record_digest: digest,
+        record_digest: record.digest().to_owned(),
     })
 }
 
@@ -339,6 +341,7 @@ pub fn receipt(
 }
 
 /// Read the retained inputs a receipt request names.
+#[implements("FR-273-AC-3", "FR-273-AC-6")]
 fn receipt_input(
     request: &ReceiptRequest,
     capabilities: &Capabilities<'_>,
@@ -359,32 +362,41 @@ fn receipt_input(
     let record_id = record_id_of(&request.record_id, op)?;
     let revision = Revision::new(request.revision, Subject::Record, "revision")
         .map_err(|e| map_error(&e, op))?;
-    let (record, record_digest) = stored_record(store.as_ref(), &record_id, revision, op)?;
+    let (stored, record) = stored_record(store.as_ref(), &record_id, revision, op)?;
     let parents = stored_predecessors(store.as_ref(), &record_id, revision, op)?;
 
+    let external_proofs: BTreeSet<&str> = stored
+        .external_configuration
+        .iter()
+        .flat_map(|configuration| configuration.changes())
+        .map(|change| change.proof_id().as_str())
+        .collect();
     let mut selections = Vec::with_capacity(request.selections.len());
     let mut retained = Vec::with_capacity(request.selections.len());
     for selection in &request.selections {
-        let attestation_id =
-            attestation_id_of(&selection.attestation_id, "selections.attestation_id", op)?;
-        let found = read_attestation(store.as_ref(), &attestation_id)
-            .map_err(|e| map_error(&e, op))?
-            .ok_or_else(|| {
-                missing(
-                    op,
-                    "selections.attestation_id",
-                    &selection.attestation_id,
-                    &request.repo,
-                )
-            })?;
-        retained.push(RetainedAttestation {
-            filed_as: selection.attestation_id.clone(),
-            attestation: found.0.to_json().map_err(|e| map_error(&e, op))?,
-            output: Some(found.1),
-        });
         selections.push(Selection {
             proof_id: selection.proof_id.clone(),
             attestation_id: selection.attestation_id.clone(),
+        });
+        let attestation_id =
+            attestation_id_of(&selection.attestation_id, "selections.attestation_id", op)?;
+        let found =
+            read_attestation(store.as_ref(), &attestation_id).map_err(|e| map_error(&e, op))?;
+        let Some((attestation, output)) = found else {
+            if external_proofs.contains(selection.proof_id.as_str()) {
+                continue;
+            }
+            return Err(missing(
+                op,
+                "selections.attestation_id",
+                &selection.attestation_id,
+                &request.repo,
+            ));
+        };
+        retained.push(RetainedAttestation {
+            filed_as: selection.attestation_id.clone(),
+            attestation: attestation.to_json().map_err(|e| map_error(&e, op))?,
+            output: Some(output),
         });
     }
 
@@ -403,7 +415,7 @@ fn receipt_input(
         record_id,
         record_revision: revision,
         record,
-        record_digest,
+        external_baselines: external_baselines(request, op)?,
         parents,
         candidate_revision: request.candidate_revision.clone(),
         selections,
@@ -414,6 +426,25 @@ fn receipt_input(
         // PLAT-1015: the resolved plan carries its own id, which the receipt
         // records as `governing_plan_id` regardless of outcome.
         governing_plan: governing,
+    })
+}
+
+fn external_baselines(
+    request: &ReceiptRequest,
+    op: &'static str,
+) -> Result<quoin_change_assurance::RetainedExternalBaselines, CoreError> {
+    let decode = |encoded: Option<&str>, field: &'static str| {
+        encoded.map(|hex| decode_hex(hex, op, field)).transpose()
+    };
+    Ok(quoin_change_assurance::RetainedExternalBaselines {
+        prior: decode(
+            request.prior_external_baseline_hex.as_deref(),
+            "prior_external_baseline_hex",
+        )?,
+        candidate: decode(
+            request.candidate_external_baseline_hex.as_deref(),
+            "candidate_external_baseline_hex",
+        )?,
     })
 }
 

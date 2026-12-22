@@ -177,7 +177,7 @@ fn tc_455_006_a_later_revision_needs_its_predecessor() {
     let mut input = base_input();
     let mut record = json(&record_text()).as_object().unwrap().clone();
     record.set("revision", JsonValue::number(2.0).unwrap());
-    input.record = JsonValue::Object(record);
+    input.record = common::retained_record(&JsonValue::Object(record));
     input.record_revision = Revision::new(2, Subject::Record, "revision").unwrap();
     let receipt = verify_change_assurance(&input).unwrap();
     assert!(receipt.reasons.contains(&Reason::RevisionGap));

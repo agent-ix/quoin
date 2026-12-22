@@ -22,7 +22,8 @@ use quoin_change_assurance::verify::{
     AuditReport, ReportFinding, ReportUnevaluated, RetainedAudit,
 };
 use quoin_change_assurance::{
-    AttestationId, EvidenceStore, RecordId, Revision, Subject, read_change_record_with_digest,
+    AttestationId, ChangeAssuranceRecord, EvidenceStore, RecordId, RetainedChangeRecord, Revision,
+    Subject, read_retained_change_record,
 };
 use quoin_measurement::plans::{PlanLoadOptions, load_measurement_plans};
 use quoin_measurement::source::DiskMeasurement;
@@ -81,11 +82,10 @@ pub(super) fn stored_record(
     record_id: &RecordId,
     revision: Revision,
     op: &'static str,
-) -> Result<(JsonValue, String), CoreError> {
-    let (record, digest) = read_change_record_with_digest(store, record_id, revision)
+) -> Result<(ChangeAssuranceRecord, RetainedChangeRecord), CoreError> {
+    read_retained_change_record(store, record_id, revision)
         .map_err(|e| map_error(&e, op))?
-        .ok_or_else(|| missing(op, "record_id", &format!("{record_id}/{revision}"), ""))?;
-    Ok((record.to_json().map_err(|e| map_error(&e, op))?, digest))
+        .ok_or_else(|| missing(op, "record_id", &format!("{record_id}/{revision}"), ""))
 }
 
 /// Every retained predecessor of `revision`, in revision order, as stored.
@@ -382,6 +382,20 @@ pub(super) fn check_receipt_bounds(
         MAX_SCALAR_BYTES,
     )?;
     check_bound(op, "record_id", &request.record_id, MAX_SCALAR_BYTES)?;
+    for (field, value) in [
+        (
+            "prior_external_baseline_hex",
+            &request.prior_external_baseline_hex,
+        ),
+        (
+            "candidate_external_baseline_hex",
+            &request.candidate_external_baseline_hex,
+        ),
+    ] {
+        if let Some(hex) = value {
+            check_bound(op, field, hex, 2 * super::MAX_EXTERNAL_BASELINE_BYTES)?;
+        }
+    }
     let diff_len = request.diff_paths.as_ref().map_or(0, Vec::len);
     check_count(op, "diff_paths", diff_len, MAX_DIFF_PATHS)?;
     for path in request.diff_paths.iter().flatten() {

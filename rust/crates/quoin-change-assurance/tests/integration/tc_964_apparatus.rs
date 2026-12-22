@@ -226,7 +226,7 @@ fn tc_1015_005_the_receipt_records_governing_plan_id_and_diff_paths_supplied() {
 #[test]
 fn tc_1015_006_a_schema_invalid_receipt_records_the_plan_and_diff() {
     let mut linked = base_input();
-    linked.record = quoin_store::JsonValue::string("not a record");
+    linked.record = common::retained_record(&quoin_store::JsonValue::string("not a record"));
     linked.diff_paths = Some(vec!["src/lib.rs".to_owned()]);
     linked.governing_plan = Some(GoverningPlan {
         id: "MP-1015-REFUSED".to_owned(),
@@ -241,7 +241,7 @@ fn tc_1015_006_a_schema_invalid_receipt_records_the_plan_and_diff() {
     assert!(receipt.diff_paths_supplied);
 
     let mut unlinked = base_input();
-    unlinked.record = quoin_store::JsonValue::string("not a record");
+    unlinked.record = common::retained_record(&quoin_store::JsonValue::string("not a record"));
     let receipt = verify_change_assurance(&unlinked).expect("a refusal receipt is still written");
     assert_eq!(receipt.reasons, vec![Reason::SchemaInvalid]);
     assert_eq!(receipt.governing_plan_id, None);

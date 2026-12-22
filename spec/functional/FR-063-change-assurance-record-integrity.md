@@ -25,8 +25,8 @@ versioned JSON Schema below.
 
 Approval is not a field added after the record is written. An ix-flow decision
 event names the record by `record_id` and `revision`, so the record and the
-decision are joined by identity. A record carries no digest and no hash is
-stored in it. A decision may additionally carry a claimed approval: a claim, written by the
+decision are joined by identity. A record does not carry a digest of itself.
+A decision may additionally carry a claimed approval: a claim, written by the
 event's writer, that a named person's signed git tag approved this exact record
 digest, shaped as a projection of Engineering Assurance's `approval-verify` result
 (its FR-041). Quoin retains the claim as data and never verifies a signature, so
@@ -54,7 +54,8 @@ FR-065 finds a matching `approved` event.
 | impact_snapshot    | JsonObject | 1..1         |                              |
 | definition         | JsonObject | 1..1         |                              |
 | review_workflow    | JsonObject | 1..1         |                              |
-| change_requests    | JsonObject | 0..*         | minItems: 1 when present     |
+| change_requests    | JsonObject | 0..*         |                              |
+| external_configuration | JsonObject | 0..1    |                              |
 
 The table declares the record's top-level fields and their cardinality. The schema below specifies required keys, nullable values and structural constraints. The record reader enforces the additional ordering and uniqueness rules in the Change requests section.
 
@@ -77,7 +78,22 @@ The table declares the record's top-level fields and their cardinality. The sche
     "definition",
     "review_workflow"
   ],
+  "allOf": [{
+    "if": { "required": ["external_configuration"] },
+    "then": {
+      "properties": {
+        "review_workflow": {
+          "properties": {
+            "signed_approval": {
+              "properties": { "required": { "const": true } }
+            }
+          }
+        }
+      }
+    }
+  }],
   "properties": {
+    "external_configuration": { "$ref": "#/$defs/external_configuration" },
     "schema_version": { "const": 2 },
     "record_type": { "const": "change_assurance" },
     "record_id": { "$ref": "#/$defs/identity" },
@@ -198,6 +214,53 @@ The table declares the record's top-level fields and their cardinality. The sche
     }
   },
   "$defs": {
+    "qualified_external_id": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "external_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "external_baseline_reference": {
+      "type": "object",
+      "required": ["baseline_id", "revision", "digest"],
+      "properties": {
+        "baseline_id": { "$ref": "#/$defs/qualified_external_id" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "digest": { "$ref": "#/$defs/external_digest" }
+      },
+      "additionalProperties": false
+    },
+    "external_configuration": {
+      "type": "object",
+      "required": ["prior", "candidate", "changes"],
+      "properties": {
+        "prior": { "$ref": "#/$defs/external_baseline_reference" },
+        "candidate": { "$ref": "#/$defs/external_baseline_reference" },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["item_id", "kind", "before_digest", "after_digest", "proof_id"],
+            "properties": {
+              "item_id": { "$ref": "#/$defs/qualified_external_id" },
+              "kind": { "enum": ["device_configuration", "firmware", "patch"] },
+              "before_digest": { "$ref": "#/$defs/optional_external_digest" },
+              "after_digest": { "$ref": "#/$defs/optional_external_digest" },
+              "proof_id": { "$ref": "#/$defs/identity" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "optional_external_digest": {
+      "anyOf": [{ "$ref": "#/$defs/external_digest" }, { "type": "null" }]
+    },
     "identity": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
@@ -362,6 +425,13 @@ no record member can carry unreviewed metadata.
 
 Each `argv` SHALL contain literal arguments without shell expansion.
 
+## External configuration
+
+Where the record names a change outside the repository, Quoin SHALL read the
+optional `external_configuration` member as specified by [external configuration
+change evidence](./FR-273-external-configuration-change-evidence.md). The record's
+repository paths continue to identify the governing files.
+
 ## Change requests
 
 A change request lives in the client's own issue tracker, not in Quoin. A record
@@ -525,7 +595,7 @@ standing, that Quoin retains and does not check.
 
 | ID | Criteria | Verification |
 | --- | --- | --- |
-| FR-063-AC-1 | Schema v2 requires the record identity and revision, repository and base revision, non-empty scope and sources, impact snapshot, complete definition collections, and review-workflow binding with its `signed_approval` policy; undeclared fields (including any digest member) are refused. | Test |
+| FR-063-AC-1 | Schema v2 requires the record identity and revision, repository and base revision, non-empty scope and sources, impact snapshot, complete definition collections, and review-workflow binding with its `signed_approval` policy. The reader refuses undeclared fields, including a top-level `digest`. | Test |
 | FR-063-AC-2 | Requirements and proof obligations are non-empty; meaningful empty preservation and unknown arrays remain present; duplicate identities are refused before the record is written. | Property |
 | FR-063-AC-3 | Every requirement retains its reviewed statement, and every proof fixes its owning evidence obligations, literal argv, repository-relative cwd, evidence kind, tool identity, and configuration reference. | Test |
 | FR-063-AC-4 | An incomplete or truncated impact snapshot and each open, accepted, deferred, or resolved unknown remain explicit rather than becoming a completeness claim. | Test |
@@ -539,7 +609,7 @@ standing, that Quoin retains and does not check.
 | FR-063-AC-12 | Every source connection requires a `path`, and the gate refuses an absolute path, a `..` or `.` segment, an empty segment, a backslash, a NUL, a trailing slash, the bare `.`, and a path shared by two connections; a valid path survives a write and re-read unchanged, and the published schema refuses the same malformed paths. | Test |
 | FR-063-AC-13 | Only the record body is evidence: a `purpose`, `derived_fields` or lookup-map member placed inside the record body, at the top level or inside a source connection, is refused as undeclared. | Test |
 | FR-063-AC-14 | A v2 payload with a well-formed `verified_approval` on an `approved` decision is a candidate; each of an undeclared member, a `protocol` other than the FR-041 result protocol, a missing `trust`, `approver`, `meaning` or `signature_kind` on a non-`approved` status, a missing one on `approved`, an empty `meaning`, and a `verified_approval` on `rejected` or `revise` is refused as a candidate. | Test |
-| FR-063-AC-15 | The record digest of a stored revision equals `sha256:` plus the lowercase SHA-256 hex of its stored bytes, is identical across two writes of the same body, differs for a one-byte change, is computed without newline or end-of-line normalization, and the record body, schema and stored file contain no digest member. | Test |
+| FR-063-AC-15 | The record digest of a stored revision equals `sha256:` plus the lowercase SHA-256 hex of its stored bytes, is identical across two writes of the same body, differs for a one-byte change, and is computed without newline or end-of-line normalization. The record schema and stored file omit the record's own digest. | Test |
 | FR-063-AC-16 | A `signed_approval` with `required` true and no `signature_kinds`, with `required` false and any kind or approver, with a repeated or unknown kind, or with an empty or repeated approver, is refused when the record is written, and the published schema refuses the same; a record without `signed_approval` is refused as v2; changing `signed_approval` changes the record digest; and the schema has no member that names an allowed-signers file, a revision, a gitsign identity, an issuer or a key. | Test |
 | FR-063-AC-17 | A well-formed `approved` `verified_approval` carries exactly one of `signed_at` with `signed_at_source`, or `signed_at_missing`, and each is retained and reported unchanged; both forms, neither, a lone `signed_at` or `signed_at_source`, a `signed_at` not of the form `YYYY-MM-DDTHH:MM:SSZ`, a `transparency_log` or other unknown source, an unknown reason, and any time member on a status other than `approved` make the event a refused candidate. | Test |
 | FR-063-AC-18 | The `.gitattributes` line the `record-digest` and `write-record` help pages state, placed in a repository root, unsets the `text` attribute of `spec/evidence/change-assurance/records/<record_id>/<revision>.json`. | Test |

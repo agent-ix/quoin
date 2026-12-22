@@ -8,15 +8,14 @@
 //! as ix-flow wrote it, and the audit reports as FR-032 emitted them. A
 //! verification runs no producer and re-audits nothing.
 //!
-//! The record, its parents, the attestations and the decision history arrive
-//! as [`JsonValue`] rather than as typed values, because a verification's job
-//! includes deciding that one of them is not valid. A signature that could
-//! only accept a valid record could not produce `schema_invalid`.
+//! The record and its evidence carry parsed JSON. Verification applies the
+//! domain schemas and reports any evidence that fails them.
 
 use engineering_assurance::measurement::{NegativeControls, ProtectedApparatus};
 use quoin_store::JsonValue;
 
 use crate::ids::{RecordId, Revision};
+use crate::records::RetainedChangeRecord;
 
 /// One selection: which attestation is offered for which proof obligation.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -99,6 +98,15 @@ pub struct GoverningPlan {
     pub negative_controls: Option<NegativeControls>,
 }
 
+/// Exact manifest bytes retained for an external configuration delta.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RetainedExternalBaselines {
+    /// The prior inventory, if available.
+    pub prior: Option<Vec<u8>>,
+    /// The candidate inventory, if available.
+    pub candidate: Option<Vec<u8>>,
+}
+
 /// Everything one verification reads.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerificationInput {
@@ -106,13 +114,10 @@ pub struct VerificationInput {
     pub record_id: RecordId,
     /// The revision of the record under verification.
     pub record_revision: Revision,
-    /// The record under verification, as retained.
-    pub record: JsonValue,
-    /// The record digest of the revision under verification: `sha256:` and the
-    /// SHA-256 of its stored bytes, as [`crate::records::record_digest`]
-    /// computes it from the bytes the caller read. A claimed approval is
-    /// compared with this string.
-    pub record_digest: String,
+    /// The retained record document bound to its stored byte digest.
+    pub record: RetainedChangeRecord,
+    /// The manifest bytes the external configuration checks can use.
+    pub external_baselines: RetainedExternalBaselines,
     /// Its parent chain, as retained.
     pub parents: Vec<JsonValue>,
     /// The candidate revision the verification is about.

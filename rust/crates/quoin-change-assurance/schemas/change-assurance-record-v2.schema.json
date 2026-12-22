@@ -14,7 +14,22 @@
     "definition",
     "review_workflow"
   ],
+  "allOf": [{
+    "if": { "required": ["external_configuration"] },
+    "then": {
+      "properties": {
+        "review_workflow": {
+          "properties": {
+            "signed_approval": {
+              "properties": { "required": { "const": true } }
+            }
+          }
+        }
+      }
+    }
+  }],
   "properties": {
+    "external_configuration": { "$ref": "#/$defs/external_configuration" },
     "schema_version": { "const": 2 },
     "record_type": { "const": "change_assurance" },
     "record_id": { "$ref": "#/$defs/identity" },
@@ -135,6 +150,53 @@
     }
   },
   "$defs": {
+    "qualified_external_id": {
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "external_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "external_baseline_reference": {
+      "type": "object",
+      "required": ["baseline_id", "revision", "digest"],
+      "properties": {
+        "baseline_id": { "$ref": "#/$defs/qualified_external_id" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "digest": { "$ref": "#/$defs/external_digest" }
+      },
+      "additionalProperties": false
+    },
+    "external_configuration": {
+      "type": "object",
+      "required": ["prior", "candidate", "changes"],
+      "properties": {
+        "prior": { "$ref": "#/$defs/external_baseline_reference" },
+        "candidate": { "$ref": "#/$defs/external_baseline_reference" },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["item_id", "kind", "before_digest", "after_digest", "proof_id"],
+            "properties": {
+              "item_id": { "$ref": "#/$defs/qualified_external_id" },
+              "kind": { "enum": ["device_configuration", "firmware", "patch"] },
+              "before_digest": { "$ref": "#/$defs/optional_external_digest" },
+              "after_digest": { "$ref": "#/$defs/optional_external_digest" },
+              "proof_id": { "$ref": "#/$defs/identity" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "optional_external_digest": {
+      "anyOf": [{ "$ref": "#/$defs/external_digest" }, { "type": "null" }]
+    },
     "identity": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"

@@ -27,8 +27,8 @@ use quoin_change_assurance::intake::disk::{DiskEvidenceStore, STAGING_PREFIX};
 use quoin_change_assurance::intake::memory::MemoryEvidenceStore;
 use quoin_change_assurance::model::outcome::{Outcome, Reason};
 use quoin_change_assurance::{
-    EvidenceStore, Published, RetainedPair, intake_attestation, prepare_change_record,
-    read_attestation, read_change_record, record_digest, write_change_record,
+    EvidenceStore, Published, RetainedChangeRecord, RetainedPair, intake_attestation,
+    prepare_change_record, read_attestation, read_change_record, write_change_record,
 };
 use quoin_store::{JsonValue, canonical_bytes};
 
@@ -279,9 +279,8 @@ fn tc_455_rejected_and_revision_requested_records_remain_addressable() {
                 }}"#
             );
             let mut input = base_input();
-            input.record = record.to_json().unwrap();
+            input.record = RetainedChangeRecord::from_bytes(&bytes).unwrap();
             input.record_revision = revision;
-            input.record_digest = record_digest(&bytes);
             input.decision_history = Some(history(&[event]));
             let receipt = verify_change_assurance(&input).unwrap();
             assert_eq!(

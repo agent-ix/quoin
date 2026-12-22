@@ -34,6 +34,11 @@ pub fn normalize_record(value: &JsonValue) -> JsonValue {
     }
     sort_object_array(&mut normalized, "source_connections", "source_id");
     sort_change_requests(&mut normalized);
+    if let Some(JsonValue::Object(changes)) = normalized.get("external_configuration") {
+        let mut changes = changes.clone();
+        sort_object_array(&mut changes, "changes", "item_id");
+        normalized.set("external_configuration", JsonValue::Object(changes));
+    }
     if let Some(JsonValue::Object(impact)) = normalized.get("impact_snapshot") {
         let mut impact = impact.clone();
         sort_string_member(&mut impact, "gaps");

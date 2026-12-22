@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+//! The external configuration delta sealed into an ordinary change record.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ix_trace_rs::implements;
+use quoin_store::JsonValue;
+
+use super::{BaselineManifest, BaselineReference, ConfigurationItem, ItemKind};
+use super::{digest, malformed, qualified_id};
+use crate::error::{ChangeAssuranceError, Subject};
+use crate::ids::ProofId;
+use crate::model::json::{Fields, object, require_sorted, require_unique_values};
+use crate::model::outcome::Reason;
+use crate::model::record::{Definition, SignedApprovalPolicy};
+
+const SUBJECT: Subject = Subject::Record;
+
+/// The before and after content of one changed external item.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ItemChange {
+    item_id: String,
+    kind: ItemKind,
+    before_digest: Option<String>,
+    after_digest: Option<String>,
+    proof_id: ProofId,
+}
+
+impl ItemChange {
+    fn read(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
+        let fields = Fields::read(value, SUBJECT, "external_configuration.changes")?;
+        fields.exact(&[
+            "item_id",
+            "kind",
+            "before_digest",
+            "after_digest",
+            "proof_id",
+        ])?;
+        let before_digest = optional_digest(fields, "before_digest")?;
+        let after_digest = optional_digest(fields, "after_digest")?;
+        if before_digest == after_digest {
+            return Err(malformed(
+                SUBJECT,
+                "external_configuration change must differ",
+            ));
+        }
+        Ok(Self {
+            item_id: qualified_id(fields, "item_id")?,
+            kind: ItemKind::read(fields)?,
+            before_digest,
+            after_digest,
+            proof_id: ProofId::parse(fields.text("proof_id")?, SUBJECT, "proof_id")?,
+        })
+    }
+
+    fn to_json(&self) -> JsonValue {
+        object(vec![
+            ("item_id", JsonValue::string(&self.item_id)),
+            ("kind", JsonValue::string(self.kind.as_str())),
+            (
+                "before_digest",
+                self.before_digest()
+                    .map_or(JsonValue::Null, JsonValue::string),
+            ),
+            (
+                "after_digest",
+                self.after_digest()
+                    .map_or(JsonValue::Null, JsonValue::string),
+            ),
+            ("proof_id", JsonValue::string(self.proof_id.as_str())),
+        ])
+    }
+
+    /// The affected item's qualified identity.
+    #[must_use]
+    pub fn item_id(&self) -> &str {
+        &self.item_id
+    }
+
+    /// The item's kind.
+    #[must_use]
+    pub const fn kind(&self) -> ItemKind {
+        self.kind
+    }
+
+    /// The prior content digest, absent for an addition.
+    #[must_use]
+    pub fn before_digest(&self) -> Option<&str> {
+        self.before_digest.as_deref()
+    }
+
+    /// The candidate content digest, absent for a removal.
+    #[must_use]
+    pub fn after_digest(&self) -> Option<&str> {
+        self.after_digest.as_deref()
+    }
+
+    /// The record obligation whose selected proof observes this item.
+    #[must_use]
+    pub const fn proof_id(&self) -> &ProofId {
+        &self.proof_id
+    }
+}
+
+fn optional_digest(fields: Fields<'_>, name: &str) -> Result<Option<String>, ChangeAssuranceError> {
+    if matches!(fields.value(name)?, JsonValue::Null) {
+        Ok(None)
+    } else {
+        digest(fields, name).map(Some)
+    }
+}
+
+/// A change record's optional external configuration section.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalConfiguration {
+    prior: BaselineReference,
+    candidate: BaselineReference,
+    changes: Vec<ItemChange>,
+}
+
+impl ExternalConfiguration {
+    #[implements("FR-273-AC-2", "FR-273-AC-5")]
+    pub(crate) fn read(
+        value: &JsonValue,
+        definition: &Definition,
+        policy: &SignedApprovalPolicy,
+    ) -> Result<Self, ChangeAssuranceError> {
+        let fields = Fields::read(value, SUBJECT, "external_configuration")?;
+        fields.exact(&["prior", "candidate", "changes"])?;
+        let prior = BaselineReference::read(fields.nested("prior")?)?;
+        let candidate = BaselineReference::read(fields.nested("candidate")?)?;
+        if prior.baseline_id() != candidate.baseline_id()
+            || prior.revision() >= candidate.revision()
+        {
+            return Err(malformed(
+                SUBJECT,
+                "external_configuration baseline lineage",
+            ));
+        }
+        if !policy.required {
+            return Err(malformed(
+                SUBJECT,
+                "external_configuration requires signed approval",
+            ));
+        }
+        let changes = fields
+            .array("changes", true)?
+            .iter()
+            .map(ItemChange::read)
+            .collect::<Result<Vec<_>, _>>()?;
+        require_sorted(
+            changes.iter().map(ItemChange::item_id),
+            SUBJECT,
+            "external item_id",
+        )?;
+        require_unique_values(
+            changes.iter().map(ItemChange::item_id),
+            SUBJECT,
+            "external item_id",
+        )?;
+        let proofs = changes.iter().map(|change| change.proof_id.as_str());
+        require_unique_values(proofs, SUBJECT, "external proof_id")?;
+        let declared: BTreeSet<_> = definition
+            .proof_obligations
+            .iter()
+            .map(|proof| &proof.proof_id)
+            .collect();
+        if changes
+            .iter()
+            .any(|change| !declared.contains(&change.proof_id))
+        {
+            return Err(malformed(
+                SUBJECT,
+                "external_configuration undeclared proof_id",
+            ));
+        }
+        Ok(Self {
+            prior,
+            candidate,
+            changes,
+        })
+    }
+
+    pub(crate) fn to_json(&self) -> Result<JsonValue, ChangeAssuranceError> {
+        Ok(object(vec![
+            ("prior", self.prior.to_json()?),
+            ("candidate", self.candidate.to_json()?),
+            (
+                "changes",
+                JsonValue::Array(self.changes.iter().map(ItemChange::to_json).collect()),
+            ),
+        ]))
+    }
+
+    /// The exact prior manifest reference.
+    #[must_use]
+    pub const fn prior(&self) -> &BaselineReference {
+        &self.prior
+    }
+
+    /// The exact candidate manifest reference.
+    #[must_use]
+    pub const fn candidate(&self) -> &BaselineReference {
+        &self.candidate
+    }
+
+    /// Changed items in ascending identity order.
+    #[must_use]
+    pub fn changes(&self) -> &[ItemChange] {
+        &self.changes
+    }
+
+    #[implements("FR-273-AC-2")]
+    pub(crate) fn check_delta(
+        &self,
+        prior: &BaselineManifest,
+        candidate: &BaselineManifest,
+    ) -> Result<(), Reason> {
+        if prior.coverage_scope_id() != candidate.coverage_scope_id() {
+            return Err(Reason::ExternalScopeMismatch);
+        }
+        let mut items = BTreeMap::new();
+        for before in prior.items() {
+            items.insert(before.id(), (Some(before), None));
+        }
+        for after in candidate.items() {
+            items.entry(after.id()).or_default().1 = Some(after);
+        }
+        let mut declared = self.changes.iter();
+        for (id, (before, after)) in items {
+            if before == after {
+                continue;
+            }
+            let Some(change) = declared.next() else {
+                return Err(Reason::ExternalDeltaMismatch);
+            };
+            if !matches_delta(change, id, before, after) {
+                return Err(Reason::ExternalDeltaMismatch);
+            }
+        }
+        if declared.next().is_some() {
+            return Err(Reason::ExternalDeltaMismatch);
+        }
+        Ok(())
+    }
+}
+
+fn matches_delta(
+    change: &ItemChange,
+    id: &str,
+    before: Option<&ConfigurationItem>,
+    after: Option<&ConfigurationItem>,
+) -> bool {
+    change.item_id() == id
+        && before.is_none_or(|item| item.kind() == change.kind())
+        && after.is_none_or(|item| item.kind() == change.kind())
+        && before.map(ConfigurationItem::digest) == change.before_digest()
+        && after.map(ConfigurationItem::digest) == change.after_digest()
+}

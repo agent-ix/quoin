@@ -15,6 +15,7 @@
 use quoin_store::JsonValue;
 
 use crate::error::{ChangeAssuranceError, FieldFailure, Subject};
+use crate::external::{BaselineReference, digest};
 use crate::ids::{
     AttestationId, EventId, NonEmptyText, ObligationId, ProofId, RecordId, Revision, RunId,
     StatementId,
@@ -170,6 +171,45 @@ pub struct ReceiptChecks {
     pub impact: Check,
 }
 
+/// Evidence binding and technical verdict for the external configuration delta.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalVerification {
+    /// The exact retained change record's digest, also used for its approval claim.
+    pub record_digest: String,
+    /// The prior manifest named by the change record.
+    pub prior: BaselineReference,
+    /// The candidate manifest named by the change record.
+    pub candidate: BaselineReference,
+    /// The manifest and selected observation judgment. Approval is in the
+    /// receipt's existing review check and decision event.
+    pub check: Check,
+}
+
+impl ExternalVerification {
+    fn from_json(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
+        let fields = Fields::read(value, SUBJECT, "external_configuration")?;
+        fields.exact(&["record_digest", "prior", "candidate", "check"])?;
+        let check = fields.nested("check")?;
+        check.exact(&["outcome", "reasons"])?;
+        let (outcome, reasons) = read_outcome_and_reasons(check)?;
+        Ok(Self {
+            record_digest: digest(fields, "record_digest")?,
+            prior: BaselineReference::read(fields.nested("prior")?)?,
+            candidate: BaselineReference::read(fields.nested("candidate")?)?,
+            check: Check { outcome, reasons },
+        })
+    }
+
+    fn to_json(&self) -> Result<JsonValue, ChangeAssuranceError> {
+        Ok(object(vec![
+            ("record_digest", JsonValue::string(&self.record_digest)),
+            ("prior", self.prior.to_json()?),
+            ("candidate", self.candidate.to_json()?),
+            ("check", check_json(&self.check)),
+        ]))
+    }
+}
+
 /// A verification receipt. It carries no id of its own: it is
 /// re-derived from the retained inputs and compared byte for byte.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -210,6 +250,8 @@ pub struct VerificationReceipt {
     /// `diff_missing` cannot be told apart from one whose diff was simply
     /// never given — the omission this ticket exists to make auditable.
     pub diff_paths_supplied: bool,
+    /// Technical evidence for the external configuration delta, when declared.
+    pub external_configuration: Option<ExternalVerification>,
 }
 
 impl VerificationReceipt {
@@ -231,7 +273,7 @@ impl VerificationReceipt {
     /// outcome that disagrees with the precedence its own reasons imply.
     pub fn from_json(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
         let root = Fields::read(value, SUBJECT, "verification receipt")?;
-        root.exact(&[
+        let mut members = vec![
             "schema_version",
             "record_type",
             "record_id",
@@ -245,7 +287,12 @@ impl VerificationReceipt {
             "reasons",
             "governing_plan_id",
             "diff_paths_supplied",
-        ])?;
+        ];
+        let external = root.optional("external_configuration");
+        if external.is_some() {
+            members.push("external_configuration");
+        }
+        root.exact(&members)?;
         root.equals("schema_version", &number(SCHEMA_VERSION)?)?;
         root.equals("record_type", &JsonValue::string(RECORD_TYPE))?;
         let record_id = RecordId::parse(root.text("record_id")?, SUBJECT, "record_id")?;
@@ -273,6 +320,7 @@ impl VerificationReceipt {
             )?),
         };
         let diff_paths_supplied = root.boolean("diff_paths_supplied")?;
+        let external_configuration = external.map(ExternalVerification::from_json).transpose()?;
 
         Ok(Self {
             record_id,
@@ -286,6 +334,7 @@ impl VerificationReceipt {
             reasons,
             governing_plan_id,
             diff_paths_supplied,
+            external_configuration,
         })
     }
 }
@@ -525,7 +574,7 @@ fn check_json(check: &Check) -> JsonValue {
 }
 
 fn write_receipt(receipt: &VerificationReceipt) -> Result<JsonValue, ChangeAssuranceError> {
-    let members = vec![
+    let mut members = vec![
         ("schema_version", number(SCHEMA_VERSION)?),
         ("record_type", JsonValue::string(RECORD_TYPE)),
         ("record_id", JsonValue::string(receipt.record_id.as_str())),
@@ -577,6 +626,9 @@ fn write_receipt(receipt: &VerificationReceipt) -> Result<JsonValue, ChangeAssur
             JsonValue::Bool(receipt.diff_paths_supplied),
         ),
     ];
+    if let Some(external) = &receipt.external_configuration {
+        members.push(("external_configuration", external.to_json()?));
+    }
     Ok(object(members))
 }
 

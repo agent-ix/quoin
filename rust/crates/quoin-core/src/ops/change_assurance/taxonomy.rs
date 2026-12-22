@@ -76,6 +76,7 @@ const fn core_code(code: ChangeAssuranceErrorCode) -> Option<CoreErrorCode> {
         | ChangeAssuranceErrorCode::AttestationInvalid
         | ChangeAssuranceErrorCode::ReceiptInvalid
         | ChangeAssuranceErrorCode::DecisionHistoryInvalid
+        | ChangeAssuranceErrorCode::ExternalConfigurationInvalid
         | ChangeAssuranceErrorCode::ReceiptMismatch
         | ChangeAssuranceErrorCode::LineageInvalid => CoreErrorCode::BadRequest,
 
@@ -119,7 +120,7 @@ mod tests {
     fn the_error_mapping_covers_every_change_assurance_code() {
         assert_eq!(
             ChangeAssuranceErrorCode::ALL.len(),
-            11,
+            12,
             "quoin-change-assurance gained or lost an error code; map it in \
              map_error deliberately"
         );
@@ -129,6 +130,7 @@ mod tests {
             ChangeAssuranceErrorCode::AttestationInvalid,
             ChangeAssuranceErrorCode::ReceiptInvalid,
             ChangeAssuranceErrorCode::DecisionHistoryInvalid,
+            ChangeAssuranceErrorCode::ExternalConfigurationInvalid,
             ChangeAssuranceErrorCode::ReceiptMismatch,
             ChangeAssuranceErrorCode::LineageInvalid,
         ];

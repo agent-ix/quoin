@@ -31,6 +31,7 @@ mod tc_1854_dropped_declarations_b;
 mod tc_1915_completeness_advisory;
 mod tc_1946_campaign_cli;
 mod tc_217_suite_records;
+mod tc_2396_change_assurance_external;
 mod tc_2472_wind_fixture;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;

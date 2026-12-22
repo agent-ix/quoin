@@ -80,8 +80,7 @@ fn event(id: &str, sequence: u64, claim: Option<&str>) -> String {
 /// The scenario under `policy` with one approving event carrying `claim`.
 fn input(policy: &str, claim: Option<&str>) -> VerificationInput {
     let mut input = base_input();
-    input.record = record_with(policy);
-    input.record_digest = digest_under(policy);
+    input.record = common::retained_record(&record_with(policy));
     input.decision_history = Some(history(&[event("event-1", 1, claim)]));
     input
 }
@@ -98,11 +97,10 @@ fn policy_history(policies: &[&str]) -> VerificationInput {
             )
         })
         .collect();
-    input.record = records.pop().expect("at least one record");
-    let revision = member(&input.record, "revision");
+    input.record = common::retained_record(&records.pop().expect("at least one record"));
+    let revision = member(input.record.document(), "revision");
     let revision_number = u64::try_from(policies.len()).unwrap();
     input.record_revision = Revision::new(revision_number, Subject::Record, "revision").unwrap();
-    input.record_digest = digest_of(&input.record);
     input.parents = records;
     let updated_attestation = replacing(
         &input.attestations[0].attestation,
@@ -187,7 +185,7 @@ fn tc_1511_policy_history_uses_normal_claim_rules_after_an_allowed_transition() 
         assert_eq!(receipt.checks.review.outcome, Outcome::Incomplete);
         assert_refused(&receipt, Outcome::Incomplete, &["approval_missing"]);
 
-        let claim = claim("approved", &input.record_digest);
+        let claim = claim("approved", input.record.digest());
         input.decision_history = Some(history(&[
             event("event-1", 1, Some(&claim)).replace(r#""revision": 1,"#, r#""revision": 2,"#)
         ]));
@@ -361,8 +359,9 @@ fn tc_1511_no_claim_under_an_optional_policy_is_as_before_and_v1_is_refused() {
     assert_eq!(reasons(&receipt), ["decision_mismatch"]);
 
     let mut v1_record = input(POLICY_OFF, None);
-    v1_record.record =
-        json(&record_text().replace("\"schema_version\": 2", "\"schema_version\": 1"));
+    v1_record.record = common::retained_record(&json(
+        &record_text().replace("\"schema_version\": 2", "\"schema_version\": 1"),
+    ));
     let receipt = verify(&v1_record);
     assert_eq!(reasons(&receipt), ["schema_invalid"]);
 
