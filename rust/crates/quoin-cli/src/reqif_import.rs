@@ -644,17 +644,22 @@ fn try_lock_scope(scope: &Path) -> io::Result<File> {
 fn try_lock_scope(scope: &Path) -> io::Result<File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
-    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const FILE_ADD_FILE: u32 = 0x0000_0002;
+    const FILE_READ_ATTRIBUTES: u32 = 0x0000_0080;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_DELETE: u32 = 0x0000_0004;
     const ERROR_SHARING_VIOLATION: i32 = 32;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
-    // Windows sharing denies another read handle on this directory while the
-    // importer holds it. Opening the directory creates no lock artifact.
+    // A process using this directory as its current directory holds a read
+    // share for traversal. Request write-class access and omit write sharing
+    // so importers contend while the current-directory handle remains usable.
     let file = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_WRITE)
+        .access_mode(FILE_ADD_FILE | FILE_READ_ATTRIBUTES | SYNCHRONIZE)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(scope)
         .map_err(|error| {
@@ -2407,6 +2412,38 @@ fn slug(title: &str) -> String {
 mod tests {
     use super::*;
     use ix_trace_rs::trace;
+
+    #[cfg(windows)]
+    #[test]
+    #[trace("FR-254-AC-10")]
+    fn windows_locks_scope_from_its_current_directory() {
+        const CHILD: &str = "QUOIN_REQIF_SCOPE_CWD_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let scope = fs::canonicalize(".").expect("canonicalize current directory");
+            let held = try_lock_scope(&scope).expect("lock the current directory");
+            let error = try_lock_scope(&scope).expect_err("exclude a second writer");
+            assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+            drop(held);
+            return;
+        }
+
+        let scope = tempfile::tempdir().expect("temporary scope");
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "reqif_import::tests::windows_locks_scope_from_its_current_directory",
+            ])
+            .current_dir(scope.path())
+            .env(CHILD, "1")
+            .output()
+            .expect("test child starts in the scope directory");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 
     fn mapping() -> MappingFile {
         let attribute_definitions = REQUIRED_ATTRIBUTES
