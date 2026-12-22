@@ -98,6 +98,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
+| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. | Test |
+| FR-060-AC-9 | The shared operational evidence projection and its library views contain no aggregate trust, confidence, or quality score. | Test |
+| FR-060-AC-10 | The shared operational evidence projection is deterministic across equivalent inputs. Its library Markdown and JSON views carry the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
 
 ## Constraints

@@ -56,6 +56,7 @@ Version 1 is unchanged: a version-1 record with a version-2 kind, a `source` or 
 | FR-252-AC-1 | A version-2 record with a `source` and `supports` validates, and its typed record keeps both. | Test |
 | FR-252-AC-2 | Each of the eight version-2 kinds validates in version 2 and is refused in version 1; numeric spellings `2` and `2.0` both select version 2; a version-1 record with `source` or `supports`, and a record with `schema_version` 3, are refused. | Test |
 | FR-252-AC-3 | A source without a digest, a digest of the wrong length or case, an impossible pull time, an undeclared source member, and an empty or repeated `supports` are refused; a source without a revision is admitted. | Test |
+| FR-252-AC-4 | The shared operational evidence renderer lists `source` and `supports` on separate evidence lines when present. It omits absent fields and keeps a source line on one line by escaping control characters and Unicode line and paragraph separators while preserving stored values. | Test |
 | FR-252-AC-5 | Version-2 records written through intake read back byte for byte, rewriting the same record keeps the same path and bytes, and a version-2 exercise read from intake discharges the same clocked obligation as its version-1 form. | Test |
 
 ## Schema
