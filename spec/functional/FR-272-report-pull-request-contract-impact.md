@@ -37,9 +37,20 @@ requirements and the Architecture module's `api_endpoint`, `interface`,
 `external_contract` and `data_schema` contracts. Quoin SHALL treat an
 Architecture `part` tagged `service` as a service. The Quoin projection
 also accepts project-local `contract`, `api_contract`, `service` and
-`component` with `object: service`. Quoin SHALL report a coverage gap
-when a changed Architecture declaration belongs to an unsupported kind
-such as `queue` or an untagged `part`.
+`component` with `object: service`.
+
+A typed record is a Markdown file under `spec/` whose frontmatter has a
+`type`. The types named above are the ones Quoin analyses. Every other
+type, such as `control`, `queue` or an untagged `part`, is outside the
+analysis. When a change adds, removes, edits or renames a record of such
+a type, Quoin SHALL name it as not analysed, with its path, type and
+comparison side, in a coverage gap, and SHALL report the coverage as
+incomplete. A record whose type changes is judged on each side by the type
+it has there. An unchanged record of such a type adds no gap. Markdown
+without a frontmatter `type` is not a record. A `type` that is not text
+names no analysed type, so the same rule applies to it. Quoin SHALL also
+report a changed symbolic link or submodule under `spec/` as not analysed,
+because it does not read records through either.
 
 Quoin SHALL accept Quire's typed frontmatter `relationships` entries
 (`target` and optional `type`, defaulting to `references`) and the
@@ -113,3 +124,4 @@ form.
 | FR-272-AC-3 | With identical native inventories, a changed traced symbol, a changed written requirement and a removed written requirement each report their linked requirement, contract and service at the relevant revision, retaining path and reason. The written route recognizes a standard Architecture endpoint and its typed relationships. | Test |
 | FR-272-AC-4 | An optional accepted FR-062 input expands the requirement results; unavailable and unlinked evidence remains visible and an unbound artifact with the same name supplies no relationship. A trace gap for a deleted symbol names the base revision and source path, and a changed unsupported Architecture kind produces a coverage gap. | Test |
 | FR-272-AC-5 | The documented GitHub check displays the report as a job summary from the trusted native command and supplies the base, head and author data via GitHub's pull request event. | Inspection |
+| FR-272-AC-6 | A commit that changes only a record of a type outside the analysis, such as a control, reports incomplete coverage and names the record's path, type and side in the JSON report and the Markdown summary. Adding, removing and renaming such a record, and changing a record's type to or from it, name the matching side. An unchanged record of such a type and Markdown without a `type` add no gap. A changed symbolic link or submodule under `spec/` is named too. | Test |

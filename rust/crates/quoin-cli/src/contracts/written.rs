@@ -55,7 +55,7 @@ struct Link {
 
 enum Document {
     Artifact(Artifact),
-    Unsupported(String),
+    NotAnalysed(String),
     Other,
 }
 
@@ -64,7 +64,7 @@ pub(super) struct Catalog {
     artifacts: BTreeMap<String, Artifact>,
     owners: BTreeMap<String, String>,
     path_ids: BTreeMap<String, String>,
-    unsupported: BTreeMap<String, String>,
+    not_analysed: BTreeMap<String, String>,
     gaps: Vec<Gap>,
 }
 
@@ -111,8 +111,8 @@ pub(super) fn catalog(repo: &Path, tree: &git::Tree) -> Catalog {
         };
         let artifact = match artifact(path, &text) {
             Ok(Document::Artifact(artifact)) => artifact,
-            Ok(Document::Unsupported(kind)) => {
-                catalog.unsupported.insert(path.clone(), kind);
+            Ok(Document::NotAnalysed(kind)) => {
+                catalog.not_analysed.insert(path.clone(), kind);
                 continue;
             }
             Ok(Document::Other) => continue,
@@ -161,7 +161,7 @@ fn spec_path(path: &str) -> bool {
     path.starts_with("spec/") && Path::new(path).extension().is_some_and(|ext| ext == "md")
 }
 
-#[implements("FR-272-AC-3", "FR-272-AC-4")]
+#[implements("FR-272-AC-3", "FR-272-AC-4", "FR-272-AC-6")]
 fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
     let parsed = parse_document(text);
     let Some(frontmatter) = parsed.frontmatter else {
@@ -171,8 +171,11 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
             Ok(Document::Other)
         };
     };
-    let Some(kind) = frontmatter.get("type").and_then(Value::as_str) else {
+    let Some(declared) = frontmatter.get("type").filter(|value| !value.is_null()) else {
         return Ok(Document::Other);
+    };
+    let Some(kind) = declared.as_str() else {
+        return Ok(Document::NotAnalysed(declared.to_string()));
     };
     let kind = match kind {
         "FR" | "NFR" | "StR" | "US" => Kind::Requirement,
@@ -190,11 +193,7 @@ fn artifact(path: &str, text: &str) -> Result<Document, &'static str> {
         "component" if frontmatter.get("object").and_then(Value::as_str) == Some("service") => {
             Kind::Service
         }
-        "part" | "queue" | "action" | "data_sink" | "ui_component" | "extension_point"
-        | "binary_format" | "rate_limit" | "port" | "connection" | "allocation" => {
-            return Ok(Document::Unsupported(kind.to_owned()));
-        }
-        _ => return Ok(Document::Other),
+        _ => return Ok(Document::NotAnalysed(kind.to_owned())),
     };
     let id = frontmatter
         .get("id")
@@ -393,7 +392,7 @@ pub(super) struct Input<'a> {
     pub(super) head_catalog: &'a Catalog,
 }
 
-#[implements("FR-272-AC-3", "FR-272-AC-4")]
+#[implements("FR-272-AC-3", "FR-272-AC-4", "FR-272-AC-6")]
 pub(super) fn seeds(input: &Input<'_>) -> Seeds {
     let mut seeds = Seeds::default();
     let (Ok(base), Ok(head)) = (&input.base.entries, &input.head.entries) else {
@@ -404,16 +403,21 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
         .chain(head.keys())
         .filter(|path| base.get(*path) != head.get(*path))
         .collect();
-    for path in changed.iter().copied().filter(|path| spec_path(path)) {
-        for (catalog, target, side, revision) in [
+    for path in changed.iter().copied() {
+        if !(path == "spec" || path.starts_with("spec/")) {
+            continue;
+        }
+        for (catalog, entries, target, side, revision) in [
             (
                 input.base_catalog,
+                base,
                 &mut seeds.base,
                 Side::Base,
                 &input.base.revision,
             ),
             (
                 input.head_catalog,
+                head,
                 &mut seeds.head,
                 Side::Head,
                 &input.head.revision,
@@ -425,15 +429,20 @@ pub(super) fn seeds(input: &Input<'_>) -> Seeds {
                     .or_default()
                     .insert(format!("written artifact changed: {path}"));
             }
-            if let Some(kind) = catalog.unsupported.get(path) {
+            let unread = if let Some(kind) = catalog.not_analysed.get(path) {
+                Some(format!("record type {kind} is not analysed"))
+            } else {
+                // A Markdown entry that is not a file already has a read gap.
+                entries
+                    .get(path)
+                    .filter(|entry| !entry.is_regular() && !spec_path(path))
+                    .map(|_| "symbolic link or submodule is not analysed".to_owned())
+            };
+            if let Some(detail) = unread {
                 seeds.gaps.push(LocatedGap::new(
                     side,
                     revision,
-                    inventory::gap(
-                        GapCode::WrittenUnavailable,
-                        path,
-                        format!("unsupported Architecture kind: {kind}"),
-                    ),
+                    inventory::gap(GapCode::RecordNotAnalysed, path, detail),
                 ));
             }
         }
