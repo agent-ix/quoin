@@ -98,8 +98,9 @@ fn report(output: &Output, code: i32) -> Value {
     assert_eq!(
         output.status.code(),
         Some(code),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
+        "stderr: {}\nstdout: {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
     );
     serde_json::from_slice(&output.stdout).expect("the report is valid JSON")
 }
@@ -496,7 +497,11 @@ fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
             {"id":"FR-001","artifact_type":"FR","locator":{"path":"spec/FR-001.md","line":1}},
             {"id":"FR-002","artifact_type":"FR","locator":{"path":"spec/FR-002.md","line":1}}
         ],
-        "obligations":[],"symbols":[],"relation_kinds":relation_kinds,
+        "obligations":[{
+            "source":"acceptance-criterion","id":"FR-001-AC-1","document":"spec/FR-001.md",
+            "statement":"The contract contains an order.","target_ids":["TC-001"],
+            "locator":{"path":"spec/FR-001.md","line":8}
+        }],"symbols":[],"relation_kinds":relation_kinds,
         "relations":[{
             "kind":"corpus","source":"FR-002","target":"FR-001","edge_type":"depends_on","resolution":"resolved",
             "locator":{"path":"spec/FR-002.md","line":5},"freshness":"not_applicable"
@@ -505,7 +510,7 @@ fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
     });
     let audit = serde_json::json!({
         "format":"quoin-audit-envelope","format_version":1,"export":premises,
-        "report":{"findings":[],"healthy":[],"unevaluated":[]}
+        "report":{"findings":[],"healthy":["FR-001-AC-1"],"unevaluated":[]}
     });
     write(
         path,
@@ -530,7 +535,7 @@ fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
     write(
         path,
         "spec/evidence/bindings.json",
-        r#"{"schemaVersion":1,"bindings":[]}"#,
+        r#"{"schemaVersion":1,"bindings":[{"obligation":"FR-001-AC-1","suite":"unit","symbols":["checks_order"]}]}"#,
     );
     let base = commit(path);
     write(
