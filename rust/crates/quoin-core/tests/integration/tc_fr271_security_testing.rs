@@ -321,7 +321,7 @@ fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
             "output": "saved_crashes : 0\ncorpus_count : 22\nexecs_done : 900\nedges_found : 90"
         }),
     );
-    assert!(error.contains("CORE_BAD_REQUEST"), "{error}");
+    assert!(error.contains("CORE_REFUSED"), "{error}");
     assert!(!dir.path().join("spec/evidence/scans").exists());
     assert!(!dir.path().join("spec/evidence/runs").exists());
     assert!(!dir.path().join("spec/evidence/bindings.json").exists());
