@@ -122,21 +122,45 @@ that it found, and the record names both sides: the tests it inspected and the
 tests it did not, each with a reason.
 
 A test counts as inspected only on **positive proof**: the inspector found the
-test function that the result names. A rule that instead looks for tests in
-unread languages fails where the runner's name is not in the source, for example
-a CTest name that only the build file holds, and would call that test inspected.
-A name alone is not proof when a file in an unread language holds the same name,
-as in a C library with a Python binding. Such a test is not inspected unless its
-result names the file it is in.
+one test function that the result names, and read it to its end. Anything less
+gives "not inspected", never "clean" and never a stand-in reported for another
+test. The proof has five parts:
 
-Runners name one test function in several ways. The inspector accepts a module,
-class or `describe` qualification, a parameter id or a case name after the
-function's name, and a title with placeholders. A form that it does not know
-gives "not inspected", never "clean".
+1. **The run's tool decides the languages.** A cargo result can only be a Rust
+   test and a CTest result is never one the inspector reads, whatever names the
+   repository holds. Only for a tool that the inspector does not know do names
+   alone decide, and then a name that a file in an unread language could define
+   is no proof.
+2. **A file that the result names is binding.** The path is the repository path,
+   or a path below a folder that a test runner starts in. It is never matched by
+   its ending: two packages may hold a `src/lib.rs`.
+3. **Every module, class and `describe` title in the result must match.** A
+   result may leave them out, and then more tests fit it.
+4. **Of several tests that fit, none may hold a stand-in.** Then it does not
+   matter which one ran. Otherwise the inspector cannot tell whether the test
+   that ran is the one with the stand-in, and says so.
+5. **The test must have a known end.** A stand-in after an end that the
+   inspector guessed would be missed.
+
+Runners name one test function in several ways. The inspector accepts a
+parameter id or a case name after the function's name, and a title with
+placeholders. A documentation example has no function; its result names the file
+and the line, and the inspector reads the example there.
+
+The folders a path can start in are known from files, not from a runner's
+settings: a package manifest or a Playwright config marks one. Playwright's
+`testDir` is the only setting that is read, because Playwright always reports
+paths from there, and only when it is a plain string. Jest's `rootDir`, Vitest's
+`root` and pytest's `rootdir` are not read. A result with a path from such a
+folder is not inspected, and the message says how to record the path.
 
 Some results are not results of test functions: a monitor clause, a policy
-question, an SBOM component, an agent-eval scenario, a mutation score, a person's
-inspection. They have no test source, so no test source is missing for them.
+question, an SBOM component, an agent-eval scenario, a mutation score, a compile
+or static-analysis check, a proof harness, a person's inspection. They have no
+test source, so no test source is missing for them. The run's declared kind or
+tool says so, as it is written. A test runner that the inspector knows is not
+exempt by a kind, so a C test run recorded as `Static` by mistake is still
+reported.
 
 ## Inputs
 
@@ -240,15 +264,21 @@ inspection. They have no test source, so no test source is missing for them.
 | FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
 | FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure, give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
-| FR-032-AC-35 | An inspection record carries `tests` with `run`, the timestamp of the suite's newest recorded run, `inspected`, the tests of that run whose test function the inspector read, and `notInspected`, every other test of that run, each with its symbol, a `reason` (`language-not-read` or `no-test-found`) and, for the first, the `path` of the file in the unread language. Both lists are sorted. A suite with no recorded run gives no `run` and two empty lists. | Test |
-| FR-032-AC-36 | A Rust, Python, JavaScript or TypeScript test is inspected under each of these names: a Rust test under its module path, with any test attribute (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`), and with a case name after the function; a pytest or unittest function or method, alone or under its module and classes, with a parameter id; a JavaScript or TypeScript title alone or after its file and `describe` titles, whatever quotes it holds, and with `each` placeholders or template values. | Test |
-| FR-032-AC-37 | A test is `language-not-read` when its result names a file in an unread language, or names no file that was read and an unread-language file holds its name, even when a test function of the same name was read. It is `no-test-found` when neither a test function nor an unread-language file holds its name. A result that names a file that was read is matched in that file only. | Test |
+| FR-032-AC-35 | An inspection record carries `tests` with `run`, the timestamp of the suite's newest recorded run, `inspected`, the tests of that run that were inspected, and `notInspected`, every other test of that run, each with its symbol, a `reason` and, when one file decides it, a `path`: that file's repository path, or the path as the result recorded it when it matches no file. The reason is `language-not-read`, `file-not-read`, `path-outside-repository`, `no-test-found`, `several-tests` or `end-not-found`. Both lists are sorted. A suite with no recorded run gives no `run` and two empty lists. | Test |
+| FR-032-AC-36 | A Rust, Python, JavaScript or TypeScript test is inspected under each of these names: a Rust test under its module path, with any test attribute (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`), and with a case name after the function; a pytest or unittest function or method, alone or under its module and classes, with a parameter id; a JavaScript or TypeScript title alone or after its file and `describe` titles, whatever quotes it holds, with `each` placeholders or template values, and registered through `skipIf(…).each(…)` or a function that `extend(…)` returned. A title that the source does not show at all is inspected only when the result names its file. | Test |
+| FR-032-AC-37 | The run's tool decides which languages a result can be in: cargo test and nextest Rust; pytest and unittest Python; Jest, Vitest, Mocha and Playwright JavaScript and TypeScript; CTest, GoogleTest, Unity and CppUTest none, so that their tests are `language-not-read`. One table holds these tools; a name in it is recognized without regard to case, a folder before it, a launcher such as `npx` or `python -m`, or a version after it. For any other tool a test function in each of the four languages can match, except that a result which names no file is `language-not-read` when a file in an unread language could define a test of its name: as a function name, a macro argument or a quoted title. A comment, a text file and a shell script define none. For such a tool a title with parts that only a run knows is no proof unless the result names its file. A result that no test function matches is `no-test-found`. | Test |
 | FR-032-AC-38 | `quoin evidence inspect-mocks` prints how many tests of the suite's newest run it inspected and, when some were not, `NOT INSPECTED` with each test (at most 20 in the text) and its reason; `--json` carries the whole of `tests`. With no recorded run it says so and to record the run first. The exit code stays 0: the audit is the gate. | Test |
 | FR-032-AC-39 | An obligation with a bound test that was not inspected is reported under `unevaluated` as `mocked-confirmation`, with a reason that names the suite, the tests and why; it is not in `healthy`, and `--strict` does not pass. This holds when another bound test of the same obligation was inspected. An obligation of the same suite whose bound tests were all inspected keeps its healthy state. | Test |
 | FR-032-AC-40 | A record without `tests`, written before this member existed, can still be read. Its suite's tests are not evaluated, and neither is a test that the newest run reports and the newest inspection does not name; the reason tells the user to run `quoin evidence inspect-mocks` again. | Test |
-| FR-032-AC-41 | A result that is not the result of a test function needs no such statement: one of a run whose evidence kind is `Eval`, `Manual`, `Inspection` or `Analysis`, one of a run whose tool is exactly a tool that a run adapter for such results claims, and one that carries the `mutation-score` metric. An inspection record of the suite is still required. | Test |
+| FR-032-AC-41 | A result that is not the result of a test function needs no such statement: one of a run whose evidence kind is `Analysis`, `Compile`, `Eval`, `Inspection`, `Manual` or `Static`; one of a run whose tool is a proof tool, such as Kani; one of a run whose tool is exactly a tool that a run adapter for such results claims; and one that carries the `mutation-score` metric. Kind and tool are taken as the run declares them. A kind does not exempt a run whose tool is a test runner in the table of AC-37. An inspection record of the suite is still required. | Test |
 | FR-032-AC-42 | `evidence.audit_inputs` serves the tests not inspected as `uninspected_tests`, and leaves a suite out of `mock_inspection_suites` when one of its bound or trace-tagged tests was not inspected, so a caller that reads only the older member reports the suite as not evaluated. | Test |
-| FR-032-AC-43 | A stand-in found in a test function is recorded under the function's name and under each name of the newest run that AC-36 accepts and the exact or module-qualified join of AC-15 does not reach, so a mocked class method, parameterized case or nested title is not reported as clean. | Test |
+| FR-032-AC-43 | A stand-in is recorded under the name that the newest run gave the one test it is in, whatever form that name has, so a mocked class method, parameterized case or nested title is not reported as clean. It is never recorded under a name that another result of the run joins by the rule of AC-15, and an injection recorded under the name of one result of the newest run is joined to no other result. | Test |
+| FR-032-AC-44 | A file that a result names, in its `path` or as the file in front of a JavaScript or TypeScript title, is matched exactly, case and extension included: it is the repository path, or the path below a folder that holds a package manifest (`Cargo.toml`, `package.json`, `pyproject.toml`, `setup.py`, `setup.cfg`, `pytest.ini`, `tox.ini`), or the path below the `testDir` of a `playwright.config` file, resolved against the folder of that file. That folder itself counts when the config states no `testDir`; a `testDir` that is not one plain string gives no folder. An absolute path below the repository root counts as the path below that root; any other absolute path is `path-outside-repository`. The result can only be a test of the files so found. When none of them was read, it is `language-not-read` for an unread language and `file-not-read` otherwise. The messages of `file-not-read` and `path-outside-repository` give the path as recorded and say to record the results with paths relative to the repository or to the package folder. When one of the files was read and a folder that is not read, such as `spec` or `vendor`, holds the same path below a package folder, the result is `several-tests`. Looking for that path enters neither `node_modules` nor build output. | Test |
+| FR-032-AC-45 | Every module, class and `describe` title that a result names is one that encloses the test function, in the same order and next to it; for a Rust test the package name counts as well. A result that names fewer of them still fits. | Test |
+| FR-032-AC-46 | When several test functions fit a result, it is inspected when none of them holds a stand-in, and `several-tests` when one does; no stand-in is recorded for it. A title that the source shows in full is preferred to one with parts that only a run knows. | Test |
+| FR-032-AC-47 | A test function whose end cannot be determined is `end-not-found`. Brackets and quotes in comments, in JavaScript regular expressions, template strings and JSX text, and in every form of Python and Rust string do not end a test. | Test |
+| FR-032-AC-48 | A Rust documentation example recorded as `<path> - <item> (line <n>)` is inspected in the example that opens on that line, with the path matched as in AC-44. It is `no-test-found` when no example opens there. | Test |
+| FR-032-AC-49 | The work to match a run grows with the number of its results plus the number of test functions, not with their product: a result is compared only with test functions that share its name or a whole word of its title. | Test |
 
 ## Dependencies
 
@@ -258,18 +288,15 @@ inspection. They have no test source, so no test source is missing for them.
 > **CR note (PLAT-2526, 2026-12-22):** `inspect-mocks` read every Rust, Python and
 > TypeScript file of the repository and never checked that it had read the tests
 > of the named suite. A C suite gave `injections: 0`, and its rows were healthy.
-> AC-35..43 make the record say which tests were inspected. Two rules were
-> measured. "A file in an unread language holds the test" called a CTest name
-> healthy, because only the build file holds that name. "The inspector found the
-> test function" did not, but with the forms known until now it called healthy
-> tests not inspected: 35 of the 3,236 test names in this repository
-> (`#[tokio::test]`), 3 of 7 in a pytest sample (class methods) and 13 of 14 in a
-> Vitest sample (`describe` titles). With the forms of AC-36 it loses none of
-> them. On its own it calls a C test healthy when a Python binding has a test of
-> the same name, so AC-37 also asks whether an unread-language file holds the
-> name. Existing inspection records carry no statement, so their suites are not
-> evaluated until `quoin evidence inspect-mocks` runs again. C and C++ inspection
-> is not built.
+> AC-35..49 make the record say which tests were inspected. "A file in an unread
+> language holds the test" is not enough: a CTest name stands only in the build
+> file. "The inspector found a test function of this name" is not enough either:
+> a C test is then healthy when a Python binding or a web test has the same name,
+> and a test without a mock is reported for the mock of its namesake in another
+> class. So the tool decides the languages, a named file binds, every class and
+> title in the name must match, and a tie is no answer. Existing inspection
+> records carry no statement, so their suites are not evaluated until
+> `quoin evidence inspect-mocks` runs again. C and C++ inspection is not built.
 >
 > **CR note (PLAT-2512, 2026-12-22):** The audit said "no evidence is bound" both
 > for a criterion that never ran and for one that ran and failed, and said
