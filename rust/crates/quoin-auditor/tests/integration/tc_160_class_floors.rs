@@ -26,7 +26,7 @@ use quoin_evidence::types::{
     IndependenceRequirement, MUTATION_SCORE_METRIC, Outcome, RunEntry, RunRecord,
     STORE_SCHEMA_VERSION, Survivor,
 };
-use quoin_finding_types::{AuditReport, Finding};
+use quoin_finding_types::{AuditReport, Finding, UnbackedReason, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixCriterion, CoverageMatrixRequirement, Obligation};
 use serde_json::{Value, json};
 
@@ -58,6 +58,7 @@ fn bind(obligation: &str, suite: &str, lineage: Option<EvidenceLineage>) -> Bind
         obligation: ObligationId::new(obligation),
         suite: SuiteId::new(suite),
         symbols: vec![SymbolId::new(format!("{suite}::t"))],
+        origins: std::collections::BTreeMap::new(),
         lineage,
     }
 }
@@ -889,6 +890,32 @@ fn a_missing_run_is_reported_as_unbound_not_as_failed() {
         "{}",
         found[0].summary
     );
+}
+
+/// A test that is not evaluated meets no method, and the finding says why.
+#[trace("FR-160-AC-17")]
+#[test]
+fn a_test_that_is_not_evaluated_does_not_satisfy_a_required_method() {
+    let classes =
+        json!({ "class-2": { "required_methods": ["unit-testing"], "rationale": RATIONALE } });
+    for (reason, says) in [
+        (UnbackedReason::OriginNotRecorded, "is not evaluated"),
+        (UnbackedReason::TestRemoved, "no evidence"),
+    ] {
+        let runs = vec![run_with("unit", "test-run", Some(Outcome::Pass), &[])];
+        let mut input = scene(Some("class-2"), policy(&classes), vec![], runs);
+        input.unbacked_tests = vec![UnbackedTest {
+            obligation: OBLIGATION.to_owned(),
+            suite: "unit".to_owned(),
+            symbol: "unit::t".to_owned(),
+            reason,
+            failed: false,
+        }];
+        let out = report(&input);
+        let found = of_kind(&out, "class-method-missing");
+        assert_eq!(found.len(), 1, "{reason:?}");
+        assert!(found[0].summary.contains(says), "{}", found[0].summary);
+    }
 }
 
 // ── FR-160-AC-15: class findings name the class ──────────────────────────

@@ -430,3 +430,36 @@ fn a_lost_run_does_not_let_another_suite_decide() {
     fs::remove_file(clinic.path(&run)).expect("the run");
     assert_both_refuse(&clinic, DAMAGED);
 }
+
+/// The questions of an analysis are in no source file. Recording says so, and a
+/// store that does not leaves the criterion without counted evidence.
+#[trace("FR-030-AC-47", "FR-204-AC-10")]
+#[test]
+fn a_recorded_analysis_counts_by_its_stored_origins() {
+    let clinic = with_analyses_on(&[21]);
+    let path = clinic.path("spec/evidence/bindings.json");
+    let mut store: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("the store")).expect("JSON");
+    let binding = store["bindings"][0].as_object_mut().expect("a binding");
+    let origins = binding.remove("origins").expect("origins are stored");
+    let origins = origins.as_object().expect("one per question");
+    assert_eq!(
+        origins.len(),
+        binding["symbols"].as_array().expect("symbols").len()
+    );
+    assert!(
+        origins.values().all(|origin| origin == "absent"),
+        "{origins:?}"
+    );
+    let suites = |row: &Value| row["evidence_detail"]["bindings"].as_array().map(Vec::len);
+    assert_eq!(suites(&criterion(&clinic).0), Some(1));
+    assert_eq!(coverage(&clinic).status.code(), Some(0));
+
+    fs::write(&path, store.to_string()).expect("a store without origins");
+    let (row, _) = criterion(&clinic);
+    assert_eq!(suites(&row), Some(0), "{row}");
+    assert_eq!(
+        row["evidence_detail"]["unevaluated"],
+        json!(["test-origin"])
+    );
+}

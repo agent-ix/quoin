@@ -226,13 +226,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         &model.source_exclude,
     );
-    for diagnostic in &extraction.diagnostics {
-        notices.push(Notice {
-            kind: NoticeKind::SymbolExtraction,
-            message: diagnostic.reason.clone(),
-            path: Some(diagnostic.path.clone()),
-        });
-    }
+    crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
 
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
     let source_symbols = extraction
@@ -392,13 +386,7 @@ pub fn test_traces(request: &Request) -> Result<(Vec<TestTrace>, Vec<Notice>)> {
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         &model.source_exclude,
     );
-    for diagnostic in &extraction.diagnostics {
-        notices.push(Notice {
-            kind: NoticeKind::SymbolExtraction,
-            message: diagnostic.reason.clone(),
-            path: Some(diagnostic.path.clone()),
-        });
-    }
+    crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
     // FR-051-AC-29: a consumer that reads counts refuses when the build has no
     // adapter for a language in the tree. The relation below is read the same
     // way `compute` reads it, and would omit those files' tests silently.

@@ -17,9 +17,11 @@ use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
+use crate::origin::{SourceState, count};
+use crate::paths::{RUNS_DIR, record_path};
 use crate::source::EvidenceSource;
 use crate::store::{
-    bind, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
+    bind, latest_run, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
 };
 use crate::types::{Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 
@@ -54,7 +56,8 @@ pub struct RecordOutcome {
     pub ambiguous: Vec<String>,
 }
 
-/// Record one suite run and update the binding graph.
+/// Record one suite run and update the binding graph, without a look at the
+/// source: no origin is stored, so a bound test counts only while it is tagged.
 ///
 /// The join is: run entry → trace ids it carries → obligation of the same id.
 /// A trace id matching no obligation is reported rather than dropped, because
@@ -84,7 +87,14 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
     request: &RecordRequest,
     obligations: &[Obligation],
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(source, request, obligations, &[], None)
+    record_run_inner(
+        source,
+        request,
+        obligations,
+        &[],
+        &SourceState::default(),
+        None,
+    )
 }
 
 /// Record one suite run and use Quire's coverage binders to resolve source symbols.
@@ -92,25 +102,25 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 /// An unpathed qualified name that appears in multiple files is reported as
 /// ambiguous and does not bind through the symbol join. Explicit trace ids are
 /// processed independently and continue to bind.
-/// A binding for the suite being recorded is withdrawn when the current matrix
-/// reports its obligation as untagged with no binders, without removing an
-/// independent binding for the same obligation from another suite.
+/// Each bound test gets its origin from `state`, and the suite's bindings lose
+/// the tests that `state` withdraws (FR-030-AC-46).
 ///
 /// # Errors
 ///
 /// Returns the same errors as [`record_run`].
-#[implements("FR-030-AC-46")]
 pub fn record_run_with_coverage_matrix<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
     obligations: &[Obligation],
     coverage_matrix: &[CoverageMatrixRequirement],
+    state: &SourceState,
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(source, request, obligations, coverage_matrix, None)
+    record_run_inner(source, request, obligations, coverage_matrix, state, None)
 }
 
 /// Record a run and the immutable document it came from: a differential
-/// report's allowlisted projection, or a complete policy-analysis result.
+/// report's allowlisted projection, or a complete policy-analysis result. Its
+/// questions and claims bind by trace id only; `state` gives their origin.
 ///
 /// # Errors
 ///
@@ -123,9 +133,10 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
     obligations: &[Obligation],
+    state: &SourceState,
     projection: &serde_json::Value,
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(source, request, obligations, &[], Some(projection))
+    record_run_inner(source, request, obligations, &[], state, Some(projection))
 }
 
 fn record_run_inner<S: EvidenceSource + ?Sized>(
@@ -133,6 +144,7 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     request: &RecordRequest,
     obligations: &[Obligation],
     coverage_matrix: &[CoverageMatrixRequirement],
+    state: &SourceState,
     projection: Option<&serde_json::Value>,
 ) -> Result<RecordOutcome, EvidenceError> {
     // From the run write to the graph write. `bindings.json` is read, extended
@@ -147,6 +159,9 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         timestamp: request.timestamp.clone(),
         entries: request.entries.clone(),
     };
+    let is_replay = source
+        .read(&record_path(RUNS_DIR, &run.suite, &run.timestamp))?
+        .is_some();
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,
@@ -166,15 +181,15 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     }
 
     let mut bindings = read_bindings(source)?.bindings;
-    let untagged: BTreeSet<&str> = coverage_matrix
+    let before: BTreeMap<ObligationId, _> = bindings
         .iter()
-        .flat_map(|requirement| requirement.criteria.iter())
-        .filter(|criterion| criterion.status == "untagged" && criterion.binders.is_empty())
-        .map(|criterion| criterion.id.as_str())
+        .filter(|binding| binding.suite == request.suite)
+        .map(|binding| (binding.obligation.clone(), binding.origins.clone()))
         .collect();
-    bindings.retain(|binding| {
-        binding.suite != request.suite || !untagged.contains(binding.obligation.as_str())
-    });
+    if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
+        let join = ObligationJoin::new(obligations, coverage_matrix);
+        bindings = without_withdrawn(bindings, &run, state, &join);
+    }
     let mut bound = Vec::new();
 
     // `BTreeMap` iteration is already the plain byte order the retained source
@@ -184,12 +199,24 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     for (id, mut symbols) in discharged {
         symbols.sort();
         symbols.dedup();
+        let obligation = ObligationId::new(id);
+        let stored = before.get(&obligation);
+        let origins = symbols
+            .iter()
+            .filter_map(|symbol| {
+                let stored = stored.and_then(|origins| origins.get(symbol)).copied();
+                let origin =
+                    state.origin_at_recording(id, symbol, &run.entries, stored, is_replay)?;
+                Some((symbol.clone(), origin))
+            })
+            .collect();
         let outcome = bind(
             &bindings,
             &Binding {
-                obligation: ObligationId::new(id),
+                obligation,
                 suite: request.suite.clone(),
                 symbols,
+                origins,
                 lineage: request.lineage.clone(),
             },
         );
@@ -208,6 +235,49 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         unmatched: unmatched.into_iter().collect(),
         ambiguous: ambiguous.into_iter().collect(),
     })
+}
+
+/// `bindings` without the tests of `run`'s suite that the source withdraws.
+///
+/// `run` is the suite's newest, so an earlier failure of such a test ends here.
+/// One that fails in `run` itself and still names the criterion stays.
+#[implements("FR-030-AC-46")]
+fn without_withdrawn(
+    bindings: Vec<Binding>,
+    run: &RunRecord,
+    state: &SourceState,
+    join: &ObligationJoin<'_>,
+) -> Vec<Binding> {
+    let still_fails = |criterion: &str, symbol: &str| {
+        run.entries.iter().any(|entry| {
+            entry.symbol.as_str() == symbol
+                && matches!(entry.outcome, Outcome::Fail | Outcome::Error)
+                && join.obligations_of(entry).contains(criterion)
+        })
+    };
+    let withdrawn: BTreeSet<(String, String)> =
+        count(bindings.clone(), std::slice::from_ref(run), state)
+            .unbacked
+            .into_iter()
+            .filter(|test| test.reason.is_withdrawn())
+            .filter(|test| !still_fails(&test.obligation, &test.symbol))
+            .map(|test| (test.obligation, test.symbol))
+            .collect();
+    bindings
+        .into_iter()
+        .filter_map(|mut binding| {
+            if binding.suite != run.suite || binding.symbols.is_empty() {
+                return Some(binding);
+            }
+            let criterion = binding.obligation.as_str().to_owned();
+            let is_kept = |symbol: &SymbolId| {
+                !withdrawn.contains(&(criterion.clone(), symbol.as_str().to_owned()))
+            };
+            binding.symbols.retain(is_kept);
+            binding.origins.retain(|symbol, _| is_kept(symbol));
+            (!binding.symbols.is_empty()).then_some(binding)
+        })
+        .collect()
 }
 
 /// What a run's entries say about today's obligations.

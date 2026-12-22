@@ -186,7 +186,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 #[implements("FR-030-AC-28", "FR-277-AC-6", "FR-277-AC-7")]
-#[implements("FR-030-AC-18")]
+#[implements("FR-030-AC-18", "FR-030-AC-49")]
 fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     validate_tool_identity(&required(arguments, "tool")?)?;
     let repo = required(arguments, "repo")?;
@@ -233,7 +233,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
                 .map(str::to_owned)
                 .collect()
         });
-    let response = invoke(
+    let mut response = invoke(
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
@@ -241,8 +241,13 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "results": results, "log": log, "discharges": discharges, "obligations": coverage.payload.get("obligations").cloned().unwrap_or_else(|| serde_json::json!([])),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": coverage.payload.get("coverage_matrix").cloned().unwrap_or_else(|| serde_json::json!([])),
+            "source_symbols": coverage.payload.get("source_symbols").cloned().unwrap_or_else(|| serde_json::json!([])),
+            "unreadable_sources": coverage.payload.get("unreadable_sources").cloned().unwrap_or_else(|| serde_json::json!([])),
         }),
     )?;
+    response
+        .diagnostics
+        .extend(audit::unreadable_sources(&coverage.payload));
     render(response, |payload| {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());

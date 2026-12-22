@@ -12,8 +12,9 @@ use quoin_core::protocol::{Diagnostic, Response};
 use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
-use quoin_finding_types::RecordedFailure;
+use quoin_finding_types::{RecordedFailure, UnbackedTest};
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -64,14 +65,15 @@ pub fn policy_args() -> [Arg; 4] {
 pub struct Audited {
     /// The `quire.coverage` payload the audit's obligations came from.
     pub coverage: serde_json::Value,
-    /// The binding graph the audit read, as `evidence.audit_inputs` served it.
+    /// The counted bindings the audit read (FR-030-AC-46).
     pub bindings: serde_json::Value,
     /// The exact auditor input, used when a consumer projects another method
     /// through the FR-160 class evidence join.
     pub audit_input: serde_json::Value,
     /// The `auditor.audit` response, whose payload carries `report`.
     pub response: Response,
-    /// The store's whole host input, used by the FR-153 evidence bridge.
+    /// The store's whole host input, used by the FR-153 evidence bridge, with the
+    /// counted bindings and `unbacked_tests`.
     pub store_inputs: serde_json::Value,
 }
 
@@ -212,44 +214,20 @@ fn assemble_with_operation(
     if !catalog.outcome.carries_payload() {
         return Ok(Assembly::Declined(catalog));
     }
-    let mut bindings = field(&store.payload, "bindings")?;
+    let with_trace_ids = coverage_operation == "quire.design_matrix";
+    count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
+    let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
-    let untagged = untagged_criteria(&coverage.payload);
-    let source_symbols = source_symbols(&coverage.payload);
-    let current_binders = criterion_binders(&coverage.payload);
-    bindings = without_stale_bindings(
-        &bindings,
-        &runs,
-        &untagged,
-        &source_symbols,
-        &current_binders,
-    )?;
-    if coverage_operation == "quire.design_matrix" {
-        bindings = trace_bindings(
-            &bindings,
-            &runs,
-            &obligations,
-            &untagged,
-            &source_symbols,
-            &current_binders,
-        )?;
-    }
     let independence = independence_assessments(&policy, &bindings)?;
     if let Some(payload) = store.payload.as_object_mut() {
-        payload.insert("bindings".to_owned(), bindings.clone());
         payload.insert("independence".to_owned(), independence.clone());
     }
-    let history = resolved_history(
-        &mut store.payload,
-        &coverage.payload,
-        &untagged,
-        &source_symbols,
-        &current_binders,
-    )?;
+    let history = resolved_history(&mut store.payload, &coverage.payload)?;
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
+        "unbackedTests": field(&store.payload, "unbacked_tests")?,
         "runs": runs,
         "runHistory": history,
         "scans": scans,
@@ -274,6 +252,9 @@ fn assemble_with_operation(
         report.insert("recordedFailuresOmitted".to_owned(), code);
     }
     audited.diagnostics.extend(left_out);
+    audited
+        .diagnostics
+        .extend(unreadable_sources(&coverage.payload));
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
@@ -286,35 +267,56 @@ fn assemble_with_operation(
     })))
 }
 
-/// Add in-memory matrix bindings for criterion ids carried by retained runs.
-/// The evidence store remains append-only and `bindings.json` is not changed.
+/// Put the counted bindings of FR-030 in the place of the stored ones in an
+/// `evidence.audit_inputs` payload, and the tests that the source no longer
+/// backs beside them as `unbacked_tests`.
+///
+/// `coverage` is the Quire payload that names the source's tests. With
+/// `with_trace_ids` the newest runs' trace ids count as bindings too, which only
+/// the matrix does. The evidence store is not changed.
+///
+/// # Errors
+///
+/// Returns an error if a payload lacks a member or holds a malformed one.
+#[implements("FR-030-AC-46", "FR-115-AC-26")]
+pub fn count_stored(
+    store: &mut serde_json::Value,
+    coverage: &serde_json::Value,
+    with_trace_ids: bool,
+) -> Result<(), String> {
+    let malformed =
+        |error| format!("evidence.audit_inputs bindings or runs are malformed: {error}");
+    let mut bindings: Vec<Binding> =
+        serde_json::from_value(field(store, "bindings")?).map_err(malformed)?;
+    let runs: Vec<RunRecord> = serde_json::from_value(field(store, "runs")?).map_err(malformed)?;
+    if with_trace_ids {
+        bindings = trace_bindings(bindings, &runs, &field(coverage, "obligations")?);
+    }
+    let counted = count(bindings, &runs, &source_state(coverage));
+    let bindings = serde_json::to_value(counted.bindings).map_err(malformed)?;
+    let unbacked = serde_json::to_value(counted.unbacked).map_err(malformed)?;
+    let store = store
+        .as_object_mut()
+        .ok_or_else(|| "evidence.audit_inputs is not an object".to_owned())?;
+    store.insert("bindings".to_owned(), bindings);
+    store.insert("unbacked_tests".to_owned(), unbacked);
+    Ok(())
+}
+
+/// Add in-memory matrix bindings for criterion ids carried by retained runs. An
+/// added test has no stored origin; one that is already bound keeps its own.
+#[implements("FR-115-AC-26")]
 fn trace_bindings(
-    bindings: &serde_json::Value,
-    runs: &serde_json::Value,
+    mut bindings: Vec<Binding>,
+    runs: &[RunRecord],
     obligations: &serde_json::Value,
-    untagged: &BTreeSet<String>,
-    source_symbols: &BTreeSet<(String, String)>,
-    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
-) -> Result<serde_json::Value, String> {
-    let mut bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
-        .map_err(|error| format!("evidence.audit_inputs bindings are malformed: {error}"))?;
-    let runs: Vec<RunRecord> = serde_json::from_value(runs.clone())
-        .map_err(|error| format!("evidence.audit_inputs runs are malformed: {error}"))?;
+) -> Vec<Binding> {
     let mut known = BTreeSet::new();
     collect_ids(obligations, &mut known);
     for run in runs {
-        for entry in run.entries {
-            for obligation in entry.trace_ids.unwrap_or_default() {
+        for entry in &run.entries {
+            for obligation in entry.trace_ids.iter().flatten() {
                 if !known.contains(obligation.as_str()) {
-                    continue;
-                }
-                if is_withdrawn(
-                    &obligation,
-                    (entry.symbol.as_str(), entry.path.as_deref()),
-                    untagged,
-                    source_symbols,
-                    current_binders,
-                ) {
                     continue;
                 }
                 let binding = bindings.iter_mut().find(|binding| {
@@ -330,6 +332,7 @@ fn trace_bindings(
                         obligation: ObligationId::new(obligation),
                         suite: run.suite.clone(),
                         symbols: vec![entry.symbol.clone()],
+                        origins: BTreeMap::new(),
                         lineage: None,
                     });
                 }
@@ -341,38 +344,15 @@ fn trace_bindings(
             .cmp(&right.obligation)
             .then_with(|| left.suite.cmp(&right.suite))
     });
-    serde_json::to_value(bindings)
-        .map_err(|error| format!("cannot serialize in-memory trace bindings: {error}"))
-}
-
-/// Whether FR-030-AC-46 stops counting an entry's trace id: the criterion is
-/// untagged and the entry's test still exists without naming it.
-fn is_withdrawn(
-    obligation: &str,
-    (symbol, path): (&str, Option<&str>),
-    untagged: &BTreeSet<String>,
-    source_symbols: &BTreeSet<(String, String)>,
-    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
-) -> bool {
-    untagged.contains(obligation)
-        && source_symbol_paths(source_symbols, symbol, path)
-        && !current_binders
-            .get(obligation)
-            .is_some_and(|symbols| current_binder_matches(symbols, symbol, path))
+    bindings
 }
 
 /// Take the store's run history and name, in each failing entry's trace ids,
 /// the obligations a passing one would bind; `null` when the store served none.
-///
-/// The FR-030-AC-46 withdrawal is decided per obligation and entry, after the
-/// join, so it holds however the entry named the criterion.
 #[implements("FR-032-AC-29")]
 fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
-    untagged: &BTreeSet<String>,
-    source_symbols: &BTreeSet<(String, String)>,
-    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
 ) -> Result<serde_json::Value, String> {
     let Some(history) = store
         .as_object_mut()
@@ -391,9 +371,7 @@ fn resolved_history(
     let join = ObligationJoin::new(&obligations, &matrix);
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
         if entry.outcome != RunOutcome::Pass {
-            let test = (entry.symbol.as_str(), entry.path.as_deref());
-            let mut named = join.obligations_of(entry);
-            named.retain(|id| !is_withdrawn(id, test, untagged, source_symbols, current_binders));
+            let named = join.obligations_of(entry);
             entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
         }
     }
@@ -425,179 +403,72 @@ fn drop_oversized_history(
     }))
 }
 
-fn untagged_criteria(coverage: &serde_json::Value) -> BTreeSet<String> {
-    let mut untagged = BTreeSet::new();
-    collect_untagged(coverage, &mut untagged);
-    untagged
+/// The source's tests and their tags, from a `quire.coverage` or
+/// `quire.design_matrix` payload.
+fn source_state(coverage: &serde_json::Value) -> SourceState {
+    let mut state = SourceState::default();
+    if let Some(matrix) = coverage.get("coverage_matrix") {
+        collect_carriers(matrix, &mut state);
+    }
+    for test in members(coverage, "source_symbols") {
+        if let Some((path, name)) = test_locus(test) {
+            state.add_test(path, name);
+        }
+    }
+    state.set_scanned(members(coverage, "unreadable_sources").next().is_some());
+    state
 }
 
-fn collect_untagged(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
+fn collect_carriers(value: &serde_json::Value, state: &mut SourceState) {
     match value {
         serde_json::Value::Array(values) => {
             for value in values {
-                collect_untagged(value, ids);
+                collect_carriers(value, state);
             }
         }
         serde_json::Value::Object(object) => {
-            let id = object.get("id").and_then(serde_json::Value::as_str);
-            let status = object
-                .get("status")
-                .or_else(|| object.get("static_status"))
-                .and_then(serde_json::Value::as_str);
-            let has_binders = object
-                .get("binders")
-                .and_then(serde_json::Value::as_array)
-                .is_some_and(|binders| !binders.is_empty());
-            if status == Some("untagged")
-                && !has_binders
-                && let Some(id) = id
-            {
-                ids.insert(id.to_owned());
+            if let Some(id) = object.get("id").and_then(serde_json::Value::as_str) {
+                for (path, name) in members(value, "binders").filter_map(test_locus) {
+                    state.add_carrier(id, path, name);
+                }
             }
             for value in object.values() {
-                collect_untagged(value, ids);
+                collect_carriers(value, state);
             }
         }
         _ => {}
     }
 }
 
-#[implements("FR-030-AC-46")]
-fn without_stale_bindings(
-    bindings: &serde_json::Value,
-    runs: &serde_json::Value,
-    untagged: &BTreeSet<String>,
-    source_symbols: &BTreeSet<(String, String)>,
-    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
-) -> Result<serde_json::Value, String> {
-    let bindings: Vec<Binding> = serde_json::from_value(bindings.clone())
-        .map_err(|error| format!("evidence.audit_inputs bindings are malformed: {error}"))?;
-    let runs: Vec<RunRecord> = serde_json::from_value(runs.clone())
-        .map_err(|error| format!("evidence.audit_inputs runs are malformed: {error}"))?;
-    serde_json::to_value(
-        bindings
-            .into_iter()
-            .filter_map(|mut binding| {
-                // A clean scan binds through `--discharges` and names no symbol
-                // (FR-034-AC-16), so no source test can make it stale.
-                if binding.symbols.is_empty() || !untagged.contains(binding.obligation.as_str()) {
-                    return Some(binding);
-                }
-                let current = current_binders.get(binding.obligation.as_str());
-                let suite = binding.suite.as_str().to_owned();
-                binding.symbols.retain(|symbol| {
-                    let entry_paths = binding_symbol_paths(&runs, &suite, symbol.as_str());
-                    let paths = if entry_paths.is_empty() {
-                        vec![None]
-                    } else {
-                        entry_paths.iter().map(Option::as_deref).collect()
-                    };
-                    !paths
-                        .iter()
-                        .any(|path| source_symbol_paths(source_symbols, symbol.as_str(), *path))
-                        || current.is_some_and(|symbols| {
-                            paths
-                                .iter()
-                                .any(|path| current_binder_matches(symbols, symbol.as_str(), *path))
-                        })
-                });
-                (!binding.symbols.is_empty()).then_some(binding)
-            })
-            .collect::<Vec<_>>(),
-    )
-    .map_err(|error| format!("cannot serialize filtered evidence bindings: {error}"))
+fn members<'a>(
+    value: &'a serde_json::Value,
+    name: &str,
+) -> impl Iterator<Item = &'a serde_json::Value> {
+    let list = value.get(name).and_then(serde_json::Value::as_array);
+    list.into_iter().flatten()
 }
 
-fn source_symbols(coverage: &serde_json::Value) -> BTreeSet<(String, String)> {
-    coverage
-        .get("source_symbols")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|symbol| {
-            matches!(
-                symbol.get("kind").and_then(serde_json::Value::as_str),
-                Some("test_function" | "benchmark" | "fuzz_target" | "entry_point")
-            )
-        })
-        .filter_map(|symbol| {
-            let qualified_name = symbol
-                .get("qualified_name")
-                .and_then(serde_json::Value::as_str)?;
-            let path = symbol.get("path").and_then(serde_json::Value::as_str)?;
-            Some((path.to_owned(), qualified_name.to_owned()))
-        })
-        .collect()
+fn test_locus(test: &serde_json::Value) -> Option<(&str, &str)> {
+    let text = |name: &str| test.get(name).and_then(serde_json::Value::as_str);
+    Some((text("path")?, text("qualified_name")?))
 }
 
-fn criterion_binders(coverage: &serde_json::Value) -> BTreeMap<String, BTreeSet<(String, String)>> {
-    let mut binders = BTreeMap::new();
-    collect_criterion_binders(coverage, &mut binders);
-    binders
-}
-
-fn collect_criterion_binders(
-    value: &serde_json::Value,
-    binders: &mut BTreeMap<String, BTreeSet<(String, String)>>,
-) {
-    match value {
-        serde_json::Value::Array(values) => {
-            for value in values {
-                collect_criterion_binders(value, binders);
-            }
-        }
-        serde_json::Value::Object(object) => {
-            if let (Some(id), Some(rows)) = (
-                object.get("id").and_then(serde_json::Value::as_str),
-                object.get("binders").and_then(serde_json::Value::as_array),
-            ) {
-                let symbols = binders.entry(id.to_owned()).or_default();
-                for binder in rows {
-                    if let (Some(path), Some(symbol)) = (
-                        binder.get("path").and_then(serde_json::Value::as_str),
-                        binder
-                            .get("qualified_name")
-                            .and_then(serde_json::Value::as_str),
-                    ) {
-                        symbols.insert((path.to_owned(), symbol.to_owned()));
-                    }
-                }
-            }
-            for value in object.values() {
-                collect_criterion_binders(value, binders);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn binding_symbol_paths(runs: &[RunRecord], suite: &str, symbol: &str) -> Vec<Option<String>> {
-    runs.iter()
-        .filter(|run| run.suite.as_str() == suite)
-        .flat_map(|run| &run.entries)
-        .filter(|entry| entry.symbol.as_str() == symbol)
-        .map(|entry| entry.path.clone())
-        .collect()
-}
-
-fn source_symbol_paths(
-    source_symbols: &BTreeSet<(String, String)>,
-    symbol: &str,
-    path: Option<&str>,
-) -> bool {
-    source_symbols
-        .iter()
-        .any(|(source_path, name)| name == symbol && path.is_none_or(|path| path == source_path))
-}
-
-fn current_binder_matches(
-    binders: &BTreeSet<(String, String)>,
-    symbol: &str,
-    path: Option<&str>,
-) -> bool {
-    binders
-        .iter()
-        .any(|(binder_path, name)| name == symbol && path.is_none_or(|path| path == binder_path))
+/// Name the source files that Quire could not read: a test in one of them looks
+/// deleted, and a criterion can be healthy without it.
+#[implements("FR-030-AC-49")]
+#[must_use]
+pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
+    let files: Vec<&str> = members(coverage, "unreadable_sources")
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    (!files.is_empty()).then(|| Diagnostic {
+        code: "source-unreadable".to_owned(),
+        message: format!(
+            "these source files could not be read, so their tests are unknown: {}",
+            files.join(", ")
+        ),
+        context: BTreeMap::from([("files".to_owned(), files.join(", "))]),
+    })
 }
 
 fn independence_assessments(
@@ -702,7 +573,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
-#[implements("FR-278-AC-4")]
+#[implements("FR-278-AC-4", "FR-032-AC-32")]
 fn json_report(
     report: &serde_json::Value,
     findings: &serde_json::Value,
@@ -716,9 +587,14 @@ fn json_report(
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
     });
-    // Present only when a failure stands (FR-032-AC-27), or when the run
-    // history did not fit the request (FR-032-AC-31).
-    for name in ["recordedFailures", "recordedFailuresOmitted"] {
+    // Present only when a failure stands (FR-032-AC-27), when the run history
+    // did not fit the request (FR-032-AC-31), or when the source no longer backs
+    // a stored test (FR-032-AC-32).
+    for name in [
+        "recordedFailures",
+        "recordedFailuresOmitted",
+        "unbackedTests",
+    ] {
         if let (Some(object), Some(member)) = (output.as_object_mut(), report.get(name)) {
             object.insert(name.to_owned(), member.clone());
         }
@@ -900,7 +776,7 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
         .ok_or_else(|| format!("core response did not return {name}"))
 }
 
-#[implements("FR-032-AC-27")]
+#[implements("FR-032-AC-27", "FR-032-AC-32")]
 fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
     let mut lines = Vec::new();
     let findings = reported
@@ -925,7 +801,14 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
     listed.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
         format!("- not listed: the run history does not fit the audit request ({code})")
     }));
-    if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() {
+    let unbacked: Vec<UnbackedTest> = report
+        .get("unbackedTests")
+        .map_or_else(
+            || Ok(Vec::new()),
+            |value| serde_json::from_value(value.clone()),
+        )
+        .map_err(|error| format!("auditor.audit unbackedTests are malformed: {error}"))?;
+    if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() && unbacked.is_empty() {
         lines.push(format!(
             "{} obligation(s) with healthy evidence; nothing to report",
             report
@@ -986,6 +869,15 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
         lines.append(&mut listed);
     }
+    if !unbacked.is_empty() {
+        lines.push(String::new());
+        lines.push("Stored tests that the source no longer backs:".to_owned());
+        lines.extend(
+            unbacked
+                .iter()
+                .map(|test| format!("- {}: {test}", test.obligation)),
+        );
+    }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());
         lines.push("class".to_owned());
@@ -1037,12 +929,10 @@ mod tests {
     use ix_cli_kit::exit::Outcome;
     use ix_trace_rs::trace;
     use quoin_core::protocol::Response;
-    use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        Assembly, AuditOptions, assemble_with, assemble_with_operation, command, criterion_binders,
-        independence_assessments, is_withdrawn, json_report, render_text, source_symbols,
-        trace_bindings, untagged_criteria, values, without_stale_bindings,
+        Assembly, AuditOptions, assemble_with, assemble_with_operation, command, count_stored,
+        independence_assessments, json_report, render_text, unreadable_sources, values,
     };
 
     /// Provenance: PLAT-2045.
@@ -1202,220 +1092,114 @@ mod tests {
         assert_eq!(values(&none, "module").len(), 0);
     }
 
+    /// The bindings and the listed tests that [`count_stored`] puts in a store
+    /// payload of these bindings and runs.
+    fn counted(
+        bindings: &serde_json::Value,
+        entries: &serde_json::Value,
+        coverage: &serde_json::Value,
+        with_trace_ids: bool,
+    ) -> (serde_json::Value, serde_json::Value) {
+        let mut store = serde_json::json!({
+            "bindings": bindings,
+            "runs": [{
+                "schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                "timestamp": "2026-01-01T00:00:00Z", "entries": entries
+            }]
+        });
+        count_stored(&mut store, coverage, with_trace_ids).expect("the bindings are counted");
+        (store["bindings"].take(), store["unbacked_tests"].take())
+    }
+
+    /// A coverage payload with the tests of `tests/a.rs`: each name, and whether
+    /// it carries `FR-001-AC-1`.
+    fn coverage(tests: &[(&str, bool)]) -> serde_json::Value {
+        let binder = |name: &str| {
+            serde_json::json!({
+                "path": "tests/a.rs", "line": 1, "column": 1,
+                "qualified_name": name, "kind": "test_function"
+            })
+        };
+        let named = |tagged_only: bool| -> Vec<serde_json::Value> {
+            let kept = tests.iter().filter(|(_, tagged)| *tagged || !tagged_only);
+            kept.map(|(name, _)| binder(name)).collect()
+        };
+        serde_json::json!({
+            "obligations": [{"id": "FR-001-AC-1"}],
+            "source_symbols": named(false),
+            "coverage_matrix": [{"criteria": [{"id": "FR-001-AC-1", "binders": named(true)}]}]
+        })
+    }
+
+    /// Only the matrix reads the trace ids of a run, and only known ones. A test
+    /// that the store does not hold counts by its tag.
     #[trace("FR-115-AC-26")]
     #[test]
     fn matrix_bindings_are_derived_in_memory_from_known_run_trace_ids() {
-        let bindings = serde_json::json!([]);
-        let runs = serde_json::json!([{
-            "schemaVersion": 1,
-            "suite": "SUITE-004",
-            "tool": "cargo test 1.0",
-            "timestamp": "2026-11-24T00:00:00Z",
-            "entries": [{
-                "symbol": "cli_export::exports",
-                "outcome": "pass",
-                "traceIds": ["FR-031-AC-1", "FR-999-AC-1"]
-            }]
+        let none = serde_json::json!([]);
+        let entries = serde_json::json!([{
+            "symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1", "FR-999-AC-1"]
         }]);
-        let obligations = serde_json::json!([{"id": "FR-031-AC-1"}]);
-
+        let tagged = coverage(&[("works", true)]);
+        let bound = serde_json::json!([
+            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"]}
+        ]);
         assert_eq!(
-            trace_bindings(
-                &bindings,
-                &runs,
-                &obligations,
-                &BTreeSet::new(),
-                &BTreeSet::new(),
-                &BTreeMap::new(),
-            )
-            .expect("trace bindings"),
-            serde_json::json!([{
-                "obligation": "FR-031-AC-1",
-                "suite": "SUITE-004",
-                "symbols": ["cli_export::exports"]
-            }])
+            counted(&none, &entries, &tagged, true),
+            (bound, none.clone())
         );
+        assert_eq!(
+            counted(&none, &entries, &tagged, false),
+            (none.clone(), none.clone())
+        );
+
+        let (bindings, listed) = counted(&none, &entries, &coverage(&[("works", false)]), true);
+        assert_eq!(bindings, none);
+        assert_eq!(listed[0]["reason"], "origin-not-recorded");
     }
 
     #[trace("FR-115-AC-26")]
     #[test]
-    fn matrix_trace_bindings_merge_symbols_and_preserve_lineage() {
-        let bindings = serde_json::json!([{
-            "obligation": "FR-031-AC-1",
-            "suite": "SUITE-004",
-            "symbols": ["existing::test"],
-            "lineage": {"actor": "recorded"}
+    fn matrix_trace_bindings_merge_symbols_and_preserve_lineage_and_origins() {
+        let stored = serde_json::json!([{
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["generated"],
+            "origins": {"generated": "absent"}, "lineage": {"actor": "recorded"}
         }]);
-        let runs = serde_json::json!([{
-            "schemaVersion": 1,
-            "suite": "SUITE-004",
-            "tool": "cargo test 1.0",
-            "timestamp": "2026-11-24T00:00:00Z",
-            "entries": [{
-                "symbol": "existing::test",
-                "outcome": "pass",
-                "traceIds": ["FR-031-AC-1"]
-            }, {
-                "symbol": "new::test",
-                "outcome": "pass",
-                "traceIds": ["FR-031-AC-1"]
-            }]
-        }]);
-        let obligations = serde_json::json!([{"id": "FR-031-AC-1"}]);
-
+        let entries = serde_json::json!([
+            {"symbol": "generated", "outcome": "pass", "traceIds": ["FR-001-AC-1"]},
+            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+        ]);
+        let (bindings, listed) = counted(&stored, &entries, &coverage(&[("works", true)]), true);
         assert_eq!(
-            trace_bindings(
-                &bindings,
-                &runs,
-                &obligations,
-                &BTreeSet::new(),
-                &BTreeSet::new(),
-                &BTreeMap::new(),
-            )
-            .expect("trace bindings"),
+            bindings,
             serde_json::json!([{
-                "obligation": "FR-031-AC-1",
-                "suite": "SUITE-004",
-                "symbols": ["existing::test", "new::test"],
-                "lineage": {"actor": "recorded"}
+                "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["generated", "works"],
+                "origins": {"generated": "absent"}, "lineage": {"actor": "recorded"}
             }])
         );
+        assert_eq!(listed, serde_json::json!([]));
     }
 
-    #[trace("FR-030-AC-46")]
+    /// A payload names the unreadable files, and their tests are not evaluated.
+    #[trace("FR-030-AC-49")]
     #[test]
-    fn tc_2503_matrix_filter_drops_stale_source_trace_and_keeps_runtime_only_trace() {
-        let coverage = serde_json::json!({
-            "source_symbols": [{
-                "path": "tests/trace_fixture.rs",
-                "qualified_name": "unit_case",
-                "kind": "test_function"
-            }],
-            "coverage_matrix": [{
-                "criteria": [
-                    {"id": "FR-001-AC-1", "status": "untagged", "binders": []},
-                    {"id": "FR-001-AC-2", "status": "untagged", "binders": []}
-                ]
-            }]
-        });
-        let bindings = serde_json::json!([
-            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["unit_case"]},
-            {"obligation": "FR-001-AC-2", "suite": "import", "symbols": ["runtime_attachment"]}
-        ]);
-        let runs = serde_json::json!([
-            {
-                "schemaVersion": 1,
-                "suite": "unit",
-                "tool": "fixture 1.0.0",
-                "timestamp": "2026-01-01T00:00:00Z",
-                "entries": [{"symbol": "unit_case", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}]
-            },
-            {
-                "schemaVersion": 1,
-                "suite": "import",
-                "tool": "fixture 1.0.0",
-                "timestamp": "2026-01-01T00:00:01Z",
-                "entries": [{"symbol": "runtime_attachment", "outcome": "pass", "traceIds": ["FR-001-AC-2"]}]
-            }
-        ]);
-        let untagged = untagged_criteria(&coverage);
-        let source_symbols = source_symbols(&coverage);
-        let current_binders = criterion_binders(&coverage);
-        let filtered = without_stale_bindings(
-            &bindings,
-            &runs,
-            &untagged,
-            &source_symbols,
-            &current_binders,
-        )
-        .expect("stale source binding is removed");
-        let joined = trace_bindings(
-            &filtered,
-            &runs,
-            &serde_json::json!([{"id": "FR-001-AC-1"}, {"id": "FR-001-AC-2"}]),
-            &untagged,
-            &source_symbols,
-            &current_binders,
-        )
-        .expect("runtime-only trace is retained");
+    fn an_unreadable_source_file_is_named_and_withdraws_nothing() {
+        let stored = serde_json::json!([{
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"],
+            "origins": {"works": "tagged"}
+        }]);
+        let entries = serde_json::json!([{"symbol": "works", "outcome": "pass"}]);
+        let mut source = coverage(&[]);
+        assert!(unreadable_sources(&source).is_none());
+        let (_, listed) = counted(&stored, &entries, &source, false);
+        assert_eq!(listed[0]["reason"], "test-removed");
 
-        assert_eq!(
-            joined,
-            serde_json::json!([{
-                "obligation": "FR-001-AC-2",
-                "suite": "import",
-                "symbols": ["runtime_attachment"]
-            }])
-        );
-    }
-
-    #[trace("FR-030-AC-46")]
-    #[test]
-    fn tc_2513_a_binding_that_names_no_symbol_is_not_stale() {
-        let bindings = serde_json::json!([
-            {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []},
-            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["unit_case"]}
-        ]);
-        let filtered = without_stale_bindings(
-            &bindings,
-            &serde_json::json!([]),
-            &BTreeSet::from(["FR-001-AC-1".to_owned()]),
-            &BTreeSet::from([("tests/unit.rs".to_owned(), "unit_case".to_owned())]),
-            &BTreeMap::new(),
-        )
-        .expect("bindings are filtered");
-
-        assert_eq!(
-            filtered,
-            serde_json::json!([
-                {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []}
-            ])
-        );
-    }
-
-    /// A failing entry is withdrawn exactly when the binding of the same symbol
-    /// would be dropped, whether the test exists, is tagged or carries a path.
-    #[trace("FR-032-AC-29", "FR-030-AC-46")]
-    #[test]
-    fn a_failure_is_withdrawn_exactly_when_its_binding_is_dropped() {
-        let id = "FR-001-AC-1";
-        let (here, there) = ("tests/a.rs", "tests/b.rs");
-        let at = |paths: &[&str]| -> BTreeSet<(String, String)> {
-            let named = |path: &&str| ((*path).to_owned(), "works".to_owned());
-            paths.iter().map(named).collect()
-        };
-        let mut dropped = 0;
-        for untagged in [BTreeSet::new(), BTreeSet::from([id.to_owned()])] {
-            for source in [&[][..], &[here], &[there], &[here, there]] {
-                for bound in [&[][..], &[here], &[there]] {
-                    for path in [None, Some(here)] {
-                        let (sources, binders) = (at(source), at(bound));
-                        let binders = BTreeMap::from([(id.to_owned(), binders)]);
-                        let kept = without_stale_bindings(
-                            &serde_json::json!([{"obligation": id, "suite": "unit", "symbols": ["works"]}]),
-                            &serde_json::json!([{
-                                "schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
-                                "timestamp": "2026-01-01T00:00:00Z",
-                                "entries": [{"symbol": "works", "outcome": "fail", "path": path}]
-                            }]),
-                            &untagged,
-                            &sources,
-                            &binders,
-                        )
-                        .expect("bindings are filtered");
-                        let withdrawn =
-                            is_withdrawn(id, ("works", path), &untagged, &sources, &binders);
-                        assert_eq!(
-                            kept == serde_json::json!([]),
-                            withdrawn,
-                            "{untagged:?} {source:?} {bound:?} {path:?}"
-                        );
-                        dropped += usize::from(withdrawn);
-                    }
-                }
-            }
-        }
-        assert!(dropped > 0, "some case is withdrawn");
+        source["unreadable_sources"] = serde_json::json!(["tests/a.rs"]);
+        let notice = unreadable_sources(&source).expect("a diagnostic");
+        assert_eq!(notice.code, "source-unreadable");
+        assert!(notice.message.contains("tests/a.rs"));
+        let (_, listed) = counted(&stored, &entries, &source, false);
+        assert_eq!(listed[0]["reason"], "source-unreadable");
     }
 
     #[trace("FR-094-AC-3")]

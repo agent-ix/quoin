@@ -620,7 +620,8 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                 run: selected_run(binding, &input.runs),
             });
     }
-    let store_is_empty = input.bindings.bindings.is_empty();
+    let store_is_empty =
+        input.bindings.bindings.is_empty() && input.audit.unbacked_tests.is_empty();
     // `classReport` is written by the auditor only under a class policy, so its
     // presence is the whole switch for the class column (FR-160-AC-1).
     let class_report = input.audit.other.get("classReport");

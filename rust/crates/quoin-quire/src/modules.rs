@@ -38,9 +38,11 @@ pub enum NoticeKind {
     ModuleFailure,
     /// The corpus walk had something to say about a document.
     Corpus,
-    /// The source-symbol walk could not read a file, or refused a declared
-    /// `source_exclude` list.
+    /// The source-symbol walk had something advisory to say about a file.
     SymbolExtraction,
+    /// The source-symbol walk could not read or parse a file, or refused a
+    /// declared `source_exclude` list, so a test may be missing from it.
+    SourceUnreadable,
 }
 
 impl NoticeKind {
@@ -52,6 +54,7 @@ impl NoticeKind {
             Self::ModuleFailure => "module-failure",
             Self::Corpus => "corpus",
             Self::SymbolExtraction => "symbol-extraction",
+            Self::SourceUnreadable => "source-unreadable",
         }
     }
 }
@@ -212,6 +215,24 @@ pub fn require_design_matrix_compatible_model(registry: &Registry) -> Result<()>
     Ok(())
 }
 
+/// Collect what the source-symbol walk said, keeping the files it could not
+/// read apart from the advisory rest.
+#[implements("FR-030-AC-49")]
+pub(crate) fn collect_symbol_walk(
+    diagnostics: &[quire_rs::symbols::SymbolDiagnostic],
+    notices: &mut Vec<Notice>,
+) {
+    use quire_rs::symbols::DiagnosticSeverity;
+    notices.extend(diagnostics.iter().map(|diagnostic| Notice {
+        kind: match diagnostic.severity {
+            DiagnosticSeverity::Error => NoticeKind::SourceUnreadable,
+            DiagnosticSeverity::Warning => NoticeKind::SymbolExtraction,
+        },
+        message: diagnostic.reason.clone(),
+        path: Some(diagnostic.path.clone()),
+    }));
+}
+
 /// Fold engine diagnostics into notices.
 pub(crate) fn collect(
     kind: NoticeKind,
@@ -245,6 +266,7 @@ mod tests {
             NoticeKind::ModuleFailure,
             NoticeKind::Corpus,
             NoticeKind::SymbolExtraction,
+            NoticeKind::SourceUnreadable,
         ];
         let mut tokens: Vec<&str> = kinds.iter().map(|k| k.as_str()).collect();
         tokens.sort_unstable();

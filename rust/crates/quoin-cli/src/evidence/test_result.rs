@@ -134,6 +134,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let scope = ExportScope {
         source_revision: &provenance.source_revision,
         required: &provenance.required,
+        source: &provenance.source,
     };
     let statement = match build_statement(subject, &bindings, &runs, scope) {
         Ok(statement) => statement,

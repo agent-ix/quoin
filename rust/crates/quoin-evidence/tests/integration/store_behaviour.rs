@@ -176,15 +176,27 @@ fn differential_report_pair_replays_identically_and_refuses_changed_replay() {
         "producer": {"name": "filament-analyze", "version": "0.1.0"},
         "engines": []
     });
-    let first =
-        record_run_with_analysis_projection(&mut source, &request, &[], &projection).unwrap();
+    let first = record_run_with_analysis_projection(
+        &mut source,
+        &request,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &projection,
+    )
+    .unwrap();
     let before = source
         .paths()
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let second =
-        record_run_with_analysis_projection(&mut source, &request, &[], &projection).unwrap();
+    let second = record_run_with_analysis_projection(
+        &mut source,
+        &request,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &projection,
+    )
+    .unwrap();
     assert_eq!(first, second);
     assert_eq!(
         source
@@ -201,7 +213,16 @@ fn differential_report_pair_replays_identically_and_refuses_changed_replay() {
         "producer": {"name": "filament-analyze", "version": "0.1.0"},
         "engines": []
     });
-    assert!(record_run_with_analysis_projection(&mut source, &request, &[], &changed).is_err());
+    assert!(
+        record_run_with_analysis_projection(
+            &mut source,
+            &request,
+            &[],
+            &quoin_evidence::origin::SourceState::default(),
+            &changed
+        )
+        .is_err()
+    );
     assert_eq!(
         source
             .paths()
@@ -217,7 +238,14 @@ fn differential_report_pair_replays_identically_and_refuses_changed_replay() {
     );
     let mut newer = request.clone();
     newer.timestamp = "2026-08-18T00:00:00Z".to_owned();
-    record_run_with_analysis_projection(&mut source, &newer, &[], &projection).unwrap();
+    record_run_with_analysis_projection(
+        &mut source,
+        &newer,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &projection,
+    )
+    .unwrap();
     let collected = gc(&mut source, false, &mut Vec::new()).unwrap();
     assert!(collected.contains(&"runs/ANALYSIS-1/2026-08-17T00~3A00~3A00Z.json".to_owned()));
     assert!(
@@ -235,6 +263,7 @@ fn binding(obligation_id: &str, suite_name: &str) -> Binding {
         obligation: ObligationId::new(obligation_id),
         suite: suite(suite_name),
         symbols: vec![SymbolId::new("t")],
+        origins: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }

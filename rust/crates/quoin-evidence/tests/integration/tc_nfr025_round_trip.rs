@@ -180,6 +180,7 @@ fn populate(store: &mut DiskEvidence) {
             entries: vec![RunEntry::new("consistency", Outcome::Pass)],
         },
         &[],
+        &quoin_evidence::origin::SourceState::default(),
         &json!({"protocol": "quoin.analysis-report-projection/v1", "disposition": "agreement"}),
     )
     .unwrap();

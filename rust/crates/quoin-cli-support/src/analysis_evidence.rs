@@ -315,6 +315,11 @@ fn request(
             current_formal_rule_status: current_formal_rule_status.as_ref(),
         },
     )?;
+    // Both members are written by the counting rule, so a caller that hands on
+    // the stored bindings without it is refused.
+    let kept = decode_field::<Vec<Binding>>(audit_inputs, "bindings")?.unwrap_or_default();
+    let unbacked_tests = decode_field(audit_inputs, "unbacked_tests")?.unwrap_or_default();
+    let bindings = only_counted(bindings, &kept);
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
     let mock_inspection_suites =
         decode_field::<Vec<String>>(audit_inputs, "mock_inspection_suites")?;
@@ -341,6 +346,7 @@ fn request(
         requested_targets,
         runs,
         bindings,
+        unbacked_tests,
         injections,
         mock_inspection_suites,
         host,
@@ -580,6 +586,25 @@ impl HostRead<'_> {
             .iter()
             .find(|observation| observation.record == record)
     }
+}
+
+/// The stored bindings with only the tests that `counted` holds. `counted` can
+/// hold more, because the matrix adds the trace ids of a run.
+#[implements("FR-204-AC-10")]
+fn only_counted(stored: Vec<Binding>, counted: &[Binding]) -> Vec<Binding> {
+    let counted: BTreeMap<_, _> = counted
+        .iter()
+        .map(|binding| ((&binding.obligation, &binding.suite), &binding.symbols))
+        .collect();
+    stored
+        .into_iter()
+        .filter_map(|mut binding| {
+            let symbols = counted.get(&(&binding.obligation, &binding.suite))?;
+            let names_none = binding.symbols.is_empty();
+            binding.symbols.retain(|symbol| symbols.contains(symbol));
+            (names_none || !binding.symbols.is_empty()).then_some(binding)
+        })
+        .collect()
 }
 
 /// What the store holds for qualification.
@@ -1568,6 +1593,48 @@ mod tests {
         }
     }
 
+    /// The qualification reads the stored bindings that count, and none for a test
+    /// that the count left out.
+    #[cfg(unix)]
+    #[trace("FR-204-AC-10")]
+    #[test]
+    fn the_qualification_reads_the_counted_bindings() {
+        let fixture = formal_rule_status_fixture();
+        let binding = |symbols: serde_json::Value| serde_json::json!([{"obligation": "FR-001-AC-1", "suite": "unit", "symbols": symbols}]);
+        let stored = binding(serde_json::json!(["analysis-result", "gone"]));
+        fs::write(
+            fixture.repo.path().join("spec/evidence/bindings.json"),
+            serde_json::json!({"schemaVersion": 1, "bindings": stored}).to_string(),
+        )
+        .expect("the store");
+        let kept = binding(serde_json::json!(["analysis-result"]));
+        let gone = serde_json::json!([{
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbol": "gone",
+            "reason": "test-removed", "failed": false
+        }]);
+        for (counted, expected) in [(&kept, 1), (&serde_json::json!([]), 0)] {
+            let (built, _) = request(
+                fixture.repo.path().to_str().expect("repository path"),
+                &[],
+                &serde_json::json!({
+                    "bindings": counted, "unbacked_tests": gone,
+                    "injections": null, "mock_inspection_suites": null
+                }),
+                std::slice::from_ref(&fixture.obligation),
+                &formal_rule_inputs("analysis", &fixture.verifier),
+            )
+            .expect("the request is built");
+            assert_eq!(built.bindings.len(), expected);
+            assert!(
+                built
+                    .bindings
+                    .iter()
+                    .all(|binding| binding.symbols.len() == 1)
+            );
+            assert_eq!(built.unbacked_tests.len(), 1);
+        }
+    }
+
     #[cfg(unix)]
     #[trace("FR-184-AC-25")]
     #[test]
@@ -1575,7 +1642,7 @@ mod tests {
         let fixture = formal_rule_status_fixture();
         let repo_path = fixture.repo.path().to_str().expect("repository path");
         let verifier_marker = fixture.verifier_marker.clone();
-        let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
+        let audit_inputs = serde_json::json!({"bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null});
         let (formal_request, _) = request(
             repo_path,
             &[],
@@ -1902,7 +1969,7 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
             github_repository: Some("agent-ix/quoin".to_owned()),
             ..super::HostInputs::default()
         };
-        let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
+        let audit_inputs = serde_json::json!({"bindings": [], "unbacked_tests": [], "injections": null, "mock_inspection_suites": null});
         let read = || {
             let (mut built, _) = request(
                 root.to_str().expect("repo path"),

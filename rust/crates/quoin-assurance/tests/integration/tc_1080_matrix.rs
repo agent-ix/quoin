@@ -19,10 +19,11 @@
 use ix_trace_rs::trace;
 use quoin_assurance::matrix::{
     EMPTY_REASON, EvidenceStatus, MatrixInput, MatrixOutput, MatrixRefusal, MatrixRun,
-    bounded_runs, build, render_markdown,
+    bounded_runs, build, render_markdown, render_markdown_with,
 };
 use quoin_evidence::qualify::{RetainedRun, RunObservation};
 use quoin_evidence::types::Binding;
+use quoin_finding_types::UnbackedTest;
 use serde_json::{Value, json};
 
 fn criterion(id: &str) -> Value {
@@ -686,6 +687,58 @@ fn tc_1080_009_markdown_renders_one_table_per_requirement() {
          | FR-001 | FR-001-AC-1 | Test | untagged | stale | stale-evidence: a\\|b; bound by unit |\n\
          | FR-001 | FR-001-AC-2 | Test | untagged | undischarged | — |\n"
     );
+}
+
+/// The text names the date of the newest run and each stored test that the source
+/// no longer backs, once; the JSON has no member for them.
+#[trace("FR-115-AC-3", "FR-115-AC-30", "FR-115-AC-31")]
+#[test]
+fn the_text_dates_the_evidence_and_names_the_tests_that_do_not_count() {
+    let test = |symbol: &str, reason: &str, failed: bool| json!({ "obligation": "FR-001-AC-1", "suite": "unit", "symbol": symbol, "reason": reason, "failed": failed });
+    let tests = [
+        test("gone", "test-removed", false),
+        test("unknown", "origin-not-recorded", false),
+    ];
+    let named: Vec<UnbackedTest> = serde_json::from_value(json!(tests)).unwrap();
+    let render = |bindings: &[Value], report: &Value| {
+        let mut report = report.clone();
+        report["unbackedTests"] = json!(tests);
+        let mut request = input(&["FR-001-AC-1"], bindings, &report);
+        request.runs = serde_json::from_value(json!([
+            { "file": "a.json", "suite": "unit", "tool": "t 1.0.0", "timestamp": "2026-01-02T00:00:00Z", "entries": [{ "symbol": "tc_1", "outcome": "pass" }] }
+        ]))
+        .unwrap();
+        let output = build(&request).unwrap();
+        let json = serde_json::to_string(&output).unwrap();
+        assert!(!json.contains("unbacked"), "{json}");
+        (
+            statuses(&output)[0].1,
+            render_markdown_with(&output, &named),
+        )
+    };
+    let withdrawn = "unit:gone is withdrawn: the test is no longer in the source";
+
+    let healthy = audit(&[], &["FR-001-AC-1"], &[]);
+    let (status, text) = render(&[binding("FR-001-AC-1", "unit")], &healthy);
+    assert_eq!(status, EvidenceStatus::Bound);
+    let dated = format!("| bound by unit (run 2026-01-02T00:00:00Z); {withdrawn}; unit:unknown is");
+    assert!(text.contains(&dated), "{text}");
+
+    // Nothing counts, but the store is not empty.
+    let undecided = audit(&[], &[], &[unevaluated("FR-001-AC-1", "test-origin")]);
+    let (status, text) = render(&[], &undecided);
+    assert_eq!(status, EvidenceStatus::Undischarged);
+    assert!(
+        text.contains(&format!("| {withdrawn}; unit:unknown is not evaluated: ")),
+        "{text}"
+    );
+    assert!(!text.contains("test-origin"), "{text}");
+
+    // A finding that names a test already is not repeated.
+    let mut finding = finding("FR-001-AC-1", "undischarged");
+    finding["summary"] = json!(format!("no evidence is bound to FR-001-AC-1; {withdrawn}"));
+    let (_, text) = render(&[], &audit(&[finding], &[], &[]));
+    assert_eq!(text.matches(withdrawn).count(), 1, "{text}");
 }
 
 /// Design blocks and per-criterion references survive the matrix join unchanged.

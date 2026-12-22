@@ -45,6 +45,7 @@ pub mod join;
 pub mod lean_proofs;
 pub mod mock_inspection;
 pub mod observation;
+pub mod origin;
 pub mod paths;
 pub mod purl;
 pub mod qualify;

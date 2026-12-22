@@ -80,6 +80,7 @@ fn tc_fr030_ambiguous_symbol_is_reported_but_explicit_trace_id_still_binds() {
         &request("SUITE-AMBIGUOUS", entry),
         &[obligation("FR-001-AC-1"), obligation("FR-001-AC-2")],
         &matrix(),
+        &quoin_evidence::origin::SourceState::default(),
     )
     .expect("ambiguous symbol is retained and reported");
 
@@ -101,6 +102,7 @@ fn tc_fr030_entry_path_joins_only_the_symbol_at_that_path() {
         &request("SUITE-PATHED", entry),
         &[obligation("FR-001-AC-1"), obligation("FR-001-AC-2")],
         &matrix(),
+        &quoin_evidence::origin::SourceState::default(),
     )
     .expect("the path resolves the duplicate symbol");
 

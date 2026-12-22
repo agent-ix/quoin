@@ -16,6 +16,7 @@ use ix_trace_rs::implements;
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 use quoin_evidence::qualify::{Cause, Premise, RetainedRun};
+use quoin_finding_types::UnbackedTest;
 
 use crate::core_runtime::{Failure, invoke};
 use crate::evidence::audit::{
@@ -85,7 +86,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         let matrix: quoin_assurance::matrix::MatrixOutput =
             serde_json::from_value(built.response.payload.clone())
                 .map_err(|error| error.to_string())?;
-        quoin_assurance::matrix::render_markdown(&matrix)
+        quoin_assurance::matrix::render_markdown_with(&matrix, &built.unbacked_tests)
             .trim_end()
             .to_owned()
     };
@@ -106,6 +107,8 @@ pub struct MatrixBuilt {
     /// The diagnostics of the `auditor.audit` step and of the evidence read,
     /// which name each damaged policy analysis.
     pub audit_diagnostics: Vec<Diagnostic>,
+    /// Every stored test that the source no longer backs (FR-032-AC-32).
+    pub unbacked_tests: Vec<UnbackedTest>,
 }
 
 /// What [`build`] produced.
@@ -160,6 +163,13 @@ fn build_with_limit(
     if let Some(report) = report.as_object_mut() {
         report.remove("recordedFailures");
     }
+    let unbacked_tests: Vec<UnbackedTest> = report
+        .get("unbackedTests")
+        .map_or_else(
+            || Ok(Vec::new()),
+            |tests| serde_json::from_value(tests.clone()),
+        )
+        .map_err(|error| format!("auditor.audit unbackedTests are malformed: {error}"))?;
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited
             .coverage
@@ -238,6 +248,7 @@ fn build_with_limit(
     Ok(Built::Matrix(MatrixBuilt {
         response,
         audit_diagnostics: diagnostics,
+        unbacked_tests,
     }))
 }
 

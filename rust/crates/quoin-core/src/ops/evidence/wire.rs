@@ -378,6 +378,13 @@ pub struct RecordRequest {
     /// The source binders used to resolve same-named test symbols by file path.
     #[serde(default)]
     pub coverage_matrix: Vec<quoin_quire_types::CoverageMatrixRequirement>,
+    /// Every test the same coverage run found, tagged or not. Absent when the
+    /// caller did not look: no origin but `tagged` is stored then.
+    #[serde(default)]
+    pub source_symbols: Option<Vec<quoin_quire_types::CoverageMatrixBinder>>,
+    /// The source files that coverage run could not read.
+    #[serde(default)]
+    pub unreadable_sources: Vec<String>,
 }
 
 /// The payload `evidence.record` writes to stdout.

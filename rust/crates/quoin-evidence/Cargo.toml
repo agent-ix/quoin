@@ -31,6 +31,8 @@ ix-trace-rs = { workspace = true }
 # The policy-analysis result document and its reader (FR-276).
 engineering-assurance = { workspace = true, features = ["policy-analysis"] }
 filament-analyze = { workspace = true }
+# The list entry the audit report carries, written by the counting rule (FR-030).
+quoin-finding-types = { workspace = true }
 quoin-quire-types = { workspace = true }
 base64 = { workspace = true }
 quoin-store = { workspace = true }
@@ -51,7 +53,7 @@ schemars = { workspace = true, optional = true }
 [features]
 # Off by default on purpose: a feature that is on by default is a
 # feature nobody ever proves works when it is off.
-schema = ["dep:schemars", "quoin-quire-types/schema"]
+schema = ["dep:schemars", "quoin-finding-types/schema", "quoin-quire-types/schema"]
 
 [dev-dependencies]
 tempfile = "=3.27.0"

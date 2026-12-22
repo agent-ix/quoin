@@ -33,7 +33,7 @@ use quoin_combinatorial::js;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependenceStatus, MockInjection, RunRecord,
 };
-use quoin_finding_types::{AuditReport, Finding, RecordedFailure, UnevaluatedCheck};
+use quoin_finding_types::{AuditReport, Finding, RecordedFailure, UnbackedTest, UnevaluatedCheck};
 
 pub use class::{ClassFloors, ClassIndependenceAssessment, ClassPolicy};
 pub use input::AuditInput;
@@ -62,6 +62,8 @@ struct Indexed<'a> {
     class: Option<ClassContext<'a>>,
     /// Failures no later run has passed, in obligation order.
     failures: Vec<RecordedFailure>,
+    /// The stored tests that do not count and did not fail, per obligation.
+    uncounted: BTreeMap<&'a str, Vec<&'a UnbackedTest>>,
 }
 
 impl<'a> Indexed<'a> {
@@ -123,8 +125,20 @@ impl<'a> Indexed<'a> {
             independence_by_obligation,
             class,
             failures: failures::standing(input),
+            uncounted: uncounted(&input.unbacked_tests),
         }
     }
+}
+
+fn uncounted(tests: &[UnbackedTest]) -> BTreeMap<&str, Vec<&UnbackedTest>> {
+    let mut by_obligation: BTreeMap<&str, Vec<&UnbackedTest>> = BTreeMap::new();
+    for test in tests.iter().filter(|test| !test.failed) {
+        by_obligation
+            .entry(test.obligation.as_str())
+            .or_default()
+            .push(test);
+    }
+    by_obligation
 }
 
 /// What one obligation's pass produced, before the ladder decides.
@@ -291,6 +305,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
         healthy,
         unevaluated,
         recorded_failures: indexed.failures,
+        unbacked_tests: input.unbacked_tests.clone(),
         other,
     })
 }

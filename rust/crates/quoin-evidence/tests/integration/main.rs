@@ -7,6 +7,7 @@ mod adapter_purity;
 mod assurance_record_ids;
 mod store_behaviour;
 mod tc_2512_obligation_join;
+mod tc_2525_counted_tests;
 mod tc_adapters_behaviour;
 mod tc_cargo_deny;
 mod tc_contract_conformance_fixtures;

@@ -509,14 +509,28 @@ fn a_retry_completes_a_differential_pair_whose_projection_was_not_written() {
     // The run alone, as a process killed before the projection leaves it.
     write_run(&mut store, &run("SUITE-A", "2026-11-22T00:00:00Z", entries)).unwrap();
     let projection = serde_json::json!({ "disposition": "same" });
-    record_run_with_analysis_projection(&mut store, &req, &[], &projection).unwrap();
+    record_run_with_analysis_projection(
+        &mut store,
+        &req,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &projection,
+    )
+    .unwrap();
     assert_eq!(
         store.list_files("analysis-reports/SUITE-A").unwrap().len(),
         1
     );
     // A different projection at the occupied key is still refused.
     let other = serde_json::json!({ "disposition": "different" });
-    record_run_with_analysis_projection(&mut store, &req, &[], &other).unwrap_err();
+    record_run_with_analysis_projection(
+        &mut store,
+        &req,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &other,
+    )
+    .unwrap_err();
 }
 
 #[trace("FR-030-AC-23")]

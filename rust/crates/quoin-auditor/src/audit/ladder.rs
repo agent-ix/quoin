@@ -65,7 +65,10 @@ pub(super) fn run(
     }
 
     if bindings.is_empty() {
-        pass.findings.push(undischarged(indexed, obligation));
+        match undecided_origin(indexed, obligation) {
+            Some(check) => pass.unevaluated.push(check),
+            None => pass.findings.push(undischarged(indexed, obligation)),
+        }
         return Ok(pass);
     }
     if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
@@ -207,8 +210,33 @@ fn independence_failed(
     failed
 }
 
-/// Nothing is bound to this obligation: it never ran, or it ran and failed.
-#[implements("FR-032-AC-22", "FR-032-AC-23")]
+/// The stored tests of an obligation that nothing counts for, when at least one
+/// of them is undecided. "No evidence is bound" would be false for it.
+#[implements("FR-032-AC-33")]
+fn undecided_origin(indexed: &Indexed<'_>, obligation: &Obligation) -> Option<UnevaluatedCheck> {
+    let tests: Vec<_> = indexed
+        .uncounted
+        .get(obligation.id.as_str())?
+        .iter()
+        .filter(|test| test.is_not_evaluated())
+        .collect();
+    if tests.is_empty() {
+        return None;
+    }
+    let suites: BTreeSet<&str> = tests.iter().map(|test| test.suite.as_str()).collect();
+    let reasons: Vec<String> = tests.iter().map(ToString::to_string).collect();
+    Some(UnevaluatedCheck {
+        check: UnevaluatedCheck::TEST_ORIGIN.to_owned(),
+        obligation: obligation.id.clone(),
+        suites: suites.into_iter().map(str::to_owned).collect(),
+        reason: reasons.join("; "),
+        other: quoin_finding_types::OtherMembers::new(),
+    })
+}
+
+/// Nothing is bound to this obligation: it never ran, it ran and failed, or the
+/// source withdrew every test that was bound.
+#[implements("FR-032-AC-22", "FR-032-AC-23", "FR-032-AC-33")]
 fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
     let failures: Vec<String> = indexed
         .failures
@@ -216,7 +244,7 @@ fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
         .filter(|failure| failure.obligation == obligation.id)
         .map(ToString::to_string)
         .collect();
-    let summary = if failures.is_empty() {
+    let mut summary = if failures.is_empty() {
         format!("no evidence is bound to {}", obligation.id)
     } else {
         format!(
@@ -225,6 +253,14 @@ fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
             failures.join("; ")
         )
     };
+    for test in indexed
+        .uncounted
+        .get(obligation.id.as_str())
+        .into_iter()
+        .flatten()
+    {
+        summary = format!("{summary}; {test}");
+    }
     Finding::new(
         FindingKind::UNDISCHARGED,
         &obligation.id,

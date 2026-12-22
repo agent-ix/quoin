@@ -30,7 +30,7 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     run_with_operations(arguments, crate::core_runtime::invoke)
 }
 
-#[implements("NFR-011-M-2")]
+#[implements("NFR-011-M-2", "FR-031-AC-30")]
 fn run_with_operations(
     arguments: &ArgMatches,
     mut operation: impl FnMut(&str, &serde_json::Value) -> Result<Response, String>,
@@ -61,13 +61,14 @@ fn run_with_operations(
     if methods.as_array().is_none_or(Vec::is_empty) {
         return Err("no active module declares a `verification_catalog`, so there is nothing to advise from".to_owned());
     }
-    let store = operation(
+    let mut store = operation(
         "evidence.audit_inputs",
         &serde_json::json!({ "repo": repo }),
     )?;
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
+    crate::evidence::audit::count_stored(&mut store.payload, &coverage, false)?;
     let advised = operation(
         "auditor.advise",
         &serde_json::json!({
@@ -303,5 +304,48 @@ mod tests {
         );
         assert_eq!(calls[0].1["scope"], "/caller");
         assert_eq!(calls[0].1["modules"], serde_json::json!(["/model"]));
+    }
+
+    /// The advisor gets the counted bindings, so a deleted test is no evidence.
+    #[trace("FR-031-AC-30")]
+    #[test]
+    fn advise_reads_the_counted_bindings() {
+        let arguments = command()
+            .try_get_matches_from(["advise", "--repo", "/caller"])
+            .expect("valid advise arguments");
+        let binder = serde_json::json!({"path": "tests/a.rs", "line": 1, "column": 1,
+            "qualified_name": "works", "kind": "test_function"});
+        for (tests, expected) in [(vec![binder], 1), (vec![], 0)] {
+            let mut advised = None;
+            run_with_operations(&arguments, |name, request| {
+                let payload = match name {
+                    "quire.advise_inputs" => serde_json::json!({
+                        "coverage": {"obligations": [], "diagnostics": [], "source_symbols": tests,
+                            "coverage_matrix": [{"criteria": [{"id": "FR-001-AC-1", "binders": tests}]}]},
+                        "properties": {"shapes": {}, "unresolved": []}
+                    }),
+                    "catalog.methods" => serde_json::json!({"methods": [{"name": "Test"}]}),
+                    "evidence.audit_inputs" => serde_json::json!({
+                        "bindings": [{"obligation": "FR-001-AC-1", "suite": "unit",
+                            "symbols": ["works"], "origins": {"works": "tagged"}}],
+                        "runs": [{"schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                            "timestamp": "2026-01-01T00:00:00Z",
+                            "entries": [{"symbol": "works", "outcome": "pass"}]}]
+                    }),
+                    _ => {
+                        advised = Some(request["bindings"].clone());
+                        serde_json::json!({"advice": []})
+                    }
+                };
+                Ok(Response {
+                    payload,
+                    diagnostics: Vec::new(),
+                    outcome: Outcome::Ok,
+                })
+            })
+            .expect("advice result");
+            let bindings = advised.expect("the advisor is asked");
+            assert_eq!(bindings.as_array().map(Vec::len), Some(expected));
+        }
     }
 }

@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Which recorded tests still count, over exactly the case table that
+//! FR-030 states, and what a recording stores and removes.
+
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "test fixtures deliberately panic to report a failed store contract"
+)]
+
+use std::collections::BTreeMap;
+
+use ix_trace_rs::trace;
+use quoin_evidence::origin::{SourceState, count};
+use quoin_evidence::record::{
+    RecordRequest, record_run_with_analysis_projection, record_run_with_coverage_matrix,
+};
+use quoin_evidence::store::read_bindings;
+use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
+use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
+use quoin_quire_types::Obligation;
+use serde_json::json;
+
+const SPEC: &str = include_str!("../../../../../spec/functional/FR-030-evidence-store.md");
+const ID: &str = "FR-001-AC-1";
+const SUITE: &str = "SUITE-1";
+const HERE: &str = "tests/a.rs";
+
+const ORIGINS: [&str; 6] = [
+    "tagged",
+    "untagged",
+    "absent-criterion-tagged",
+    "absent",
+    "lost",
+    "nothing",
+];
+const NOW: [&str; 3] = ["tagged", "untagged", "gone"];
+const YES_NO: [&str; 2] = ["yes", "no"];
+const NEWEST: [&str; 3] = ["no record", "failed", "not failed"];
+
+/// The rows of the requirement's case table, without the case number.
+fn case_table() -> Vec<Vec<String>> {
+    let section = SPEC
+        .split_once("| Case | Stored origin |")
+        .expect("the case table")
+        .1;
+    section
+        .lines()
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| {
+            let cells = line.trim_matches('|').split('|').skip(1);
+            cells.map(|cell| cell.trim().to_owned()).collect()
+        })
+        .collect()
+}
+
+fn origin(name: &str) -> Option<SymbolOrigin> {
+    (name != "nothing").then(|| serde_json::from_value(json!(name)).expect("an origin"))
+}
+
+fn source(now: &str, elsewhere: &str, has_unreadable: bool) -> SourceState {
+    let mut state = SourceState::default();
+    match now {
+        "tagged" => state.add_carrier(ID, HERE, "works"),
+        "untagged" => state.add_test(HERE, "works"),
+        _ => {}
+    }
+    if elsewhere == "yes" {
+        state.add_carrier(ID, HERE, "other");
+    }
+    state.set_scanned(has_unreadable);
+    state
+}
+
+fn run(entries: Vec<RunEntry>) -> RunRecord {
+    RunRecord {
+        schema_version: 1,
+        suite: SuiteId::new(SUITE),
+        tool: "t 1.0.0".to_owned(),
+        evidence_kind: None,
+        timestamp: "2026-01-01T00:00:00Z".to_owned(),
+        entries,
+    }
+}
+
+fn bound(origin: Option<SymbolOrigin>) -> Binding {
+    Binding {
+        obligation: ObligationId::new(ID),
+        suite: SuiteId::new(SUITE),
+        symbols: vec![SymbolId::new("works")],
+        origins: origin
+            .map(|origin| (SymbolId::new("works"), origin))
+            .into_iter()
+            .collect(),
+        lineage: None,
+    }
+}
+
+/// What the rule says, in the words of the table's last column. A failed test
+/// gives the words of the reason it is listed with, when it is.
+fn verdict(binding: Binding, runs: &[RunRecord], state: &SourceState) -> (bool, Option<String>) {
+    let counted = count(vec![binding], runs, state);
+    assert!(counted.unbacked.len() <= 1);
+    let listed = counted.unbacked.first().map(|test| {
+        let reason = serde_json::to_value(test.reason).expect("a reason");
+        let word = if test.reason.is_withdrawn() {
+            "withdrawn"
+        } else {
+            "not evaluated"
+        };
+        format!("{word}: {}", reason.as_str().expect("a word"))
+    });
+    (!counted.bindings.is_empty(), listed)
+}
+
+/// Every combination of the table's columns is one row, and the code gives that
+/// row's result. A failed test stays, listed as the row without the failure says.
+#[trace("FR-030-AC-46", "FR-032-AC-34")]
+#[test]
+fn the_rule_gives_the_result_of_the_one_row_that_fits() {
+    let table = case_table();
+    assert_eq!(table.len(), 19);
+    let mut hits = vec![0; table.len()];
+    let result = |cells: [&str; 5]| -> (usize, String) {
+        let fits = |row: &&Vec<String>| {
+            cells.iter().zip(row.iter()).all(|(cell, words)| {
+                words == "any" || words.split(" or ").any(|word| word == *cell)
+            })
+        };
+        let rows: Vec<usize> = (0..table.len()).filter(|at| fits(&&table[*at])).collect();
+        assert_eq!(rows.len(), 1, "{cells:?} fits rows {rows:?}");
+        (rows[0], table[rows[0]][5].clone())
+    };
+    let mut cases = 0;
+    for stored in ORIGINS {
+        for now in NOW {
+            for elsewhere in YES_NO {
+                for unreadable in YES_NO {
+                    let state = source(now, elsewhere, unreadable == "yes");
+                    for newest in NEWEST {
+                        let cells = [stored, now, elsewhere, unreadable, newest];
+                        let (row, expected) = result(cells);
+                        hits[row] += 1;
+                        cases += 1;
+                        let runs: Vec<RunRecord> = match newest {
+                            "no record" => Vec::new(),
+                            "failed" => vec![run(vec![RunEntry::new("works", Outcome::Fail)])],
+                            _ => vec![run(vec![RunEntry::new("works", Outcome::Pass)])],
+                        };
+                        let (is_counted, listed) = verdict(bound(origin(stored)), &runs, &state);
+                        let expected = match expected.as_str() {
+                            "counts" => (true, None),
+                            "stays" => {
+                                let quiet =
+                                    result([stored, now, elsewhere, unreadable, "not failed"]);
+                                (true, Some(quiet.1).filter(|quiet| quiet != "counts"))
+                            }
+                            reason => (false, Some(reason.to_owned())),
+                        };
+                        assert_eq!((is_counted, listed), expected, "{cells:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 216);
+    assert!(hits.iter().all(|hit| *hit > 0), "{hits:?}");
+}
+
+/// A skip and a suite's run without the test are "not failed", an error is
+/// "failed", and a binding that names no test always counts.
+#[trace("FR-030-AC-46")]
+#[test]
+fn each_outcome_reads_as_failed_or_not() {
+    let state = source("gone", "no", false);
+    let tagged = Some(SymbolOrigin::Tagged);
+    for (entries, stays) in [
+        (vec![RunEntry::new("works", Outcome::Skip)], false),
+        (vec![RunEntry::new("other", Outcome::Fail)], false),
+        (vec![RunEntry::new("works", Outcome::Error)], true),
+    ] {
+        let label = format!("{entries:?}");
+        let (is_counted, listed) = verdict(bound(tagged), &[run(entries)], &state);
+        assert_eq!(is_counted, stays, "{label}");
+        assert_eq!(listed.as_deref(), Some("withdrawn: test-removed"));
+    }
+    let mut scan = bound(None);
+    scan.symbols.clear();
+    assert_eq!(verdict(scan, &[run(Vec::new())], &state), (true, None));
+}
+
+/// The file decides while it holds the test, and the name does otherwise.
+#[trace("FR-030-AC-46")]
+#[test]
+fn a_moved_test_counts_and_a_namesake_does_not_stand_in() {
+    let mut entry = RunEntry::new("works", Outcome::Pass);
+    entry.path = Some(HERE.to_owned());
+    let runs = [run(vec![entry])];
+    let tagged = Some(SymbolOrigin::Tagged);
+
+    let mut moved = SourceState::default();
+    moved.add_carrier(ID, "tests/b.rs", "works");
+    moved.set_scanned(false);
+    assert_eq!(verdict(bound(tagged), &runs, &moved), (true, None));
+
+    let mut namesake = moved;
+    namesake.add_test(HERE, "works");
+    let withdrawn = (false, Some("withdrawn: tag-removed".to_owned()));
+    assert_eq!(verdict(bound(tagged), &runs, &namesake), withdrawn);
+}
+
+/// Two suites and two tests of one suite are judged one by one, in order.
+#[trace("FR-030-AC-46", "FR-032-AC-32")]
+#[test]
+fn tests_are_judged_one_by_one_and_listed_in_order() {
+    let mut both = bound(Some(SymbolOrigin::Tagged));
+    both.symbols = vec![SymbolId::new("other"), SymbolId::new("works")];
+    both.origins = both
+        .symbols
+        .iter()
+        .map(|symbol| (symbol.clone(), SymbolOrigin::Tagged))
+        .collect();
+    let mut second = both.clone();
+    second.suite = SuiteId::new("SUITE-0");
+    let mut second_run = run(Vec::new());
+    second_run.suite = SuiteId::new("SUITE-0");
+    let state = source("tagged", "no", false);
+
+    let counted = count(vec![both, second], &[run(Vec::new()), second_run], &state);
+
+    let kept: Vec<_> = counted.bindings.iter().map(|b| b.symbols.clone()).collect();
+    assert_eq!(kept, vec![vec![SymbolId::new("works")]; 2]);
+    let listed: Vec<_> = counted
+        .unbacked
+        .iter()
+        .map(|test| (test.suite.as_str(), test.symbol.as_str()))
+        .collect();
+    assert_eq!(listed, [("SUITE-0", "other"), (SUITE, "other")]);
+}
+
+fn obligation() -> Obligation {
+    Obligation {
+        id: ID.to_owned(),
+        identity: None,
+        document: None,
+        statement: "it works".to_owned(),
+        target_ids: None,
+        method: Some("Test".to_owned()),
+        criticality: None,
+        parameters: None,
+    }
+}
+
+fn request(second: u32, entries: &[(&str, Outcome)]) -> RecordRequest {
+    RecordRequest {
+        suite: SuiteId::new(SUITE),
+        tool: "t 1.0.0".to_owned(),
+        evidence_kind: None,
+        lineage: None,
+        timestamp: format!("2026-01-01T00:00:0{second}Z"),
+        entries: entries
+            .iter()
+            .map(|(symbol, outcome)| {
+                let mut entry = RunEntry::new(*symbol, *outcome);
+                entry.trace_ids = Some(vec![ID.to_owned()]);
+                entry
+            })
+            .collect(),
+    }
+}
+
+/// Record passing `tests` that all name the criterion, as run `second`.
+fn record(store: &mut MemoryEvidence, second: u32, tests: &[&str], state: &SourceState) {
+    let entries: Vec<_> = tests.iter().map(|test| (*test, Outcome::Pass)).collect();
+    let request = request(second, &entries);
+    record_run_with_coverage_matrix(store, &request, &[obligation()], &[], state)
+        .expect("the run is recorded");
+}
+
+/// The stored tests and their origins.
+fn stored(store: &MemoryEvidence) -> BTreeMap<String, Option<SymbolOrigin>> {
+    let bindings = read_bindings(store).expect("the store reads").bindings;
+    bindings
+        .iter()
+        .flat_map(|binding| binding.symbols.iter().map(move |symbol| (binding, symbol)))
+        .map(|(binding, symbol)| {
+            let origin = binding.origins.get(symbol).copied();
+            (symbol.as_str().to_owned(), origin)
+        })
+        .collect()
+}
+
+/// The stored origin of `works` after one recording, for every stored origin and
+/// source state. The expected column is FR-030's table of stored origins.
+#[trace("FR-030-AC-47", "FR-030-AC-49")]
+#[test]
+fn a_recording_stores_the_origin_of_each_state() {
+    use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, Tagged, Untagged};
+    let results = [RunEntry::new("works", Outcome::Pass)];
+    for before in ORIGINS.map(origin) {
+        for elsewhere in YES_NO {
+            let next = |now, unreadable| {
+                let state = source(now, elsewhere, unreadable);
+                state.origin_at_recording(ID, &SymbolId::new("works"), &results, before, false)
+            };
+            let was_in_source = matches!(before, Some(Tagged | Untagged | Lost));
+            let gone = match (was_in_source, elsewhere) {
+                (true, _) => Lost,
+                (false, "yes") => AbsentCriterionTagged,
+                (false, _) => Absent,
+            };
+            let untagged = match before {
+                Some(Tagged | Lost) => before,
+                _ => Some(Untagged),
+            };
+            for unreadable in [false, true] {
+                assert_eq!(next("tagged", unreadable), Some(Tagged), "{before:?}");
+                assert_eq!(next("untagged", unreadable), untagged, "{before:?}");
+            }
+            assert_eq!(next("gone", false), Some(gone), "{before:?} {elsewhere}");
+            assert_eq!(next("gone", true), before, "{before:?}");
+        }
+    }
+}
+
+/// Two tests of one binding have their own origins, and the file stays version 1.
+#[trace("FR-030-AC-47")]
+#[test]
+fn each_test_of_a_binding_has_its_own_origin() {
+    let mut store = MemoryEvidence::new();
+    let state = source("tagged", "no", false);
+    record(&mut store, 1, &["works", "generated"], &state);
+    assert_eq!(
+        serde_json::to_value(read_bindings(&store).expect("the store reads")).expect("JSON"),
+        json!({"schemaVersion": 1, "bindings": [{
+            "obligation": ID, "suite": SUITE, "symbols": ["generated", "works"],
+            "origins": {"generated": "absent-criterion-tagged", "works": "tagged"}
+        }]})
+    );
+}
+
+/// A new run that holds a part of the suite removes the withdrawn test only.
+#[trace("FR-030-AC-46")]
+#[test]
+fn a_partly_recorded_suite_loses_the_withdrawn_test_only() {
+    let mut store = MemoryEvidence::new();
+    let mut state = source("tagged", "yes", false);
+    state.add_carrier(ID, HERE, "third");
+    record(&mut store, 1, &["works", "other", "third"], &state);
+
+    let mut later = source("gone", "yes", false);
+    later.add_carrier(ID, HERE, "third");
+    record(&mut store, 2, &["third"], &later);
+
+    let kept: Vec<String> = stored(&store).into_keys().collect();
+    assert_eq!(kept, ["other", "third"]);
+}
+
+/// A run older than the suite's newest removes nothing, and neither does one
+/// recorded beside an unreadable file.
+#[trace("FR-030-AC-46", "FR-030-AC-49")]
+#[test]
+fn an_older_run_and_an_unreadable_file_remove_nothing() {
+    for (second, has_unreadable) in [(1, false), (3, true)] {
+        let mut store = MemoryEvidence::new();
+        record(&mut store, 2, &["works"], &source("tagged", "no", false));
+        let gone = source("gone", "yes", has_unreadable);
+        record(&mut store, second, &["other"], &gone);
+        assert!(stored(&store).contains_key("works"), "{second}");
+    }
+}
+
+/// A test that fails in the new run and still names the criterion keeps its
+/// binding, so the failure is reported.
+#[trace("FR-030-AC-46", "FR-032-AC-34")]
+#[test]
+fn a_withdrawn_test_that_fails_in_the_new_run_stays_bound() {
+    for (outcome, stays) in [(Outcome::Fail, true), (Outcome::Skip, false)] {
+        let mut store = MemoryEvidence::new();
+        record(&mut store, 1, &["works"], &source("tagged", "no", false));
+        let request = request(2, &[("works", outcome)]);
+        let untagged = source("untagged", "no", false);
+        record_run_with_coverage_matrix(&mut store, &request, &[obligation()], &[], &untagged)
+            .expect("the run is recorded");
+        assert_eq!(stored(&store).contains_key("works"), stays, "{outcome:?}");
+    }
+}
+
+/// Old results recorded as a new run bind a test that is gone, and the store
+/// says that it was gone.
+#[trace("FR-030-AC-47")]
+#[test]
+fn old_results_recorded_as_a_new_run_leave_the_test_lost() {
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, &["works"], &source("tagged", "no", false));
+    record(&mut store, 2, &["works"], &source("gone", "yes", false));
+    assert_eq!(stored(&store)["works"], Some(SymbolOrigin::Lost));
+}
+
+/// Recording a stored run again changes no origin and removes nothing; a test
+/// without an origin gets one only while it carries the tag.
+#[trace("FR-030-AC-48")]
+#[test]
+fn a_replay_changes_no_origin_and_removes_nothing() {
+    let mut store = MemoryEvidence::new();
+    record(&mut store, 1, &["works"], &source("tagged", "no", false));
+    let before = stored(&store);
+    record(&mut store, 1, &["works"], &source("gone", "no", false));
+    assert_eq!(stored(&store), before);
+
+    for (now, expected) in [("tagged", Some(SymbolOrigin::Tagged)), ("untagged", None)] {
+        let mut old = MemoryEvidence::new();
+        record(&mut old, 1, &["works"], &SourceState::default());
+        assert_eq!(stored(&old)["works"], None);
+        record(&mut old, 1, &["works"], &source(now, "no", false));
+        assert_eq!(stored(&old)["works"], expected, "{now}");
+    }
+}
+
+/// A policy analysis goes through its own recording path and stores the origin
+/// of its questions too.
+#[trace("FR-030-AC-47")]
+#[test]
+fn an_analysis_recording_stores_origins() {
+    let mut store = MemoryEvidence::new();
+    let projection =
+        json!({"protocol": "quoin.analysis-report-projection/v1", "disposition": "agreement"});
+    record_run_with_analysis_projection(
+        &mut store,
+        &request(1, &[("consistency", Outcome::Pass)]),
+        &[obligation()],
+        &source("gone", "yes", false),
+        &projection,
+    )
+    .expect("the pair is recorded");
+    let origin = Some(SymbolOrigin::AbsentCriterionTagged);
+    assert_eq!(stored(&store)["consistency"], origin);
+}

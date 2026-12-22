@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependencePolicy, MockInjection, RunRecord,
 };
+use quoin_finding_types::UnbackedTest;
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use serde::Deserialize;
 
@@ -26,9 +27,13 @@ pub struct AuditInput {
     /// Obligations as quire derives them today.
     #[serde(default)]
     pub obligations: Vec<Obligation>,
-    /// The binding graph from the store.
+    /// The counted bindings: the store's graph without the tests that the source
+    /// withdraws or leaves undecided (FR-030-AC-46).
     #[serde(default)]
     pub bindings: Vec<Binding>,
+    /// Every stored test that the source no longer backs, from the same count.
+    #[serde(default)]
+    pub unbacked_tests: Vec<UnbackedTest>,
     /// Every run record the store holds, newest per suite.
     #[serde(default)]
     pub runs: Vec<RunRecord>,

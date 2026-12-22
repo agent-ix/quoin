@@ -325,6 +325,7 @@ impl Recorded {
                 entries,
             },
             &obligations(),
+            &quoin_evidence::origin::SourceState::default(),
             &projection,
         )
         .unwrap();
@@ -355,6 +356,7 @@ impl Recorded {
                 entries: vec![entry],
             },
             &obligations(),
+            &quoin_evidence::origin::SourceState::default(),
             &projection,
         )
         .unwrap();
@@ -481,6 +483,7 @@ fn count(
         requested_targets: vec![None; requested.len()],
         runs,
         bindings,
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(suites.into_iter().collect()),
         host,
@@ -727,6 +730,7 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
         requested_targets: vec![None],
         runs: Vec::new(),
         bindings: Vec::new(),
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(Vec::new()),
         host: HostObservations::default(),
@@ -768,6 +772,7 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
         requested_targets: vec![Some(first.clone())],
         runs: selected_run,
         bindings: store.bindings(),
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
         host: admitted(),
@@ -789,6 +794,7 @@ fn same_rendered_id_with_a_different_selected_document_is_a_selection_mismatch()
         requested_targets: vec![Some(first)],
         runs,
         bindings: store.bindings(),
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
         host: admitted(),
@@ -818,6 +824,7 @@ fn assert_signed_selection_is_refused(
         requested_targets: vec![Some(requested.clone())],
         runs,
         bindings: store.bindings(),
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
         host: admitted(),
@@ -939,6 +946,7 @@ fn the_shipped_default_and_a_missing_checkout_sha_leave_the_obligation_unevaluat
             })
             .collect(),
         bindings: store.bindings(),
+        unbacked_tests: Vec::new(),
         injections: Some(Vec::new()),
         mock_inspection_suites: Some(vec!["SUITE-A".to_owned()]),
         host: HostObservations::default(),
@@ -985,6 +993,7 @@ fn the_bridge_runs_the_fr_032_audit_and_a_finding_leaves_the_entry_uncounted() {
         obligation: quoin_evidence::ObligationId::new(AC1),
         suite: SuiteId::new("SUITE-GHOST"),
         symbols: vec![quoin_evidence::SymbolId::new("ghost")],
+        origins: std::collections::BTreeMap::new(),
         lineage: None,
     });
     let outcome = count(store.runs(), bindings, &[AC1], admitted());
@@ -1001,6 +1010,7 @@ fn without_the_hosts_mock_inspection_the_audit_cannot_call_the_obligation_health
         requested_targets: vec![None],
         runs: store.runs(),
         bindings: store.bindings(),
+        unbacked_tests: Vec::new(),
         injections: None,
         mock_inspection_suites: None,
         host: admitted(),

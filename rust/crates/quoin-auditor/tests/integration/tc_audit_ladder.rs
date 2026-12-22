@@ -26,7 +26,7 @@ use quoin_evidence::types::{
     Binding, Finding as ScanFinding, FindingRecord, MUTATION_SCORE_METRIC, MockInjection, Outcome,
     RunEntry, RunRecord, STORE_SCHEMA_VERSION, Survivor,
 };
-use quoin_finding_types::{AuditReport, Finding, Severity};
+use quoin_finding_types::{AuditReport, Finding, Severity, UnbackedReason, UnbackedTest};
 use quoin_quire_types::Obligation;
 
 fn ob(id: &str, statement: &str) -> Obligation {
@@ -58,6 +58,7 @@ fn bind(obligation: &str, suite: &str, symbols: &[&str]) -> Binding {
             .iter()
             .map(|symbol| SymbolId::new(*symbol))
             .collect(),
+        origins: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }
@@ -1042,4 +1043,54 @@ fn the_cap_keeps_the_worst_failing_symbols_survivors() {
             .count(),
         3
     );
+}
+
+fn unbacked(symbol: &str, reason: UnbackedReason) -> UnbackedTest {
+    UnbackedTest {
+        obligation: "FR-9-AC-1".to_owned(),
+        suite: "unit".to_owned(),
+        symbol: symbol.to_owned(),
+        reason,
+        failed: false,
+    }
+}
+
+/// With nothing counted, one undecided test makes the criterion not evaluated
+/// and withdrawn tests alone leave it undischarged; both name the tests. One
+/// counted test decides alone.
+#[trace("FR-032-AC-32", "FR-032-AC-33")]
+#[test]
+fn stored_tests_that_do_not_count_are_named_and_decide_nothing_beside_one_that_does() {
+    let id = "FR-9-AC-1";
+    let gone = unbacked("t::gone", UnbackedReason::TestRemoved);
+    let unknown = unbacked("t::unknown", UnbackedReason::OriginNotRecorded);
+    let audited = |bindings: Vec<Binding>, tests: &[&UnbackedTest]| {
+        report(&AuditInput {
+            unbacked_tests: tests.iter().map(|test| (*test).clone()).collect(),
+            ..input(
+                vec![ob(id, "the system SHALL do the thing")],
+                bindings,
+                vec![run_of("unit", None, vec![pass("t::counts")])],
+            )
+        })
+    };
+
+    let out = audited(vec![], &[&gone, &unknown]);
+    assert_eq!(out.findings.len(), 0, "{:?}", out.findings);
+    assert_eq!(out.healthy, Vec::<String>::new());
+    assert_eq!(out.unevaluated.len(), 1);
+    assert_eq!(out.unevaluated[0].check, "test-origin");
+    assert_eq!(out.unevaluated[0].suites, ["unit"]);
+    assert_eq!(out.unevaluated[0].reason, unknown.to_string());
+
+    let out = audited(vec![], &[&gone]);
+    assert_eq!(out.unevaluated.len(), 0, "{:?}", out.unevaluated);
+    assert_eq!(
+        of_kind(&out, "undischarged", id)[0].summary,
+        "no evidence is bound to FR-9-AC-1; unit:t::gone is withdrawn: the test is no longer in the source"
+    );
+
+    let out = audited(vec![bind(id, "unit", &["t::counts"])], &[&gone, &unknown]);
+    assert_eq!(out.healthy, [id]);
+    assert_eq!(out.unbacked_tests, [gone, unknown]);
 }

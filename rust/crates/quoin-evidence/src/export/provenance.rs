@@ -21,6 +21,8 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::origin::SourceState;
+
 /// The DSSE payload type of the version-2 execution provenance.
 pub const PAYLOAD_TYPE: &str = "application/vnd.agent-ix.execution-provenance.v2+json";
 /// The in-toto statement type used by GitHub artifact attestations.
@@ -47,6 +49,9 @@ pub struct Provenance {
     pub source_revision: String,
     /// Every active Test obligation in the signed Test Matrix.
     pub required: BTreeSet<String>,
+    /// The tests the signed Test Matrix names for each criterion. The matrix
+    /// lists no untagged test, so this state cannot say that one is gone.
+    pub source: SourceState,
     /// Expected runs, in payload order.
     pub runs: Vec<ExpectedRun>,
     /// Subject names and SHA-256 digests authenticated by the signed bundle.
@@ -217,6 +222,7 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
     Ok(Provenance {
         source_revision: payload.source_revision,
         required,
+        source: signed_source(&payload.test_matrix),
         runs,
         subjects,
     })
@@ -321,6 +327,31 @@ fn active_criteria(rows: &[Value]) -> Result<BTreeSet<String>, ProvenanceError> 
         }
     }
     Ok(required)
+}
+
+/// The tests each criterion of the signed Test Matrix names in `binders`.
+#[implements("FR-185-AC-14")]
+fn signed_source(rows: &[Value]) -> SourceState {
+    let text = |value: &'_ Value, name: &str| value.get(name)?.as_str().map(str::to_owned);
+    let list = |value: &'_ Value, name: &str| value.get(name)?.as_array().cloned();
+    let mut state = SourceState::default();
+    for criterion in rows
+        .iter()
+        .filter_map(|row| list(row, "criteria"))
+        .flatten()
+    {
+        let binders = list(&criterion, "binders").unwrap_or_default();
+        for binder in &binders {
+            if let (Some(id), Some(path), Some(test)) = (
+                text(&criterion, "id"),
+                text(binder, "path"),
+                text(binder, "qualified_name"),
+            ) {
+                state.add_carrier(&id, &path, &test);
+            }
+        }
+    }
+    state
 }
 
 /// The suite a release run records.

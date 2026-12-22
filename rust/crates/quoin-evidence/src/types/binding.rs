@@ -3,6 +3,8 @@
 
 //! The binding graph.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ObligationId, SuiteId, SymbolId};
@@ -49,8 +51,24 @@ impl EvidenceLineage {
     }
 }
 
+/// What the source said about a test when its result was recorded (FR-030-AC-47).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SymbolOrigin {
+    /// The test was in the source and carried the criterion's tag.
+    Tagged,
+    /// The test was in the source without the tag.
+    Untagged,
+    /// No such test was in the source, and another test carried the criterion.
+    AbsentCriterionTagged,
+    /// No such test was in the source, and no test carried the criterion.
+    Absent,
+    /// The test was in the source at an earlier recording and not at this one.
+    Lost,
+}
+
 /// One obligation bound to the evidence that discharges it.
-///
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -61,6 +79,9 @@ pub struct Binding {
     pub suite: SuiteId,
     /// Symbols within that suite carrying the obligation's trace id.
     pub symbols: Vec<SymbolId>,
+    /// The origin of each symbol that has a known one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub origins: BTreeMap<SymbolId, SymbolOrigin>,
     /// Separation facts, for profile-selected independence checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<EvidenceLineage>,

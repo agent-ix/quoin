@@ -44,7 +44,9 @@
 //! # One report field the boundary deliberately drops
 //!
 //! `quoin_quire` returns advisory [`Notice`](quoin_quire::Notice)s from the
-//! module, corpus and symbol walks. They are **not** on either payload.
+//! module, corpus and symbol walks. They are **not** on either payload, except
+//! the source files that could not be read: without them a test in such a file
+//! looks deleted (FR-030-AC-49).
 //! `runQuire` piped quire's stderr and discarded it on a successful run, so no
 //! quoin command has ever shown a notice to anyone; surfacing them now would be
 //! a user-visible change to six commands' output, which the retire-after-parity rule says a cutover
@@ -186,6 +188,7 @@ fn coverage_payload(
             .map(matrix_requirement)
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
+        unreadable_sources: unreadable_sources(&outcome.notices),
         carried_vocabulary: report.carried_vocabulary.clone(),
         formalization_identities: include_formalization_identities.then(|| {
             report
@@ -199,6 +202,15 @@ fn coverage_payload(
                 .collect()
         }),
     }
+}
+
+#[implements("FR-030-AC-49")]
+fn unreadable_sources(notices: &[quoin_quire::Notice]) -> Vec<String> {
+    notices
+        .iter()
+        .filter(|notice| notice.kind == quoin_quire::NoticeKind::SourceUnreadable)
+        .filter_map(|notice| notice.path.clone())
+        .collect()
 }
 
 /// Answer a `quire.design_matrix` over the same request as `quire.coverage`.
@@ -258,6 +270,7 @@ pub fn design_matrix(
         diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
         coverage_matrix,
         source_symbols: outcome.source_symbols,
+        unreadable_sources: unreadable_sources(&outcome.notices),
         design_matrix_errors,
         parented_target_groups,
         carried_vocabulary: outcome.report.carried_vocabulary,

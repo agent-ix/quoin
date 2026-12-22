@@ -139,13 +139,14 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let obligations: Vec<quoin_quire_types::Obligation> =
         serde_json::from_value(obligation_value.clone())
             .map_err(|error| format!("quire.coverage obligations are malformed: {error}"))?;
-    let store = crate::core_runtime::invoke(
+    let mut store = crate::core_runtime::invoke(
         "evidence.audit_inputs",
         &json!({"repo": repo_text, "independence_policy": Value::Null}),
     )?;
     if !store.outcome.carries_payload() {
         return Ok(store);
     }
+    crate::evidence::audit::count_stored(&mut store.payload, &coverage.payload, false)?;
     let host = crate::analysis_evidence::HostInputs::from_arguments(arguments)?;
     let (analysis, damaged) = match crate::analysis_evidence::compute(
         repo_text,

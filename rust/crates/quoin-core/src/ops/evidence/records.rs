@@ -8,6 +8,7 @@
 //! acquires the store through the granted [`EvidenceHost`] and hands back the
 //! absolute path of what it wrote.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use ix_trace_rs::implements;
@@ -20,6 +21,7 @@ use quoin_evidence::assurance_records::{
 };
 use quoin_evidence::customer_artifact::write_customer_artifact;
 use quoin_evidence::mock_inspection::inspect_mock_injections;
+use quoin_evidence::origin::SourceState;
 use quoin_evidence::record::{
     RecordRequest as StoreRecordRequest, record_run_with_coverage_matrix,
 };
@@ -261,6 +263,7 @@ fn record_scan(
                         // A scan binds no symbol: it has none. The record is
                         // the evidence.
                         symbols: Vec::new(),
+                        origins: BTreeMap::new(),
                         lineage: request.lineage.clone(),
                     },
                 );
@@ -454,6 +457,11 @@ fn record_entries(
             }
         }
     }
+    let state = SourceState::scanned(
+        &request.coverage_matrix,
+        request.source_symbols.as_deref().unwrap_or_default(),
+        request.source_symbols.is_none() || !request.unreadable_sources.is_empty(),
+    );
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let store_request = StoreRecordRequest {
@@ -469,6 +477,7 @@ fn record_entries(
                 source,
                 &store_request,
                 &request.obligations,
+                &state,
                 projection,
             )
         } else {
@@ -477,6 +486,7 @@ fn record_entries(
                 &store_request,
                 &request.obligations,
                 &request.coverage_matrix,
+                &state,
             )
         }
         .map_err(|e| map_error(&e, op))?;

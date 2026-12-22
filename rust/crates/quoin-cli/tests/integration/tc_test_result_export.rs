@@ -22,6 +22,15 @@ use tempfile::TempDir;
 
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 
+/// A signed criterion whose tag is on every test of the fixtures.
+fn criterion(id: &str) -> Value {
+    let binders = ["pass", "fail", "missing"].map(|test| {
+        json!({"path": "tests/a.rs", "line": 1, "column": 1,
+               "qualified_name": test, "kind": "test_function"})
+    });
+    json!({"id": id, "static_status": "tagged", "method": "Test", "binders": binders})
+}
+
 /// Write `suites.md` and a provenance envelope for the store as it is now.
 ///
 /// `required` is the population the signed matrix declares, chosen by the test
@@ -34,10 +43,7 @@ fn write_provenance(
     suites: &[&str],
     revision: &str,
 ) -> PathBuf {
-    let criteria = required
-        .iter()
-        .map(|id| json!({"id": id, "static_status": "tagged", "method": "Test"}))
-        .collect::<Vec<_>>();
+    let criteria = required.iter().map(|id| criterion(id)).collect::<Vec<_>>();
     write_provenance_with_criteria(evidence, &criteria, suites, revision)
 }
 
@@ -355,7 +361,7 @@ fn tc_fr186_inspection_criterion_is_not_reported_as_a_test_result() {
     let (root, subject, evidence) = all_passing();
     let output = root.path().join("statement.json");
     let criteria = [
-        json!({"id":"FR-1-AC-1","static_status":"tagged","method":"Test"}),
+        criterion("FR-1-AC-1"),
         json!({"id":"FR-1-AC-3","static_status":"tagged","method":"Inspection"}),
     ];
     let provenance =
@@ -828,7 +834,7 @@ fn tc_1792_104_a_run_record_must_be_for_the_suite_that_names_it() {
             "sourceRevision": REVISION,
             "suiteDeclarationsSha256": quoin_store::attachment::sha256_hex(suites_md),
             "testMatrix": [{"id": "FR-1",
-                "criteria": [{"id": "FR-1-AC-1", "static_status": "tagged", "method": "Test"}]}],
+                "criteria": [criterion("FR-1-AC-1")]}],
             "runs": runs,
         });
         let path = root.path().join("lying.json");
@@ -888,4 +894,34 @@ fn tc_1792_105_edited_bindings_cannot_hide_a_bound_failure() {
     assert_eq!(result, "FAILED");
     assert_eq!(passed, json!(["FR-1-AC-1"]));
     assert_eq!(failed, json!(["FR-1-AC-2"]));
+}
+
+/// The command reads the tests of the signed matrix, not those of the working
+/// tree: a tag removed there afterwards changes no byte, and a signed matrix
+/// without the test does.
+#[trace("FR-185-AC-14", "FR-185-AC-15")]
+#[test]
+fn the_signed_matrix_and_not_the_working_tree_backs_a_test() {
+    let (root, subject, evidence) = all_passing();
+    let output = root.path().join("statement.json");
+    let test = root.path().join("tests/a.rs");
+    fs::create_dir(root.path().join("tests")).expect("tests");
+    fs::write(&test, "#[trace(\"FR-1-AC-1\")]\n#[test]\nfn pass() {}\n").expect("test");
+    let export = |provenance: &Path| {
+        let result = invoke_with(&subject, &output, &evidence, provenance);
+        assert_eq!(result.status.code(), Some(0));
+        let bytes = fs::read(&output).expect("statement");
+        fs::remove_file(&output).expect("remove");
+        bytes
+    };
+    let named = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+    let before = export(&named);
+    fs::remove_file(&test).expect("the test is deleted");
+    assert_eq!(export(&named), before);
+
+    let mut bare = criterion("FR-1-AC-1");
+    bare["binders"] = json!([]);
+    let unnamed = write_provenance_with_criteria(&evidence, &[bare], &["suite-pass"], REVISION);
+    let statement: Value = serde_json::from_slice(&export(&unnamed)).expect("JSON");
+    assert_eq!(statement["predicate"]["warnedTests"], json!(["FR-1-AC-1"]));
 }
