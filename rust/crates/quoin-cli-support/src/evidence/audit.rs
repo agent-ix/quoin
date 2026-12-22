@@ -1145,6 +1145,34 @@ mod tests {
         assert_eq!(listed, serde_json::json!([]));
     }
 
+    /// The matrix adds the tests that a run names; the qualification does not see
+    /// them, and it sees a stored test only while that test counts.
+    #[trace("FR-204-AC-10", "FR-276-AC-20")]
+    #[test]
+    fn the_qualification_gets_the_counted_tests_of_the_store_only() {
+        let entries = serde_json::json!([
+            {"symbol": "works", "outcome": "pass", "traceIds": ["FR-001-AC-1"]}
+        ]);
+        let bound = serde_json::json!([{
+            "obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["works"],
+            "origins": {"works": "tagged"}
+        }]);
+        for (stored, tests, expected) in [
+            (serde_json::json!([]), &[("works", true)][..], 0),
+            (bound.clone(), &[("works", true)], 1),
+            (bound, &[], 0),
+        ] {
+            let mut store = serde_json::json!({
+                "bindings": stored,
+                "runs": [{"schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                    "timestamp": "2026-12-22T00:00:00Z", "entries": entries}]
+            });
+            count_stored(&mut store, &coverage(tests), true).expect("the store is counted");
+            let read = store["stored_bindings"].as_array().map(Vec::len);
+            assert_eq!(read, Some(expected), "{store}");
+        }
+    }
+
     /// A clean scan's binding names no test, so a run entry of the same suite
     /// does not turn it into a binding that stands or falls with that test.
     #[trace("FR-115-AC-26")]
