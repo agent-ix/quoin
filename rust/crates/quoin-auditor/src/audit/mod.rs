@@ -23,6 +23,7 @@ pub mod method;
 pub mod mocks;
 pub mod scores;
 
+mod failures;
 mod ladder;
 mod stale;
 
@@ -32,7 +33,7 @@ use quoin_combinatorial::js;
 use quoin_evidence::types::{
     Binding, FindingRecord, IndependenceAssessment, IndependenceStatus, MockInjection, RunRecord,
 };
-use quoin_finding_types::{AuditReport, Finding, UnevaluatedCheck};
+use quoin_finding_types::{AuditReport, Finding, RecordedFailure, UnevaluatedCheck};
 
 pub use class::{ClassFloors, ClassIndependenceAssessment, ClassPolicy};
 pub use input::AuditInput;
@@ -59,6 +60,8 @@ struct Indexed<'a> {
     /// The validated class policy joined to the payload's classes, when one
     /// was supplied (FR-160).
     class: Option<ClassContext<'a>>,
+    /// Failures no later run has passed, in obligation order.
+    failures: Vec<RecordedFailure>,
 }
 
 impl<'a> Indexed<'a> {
@@ -119,6 +122,7 @@ impl<'a> Indexed<'a> {
             vacuous_suites: input.vacuous_scan_suites.clone().unwrap_or_default(),
             independence_by_obligation,
             class,
+            failures: failures::standing(input),
         }
     }
 }
@@ -286,6 +290,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
         findings,
         healthy,
         unevaluated,
+        recorded_failures: indexed.failures,
         other,
     })
 }

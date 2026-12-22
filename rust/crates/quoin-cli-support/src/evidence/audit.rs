@@ -10,6 +10,7 @@ use quoin_core::protocol::Response;
 use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::types::{Binding, IndependencePolicy, RunRecord};
+use quoin_finding_types::RecordedFailure;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{json_arg, repo_arg, required};
@@ -232,6 +233,13 @@ fn assemble_with_operation(
         "obligations": obligations,
         "bindings": bindings,
         "runs": runs,
+        "runHistory": current_history(
+            &store.payload,
+            &untagged,
+            &source_symbols,
+            &current_binders,
+        )?,
+        "coverageMatrix": coverage.payload.get("coverage_matrix"),
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -282,20 +290,13 @@ fn trace_bindings(
                 if !known.contains(obligation.as_str()) {
                     continue;
                 }
-                if untagged.contains(&obligation)
-                    && source_symbol_paths(
-                        source_symbols,
-                        entry.symbol.as_str(),
-                        entry.path.as_deref(),
-                    )
-                    && !current_binders.get(&obligation).is_some_and(|symbols| {
-                        current_binder_matches(
-                            symbols,
-                            entry.symbol.as_str(),
-                            entry.path.as_deref(),
-                        )
-                    })
-                {
+                if is_withdrawn(
+                    &obligation,
+                    (entry.symbol.as_str(), entry.path.as_deref()),
+                    untagged,
+                    source_symbols,
+                    current_binders,
+                ) {
                     continue;
                 }
                 let binding = bindings.iter_mut().find(|binding| {
@@ -324,6 +325,46 @@ fn trace_bindings(
     });
     serde_json::to_value(bindings)
         .map_err(|error| format!("cannot serialize in-memory trace bindings: {error}"))
+}
+
+/// Whether FR-030-AC-46 stops counting an entry's trace id: the criterion is
+/// untagged and the entry's test still exists without naming it.
+fn is_withdrawn(
+    obligation: &str,
+    (symbol, path): (&str, Option<&str>),
+    untagged: &BTreeSet<String>,
+    source_symbols: &BTreeSet<(String, String)>,
+    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
+) -> bool {
+    untagged.contains(obligation)
+        && source_symbol_paths(source_symbols, symbol, path)
+        && !current_binders
+            .get(obligation)
+            .is_some_and(|symbols| current_binder_matches(symbols, symbol, path))
+}
+
+/// The store's run history without the trace ids FR-030-AC-46 withdraws, or
+/// `null` when the store served none.
+#[implements("FR-032-AC-29")]
+fn current_history(
+    store: &serde_json::Value,
+    untagged: &BTreeSet<String>,
+    source_symbols: &BTreeSet<(String, String)>,
+    current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
+) -> Result<serde_json::Value, String> {
+    let Some(history) = store.get("run_history") else {
+        return Ok(serde_json::Value::Null);
+    };
+    let mut history: Vec<RunRecord> = serde_json::from_value(history.clone())
+        .map_err(|error| format!("evidence.audit_inputs run_history is malformed: {error}"))?;
+    for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
+        let test = (entry.symbol.as_str(), entry.path.as_deref());
+        if let Some(ids) = entry.trace_ids.as_mut() {
+            ids.retain(|id| !is_withdrawn(id, test, untagged, source_symbols, current_binders));
+        }
+    }
+    serde_json::to_value(history)
+        .map_err(|error| format!("cannot serialize the run history: {error}"))
 }
 
 fn untagged_criteria(coverage: &serde_json::Value) -> BTreeSet<String> {
@@ -614,6 +655,11 @@ fn json_report(
         "independence": independence,
         "securityTests": security_test_records(store_inputs),
     });
+    // Present only when a failure stands (FR-032-AC-27).
+    if let (Some(object), Some(failures)) = (output.as_object_mut(), report.get("recordedFailures"))
+    {
+        object.insert("recordedFailures".to_owned(), failures.clone());
+    }
     // Present only under `--class-policy` (FR-160-AC-1).
     if let (Some(object), Some(class)) = (output.as_object_mut(), report.get("classReport")) {
         object.insert("classReport".to_owned(), class.clone());
@@ -719,8 +765,8 @@ fn policy(
     field(&parsed.payload, "policy")
 }
 
-/// Hand the auditor the class policy and the three coverage facts it joins it
-/// to (FR-160). The file is read as written: validating it against the report's
+/// Hand the auditor the class policy and the vocabulary it is validated against
+/// (FR-160). The file is read as written: validating it against the report's
 /// vocabulary and the catalog is the auditor's refusal to make, not this
 /// adapter's.
 fn add_class_inputs(
@@ -732,7 +778,6 @@ fn add_class_inputs(
     let members = [
         ("classPolicy", Some(&policy)),
         ("carriedVocabulary", coverage.get("carried_vocabulary")),
-        ("coverageMatrix", coverage.get("coverage_matrix")),
     ];
     if let Some(object) = input.as_object_mut() {
         for (name, value) in members {
@@ -791,6 +836,7 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
         .ok_or_else(|| format!("core response did not return {name}"))
 }
 
+#[implements("FR-032-AC-27")]
 fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
     let mut lines = Vec::new();
     let findings = reported
@@ -800,7 +846,14 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         .get("unevaluated")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
-    if findings.is_empty() && unevaluated.is_empty() {
+    let failures: Vec<RecordedFailure> = report
+        .get("recordedFailures")
+        .map_or_else(
+            || Ok(Vec::new()),
+            |value| serde_json::from_value(value.clone()),
+        )
+        .map_err(|error| format!("auditor.audit recordedFailures are malformed: {error}"))?;
+    if findings.is_empty() && unevaluated.is_empty() && failures.is_empty() {
         lines.push(format!(
             "{} obligation(s) with healthy evidence; nothing to report",
             report
@@ -853,6 +906,15 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
                 .and_then(serde_json::Value::as_array)
                 .map_or(0, Vec::len),
         ));
+    }
+    if !failures.is_empty() {
+        lines.push(String::new());
+        lines.push("Recorded failures:".to_owned());
+        lines.extend(
+            failures
+                .iter()
+                .map(|failure| format!("- {}: {failure}", failure.obligation)),
+        );
     }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());

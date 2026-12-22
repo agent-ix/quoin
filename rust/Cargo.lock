@@ -3893,6 +3893,7 @@ dependencies = [
  "quoin-config",
  "quoin-core",
  "quoin-evidence",
+ "quoin-finding-types",
  "quoin-quire",
  "quoin-quire-types",
  "quoin-store",

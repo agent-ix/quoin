@@ -896,3 +896,63 @@ fn tc_fr277_monitor_recording_requires_its_exact_tool_and_log() {
     }
     assert_eq!(stored_paths(&host), [] as [std::string::String; 0]);
 }
+
+/// The history keeps every run of a symbol that failed, drops the symbols that
+/// never did, and answers nothing for a suite with an unreadable run.
+#[trace("FR-032-AC-28")]
+#[test]
+fn audit_inputs_serve_the_history_of_failed_symbols() {
+    let run = |suite: &str, timestamp: &str, outcome: &str| {
+        json!({
+            "schemaVersion": 1, "suite": suite, "tool": "runner 1", "timestamp": timestamp,
+            "entries": [
+                {"symbol": "t::a", "outcome": outcome, "traceIds": ["FR-001-AC-1"], "score": 0.5},
+                {"symbol": "t::b", "outcome": "pass"}
+            ]
+        })
+        .to_string()
+    };
+    let first = "2026-01-01T00:00:00Z";
+    let second = "2026-02-01T00:00:00Z";
+    let store = MemoryEvidence::new()
+        .with_file(
+            "runs/alpha/2026-01-01T00~3A00~3A00Z.json",
+            run("alpha", first, "fail"),
+        )
+        .with_file(
+            "runs/alpha/2026-02-01T00~3A00~3A00Z.json",
+            run("alpha", second, "pass"),
+        )
+        .with_file(
+            "runs/beta/2026-01-01T00~3A00~3A00Z.json",
+            run("beta", first, "error"),
+        )
+        .with_file("runs/beta/2026-02-01T00~3A00~3A00Z.json", "{ not json")
+        .with_file(
+            "runs/gamma/2026-01-01T00~3A00~3A00Z.json",
+            run("gamma", first, "pass"),
+        );
+    let host = TestHost::new(store);
+    let capabilities = Capabilities::with_evidence(&host);
+    let payload = audit_inputs(&json!({"repo": "/somewhere"}), &capabilities)
+        .unwrap()
+        .payload;
+
+    let newest: Vec<&str> = payload["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| run["suite"].as_str().unwrap())
+        .collect();
+    assert_eq!(newest, ["alpha", "gamma"]);
+    let kept = |timestamp: &str, outcome: &str| {
+        json!({
+            "schemaVersion": 1, "suite": "alpha", "tool": "runner 1", "timestamp": timestamp,
+            "entries": [{"symbol": "t::a", "outcome": outcome, "traceIds": ["FR-001-AC-1"]}]
+        })
+    };
+    assert_eq!(
+        payload["run_history"],
+        json!([kept(first, "fail"), kept(second, "pass")])
+    );
+}

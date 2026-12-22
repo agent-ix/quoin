@@ -16,6 +16,7 @@ use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
+use crate::join::ObligationJoin;
 use crate::source::EvidenceSource;
 use crate::store::{bind, read_bindings, write_analysis_pair, write_bindings, write_run};
 use crate::types::{Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
@@ -215,83 +216,23 @@ fn discharge_entries<'a>(
     obligations: &'a [Obligation],
     coverage_matrix: &'a [CoverageMatrixRequirement],
 ) -> Discharge<'a> {
-    let by_id: BTreeMap<&str, &Obligation> = obligations
-        .iter()
-        .map(|obligation| (obligation.id.as_str(), obligation))
-        .collect();
-
-    // Test-case id → the obligations whose method cell names it.
-    //
-    // A tool reports the id it knows: a unit test carries the criterion's own
-    // id because the tag is written in the test; an agent-eval report and any
-    // other Test-Matrix-keyed tool carries the test case id. Both are stated by
-    // the same criteria row, and quire-rs FR-053-AC-11 carries the join on the
-    // obligation, so this resolves it rather than re-parsing the table
-    // (agent-ix/quoin#144).
-    let mut by_target: BTreeMap<&str, Vec<&Obligation>> = BTreeMap::new();
-    for obligation in obligations {
-        for target in obligation.target_ids.iter().flatten() {
-            // An id that is ALSO an obligation id stays an obligation id.
-            // Otherwise a criterion naming a sibling criterion would silently
-            // bind through the indirect route and report a discharge nobody
-            // stated directly.
-            if by_id.contains_key(target.as_str()) {
-                continue;
-            }
-            by_target
-                .entry(target.as_str())
-                .or_default()
-                .push(obligation);
-        }
-    }
-
+    let join = ObligationJoin::new(obligations, coverage_matrix);
     let mut discharged: BTreeMap<&str, Vec<SymbolId>> = BTreeMap::new();
     let mut unmatched: BTreeSet<String> = BTreeSet::new();
     let mut ambiguous: BTreeSet<String> = BTreeSet::new();
 
-    let mut symbols: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-    for requirement in coverage_matrix {
-        for criterion in &requirement.criteria {
-            for binder in &criterion.binders {
-                symbols
-                    .entry(binder.qualified_name.as_str())
-                    .or_default()
-                    .push((binder.path.as_str(), criterion.id.as_str()));
-            }
-        }
-    }
-
     for entry in entries {
-        if entry.outcome == Outcome::Pass
-            && let Some(candidates) = symbols.get(entry.symbol.as_str())
-        {
-            if let Some(path) = entry.path.as_deref() {
-                for (_, id) in candidates
-                    .iter()
-                    .filter(|(candidate_path, _)| *candidate_path == path)
-                {
-                    if by_id.contains_key(id) {
-                        discharged.entry(id).or_default().push(entry.symbol.clone());
-                    }
+        if entry.outcome == Outcome::Pass {
+            if let Some(ids) = join.by_symbol(entry) {
+                for id in ids {
+                    discharged.entry(id).or_default().push(entry.symbol.clone());
                 }
             } else {
-                let paths: BTreeSet<&str> = candidates.iter().map(|(path, _)| *path).collect();
-                if paths.len() > 1 {
-                    ambiguous.insert(entry.symbol.as_str().to_owned());
-                } else {
-                    for (_, id) in candidates {
-                        if by_id.contains_key(id) {
-                            discharged.entry(id).or_default().push(entry.symbol.clone());
-                        }
-                    }
-                }
+                ambiguous.insert(entry.symbol.as_str().to_owned());
             }
         }
         for id in entry.trace_ids.iter().flatten() {
-            let matched: Vec<&Obligation> = by_id.get(id.as_str()).map_or_else(
-                || by_target.get(id.as_str()).cloned().unwrap_or_default(),
-                |obligation| vec![*obligation],
-            );
+            let matched = join.by_trace_id(id);
             if matched.is_empty() {
                 unmatched.insert(id.clone());
                 continue;
@@ -303,11 +244,8 @@ fn discharge_entries<'a>(
             if entry.outcome != Outcome::Pass {
                 continue;
             }
-            for obligation in matched {
-                discharged
-                    .entry(obligation.id.as_str())
-                    .or_default()
-                    .push(entry.symbol.clone());
+            for id in matched {
+                discharged.entry(id).or_default().push(entry.symbol.clone());
             }
         }
     }

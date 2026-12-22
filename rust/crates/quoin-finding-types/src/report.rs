@@ -43,6 +43,40 @@ impl UnevaluatedCheck {
     pub const MOCKED_CONFIRMATION: &'static str = "mocked-confirmation";
 }
 
+/// A recorded failure no later run of its suite has passed (FR-032-AC-24).
+///
+/// Information beside the findings, never one of them: it opens no obligation
+/// and moves no exit code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RecordedFailure {
+    /// The obligation the failing entry speaks to.
+    pub obligation: String,
+    /// The suite that recorded it.
+    pub suite: String,
+    /// The failing symbol.
+    pub symbol: String,
+    /// `fail` or `error`, as the run recorded it.
+    pub outcome: String,
+    /// The timestamp of the latest run in which it failed.
+    pub timestamp: String,
+}
+
+impl std::fmt::Display for RecordedFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let verb = if self.outcome == "error" {
+            "errored"
+        } else {
+            "failed"
+        };
+        write!(
+            formatter,
+            "{}:{} {verb} in the run of {}",
+            self.suite, self.symbol, self.timestamp
+        )
+    }
+}
+
 /// The audit result, ordered so the same input yields the same report.
 ///
 /// # Unknown fields are accepted
@@ -59,6 +93,10 @@ pub struct AuditReport {
     pub healthy: Vec<String>,
     /// Checks that could not run, sorted by obligation then check.
     pub unevaluated: Vec<UnevaluatedCheck>,
+    /// Every standing failure, sorted by obligation, suite and symbol; absent
+    /// from the wire when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recorded_failures: Vec<RecordedFailure>,
     /// Every member the producer wrote that this type does not declare —
     /// `independence` among them.
     ///
@@ -100,6 +138,7 @@ mod tests {
             findings: Vec::new(),
             healthy: vec!["FR-001-AC-1".to_owned()],
             unevaluated: Vec::new(),
+            recorded_failures: Vec::new(),
             other: OtherMembers::new(),
         };
         assert_eq!(
