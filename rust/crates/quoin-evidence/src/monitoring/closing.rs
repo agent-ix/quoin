@@ -18,6 +18,9 @@ use crate::qualify::manual::{
 /// Where the store is in a repository.
 const STORE: &str = "spec/evidence/";
 
+/// The question that a target has when it retires a suite.
+const RETIRE_SUITE: &str = "retire-suite";
+
 /// Who made a closing attestation, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -44,6 +47,8 @@ pub struct Closing {
     /// The documents, from the root of the store, that were already missing in
     /// the commit that introduced the attestation.
     pub missing_then: BTreeSet<String>,
+    /// Whether it asks to retire the suite, beside closing violations.
+    pub retires: bool,
     /// Who closed the sessions, or why the target closes nothing.
     pub signed: Result<ClosedBy, String>,
 }
@@ -131,11 +136,20 @@ impl Closing {
                 .iter()
                 .filter_map(|path| path.strip_prefix(STORE).map(str::to_owned))
                 .collect(),
+            retires: target
+                .questions
+                .iter()
+                .any(|question| question.id == RETIRE_SUITE),
             signed: match listed.other {
                 Some(other) => Err(format!("it lists {other}, which is no file of a session")),
                 None => signed(admitted, target, current, introduced),
             },
         })
+    }
+
+    /// Whether it lists a file of `session`.
+    pub(super) fn lists(&self, session: &StoredSession) -> bool {
+        session.files().any(|file| self.files.contains(file))
     }
 
     /// Why this target does not close `session`, when it does not.

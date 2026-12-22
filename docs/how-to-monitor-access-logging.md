@@ -141,9 +141,24 @@ trust decision is needed, because a closing qualifies nothing.
 ## Retire a source
 
 A source that was switched off keeps its suite, and an old violation or an
-incomplete last session keeps the criterion unhealthy. To retire the suite, list
-every file of every session in it in the `material` of one target. The criterion
-then needs another suite of sessions that passed over a later period.
+incomplete last session keeps the criterion unhealthy. To retire the suite, sign
+an inspection as above, with one target that has both of these:
+
+- `material` lists every file of every session in the suite.
+- `questions` has a question with the id `retire-suite`, a `pass` and a note:
+
+```json
+{
+  "id": "retire-suite",
+  "text": "Why does this suite no longer speak for the criterion?",
+  "finding": "pass",
+  "note": "The old audit service was switched off. SUITE-011 monitors its successor."
+}
+```
+
+Without that question the target only closes violations. When a file is missing
+from the list, the audit says which one, and the suite stays. After the retirement
+the criterion needs another suite of sessions that passed over a later period.
 
 ## Repair a damaged session
 

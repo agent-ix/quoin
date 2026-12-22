@@ -196,6 +196,24 @@ impl Store {
 
     /// Commit what there is, then an attestation of these files.
     fn attest(&self, material: &[PathBuf], subject: &str) -> &Self {
+        self.attest_with(&["Q1"], material, subject)
+    }
+
+    /// The same, signed, with the question that asks to retire the suite.
+    fn retire(&self, material: &[PathBuf]) -> &Self {
+        self.attest_with(&["Q1", "retire-suite"], material, SIGNED)
+    }
+
+    fn attest_with(&self, questions: &[&str], material: &[PathBuf], subject: &str) -> &Self {
+        let questions: Vec<Value> = questions
+            .iter()
+            .map(|id| {
+                json!({
+                    "id": id, "text": "Why can it be closed?", "finding": "pass",
+                    "note": "The audit entry was written late.",
+                })
+            })
+            .collect();
         self.commit("record");
         let material: Vec<&str> = material
             .iter()
@@ -210,10 +228,7 @@ impl Store {
                     "origin": "criterion",
                 },
                 "material": material,
-                "questions": [{
-                    "id": "Q1", "text": "Why can it be closed?", "finding": "pass",
-                    "note": "The audit entry was written late.",
-                }],
+                "questions": questions,
             }],
             "procedure": "read",
             "recording_tool": { "name": "recorder", "version": "1.0" },
@@ -329,7 +344,7 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
 )]
 #[test]
 fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
-    let cases: [Case; 23] = [
+    let cases: [Case; 26] = [
         (
             "a pass",
             |store| {
@@ -524,7 +539,39 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
                     .session(WARD, "violation", (1, 2), 2)
                     .session(WARD, "incomplete", (2, 3), 3);
                 store.session(LAB, "pass", (1, 5), 5);
+                store.retire(&store.pairs(WARD, &[2, 3]));
+            },
+            HEALTHY,
+        ),
+        (
+            "the same list without the question",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+                store.session(LAB, "pass", (1, 5), 5);
                 store.attest(&store.pairs(WARD, &[2, 3]), SIGNED);
+            },
+            NO_PASS,
+        ),
+        (
+            "the question with a list that is not whole",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "incomplete", (2, 3), 3);
+                store.session(LAB, "pass", (1, 5), 5);
+                store.retire(&store.pairs(WARD, &[2]));
+            },
+            NO_PASS,
+        ),
+        (
+            "the same with a later pass",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.retire(&store.pairs(WARD, &[2]));
             },
             HEALTHY,
         ),
@@ -534,7 +581,7 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
                 store
                     .session(WARD, "pass", (1, 2), 2)
                     .session(WARD, "incomplete", (2, 3), 3);
-                store.attest(&store.pairs(WARD, &[2, 3]), SIGNED);
+                store.retire(&store.pairs(WARD, &[2, 3]));
             },
             NO_PASS,
         ),

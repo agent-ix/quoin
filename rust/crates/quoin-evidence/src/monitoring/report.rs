@@ -81,7 +81,8 @@ pub struct SessionReport {
     /// The retirement of its suite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired: Option<RetirementReport>,
-    /// Why the session, or the attestation that lists it, is not accepted.
+    /// Why the session, or the attestation that lists it, is not accepted. For
+    /// the newest session also why its suite is not retired.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -190,6 +191,8 @@ struct Judged<'a> {
     /// Why an attestation that lists a file of the session does not close it.
     refused: Vec<Option<String>>,
     retired: Option<&'a ClosedBy>,
+    /// Why an attestation that asks to retire the suite does not.
+    not_retired: Option<String>,
 }
 
 /// Judge the sessions of a store.
@@ -311,45 +314,49 @@ fn judge_suite<'a>(
             error: session.error.clone().unwrap_or_default(),
         });
     }
-    let mut closed = Vec::new();
-    let mut refused = Vec::new();
-    for session in &sessions {
-        let mut by = None;
-        let mut reason = None;
-        for closing in closings
-            .iter()
-            .filter(|closing| session.files().any(|file| closing.files.contains(file)))
-        {
-            match (closing.refusal(session, &criteria), &closing.signed) {
-                (None, Ok(signed)) => {
-                    by.get_or_insert(signed);
-                }
-                (refusal, _) => {
-                    let refusal = refusal.unwrap_or_default();
-                    reason.get_or_insert_with(|| {
-                        format!("{} closes nothing here: {refusal}", closing.record)
-                    });
-                }
-            }
-        }
-        closed.push(by);
-        // A second attestation that closes it leaves nothing to explain.
-        refused.push(reason.filter(|_| by.is_none()));
-    }
-    let retired = closings.iter().find_map(|closing| {
-        let is_whole = criteria.as_slice() == [closing.obligation.as_str()]
-            && sessions
-                .iter()
-                .all(|session| closing.refusal(session, &criteria).is_none());
-        closing.signed.as_ref().ok().filter(|_| is_whole)
-    });
+    let (closed, refused) = sessions
+        .iter()
+        .map(|session| {
+            let one = std::slice::from_ref(session);
+            decide(closings.iter(), one, &criteria, "closes nothing here")
+        })
+        .unzip();
+    let retiring = closings.iter().filter(|closing| closing.retires);
+    let (retired, not_retired) =
+        decide(retiring, &sessions, &criteria, "does not retire the suite");
     Ok(Judged {
         sessions,
         criteria,
         closed,
         refused,
         retired,
+        not_retired,
     })
+}
+
+/// The first closing that holds for all of `sessions`. Without one, why the
+/// first that lists a file of any of them does not.
+fn decide<'a>(
+    closings: impl Iterator<Item = &'a Closing>,
+    sessions: &[&StoredSession],
+    criteria: &[&str],
+    fails: &str,
+) -> (Option<&'a ClosedBy>, Option<String>) {
+    let mut reason = None;
+    for closing in closings.filter(|closing| sessions.iter().any(|session| closing.lists(session)))
+    {
+        let refusal = sessions
+            .iter()
+            .find_map(|session| closing.refusal(session, criteria));
+        match (refusal, &closing.signed) {
+            (None, Ok(signed)) => return (Some(signed), None),
+            (refusal, _) => {
+                let refusal = refusal.unwrap_or_default();
+                reason.get_or_insert_with(|| format!("{} {fails}: {refusal}", closing.record));
+            }
+        }
+    }
+    (None, reason)
 }
 
 impl<'a> Judged<'a> {
@@ -430,7 +437,11 @@ impl<'a> Judged<'a> {
             })
             .filter_map(|(index, _)| {
                 let (session, closed, refused) = self.at(index)?;
-                let error = [session.error.as_deref(), refused]
+                let not_retired = self
+                    .not_retired
+                    .as_deref()
+                    .filter(|_| state.by_period == Some(index));
+                let error = [session.error.as_deref(), refused, not_retired]
                     .into_iter()
                     .flatten()
                     .collect::<Vec<_>>()

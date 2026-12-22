@@ -193,7 +193,7 @@ enum Step {
     RemoveDocument,
     /// One attestation lists every violation that is open.
     Close,
-    /// One attestation lists every session.
+    /// One attestation lists every session and asks to retire the suite.
     Retire,
     Collect,
 }

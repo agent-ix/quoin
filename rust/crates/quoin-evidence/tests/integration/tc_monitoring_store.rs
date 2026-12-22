@@ -530,6 +530,19 @@ fn attestation(material: &[String]) -> AdmittedInspection {
     }
 }
 
+/// The same with the question that asks to retire the suite.
+fn retirement(material: &[String]) -> AdmittedInspection {
+    let mut admitted = attestation(material);
+    let questions = &mut admitted.signed.record.targets[0].questions;
+    questions.push(InspectionQuestion {
+        id: "retire-suite".to_owned(),
+        text: "Why does the suite no longer speak for the criterion?".to_owned(),
+        finding: Finding::Pass,
+        note: "The source was switched off.".to_owned(),
+    });
+    admitted
+}
+
 fn closings(
     store: &MemoryEvidence,
     admitted: &AdmittedInspection,
@@ -666,62 +679,162 @@ fn tc_1555_059_a_violation_whose_document_was_missing_then_is_closed_by_its_run(
     assert_eq!(faults(&judge(&store, &was_missing).unwrap()), open);
 }
 
-#[trace("FR-280-AC-29", "FR-280-AC-22")]
+/// An attestation, the faults it leaves, and why the report says that the suite
+/// is not retired. The suite is retired when no fault is left.
+type Retirement = (
+    &'static str,
+    AdmittedInspection,
+    Vec<(String, u8, Fault)>,
+    Option<&'static str>,
+);
+
+#[allow(clippy::too_many_lines, reason = "a table of attestations")]
+#[trace("FR-280-AC-29")]
 #[test]
-fn tc_1555_060_a_whole_list_retires_a_suite_and_a_part_does_not() {
+fn tc_1555_060_only_the_question_and_the_whole_list_retire_a_suite() {
+    let store = store(&[
+        (WARD, "violation", (1, 2), 2),
+        (WARD, "incomplete", (2, 5), 5),
+        (LAB, "pass", (1, 6), 6),
+    ]);
+    let all = files(&store, &[2, 5]);
+    // The document of the incomplete session is left out, also when a second
+    // target lists it.
+    let part = &all[..3];
+    let mut divided = retirement(part);
+    let mut rest = retirement(&all[3..]).signed.record.targets;
+    divided.signed.record.targets.append(&mut rest);
+    divided.material_current.push(Some(true));
+    let changed = |change: Change<AdmittedInspection>| {
+        let mut admitted = retirement(&all);
+        change(&mut admitted);
+        admitted
+    };
+    let failed = changed(|admitted| {
+        admitted.signed.record.targets[0].questions[1].finding = Finding::Fail;
+    });
+    let without_note = changed(|admitted| {
+        admitted.signed.record.targets[0].questions[1].note = " ".to_owned();
+    });
+    let changed_file = changed(|admitted| admitted.material_current = vec![Some(false)]);
+
+    let open = vec![
+        fault(WARD, 2, Fault::OpenViolation),
+        fault(WARD, 5, Fault::NotAPass),
+    ];
+    // Closed, and the newest session is still no pass.
+    let closed = vec![fault(WARD, 5, Fault::NotAPass)];
+    let cases: [Retirement; 9] = [
+        (
+            "the question and the whole list",
+            retirement(&all),
+            vec![],
+            None,
+        ),
+        ("the whole list", attestation(&all), closed.clone(), None),
+        (
+            "the question and a file short",
+            retirement(part),
+            closed.clone(),
+            Some("does not list analysis-reports/WARD/2026-03-05T12"),
+        ),
+        (
+            "the question and one session",
+            retirement(&all[..2]),
+            closed.clone(),
+            Some("does not list runs/WARD/2026-03-05T12"),
+        ),
+        (
+            "the question and the other session",
+            retirement(&all[2..]),
+            open.clone(),
+            Some("does not list runs/WARD/2026-03-02T12"),
+        ),
+        (
+            "the list over two targets",
+            divided,
+            closed,
+            Some("does not list analysis-reports/WARD/2026-03-05T12"),
+        ),
+        (
+            "a question that failed",
+            failed,
+            open.clone(),
+            Some("its question retire-suite did not pass"),
+        ),
+        (
+            "a question without a note",
+            without_note,
+            open.clone(),
+            Some("its question retire-suite has an empty note"),
+        ),
+        (
+            "a changed file",
+            changed_file,
+            open,
+            Some("a file it lists changed after it"),
+        ),
+    ];
+    for (name, admitted, expected, reason) in cases {
+        let report = judge(&store, &closings(&store, &admitted, &[])).unwrap();
+        assert_eq!(faults(&report), expected, "{name}");
+        let is_retired = expected.is_empty();
+        assert_eq!(report.retired == [WARD], is_retired, "{name}");
+        let lines: Vec<String> = report.sessions.iter().map(SessionReport::line).collect();
+        let by = "retired by owner@example.invalid on 2026-03-20";
+        assert_eq!(
+            lines.iter().filter(|line| line.contains(by)).count(),
+            if is_retired { 2 } else { 0 },
+            "{name}: {lines:?}"
+        );
+        // The newest session of the suite says why, and no other one.
+        let start = "spec/evidence/inspections/a.json does not retire the suite: ";
+        let said: Vec<&String> = lines.iter().filter(|line| line.contains(start)).collect();
+        assert_eq!(
+            said.len(),
+            usize::from(reason.is_some()),
+            "{name}: {lines:?}"
+        );
+        if let (Some(line), Some(reason)) = (said.first(), reason) {
+            assert!(line.contains("WARD 2026-03-05T12"), "{name}: {line}");
+            assert!(line.contains(reason), "{name}: {line}");
+        }
+    }
+}
+
+#[trace("FR-280-AC-29")]
+#[test]
+fn tc_1555_063_a_retirement_ends_with_a_further_session_and_needs_a_successor() {
     let rows = [
         (WARD, "violation", (1, 2), 2),
         (WARD, "incomplete", (2, 5), 5),
         (LAB, "pass", (1, 6), 6),
     ];
-    let whole = store(&rows);
-    let all = files(&whole, &[2, 5]);
     let retired = |store: &MemoryEvidence, admitted: &AdmittedInspection| {
         judge(store, &closings(store, admitted, &[])).unwrap()
     };
-    let report = retired(&whole, &attestation(&all));
-    assert_eq!(faults(&report), []);
-    assert_eq!(report.retired, [WARD]);
-    let lines: Vec<String> = report.sessions.iter().map(SessionReport::line).collect();
-    let words = "retired by owner@example.invalid on 2026-03-20";
-    assert!(lines.iter().any(|line| line.contains(words)), "{lines:?}");
-
-    // The document of the incomplete session is left out, also when a second
-    // target lists it.
-    let part = &all[..3];
-    let mut divided = attestation(part);
-    let mut rest = attestation(&all[3..]);
-    divided
-        .signed
-        .record
-        .targets
-        .append(&mut rest.signed.record.targets);
-    divided.material_current.push(Some(true));
-    for admitted in [attestation(part), divided] {
-        let report = retired(&whole, &admitted);
-        assert_eq!(report.retired, Vec::<String>::new());
-        assert_ne!(faults(&report), Vec::<(String, u8, Fault)>::new());
-    }
-    let mut changed = attestation(&all);
-    changed.material_current = vec![Some(false)];
-    assert_eq!(retired(&whole, &changed).retired, Vec::<String>::new());
-    let mut further = whole;
+    let mut further = store(&rows);
+    let all = files(&further, &[2, 5]);
     let pass = document("pass", (5, 6));
     write_session(&mut further, &key(WARD, 6), &pass, None).unwrap();
-    assert_eq!(
-        retired(&further, &attestation(&all)).retired,
-        Vec::<String>::new()
-    );
+    let report = retired(&further, &retirement(&all));
+    assert_eq!(report.retired, Vec::<String>::new());
+    let said = report
+        .sessions
+        .iter()
+        .find_map(|session| session.error.as_deref());
+    let words = "does not retire the suite: it does not list runs/WARD/2026-03-06T12";
+    assert!(said.is_some_and(|said| said.contains(words)), "{said:?}");
 
     // Another suite has to reach further than every period of this one.
     for days in [(1, 5), (1, 4)] {
         let mut rows = rows;
         rows[2].2 = days;
         let store = store(&rows);
-        let report = retired(&store, &attestation(&all));
+        let report = retired(&store, &retirement(&all));
         assert_eq!(faults(&report), [fault(WARD, 5, Fault::NothingFurther)]);
     }
     let alone = store(&rows[..2]);
-    let report = retired(&alone, &attestation(&all));
+    let report = retired(&alone, &retirement(&all));
     assert_eq!(faults(&report), [fault(WARD, 5, Fault::NothingFurther)]);
 }
