@@ -15,7 +15,7 @@ QUIRE ?= quire
 # make spec-validation QUIRE_MODULE_ARGS='--module /tmp/modules/spec-artifacts-iso --module /tmp/modules/spec-artifacts-process ...'
 QUIRE_MODULE_ARGS ?=
 
-.PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-gate build-inputs help evidence spec-validation
+.PHONY: build test lint format clean rust-build rust-fmt rust-lint rust-deny rust-test rust-test-jev rust-gate build-inputs help evidence spec-validation
 
 build: rust-build
 
@@ -51,8 +51,11 @@ rust-deny:
 rust-test: build-inputs
 	cd $(RUST_DIR) && cargo run --locked -j 4 $(CARGO_TARGET_FLAG) -p quoin-workflow-check -- inventory "$(CURDIR)"
 	cd $(RUST_DIR) && cargo test --workspace --exclude quoin-jev --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4
-	# Alone: other crates enable serde_json/arbitrary_precision, which changes
-	# how quoin-jev reads numbers.
+	$(MAKE) rust-test-jev
+
+# Other workspace crates enable serde_json/arbitrary_precision, which changes
+# how quoin-jev reads numbers.
+rust-test-jev:
 	cd $(RUST_DIR) && cargo test -p quoin-jev --locked --no-fail-fast -j 4 $(CARGO_TARGET_FLAG) -- --test-threads=4
 
 rust-gate: rust-lint rust-deny rust-test workflow-test
