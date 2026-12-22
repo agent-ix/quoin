@@ -29,6 +29,9 @@ pub(super) enum State {
     /// The test that ran was read; these are its stand-ins, each with its file.
     Inspected(Vec<(String, StandIn)>),
     NotInspected(UninspectedReason, Option<String>),
+    /// The test was read, with these stand-ins, and its file, named first, has
+    /// one that is in no test function.
+    Unplaced(String, Vec<(String, StandIn)>),
     /// The run says that a result without a test function is none of one.
     Exempt,
 }
@@ -448,22 +451,19 @@ fn judge(found: Vec<Found>, unplaced: &BTreeMap<String, StandIn>) -> State {
         return State::NotInspected(UninspectedReason::EndNotFound, path);
     }
     let is_one = found.len() == 1;
-    let paths = found.iter().map(|test| &test.path);
-    let in_doubt = paths
-        .clone()
-        .find(|path| unplaced.contains_key(*path))
-        .cloned();
+    let mut paths = found.iter().map(|test| &test.path);
+    let in_doubt = paths.find(|path| unplaced.contains_key(*path)).cloned();
     let stand_ins = found.into_iter().flat_map(|test| {
         let held = test.stand_ins.unwrap_or_default().into_iter();
         held.map(move |stand_in| (test.path.clone(), stand_in))
     });
     let stand_ins: Vec<(String, StandIn)> = stand_ins.collect();
-    if stand_ins.is_empty() && in_doubt.is_some() {
-        State::NotInspected(UninspectedReason::UnplacedStandIn, in_doubt)
-    } else if is_one || stand_ins.is_empty() {
-        State::Inspected(stand_ins)
-    } else {
-        State::NotInspected(UninspectedReason::SeveralTests, None)
+    if !is_one && !stand_ins.is_empty() {
+        return State::NotInspected(UninspectedReason::SeveralTests, None);
+    }
+    match in_doubt {
+        Some(path) => State::Unplaced(path, stand_ins),
+        None => State::Inspected(stand_ins),
     }
 }
 

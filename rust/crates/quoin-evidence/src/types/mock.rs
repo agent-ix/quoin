@@ -140,7 +140,10 @@ impl std::fmt::Display for UninspectedTest {
                 if let Some(line) = self.line {
                     write!(formatter, ":{line}")?;
                 }
-                formatter.write_str(" uses a stand-in outside every test function that was found")
+                formatter.write_str(
+                    " uses a stand-in outside every test function that was found, so this test \
+                     may confirm the stand-in and not the real thing",
+                )
             }
             UninspectedReason::NotStated => {
                 formatter.write_str("the inspection record does not say which tests it read")

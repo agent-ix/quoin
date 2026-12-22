@@ -292,7 +292,7 @@ fn injections(
     let mut found: Vec<MockInjection> = Vec::new();
     let mut recorded: HashSet<(&str, u64, &str)> = HashSet::new();
     for verdict in verdicts {
-        if let State::Inspected(stand_ins) = &verdict.state {
+        if let State::Inspected(stand_ins) | State::Unplaced(_, stand_ins) = &verdict.state {
             let symbol = verdict.entry.symbol.as_str();
             for (path, stand_in) in stand_ins {
                 recorded.insert((path, stand_in.line, &stand_in.name));
@@ -334,15 +334,22 @@ fn stated(
 ) -> InspectedTests {
     let mut not_inspected: BTreeMap<&SymbolId, UninspectedTest> = BTreeMap::new();
     for verdict in verdicts {
-        if let State::NotInspected(reason, path) = &verdict.state {
-            let symbol = &verdict.entry.symbol;
-            let mut test = UninspectedTest::new(symbol, *reason, path.clone());
-            if *reason == UninspectedReason::UnplacedStandIn {
-                let stand_in = path.as_ref().and_then(|path| unplaced.get(path));
-                test.line = stand_in.map(|stand_in| stand_in.line);
+        let symbol = &verdict.entry.symbol;
+        let test = match &verdict.state {
+            State::NotInspected(reason, path) => {
+                UninspectedTest::new(symbol, *reason, path.clone())
             }
-            not_inspected.entry(symbol).or_insert(test);
-        }
+            State::Unplaced(path, _) => UninspectedTest {
+                line: unplaced.get(path).map(|stand_in| stand_in.line),
+                ..UninspectedTest::new(
+                    symbol,
+                    UninspectedReason::UnplacedStandIn,
+                    Some(path.clone()),
+                )
+            },
+            State::Inspected(_) | State::Exempt => continue,
+        };
+        not_inspected.entry(symbol).or_insert(test);
     }
     let inspected: BTreeSet<&SymbolId> = verdicts
         .iter()
