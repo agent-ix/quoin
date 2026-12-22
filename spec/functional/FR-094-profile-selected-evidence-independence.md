@@ -34,9 +34,7 @@ in the assessment and prevents satisfaction only when the profile selected that 
 `quoin evidence record --lineage` transcribes the lineage JSON and assigns it to every
 binding created by that run. The values are facts supplied by the caller, not a Quoin
 verdict. `quoin evidence audit --independence-policy` opens an obligation whose selected
-separation is absent. `dossier assurance --independence-policy` renders successful and
-insufficient assessments as context; a successful separation assessment does not itself
-make a claim supported.
+separation is absent. The auditor supplies structured assessments to downstream consumers.
 
 ## Acceptance Criteria
 
@@ -49,7 +47,6 @@ make a claim supported.
 | FR-094-AC-5 | With no independence policy, the auditor preserves its existing output and behavior. | Test |
 | FR-094-AC-6 | A selected obligation receives an `insufficient-independence` finding until two qualifying evidence relationships exist, after which the finding clears. | Test |
 | FR-094-AC-7 | Recording a run persists supplied lineage on each binding; a later run omitting lineage clears the old lineage rather than silently carrying it forward. | Test |
-| FR-094-AC-8 | Assurance output names the profile, requirement, obligation, status, selected dimensions, stated values, and missing suites without treating independence as claim support by itself. | Test |
 
 ## Constraints
 
@@ -65,5 +62,5 @@ make a claim supported.
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) supplies the binding relationship;
   [FR-093](./FR-093-evidence-producer-trust.md) keeps shared producer/configuration lineage
   visible for uses that rely on automated evidence.
-- **Downstream**: [FR-040](./FR-040-assurance-case-view.md) renders the result; coding-agent
+- **Downstream**: [Dossier FR-094](ix://agent-ix/dossier/FR-094) presents the result; coding-agent
   and `ix-flow` workflows can supply the profile projection and human approval gate.

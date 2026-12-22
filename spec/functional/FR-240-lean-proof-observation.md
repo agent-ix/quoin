@@ -5,7 +5,7 @@ type: FR
 relationships:
   - target: "ix://agent-ix/quire-rs/FR-094"
     type: "references"
-  - target: "ix://agent-ix/quoin/FR-205"
+  - target: "ix://agent-ix/dossier/FR-205"
     type: "references"
 ---
 
@@ -91,4 +91,4 @@ structured theorem inspection.
 ## Dependencies
 
 - **Upstream** [Quire's theorem tracing and proof evidence boundary](ix://agent-ix/quire-rs/FR-094) defines the theorem and criterion identities.
-- **Related** [Quoin's Contract IR evidence view](./FR-205-formalization-as-evidence-kind.md) owns a different evidence input.
+- **Related** [Dossier's Contract IR evidence view](ix://agent-ix/dossier/FR-205) owns a different evidence input.

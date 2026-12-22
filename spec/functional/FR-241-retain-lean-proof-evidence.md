@@ -77,7 +77,7 @@ no credit or coverage changes.
 | FR-241-AC-2 | An invalid or untrusted bundle, wrong signed commit, changed report, or wrong signed purpose is refused without writing the record. | Test |
 | FR-241-AC-3 | A stale revision, edited tracked input, untracked reviewed input, mismatch with the committed modules or source paths, or unknown or ambiguous authored criterion is refused without writing the record. | Test |
 | FR-241-AC-4 | The view groups checked outcomes and failures by exact current criterion and refuses a corrupted retained record. A prior revision is absent from the current view. | Test |
-| FR-241-AC-5 | Recording or viewing Lean evidence does not write suite, matrix, or obligation bindings and leaves FR-205 ingestion unchanged. | Test |
+| FR-241-AC-5 | Recording or viewing Lean evidence does not write suite, matrix, or obligation bindings and does not change Dossier's formalization input contract. | Test |
 
 ## Dependencies
 

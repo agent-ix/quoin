@@ -249,7 +249,6 @@ index; the files are authoritative.
 - [FR-171](./functional/FR-171-security-analysis-emits-typed-controls.md) — the security analysis skill writes typed `control` and `scope_exclusion` artifacts instead of a prose section.
 - [FR-172](./functional/FR-172-clause-set-sources-and-licence-boundary.md) — mapped standards are clause sets: NIST and ASVS publishable, licensed sources only from local packs by clause id.
 - [FR-242](./functional/FR-242-client-clause-text.md) — a person adds clause text from their own licensed copy to a text-free set, under the user config root; no report reads it.
-- [FR-243](./functional/FR-243-related-clauses-view.md) — crosswalks are listed and shown as related clauses beside each matrix, never counted as discharge.
 - [FR-125](./functional/FR-125-content-addressed-measurement-attachments.md) — a measurement collection references immutable SHA-256 content-addressed binary attachments, verified on read.
 - [FR-131](./functional/FR-131-percentage-metrics-over-enumerated-population.md) — a percentage metric is taken over a plan-enumerated population its observations must state exactly.
 - [FR-132](./functional/FR-132-paired-run-metrics.md) — a metric that states two runs agree is computed from a paired comparison of two collections under the plan's `paired_run` relation, inconclusive below `minimum_pairs`.

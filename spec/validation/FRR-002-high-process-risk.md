@@ -95,7 +95,7 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/dossier/FR-211
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-214
+  - target: ix://agent-ix/dossier/FR-214
     type: rates_feature
   - target: ix://agent-ix/dossier/FR-217
     type: rates_feature

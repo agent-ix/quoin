@@ -32,7 +32,7 @@ the derived case.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-040-AC-7 | An obligation's owning requirement is derived from its id. | Test |
-| FR-040-AC-21 | The Quoin evidence and matrix projection preserves the owning requirement, bound evidence, and auditor state needed by the derived case. Dossier consumes those inputs in its derived GSN and SACM exports. | Test |
+| FR-040-AC-21 | The Quoin evidence and matrix projection preserves the owning requirement, bound evidence, and auditor state needed by the derived case. | Test |
 
 ## Constraints
 
