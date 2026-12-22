@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! What a mock inspection says of one result, as a table (FR-032-AC-36, 37,
-//! 41, 43..48). A new case is one more row.
+//! 41, 43..48, 50). A new case is one more row.
 //!
 //! Provenance: PLAT-2526
 
@@ -12,11 +12,15 @@
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
 use ix_trace_rs::trace;
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks, same_test_symbol};
 use quoin_evidence::store::write_run;
 use quoin_evidence::types::RunRecord;
 use quoin_evidence::{DiskEvidence, Outcome, RunEntry, STORE_SCHEMA_VERSION, SuiteId, SymbolId};
+use regex::Regex;
 
 /// `inspected`: read, no stand-in. `mock`: read, with a stand-in reported for
 /// it. `exempt`: not a result of a test function. Anything else is the reason
@@ -685,11 +689,285 @@ const CASES: &[Case] = &[
         files: &[("test_press.py", PY_MOCK)],
         results: &[("test_stops", None, "mock")],
     },
+    // --- A kind exempts only what leads to no test (AC-41).
+    Case {
+        what: "FND-010 a cargo test run recorded as Static",
+        tool: ("cargo 1.93.0", Some("Static")),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "#[test]\nfn stops() { MockPress::stops(); }\n#[test]\nfn runs() {}\n",
+            ),
+            ("tests/press_test.c", "void test_opens(void) {}\n"),
+        ],
+        results: &[
+            ("press-line::stops", None, "mock"),
+            ("press-line::runs", None, "inspected"),
+            ("press_test::test_opens", None, "language-not-read"),
+            ("clippy::needless_return", Some("src/lib.rs"), "exempt"),
+            ("make lint", None, "exempt"),
+        ],
+    },
+    Case {
+        what: "FND-010 a test run of an unknown tool recorded as Compile",
+        tool: ("press-tests 1.0.0", Some("Compile")),
+        files: &[
+            ("test_press.py", PY_MOCK),
+            ("test_belt.py", "def test_runs():\n    pass\n"),
+        ],
+        results: &[
+            ("test_stops", None, "mock"),
+            ("test_runs", None, "inspected"),
+            ("press.o", Some("src/press.c"), "exempt"),
+        ],
+    },
+    Case {
+        what: "a test function recorded under a proof tool",
+        tool: ("cargo-kani 0.55.0", None),
+        files: &[(
+            "src/lib.rs",
+            "#[test]\nfn stops() { MockPress::stops(); }\n",
+        )],
+        results: &[("stops", None, "mock"), ("proofs::bounded", None, "exempt")],
+    },
+    // --- The whole test is read (AC-47).
+    Case {
+        what: "FND-011 a body that is a function defined elsewhere",
+        tool: ("jest 29.7.0", None),
+        files: &[
+            (
+                "a.test.js",
+                "it('stops', stopsAtOnce);\nfunction stopsAtOnce() { expect(run(MockPress.stops())).toBe(1); }\n",
+            ),
+            (
+                "b.test.js",
+                "it('runs', fakeAsync(checks));\nit('opens', async () => {});\n",
+            ),
+        ],
+        results: &[
+            ("stops", None, "end-not-found"),
+            ("runs", None, "end-not-found"),
+            ("opens", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "FND-012 a brace in the parameters of a Rust test",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "#[rstest]\nfn stops(#[values(Press { on: true })] press: Press) { MockPress::stops(); }\n\
+                 proptest! {\n#[test]\nfn runs(x in (0..3).prop_map(|v| { v + 1 })) { MockPress::runs(); }\n}\n\
+                 #[rstest]\nfn opens<T: Into<Press>>(#[case] press: T) { MockPress::opens(); }\n",
+            ),
+        ],
+        results: &[
+            ("press-line::stops::press_1", None, "mock"),
+            ("press-line::runs", None, "mock"),
+            ("press-line::opens::case_1", None, "mock"),
+        ],
+    },
+    Case {
+        what: "FND-018 a mock in a decorator of a Python test",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "@pytest.mark.parametrize(\n    \"press\",\n    [MockPress.stops(), MockPress.open()],\n)\n\
+             # Both states.\n@slow\ndef test_stops(press):\n    pass\n\n\
+             @patch.object(press, \"stop\", MockPress.stops())\ndef test_runs(stop):\n    pass\n\n\
+             def test_opens():\n    pass\n",
+        )],
+        results: &[
+            ("test_stops[1]", None, "mock"),
+            ("test_runs", None, "mock"),
+            ("test_opens", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "FND-014 a mock in a test inside a test",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "def test_stops():\n    def test_double():\n        return MockPress.stops()\n    \
+             assert test_double()\n",
+        )],
+        results: &[("test_stops", None, "mock")],
+    },
+    Case {
+        what: "FND-014 a mock in a function inside a JavaScript test",
+        tool: ("jest 29.7.0", None),
+        files: &[(
+            "a.test.js",
+            "it('stops', () => { function testPanel() { return MockPress.stops(); } testPanel(); });\n",
+        )],
+        results: &[("stops", None, "mock")],
+    },
+    // --- Rust targets (AC-45).
+    Case {
+        what: "FND-013 one function name in two integration targets",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            ("tests/line.rs", RUST_CLEAN),
+            (
+                "tests/belt.rs",
+                "#[test]\nfn stops() { MockPress::stops(); }\n",
+            ),
+            ("tests/drive/main.rs", "press_tests!(stops);\n"),
+        ],
+        results: &[
+            ("press-line::line::stops", None, "inspected"),
+            ("press-line::belt::stops", None, "mock"),
+            ("press-line::drive::stops", None, "no-test-found"),
+        ],
+    },
+    Case {
+        what: "an integration target named unlike its file",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"press-line\"\n[[test]]\nname = \"all\"\npath = \"tests/integration.rs\"\n",
+            ),
+            ("tests/integration.rs", RUST_CLEAN),
+        ],
+        results: &[
+            ("press-line::all::stops", None, "inspected"),
+            ("press-line::all::deep::stops", None, "no-test-found"),
+        ],
+    },
+    Case {
+        what: "an include! of a file that the build writes",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "mod made { include!(concat!(env!(\"OUT_DIR\"), \"/parts/all.rs\")); }\n",
+            ),
+            ("parts/all.rs", RUST_CLEAN),
+        ],
+        results: &[("press-line::made::stops", None, "no-test-found")],
+    },
+    Case {
+        what: "the ways rustdoc runs an example",
+        tool: ("cargo test 1.93.0", None),
+        files: &[("src/lib.rs", DOC)],
+        results: &[
+            ("src/lib.rs - (line 1) - compile", None, "inspected"),
+            ("src/lib.rs - (line 1) - compile fail", None, "inspected"),
+            ("src/lib.rs - alarm (line 7) - should panic", None, "mock"),
+            ("src/lib.rs - alarm (line 7) - other", None, "no-test-found"),
+        ],
+    },
+    // --- Titles (AC-37, 46).
+    Case {
+        what: "a title in full is preferred to one with placeholders",
+        tool: ("vitest 3.2.4", None),
+        files: &[(
+            "a.test.ts",
+            "it.each(rows)('press %s', () => { MockPress.stops(); });\nit('press stops', () => {});\n",
+        )],
+        results: &[
+            ("a::test::ts::press stops", None, "inspected"),
+            ("a::test::ts::press runs", None, "mock"),
+        ],
+    },
+    Case {
+        what: "FND-016 the report of Node's own test runner",
+        tool: ("node 22.22.1", None),
+        files: &[(
+            "press.test.mjs",
+            "test('stops', () => {});\n\
+             test('press opens', async (t) => { await t.test('inner door', () => {}); });\n\
+             describe('guard', () => { it('is shut', () => { MockGuard.shut(); }); });\n",
+        )],
+        results: &[
+            ("test::stops", None, "inspected"),
+            ("test::inner door", None, "inspected"),
+            ("test::is shut", None, "mock"),
+            ("test::is open", None, "no-test-found"),
+        ],
+    },
+    // --- No stand-in is lost (AC-50).
+    Case {
+        what: "FND-015 a wrapper that registers a test, beside a table of unknown titles",
+        tool: ("vitest 3.2.4", None),
+        files: &[(
+            "src/a.test.ts",
+            "const itLinux = linux ? it : it.skip;\nit.each(rows)('%s', () => {});\n\
+             itLinux('stops at once', () => { MockPress.stops(); });\nit('runs', () => {});\n",
+        )],
+        results: &[
+            ("src/a::test::ts::stops at once", None, "unplaced-stand-in"),
+            ("src/a::test::ts::runs", None, "unplaced-stand-in"),
+        ],
+    },
+    Case {
+        what: "a stand-in in set-up code",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "//! ```\n//! press::start();\n//! ```\nfn guard() -> Guard { MockGuard::open() }\n\
+                 #[test]\nfn stops() { press(guard()); }\n#[test]\nfn runs() { MockPress::runs(); }\n",
+            ),
+            ("src/belt.rs", "#[test]\nfn turns() {}\n"),
+        ],
+        results: &[
+            ("press-line::stops", None, "unplaced-stand-in"),
+            ("press-line::runs", None, "mock"),
+            ("press-line::belt::turns", None, "inspected"),
+            ("src/lib.rs - (line 1)", None, "unplaced-stand-in"),
+        ],
+    },
+    Case {
+        what: "a tie of which one file has a stand-in in set-up code",
+        tool: ("pytest 8.3.2", None),
+        files: &[
+            ("a/test_press.py", PY_CLEAN),
+            (
+                "b/test_press.py",
+                "guard = MockGuard.open()\n\ndef test_stops():\n    pass\n",
+            ),
+        ],
+        results: &[("test_stops", None, "unplaced-stand-in")],
+    },
+    Case {
+        what: "a stand-in that is defined, or named in a comment or a string",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "class MockGuard(Guard):\n    def stops(self):\n        return True\n\n\
+             # MockNote.stops() would do.\nTEXT = \"MockNote.stops()\"\n\ndef test_stops():\n    pass\n",
+        )],
+        results: &[("test_stops", None, "inspected")],
+    },
+    Case {
+        what: "a mock in a namesake that is not in the run",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "mod real { #[test] fn stops() {} }\nmod panel { #[test] fn stops() { MockPress::stops(); } }\n",
+            ),
+        ],
+        results: &[("press-line::real::stops", None, "inspected")],
+    },
 ];
 
 fn inspected(case: &Case) -> (tempfile::TempDir, MockInspection) {
+    inspected_with(case, case.files)
+}
+
+/// The inspection of a case's results in a repository of `files`.
+fn inspected_with(case: &Case, files: &[(&str, &str)]) -> (tempfile::TempDir, MockInspection) {
     let repo = tempfile::tempdir().unwrap();
-    for (path, text) in case.files {
+    for (path, text) in files {
         let path = repo.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -754,7 +1032,8 @@ fn state(case: &Case, found: &MockInspection, symbol: &str) -> String {
     "FR-032-AC-45",
     "FR-032-AC-46",
     "FR-032-AC-47",
-    "FR-032-AC-48"
+    "FR-032-AC-48",
+    "FR-032-AC-50"
 )]
 #[test]
 fn each_result_has_the_state_the_table_gives_it() {
@@ -776,4 +1055,94 @@ fn each_result_has_the_state_the_table_gives_it() {
         }
     }
     assert!(wrong.is_empty(), "wrong rows:\n{}", wrong.join("\n"));
+}
+
+/// A call of a stand-in, found without the inspector's help. The table writes
+/// `MockNote` where a name is no use.
+static STAND_IN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:Mock\w*(?:::|\.)\w+|Guard(?:::|\.)mock)\(").unwrap());
+
+/// What makes a function, a call or an example in the table a test.
+static TEST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:it|test|rstest)\b|\bdef test|```").unwrap());
+
+/// The results that count as clean: inspected, and no stand-in reported.
+fn clean(case: &Case, found: &MockInspection) -> BTreeSet<&'static str> {
+    let results = case.results.iter().map(|(symbol, ..)| *symbol);
+    results
+        .filter(|symbol| state(case, found, symbol) == "inspected")
+        .collect()
+}
+
+/// The stand-ins of a case that are neither reported nor keep every test of
+/// their file from being clean. A clean result is one of the file when it is no
+/// longer clean once the file has no tests.
+fn lost(case: &Case, files: &[(&str, &str)]) -> Vec<String> {
+    let (_repo, found) = inspected_with(case, files);
+    let mut lost = Vec::new();
+    for (index, (path, text)) in files.iter().enumerate() {
+        let is_read = [".rs", ".py", ".js", ".ts", ".tsx", ".mjs"];
+        if !is_read.iter().any(|extension| path.ends_with(extension)) {
+            continue;
+        }
+        let is_reported = |line: u64| {
+            let mut reported = found.injections.iter();
+            reported.any(|one| one.path.as_deref() == Some(*path) && one.line == Some(line))
+        };
+        let lines = text.lines().zip(1_u64..);
+        let uses: Vec<&str> = lines
+            .filter(|(line, number)| {
+                STAND_IN.is_match(&line.replace("MockNote", "")) && !is_reported(*number)
+            })
+            .map(|(line, _)| line)
+            .collect();
+        if uses.is_empty() {
+            continue;
+        }
+        let no_tests = TEST.replace_all(text, "none");
+        let mut others = files.to_vec();
+        others[index] = (path, &no_tests);
+        let (_repo, without) = inspected_with(case, &others);
+        let without = clean(case, &without);
+        for symbol in clean(case, &found).difference(&without) {
+            lost.push(format!("{} | {symbol} | {path} | {uses:?}", case.what));
+        }
+    }
+    lost
+}
+
+#[trace("FR-032-AC-50")]
+#[test]
+fn no_stand_in_of_the_table_is_lost() {
+    let lost: Vec<String> = CASES
+        .iter()
+        .flat_map(|case| lost(case, case.files))
+        .collect();
+    assert!(lost.is_empty(), "lost:\n{}", lost.join("\n"));
+}
+
+/// Whatever the reason that a stand-in is in no known test, its file is not
+/// clean: here one stands at the end of each file of the table.
+#[trace("FR-032-AC-50")]
+#[test]
+fn a_stand_in_added_to_any_file_of_the_table_is_not_lost() {
+    let mut failed = Vec::new();
+    let mut added = 0;
+    for case in CASES {
+        for (index, (path, text)) in case.files.iter().enumerate() {
+            let probe = match path.rsplit_once('.').unwrap().1 {
+                "rs" => "\nfn probe() { MockProbe::stops(); }\n",
+                "py" => "\nMockProbe.stops()\n",
+                "js" | "ts" | "tsx" | "mjs" => "\nMockProbe.stops();\n",
+                _ => continue,
+            };
+            let probed = format!("{text}{probe}");
+            let mut files = case.files.to_vec();
+            files[index] = (path, &probed);
+            failed.extend(lost(case, &files));
+            added += 1;
+        }
+    }
+    assert!(added > 60, "{added}");
+    assert!(failed.is_empty(), "lost:\n{}", failed.join("\n"));
 }

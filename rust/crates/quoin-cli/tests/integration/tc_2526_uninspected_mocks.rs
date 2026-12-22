@@ -357,20 +357,24 @@ fn an_older_inspection_is_not_evaluated_until_the_command_runs_again() {
     fixture.inspect(&["--timestamp", "2026-12-22T00:00:02Z"]);
     assert_eq!(fixture.audit()["healthy"], json!(["FR-001-AC-2"]));
 
-    let added = format!("{RUST_TEST}#[test]\nfn press_reports() {{}}\n");
-    fixture.write("tests/press.rs", &added);
+    // A run after the inspection may report a test whose source changed.
+    let changed =
+        "#[test]\nfn press_runs() { MockPress::runs(); }\n#[test]\nfn press_reports() {}\n";
+    fixture.write("tests/press.rs", changed);
     let new = ("press", "press_reports", "FR-001-AC-3");
     fixture.record("runner 1.0.0", 3, &[case, new]);
     let report = fixture.audit();
-    assert_eq!(report["healthy"], json!(["FR-001-AC-2"]));
+    assert_eq!(report["healthy"], json!([]));
     let checks = unevaluated(&report);
-    assert_eq!(checks.len(), 1);
-    assert!(
-        checks[0]
-            .1
-            .contains("press::press_reports: the newest run reports it")
-    );
-    assert!(checks[0].1.ends_with(again), "{}", checks[0].1);
+    let open: Vec<&str> = checks.iter().map(|check| check.0.as_str()).collect();
+    assert_eq!(open, ["FR-001-AC-2", "FR-001-AC-3"]);
+    for (_, reason) in &checks {
+        assert!(reason.ends_with(again), "{reason}");
+    }
+    fixture.inspect(&["--timestamp", "2026-12-22T00:00:04Z"]);
+    let report = fixture.audit();
+    assert_eq!(report["healthy"], json!(["FR-001-AC-3"]));
+    assert_eq!(report["findings"][0]["kind"], "mocked-confirmation");
 }
 
 #[trace("FR-032-AC-38")]

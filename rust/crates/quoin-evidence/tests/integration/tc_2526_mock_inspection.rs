@@ -253,7 +253,6 @@ const known = /x/.test("a pattern");
         "press joined by hand",
         "runs beside others",
         "press runs when fast",
-        "testByFunction",
         // The source shows nothing of these two titles; the file proves them.
         "tests/press::test::ts::press > x",
         "tests/press::test::ts::press > named by a constant",
@@ -266,6 +265,8 @@ const known = /x/.test("a pattern");
         "a group",
         "a pattern",
         "press adds nothing",
+        // No runner calls a function because of its name.
+        "testByFunction",
     ];
     assert_names(
         "vitest 3.2.4",
@@ -456,6 +457,48 @@ fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
     );
 }
 
+/// The record says where the stand-in is, and which one of two namesakes has it.
+#[trace("FR-032-AC-50", "FR-032-AC-43", "FR-032-AC-35")]
+#[test]
+fn a_stand_in_in_no_test_of_the_run_is_recorded_with_its_place() {
+    let sources = [(
+        "test_press.py",
+        "class TestPanel:\n    def test_stops(self):\n        MockPress.stops()\n\n\
+         class TestPress:\n    def test_stops(self):\n        pass\n\nguard = MockGuard.open()\n",
+    )];
+    let found = inspect(
+        &sources,
+        &run(
+            "pytest 8.3.2",
+            None,
+            passed(&["TestPress.test_stops", "test_stops"]),
+        ),
+    );
+    let injections: Vec<(&str, Option<u64>)> = found
+        .injections
+        .iter()
+        .map(|injection| (injection.symbol.as_str(), injection.line))
+        .collect();
+    assert_eq!(injections, [("test_stops (test_press.py:3)", Some(3))]);
+    assert_eq!(
+        serde_json::to_value(&found.tests.not_inspected).unwrap(),
+        serde_json::json!([
+            {
+                "symbol": "TestPress.test_stops",
+                "reason": "unplaced-stand-in",
+                "path": "test_press.py",
+                "line": 9
+            },
+            { "symbol": "test_stops", "reason": "several-tests" }
+        ])
+    );
+    assert_eq!(
+        found.tests.not_inspected[0].to_string(),
+        "TestPress.test_stops: test_press.py:9 uses a stand-in outside every test function that \
+         was found"
+    );
+}
+
 fn record(tests: Option<InspectedTests>) -> MockInspectionRecord {
     MockInspectionRecord {
         schema_version: STORE_SCHEMA_VERSION,
@@ -510,9 +553,21 @@ fn a_suite_is_served_as_inspected_only_when_its_bound_tests_were() {
     let (suites, tests) = input(None, passed(&["read"]), bound("read"));
     assert_eq!(suites, []);
     assert_eq!(tests[0].reason, UninspectedReason::NotStated);
-    let (suites, tests) = input(Some(partial), passed(&["new"]), bound("new"));
+    let (suites, tests) = input(Some(partial.clone()), passed(&["new"]), bound("new"));
     assert_eq!(suites, []);
-    assert_eq!(tests[0].reason, UninspectedReason::NotNamed);
+    assert!(tests[0].reason.is_outdated());
+    // The inspection of another run answers for no test, named or not.
+    let other = InspectedTests {
+        run: Some("2026-12-21T00:00:00Z".to_owned()),
+        ..partial
+    };
+    let (suites, tests) = input(Some(other), both(), bound("read"));
+    assert_eq!(suites, []);
+    let tests: Vec<(&str, bool)> = tests
+        .iter()
+        .map(|test| (test.symbol.as_str(), test.reason.is_outdated()))
+        .collect();
+    assert_eq!(tests, [("read", true), ("unread", true)]);
 }
 
 #[trace("FR-032-AC-35", "FR-030-AC-26")]
