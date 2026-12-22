@@ -900,7 +900,7 @@ fn tc_plat_1794_scan_and_mock_readers_refuse_extra_fields_and_wrong_types() {
 #[trace("FR-271-AC-5")]
 #[test]
 fn tc_fr271_scan_decode_refuses_unqualified_security_evidence_links() {
-    let store = MemoryEvidence::new();
+    let mut store = MemoryEvidence::new();
     let suite = suite("SUITE-FR271");
     store
         .write(

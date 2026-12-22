@@ -375,25 +375,6 @@ fn linked_crashes(
         .collect()
 }
 
-fn tokens(line: &str) -> BTreeMap<&str, &str> {
-    let mut words = line.split_ascii_whitespace();
-    let mut values = BTreeMap::new();
-    while let Some(token) = words.next() {
-        let Some((key, value)) = token.split_once(':') else {
-            continue;
-        };
-        let value = if value.is_empty() {
-            words.next().unwrap_or("")
-        } else {
-            value
-        };
-        if !value.is_empty() {
-            values.insert(key, value);
-        }
-    }
-    values
-}
-
 fn metric(name: &str, value: u64) -> FuzzMetric {
     FuzzMetric {
         name: name.to_owned(),
