@@ -17,10 +17,10 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use agent_ix_monitoring_contracts::{ENDED, EXAMPLES, Example, Verdict};
+use agent_ix_monitoring_contracts::{ENDED, EXAMPLES, Example, RESULTS_VALID, Verdict};
 use quoin_evidence::monitoring::{
     Contracts, Findings, Judgement, Limits, Line, Moment, Period, Plan, Rule, Session,
-    SessionIdentity, SessionResult, Step, Window,
+    SessionIdentity, SessionResult, Step, Window, read_result,
 };
 use serde_json::{Value, json};
 
@@ -225,4 +225,18 @@ impl Stream {
     pub(crate) fn plan() -> Plan {
         plan(example("complete"))
     }
+}
+
+/// A shipped valid result, about other days of March 2026: from the beginning
+/// of the first to the beginning of the last.
+pub(crate) fn document(name: &str, days: (u8, u8)) -> SessionResult {
+    let (_, text) = RESULTS_VALID
+        .iter()
+        .find(|(valid, _)| *valid == name)
+        .unwrap_or_else(|| panic!("no result {name}"));
+    let mut document: Value = serde_json::from_str(text).expect("a document");
+    let at = |day: u8| json!(format!("2026-03-{day:02}T00:00:00Z"));
+    document["period"] = json!({ "start": at(days.0), "end": at(days.1) });
+    document["covered_until"] = at(days.1);
+    read_result(&CONTRACTS, document.to_string().as_bytes()).expect("a valid document")
 }

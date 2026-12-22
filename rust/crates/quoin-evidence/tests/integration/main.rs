@@ -24,6 +24,7 @@ mod tc_licence_policy;
 mod tc_monitoring_result;
 mod tc_monitoring_session;
 mod tc_monitoring_state;
+mod tc_monitoring_store;
 mod tc_nfr025_round_trip;
 mod tc_nfr029_self_contained_result;
 mod tc_osv_scanner;
