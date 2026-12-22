@@ -18,7 +18,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -311,7 +311,8 @@ fn refused(error: ImportFailure) -> Response {
     "FR-254-AC-2",
     "FR-254-AC-4",
     "FR-254-AC-5",
-    "FR-254-AC-8"
+    "FR-254-AC-8",
+    "FR-254-AC-10"
 )]
 fn import_reqif(
     input_path: &Path,
@@ -351,9 +352,7 @@ fn import_reqif(
         ));
     }
     let state_path = scope.join(STATE_RELATIVE_PATH);
-    let scope_lock = File::open(&scope)
-        .map_err(|error| ImportFailure::refused("reqif.scope-lock", error.to_string()))?;
-    rustix::fs::flock(&scope_lock, rustix::fs::FlockOperation::LockExclusive)
+    let _scope_lock = lock_scope(&scope)
         .map_err(|error| ImportFailure::refused("reqif.scope-lock", error.to_string()))?;
     let mut state = read_state(&state_path)?;
     preflight_state_projections(&scope, &state)?;
@@ -602,6 +601,48 @@ fn import_reqif(
         reconcile_pending(&scope, &state_path, &mut state)?;
     }
     Ok(result)
+}
+
+fn lock_scope(scope: &Path) -> io::Result<File> {
+    let file = open_scope_lock(scope)?;
+    file.lock()?;
+    Ok(file)
+}
+
+#[cfg(not(windows))]
+fn open_scope_lock(scope: &Path) -> io::Result<File> {
+    // On Unix, File::lock uses flock on the directory inode, so older Quoin
+    // importers contend for the same lock.
+    File::open(scope)
+}
+
+#[cfg(windows)]
+fn open_scope_lock(scope: &Path) -> io::Result<File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    // Keep the sidecar in place between imports so every opener uses the same
+    // file. Deny deletion and renames while any importer has it open.
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(scope.join(".quoin-reqif-import.lock"))?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "ReqIF scope lock must be a regular file",
+        ));
+    }
+    Ok(file)
 }
 
 fn read_bounded_regular(path: &Path, limit: usize, label: &str) -> Result<Vec<u8>, ImportFailure> {
@@ -2337,6 +2378,28 @@ fn slug(title: &str) -> String {
 mod tests {
     use super::*;
     use ix_trace_rs::trace;
+
+    #[test]
+    #[trace("FR-254-AC-10")]
+    fn scope_lock_excludes_same_scope_until_dropped() {
+        let scope = tempfile::tempdir().expect("first scope");
+        let other_scope = tempfile::tempdir().expect("independent scope");
+        let held = lock_scope(scope.path()).expect("first import locks its scope");
+        let contender = open_scope_lock(scope.path()).expect("separate handle to the same lock");
+        assert!(matches!(
+            contender.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        let independent = open_scope_lock(other_scope.path()).expect("handle to independent lock");
+        independent
+            .try_lock()
+            .expect("different scope is available");
+
+        drop(held);
+        contender
+            .try_lock()
+            .expect("first import released the lock");
+    }
 
     fn mapping() -> MappingFile {
         let attribute_definitions = REQUIRED_ATTRIBUTES
