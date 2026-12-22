@@ -8,7 +8,7 @@ use engineering_assurance::policy_analysis::QuestionSet;
 use ix_trace_rs::trace;
 use serde_json::json;
 
-use super::{Clinic, POLICY, copy_tree, fixtures, ids, tree};
+use super::{Clinic, POLICY, copy_tree, fixtures, ids, stderr, tree};
 
 const VIEW: &str = r#"action == ClinicApp::Action::"view", resource is ClinicApp::Document"#;
 const GRANTS_VIEW: &str =
