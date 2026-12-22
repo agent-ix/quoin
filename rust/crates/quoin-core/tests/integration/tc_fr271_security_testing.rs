@@ -204,7 +204,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
         ])
     );
     assert_eq!(
-        response["security_test"]["executionMetrics"],
+        response["security_test"]["execution_metrics"],
         json!([
             {"name": "saved_crashes", "value": 1},
             {"name": "corpus_count", "value": 22},
