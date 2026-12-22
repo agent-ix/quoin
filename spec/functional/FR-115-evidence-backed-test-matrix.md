@@ -199,7 +199,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   `criteria[]` in `coverage_matrix`'s own relative order; each criterion
   carries its `id`, `method` (omitted, never `null`, when the upstream
   obligation record omits it — mirroring FR-053's own
-  `skip_serializing_if` convention), verbatim `static_status` and `binders`,
+  `skip_serializing_if` convention), verbatim `static_status`, `binders`
+  and, when the input has it, `test_case_binders` (FR-115-AC-32),
   a computed `evidence_status`, and a **total** `evidence_detail`.
 - `evidence_detail` is present on **every** criterion, whatever its
   `evidence_status`, and is never a "pick one" summary. It carries three
@@ -378,7 +379,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   [FR-167](ix://agent-ix/dossier/FR-167), which projects
   `evidence_detail.findings`, `cause` included, into `open_findings`.
 
-> **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-3 and FR-115-AC-26 follow the
+> **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-32 is new: the matrix also names the
+> tests that carry the id of a test case. FR-115-AC-3 and FR-115-AC-26 follow the
 > shared rule of FR-030-AC-46. FR-115-AC-30 and FR-115-AC-31 are new.
 
 > **CR-001 (2026-09-27, PLAT-1080):** quoin depends on quire-rs by git revision in `Cargo.toml`
