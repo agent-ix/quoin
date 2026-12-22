@@ -512,7 +512,14 @@ fn independence_assessments(
     let assessments = policy
         .requirements
         .iter()
-        .map(|requirement| assess_independence(&policy.profile, requirement, &bindings))
+        .map(|requirement| {
+            let matching: Vec<Binding> = bindings
+                .iter()
+                .filter(|binding| binding.obligation == requirement.obligation)
+                .cloned()
+                .collect();
+            assess_independence(&policy.profile, requirement, &matching)
+        })
         .collect::<Vec<_>>();
     serde_json::to_value(assessments)
         .map_err(|error| format!("cannot serialize independence assessments: {error}"))
@@ -902,7 +909,8 @@ mod tests {
 
     use super::{
         Assembly, AuditOptions, assemble_with_operation, command, criterion_binders,
-        source_symbols, trace_bindings, untagged_criteria, values, without_stale_bindings,
+        independence_assessments, source_symbols, trace_bindings, untagged_criteria, values,
+        without_stale_bindings,
     };
 
     /// Provenance: PLAT-2045.
@@ -1122,5 +1130,30 @@ mod tests {
                 "symbols": ["runtime_attachment"]
             }])
         );
+    }
+
+    #[trace("FR-030-AC-46")]
+    #[test]
+    fn tc_2503_independence_requirements_ignore_other_obligation_bindings() {
+        let policy = serde_json::json!({
+            "schemaVersion": 1,
+            "profile": "AP-1",
+            "requirements": [
+                {"id": "IR-1", "obligation": "FR-001-AC-1", "dimensions": ["actor"], "rationale": "independent lines"},
+                {"id": "IR-2", "obligation": "FR-001-AC-2", "dimensions": ["actor"], "rationale": "independent lines"}
+            ]
+        });
+        let bindings = serde_json::json!([
+            {"obligation": "FR-001-AC-1", "suite": "ac1", "symbols": ["test_a"], "lineage": {"actor": "same"}},
+            {"obligation": "FR-001-AC-2", "suite": "ac2a", "symbols": ["test_b"], "lineage": {"actor": "first"}},
+            {"obligation": "FR-001-AC-2", "suite": "ac2b", "symbols": ["test_c"], "lineage": {"actor": "second"}}
+        ]);
+
+        let assessments = independence_assessments(&policy, &bindings).expect("assessments");
+
+        assert_eq!(assessments[0]["obligation"], "FR-001-AC-1");
+        assert_eq!(assessments[0]["status"], "insufficient");
+        assert_eq!(assessments[1]["obligation"], "FR-001-AC-2");
+        assert_eq!(assessments[1]["status"], "satisfied");
     }
 }

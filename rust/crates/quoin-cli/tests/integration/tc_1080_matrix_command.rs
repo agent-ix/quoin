@@ -565,7 +565,7 @@ fn populated() -> Fixture {
 
 /// Removing a source tag withdraws its source-backed binding while preserving
 /// an import suite's explicit runtime trace for an untagged criterion.
-#[trace("FR-030-AC-46", "FR-115-AC-6", "FR-115-AC-14")]
+#[trace("FR-030-AC-46", "FR-115-AC-14")]
 #[test]
 fn tc_2503_recording_an_untagged_criterion_withdraws_its_binding() {
     let fixture = repository(MODULE);
