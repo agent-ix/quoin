@@ -43,7 +43,7 @@ pub(super) fn finding(
             Some(StaleCause::MissingRun),
             "rests on a monitoring session that cannot be accepted",
         ),
-        Fault::NoLaterPass | Fault::NotAPass | Fault::Ahead | Fault::NothingFurther => (
+        Fault::NoLaterPass | Fault::NotAPass | Fault::Ahead => (
             FindingKind::VACUOUS_EVIDENCE,
             None,
             "has no current pass of every suite of monitoring sessions",

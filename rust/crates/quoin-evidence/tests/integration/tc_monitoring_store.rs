@@ -16,9 +16,8 @@ use std::collections::BTreeSet;
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Inspected, Introduced, MonitoringReport, MonitoringStop, SessionKey,
-    SessionReport, SessionResult, StoredSessions, ViolationStanding, judge_sessions,
-    listed_sessions,
+    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionKey, SessionReport,
+    SessionResult, StoredSessions, ViolationStanding, judge_sessions, listed_sessions,
 };
 use quoin_evidence::observation::Tool;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
@@ -84,7 +83,7 @@ fn store(rows: &[Row]) -> MemoryEvidence {
 fn judge(store: &MemoryEvidence, closings: &[Closing]) -> Result<MonitoringReport, MonitoringStop> {
     let known = BTreeSet::from([CRITERION]);
     let stored = read_sessions(store).unwrap();
-    judge_sessions(&stored, Inspected::Judged(closings), &known)
+    judge_sessions(&stored, closings, &known)
 }
 
 /// Suite, day of the record and reason of each fault.
@@ -476,6 +475,13 @@ fn tc_1555_056_collection_keeps_violations_the_newest_and_what_is_attested() {
     expected.sort();
     assert_eq!(deleted, expected);
 
+    // Nobody can say what an attestation lists that cannot be read.
+    attested.write("inspections/b.json", b"{").unwrap();
+    let mut skipped = Vec::new();
+    let deleted = gc(&mut attested, false, &mut skipped).unwrap();
+    assert_eq!(deleted, Vec::<String>::new());
+    assert_eq!(skipped, ["inspections/b.json"]);
+
     let mut damaged = before.clone();
     damaged.remove(&document_file(WARD, 6)).unwrap();
     assert_eq!(collect(&damaged).1, Vec::<String>::new());
@@ -532,59 +538,26 @@ fn attestation(material: &[String]) -> AdmittedInspection {
     }
 }
 
-/// The same with the question that asks to retire the suite.
-fn retirement(material: &[String]) -> AdmittedInspection {
-    let mut admitted = attestation(material);
-    let questions = &mut admitted.signed.record.targets[0].questions;
-    questions.push(InspectionQuestion {
-        id: "retire-suite".to_owned(),
-        text: "Why does the suite no longer speak for the criterion?".to_owned(),
-        finding: Finding::Pass,
-        note: "The source was switched off.".to_owned(),
-    });
-    admitted
-}
-
-/// What the commit that introduced an attestation says, when it held `store`.
-fn introduced_in(store: &MemoryEvidence, missing: &[String]) -> Introduced {
-    let mut held = BTreeSet::new();
-    for suite in [WARD, LAB] {
-        for family in [RUNS_DIR, ANALYSIS_REPORTS_DIR] {
-            for name in store.list_files(&format!("{family}/{suite}")).unwrap() {
-                held.insert(format!("spec/evidence/{family}/{suite}/{name}"));
-            }
-        }
-    }
-    Introduced {
-        at: Some("2026-03-20T10:00:00+01:00".to_owned()),
-        missing: missing
-            .iter()
-            .map(|file| format!("spec/evidence/{file}"))
-            .collect(),
-        held: Some(held),
-    }
-}
-
-/// The closings of an attestation that was introduced with `store` as it is.
+/// The closings of an attestation, with the documents that were missing in the
+/// commit that introduced it.
 fn closings(
     store: &MemoryEvidence,
     admitted: &AdmittedInspection,
     missing: &[String],
 ) -> Vec<Closing> {
-    closings_of(store, admitted, &introduced_in(store, missing))
-}
-
-fn closings_of(
-    store: &MemoryEvidence,
-    admitted: &AdmittedInspection,
-    introduced: &Introduced,
-) -> Vec<Closing> {
     let stored = read_sessions(store).unwrap();
+    let introduced = Introduced {
+        at: Some("2026-03-20T10:00:00+01:00".to_owned()),
+        missing: missing
+            .iter()
+            .map(|file| format!("spec/evidence/{file}"))
+            .collect(),
+    };
     let targets = admitted.signed.record.targets.iter().enumerate();
     targets
         .filter_map(|(index, target)| {
             let listed = listed_sessions(target, &stored)?;
-            Closing::new(admitted, index, listed, introduced)
+            Closing::new(admitted, index, listed, &introduced)
         })
         .collect()
 }
@@ -701,311 +674,6 @@ fn tc_1555_059_a_violation_whose_document_was_missing_then_is_closed_by_its_run(
     // Found again: nobody looked at it.
     store.write(&path, text.as_bytes()).unwrap();
     assert_eq!(faults(&judge(&store, &was_missing).unwrap()), open);
-}
-
-/// An attestation, the faults it leaves, and why the report says that the suite
-/// is not retired. The suite is retired when no fault is left.
-type Retirement = (
-    &'static str,
-    AdmittedInspection,
-    Vec<(String, u8, Fault)>,
-    Option<&'static str>,
-);
-
-#[allow(clippy::too_many_lines, reason = "a table of attestations")]
-#[trace("FR-280-AC-29")]
-#[test]
-fn tc_1555_060_only_the_question_and_the_whole_list_retire_a_suite() {
-    let store = store(&[
-        (WARD, "violation", (1, 2), 2),
-        (WARD, "incomplete", (2, 5), 5),
-        (LAB, "pass", (1, 6), 6),
-    ]);
-    let all = files(&store, &[2, 5]);
-    // The document of the incomplete session is left out, also when a second
-    // target lists it.
-    let part = &all[..3];
-    let mut divided = retirement(part);
-    let mut rest = retirement(&all[3..]).signed.record.targets;
-    divided.signed.record.targets.append(&mut rest);
-    divided.material_current.push(Some(true));
-    let changed = |change: Change<AdmittedInspection>| {
-        let mut admitted = retirement(&all);
-        change(&mut admitted);
-        admitted
-    };
-    let failed = changed(|admitted| {
-        admitted.signed.record.targets[0].questions[1].finding = Finding::Fail;
-    });
-    let without_note = changed(|admitted| {
-        admitted.signed.record.targets[0].questions[1].note = " ".to_owned();
-    });
-    let changed_file = changed(|admitted| admitted.material_current = vec![Some(false)]);
-
-    let open = vec![
-        fault(WARD, 2, Fault::OpenViolation),
-        fault(WARD, 5, Fault::NotAPass),
-    ];
-    // Closed, and the newest session is still no pass.
-    let closed = vec![fault(WARD, 5, Fault::NotAPass)];
-    let cases: [Retirement; 9] = [
-        (
-            "the question and the whole list",
-            retirement(&all),
-            vec![],
-            None,
-        ),
-        ("the whole list", attestation(&all), closed.clone(), None),
-        (
-            "the question and a file short",
-            retirement(part),
-            closed.clone(),
-            Some("does not list analysis-reports/WARD/2026-03-05T12"),
-        ),
-        (
-            "the question and one session",
-            retirement(&all[..2]),
-            closed.clone(),
-            Some("does not list runs/WARD/2026-03-05T12"),
-        ),
-        (
-            "the question and the other session",
-            retirement(&all[2..]),
-            open.clone(),
-            Some("does not list runs/WARD/2026-03-02T12"),
-        ),
-        (
-            "the list over two targets",
-            divided,
-            closed,
-            Some("does not list analysis-reports/WARD/2026-03-05T12"),
-        ),
-        (
-            "a question that failed",
-            failed,
-            open.clone(),
-            Some("its question retire-suite did not pass"),
-        ),
-        (
-            "a question without a note",
-            without_note,
-            open.clone(),
-            Some("its question retire-suite has an empty note"),
-        ),
-        (
-            "a changed file",
-            changed_file,
-            open,
-            Some("a file it lists changed after it"),
-        ),
-    ];
-    for (name, admitted, expected, reason) in cases {
-        let report = judge(&store, &closings(&store, &admitted, &[])).unwrap();
-        assert_eq!(faults(&report), expected, "{name}");
-        let is_retired = expected.is_empty();
-        assert_eq!(report.retired == [WARD], is_retired, "{name}");
-        let lines: Vec<String> = report.sessions.iter().map(SessionReport::line).collect();
-        let by = "retired by owner@example.invalid on 2026-03-20";
-        assert_eq!(
-            lines.iter().filter(|line| line.contains(by)).count(),
-            if is_retired { 2 } else { 0 },
-            "{name}: {lines:?}"
-        );
-        // The newest session of the suite says why, and no other one.
-        let start = "spec/evidence/inspections/a.json does not retire the suite: ";
-        let said: Vec<&String> = lines.iter().filter(|line| line.contains(start)).collect();
-        assert_eq!(
-            said.len(),
-            usize::from(reason.is_some()),
-            "{name}: {lines:?}"
-        );
-        if let (Some(line), Some(reason)) = (said.first(), reason) {
-            assert!(line.contains("WARD 2026-03-05T12"), "{name}: {line}");
-            assert!(line.contains(reason), "{name}: {line}");
-        }
-    }
-}
-
-#[trace("FR-280-AC-29")]
-#[test]
-fn tc_1555_063_a_retirement_ends_with_a_further_session_and_needs_a_successor() {
-    let rows = [
-        (WARD, "violation", (1, 2), 2),
-        (WARD, "incomplete", (2, 5), 5),
-        (LAB, "pass", (1, 6), 6),
-    ];
-    let retired = |store: &MemoryEvidence, admitted: &AdmittedInspection| {
-        judge(store, &closings(store, admitted, &[])).unwrap()
-    };
-    let mut further = store(&rows);
-    let all = files(&further, &[2, 5]);
-    let pass = document("pass", (5, 6));
-    write_session(&mut further, &key(WARD, 6), &pass, None).unwrap();
-    let report = retired(&further, &retirement(&all));
-    assert_eq!(report.retired, Vec::<String>::new());
-    let said = report
-        .sessions
-        .iter()
-        .find_map(|session| session.error.as_deref());
-    let words = "does not retire the suite: it does not list runs/WARD/2026-03-06T12";
-    assert!(said.is_some_and(|said| said.contains(words)), "{said:?}");
-
-    // Another suite has to reach further than every period of this one.
-    for days in [(1, 5), (1, 4)] {
-        let mut rows = rows;
-        rows[2].2 = days;
-        let store = store(&rows);
-        let report = retired(&store, &retirement(&all));
-        assert_eq!(faults(&report), [fault(WARD, 5, Fault::NothingFurther)]);
-    }
-    let alone = store(&rows[..2]);
-    let report = retired(&alone, &retirement(&all));
-    assert_eq!(faults(&report), [fault(WARD, 5, Fault::NothingFurther)]);
-}
-
-/// Put the attestation into the store, as `gc` reads it.
-fn write_attestation(store: &mut MemoryEvidence, admitted: &AdmittedInspection) {
-    let text = serde_json::to_string(&admitted.signed.record).unwrap();
-    store.write("inspections/a.json", text.as_bytes()).unwrap();
-}
-
-/// The faults and the retired suites.
-fn said(report: &MonitoringReport) -> (Vec<(String, u8, Fault)>, Vec<String>) {
-    (faults(report), report.retired.clone())
-}
-
-/// Every suite of three sessions, with a successor and without one, and lists of
-/// its sessions in an attestation that asks to retire it. Then `gc`, or a person
-/// by hand, deletes what the list leaves out.
-#[trace("FR-280-AC-22", "FR-280-AC-29", "FR-030-AC-51")]
-#[test]
-fn tc_1555_064_a_deletion_never_completes_the_list_of_a_retirement() {
-    const KINDS: [&str; 3] = ["pass", "incomplete", "violation"];
-    let lists: [&[u8]; 4] = [&[4], &[2, 4], &[3, 4], &[2, 3, 4]];
-    let mut stores = Vec::new();
-    for first in KINDS {
-        for second in KINDS {
-            for third in KINDS {
-                let rows = [
-                    (WARD, first, (1, 2), 2),
-                    (WARD, second, (2, 3), 3),
-                    (WARD, third, (3, 4), 4),
-                    (LAB, "pass", (1, 6), 6),
-                ];
-                for count in [3, 4] {
-                    let name = format!("{first}, {second}, {third} of {count}");
-                    stores.push((name, store(&rows[..count])));
-                }
-            }
-        }
-    }
-    for (name, sound) in &stores {
-        for days in lists {
-            let name = format!("{name}, listed {days:?}");
-            let is_whole = days.len() == 3;
-            let admitted = retirement(&files(sound, days));
-            let mut before = sound.clone();
-            write_attestation(&mut before, &admitted);
-            let introduced = introduced_in(&before, &[]);
-            let judged = |store: &MemoryEvidence| {
-                said(&judge(store, &closings_of(store, &admitted, &introduced)).unwrap())
-            };
-            let first = judged(&before);
-            assert_eq!(first.1 == [WARD], is_whole, "{name}");
-
-            let mut after = before.clone();
-            let deleted = gc(&mut after, false, &mut Vec::new()).unwrap();
-            assert_eq!(deleted, Vec::<String>::new(), "{name}");
-            assert_eq!(judged(&after), first, "gc: {name}");
-
-            for day in [2, 3].iter().filter(|day| !days.contains(day)) {
-                for file in files(&before, &[*day]) {
-                    after.remove(&file).unwrap();
-                }
-            }
-            assert_eq!(judged(&after).1 == [WARD], is_whole, "by hand: {name}");
-        }
-    }
-    assert_eq!(stores.len(), 54);
-}
-
-#[trace("FR-280-AC-22", "FR-280-AC-29")]
-#[test]
-fn tc_1555_065_collection_after_a_further_session_does_not_bring_a_retirement_back() {
-    let mut store = store(&[(WARD, "pass", (2, 4), 4), (WARD, "pass", (3, 5), 5)]);
-    let admitted = retirement(&files(&store, &[4, 5]));
-    write_attestation(&mut store, &admitted);
-    let introduced = introduced_in(&store, &[]);
-    // Older by its period and by its record, so that it decides nothing.
-    let older = document("pass", (1, 2));
-    write_session(&mut store, &key(WARD, 2), &older, None).unwrap();
-    let judged = |store: &MemoryEvidence| {
-        said(&judge(store, &closings_of(store, &admitted, &introduced)).unwrap())
-    };
-    let before = judged(&store);
-    assert_eq!(before, (vec![], vec![]));
-    gc(&mut store, false, &mut Vec::new()).unwrap();
-    assert_eq!(judged(&store), before);
-    assert_eq!(files(&store, &[2]).len(), 2);
-}
-
-/// A suite that is good and reaches further than every other one: it is healthy
-/// when it is not retired, and has nothing further when it is or may be.
-#[trace("FR-280-AC-29", "FR-280-AC-20")]
-#[test]
-fn tc_1555_066_a_retirement_that_cannot_be_checked_is_not_taken_for_none() {
-    type Host = Change<(AdmittedInspection, Introduced)>;
-    let store = store(&[(WARD, "pass", (1, 6), 6), (LAB, "pass", (1, 5), 5)]);
-    let cases: [(&str, bool, Host); 9] = [
-        ("", true, |_| {}),
-        ("no signature verifier", true, |(admitted, _)| {
-            admitted.signed.signer = Signer::Unavailable("no signature verifier".to_owned());
-        }),
-        ("changed after it", true, |(admitted, _)| {
-            admitted.material_current = vec![Some(false)];
-        }),
-        ("could not be compared", true, |(admitted, _)| {
-            admitted.material_current = vec![None];
-        }),
-        ("the time of the commit", true, |(_, introduced)| {
-            introduced.at = None;
-        }),
-        ("the files that the suite held", true, |(_, introduced)| {
-            introduced.held = None;
-        }),
-        ("not admitted: unsigned", false, |(admitted, _)| {
-            admitted.signed.signer = Signer::Rejected("unsigned".to_owned());
-        }),
-        ("an empty note", false, |(admitted, _)| {
-            admitted.signed.record.targets[0].questions[1].note = " ".to_owned();
-        }),
-        (
-            "does not list runs/WARD/1.json, which the suite held in the commit",
-            false,
-            |(_, introduced)| {
-                let held = introduced.held.as_mut().unwrap();
-                held.insert("spec/evidence/runs/WARD/1.json".to_owned());
-            },
-        ),
-    ];
-    for (reason, may_be_retired, change) in cases {
-        let mut host = (retirement(&files(&store, &[6])), introduced_in(&store, &[]));
-        change(&mut host);
-        let report = judge(&store, &closings_of(&store, &host.0, &host.1)).unwrap();
-        let expected = if may_be_retired {
-            vec![fault(WARD, 6, Fault::NothingFurther)]
-        } else {
-            vec![]
-        };
-        assert_eq!(faults(&report), expected, "{reason}");
-        assert_eq!(report.retired == [WARD], reason.is_empty(), "{reason}");
-        let error = report
-            .sessions
-            .iter()
-            .find_map(|session| session.error.as_deref())
-            .unwrap_or_default();
-        assert!(error.contains(reason), "{reason} is not in {error}");
-    }
 }
 
 /// Two branches can each begin a suite with the same name.

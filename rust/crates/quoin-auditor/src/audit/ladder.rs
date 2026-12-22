@@ -65,16 +65,12 @@ pub(super) fn run(
         pass.findings.push(unknown);
     }
 
-    // Before the retired suites are left out, so that an obligation bound only
-    // to one is not called undischarged.
-    if indexed.bound.contains(obligation.id.as_str())
-        && let Some(finding) = sessions::finding(input.monitoring.as_ref(), obligation)
-    {
-        pass.findings.push(finding);
-        return Ok(pass);
-    }
     if bindings.is_empty() {
         pass.findings.push(undischarged(input, indexed, obligation));
+        return Ok(pass);
+    }
+    if let Some(finding) = sessions::finding(input.monitoring.as_ref(), obligation) {
+        pass.findings.push(finding);
         return Ok(pass);
     }
     if let Some(finding) = stale_evidence(indexed, obligation, bindings) {

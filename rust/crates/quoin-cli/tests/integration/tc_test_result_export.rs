@@ -1032,87 +1032,46 @@ fn tc_1555_153_a_session_that_could_hide_a_violation_refuses_the_export() {
     }
 }
 
-/// Sessions of a store, the question of an inspection that lists one file of
-/// `WARD`, and the list that the obligation is in: passed, warned or failed.
-type Retired = (
-    &'static str,
-    &'static [(&'static str, &'static str, (u8, u8))],
-    &'static str,
-    usize,
-);
-
-/// The export reads no signature, so a suite that may be retired neither gives a
-/// pass nor hides what it says.
-#[trace("FR-185-AC-19")]
+/// The export reads no signature, so it takes nobody's word that a violation is
+/// closed.
+#[trace("FR-185-AC-17")]
 #[test]
-fn tc_1555_154_a_suite_that_may_be_retired_gives_no_pass() {
-    let cases: [Retired; 7] = [
-        ("no question", &[("WARD", "pass", (1, 4))], "Q1", 0),
-        ("alone", &[("WARD", "pass", (1, 4))], "retire-suite", 1),
-        (
-            "a suite that reaches less far",
-            &[("WARD", "pass", (1, 4)), ("LAB", "pass", (1, 3))],
-            "retire-suite",
-            1,
-        ),
-        (
-            "a suite that reaches further",
-            &[("WARD", "pass", (1, 4)), ("LAB", "pass", (1, 5))],
-            "retire-suite",
-            0,
-        ),
-        (
-            "one that reaches further and is no pass",
-            &[("WARD", "pass", (1, 4)), ("LAB", "incomplete", (1, 5))],
-            "retire-suite",
-            1,
-        ),
-        (
-            "a violation before the pass",
-            &[
-                ("WARD", "violation", (1, 2)),
-                ("WARD", "pass", (1, 4)),
-                ("LAB", "pass", (1, 5)),
-            ],
-            "retire-suite",
-            2,
-        ),
-        (
-            "a session that is no pass",
-            &[("WARD", "incomplete", (1, 4)), ("LAB", "pass", (1, 5))],
-            "retire-suite",
-            1,
-        ),
-    ];
-    for (case, sessions, question, place) in cases {
-        let (root, subject, evidence) = all_passing();
-        for (suite, name, days) in sessions {
-            record_session(&evidence, suite, name, *days, "FR-1-AC-1");
-        }
-        let listed = format!("spec/evidence/{}", session_run_file("WARD", 4));
-        let attestation = json!({
-            "targets": [{ "material": [listed], "questions": [{ "id": question }] }],
-        });
-        write_inspection(&evidence, &attestation.to_string());
-        let output = root.path().join("statement.json");
-        let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
-        let exported = invoke_with(&subject, &output, &evidence, &provenance);
-        let stderr = String::from_utf8_lossy(&exported.stderr);
-        assert_eq!(exported.status.code(), Some(0), "{case}: {stderr}");
-        let (_, passed, warned, failed) = lists(&output);
-        let expected = [0, 1, 2].map(|list| {
-            if list == place {
-                json!(["FR-1-AC-1"])
-            } else {
-                json!([])
-            }
-        });
-        assert_eq!([passed, warned, failed], expected, "{case}");
-        if case == "alone" {
-            let why = "an inspection asks to retire";
-            assert!(stderr.contains(why), "{stderr}");
-        }
-    }
+fn tc_1555_154_a_closed_violation_stays_in_the_failed_tests() {
+    let (root, subject, evidence) = all_passing();
+    record_session(&evidence, "WARD", "violation", (1, 2), "FR-1-AC-1");
+    record_session(&evidence, "WARD", "pass", (2, 3), "FR-1-AC-1");
+    let listed = ["runs", "analysis-reports"]
+        .map(|family| session_run_file("WARD", 2).replacen("runs", family, 1))
+        .map(|file| format!("spec/evidence/{file}"));
+    let question = json!({ "id": "Q1", "text": "?", "finding": "pass", "note": "late" });
+    let attestation = json!({
+        "protocol": "quoin.inspection-attestation/v1",
+        "targets": [{
+            "target": {
+                "source": "s", "document": "d", "id": "FR-1-AC-1", "origin": "criterion",
+            },
+            "material": listed,
+            "questions": [question],
+        }],
+        "procedure": "read",
+        "recording_tool": { "name": "recorder", "version": "1.0" },
+        "ci_not_applicable_reason": "requires-human-judgement",
+    });
+    write_inspection(&evidence, &attestation.to_string());
+    let output = root.path().join("statement.json");
+    let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+    let exported = invoke_with(&subject, &output, &evidence, &provenance);
+    let stderr = String::from_utf8_lossy(&exported.stderr);
+    assert_eq!(exported.status.code(), Some(0), "{stderr}");
+    let (_, passed, warned, failed) = lists(&output);
+    assert_eq!(
+        [passed, warned, failed],
+        [json!([]), json!([]), json!(["FR-1-AC-1"])]
+    );
+    assert!(
+        stderr.contains("recorded a violation that is open"),
+        "{stderr}"
+    );
 }
 
 fn write_inspection(evidence: &Path, text: &str) {
@@ -1121,7 +1080,7 @@ fn write_inspection(evidence: &Path, text: &str) {
 }
 
 /// Nobody can say what an inspection lists that cannot be read.
-#[trace("FR-185-AC-19")]
+#[trace("FR-185-AC-18")]
 #[test]
 fn tc_1555_155_an_unreadable_inspection_refuses_the_export_of_a_store_with_sessions() {
     for has_session in [false, true] {

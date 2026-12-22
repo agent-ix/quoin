@@ -99,10 +99,9 @@ still needs a session over a later period that passes.
 Another suite does not speak for the monitored period either. So a criterion
 with monitoring sessions is healthy only when **every** suite that recorded a
 session for it is in the good state that FR-280 defines, whatever other suites
-say and whether or not the session suite ever bound it. A suite that a person
-has retired is left out, and another suite of sessions then has to reach further
-than it. This is the one exception to the rule that a single passing suite is
-evidence, and it holds for sessions only.
+say and whether or not the session suite ever bound it. This is the one exception
+to the rule that a single passing suite is evidence, and it holds for sessions
+only.
 
 What the store cannot tell, the audit cannot either:
 
@@ -255,7 +254,7 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-45), give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
 | FR-032-AC-44 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
 | FR-032-AC-45 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
-| FR-032-AC-46 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A retired suite that no other suite of sessions reaches past yields `vacuous-evidence` that says so. A store without a monitoring session gives the same report as before, byte for byte. | Test |
+| FR-032-AC-46 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session gives the same report as before, byte for byte. | Test |
 
 ## Dependencies
 

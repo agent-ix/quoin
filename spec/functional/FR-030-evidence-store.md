@@ -157,8 +157,7 @@ people to click through it.
 - For a suite of monitoring sessions, `gc` SHALL keep both files of the newest
   session by covered period, of the newest by timestamp, and of every session
   that recorded a violation, whatever its age, and SHALL delete no session that an
-  Inspection attestation in the store lists, and nothing of a suite that such an
-  attestation asks to retire (FR-030-AC-51).
+  Inspection attestation in the store lists (FR-030-AC-51).
 - When `gc` removes an analysis companion, the store SHALL remove its exact
   paired run in the same operation; when it retains that run, it SHALL retain
   the companion too.
@@ -362,7 +361,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
 | FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
 | FR-030-AC-46 | When `evidence record` receives the current coverage matrix, it removes the binding for the suite being recorded when that suite's obligation row is `untagged` with no binders. Matrix and audit reads do not count a binding for an untagged obligation when its symbol still exists as a source test but no current binder names that obligation. Explicit runtime trace symbols absent from the current source remain evidence, and so does a binding that names no symbol, such as a clean scan bound through `--discharges`. The binding of a monitoring session is never removed or left out for lack of a source test: the session itself is the evidence, and a criterion checked by a monitor often has no test (FR-030-AC-52). | Test |
-| FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists, and every session of a suite of which a target with a question `retire-suite` lists a file. The retirement log names none of them, and `--dry-run` lists none. | Test |
+| FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists. The retirement log names none of them, and `--dry-run` lists none. | Test |
 | FR-030-AC-52 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it. | Test |
 
 > **CR note (PLAT-1555, 2026-12-22):** A monitoring session is the third kind of

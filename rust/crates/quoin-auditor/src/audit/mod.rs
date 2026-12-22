@@ -28,7 +28,7 @@ mod ladder;
 mod sessions;
 mod stale;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use quoin_combinatorial::js;
 use quoin_evidence::types::{
@@ -50,9 +50,6 @@ use crate::error::AuditorError;
 
 /// What the loop reads, indexed once rather than per obligation.
 struct Indexed<'a> {
-    /// The obligations with a binding to any suite, retired ones included.
-    bound: BTreeSet<&'a str>,
-    /// The bindings to suites that a person has not retired.
     bindings_by_obligation: BTreeMap<&'a str, Vec<&'a Binding>>,
     runs_by_suite: BTreeMap<&'a str, &'a RunRecord>,
     scans_by_suite: BTreeMap<&'a str, &'a FindingRecord>,
@@ -75,19 +72,7 @@ impl<'a> Indexed<'a> {
         // Keying on the obligation alone was what let the second suite's
         // binding overwrite the first (agent-ix/quoin#102).
         let mut bindings_by_obligation: BTreeMap<&str, Vec<&Binding>> = BTreeMap::new();
-        let mut bound = BTreeSet::new();
         for binding in &input.bindings {
-            bound.insert(binding.obligation.as_str());
-            // A retired suite of monitoring sessions speaks for nothing
-            // (FR-280-AC-29).
-            if input
-                .monitoring
-                .iter()
-                .flat_map(|monitoring| &monitoring.retired)
-                .any(|suite| suite == binding.suite.as_str())
-            {
-                continue;
-            }
             bindings_by_obligation
                 .entry(binding.obligation.as_str())
                 .or_default()
@@ -126,7 +111,6 @@ impl<'a> Indexed<'a> {
                 .insert(requirement.obligation.as_str(), requirement.id.as_str());
         }
         Self {
-            bound,
             bindings_by_obligation,
             runs_by_suite,
             scans_by_suite,

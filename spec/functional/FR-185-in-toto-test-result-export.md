@@ -200,16 +200,8 @@ which this requirement adopts unchanged. The predicate fields conform to the
   away and SHALL NOT let them give one. A session suite that the provenance does not name is still
   a suite without a run for an obligation bound to it.
 - The export verifies no signature and reads no Git state (FR-185-CON-1), so it
-  cannot tell that a person closed a violation or retired a suite. Quoin SHALL
-  treat every recorded violation as open. A suite counts as possibly retired when
-  a target with a question `retire-suite` of an Inspection attestation in the
-  store lists one of its files, whoever signed it. Such a suite keeps its own
-  faults and gives no pass: without another suite of sessions that is not possibly
-  retired, is in a good state and reaches further, as FR-280 defines it, the
-  obligation goes to `warnedTests`, unless another rule puts it in `failedTests`.
-- An Inspection attestation that was removed or changed in the evidence directory
-  cannot be noticed here, because no Git state is read. `quoin evidence audit`
-  notices it.
+  cannot tell that a person closed a violation. Quoin SHALL treat every recorded
+  violation as open.
 - The predicate has no member for a reason. Quoin SHALL write one diagnostic to
   stderr for each obligation that a monitoring session keeps out of
   `passedTests`, with the obligation, suite, timestamp and outcome of the session.
@@ -265,7 +257,10 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-13 | A provenance whose `testMatrix` is the `requirements` array `quoin matrix --json` wrote for a repository exports, and its result lists cover exactly the criterion ids of that array. | Test |
 | FR-185-AC-17 | An obligation whose provenance-bound test passes is in `failedTests` when a monitoring session recorded a violation for it or is not accepted, and in `warnedTests` when the newest session is `incomplete` or `nothing_observed`. It is never in `passedTests`. This holds when the provenance does not name the session suite and when no session ever bound the obligation, and stderr names the suite and timestamp. With only sessions in a good state, in a suite that never bound it, the obligation is in `passedTests`. A violation that a signed attestation closed still gives `failedTests`. | Test |
 | FR-185-AC-18 | The export exits 3 with `evidence_store_invalid`, names the suite and leaves no output file in each of these cases: a session names a criterion id that the signed `testMatrix` does not have, also when it recorded a violation; and a session document has no run. A session about a criterion of the matrix that is retired or has another method than `Test` does not refuse the export. With a session in the store, an Inspection attestation that cannot be read refuses it with the path of the attestation; without a session it does not. | Test |
-| FR-185-AC-19 | With a target in the store that has a question `retire-suite` and lists one file of a suite of sessions in a good state, the obligation is in `warnedTests`, and stderr says that an inspection asks to retire the suite. So it is with another suite that reaches less far or is no `pass`. With another suite in a good state that reaches further it is in `passedTests`. A violation in the suite still gives `failedTests`, and a newest session that is no `pass` still gives `warnedTests`. Without that question the attestation changes nothing. | Test |
+
+> **CR note (PLAT-1555, 2026-12-22):** AC-17 and AC-18 are new and cover
+> monitoring sessions (FR-280). The numbers AC-14 to AC-16 are left free for
+> PLAT-2525, which adds criteria to this requirement at the same time.
 
 ## Dependencies
 

@@ -524,7 +524,7 @@ fn sessions(obligation: &str, fault: Fault) -> MonitoringReport {
 }
 
 /// The provenance names no session, so a session only takes a pass away.
-#[trace("FR-185-AC-17", "FR-185-AC-19")]
+#[trace("FR-185-AC-17")]
 #[test]
 fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
     let (bindings, runs) = passing_pair();
@@ -556,7 +556,6 @@ fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
         (Fault::NotAPass, [0, 1, 0]),
         (Fault::NoLaterPass, [0, 1, 0]),
         (Fault::Ahead, [0, 1, 0]),
-        (Fault::NothingFurther, [0, 1, 0]),
     ] {
         let state = sessions("FR-9-AC-1", fault);
         assert_eq!(lists(&runs, &state), expected, "{fault:?}");

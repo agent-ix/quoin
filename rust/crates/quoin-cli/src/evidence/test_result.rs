@@ -16,9 +16,9 @@ use quoin_evidence::export::provenance::{Provenance, check_signed_subjects, read
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, build_statement, check_subject,
 };
-use quoin_evidence::monitoring::{Inspected, MonitoringReport, judge_sessions};
+use quoin_evidence::monitoring::{MonitoringReport, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{latest_runs, read_bindings, read_sessions, suites_asked_to_retire};
+use quoin_evidence::store::{attested_files, latest_runs, read_bindings, read_sessions};
 use quoin_evidence::types::RunRecord;
 use quoin_store::store::{Content, StorePath, publish};
 use serde_json::Value;
@@ -147,7 +147,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 
 /// The state of the monitoring sessions, once every run of the store was read.
 /// `criteria` are those of the signed Test Matrix, which is complete.
-#[implements("FR-185-AC-17", "FR-185-AC-18", "FR-185-AC-19")]
+#[implements("FR-185-AC-17", "FR-185-AC-18")]
 fn read_monitoring(
     source: &DiskEvidence,
     evidence: &Path,
@@ -161,16 +161,14 @@ fn read_monitoring(
     let sessions = read_sessions(source).map_err(|error| error.to_string())?;
     // A session that cannot be read fails its obligation and not the export.
     skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));
-    // This command reads no git state and no signature. Without a session, no
-    // attestation has a say here.
-    let asked = if sessions.sessions.is_empty() {
-        BTreeSet::new()
-    } else {
-        suites_asked_to_retire(source).map_err(|error| error.to_string())?
-    };
+    // An attestation that cannot be read refuses the export of a store with
+    // sessions, as it stops the audit.
+    if !sessions.sessions.is_empty() {
+        attested_files(source).map_err(|error| error.to_string())?;
+    }
     let known = criteria.iter().map(String::as_str).collect();
-    let monitoring = judge_sessions(&sessions, Inspected::Unread(&asked), &known)
-        .map_err(|stop| stop.to_string())?;
+    // This command reads no git state, so it knows of no closed violation.
+    let monitoring = judge_sessions(&sessions, &[], &known).map_err(|stop| stop.to_string())?;
     match skipped.first() {
         Some(path) => Err(format!(
             "{}: invalid run record",

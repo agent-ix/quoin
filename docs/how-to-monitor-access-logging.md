@@ -30,7 +30,7 @@ Follow these steps:
 1. Run a session.
 2. Read the result.
 3. Close a violation.
-4. Retire a source.
+4. Take a source out that was switched off.
 
 ## Run a session
 
@@ -136,38 +136,35 @@ git commit -S -m "Close the access violation of 22 December"
 The criterion is healthy again when a session over a later period has passed. No
 trust decision is needed, because a closing qualifies nothing.
 
+To check the signature, the audit needs the whole history. In a shallow clone it
+shows the violation as open: run `git fetch --unshallow`, or set `fetch-depth: 0`
+for the checkout in a workflow.
+
 `quoin evidence export-test-result` reads no signatures. It keeps the criterion in
 `failedTests` after the violation is closed.
 
-## Retire a source
+## Take a source out that was switched off
 
-A source that was switched off keeps its suite, and an old violation or an
-incomplete last session keeps the criterion unhealthy. To retire the suite, sign
-an inspection as above, with one target that has both of these:
+A source that was switched off keeps its suite. When the suite has an open
+violation, or its last session is no pass, the criterion stays unhealthy, also when
+another suite passes: nobody monitors that source any more.
 
-- `material` lists every file of every session in the suite.
-- `questions` has a question with the id `retire-suite`, a `pass` and a note:
+When you have decided that the suite no longer speaks for the criterion, remove it
+in one commit:
 
-```json
-{
-  "id": "retire-suite",
-  "text": "Why does this suite no longer speak for the criterion?",
-  "finding": "pass",
-  "note": "The old audit service was switched off. SUITE-011 monitors its successor."
-}
+1. Delete the files of all its sessions, under `spec/evidence/runs/` and
+   `spec/evidence/analysis-reports/`.
+2. When a session of it ever passed, delete the entries with this suite from
+   `spec/evidence/bindings.json`. Otherwise the audit says that the suite has no
+   run.
+
+```sh
+git rm -r spec/evidence/runs/SUITE-010 spec/evidence/analysis-reports/SUITE-010
 ```
 
-Without that question the target only closes violations. When a file is missing
-from the list, the audit says which one, and the suite stays. Deleting that session
-does not complete the list: sign a new inspection that lists every file. After the
-retirement the criterion needs another suite of sessions that passed over a later
-period.
-
-`quoin evidence gc` deletes nothing of a suite that an inspection asks to retire.
-`quoin evidence export-test-result` cannot see who signed the inspection. Until
-another suite of sessions has passed over a later period, it lists the criterion in
-`warnedTests`, or in `failedTests` when the suite recorded a violation. A recorded
-violation keeps the criterion in `failedTests` after that too.
+Say why in the commit message, and have the commit reviewed. Quoin does not detect
+it, and it removes the violations of the suite from the audit too. The history of
+the repository keeps the files.
 
 ## Repair a damaged session
 

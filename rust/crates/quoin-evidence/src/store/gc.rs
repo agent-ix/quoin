@@ -13,7 +13,7 @@ use crate::monitoring::{SessionKey, StoredSession, collectable, session_run};
 use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, suite_dir};
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
-use crate::store::monitoring::{attested, sessions_of};
+use crate::store::monitoring::{attested_files, sessions_of};
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
 use crate::timestamp::parse_timestamp;
 use crate::types::{FindingRecord, Outcome, RunRecord, STORE_SCHEMA_VERSION};
@@ -78,8 +78,7 @@ impl Retire for FindingRecord {
 /// A suite of monitoring sessions has its own rule: every violation, the two
 /// newest sessions and every session that an Inspection attestation lists are
 /// kept. Nothing of the suite is collected while one of its sessions is not
-/// accepted, while they name more than one criterion, and while an attestation
-/// asks to retire the suite (FR-280-AC-22).
+/// accepted and while they name more than one criterion (FR-280-AC-22).
 ///
 /// Mock inspections are deliberately **not** collected, matching the retained
 /// behaviour: an inspection record is the only evidence anybody looked, and
@@ -127,8 +126,7 @@ pub fn gc<S: EvidenceSource + ?Sized>(
 }
 
 /// Collect the sessions of one suite that decide nothing. No signature is
-/// checked here, so every attestation on disk protects what it lists, and one
-/// that asks to retire the suite protects all of it.
+/// checked here, so every attestation on disk protects what it lists.
 #[implements("FR-280-AC-22", "FR-030-AC-51")]
 fn collect_sessions<S: EvidenceSource + ?Sized>(
     source: &S,
@@ -153,10 +151,14 @@ fn collect_sessions<S: EvidenceSource + ?Sized>(
         .collect();
     // Without the last session about one of them, that criterion would lose the
     // suite and what keeps it from being healthy.
-    if criteria.len() > 1 || collectable(&standings, false).is_empty() {
+    if criteria.len() > 1 {
         return Ok(());
     }
-    let attested = match attested(source) {
+    let collectable = collectable(&standings);
+    if collectable.is_empty() {
+        return Ok(());
+    }
+    let attested = match attested_files(source) {
         Ok(attested) => attested,
         Err(EvidenceError::MonitoringSession { at, .. }) => {
             skipped.push(at);
@@ -164,10 +166,6 @@ fn collect_sessions<S: EvidenceSource + ?Sized>(
         }
         Err(other) => return Err(other),
     };
-    let is_asked = sessions
-        .iter()
-        .any(|session| attested.asked.contains(&session.suite));
-    let collectable = collectable(&standings, is_asked);
     for (index, session) in sessions.iter().enumerate() {
         let (true, Some(result), Some(criterion)) = (
             collectable.contains(&index),
@@ -176,7 +174,7 @@ fn collect_sessions<S: EvidenceSource + ?Sized>(
         ) else {
             continue;
         };
-        if session.files().any(|file| attested.files.contains(file)) {
+        if session.files().any(|file| attested.contains(file)) {
             continue;
         }
         let key = SessionKey {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Closing a violation and retiring a suite: what a signed Inspection
-//! attestation does to the sessions it lists (FR-280, FR-116).
+//! Closing a violation: what a signed Inspection attestation does to the
+//! sessions it lists (FR-280, FR-116).
 
 use std::collections::BTreeSet;
 
@@ -10,7 +10,6 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use super::stored::{StoredSession, StoredSessions};
-use crate::ids::SuiteId;
 use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR};
 use crate::qualify::manual::{
     AdmittedInspection, Finding, INSPECTION_PROTOCOL, InspectedTarget, Signer,
@@ -18,9 +17,6 @@ use crate::qualify::manual::{
 
 /// Where the store is in a repository.
 pub(crate) const STORE: &str = "spec/evidence/";
-
-/// The question that a target has when it retires a suite.
-pub(crate) const RETIRE_SUITE: &str = "retire-suite";
 
 /// Who made a closing attestation, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,33 +32,6 @@ pub struct ClosedBy {
     pub notes: Vec<String>,
 }
 
-/// Why a target closes and retires nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rejection {
-    /// The reason.
-    pub reason: String,
-    /// Whether the attestation itself says so. When it does not, a person may
-    /// have made it in good order: its signature or its commit was not read, or
-    /// a file it lists changed after it.
-    pub is_certain: bool,
-}
-
-impl Rejection {
-    fn certain(reason: impl Into<String>) -> Self {
-        Self {
-            reason: reason.into(),
-            is_certain: true,
-        }
-    }
-
-    fn open(reason: impl Into<String>) -> Self {
-        Self {
-            reason: reason.into(),
-            is_certain: false,
-        }
-    }
-}
-
 /// One target of an attestation that lists files of sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Closing {
@@ -75,14 +44,8 @@ pub struct Closing {
     /// The documents, from the root of the store, that were already missing in
     /// the commit that introduced the attestation.
     pub missing_then: BTreeSet<String>,
-    /// Whether it asks to retire the suite, beside closing violations.
-    pub retires: bool,
-    /// The files, from the root of the store, that the suites it lists held in
-    /// the commit that introduced the attestation. `None` when they were not
-    /// read, as for a target that does not ask to retire.
-    pub held_then: Option<BTreeSet<String>>,
     /// Who closed the sessions, or why the target closes nothing.
-    pub signed: Result<ClosedBy, Rejection>,
+    pub signed: Result<ClosedBy, String>,
 }
 
 /// What the host reads from the commit that introduced an attestation.
@@ -93,10 +56,6 @@ pub struct Introduced {
     /// The paths, from the root of the repository, of the documents of listed
     /// runs that the commit does not hold.
     pub missing: BTreeSet<String>,
-    /// The paths, from the root of the repository, of the session files that it
-    /// holds of the suites that a target lists. Read for a target that asks to
-    /// retire a suite.
-    pub held: Option<BTreeSet<String>>,
 }
 
 /// The material of a target that lists at least one file of a session.
@@ -107,15 +66,6 @@ pub struct Listed {
     /// The first path that is no file of a session. With one, the target is an
     /// ordinary inspection and closes nothing.
     pub other: Option<String>,
-}
-
-/// Whether a target asks to retire a suite, beside closing violations.
-#[must_use]
-pub fn asks_to_retire(target: &InspectedTarget) -> bool {
-    target
-        .questions
-        .iter()
-        .any(|question| question.id == RETIRE_SUITE)
 }
 
 /// What a target says about sessions. `None` when it lists none of their files.
@@ -169,23 +119,17 @@ impl Closing {
     ) -> Option<Self> {
         let target = admitted.signed.record.targets.get(index)?;
         let current = admitted.material_current.get(index).copied().flatten();
-        let in_store = |paths: &BTreeSet<String>| {
-            paths
-                .iter()
-                .filter_map(|path| path.strip_prefix(STORE).map(str::to_owned))
-                .collect()
-        };
         Some(Self {
             obligation: target.target.id.clone(),
             record: admitted.signed.file.clone(),
             files: listed.files,
-            missing_then: in_store(&introduced.missing),
-            retires: asks_to_retire(target),
-            held_then: introduced.held.as_ref().map(in_store),
+            missing_then: introduced
+                .missing
+                .iter()
+                .filter_map(|path| path.strip_prefix(STORE).map(str::to_owned))
+                .collect(),
             signed: match listed.other {
-                Some(other) => Err(Rejection::certain(format!(
-                    "it lists {other}, which is no file of a session"
-                ))),
+                Some(other) => Err(format!("it lists {other}, which is no file of a session")),
                 None => signed(admitted, target, current, introduced),
             },
         })
@@ -198,57 +142,9 @@ impl Closing {
 
     /// Why this target does not close `session`, when it does not.
     pub(super) fn refusal(&self, session: &StoredSession, criteria: &[&str]) -> Option<String> {
-        match &self.signed {
-            Err(rejection) => Some(rejection.reason.clone()),
-            Ok(_) => self
-                .omission(session, criteria)
-                .or_else(|| self.removed_document(session)),
+        if let Err(reason) = &self.signed {
+            return Some(reason.clone());
         }
-    }
-
-    /// Who retired the suite of `sessions` with this target, or why nobody did.
-    /// It lists every file that the suite holds and every file that it held when
-    /// the attestation was made, so that a session which is removed later does
-    /// not complete a list that a person left incomplete.
-    #[implements("FR-280-AC-29")]
-    pub(super) fn retirement(
-        &self,
-        suite: &SuiteId,
-        sessions: &[&StoredSession],
-        criteria: &[&str],
-    ) -> Result<&ClosedBy, Rejection> {
-        if let Err(rejection) = &self.signed
-            && rejection.is_certain
-        {
-            return Err(rejection.clone());
-        }
-        if let Some(omission) = sessions
-            .iter()
-            .find_map(|session| self.omission(session, criteria))
-        {
-            return Err(Rejection::certain(omission));
-        }
-        let left_out = self
-            .held_then
-            .iter()
-            .flatten()
-            .find(|file| suite_of(file) == Some(suite.as_str()) && !self.files.contains(*file));
-        if let Some(file) = left_out {
-            return Err(Rejection::certain(format!(
-                "it does not list {file}, which the suite held in the commit that introduced it"
-            )));
-        }
-        let signed = self.signed.as_ref().map_err(Clone::clone)?;
-        if self.held_then.is_none() {
-            return Err(Rejection::open(
-                "the files that the suite held in the commit that introduced it cannot be read",
-            ));
-        }
-        Ok(signed)
-    }
-
-    /// What this target leaves out of `session`, whoever signed it.
-    fn omission(&self, session: &StoredSession, criteria: &[&str]) -> Option<String> {
         let is_named = match session.criterion.as_deref() {
             Some(criterion) => criterion == self.obligation,
             None => criteria.contains(&self.obligation.as_str()),
@@ -256,15 +152,9 @@ impl Closing {
         if !is_named {
             return Some(format!("it is for {}, another criterion", self.obligation));
         }
-        session
-            .files()
-            .find(|file| !self.files.contains(*file))
-            .map(|file| format!("it does not list {file}"))
-    }
-
-    /// A document that went missing after the attestation was made. A retirement
-    /// finds it among the files held then.
-    fn removed_document(&self, session: &StoredSession) -> Option<String> {
+        if let Some(file) = session.files().find(|file| !self.files.contains(*file)) {
+            return Some(format!("it does not list {file}"));
+        }
         (session.document_missing && !self.missing_then.contains(&session.document)).then(|| {
             format!(
                 "{} was not yet missing in the commit that introduced it",
@@ -275,7 +165,7 @@ impl Closing {
 }
 
 /// The suite of a run or of the document beside it, from the root of the store.
-pub(crate) fn suite_of(file: &str) -> Option<&str> {
+fn suite_of(file: &str) -> Option<&str> {
     let mut parts = file.split('/');
     let is_session_family =
         [RUNS_DIR, ANALYSIS_REPORTS_DIR].contains(&parts.next().unwrap_or_default());
@@ -289,42 +179,36 @@ fn signed(
     target: &InspectedTarget,
     current: Option<bool>,
     introduced: &Introduced,
-) -> Result<ClosedBy, Rejection> {
+) -> Result<ClosedBy, String> {
     if admitted.signed.record.protocol != INSPECTION_PROTOCOL {
-        return Err(Rejection::certain("its protocol is not read"));
+        return Err("its protocol is not read".to_owned());
     }
     if target.questions.is_empty() {
-        return Err(Rejection::certain("it has no question"));
+        return Err("it has no question".to_owned());
     }
     for question in &target.questions {
         if question.finding != Finding::Pass {
-            let reason = format!("its question {} did not pass", question.id);
-            return Err(Rejection::certain(reason));
+            return Err(format!("its question {} did not pass", question.id));
         }
         if question.note.trim().is_empty() {
-            let reason = format!("its question {} has an empty note", question.id);
-            return Err(Rejection::certain(reason));
+            return Err(format!("its question {} has an empty note", question.id));
         }
     }
-    let not_admitted = |reason: &str| format!("its signer is not admitted: {reason}");
     let by = match &admitted.signed.signer {
         Signer::Admitted { actor, .. } => actor.clone(),
-        Signer::Rejected(reason) => return Err(Rejection::certain(not_admitted(reason))),
-        Signer::Unavailable(reason) => return Err(Rejection::open(not_admitted(reason))),
+        Signer::Rejected(reason) | Signer::Unavailable(reason) => {
+            return Err(format!("its signer is not admitted: {reason}"));
+        }
     };
     match current {
         Some(true) => {}
-        Some(false) => return Err(Rejection::open("a file it lists changed after it")),
+        Some(false) => return Err("a file it lists changed after it".to_owned()),
         None => {
-            return Err(Rejection::open(
-                "the files it lists could not be compared with those examined",
-            ));
+            return Err("the files it lists could not be compared with those examined".to_owned());
         }
     }
     let Some(at) = introduced.at.clone() else {
-        return Err(Rejection::open(
-            "the time of the commit that introduced it cannot be read",
-        ));
+        return Err("the time of the commit that introduced it cannot be read".to_owned());
     };
     Ok(ClosedBy {
         by,

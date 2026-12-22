@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The state of the suites of sessions of one criterion, over every short
-//! history, held against the rule stated a second time.
+//! The state of the suites of sessions of a criterion, over every short history,
+//! held against the rule stated a second time.
 
 #![allow(
     clippy::panic,
@@ -15,9 +15,7 @@
 use std::collections::BTreeSet;
 
 use ix_trace_rs::trace;
-use quoin_evidence::monitoring::{
-    Fault, Retirement, Standing, SuiteSessions, collectable, suite_states,
-};
+use quoin_evidence::monitoring::{Fault, Standing, collectable, suite_state};
 use time::OffsetDateTime;
 
 const HOUR: i64 = 3_600;
@@ -102,44 +100,12 @@ impl Seen {
     }
 }
 
-/// What a signed inspection asks of a suite, with how many of its sessions there
-/// were then.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-enum Ask {
-    #[default]
-    Nothing,
-    /// It lists all but the oldest.
-    Part(usize),
-    /// It lists all.
-    Whole(usize),
-    /// It lists all, and a file of them changed since.
-    Changed(usize),
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Suite {
     sessions: Vec<Seen>,
-    ask: Ask,
 }
 
 impl Suite {
-    fn is_listed(&self, index: usize) -> bool {
-        match self.ask {
-            Ask::Nothing => false,
-            Ask::Part(count) => (1..count).contains(&index),
-            Ask::Whole(count) | Ask::Changed(count) => index < count,
-        }
-    }
-
-    /// A further session ends what a whole list asks for.
-    fn retirement(&self) -> Retirement {
-        match self.ask {
-            Ask::Whole(count) if count == self.sessions.len() => Retirement::Signed,
-            Ask::Changed(count) if count == self.sessions.len() => Retirement::Asked,
-            _ => Retirement::None,
-        }
-    }
-
     fn is_good(&self) -> bool {
         let all = &self.sessions;
         let newest = all
@@ -159,50 +125,21 @@ impl Suite {
                 .filter(|session| session.outcome == Kind::Violation)
                 .all(|violation| newest.end() > violation.end())
     }
-
-    fn reaches(&self) -> i64 {
-        self.sessions.iter().map(Seen::end).max().unwrap()
-    }
 }
 
 fn may_be_healthy(suites: &[Suite; 2]) -> bool {
-    let holding: Vec<&Suite> = suites
-        .iter()
-        .filter(|suite| !suite.sessions.is_empty())
-        .collect();
-    holding.iter().all(|suite| {
-        let has_successor = || {
-            holding.iter().any(|other| {
-                other.retirement() == Retirement::None
-                    && other.is_good()
-                    && other.reaches() > suite.reaches()
-            })
-        };
-        match suite.retirement() {
-            Retirement::None => suite.is_good(),
-            Retirement::Asked => suite.is_good() && has_successor(),
-            Retirement::Signed => has_successor(),
-        }
-    })
+    suites.iter().all(Suite::is_good)
 }
 
-fn sessions(suite: &Suite) -> SuiteSessions {
-    SuiteSessions {
-        sessions: suite.sessions.iter().map(Seen::standing).collect(),
-        retirement: suite.retirement(),
-    }
+fn standings(suite: &Suite) -> Vec<Standing> {
+    suite.sessions.iter().map(Seen::standing).collect()
 }
 
 /// What the code under test says.
 fn is_healthy(suites: &[Suite; 2]) -> bool {
-    let holding: Vec<SuiteSessions> = suites
+    suites
         .iter()
-        .filter(|suite| !suite.sessions.is_empty())
-        .map(sessions)
-        .collect();
-    suite_states(&holding)
-        .iter()
-        .all(|state| state.faults.is_empty())
+        .all(|suite| suite_state(&standings(suite)).faults.is_empty())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -231,12 +168,6 @@ enum Step {
     RemoveDocument,
     /// One attestation lists every violation that is open.
     Close,
-    /// One attestation lists every session and asks to retire the suite.
-    Retire,
-    /// One lists all but the oldest session and asks the same.
-    RetireInPart,
-    /// A file of a retired suite is written anew and says what it said.
-    Rewrite,
     Collect,
 }
 
@@ -246,9 +177,6 @@ fn steps() -> Vec<Step> {
         Step::DamageDocument,
         Step::RemoveDocument,
         Step::Close,
-        Step::Retire,
-        Step::RetireInPart,
-        Step::Rewrite,
         Step::Collect,
     ];
     for kind in [Kind::Pass, Kind::Neither, Kind::Violation] {
@@ -292,10 +220,6 @@ fn after(suites: &[Suite; 2], index: usize, step: Step, day: i64) -> Option<[Sui
                 .push(Seen::new(kind, recorded, (end - HOUR, end)));
         }
         Step::DamageRun | Step::DamageDocument | Step::RemoveDocument => {
-            let was_listed = suite.is_listed(suite.sessions.len().checked_sub(1)?);
-            if let (true, Ask::Whole(count)) = (was_listed, suite.ask) {
-                suite.ask = Ask::Changed(count);
-            }
             let last = suite.sessions.last_mut()?;
             last.is_accepted = false;
             if !matches!(step, Step::DamageRun) {
@@ -304,7 +228,7 @@ fn after(suites: &[Suite; 2], index: usize, step: Step, day: i64) -> Option<[Sui
             }
             // The attestation that lists the changed file closes nothing any
             // more, and it can list every violation of the suite.
-            if last.is_closed || was_listed {
+            if last.is_closed {
                 for session in &mut suite.sessions {
                     session.is_closed = false;
                 }
@@ -320,41 +244,13 @@ fn after(suites: &[Suite; 2], index: usize, step: Step, day: i64) -> Option<[Sui
             }
             closes.then_some(())?;
         }
-        Step::Retire => {
-            if suite.sessions.is_empty() || suite.retirement() == Retirement::Signed {
-                return None;
-            }
-            suite.ask = Ask::Whole(suite.sessions.len());
-            for session in &mut suite.sessions {
-                session.is_closed = session.outcome == Kind::Violation;
-            }
-        }
-        Step::RetireInPart => {
-            if suite.sessions.len() < 2 || suite.ask != Ask::Nothing {
-                return None;
-            }
-            suite.ask = Ask::Part(suite.sessions.len());
-            for session in suite.sessions.iter_mut().skip(1) {
-                session.is_closed = session.outcome == Kind::Violation;
-            }
-        }
-        Step::Rewrite => {
-            let Ask::Whole(count) = suite.ask else {
-                return None;
-            };
-            suite.ask = Ask::Changed(count);
-            for session in &mut suite.sessions {
-                session.is_closed = false;
-            }
-        }
         Step::Collect => {
-            let removed = collectable(&sessions(suite).sessions, suite.ask != Ask::Nothing);
-            // What an attestation lists stays.
+            let removed = collectable(&standings(suite));
             let kept: Vec<Seen> = suite
                 .sessions
                 .iter()
                 .enumerate()
-                .filter(|(index, _)| !removed.contains(index) || suite.is_listed(*index))
+                .filter(|(index, _)| !removed.contains(index))
                 .map(|(_, session)| *session)
                 .collect();
             if kept.len() == suite.sessions.len() {
@@ -405,17 +301,15 @@ fn tc_1555_040_every_short_history_gives_the_state_that_the_rule_gives() {
 }
 
 fn faults(suites: &[Suite]) -> Vec<Vec<(usize, Fault)>> {
-    let sessions: Vec<SuiteSessions> = suites.iter().map(sessions).collect();
-    suite_states(&sessions)
-        .into_iter()
-        .map(|state| state.faults.into_iter().collect())
+    suites
+        .iter()
+        .map(|suite| suite_state(&standings(suite)).faults.into_iter().collect())
         .collect()
 }
 
 fn suite(sessions: &[Seen]) -> Suite {
     Suite {
         sessions: sessions.to_vec(),
-        ask: Ask::Nothing,
     }
 }
 
@@ -518,76 +412,11 @@ fn tc_1555_043_a_violation_is_open_until_closed_and_then_needs_a_later_pass() {
     );
 }
 
-#[trace("FR-280-AC-29")]
-#[test]
-fn tc_1555_044_a_retired_suite_needs_another_that_reaches_further() {
-    use Kind::{Neither, Pass, Violation};
-    let retire = |sessions: &[Seen]| Suite {
-        ask: Ask::Whole(sessions.len()),
-        ..suite(sessions)
-    };
-    let retired = retire(&[over(Violation, 1, 1), over(Neither, 5, 5)]);
-    let behind = vec![(1, Fault::NothingFurther)];
-    let with = |other: Suite| faults(&[retired.clone(), other]);
-    assert_eq!(
-        faults(std::slice::from_ref(&retired)),
-        std::slice::from_ref(&behind)
-    );
-    assert_eq!(with(suite(&[over(Pass, 6, 6)])), [vec![], vec![]]);
-    assert_eq!(with(suite(&[over(Pass, 5, 6)])), [behind.clone(), vec![]]);
-    assert_eq!(with(suite(&[over(Pass, 4, 6)])), [behind.clone(), vec![]]);
-    assert_eq!(
-        with(suite(&[over(Neither, 6, 6)])),
-        [behind.clone(), vec![(0, Fault::NotAPass)]]
-    );
-    assert_eq!(
-        with(retire(&[over(Pass, 6, 6)])),
-        [behind, vec![(0, Fault::NothingFurther)]]
-    );
-}
-
-/// The reader cannot tell whether the suite is retired: it is healthy only when
-/// it would be so both ways.
-#[trace("FR-280-AC-29", "FR-185-AC-19")]
-#[test]
-fn tc_1555_046_a_suite_that_may_be_retired_counts_as_the_worse_of_both() {
-    use Kind::{Neither, Pass, Violation};
-    let asked = |sessions: &[Seen]| Suite {
-        ask: Ask::Changed(sessions.len()),
-        ..suite(sessions)
-    };
-    let good = asked(&[over(Pass, 5, 5)]);
-    let behind = vec![(0, Fault::NothingFurther)];
-    assert_eq!(
-        faults(std::slice::from_ref(&good)),
-        std::slice::from_ref(&behind)
-    );
-    let further = suite(&[over(Pass, 6, 6)]);
-    assert_eq!(faults(&[good.clone(), further.clone()]), [vec![], vec![]]);
-    let level = suite(&[over(Pass, 5, 6)]);
-    assert_eq!(faults(&[good.clone(), level]), [behind.clone(), vec![]]);
-    // It is no successor of another one either.
-    let retired = Suite {
-        ask: Ask::Whole(1),
-        ..suite(&[over(Neither, 1, 1)])
-    };
-    assert_eq!(faults(&[retired, good]), [behind.clone(), behind]);
-    // Its own faults stay.
-    for (kind, fault) in [
-        (Violation, Fault::OpenViolation),
-        (Neither, Fault::NotAPass),
-    ] {
-        let bad = asked(&[over(kind, 5, 5)]);
-        let found = faults(&[bad, further.clone()]);
-        assert_eq!(found, [vec![(0, fault)], vec![]], "{kind:?}");
-    }
-}
-
 #[trace("FR-280-AC-22")]
 #[test]
 fn tc_1555_045_collection_keeps_what_decides_the_state() {
     use Kind::{Neither, Pass, Violation};
-    let removed = |all: &[Seen]| collectable(&sessions(&suite(all)).sessions, false);
+    let removed = |all: &[Seen]| collectable(&standings(&suite(all)));
     let all = [
         over(Pass, 1, 1),
         over(Violation, 2, 2),
@@ -596,11 +425,6 @@ fn tc_1555_045_collection_keeps_what_decides_the_state() {
         over(Pass, 4, 5),
     ];
     assert_eq!(removed(&all), BTreeSet::from([0, 3]));
-    assert_eq!(
-        collectable(&sessions(&suite(&all)).sessions, true),
-        BTreeSet::new(),
-        "an inspection asks to retire the suite"
-    );
     let mut damaged = all;
     damaged[0].is_accepted = false;
     assert_eq!(removed(&damaged), BTreeSet::new());

@@ -12,10 +12,8 @@ use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Closing, Inspected, Introduced, Listed, MonitoringReport, StoredSessions, asks_to_retire,
-    judge_sessions, listed_sessions,
+    Closing, Introduced, MonitoringReport, StoredSessions, judge_sessions, listed_sessions,
 };
-use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR};
 use quoin_evidence::qualify::manual::{AdmittedInspection, InspectedTarget};
 
 use crate::analysis_evidence::{HostInputs, git, measured_head};
@@ -80,7 +78,7 @@ pub(crate) fn judge(
         return Ok(None);
     }
     let closings = closings(repo, stored, inspections);
-    judge_sessions(stored, Inspected::Judged(&closings), known)
+    judge_sessions(stored, &closings, known)
         .map(Some)
         .map_err(|stop| stop.to_string())
 }
@@ -100,29 +98,21 @@ fn closings(
             let Some(listed) = listed_sessions(target, stored) else {
                 continue;
             };
-            let introduced = introduced(
-                repo,
-                stored,
-                admitted.signed.commit.as_deref(),
-                target,
-                &listed,
-            );
+            let introduced = introduced(repo, stored, admitted.signed.commit.as_deref(), target);
             closings.extend(Closing::new(admitted, index, listed, &introduced));
         }
     }
     closings
 }
 
-/// What the introducing commit says: its time, which documents of listed runs
-/// it did not hold, and for a target that asks to retire a suite, the session
-/// files that it held of the suites the target lists.
-#[implements("FR-280-AC-20", "FR-280-AC-29")]
+/// What the introducing commit says: its time, and which documents of listed
+/// runs it did not hold.
+#[implements("FR-280-AC-20")]
 fn introduced(
     repo: &str,
     stored: &StoredSessions,
     commit: Option<&str>,
     target: &InspectedTarget,
-    listed: &Listed,
 ) -> Introduced {
     let Some(commit) = commit else {
         return Introduced::default();
@@ -147,50 +137,7 @@ fn introduced(
                 .is_ok_and(|output| !output.status.success())
         })
         .collect();
-    let held = asks_to_retire(target)
-        .then(|| held(repo, stored, commit, listed))
-        .flatten();
-    Introduced { at, missing, held }
-}
-
-/// The session files that `commit` holds of the suites of the listed files.
-/// `None` when git cannot say it.
-fn held(
-    repo: &str,
-    stored: &StoredSessions,
-    commit: &str,
-    listed: &Listed,
-) -> Option<BTreeSet<String>> {
-    let directories: BTreeSet<String> = listed
-        .files
-        .iter()
-        .filter_map(|file| file.split('/').nth(1))
-        .flat_map(|suite| {
-            [RUNS_DIR, ANALYSIS_REPORTS_DIR].map(|family| format!("{STORE}/{family}/{suite}/"))
-        })
-        .collect();
-    let mut arguments = vec!["ls-tree", "-z", "--name-only", commit, "--"];
-    arguments.extend(directories.iter().map(String::as_str));
-    let output = git(repo, &arguments).ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let names = String::from_utf8(output.stdout).ok()?;
-    // What lies in the suite now and is no session was none then.
-    let is_other = |file: &str| {
-        let file = file
-            .strip_prefix(STORE)
-            .and_then(|file| file.strip_prefix('/'));
-        file.is_some_and(|file| stored.other_files.iter().any(|other| other == file))
-    };
-    Some(
-        names
-            .split('\0')
-            .filter(|file| std::path::Path::new(file).extension() == Some("json".as_ref()))
-            .filter(|file| !is_other(file))
-            .map(str::to_owned)
-            .collect(),
-    )
+    Introduced { at, missing }
 }
 
 /// Take the closing targets out of what qualifies an act: closing a violation
