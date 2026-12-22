@@ -21,7 +21,7 @@ relationships:
 ## Description
 
 Contract IR produces the per-criterion coverage-state records owned by FR-071.
-When `quoin assurance --formalization-records <FILE>` is supplied, Quoin SHALL
+When `dossier assurance --formalization-records <FILE>` is supplied, Dossier SHALL
 consume the file's top-level JSON array of FR-071 record values, validate those
 values against FR-071, and present them under their owning requirements. The
 file is transport for the existing FR-071 records; Quoin SHALL NOT produce,
@@ -39,10 +39,10 @@ wrap, or define a local record protocol.
 
 ## Outputs
 
-- When the file is supplied, `quoin assurance` presents each matched FR-071
+- When the file is supplied, `dossier assurance` presents each matched FR-071
   record under its owning requirement. Quoin does not produce or modify the
   record value.
-- When the file is not supplied, `quoin assurance` does not display
+- When the file is not supplied, `dossier assurance` does not display
   FR-071-based formalization records.
 - A record in state `eligible`, `authored`, `unknown`, `unavailable`, or
   `not-applicable` is shown as a gap. Records in other valid states are shown
@@ -52,7 +52,7 @@ wrap, or define a local record protocol.
   `approved` or `analysed` SHALL NOT route an FR-071 gap state into the evidence
   view.
 - For an FR-204 item in state `draft` matched to an FR-071 `authored` record,
-  `quoin assurance` shows the derived draft reason from FR-204 beside the gap.
+  `dossier assurance` shows the derived draft reason from FR-204 beside the gap.
 - `criterion_id` SHALL preserve the exact Quire-authored identity from FR-071:
   `obligation_declaration`, `scoped_document`, and `criterion_id`. Quoin SHALL
   obtain those components directly from the authoritative Quire coverage row's
@@ -149,15 +149,15 @@ wrap, or define a local record protocol.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-205-AC-1 | Given a file with exactly one valid FR-071 record for each selected Quire criterion, `quoin assurance --formalization-records <FILE>` presents each matched record under its owning requirement without changing the record value. | Test |
-| FR-205-AC-2 | Given a valid FR-071 record in a formalization state other than `eligible`, `authored`, `unknown`, `unavailable`, or `not-applicable`, `quoin assurance` presents the supplied state and any required reason in the separate formalization evidence view without deriving a replacement state from FR-204 or FR-153. | Test |
-| FR-205-AC-3 | Given a Quire criterion whose FR-204 item state is `draft` and a matched FR-071 record in state `authored`, `quoin assurance` shows a gap with the FR-204 draft reason; the supplied FR-071 record remains unchanged and has no `reason` member. | Test |
-| FR-205-AC-4 | Given a Quire criterion whose FR-204 item state is `none` and a matched FR-071 record in state `eligible` or justified `not-applicable`, `quoin assurance` shows a gap; `not-applicable` retains its required FR-071 reason. | Test |
+| FR-205-AC-1 | Given a file with exactly one valid FR-071 record for each selected Quire criterion, `dossier assurance --formalization-records <FILE>` presents each matched record under its owning requirement without changing the record value. | Test |
+| FR-205-AC-2 | Given a valid FR-071 record in a formalization state other than `eligible`, `authored`, `unknown`, `unavailable`, or `not-applicable`, `dossier assurance` presents the supplied state and any required reason in the separate formalization evidence view without deriving a replacement state from FR-204 or FR-153. | Test |
+| FR-205-AC-3 | Given a Quire criterion whose FR-204 item state is `draft` and a matched FR-071 record in state `authored`, `dossier assurance` shows a gap with the FR-204 draft reason; the supplied FR-071 record remains unchanged and has no `reason` member. | Test |
+| FR-205-AC-4 | Given a Quire criterion whose FR-204 item state is `none` and a matched FR-071 record in state `eligible` or justified `not-applicable`, `dossier assurance` shows a gap; `not-applicable` retains its required FR-071 reason. | Test |
 | FR-205-AC-5 | Given a corpus and obligations with or without formalization evidence, every obligation has identical coverage credit in `quoin matrix`; formalization evidence alone grants no credit to Test, Analysis, or Inspection obligations. | Test |
 | FR-205-AC-6 | Given a supplied `--formalization-records` file with malformed JSON, a record that violates FR-071 (including its state-dependent `reason` or `clause_address` rule), an FR-204 `none`/`draft` state mismatch, a missing/duplicate/extra criterion record, or a record that cannot be joined to the Quire inventory, Quoin rejects the input and presents no formalization records. | Test |
-| FR-205-AC-7 | Given a record in state `eligible`, `authored`, `unknown`, `unavailable`, or `not-applicable` and an FR-204 item state `approved` or `analysed`, `quoin assurance` still renders the record as a gap and does not route it into formalization evidence. | Test |
+| FR-205-AC-7 | Given a record in state `eligible`, `authored`, `unknown`, `unavailable`, or `not-applicable` and an FR-204 item state `approved` or `analysed`, `dossier assurance` still renders the record as a gap and does not route it into formalization evidence. | Test |
 | FR-205-AC-8 | Given two Quire coverage rows whose `source`, `document`, or `id` differs, the input records join only by their full `(obligation_declaration, scoped_document, criterion_id)` tuples, even when flattened labels collide. | Test |
 | FR-205-AC-9 | Given a record with a clause address, the address contains the FR-071 package identity, criterion identity, clause id, and source span; the span preserves FR-012 `SourceIdentity`, including source-document identity and revision, while the address contains no requirement revision, statement hash, digest, or file hash. | Test |
 | FR-205-AC-10 | Given a consumed record, Quoin enforces FR-071's state-dependent `clause_address` and `reason` presence rules, including non-empty reasons for `rejected`, `inconclusive`, `unknown`, `unavailable`, and `not-applicable`. | Test |
 | FR-205-AC-11 | Given a consumed record with an evidence envelope, Quoin validates and preserves the shared Engineering Assurance FR-004/FR-009 value; it does not define, produce, or serialize a parallel envelope shape. | Test |
-| FR-205-AC-12 | Given `quoin assurance --help` is requested, the help output lists `--formalization-records <FILE>` in the native command's option list, matching the option accepted by `quoin assurance`. | Test |
+| FR-205-AC-12 | Given `dossier assurance --help` is requested, the help output lists `--formalization-records <FILE>` in the native command's option list, matching the option accepted by `dossier assurance`. | Test |

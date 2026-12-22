@@ -1,6 +1,6 @@
 ---
 id: FR-060
-title: "Operational evidence intake, clocked discharge, and reporting"
+title: "Operational evidence intake, clocked discharge, and projection"
 type: FR
 relationships:
   - target: "ix://agent-ix/quoin/US-016"
@@ -13,7 +13,7 @@ relationships:
     type: "requires"
 ---
 
-# FR-060: Operational evidence intake, clocked discharge, and reporting
+# FR-060: Operational evidence intake, clocked discharge, and projection
 
 ## Description
 
@@ -27,8 +27,8 @@ When an obligation declares `operational_with_clock`, Quoin SHALL discharge it o
 from a scope-matched exercise whose retained clock state demonstrates completion
 within the declared deadline.
 
-When a report includes operational evidence, `quoin report` SHALL render the record
-under claims, evidence, counterevidence, gaps, owner, and action.
+Quoin SHALL project claims, evidence, counterevidence, gaps, owner, and action
+for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-060).
 
 ## Inputs
 
@@ -45,7 +45,7 @@ under claims, evidence, counterevidence, gaps, owner, and action.
 
 - One canonical standing-capability or exercise entry, or an actionable refusal
 - An explicit discharge, non-discharge, or gap for a clocked obligation
-- Human and canonical-JSON report views derived from the same report object
+- A deterministically ordered typed report projection for consumers
 
 ## Behavior
 
@@ -75,12 +75,6 @@ under claims, evidence, counterevidence, gaps, owner, and action.
   queryable evidence.
 - When Quoin reads an exercise with clock status `missed` or `open`,
   Quoin SHALL preserve it as queryable evidence.
-- When a standing capability is `available`, `quoin report` SHALL label it as
-  evidence that the control exists, but SHALL NOT label it as evidence that the
-  control was exercised.
-- When a standing capability is `unavailable`, `unknown`, or `not_applicable`,
-  `quoin report` SHALL render that state as counterevidence or a gap rather than a
-  claim that the control exists.
 - Quoin SHALL derive clock status from the retained timestamps and `observed_at` and
   refuse any producer-supplied status that disagrees with that derivation.
 - Quoin SHALL discharge a clocked obligation only when control kind, subject, scope,
@@ -88,14 +82,6 @@ under claims, evidence, counterevidence, gaps, owner, and action.
   obligation's exact clock condition, the exercise outcome is `succeeded`, and its
   clock completion timestamp falls within that condition. Quoin SHALL derive this
   result without trusting the producer's status label.
-- When a clocked exercise is failed, partial, aborted, missed, or open,
-  `quoin report` SHALL render the outcome as counterevidence or a gap.
-- When rendering operational evidence, `quoin report` SHALL preserve the record's
-  declared gaps, owner, and actions as separate sections.
-- `quoin report` SHALL NOT compute or display an overall trust, confidence, or
-  quality score from operational evidence.
-- Human and canonical JSON output SHALL derive from the same deterministically
-  ordered report object.
 - A Rust consumer of the Markdown report MAY supply a renderer for the
   operational section. The renderer SHALL receive the ordered operational
   entries from the report object. Quoin SHALL render the other sections
@@ -112,9 +98,6 @@ under claims, evidence, counterevidence, gaps, owner, and action.
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
-| FR-060-AC-8 | The report renders only available capabilities and succeeded, clock-satisfying exercises as their distinct claims and evidence; unavailable, unknown, not-applicable, adverse-outcome, missed, or open states render as counterevidence or gaps beside owner and actions. | Test |
-| FR-060-AC-9 | Neither human nor JSON output contains an aggregate trust, confidence, or quality score derived from operational records. | Test |
-| FR-060-AC-10 | Re-rendering an unchanged store is byte-identical, and human and JSON views expose the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
 
 ## Constraints

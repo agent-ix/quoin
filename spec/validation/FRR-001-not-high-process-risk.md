@@ -73,9 +73,9 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-044
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-045
+  - target: ix://agent-ix/dossier/FR-045
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-047
+  - target: ix://agent-ix/dossier/FR-047
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-048
     type: rates_feature
@@ -183,7 +183,7 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-132
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-136
+  - target: ix://agent-ix/dossier/FR-136
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-137
     type: rates_feature
@@ -191,23 +191,23 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-139
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-140
+  - target: ix://agent-ix/dossier/FR-140
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-141
+  - target: ix://agent-ix/dossier/FR-141
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-142
+  - target: ix://agent-ix/dossier/FR-142
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-143
+  - target: ix://agent-ix/dossier/FR-143
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-144
+  - target: ix://agent-ix/dossier/FR-144
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-145
+  - target: ix://agent-ix/dossier/FR-145
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-146
+  - target: ix://agent-ix/dossier/FR-146
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-147
+  - target: ix://agent-ix/dossier/FR-147
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-148
+  - target: ix://agent-ix/dossier/FR-148
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-149
     type: rates_feature
@@ -215,43 +215,43 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-151
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-154
+  - target: ix://agent-ix/dossier/FR-154
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-155
+  - target: ix://agent-ix/dossier/FR-155
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-156
+  - target: ix://agent-ix/dossier/FR-156
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-160
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-161
+  - target: ix://agent-ix/dossier/FR-161
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-162
+  - target: ix://agent-ix/dossier/FR-162
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-163
+  - target: ix://agent-ix/dossier/FR-163
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-165
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-166
+  - target: ix://agent-ix/dossier/FR-166
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-167
+  - target: ix://agent-ix/dossier/FR-167
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-168
+  - target: ix://agent-ix/dossier/FR-168
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-169
+  - target: ix://agent-ix/dossier/FR-169
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-170
+  - target: ix://agent-ix/dossier/FR-170
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-171
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-172
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-173
+  - target: ix://agent-ix/dossier/FR-173
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-180
+  - target: ix://agent-ix/dossier/FR-180
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-181
+  - target: ix://agent-ix/dossier/FR-181
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-182
+  - target: ix://agent-ix/dossier/FR-182
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-184
     type: rates_feature
@@ -259,25 +259,25 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-189
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-191
+  - target: ix://agent-ix/dossier/FR-191
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-192
+  - target: ix://agent-ix/dossier/FR-192
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-193
+  - target: ix://agent-ix/dossier/FR-193
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-195
+  - target: ix://agent-ix/dossier/FR-195
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-197
+  - target: ix://agent-ix/dossier/FR-197
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-198
+  - target: ix://agent-ix/dossier/FR-198
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-199
+  - target: ix://agent-ix/dossier/FR-199
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-200
+  - target: ix://agent-ix/dossier/FR-200
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-201
+  - target: ix://agent-ix/dossier/FR-201
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-202
+  - target: ix://agent-ix/dossier/FR-202
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-204
     type: rates_feature
@@ -285,7 +285,7 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-206
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-207
+  - target: ix://agent-ix/dossier/FR-207
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-209
     type: rates_feature
@@ -293,41 +293,41 @@ relationships:
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-212
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-213
+  - target: ix://agent-ix/dossier/FR-213
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-215
+  - target: ix://agent-ix/dossier/FR-215
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-216
+  - target: ix://agent-ix/dossier/FR-216
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-219
+  - target: ix://agent-ix/dossier/FR-219
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-220
+  - target: ix://agent-ix/dossier/FR-220
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-221
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-222
+  - target: ix://agent-ix/dossier/FR-222
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-223
+  - target: ix://agent-ix/dossier/FR-223
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-224
+  - target: ix://agent-ix/dossier/FR-224
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-226
+  - target: ix://agent-ix/dossier/FR-226
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-227
+  - target: ix://agent-ix/dossier/FR-227
     type: rates_feature
   - target: ix://agent-ix/quoin/FR-228
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-229
+  - target: ix://agent-ix/dossier/FR-229
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-230
+  - target: ix://agent-ix/dossier/FR-230
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-231
+  - target: ix://agent-ix/dossier/FR-231
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-232
+  - target: ix://agent-ix/dossier/FR-232
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-233
+  - target: ix://agent-ix/dossier/FR-233
     type: rates_feature
-  - target: ix://agent-ix/quoin/FR-234
+  - target: ix://agent-ix/dossier/FR-234
     type: rates_feature
 ---
 # Quoin features that do not make false assurance claims

@@ -9,6 +9,10 @@ If this plugin is not initialized or an Agent IX command fails, read [the quoin 
 
 Analyze a component's specification and implementation to generate security compliance traceability for the selected source profile. Map only clauses the profile evaluation reports as binding.
 
+Install Dossier for source-profile evaluation. Quoin supplies the authoring
+catalog for the resulting control records. See the
+[v0.47.0 migration note](../../docs/release-notes/v0.47.0.md).
+
 ## Sources
 
 Apply the clause sets named by the selected source profile whose evaluation is available; applicability comes only from that evaluation.
@@ -23,7 +27,7 @@ Apply the clause sets named by the selected source profile whose evaluation is a
 ## Process
 
 1. **Evaluate the selected profile before mapping.** Applicability comes only from this evaluation, so it runs first.
-   - Run `quoin profile evaluate --out-dir <tmp>` and use only the resulting `source-profile-evaluation-v1` document to decide applicability. Do not independently recompute applicability.
+   - Run `dossier profile evaluate --out-dir <tmp>` and use only the resulting `source-profile-evaluation-v1` document to decide applicability. Do not independently recompute applicability.
    - If there is no `.ix/source-profile.yaml`, report that no profile is selected and that the repository must supply that selection file, and stop before mapping. Name the defaults `web-app-baseline`, `data-platform-baseline`, and `minimal`; do not imply they are currently shipped or selectable unless their profile artifacts are present, and never default to all sources.
    - Do not write or change `.ix/source-profile.yaml` or any `context` value; the repository supplies profile selection and product facts.
    - If evaluation exits nonzero, emits no document, or emits a document that fails schema validation, report the failure and stop without mapping or authoring controls/exclusions.

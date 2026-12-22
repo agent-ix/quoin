@@ -355,7 +355,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-24 | An obligation with a `missing-run` and a `failed-run` `stale-evidence` finding lists both in `evidence_detail.findings`, `failed-run` first, whatever order `audit.findings` supplies them, and is `stale`. | Test |
 | FR-115-AC-25 | Two `matrix.build` calls over one fixture that differ only in whether the `stale-evidence` findings carry `cause` produce identical `evidence_status` values, `summary` text, `bindings` lists and `unevaluated` lists. | Test |
 | FR-115-AC-26 | `quoin matrix` adds an in-memory binding for each `traceId` on the latest retained run entries that names an id in the selected coverage population, merging symbols into an existing `(obligation, suite)` binding while preserving its lineage. Unknown trace ids are ignored; no binding or run record is written or changed, and `quoin evidence audit` continues to use only the persisted graph. | Test |
-| FR-115-AC-27 | `matrix.build` accepts requests up to its documented hard ceiling below the core transport ceiling. `quoin matrix` defaults to 64 MiB, checks the serialized request before invoking the core, and accepts a positive `--max-request-bytes` override (which takes precedence over `quoin.matrix_max_request_bytes`); matrix-backed `quoin dossier` sources use the same configured limit. An over-limit refusal names the observed size and selected limit, gives the config key and repeatable `--module` scoped alternative, and mentions `--max-request-bytes` only when the invoking command provides that flag. Help documents the default, hard ceiling, override and config key. Hand-written sizes immediately below and above a limit respectively pass and refuse; an override raises the selected limit. | Test |
+| FR-115-AC-27 | `matrix.build` accepts requests up to its documented hard ceiling below the core transport ceiling. `quoin matrix` defaults to 64 MiB, checks the serialized request before invoking the core, and accepts a positive `--max-request-bytes` override (which takes precedence over `quoin.matrix_max_request_bytes`); matrix-backed Dossier sources use the same configured limit. An over-limit refusal names the observed size and selected limit, gives the config key and repeatable `--module` scoped alternative, and mentions `--max-request-bytes` only when the invoking command provides that flag. Help documents the default, hard ceiling, override and config key. Hand-written sizes immediately below and above a limit respectively pass and refuse; an override raises the selected limit. | Test |
 | FR-115-AC-28 | Before matrix assembly, `quoin matrix` writes one concise progress line to stderr so a long run is distinguishable from a hang; the matrix payload remains on stdout unchanged. | Test |
 | FR-115-AC-29 | Over a repository holding requirement-typed documents under `skills/`, `docs/` and `tests/fixtures/` as well as under `spec/`, `quoin matrix --json` lists only the requirements of the documents under `spec/`. | Test |
 
@@ -371,7 +371,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   its own repin into quoin — see CR-001).
 - **Downstream**: [FR-021](./FR-021-launch-ix-flow-runs.md), narrowed by this
   FR to `review` and `to-plan` only (see its own CR note);
-  [FR-167](./FR-167-release-snapshot-format.md), which projects
+  [FR-167](ix://agent-ix/dossier/FR-167), which projects
   `evidence_detail.findings`, `cause` included, into `open_findings`.
 
 > **CR-001 (2026-09-27, PLAT-1080):** quoin depends on quire-rs by git revision in `Cargo.toml`

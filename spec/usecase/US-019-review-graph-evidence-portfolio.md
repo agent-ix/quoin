@@ -51,7 +51,7 @@ Quire command, or repository producer and computes no cross-repository score.
 ## Dependencies (Contextual)
 
 Upstream: [FR-044](../functional/FR-044-plan-governed-measurements.md),
-[FR-045](../functional/FR-045-portfolio-measurement-report.md), and
+[FR-045](ix://agent-ix/dossier/FR-045), and
 FR-062 (`agent-ix/quoin#152`). Producer
 contracts are `agent-ix/quire-rs` FR-067/068 and `agent-ix/quire-code-rs`
 FR-011/012.

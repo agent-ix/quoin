@@ -55,8 +55,8 @@ overlay gets the same results, and no export, dossier or commit can carry it.
 - `check` SHALL NOT print any title or text.
 - Every failure message SHALL name clause ids and set keys only, never overlay
   title or text.
-- `quoin discharge`, `quoin discharge --rmm`, `quoin profile evaluate`,
-  `quoin dossier generate`, dossier export and every evidence or record writer
+- `dossier discharge`, `dossier discharge --rmm`, `dossier profile evaluate`,
+  `dossier generate`, dossier export and every evidence or record writer
   SHALL NOT read an overlay.
 - Quoin SHALL NOT write an overlay anywhere other than the user config root path
   above.

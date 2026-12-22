@@ -11,15 +11,15 @@ relationships:
     type: "extends"
   - target: "ix://agent-ix/quoin/FR-041"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-142"
+  - target: "ix://agent-ix/dossier/FR-142"
     type: "references"
-  - target: "ix://agent-ix/quoin/FR-144"
+  - target: "ix://agent-ix/dossier/FR-144"
     type: "references"
   - target: "ix://agent-ix/engineering-assurance/FR-038"
     type: "references"
   - target: "ix://agent-ix/engineering-assurance/FR-039"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/NFR-030"
+  - target: "ix://agent-ix/dossier/NFR-030"
     type: "references"
 ---
 
@@ -153,4 +153,4 @@ traceable to the policy that produced it.
 ## Dependencies
 
 - **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md), [FR-034](./FR-034-finding-shaped-evidence.md), [FR-041](./FR-041-sbom-inventory-evidence.md); `ix://agent-ix/engineering-assurance/FR-038` and `FR-039` produce the SBOM.
-- **Downstream**: [FR-142](./FR-142-advisory-join-onto-soup-records.md), [FR-144](./FR-144-soup-report.md)
+- **Downstream**: [FR-142](ix://agent-ix/dossier/FR-142), [FR-144](ix://agent-ix/dossier/FR-144)

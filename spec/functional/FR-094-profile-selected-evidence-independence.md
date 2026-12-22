@@ -34,7 +34,7 @@ in the assessment and prevents satisfaction only when the profile selected that 
 `quoin evidence record --lineage` transcribes the lineage JSON and assigns it to every
 binding created by that run. The values are facts supplied by the caller, not a Quoin
 verdict. `quoin evidence audit --independence-policy` opens an obligation whose selected
-separation is absent. `quoin assurance --independence-policy` renders successful and
+separation is absent. `dossier assurance --independence-policy` renders successful and
 insufficient assessments as context; a successful separation assessment does not itself
 make a claim supported.
 

@@ -89,4 +89,4 @@ self-test runner does not invoke external tools.
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) defines canonical retained run records; [PLAT-1641](https://linear.app/agent-ix/issue/PLAT-1641) owns the external-tools configuration index consumed by the cross-repository validation-kit follow-up.
-- **Downstream**: [FR-217](./FR-217-validation-report.md) consumes retained run records.
+- **Downstream**: [FR-217](ix://agent-ix/dossier/FR-217) consumes retained run records.

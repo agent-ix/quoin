@@ -1,31 +1,22 @@
 ---
 title: Capture release evidence
 type: how-to
-description: Build a release snapshot and export retained test evidence for review.
+description: Export retained test evidence for a release review.
 ---
 
 # Capture release evidence
 
-From the project root, combine the release inputs into a snapshot and export a retained test run as an in-toto statement.
+From the project root, use Quoin v0.47.0 to export a retained test run as an in-toto statement.
 
 ## Before you start
 
-You need Quoin, Quire CLI, Engineering Assurance, and:
+You need Quoin, a committed Git project, a suite registry, a recorded run,
+and a signed execution-provenance file from your release workflow.
+Engineering Assurance supplies the optional release-history input. Dossier
+assembles the release snapshot from that history. See the
+[v0.47.0 migration note](release-notes/v0.47.0.md).
 
-- A committed Git project with a `spec/soup/` directory.
-- A clause-binding report, here `binding.json`.
-- A suite registry and a recorded run, for the export.
-- A signed execution-provenance file from your release workflow, for the export.
-
-Follow these steps:
-
-1. Write the release history.
-2. Write the release snapshot.
-3. Declare the suites and record a run.
-4. Prepare the export inputs.
-5. Export the test result.
-
-## Write the release history
+## Prepare release history for a snapshot
 
 Run `mkdir -p build`, then save this request as `build/release-history-request.json`. Set `repository` to the absolute path of your project and `baseline_commit` to a full commit id. `previous_release_tag` is `null` for a first release.
 
@@ -45,20 +36,6 @@ Engineering Assurance writes the history to standard output:
 engineering-assurance release-history --request - \
   < build/release-history-request.json > build/release-history.json
 ```
-
-## Write the snapshot
-
-```sh
-quoin release snapshot \
-  --repo . \
-  --baseline-commit 0123456789abcdef0123456789abcdef01234567 \
-  --history build/release-history.json \
-  --binding binding.json \
-  --as-of 2026-11-25T00:00:00Z \
-  --out build/release-snapshot.json
-```
-
-The snapshot records the supplied inputs and the evidence state Quoin reads. The command runs no Git operations and refuses an existing output path.
 
 ## Declare the suites and record a run
 
@@ -110,7 +87,7 @@ The execution-provenance file is a Sigstore bundle in JSON. Your release workflo
 - `predicateType`: `application/vnd.agent-ix.execution-provenance.v2+json`.
 - `predicate`: the object below.
 
-In the release job, Quoin writes the predicate from the matrix and the run record. `quoin evidence release-provenance` is in no release yet: use Quoin built from main, or the next release. Omit `--record` when the job produced no run:
+In the release job, Quoin writes the predicate from the matrix and the run record. Omit `--record` when the job produced no run.
 
 ```sh
 quoin matrix --repo . --json > build/matrix.json
@@ -167,4 +144,4 @@ The command prints `Exported in-toto Test Result statement to build/test-result.
 
 ## Result
 
-The snapshot is written to the requested path. The export is an unsigned in-toto Test Result statement for the supplied subjects, with a `result` of `PASSED`, `WARNED` or `FAILED`. A criterion whose bound suite has no run in the bundle is listed in `failedTests`.
+The export is an unsigned in-toto Test Result statement for the supplied subjects, with a `result` of `PASSED`, `WARNED` or `FAILED`. A criterion whose bound suite has no run in the bundle is listed in `failedTests`.

@@ -5,11 +5,11 @@ type: FR
 relationships:
   - target: "ix://agent-ix/quire-rs/FR-101"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-135"
+  - target: "ix://agent-ix/dossier/FR-135"
     type: "extends"
-  - target: "ix://agent-ix/quoin/FR-140"
+  - target: "ix://agent-ix/dossier/FR-140"
     type: "extends"
-  - target: "ix://agent-ix/quoin/FR-181"
+  - target: "ix://agent-ix/dossier/FR-181"
     type: "references"
 ---
 
@@ -25,7 +25,7 @@ places, and in neither does a crosswalk change any clause's state.
    installed modules from the engine's `crosswalk_index`, each with its from and
    to clause, its relation in its own vocabulary, its origin, and its resolution
    (`available`, `unavailable`, `unknown-clause`) from `resolve_crosswalk_set`.
-2. `quoin discharge --rmm` and `--rmm --pack` gain a **Related clauses** section
+2. `dossier discharge --rmm` and `--rmm --pack` gain a **Related clauses** section
    after each matrix. For each clause of that matrix that has crosswalk entries
    into another set evaluated in the same run, it lists the related clause, the
    relation, the origin, and the related clause's own Compliance value from its
@@ -78,5 +78,5 @@ real publication name, clause identifier or mapping appears in the repository.
 
 ## Dependencies
 
-- **Upstream**: quire-rs FR-101 (`crosswalk_index`, `resolve_crosswalk_set`); [FR-135](./FR-135-requirements-mapping-matrix-view.md); [FR-140](./FR-140-pack-requirements-mapping-report.md).
-- **Downstream**: [FR-195](./FR-195-dossier-rmm-content.md) may render the same section in `DOS-RMM`; not required here.
+- **Upstream**: quire-rs FR-101 (`crosswalk_index`, `resolve_crosswalk_set`); [FR-135](ix://agent-ix/dossier/FR-135); [FR-140](ix://agent-ix/dossier/FR-140).
+- **Downstream**: [FR-195](ix://agent-ix/dossier/FR-195) may render the same section in `DOS-RMM`; not required here.

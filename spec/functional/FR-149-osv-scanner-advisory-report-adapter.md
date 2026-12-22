@@ -11,7 +11,7 @@ relationships:
     type: "extends"
   - target: "ix://agent-ix/quoin/FR-041"
     type: "references"
-  - target: "ix://agent-ix/quoin/FR-142"
+  - target: "ix://agent-ix/dossier/FR-142"
     type: "references"
   - target: "ix://agent-ix/engineering-assurance/FR-044"
     type: "depends_on"
@@ -26,7 +26,7 @@ public advisory databases, chosen by the owner and run through `producer-execute
 `ix://agent-ix/engineering-assurance/FR-044`. Its JSON report reaches quoin as a finding-shaped evidence
 adapter of the FR-033 registry, beside `sarif`, `cargo-audit` and `cargo-deny`, and is retained as a FR-034
 `FindingRecord`. The adapter is pure over text: it runs no scanner, reads no SBOM and fetches no database
-(FR-033). The join onto `soup_record` entries is [FR-142](./FR-142-advisory-join-onto-soup-records.md).
+(FR-033). The join onto `soup_record` entries is [FR-142](ix://agent-ix/dossier/FR-142).
 
 ### Adapter boundary
 
@@ -147,4 +147,4 @@ terms are as recorded in `ix://agent-ix/engineering-assurance/FR-044` and are no
 ## Dependencies
 
 - **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md), [FR-034](./FR-034-finding-shaped-evidence.md); [engineering-assurance FR-044](ix://agent-ix/engineering-assurance/FR-044) produces the report and [FR-029](ix://agent-ix/engineering-assurance/FR-029) its result.
-- **Downstream**: [FR-142](./FR-142-advisory-join-onto-soup-records.md), [FR-144](./FR-144-soup-report.md)
+- **Downstream**: [FR-142](ix://agent-ix/dossier/FR-142), [FR-144](ix://agent-ix/dossier/FR-144)

@@ -5,7 +5,7 @@ type: IT
 relationships:
   - target: "ix://agent-ix/quoin/FR-030"
     type: "verifies"
-  - target: "ix://agent-ix/quoin/FR-191"
+  - target: "ix://agent-ix/dossier/FR-191"
     type: "verifies"
 ---
 
@@ -22,8 +22,9 @@ known gaps. Later journey cases can use the same runner and evidence format.
 
 Quire parses a requirement, Quoin retains a run against that requirement,
 Dossier generates the software requirements document, and Engineering
-Assurance inventories its content identity. At this release pair, Dossier
-is the `quoin dossier` command in the Quoin release.
+Assurance inventories its content identity. The pinned replay uses
+the `quoin dossier` command in Quoin 0.43.0. The [v0.47.0 migration note](../../docs/release-notes/v0.47.0.md)
+describes the standalone Dossier entry point for newer stacks.
 
 ## Preconditions
 

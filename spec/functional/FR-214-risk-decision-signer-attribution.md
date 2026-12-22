@@ -3,11 +3,11 @@ id: FR-214
 title: "Risk decision attribution: resolve the signer of the commit that last set each decision"
 type: FR
 relationships:
-  - target: "ix://agent-ix/quoin/FR-145"
+  - target: "ix://agent-ix/dossier/FR-145"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-136"
+  - target: "ix://agent-ix/dossier/FR-136"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-163"
+  - target: "ix://agent-ix/dossier/FR-163"
     type: "depends_on"
   - target: "ix://agent-ix/spec-objects-safety/FR-103"
     type: "depends_on"
@@ -22,14 +22,14 @@ relationships:
 ## Description
 
 Tracked by Linear PLAT-1815. A residual-risk, benefit-risk or overall-evaluation record names its decider as typed text
-(`Decided by`), which anyone can type. As [FR-136](./FR-136-anomaly-record-mapping.md) does for an anomaly's status and
-[FR-163](./FR-163-anomaly-report-release-rationale.md) for its release rationale, the `decision_attribution` section of
-`quoin risk advise` ([FR-145](./FR-145-risk-advise-command.md)) reports what git recorded about the commit that last
+(`Decided by`), which anyone can type. As [FR-136](ix://agent-ix/dossier/FR-136) does for an anomaly's status and
+[FR-163](ix://agent-ix/dossier/FR-163) for its release rationale, the `decision_attribution` section of
+`dossier risk advise` ([FR-145](ix://agent-ix/dossier/FR-145)) reports what git recorded about the commit that last
 set each decision: its author and its signature state. It reads no author, date or commit typed into the document.
 
 The signature state is the reduction FR-136 states (`signed`, `unsigned`, `unknown`); expiry is not judged here.
 When both `--engineering-assurance <absolute-path>` and `--allowed-signers <absolute-path>` are supplied to
-`quoin risk advise`, it delegates signer verification to engineering-assurance `signature-verify` and reports
+`dossier risk advise`, it delegates signer verification to engineering-assurance `signature-verify` and reports
 only the mapped principal that verifier returns for the exact decision commit. A principal is not inferred from
 the commit author, email, or signature letter. With this verification configured, the typed decider is compared
 with that principal; without it, the existing comparison with the commit author remains. An unmapped or
@@ -43,7 +43,7 @@ say the decision is valid or invalid.
 - The `findings` list SHALL preserve `decided-by-differs-from-verified-signer` when the mapped-principal mismatch condition below applies.
 - `decision_change` SHALL be the object FR-163 defines for `rationaleChange` (`state`, `commit`, `author`, `authoredAt`, `signature`, `signatureCode`), derived from the most recent commit on the first-parent history of the default branch, following renames, that changed the text of the record's `Decision` cell. Its state is `present` only where the working-tree decision equals the decision at the branch tip, `pending` where it differs, and `not-applicable` where the file is not under git.
 - `signature` and `signatureCode` SHALL be derived as FR-136 derives them.
-- `quoin risk advise` SHALL accept `--engineering-assurance` and `--allowed-signers` together or neither; each supplied value SHALL be an absolute path.
+- `dossier risk advise` SHALL accept `--engineering-assurance` and `--allowed-signers` together or neither; each supplied value SHALL be an absolute path.
 - When both options are supplied and `decision_change` is `present`, the command SHALL call engineering-assurance `signature-verify` for that exact commit in the decision record's repository, using the supplied allowed-signers file.
 - The command SHALL report `signer_principal` as the mapped principal returned for that exact commit, and `null` when no mapped principal is returned or signature verification is not configured.
 - When signature verification is not configured, if `decision_change` is `present` and `decided_by` is non-empty and differs from the commit `author` after trimming and ASCII case folding, then the entry SHALL carry one `decided-by-differs-from-commit-author` finding naming `decided_by` then the author.
@@ -73,5 +73,5 @@ say the decision is valid or invalid.
 
 ## Dependencies
 
-- **Upstream**: [FR-145](./FR-145-risk-advise-command.md), [FR-136](./FR-136-anomaly-record-mapping.md), [FR-163](./FR-163-anomaly-report-release-rationale.md); [FR-103](ix://agent-ix/spec-objects-safety/FR-103), [FR-106](ix://agent-ix/spec-objects-safety/FR-106), [FR-107](ix://agent-ix/spec-objects-safety/FR-107).
-- **Downstream**: [FR-199](./FR-199-dossier-risk-management-content.md).
+- **Upstream**: [FR-145](ix://agent-ix/dossier/FR-145), [FR-136](ix://agent-ix/dossier/FR-136), [FR-163](ix://agent-ix/dossier/FR-163); [FR-103](ix://agent-ix/spec-objects-safety/FR-103), [FR-106](ix://agent-ix/spec-objects-safety/FR-106), [FR-107](ix://agent-ix/spec-objects-safety/FR-107).
+- **Downstream**: [FR-199](ix://agent-ix/dossier/FR-199).

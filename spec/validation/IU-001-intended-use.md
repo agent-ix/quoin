@@ -19,17 +19,15 @@ at [spec/spec.md](../spec.md).
 | Record kind | Command that writes it |
 |---|---|
 | Evidence-store suite-run record | `quoin evidence record` |
+| Tested-tool context and retained validation-report input | `quoin evidence suite-context` and `quoin evidence retain-suite` |
 | Evidence-producer trust decision | `quoin evidence trust` |
 | Experiment and operational-evidence records | `quoin evidence record-experiment` and `quoin evidence record-operational` |
-| Clause-discharge facts | `quoin evidence record-discharge` |
 | Change-assurance record and retained attestation inputs | `quoin change-assurance write-record` and `quoin change-assurance intake` |
-| Software dossier documents | `quoin dossier generate` |
 | QA measurement collections | `quoin measurement record`, `quoin measurement intervention`, and `quoin measurement operational-release` |
-| SOUP inventory records | `quoin soup promote` |
 
-Other commands render views and reports, including `quoin assurance`,
-`quoin matrix`, `quoin discharge --rmm`, and `quoin report`; these outputs are
-not persistent records unless the caller stores them separately.
+`quoin matrix` and `quoin evidence audit` render views of retained evidence.
+Dossier consumes Quoin's retained records for compliance and document
+generation. See the [v0.47.0 migration note](../../docs/release-notes/v0.47.0.md).
 
 ## Who relies on them
 
@@ -53,7 +51,7 @@ Quoin runs as a native command-line program in a repository or other configured
 working directory. Inputs can include Markdown requirements, module manifests,
 configuration, source and test files, explicit command inputs, and records in
 the selected evidence store. Outputs may be written to that store or to
-requested dossier and report paths. The operating environment supplies the
+explicit evidence and export paths. The operating environment supplies the
 filesystem and any configured external executables. Depending on the command,
 Quoin invokes Git to inspect repository state, Quire to validate or export
 specification artifacts, Engineering Assurance to verify signatures and

@@ -79,7 +79,7 @@ schema, reads none from the network, and hashes none.
   and SHALL write nothing to stdout.
 - Each code path that reads the merged model itself (the trace-tag walk behind
   `quoin-suite-trace`, `quoin formal-rules status`, the formal-rules declaration
-  read behind `quoin assurance`, and the `quoin-quire` evidence compute, which
+  read used by `dossier assurance`, and the `quoin-quire` evidence compute, which
   re-reads the model after the shared walk) SHALL ask the engine whether
   declarations were dropped before it reads the model, and SHALL do so before
   any absent-model check.
@@ -89,12 +89,10 @@ schema, reads none from the network, and hashes none.
   through `quire.coverage`, `quire.design_matrix`, `quire.design_join`, the
   flow-report compute, the evidence compute, the assurance export or the
   trace-tag walk. At the time of writing they are `quoin matrix`, `quoin advise`,
-  `quoin anomaly check`, `quoin evidence record`, `quoin evidence audit`,
-  `quoin class obligations`, `quoin soup promote --discharges`,
-  `quoin release snapshot`, `quoin assurance`, `quoin formal-rules coverage`,
-  `quoin formal-rules status`, `quoin dossier generate`, `check` and `export`,
-  and `quoin-suite-trace`; the list is illustrative, the rule decides. `quoin
-  completeness` and `quoin validate` do not read the model and are not governed.
+  `quoin evidence record`, `quoin evidence audit`, `quoin formal-rules coverage`,
+  `quoin formal-rules status`, and `quoin-suite-trace`. Dossier operations that
+  consume the same typed model also receive the refusal. `quoin completeness`
+  and `quoin validate` do not read the model.
 
 ## Constraints
 
@@ -128,7 +126,7 @@ schema, reads none from the network, and hashes none.
 | FR-029-AC-19 | A dropped declaration reported by the engine's relation-report error maps to `QQ-1022` through `quire.design_join` and the flow-report compute, and never to `QQ-1110`. | Test |
 | FR-029-AC-20 | A scope where every declaration is dropped, so the merged model is empty, is refused with `QQ-1022` by each of the coverage, evidence, flow-report and assurance-export computes and by `quoin formal-rules status`, never with `QQ-1020`. | Test |
 | FR-029-AC-21 | For each command named in the Behavior list, a scope with a dropped declaration exits with the `Refused` status, writes `QQ-1022` and each dropped declaration to stderr, writes nothing to stdout and writes no output document. | Test |
-| FR-029-AC-22 | The trace-tag walk behind `quoin-suite-trace`, `quoin formal-rules status`, the formal-rules declaration read behind `quoin assurance`, the evidence compute and `quoin_quire::assurance::build` each refuse with `QQ-1022` on a scope with a dropped declaration. | Test |
+| FR-029-AC-22 | The trace-tag walk behind `quoin-suite-trace`, `quoin formal-rules status`, the formal-rules declaration reader, the evidence compute, and `quoin_quire::assurance::build` each refuse with `QQ-1022` on a scope with a dropped declaration. | Test |
 | FR-029-AC-23 | For each command named in the Behavior list, the same scope without a dropped declaration exits 0 and produces that command's normal output: its report, matrix, export, record or dossier. | Test |
 
 ## Dependencies

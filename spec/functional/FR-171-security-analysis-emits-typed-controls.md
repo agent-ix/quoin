@@ -7,9 +7,9 @@ relationships:
     type: "depends_on"
   - target: "ix://agent-ix/spec-objects-security/FR-016"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-180"
+  - target: "ix://agent-ix/dossier/FR-180"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-181"
+  - target: "ix://agent-ix/dossier/FR-181"
     type: "depends_on"
   - target: "ix://agent-ix/spec-objects-security/FR-021"
     type: "depends_on"
@@ -45,7 +45,7 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 - The change to the skill SHALL correct each NIST SP 800-53 and OWASP ASVS control number that the skill cites and that either is not a control of the cited release of the free source or identifies a control other than the one the citing row describes. A row that carries a shortened, older or reworded title of the control its number identifies is not wrong, and the change does not rename it.
 - When an ASVS chapter id or title differs from the cited release, the change to the skill SHALL replace it with the cited release's chapter id and title.
 - The PLAT-1426 change to the skill SHALL leave every other standard name in `SKILL.md` and the references of the free sources as it is.
-- When a source profile is selected, the skill SHALL run `quoin profile evaluate --out-dir <tmp>` before mapping controls.
+- When a source profile is selected, the skill SHALL run `dossier profile evaluate --out-dir <tmp>` before mapping controls.
 - When deciding which clauses apply, the skill SHALL use only the resulting `source-profile-evaluation-v1` document.
 - When deciding which clauses apply, the skill SHALL NOT independently recompute clause applicability.
 - For a clause whose evaluated outcome is `binding`, the skill SHALL author a `control` or `scope_exclusion` according to the component boundary and the other rules in this requirement.
@@ -60,8 +60,8 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 - When no source profile is selected, the skill SHALL NOT imply that a named profile is currently shipped or selectable unless its profile artifact is present.
 - When no source profile is selected, the skill SHALL NOT default to all sources.
 - The skill SHALL NOT write or change `.ix/source-profile.yaml` or any `context` value; the repository supplies profile selection and product facts.
-- If `quoin profile evaluate` exits nonzero, the skill SHALL report the evaluation failure and stop before mapping.
-- If `quoin profile evaluate` emits no document or a document that fails `source-profile-evaluation-v1` validation, the skill SHALL report the evaluation output failure and stop before mapping.
+- If `dossier profile evaluate` exits nonzero, the skill SHALL report the evaluation failure and stop before mapping.
+- If `dossier profile evaluate` emits no document or a document that fails `source-profile-evaluation-v1` validation, the skill SHALL report the evaluation output failure and stop before mapping.
 - If profile evaluation exits nonzero or emits no valid evaluation document, the skill SHALL NOT author any control or scope_exclusion.
 
 ## Acceptance Criteria
@@ -75,7 +75,7 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 | FR-171-AC-5 | `SKILL.md` instructs the gap and no-responsible-party reply and the `quire validate` run. | Inspection |
 | FR-171-AC-6 | Every NIST SP 800-53 and OWASP ASVS control number cited anywhere under `skills/spec-security-analysis` is a control of Rev 5.2.0 and of ASVS 5.0.0 respectively and identifies the control its row describes, checked against the published catalogues; a number is wrong when the catalogue has no such control, or when the control it identifies is a different control from the one the row's name and description denote, and a shortened, older or reworded title of the same control does not make a number wrong; each wrong number is listed in the PR with its correction, and none remains. | Analysis |
 | FR-171-AC-7 | `SKILL.md` names NIST SP 800-53 as Rev 5.2.0 and no other revision string. | Inspection |
-| FR-171-AC-8 | Given a selected profile, the skill runs `quoin profile evaluate --out-dir <tmp>` and maps only clauses reported `binding`; a `not_binding` clause and a clause from a set absent from the evaluation document produce no artifact. | Test (TC-005), Test (TC-009) |
+| FR-171-AC-8 | Given a selected profile, the skill runs `dossier profile evaluate --out-dir <tmp>` and maps only clauses reported `binding`; a `not_binding` clause and a clause from a set absent from the evaluation document produce no artifact. | Test (TC-005), Test (TC-009) |
 | FR-171-AC-9 | An `unresolved` clause appears in the SpecReview with its missing dimension named and produces no `control` or `scope_exclusion`. | Test (TC-006) |
 | FR-171-AC-10 | An `unavailable` selected set is reported `not mapped, set not installed`, while binding clauses from evaluated sets are still mapped. | Test (TC-010) |
 | FR-171-AC-11 | With no `.ix/source-profile.yaml`, the skill stops before mapping, emits no control or exclusion, reports that no profile is selected, names `.ix/source-profile.yaml` as the missing selection file the repository supplies, does not prompt a user, and names only the three profile names defined by spec-objects-security FR-021 without claiming each is currently shipped or selectable. | Test (TC-011) |
@@ -86,5 +86,5 @@ Nothing is written into `spec/spec.md` because the artifacts are the record.
 
 ## Dependencies
 
-- **Upstream**: spec-objects-security [FR-014](ix://agent-ix/spec-objects-security/FR-014), [FR-016](ix://agent-ix/spec-objects-security/FR-016), [FR-021](ix://agent-ix/spec-objects-security/FR-021); [FR-180](./FR-180-source-profile-selection.md), [FR-181](./FR-181-source-profile-evaluation.md)
-- **Downstream**: [FR-172](./FR-172-clause-set-sources-and-licence-boundary.md), [FR-173](./FR-173-facts-from-mappings.md)
+- **Upstream**: spec-objects-security [FR-014](ix://agent-ix/spec-objects-security/FR-014), [FR-016](ix://agent-ix/spec-objects-security/FR-016), [FR-021](ix://agent-ix/spec-objects-security/FR-021); [FR-180](ix://agent-ix/dossier/FR-180), [FR-181](ix://agent-ix/dossier/FR-181)
+- **Downstream**: [FR-172](./FR-172-clause-set-sources-and-licence-boundary.md), [FR-173](ix://agent-ix/dossier/FR-173)

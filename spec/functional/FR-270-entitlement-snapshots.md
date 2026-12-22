@@ -7,7 +7,7 @@ relationships:
     type: "implements"
   - target: "ix://agent-ix/quoin/FR-268"
     type: "depends_on"
-  - target: "ix://agent-ix/quoin/FR-248"
+  - target: "ix://agent-ix/dossier/FR-248"
     type: "depends_on"
 ---
 
@@ -128,4 +128,4 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 
 - [Operational control evidence use case](../usecase/US-016-assess-operational-controls.md)
 - [FR-268 effective access and delegated administration](./FR-268-effective-access.md)
-- [FR-248 customer workflow engine boundary](./FR-248-workflow-engine-contract.md)
+- [FR-248 customer workflow engine boundary](ix://agent-ix/dossier/FR-248)

@@ -28,7 +28,7 @@ explicit refusal is not accepted. The same producer can therefore be acceptable 
 advisory review use and unacceptable for automatic release approval.
 
 `quoin evidence trust` transcribes completed JSON into the canonical evidence store. It does
-not run or validate the producer. `quoin assurance` renders the assessment as context; the
+not run or validate the producer. `dossier assurance` renders the assessment as context; the
 assessment does not turn any claim into a supported claim.
 
 ## Acceptance Criteria
