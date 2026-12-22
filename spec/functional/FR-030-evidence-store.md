@@ -121,11 +121,13 @@ people to click through it.
   file may identify a different suite or timestamp.
 - A retained analysis-companion/run pair SHALL be immutable while retained.
   Repeating a record operation for the same key and byte-identical companion
-  and run is idempotent. If either member already exists and the operation
-  would change either member, the operation SHALL refuse without changing
-  either file. A reader SHALL refuse analysis qualification if exactly one
+  and run is idempotent. A reader SHALL refuse analysis qualification if exactly one
   member exists, the companion is invalid, or it does not match the stored
   run's suite, timestamp and question/entry cardinality and mapped outcomes.
+- When an interrupted publish leaves one byte-identical Cedar-analysis pair
+  member and its exact peer is absent, the store SHALL write only the missing
+  member when replaying the identical request. When an existing member differs
+  from the replay, the store SHALL refuse without changing either file.
   Existing runs without companions remain readable by legacy audit views but
   cannot qualify as analysis results.
 - For a differential-report pair, the projection's optional `selection`
@@ -137,7 +139,10 @@ people to click through it.
   `unrecognized_output` question intentionally having no entry. Readers reopen
   the canonical result document to preserve all six exact verdicts; they do
   not infer `analysis_failed`, `unavailable` or `timed_out` from the shared
-  `Error` outcome.
+  `Error` outcome. For every represented question, the result's authored
+  `traces` SHALL equal the matched entry's `traceIds`, and the result's
+  `cedar_version` SHALL equal the immutable Cedar version in the run's tool
+  identity. A mismatch invalidates the pair.
 - When `gc` removes an analysis companion, the store SHALL remove its exact
   paired run in the same operation; when it retains that run, it SHALL retain
   the companion too.
@@ -339,6 +344,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-42 | A retained `SUITE-004` record preserves each real tool's version and result-affecting inputs on its corresponding entry; an OSV-Scanner entry carries the exact `osv_mirror_date`. An unavailable required tool is recorded with `outcome: error` and `config.execution_state: not-executed`, never `pass`. | Test |
 | FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
+| FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
 
 > **CR note (PLAT-1853, 2026-11-23):** The store gains the `customer-artifacts`
 > family for records and documents the customer supplies, so a pack can list the

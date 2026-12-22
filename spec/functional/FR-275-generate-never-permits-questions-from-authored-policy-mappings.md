@@ -86,6 +86,15 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   `never-permits:<role id>:<verb>:<asset id>`.
 - Role inheritance is not followed. A permission reached only through a
   role-to-role `references` link does not count as a direct grant.
+- Cedar role EntityUIDs are exclusive identities in this analysis mapping: one
+  mapped role may own each EntityUID. If two distinct role ids map to the same
+  EntityUID, generation is refused as `duplicate_role_entity_uid` before any
+  output, because their separately authored grants would become
+  indistinguishable in the generated Cedar policy.
+- Cedar action EntityUIDs are also exclusive across permission verbs. If two
+  distinct verbs map to the same action UID, generation is refused as
+  `duplicate_action_entity_uid` before output because the Cedar policy cannot
+  distinguish their separately authored grants.
 - Each emitted question uses kind `never_permits`, principal type from
   `cedar_entities.principal_type`, the action UID mapped for `V`, the resource
   type mapped for `A`, and the authorization-policy's application policy file
@@ -119,7 +128,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   `status: no_work`, empty `questions`, and the mapped `environments`, plus the
   exact staged policy and schema copies, but no generated policy files. It
   does not launch Cedar and does not create a pass. A normal analyzer
-  invocation refuses `no_work` with typed `no_questions`; the FR-116
+  invocation refuses `no_work` with typed `cedar_analysis_no_questions`; the FR-116
   change-impact mode may consume its mapped environments and source paths.
 - Questions and environments are sorted by stable identifier and tuple order.
   Each question's trace ids are sorted and unique.
@@ -145,10 +154,10 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-8 | `quoin policy-analysis generate` writes the exact closed protocol fields and normalized relative paths; Engineering Assurance consumes the emitted file unchanged, and traversal, missing, non-regular, or duplicate question-trace bindings are refused with a typed diagnostic naming the field/value and no partial files. | Test |
 | FR-275-AC-9 | Current `acts_on` grants and legacy `resource` grants each suppress the exact matching question when present alone; a declaration containing both forms refuses; two assets mapped to the same Cedar resource type are refused before any file is written. | Test |
 | FR-275-AC-10 | A 256-question selection writes 259 total files (set, two staged inputs, 256 policy files); a 257-question selection returns `question_budget_exceeded` with no partial files. | Test |
-| FR-275-AC-11 | A selection with no never-permits questions emits stdout `question_set=question-set.json status=no_work questions=0 generated_policy_files=0` and a set with empty `questions`, mapped `environments`, and no generated policy files; the normal analyzer refuses it before launch and creates no passing result. | Test |
+| FR-275-AC-11 | A selection with no never-permits questions emits stdout `question_set=question-set.json status=no_work questions=0 generated_policy_files=0` and a set with empty `questions`, mapped `environments`, and no generated policy files; the normal analyzer returns `cedar_analysis_no_questions` before launch and creates no passing result. | Test |
 | FR-275-AC-12 | A policy-wide trace link is not inherited by generated questions. Exact question bindings supply only their own trace ids; in a same-policy pair with one `holds` and one `does_not_hold`, only the explicitly bound question carries the criterion id. | Test |
-| FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real FR-114 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Integration |
-| FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, or duplicate mapped resource type is refused without output. | Test |
+| FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real FR-114 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Test |
+| FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
 
 ## Dependencies
 
