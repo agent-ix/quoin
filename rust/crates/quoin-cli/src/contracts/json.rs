@@ -67,9 +67,10 @@ fn json_path(path: &str) -> bool {
         .is_some_and(|extension| extension == "json")
 }
 
+#[implements("FR-272-AC-1")]
 fn document(path: &str, text: &str) -> Result<Value, String> {
     if json_path(path) {
-        serde_json::from_str(text).map_err(|error| error.to_string())
+        quoin_store::parse_external(text.as_bytes()).map_err(|error| error.to_string())
     } else {
         quoin_yaml::from_str_bounded(text, 64).map_err(|error| error.to_string())
     }

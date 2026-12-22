@@ -48,6 +48,7 @@ pub const MAX_NESTING_DEPTH: usize = 1_000;
 
 pub mod canonical;
 pub mod escape;
+pub mod external;
 pub mod parse;
 pub mod pretty;
 pub mod value;

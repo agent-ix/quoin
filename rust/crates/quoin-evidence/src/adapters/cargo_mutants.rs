@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 
+use ix_trace_rs::implements;
 use serde::Deserialize;
 
 use super::AdapterResult;
@@ -120,6 +121,7 @@ fn survivor_of(mutant: &MutantScenario, summary: &str) -> Survivor {
 ///
 /// Refuses input that is not JSON, input with no `outcomes` array, and a report
 /// in which no viable mutant was run.
+#[implements("FR-033-AC-8", "FR-033-AC-10")]
 pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let report: Report = serde_json::from_str(raw).map_err(|error| {
         EvidenceError::adapter("cargo-mutants", format!("input is not JSON: {error}"))
@@ -138,7 +140,10 @@ pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let mut caught: BTreeMap<String, u64> = BTreeMap::new();
     let mut missed: BTreeMap<String, u64> = BTreeMap::new();
     let mut survivors: BTreeMap<String, Vec<Survivor>> = BTreeMap::new();
-    for value in outcomes {
+    for mut value in outcomes {
+        // An outcome of another shape is skipped, so a span line `-0` must not
+        // make a missed mutant look like one.
+        quoin_store::drop_zero_sign(&mut value);
         let Ok(outcome) = serde_json::from_value::<MutantOutcome>(value) else {
             continue;
         };
@@ -218,6 +223,7 @@ pub fn parse_cargo_mutants(raw: &str) -> Result<AdapterResult, EvidenceError> {
 mod tests {
     use super::parse_cargo_mutants;
     use crate::types::{MUTATION_SCORE_METRIC, Outcome};
+    use ix_trace_rs::trace;
 
     const REPORT: &str = r#"{"outcomes":[
       {"scenario":"Baseline","summary":"Success"},
@@ -245,6 +251,23 @@ mod tests {
             result.entries[0].metric.as_deref(),
             Some(MUTATION_SCORE_METRIC)
         );
+    }
+
+    /// A missed mutant whose span line is `-0` still counts against the score.
+    #[trace("FR-033-AC-8", "FR-033-AC-10")]
+    #[test]
+    fn a_missed_mutant_on_line_negative_zero_is_not_dropped() {
+        let result = parse_cargo_mutants(
+            r#"{"outcomes":[
+              {"scenario":{"Mutant":{"file":"a.rs","function":{"function_name":"f"}}},"summary":"CaughtMutant"},
+              {"scenario":{"Mutant":{"file":"a.rs","function":{"function_name":"f"},"name":"n",
+                "span":{"start":{"line":-0}}}},"summary":"MissedMutant"}]}"#,
+        )
+        .unwrap();
+        let entry = &result.entries[0];
+        assert_eq!(entry.outcome, Outcome::Fail);
+        assert!((entry.score.unwrap() - 0.5).abs() < f64::EPSILON);
+        assert_eq!(entry.survivors.as_ref().unwrap()[0].line, Some(0));
     }
 
     #[test]

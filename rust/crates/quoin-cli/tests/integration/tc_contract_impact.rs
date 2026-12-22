@@ -1096,3 +1096,49 @@ fn deleted_symbol_trace_gap_keeps_its_base_site() {
         "{summary}"
     );
 }
+
+/// `0` and `-0` are one JSON number, so rewriting a bound from one to the other
+/// changes no definition; a real change beside it is still reported.
+#[trace("FR-272-AC-1")]
+#[test]
+fn a_zero_that_gains_a_sign_is_not_a_changed_definition() {
+    let repo = repository();
+    let path = repo.path();
+    let schema = |minimum: &str, maximum: &str| {
+        format!(
+            r#"{{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{{
+              "Low":{{"type":"integer","minimum":{minimum}}},
+              "High":{{"type":"integer","maximum":{maximum}}}}}}}"#
+        )
+    };
+    write(path, "limits.schema.json", &schema("0", "1"));
+    let base = commit(path);
+    write(path, "limits.schema.json", &schema("-0", "1"));
+    let signed = commit(path);
+    write(path, "limits.schema.json", &schema("-0", "2"));
+    let raised = commit(path);
+
+    let same = report(
+        &run(path, "impact", &["--base", &base, "--head", &signed]),
+        0,
+    );
+    assert_eq!(same["contracts"], serde_json::json!([]), "{same}");
+    let changed = report(
+        &run(path, "impact", &["--base", &base, "--head", &raised]),
+        0,
+    );
+    let locators: Vec<_> = changed["contracts"]
+        .as_array()
+        .expect("changed definitions")
+        .iter()
+        .map(|hit| hit["id"]["locator"].to_string())
+        .collect();
+    assert!(
+        locators.iter().any(|locator| locator.contains("High")),
+        "{changed}"
+    );
+    assert!(
+        locators.iter().all(|locator| !locator.contains("Low")),
+        "{changed}"
+    );
+}

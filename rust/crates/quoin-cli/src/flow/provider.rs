@@ -2720,8 +2720,9 @@ fn run_formalization_tools(
     Ok((check_result, trace_result))
 }
 
+#[implements("FR-189-AC-2")]
 fn check_fsl_result(output: &std::process::Output, draft: &FormalizationDraft) -> Check {
-    let check_document: Value = serde_json::from_slice(&output.stdout).map_err(|error| {
+    let check_document = quoin_store::parse_external(&output.stdout).map_err(|error| {
         fail_with_details(
             Code::QslCheckFailed,
             format!("fsl check returned invalid JSON: {error}"),

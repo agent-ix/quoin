@@ -37,4 +37,6 @@ libc = "=0.2.191"
 ix-trace-rs = { workspace = true }
 tempfile = { workspace = true }
 # Exercise the shared Value adapter under both serde_json map feature sets.
-serde_json = { workspace = true }
+# `arbitrary_precision` is on in the shipped binary, and is what keeps the sign
+# of an integer `-0`.
+serde_json = { workspace = true, features = ["arbitrary_precision"] }

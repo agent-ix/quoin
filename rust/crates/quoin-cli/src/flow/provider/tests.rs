@@ -2681,3 +2681,20 @@ fn design_gate_acceptance_invariant_requires_every_hitl_edge() {
         .expect_err("all accept and reject transitions require HITL");
     assert_eq!(failure.code.to_string(), "WORKFLOW_HUMAN_GATE_REQUIRED");
 }
+
+#[cfg(unix)]
+#[trace("FR-189-AC-2")]
+#[test]
+fn a_check_diagnostic_at_offset_negative_zero_names_the_first_line() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let (_directory, request, context) = formalization_fixture();
+    let draft = super::FormalizationDraft::open(&request, &context).expect("draft");
+    let output = std::process::Output {
+        status: std::process::ExitStatus::from_raw(1 << 8),
+        stdout: br#"{"diagnostics":[{"message":"m","locus":{"start":-0}}]}"#.to_vec(),
+        stderr: Vec::new(),
+    };
+    let failure = super::check_fsl_result(&output, &draft).expect_err("a failed check");
+    assert_eq!(failure.details["diagnostics"][0]["line"], 1);
+}
