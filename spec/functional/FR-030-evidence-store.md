@@ -368,10 +368,10 @@ again for every test stored for that suite, from the source at that recording:
 | does not count, and the run connects a pass of it to the criterion | stays, with the origin of the table above |
 | does not count, in every other case | leaves the binding |
 
-If an unread file holds the id of the criterion, no test of it leaves. Recording a stored run again
-removes nothing. A criterion whose last test leaves has no evidence, which is not
-better than evidence that is not evaluated: the audit reports it as `undischarged` and
-`--strict` fails.
+If an unread file holds the id of the criterion, no test of it leaves. Recording a
+stored run again removes nothing. A criterion whose last test leaves has no evidence,
+which is not better than evidence that is not evaluated: the audit reports it as
+`undischarged` and `--strict` fails.
 
 What this cannot tell:
 

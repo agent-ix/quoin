@@ -177,10 +177,11 @@ impl SourceState {
     /// The origin that `stored` holds for `test` before `run` is recorded, the
     /// strictest when several suites hold one.
     ///
-    /// `newest` are the newest runs of the suites in `stored`. The origin of another suite is left out when it says that the
-    /// test was never in the source, or when it is that of another test of the same
-    /// name: the source holds both side by side. A stored test whose results name no
-    /// file is one that carries the criterion.
+    /// `newest` are the newest runs of the suites in `stored`. The origin of another
+    /// suite is left out when it says that the test was never in the source, or when
+    /// it is that of another test of the same name: the source holds both side by
+    /// side. A stored test whose results name no file is one that carries the
+    /// criterion.
     #[implements("FR-030-AC-47")]
     pub(crate) fn stored_origin(
         &self,
