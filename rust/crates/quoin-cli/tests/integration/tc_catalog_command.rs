@@ -10,8 +10,10 @@
 
 use ix_trace_rs::trace;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+const DEFAULT_MODULES: &str = include_str!("../../../../../default-modules.yaml");
 
 fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
     fs::create_dir_all(destination)?;
@@ -102,24 +104,18 @@ fn tc_1650_catalog_list_replays_the_retained_fixture_in_json_and_human_forms() {
     );
 }
 
-/// A released Quoin default set must install into an empty home and validate
-/// as one catalog with separate artifact and object namespaces.
-#[trace("FR-099-AC-12")]
-#[test]
-fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
-    let scratch = tempfile::tempdir().expect("clean-home fixture is created");
-    let home = scratch.path().join("home");
-    fs::create_dir_all(&home).expect("clean home is created");
+/// Install the default set into the empty `home`, as a user does, and return
+/// its `.ix`. Network: the modules come from their repositories.
+fn install_defaults(home: &Path) -> PathBuf {
+    fs::create_dir_all(home).expect("clean home is created");
     let ix_home = home.join(".ix");
-    let binary = env!("CARGO_BIN_EXE_quoin");
-
-    let installed = Command::new(binary)
+    let installed = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["module", "ensure-defaults"])
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("IX_HOME", &ix_home)
         .env_remove("QUOIN_MODULE_PATHS")
-        .current_dir(&home)
+        .current_dir(home)
         .output()
         .expect("the native binary installs the pinned default modules");
     assert_eq!(
@@ -128,8 +124,119 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
         "{}",
         text(&installed.stderr)
     );
+    ix_home
+}
 
-    let validated = Command::new(binary)
+/// The files below `directory` whose name ends in `suffix`, sorted.
+fn files_below(directory: &Path, suffix: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(directory).into_iter().flatten() {
+        let path = entry.expect("module directory entry").path();
+        if path.is_dir() {
+            found.extend(files_below(&path, suffix));
+        } else if path.to_string_lossy().ends_with(suffix) {
+            found.push(path);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// What Quire refuses in an example document, as `quire validate` does.
+fn document_errors(registry: &quire_rs::Registry, path: &Path) -> Vec<String> {
+    let document = fs::read_to_string(path).expect("example document is read");
+    let parsed = quire_rs::parse_document(&document);
+    let Some(name) = quire_rs::concept_type(&parsed) else {
+        return vec!["it has no `type`".to_owned()];
+    };
+    let Some(archetype) = registry.archetype(name) else {
+        return vec![format!("unknown type {name}")];
+    };
+    quire_rs::validate_document_in_registry(registry, archetype, &document)
+        .errors
+        .into_iter()
+        .map(|error| error.message)
+        .collect()
+}
+
+/// What the data schema of its type refuses in a `<Type>.record.json`.
+fn record_errors(registry: &quire_rs::Registry, path: &Path) -> Vec<String> {
+    let name = path.file_name().expect("record name").to_string_lossy();
+    let name = name.trim_end_matches(".record.json");
+    let schema = registry
+        .archetype(name)
+        .and_then(|archetype| archetype.data_validator.as_ref());
+    let Some(schema) = schema else {
+        return vec![format!("type {name} has no data schema")];
+    };
+    let record = fs::read(path).expect("example record is read");
+    let record = serde_json::from_slice(&record).expect("example record is JSON");
+    schema
+        .iter_errors(&record)
+        .map(|error| error.to_string())
+        .collect()
+}
+
+/// The defaults must work together: every example that a default module ships
+/// is valid beside the other installed defaults.
+#[trace("FR-016-AC-7")]
+#[test]
+fn every_default_module_accepts_its_own_examples() {
+    let scratch = tempfile::tempdir().expect("clean-home fixture is created");
+    let modules = install_defaults(&scratch.path().join("home")).join("filament/modules");
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES)
+        .expect("default manifest is read");
+    let roots: Vec<PathBuf> = manifest
+        .enabled_entries()
+        .map(|entry| modules.join(entry.name.as_str()))
+        .collect();
+    let paths: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
+    let registry = quire_rs::Registry::load_module_set(&paths).expect("default modules load");
+    assert!(registry.failures().is_empty(), "{:?}", registry.failures());
+
+    let mut refused = Vec::new();
+    for root in &roots {
+        let module = root.file_name().expect("module name").to_string_lossy();
+        let folders = ["skeletons", "examples"].map(|folder| root.join(folder));
+        let below = |suffix| folders.iter().flat_map(move |at| files_below(at, suffix));
+        let documents: Vec<_> = below(".md").collect();
+        let records: Vec<_> = below(".record.json").collect();
+        println!(
+            "{module}: {} documents, {} records",
+            documents.len(),
+            records.len()
+        );
+        if documents.is_empty() {
+            refused.push(format!("{module}: it ships no example document"));
+        }
+        let documents = documents
+            .iter()
+            .map(|path| (path, document_errors(&registry, path)));
+        let records = records
+            .iter()
+            .map(|path| (path, record_errors(&registry, path)));
+        for (path, errors) in documents.chain(records) {
+            let path = path.strip_prefix(&modules).expect("a path in the module");
+            refused.extend(
+                errors
+                    .iter()
+                    .map(|error| format!("{}: {error}", path.display())),
+            );
+        }
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+/// A released Quoin default set must install into an empty home and validate
+/// as one catalog with separate artifact and object namespaces.
+#[trace("FR-099-AC-12")]
+#[test]
+fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
+    let scratch = tempfile::tempdir().expect("clean-home fixture is created");
+    let home = scratch.path().join("home");
+    let ix_home = install_defaults(&home);
+
+    let validated = Command::new(env!("CARGO_BIN_EXE_quoin"))
         .args(["catalog", "validate", "--json", "--no-project-config"])
         .env("HOME", &home)
         .env("USERPROFILE", &home)
