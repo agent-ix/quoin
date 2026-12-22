@@ -68,13 +68,7 @@ fn rejected(
 
 /// Each security test adapter keeps its typed fields and qualified links in
 /// both the record response and the stored scan consumed by verification.
-#[trace(
-    "FR-271-AC-1",
-    "FR-271-AC-2",
-    "FR-271-AC-3",
-    "FR-271-AC-4",
-    "FR-271-AC-7"
-)]
+#[trace("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-3", "FR-271-AC-4")]
 #[test]
 fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
     let dir = repo();
@@ -135,7 +129,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
             "artifact": "artifacts/crash-1",
             "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-001",
         }],
-        "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\nTest unit written to artifacts/crash-1",
+        "output": "#144 NEW cov: 3 ft: 7 corp: 2/9b exec/s: 10 rss: 31MB\nartifact_prefix='/tmp/corpus/'; Test unit written to artifacts/crash-1",
     })
     .to_string();
     let response = request(&dir, "SUITE-FUZZ", "", "cargo fuzz 0.12.0", &fuzz);
@@ -147,6 +141,8 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
             "harness": "libfuzzer",
             "duration_seconds": 600,
             "corpus": "sha256:corpus-a",
+            "corpus_count": 2,
+            "corpus_size": "9b",
             "coverage": [
                 {"name": "edges", "value": 3},
                 {"name": "features", "value": 7}
@@ -166,7 +162,11 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
         "durationSeconds": 90,
         "corpus": "sha256:corpus-clean",
         "anomalyRefs": [],
-        "output": "#200 INITED cov: 5 ft: 11 corp: 4/10B exec/s: 20 rss: 31MB",
+        "anomalyRefs": [{
+            "artifact": "artifacts/libfuzzer-crash",
+            "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-003"
+        }],
+        "output": "#200 INITED cov: 5 ft: 11 corp: 4/10b exec/s: 20 rss: 31MB\nartifact_prefix='/tmp/libfuzzer/'; Test unit written to artifacts/libfuzzer-crash",
     })
     .to_string();
     let response = request(&dir, "SUITE-LIBFUZZER", "", "LibFuzzer 1.0.0", &libfuzzer);
@@ -174,6 +174,8 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
     assert_eq!(response["security_test"]["harness"], "libfuzzer");
     assert_eq!(response["security_test"]["duration_seconds"], 90);
     assert_eq!(response["security_test"]["corpus"], "sha256:corpus-clean");
+    assert_eq!(response["security_test"]["corpus_count"], 4);
+    assert_eq!(response["security_test"]["corpus_size"], "10b");
     assert_eq!(
         response["security_test"]["coverage"],
         json!([
@@ -181,7 +183,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
             {"name": "features", "value": 11}
         ])
     );
-    assert_eq!(response["findings"], json!([]));
+    assert_eq!(response["findings"][0]["path"], "artifacts/libfuzzer-crash");
 
     let afl = json!({
         "schemaVersion": "fuzzing-evidence-v1",
@@ -196,7 +198,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
         "output": "saved_crashes : 1\ncorpus_count : 22\nexecs_done : 900\nedges_found : 90\n",
     })
     .to_string();
-    let response = request(&dir, "SUITE-AFL", "", "afl-fuzz 4.31.0", &afl);
+    let response = request(&dir, "SUITE-AFL", "", "AFL-FUZZ 4.31.0", &afl);
     assert_eq!(
         response["security_test"]["coverage"],
         json!([
@@ -282,6 +284,25 @@ fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
         error.contains("saved_crashes does not match anomalyRefs"),
         "{error}"
     );
+    assert!(!dir.path().join("spec/evidence/scans").exists());
+    assert!(!dir.path().join("spec/evidence/bindings.json").exists());
+
+    let error = rejected(
+        &dir,
+        "SUITE-BAD-AFL-ALIAS",
+        "",
+        "not-afl-fuzz 4.31c",
+        &json!({
+            "schemaVersion": "fuzzing-evidence-v1",
+            "target": "parser::afl_target",
+            "harness": "afl++",
+            "durationSeconds": 120,
+            "corpus": "sha256:corpus-b",
+            "anomalyRefs": [],
+            "output": "saved_crashes : 0\ncorpus_count : 22\nexecs_done : 900\nedges_found : 90"
+        }),
+    );
+    assert!(error.contains("CORE_BAD_REQUEST"), "{error}");
     assert!(!dir.path().join("spec/evidence/scans").exists());
     assert!(!dir.path().join("spec/evidence/bindings.json").exists());
 }
@@ -417,6 +438,25 @@ fn tc_fr271_pen_test_and_fuzz_envelopes_refuse_missing_fields_and_bad_links() {
     let error = rejected(
         &dir,
         "SUITE-FUZZ-TRUNCATED-UNIT",
+        "libfuzzer",
+        "libFuzzer 1.0.0",
+        &malformed,
+    );
+    assert!(error.contains("malformed Test unit written to"), "{error}");
+    malformed["output"] = json!("#144 JUNK cov: 3 ft: 7");
+    let error = rejected(
+        &dir,
+        "SUITE-FUZZ-BAD-STATUS",
+        "libfuzzer",
+        "libFuzzer 1.0.0",
+        &malformed,
+    );
+    assert!(error.contains("progress status"), "{error}");
+    malformed["output"] =
+        json!("#145 INITED cov: 3 ft: 7\nother-prefix; Test unit written to artifacts/crash-1");
+    let error = rejected(
+        &dir,
+        "SUITE-FUZZ-MALFORMED-UNIT",
         "libfuzzer",
         "libFuzzer 1.0.0",
         &malformed,

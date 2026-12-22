@@ -47,8 +47,16 @@ because a later run is clean.
   `schemaVersion`, `target`, `harness`, positive `durationSeconds`, `corpus`,
   `anomalyRefs`, and `output` are required. Every `anomalyRefs` entry requires
   `artifact` and `anomalyRef`. `output` is the native tool text. cargo-fuzz and
-  libFuzzer output SHALL contain a well-formed progress row with numeric `cov`
-  and `ft` plus any well-formed `Test unit written to <path>` lines. AFL++
+  libFuzzer output SHALL contain a well-formed progress row with a native
+  status token (`NEW`, `REDUCE`, `pulse`, `INITED`, `RELOAD`, or `DONE`),
+  numeric `cov` and `ft`, and any well-formed crash announcement. Both the
+  standalone `Test unit written to <path>` form and LLVM's
+  `artifact_prefix='<prefix>'; Test unit written to <path>` form are accepted;
+  truncated announcements are refused. When `corp: <count>/<size>` is
+  reported, Quoin SHALL retain the count and the size string with its producer
+  unit (such as `9b`, `10Kb`, or `1Mb`) in `corpus_count` and `corpus_size`.
+  These optional fields are absent when the producer does not report `corp`.
+  AFL++
   output SHALL contain numeric `saved_crashes`, `corpus_count`, `execs_done`,
   and `edges_found`; `saved_crashes` SHALL equal the number of `anomalyRefs`.
 - A vulnerability or anomaly reference SHALL match the qualified syntax
@@ -74,7 +82,7 @@ because a later run is clean.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-271-AC-1 | A complete penetration-test envelope writes a finding-shaped record containing scope, tester, independence, dates, vulnerability references and retest states; missing required fields and invalid date order are refused without a write. | Test |
-| FR-271-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus and coverage, and map every reported crash to its explicitly supplied anomaly reference. | Test |
+| FR-271-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus identifier, coverage and reported corpus count/size, and map every reported crash to its explicitly supplied anomaly reference; native status and both complete crash-announcement forms are accepted while malformed forms are refused. | Test |
 | FR-271-AC-3 | An AFL++ `fuzzer_stats` sample preserves its reported execution and coverage metrics and maps each reported unique crash to exactly one explicitly supplied anomaly reference; mismatched crash counts are refused. | Test |
 | FR-271-AC-4 | The stored scan and `evidence record` response expose typed security-test metadata and links; the JSON verification report exposes them under `securityTests`, and the human report displays each test and its linked records. | Integration |
 | FR-271-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, and empty or unsupported reports are refused before a scan or binding is written. | Test |
@@ -120,7 +128,7 @@ because a later run is clean.
       "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-1"
     }
   ],
-  "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\nTest unit written to artifacts/crash-1"
+  "output": "#144 NEW cov: 3 ft: 7 corp: 2/9b exec/s: 10 rss: 31MB\nartifact_prefix='/tmp/corpus/'; Test unit written to artifacts/crash-1"
 }
 ```
 

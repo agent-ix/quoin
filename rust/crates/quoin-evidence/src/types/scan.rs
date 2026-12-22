@@ -95,6 +95,12 @@ pub enum SecurityTestEvidence {
         duration_seconds: u64,
         /// Corpus identifier or immutable artifact reference.
         corpus: String,
+        /// Corpus unit count reported by libFuzzer, when present.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corpus_count: Option<u64>,
+        /// Corpus size as reported by libFuzzer (for example `9b` or `10Kb`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corpus_size: Option<String>,
         /// Coverage values exactly as the producer reported them.
         coverage: Vec<FuzzMetric>,
         /// AFL++ execution counters retained exactly as the producer reported them.

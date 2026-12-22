@@ -272,6 +272,8 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
             harness,
             duration_seconds,
             corpus,
+            corpus_count,
+            corpus_size,
             coverage,
             execution_metrics,
             crashes,
@@ -281,6 +283,10 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                 || harness.trim().is_empty()
                 || *duration_seconds == 0
                 || corpus.trim().is_empty()
+                || (corpus_size.is_some() && corpus_count.is_none())
+                || corpus_size
+                    .as_deref()
+                    .is_some_and(|size| size.trim().is_empty())
                 || coverage.is_empty()
                 || coverage.iter().any(|metric| {
                     metric.name.trim().is_empty() || !metric_names.insert(&metric.name)
@@ -315,10 +321,14 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                 .iter()
                 .map(|metric| metric.name.as_str())
                 .collect::<std::collections::BTreeSet<_>>();
-            let afl_tool = record.tool.to_ascii_lowercase();
-            if (afl_tool.contains("afl++")
-                || afl_tool.contains("afl-fuzz")
-                || afl_tool.contains("aflplusplus"))
+            let afl_tool = record
+                .tool
+                .split_ascii_whitespace()
+                .next()
+                .unwrap_or_default();
+            if ["afl++", "afl-fuzz", "aflplusplus"]
+                .iter()
+                .any(|alias| afl_tool.eq_ignore_ascii_case(alias))
                 && (coverage_names.len() != 1
                     || !coverage_names.contains("edges_found")
                     || ["saved_crashes", "corpus_count", "execs_done"]

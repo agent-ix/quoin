@@ -197,7 +197,7 @@ fn tc_fr271_stored_pen_test_and_fuzz_links_reach_json_and_human_audit_reports() 
                     "artifact": "artifacts/crash-1",
                     "anomalyRef": "ix://example-org/payments/spec/anomalies/ANOM-001"
                 }],
-                "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\nTest unit written to artifacts/crash-1"
+                "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\nartifact_prefix='/tmp/corpus/'; Test unit written to artifacts/crash-1"
             }),
         ),
     ] {
@@ -227,6 +227,8 @@ fn tc_fr271_stored_pen_test_and_fuzz_links_reach_json_and_human_audit_reports() 
         record["securityTest"]["testType"] == "fuzzing"
             && record["securityTest"]["crashes"][0]["anomalyRef"]
                 == "ix://example-org/payments/spec/anomalies/ANOM-001"
+            && record["securityTest"]["corpus_count"] == 2
+            && record["securityTest"]["corpus_size"] == "9B"
     }));
 
     let human_output = fixture.audit(false);

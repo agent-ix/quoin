@@ -181,9 +181,10 @@ fn record_scan(
     if let Some(reported) = result.tool.as_deref()
         && reported != request.tool
         && Some(reported) != tool_name(&request.tool)
-        && !adapter.tools.iter().any(|alias| {
-            reported == adapter.name && request.tool.to_ascii_lowercase().contains(alias)
-        })
+        && !adapter
+            .tools
+            .iter()
+            .any(|alias| reported == adapter.name && declared_tool_alias(&request.tool, alias))
     {
         return Err(CoreError::new(
             CoreErrorCode::Refused,
@@ -262,6 +263,15 @@ fn record_scan(
             security_test: result.security_test.clone(),
         })
     })
+}
+
+fn declared_tool_alias(requested: &str, alias: &str) -> bool {
+    requested
+        .get(..alias.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(alias))
+        && requested
+            .get(alias.len()..)
+            .is_none_or(|suffix| suffix.starts_with(char::is_whitespace))
 }
 
 /// The obligation ids a recorder stated with `--discharges`: trimmed, sorted,

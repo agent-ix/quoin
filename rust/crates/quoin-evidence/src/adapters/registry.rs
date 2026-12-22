@@ -295,7 +295,19 @@ pub fn select_finding_adapter(selection: AdapterSelection<'_>) -> Option<Finding
     }
     FINDING_ADAPTERS
         .iter()
-        .find(|adapter| adapter.tools.iter().any(|claim| tool.contains(claim)))
+        .find(|adapter| {
+            adapter.tools.iter().any(|claim| {
+                if adapter.name == "afl++" {
+                    tool.get(..claim.len())
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(claim))
+                        && tool
+                            .get(claim.len()..)
+                            .is_none_or(|suffix| suffix.starts_with(char::is_whitespace))
+                } else {
+                    tool.contains(claim)
+                }
+            })
+        })
         .copied()
 }
 
@@ -517,5 +529,21 @@ mod tests {
             .is_none()
         );
         assert!(select_finding_adapter(AdapterSelection::default()).is_none());
+        assert!(
+            select_finding_adapter(AdapterSelection {
+                adapter: None,
+                tool: Some("not-afl-fuzz 4.31.0"),
+            })
+            .is_none()
+        );
+    }
+
+    #[trace("FR-271-AC-5")]
+    #[test]
+    fn tc_fr271_afl_alias_selection_matches_exact_case_insensitive_names() {
+        for tool in ["afl-fuzz 4.31c", "AFL-FUZZ 4.31c", "afl++ 4.31c"] {
+            assert_eq!(select_by_tool(tool, "afl++"), "afl++", "{tool}");
+        }
+        assert_eq!(select_by_tool("not-afl-fuzz 4.31c", "afl++"), "(none)");
     }
 }

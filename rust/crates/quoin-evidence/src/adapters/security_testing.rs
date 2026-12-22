@@ -198,27 +198,51 @@ pub fn parse_libfuzzer(raw: &str) -> Result<FindingResult, EvidenceError> {
 fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult, EvidenceError> {
     let document = parse_fuzz_envelope(raw, "libfuzzer")?;
     let mut coverage = None;
+    let mut corpus_count = None;
+    let mut corpus_size = None;
     let mut artifacts = Vec::new();
     for line in document.output.lines() {
         if line.contains("cov:") || line.contains("ft:") {
-            let (cov, features) = libfuzzer_progress(line)?;
+            let progress = libfuzzer_progress(line)?;
+            let (cov, features) = (progress.coverage, progress.features);
             coverage = Some(vec![metric("edges", cov), metric("features", features)]);
-        }
-        if line.contains("Test unit written to") {
-            let Some(artifact) = line.strip_prefix("Test unit written to ") else {
-                return Err(refused("libfuzzer", "malformed Test unit written to line"));
-            };
-            let artifact = artifact.trim();
-            if artifact.is_empty() {
-                return Err(refused("libfuzzer", "malformed Test unit written to line"));
+            if let Some((count, size)) = progress.corpus {
+                corpus_count = Some(count);
+                corpus_size = size;
             }
-            artifacts.push(artifact.to_owned());
+        }
+        if line.contains("Test unit written") {
+            artifacts.push(libfuzzer_artifact(line)?);
         }
     }
     let coverage = coverage
         .ok_or_else(|| refused("libfuzzer", "output has no libFuzzer cov/ft progress row"))?;
     let findings = linked_crashes(&artifacts, &document.anomaly_refs, "libfuzzer")?;
-    Ok(fuzz_result(tool, document, findings, coverage, Vec::new()))
+    Ok(fuzz_result(
+        tool,
+        document,
+        findings,
+        coverage,
+        Vec::new(),
+        corpus_count,
+        corpus_size,
+    ))
+}
+
+fn libfuzzer_artifact(line: &str) -> Result<String, EvidenceError> {
+    let Some((prefix, artifact)) = line.split_once("Test unit written to ") else {
+        return Err(refused("libfuzzer", "malformed Test unit written to line"));
+    };
+    let valid_prefix = prefix.is_empty()
+        || prefix
+            .strip_prefix("artifact_prefix='")
+            .and_then(|prefix| prefix.strip_suffix("'; "))
+            .is_some();
+    let artifact = artifact.trim();
+    if !valid_prefix || artifact.is_empty() {
+        return Err(refused("libfuzzer", "malformed Test unit written to line"));
+    }
+    Ok(artifact.to_owned())
 }
 
 /// Parse an AFL++ `fuzzer_stats` document carried in a campaign envelope.
@@ -275,6 +299,8 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
         findings,
         coverage,
         execution_metrics,
+        None,
+        None,
     ))
 }
 
@@ -284,6 +310,8 @@ fn fuzz_result(
     findings: Vec<Finding>,
     coverage: Vec<FuzzMetric>,
     execution_metrics: Vec<FuzzMetric>,
+    corpus_count: Option<u64>,
+    corpus_size: Option<String>,
 ) -> FindingResult {
     let crashes = document.anomaly_refs;
     FindingResult {
@@ -297,6 +325,8 @@ fn fuzz_result(
             harness: document.harness,
             duration_seconds: document.duration_seconds,
             corpus: document.corpus,
+            corpus_count,
+            corpus_size,
             coverage,
             execution_metrics,
             crashes,
@@ -304,7 +334,13 @@ fn fuzz_result(
     }
 }
 
-fn libfuzzer_progress(line: &str) -> Result<(u64, u64), EvidenceError> {
+struct LibFuzzerProgress {
+    coverage: u64,
+    features: u64,
+    corpus: Option<(u64, Option<String>)>,
+}
+
+fn libfuzzer_progress(line: &str) -> Result<LibFuzzerProgress, EvidenceError> {
     let mut words = line.split_ascii_whitespace();
     let Some(iteration) = words.next().and_then(|word| word.strip_prefix('#')) else {
         return Err(refused("libfuzzer", "malformed libFuzzer progress line"));
@@ -312,20 +348,37 @@ fn libfuzzer_progress(line: &str) -> Result<(u64, u64), EvidenceError> {
     if iteration.is_empty() || iteration.parse::<u64>().is_err() {
         return Err(refused("libfuzzer", "malformed libFuzzer progress line"));
     }
+    let status = words
+        .next()
+        .ok_or_else(|| refused("libfuzzer", "malformed libFuzzer progress line"))?;
+    if !matches!(
+        status,
+        "NEW" | "REDUCE" | "pulse" | "INITED" | "RELOAD" | "DONE"
+    ) {
+        return Err(refused("libfuzzer", "malformed libFuzzer progress status"));
+    }
     let mut cov = None;
     let mut features = None;
+    let mut corpus = None;
     while let Some(word) = words.next() {
         let Some((key, inline_value)) = word.split_once(':') else {
             continue;
         };
-        if key != "cov" && key != "ft" {
-            continue;
-        }
         let value = if inline_value.is_empty() {
             words.next().unwrap_or("")
         } else {
             inline_value
         };
+        if key == "corp" {
+            let (count, size) = parse_libfuzzer_corpus(value)?;
+            if corpus.replace((count, size)).is_some() {
+                return Err(refused("libfuzzer", "duplicate libFuzzer corpus field"));
+            }
+            continue;
+        }
+        if key != "cov" && key != "ft" {
+            continue;
+        }
         let parsed = value
             .parse::<u64>()
             .map_err(|_| refused("libfuzzer", "malformed libFuzzer progress line"))?;
@@ -339,9 +392,35 @@ fn libfuzzer_progress(line: &str) -> Result<(u64, u64), EvidenceError> {
         }
     }
     match (cov, features) {
-        (Some(cov), Some(features)) => Ok((cov, features)),
+        (Some(coverage), Some(features)) => Ok(LibFuzzerProgress {
+            coverage,
+            features,
+            corpus,
+        }),
         _ => Err(refused("libfuzzer", "malformed libFuzzer progress line")),
     }
+}
+
+fn parse_libfuzzer_corpus(value: &str) -> Result<(u64, Option<String>), EvidenceError> {
+    let (count, size) = value
+        .split_once('/')
+        .map_or((value, None), |(count, size)| {
+            (count, Some(size.to_owned()))
+        });
+    let count = count
+        .parse::<u64>()
+        .map_err(|_| refused("libfuzzer", "malformed libFuzzer corpus field"))?;
+    if let Some(size) = &size {
+        let number = size
+            .strip_suffix("Kb")
+            .or_else(|| size.strip_suffix("Mb"))
+            .or_else(|| size.strip_suffix('b'))
+            .or_else(|| size.strip_suffix('B'));
+        if number.is_none_or(|number| number.is_empty() || number.parse::<u64>().is_err()) {
+            return Err(refused("libfuzzer", "malformed libFuzzer corpus field"));
+        }
+    }
+    Ok((count, size))
 }
 
 fn linked_crashes(
