@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Agent-IX
 
 //! `quoin policy-analysis generate` and the evidence of its answers
-//! (FR-275, FR-276).
+//! (FR-275, FR-276), and the report that joins them with access (FR-279).
 //!
 //! The Security record types come from a fixture module, never from the modules
 //! installed on the host.
@@ -13,6 +13,7 @@
     reason = "test fixtures deliberately panic to report a failed command contract"
 )]
 
+mod access;
 mod evidence;
 mod generate;
 mod real_runner;

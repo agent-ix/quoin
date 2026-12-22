@@ -27,7 +27,8 @@ const DESCRIPTION: &str = "Generate authorization-policy questions from authored
 
 /// Most bytes read from one Cedar file, which is all that one analysis request
 /// can stage.
-const MAX_CEDAR_FILE_BYTES: u64 = engineering_assurance::policy_analysis::MAX_INPUT_BYTES;
+pub(crate) const MAX_CEDAR_FILE_BYTES: u64 =
+    engineering_assurance::policy_analysis::MAX_INPUT_BYTES;
 
 const RECORD: &str = "policy-record";
 const OUTPUT: &str = "output-dir";
@@ -67,9 +68,13 @@ pub(crate) fn command() -> Command {
                         .help("One regulated category to ask about; repeat for more"),
                 ),
         )
+        .subcommand(crate::policy_access::command())
 }
 
 pub(crate) fn run(arguments: &ArgMatches) -> std::result::Result<Response, String> {
+    if let Some(arguments) = arguments.subcommand_matches("access") {
+        return crate::policy_access::run(arguments);
+    }
     let arguments = arguments
         .subcommand_matches("generate")
         .ok_or("an unknown policy-analysis command reached dispatch")?;
@@ -110,25 +115,15 @@ fn generate(
     check_relative_path("--output-dir", output)?;
     let target = output_directory(root, output)?;
     let (record_path, _) = input(root, "--policy-record", record)?;
-    let unavailable = |error: quoin_quire::Error| {
-        PolicyQuestionError::new(
-            Refusal::RecordsUnavailable,
-            "--policy-record",
-            record,
-            error.to_string(),
-        )
-    };
-    let modules = ModuleSelection::ScopeOrAmbient;
-    let vocabulary = records::declared_choices(root, &modules, CLASSIFICATION, CATEGORIES)
-        .map_err(unavailable)?;
-    let corpus = records::read_documents(root, &modules, CHECKED_TYPES).map_err(unavailable)?;
-    let plan = QuestionPlan::new(
-        &corpus,
+    let repository = quoin_config::package_from_git_config(root);
+    let plan = plan(
+        root,
+        &ModuleSelection::ScopeOrAmbient,
         &QuestionRequest {
             record: &record_path,
             given: record,
-            repository: quoin_config::package_from_git_config(root).as_deref(),
-            vocabulary: &vocabulary,
+            repository: repository.as_deref(),
+            vocabulary: &[],
             watched,
         },
     )?;
@@ -137,6 +132,34 @@ fn generate(
     let answer = (plan.summary(), plan.notices().to_vec());
     publish(&target, output, &plan.into_files(policy, schema)?)?;
     Ok(answer)
+}
+
+/// Decide the questions from the records below `root`. The vocabulary of the
+/// request is read from the modules.
+pub(crate) fn plan(
+    root: &Path,
+    modules: &ModuleSelection,
+    request: &QuestionRequest<'_>,
+) -> Result<QuestionPlan> {
+    let unavailable = |error: quoin_quire::Error| {
+        PolicyQuestionError::new(
+            Refusal::RecordsUnavailable,
+            "--policy-record",
+            request.given,
+            error.to_string(),
+        )
+    };
+    let vocabulary = records::declared_choices(root, modules, CLASSIFICATION, CATEGORIES)
+        .map_err(unavailable)?;
+    let corpus = records::read_documents(root, modules, CHECKED_TYPES).map_err(unavailable)?;
+    let vocabulary = &vocabulary;
+    QuestionPlan::new(
+        &corpus,
+        &QuestionRequest {
+            vocabulary,
+            ..*request
+        },
+    )
 }
 
 /// Read one regular file of the repository, with its canonical path.

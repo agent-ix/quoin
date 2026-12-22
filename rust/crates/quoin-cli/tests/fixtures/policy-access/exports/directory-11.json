@@ -1,0 +1,20 @@
+{
+  "schema": "quoin.entitlement-snapshot/v1",
+  "export_id": "directory-11",
+  "tenant": "north-reach",
+  "source_authority": "wind-directory",
+  "source_kind": "directory",
+  "effective_at": "2026-12-21T11:00:00Z",
+  "captured_at": "2026-12-21T11:05:00Z",
+  "fresh_until": "2026-12-22T00:00:00Z",
+  "completeness": "complete",
+  "accounts": [
+    { "principal": "ix://example/wind-access/VENDOR", "kind": "person", "status": "active" },
+    { "principal": "ix://example/wind-access/SECOND", "kind": "person", "status": "active" }
+  ],
+  "memberships": [
+    { "id": "vendor-member", "group": "ix://example/wind-access/DIAGNOSTICS", "member": "ix://example/wind-access/VENDOR", "effective_at": "2026-12-01T00:00:00Z" },
+    { "id": "second-member", "group": "ix://example/wind-access/DIAGNOSTICS", "member": "ix://example/wind-access/SECOND", "effective_at": "2026-12-21T11:00:00Z" }
+  ],
+  "grants": []
+}

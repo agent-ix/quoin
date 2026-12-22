@@ -241,6 +241,19 @@ impl<'a> Walk<'a> {
         Ok(paths)
     }
 
+    /// The assignments of one role.
+    pub(super) fn assignments(
+        &mut self,
+        role: &Address,
+    ) -> Result<BTreeSet<Address>, PathQueryError> {
+        let report = self.search(std::slice::from_ref(role), &[ASSIGNMENT_ROLE.reversed()])?;
+        Ok(report
+            .paths
+            .iter()
+            .filter_map(|path| Some(path.hops.last()?.reached.clone()))
+            .collect())
+    }
+
     #[implements("FR-268-AC-6", "FR-268-AC-8")]
     pub(super) fn support(
         &mut self,

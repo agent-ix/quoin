@@ -32,6 +32,7 @@ mod measurement;
 mod module;
 mod observe;
 mod plugin;
+mod policy_access;
 mod policy_analysis;
 mod reqif_import;
 mod selftest;

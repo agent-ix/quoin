@@ -36,14 +36,20 @@ pub(crate) fn read_time<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Ut
     UtcTime::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid Quire UTC time"))
 }
 
-pub(crate) fn read_address<'de, D: serde::Deserializer<'de>>(
-    input: D,
-) -> Result<Address, D::Error> {
+/// Read a qualified address of a request.
+///
+/// # Errors
+/// Refuses text that is no Quire address.
+pub fn read_address<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Address, D::Error> {
     let text = String::deserialize(input)?;
     Address::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid Quire qualified address"))
 }
 
-fn read_limits<'de, D: serde::Deserializer<'de>>(input: D) -> Result<QueryLimits, D::Error> {
+/// Read the three traversal limits of a request.
+///
+/// # Errors
+/// Refuses an unknown or missing limit.
+pub fn read_limits<'de, D: serde::Deserializer<'de>>(input: D) -> Result<QueryLimits, D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Limits {

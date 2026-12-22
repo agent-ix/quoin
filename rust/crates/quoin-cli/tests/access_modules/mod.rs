@@ -163,6 +163,11 @@ pub(super) fn roots(scratch: &Path, extra: &[Family]) -> Vec<PathBuf> {
         let root = PathBuf::from(root);
         return PUBLISHED.iter().map(|name| root.join(name)).collect();
     }
+    staged(scratch, extra)
+}
+
+/// Stage local fixture modules.
+pub(super) fn staged(scratch: &Path, extra: &[Family]) -> Vec<PathBuf> {
     let families: Vec<_> = ACCESS.iter().chain(extra).collect();
     let mut kinds = BTreeMap::new();
     let mut packages = BTreeMap::<_, Vec<_>>::new();
