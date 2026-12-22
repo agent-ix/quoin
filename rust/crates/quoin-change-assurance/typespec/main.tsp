@@ -14,6 +14,10 @@ namespace ChangeAssurance;
 @pattern("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 scalar EvidenceId extends string;
 
+@maxLength(256)
+@pattern("^[A-Za-z0-9@._:/+-]+$")
+scalar AuthorizationId extends string;
+
 @minLength(1)
 scalar NonEmptyText extends string;
 
@@ -46,6 +50,7 @@ model ExternalItemChange {
   before_digest: ContentDigest | null;
   after_digest: ContentDigest | null;
   proof_id: EvidenceId;
+  authorization_id?: AuthorizationId;
   ...Record<never>;
 }
 

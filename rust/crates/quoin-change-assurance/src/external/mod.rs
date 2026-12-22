@@ -14,6 +14,9 @@ use crate::model::json::Fields;
 pub use self::baseline::{BaselineManifest, BaselineReference, ConfigurationItem, ItemKind};
 pub use self::change::{ExternalConfiguration, ItemChange};
 
+/// Protocol used to derive the Signet subject digest for an external change.
+pub const EXTERNAL_AUTHORIZATION_SUBJECT_PROTOCOL: &str = "quoin.external-authorization-subject/v1";
+
 fn malformed(subject: Subject, field: &str) -> ChangeAssuranceError {
     ChangeAssuranceError::shape(subject, FieldFailure::malformed(field))
 }

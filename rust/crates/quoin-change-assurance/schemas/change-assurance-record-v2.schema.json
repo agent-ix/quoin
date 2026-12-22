@@ -566,6 +566,9 @@
                 },
                 "proof_id": {
                     "$ref": "#/$defs/EvidenceId"
+                },
+                "authorization_id": {
+                    "$ref": "#/$defs/AuthorizationId"
                 }
             },
             "required": [
@@ -637,6 +640,11 @@
                 "firmware",
                 "patch"
             ]
+        },
+        "AuthorizationId": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9@._:/+-]+$"
         }
     }
 }

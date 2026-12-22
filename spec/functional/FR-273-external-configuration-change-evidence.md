@@ -32,9 +32,10 @@ the exact stored record and the selected observations.
   record](./FR-063-change-assurance-record-integrity.md). The member contains
   `prior` and `candidate` manifest references and a nonempty `changes` list.
   A reference contains `baseline_id`, `revision` and `digest`. A delta row
-  contains `item_id`, `kind`, `before_digest`, `after_digest` and `proof_id`.
-  Exactly one distinct declared proof owns each changed item. A null digest
-  means the item is absent on that side.
+  contains `item_id`, `kind`, `before_digest`, `after_digest` and `proof_id`,
+  and may contain `authorization_id`, the Signet request identifier linked to
+  the item's authorization. Exactly one distinct declared proof owns each
+  changed item. A null digest means the item is absent on that side.
 - Selected proof output retained through [proof
   attestation](./FR-064-proof-attestation.md). The closed observation has
   `schema_version` 1, `candidate` manifest reference, `record_digest`,
@@ -89,6 +90,18 @@ the exact stored record and the selected observations.
   technical verification. Reverification derives the same receipt from the
   same inputs. When the delta is absent, Quoin SHALL omit the external
   configuration member from the record and receipt.
+- When a delta row carries `authorization_id`, it SHALL identify the Signet
+  request whose signed subject binds the full canonical change record, that
+  item and its proof. The versioned subject input is a canonical JSON object
+  with protocol `quoin.external-authorization-subject/v1`, the complete
+  canonical record with every `authorization_id` member omitted, the selected
+  `item_id`, and the selected `proof_id`. Removing all authorization
+  references avoids a cycle while retaining all other record values,
+  including identity, revision, baseline references and governed scope. The
+  selected technical observation remains the output of its declared proof;
+  authorization data is separate. Quoin exposes the subject digest but does
+  not verify Signet signatures or claim that a receiver consumed a single-use
+  nonce.
 
 ## Acceptance Criteria
 
@@ -100,6 +113,8 @@ the exact stored record and the selected observations.
 | FR-273-AC-4 | An explicit removal with matching complete coverage and the item absent passes. Partial coverage yields an incomplete check. Wrong scope or enumeration that still includes the item is invalid. | Test |
 | FR-273-AC-5 | A workflow approval without a claim yields `approval_missing`. An exact matching claim appears as `claimed_approval`; the relying party can reverify it using separately supplied trust. Verification derives the record body and digest from the same retained bytes. Substituting record bytes under the same ID and revision cannot reuse the original claim. | Test |
 | FR-273-AC-6 | Receipt and reverification use the same explicit retained manifest inputs and emit the record digest, bound manifest references and technical outcome. Changed retained inputs cannot verify the original receipt. | Test |
+| FR-273-AC-7 | A delta row may retain a nonempty Signet request identifier as `authorization_id`; the generated schema and record reader accept valid identifiers and reject empty, malformed or over-256-byte values. The optional field survives canonical write/read round-trip and does not replace the selected technical proof output. | Test |
+| FR-273-AC-8 | For any item/proof pair present in the external delta, the versioned subject can be derived before an authorization reference is written. Its exact canonical v1 envelope contains the entire record with all authorization references omitted, plus the selected item and proof. Two selections in one record have distinct digests; changing any non-authorization record field, item or proof changes the digest. A nonmatching item/proof pair has no subject. | Test |
 
 ## Constraints
 
