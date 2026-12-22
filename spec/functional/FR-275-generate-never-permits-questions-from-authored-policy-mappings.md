@@ -104,8 +104,12 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   without `ix://` belongs to this repository. This holds for grants, `acts_on`,
   `resource`, an asset's references and governed records. A link to another
   repository is refused as `unresolved_reference`, also when this repository
-  holds a record with the same last part. So is a qualified id when the
-  identity of this repository is not known.
+  holds a record with the same last part. The refusal names the
+  `<org>/<repo>` that was compared and says that it comes from the git `origin`
+  remote.
+- A repository without an `origin` remote that names an `<org>/<repo>` cannot
+  resolve a qualified id. Each one is refused as `unresolved_reference`, and
+  the refusal gives this reason.
 - The `relationships` of a record that decides a question are a list of
   mappings, each with a text `target` and, if present, a text `type`; an entry
   without `type` is a `references` link. Any other shape is refused as
@@ -245,7 +249,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
 | FR-275-AC-15 | Every question set contains `change_impact_bindings`; exact-environment bindings are sorted with sorted unique trace ids and duplicate environment tuples are refused. With no authored source binding, the field is `[]`; never-permits question traces are not copied into it. | Test |
 | FR-275-AC-16 | A record whose `type` is not `authorization_policy`, such as `type: role` with `object: authorization_policy` and all policy fields, and a record whose `object` is not `authorization_policy` are each refused with a diagnostic naming the field and its value, and no file is written. | Test |
-| FR-275-AC-17 | A grant, `acts_on`, `resource`, asset reference or governed record that names `ix://<other org>/<other repo>/<id>` is refused as `unresolved_reference` although this repository holds `<id>`. With two asked roles, of which one has such a grant, no set is written that treats that role as granting. The same id under this repository's own `<org>/<repo>` resolves. Without a known repository identity every qualified id is refused. | Test |
+| FR-275-AC-17 | A grant, `acts_on`, `resource`, asset reference or governed record that names `ix://<other org>/<other repo>/<id>` is refused as `unresolved_reference` although this repository holds `<id>`. With two asked roles, of which one has such a grant, no set is written that treats that role as granting. The same id under this repository's own `<org>/<repo>` resolves. The refusal names the compared `<org>/<repo>` and the git `origin` remote as its source. Without such a remote every qualified id is refused, and the refusal says so. | Test |
 | FR-275-AC-18 | On an unmapped asset, `relationships` that is a mapping instead of a list, an entry without `target`, a `target` that is a list, and a link of another type to a `data_classification` are each refused as `invalid_record` naming the asset. | Test |
 | FR-275-AC-19 | `--watch helth`, `--watch health,financial`, and `--watch health --watch finacial` are each refused as `unknown_watched_category` with the value and the allowed values. These come from the loaded module's contract: with a module that allows another value, that value is accepted. | Test |
 | FR-275-AC-20 | An unmapped verb of a permission on a watched asset, an unmapped role that the policy governs, and a mapped asset without a classification link are each refused, naming the verb, role or asset. | Test |
