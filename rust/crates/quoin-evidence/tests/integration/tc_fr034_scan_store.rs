@@ -25,6 +25,7 @@ fn scan(suite: &str, timestamp: &str, rule_id: &str) -> FindingRecord {
         rules_evaluated: Some(1),
         findings: vec![Finding::new(rule_id)],
         evaluated: None,
+        security_test: None,
     }
 }
 

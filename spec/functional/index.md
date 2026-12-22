@@ -111,6 +111,7 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-112: Distribute the native quoin binary through npm from GitHub Release assets](./FR-112-npm-distribution-from-release-assets.md)
 - [FR-113: Advisory portfolio priority ranking by weighted, time-discounted, budget-normalized gap to bound](./FR-113-portfolio-priority-ranking.md)
 - [FR-115: Evidence-backed test matrix (`matrix.build`)](./FR-115-evidence-backed-test-matrix.md)
+- [FR-271: Record penetration-test and fuzzing evidence](./FR-271-penetration-and-fuzzing-evidence.md)
 - [FR-116: Positive owner qualification for Quire retained evidence](./FR-116-owner-qualified-quire-evidence.md) — draft contract; implementation planned (PLAT-1196)
 - [FR-120: Trace ids are marks in test result output](./FR-120-trace-marks-in-test-result-output.md)
 - [FR-121: Record-key sections mapping to a module's own record keys](./FR-121-record-key-sections-mapping.md)

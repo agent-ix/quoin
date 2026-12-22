@@ -219,6 +219,7 @@ pub fn parse_osv_scanner(
         evaluated: None,
         ruleset: None,
         rules_evaluated: None,
+        security_test: None,
     })
 }
 

@@ -11,7 +11,7 @@
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
     contract_conformance, differential_report, entries, junit, licence_policy, osv_scanner, sarif,
-    sbom,
+    sbom, security_testing,
 };
 use crate::error::EvidenceError;
 
@@ -211,6 +211,30 @@ pub static FINDING_ADAPTERS: &[FindingAdapter] = &[
         parse: FindingParser::Results(sarif::parse_cargo_audit),
     },
     FindingAdapter {
+        name: "pen-test",
+        summary: "Structured penetration-test evidence with scope, independence, dates and vulnerability-linked retests.",
+        tools: &["penetration test", "pen-test"],
+        parse: FindingParser::Results(security_testing::parse_pen_test),
+    },
+    FindingAdapter {
+        name: "cargo-fuzz",
+        summary: "cargo-fuzz campaign envelope with native libFuzzer output and explicit anomaly links.",
+        tools: &["cargo-fuzz", "cargo fuzz"],
+        parse: FindingParser::Results(security_testing::parse_cargo_fuzz),
+    },
+    FindingAdapter {
+        name: "libfuzzer",
+        summary: "libFuzzer campaign envelope with native output and explicit anomaly links.",
+        tools: &["libfuzzer"],
+        parse: FindingParser::Results(security_testing::parse_libfuzzer),
+    },
+    FindingAdapter {
+        name: "afl++",
+        summary: "AFL++ campaign envelope with native fuzzer_stats and explicit anomaly links.",
+        tools: &["afl++", "aflplusplus", "afl-fuzz"],
+        parse: FindingParser::Results(security_testing::parse_afl_plus_plus),
+    },
+    FindingAdapter {
         name: "cargo-deny",
         summary: "cargo deny --format json check — advisory, ban, licence and source diagnostics.",
         tools: &["cargo-deny", "cargo deny"],
@@ -271,8 +295,79 @@ pub fn select_finding_adapter(selection: AdapterSelection<'_>) -> Option<Finding
     }
     FINDING_ADAPTERS
         .iter()
-        .find(|adapter| adapter.tools.iter().any(|claim| tool.contains(claim)))
+        .find(|adapter| {
+            adapter.tools.iter().any(|claim| {
+                if adapter.name == "afl++" {
+                    matches_declared_tool(&tool, claim)
+                } else {
+                    tool.contains(claim)
+                }
+            })
+        })
         .copied()
+}
+
+/// Whether a declared tool alias exactly matches an identity with a version.
+#[must_use]
+pub fn matches_declared_tool(requested: &str, alias: &str) -> bool {
+    if requested.trim() != requested {
+        return false;
+    }
+    let Some(prefix) = requested.get(..alias.len()) else {
+        return false;
+    };
+    if !prefix.eq_ignore_ascii_case(alias) {
+        return false;
+    }
+    let Some(suffix) = requested.get(alias.len()..) else {
+        return false;
+    };
+    let Some(version) = suffix.strip_prefix(char::is_whitespace).map(str::trim) else {
+        return false;
+    };
+    valid_tool_version(version)
+}
+
+fn valid_tool_version(value: &str) -> bool {
+    if value.is_empty() || !value.is_ascii() || value.bytes().any(|byte| byte.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let (numeric, suffix) = value
+        .find('-')
+        .or_else(|| value.find('+'))
+        .map_or((value, None), |index| {
+            (&value[..index], Some(&value[index..]))
+        });
+    if suffix.is_some_and(|suffix| {
+        suffix.len() < 2
+            || suffix[1..]
+                .bytes()
+                .any(|byte| !byte.is_ascii_alphanumeric() && !matches!(byte, b'.' | b'-' | b'+'))
+    }) {
+        return false;
+    }
+    let mut segments = numeric.split('.').peekable();
+    while let Some(segment) = segments.next() {
+        if segment.is_empty() {
+            return false;
+        }
+        if segments.peek().is_some() {
+            if !segment.bytes().all(|byte| byte.is_ascii_digit()) {
+                return false;
+            }
+        } else {
+            let digits = segment.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0
+                || !segment[digits..]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphabetic())
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Choose a run-shaped adapter: an explicit `--adapter` wins, else the suite's
@@ -321,8 +416,8 @@ pub fn select_adapter(selection: AdapterSelection<'_>) -> Result<RunAdapter, Evi
 )]
 mod tests {
     use super::{
-        ADAPTERS, AdapterSelection, FINDING_ADAPTERS, adapter_names, select_adapter,
-        select_finding_adapter,
+        ADAPTERS, AdapterSelection, FINDING_ADAPTERS, adapter_names, matches_declared_tool,
+        select_adapter, select_finding_adapter,
     };
     use ix_trace_rs::trace;
     use std::collections::BTreeSet;
@@ -342,6 +437,10 @@ mod tests {
                 "sarif",
                 "audit-script",
                 "cargo-audit",
+                "pen-test",
+                "cargo-fuzz",
+                "libfuzzer",
+                "afl++",
                 "cargo-deny",
                 "osv-scanner",
                 "licence-policy",
@@ -489,5 +588,32 @@ mod tests {
             .is_none()
         );
         assert!(select_finding_adapter(AdapterSelection::default()).is_none());
+        assert!(
+            select_finding_adapter(AdapterSelection {
+                adapter: None,
+                tool: Some("not-afl-fuzz 4.31.0"),
+            })
+            .is_none()
+        );
+    }
+
+    #[trace("FR-271-AC-5")]
+    #[test]
+    fn tc_fr271_afl_alias_selection_matches_exact_case_insensitive_names() {
+        for tool in ["afl-fuzz 4.31c", "AFL-FUZZ 4.31c", "afl++ 4.31c"] {
+            assert_eq!(select_by_tool(tool, "afl++"), "afl++", "{tool}");
+        }
+        assert_eq!(select_by_tool("not-afl-fuzz 4.31c", "afl++"), "(none)");
+        assert!(matches_declared_tool("afl-fuzz 4.31.0", "afl-fuzz"));
+        assert!(matches_declared_tool("AFL-FUZZ 4.31c", "afl-fuzz"));
+        assert!(!matches_declared_tool("afl-fuzz", "afl-fuzz"));
+        assert!(!matches_declared_tool(
+            "afl-fuzz wrapper 4.31.0",
+            "afl-fuzz"
+        ));
+        assert!(!matches_declared_tool(
+            "afl-fuzz 4.31.0 wrapper",
+            "afl-fuzz"
+        ));
     }
 }

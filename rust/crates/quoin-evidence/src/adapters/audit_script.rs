@@ -108,6 +108,7 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: None,
         rules_evaluated: Some(evaluated),
+        security_test: None,
     })
 }
 

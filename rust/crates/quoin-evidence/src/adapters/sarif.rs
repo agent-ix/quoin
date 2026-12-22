@@ -113,6 +113,7 @@ pub fn parse_sarif(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: None,
         rules_evaluated,
+        security_test: None,
     })
 }
 
@@ -217,6 +218,7 @@ pub fn parse_cargo_audit(raw: &str) -> Result<FindingResult, EvidenceError> {
             .get("database")
             .and_then(|database| database.get("advisory-count"))
             .and_then(Value::as_u64),
+        security_test: None,
     })
 }
 

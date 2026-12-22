@@ -12,7 +12,8 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
-    AdapterSelection, refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
+    AdapterSelection, matches_declared_tool, refuse_artifact, refuse_policy, select_adapter,
+    select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
@@ -161,6 +162,7 @@ fn recording_warning(
 
 /// The finding-shaped half of [`record`]: write the scan, then bind what it
 /// discharges unless the scan was vacuous.
+#[implements("FR-271-AC-4", "FR-271-AC-7")]
 fn record_scan(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::FindingAdapter,
@@ -177,10 +179,23 @@ fn record_scan(
     // The scanner's own claim about its identity, checked against the suite's
     // declared tool. A scan recorded under the wrong tool is a transcript that
     // names a producer that did not produce it.
-    if let Some(reported) = result.tool.as_deref()
-        && reported != request.tool
-        && Some(reported) != tool_name(&request.tool)
-    {
+    let tool_identity_matches = result.tool.as_deref().is_none_or(|reported| {
+        if ["afl++", "cargo-fuzz", "libfuzzer", "pen-test"].contains(&adapter.name) {
+            reported == adapter.name
+                && adapter
+                    .tools
+                    .iter()
+                    .any(|alias| matches_declared_tool(&request.tool, alias))
+        } else {
+            reported == request.tool
+                || Some(reported) == tool_name(&request.tool)
+                || adapter.tools.iter().any(|alias| {
+                    reported == adapter.name && matches_declared_tool(&request.tool, alias)
+                })
+        }
+    });
+    if !tool_identity_matches {
+        let reported = result.tool.as_deref().unwrap_or("unknown");
         return Err(CoreError::new(
             CoreErrorCode::Refused,
             format!(
@@ -210,6 +225,7 @@ fn record_scan(
                 rules_evaluated: result.rules_evaluated,
                 findings: result.findings.clone(),
                 evaluated: result.evaluated.clone(),
+                security_test: result.security_test.clone(),
             },
         )
         .map_err(|e| map_error(&e, op))?;
@@ -254,6 +270,7 @@ fn record_scan(
             unknown,
             vacuous,
             rules_evaluated: result.rules_evaluated,
+            security_test: result.security_test.clone(),
         })
     })
 }

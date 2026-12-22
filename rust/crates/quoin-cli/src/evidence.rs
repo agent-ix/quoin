@@ -10,7 +10,8 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::adapters::{
-    AdapterSelection, FindingParser, osv_advisory_artifact, refuse_artifact, select_finding_adapter,
+    AdapterSelection, FindingParser, matches_declared_tool, osv_advisory_artifact, refuse_artifact,
+    select_finding_adapter,
 };
 use time::OffsetDateTime;
 
@@ -28,6 +29,12 @@ const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quo
 
 #[implements("FR-030-AC-17")]
 fn validate_tool_identity(tool: &str) -> Result<(), String> {
+    if ["afl++", "aflplusplus", "afl-fuzz"]
+        .iter()
+        .any(|alias| matches_declared_tool(tool, alias))
+    {
+        return Ok(());
+    }
     let (name, version) = tool.rsplit_once(' ').ok_or_else(|| {
         "--tool must be a tool name followed by an exact semantic version".to_owned()
     })?;
@@ -136,10 +143,10 @@ pub(crate) fn command() -> Command {
 }
 
 /// The `--adapter` help, listing every name the adapter registry takes.
-#[implements("FR-102-AC-8")]
+#[implements("FR-102-AC-8", "FR-271-AC-7")]
 fn adapter_help() -> String {
     format!(
-        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape.",
+        "Format reader for --results: {}. Defaults to the adapter claiming --tool, else the normalized shape. Security envelopes: pen-test-evidence-v1 requires schemaVersion, scope, tester, independent, startedAt, endedAt and findings; each finding requires findingId, vulnerabilityRef and retest. fuzzing-evidence-v1 requires schemaVersion, target, harness, durationSeconds, corpus, anomalyRefs and output; each anomalyRefs item requires artifact and anomalyRef. FR-271 documents the complete examples.",
         quoin_evidence::adapters::adapter_names().join(", ")
     )
 }

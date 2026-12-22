@@ -37,7 +37,11 @@ pub use run::{
     MAX_SURVIVOR_CHARS, MAX_SURVIVORS_PER_ENTRY, MUTATION_SCORE_METRIC, Outcome, RunEntry,
     RunRecord, Survivor,
 };
-pub use scan::{Finding, FindingRecord};
+pub(crate) use scan::qualified_spec_reference;
+pub use scan::{
+    Finding, FindingRecord, FuzzCrashEvidence, FuzzMetric, PenTestFindingEvidence, RetestState,
+    SecurityTestEvidence,
+};
 pub use trust::{
     ProducerContext, TrustAdapter, TrustAssessment, TrustDecision, TrustDecisionKind,
     TrustEvidenceReference, TrustStatus, TrustTrigger, TrustUse,

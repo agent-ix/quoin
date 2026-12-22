@@ -104,6 +104,7 @@ pub fn parse_cargo_deny(raw: &str) -> Result<FindingResult, EvidenceError> {
         evaluated: None,
         ruleset: Some(names.join(",")),
         rules_evaluated: None,
+        security_test: None,
     })
 }
 

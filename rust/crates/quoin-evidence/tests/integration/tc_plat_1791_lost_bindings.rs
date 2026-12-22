@@ -444,6 +444,7 @@ fn scan_and_mock_inspection_rewrites_with_different_content_are_refused() {
         rules_evaluated: Some(1),
         findings: Vec::new(),
         evaluated: None,
+        security_test: None,
     };
     write_scan(&mut store, &scan("one")).unwrap();
     write_scan(&mut store, &scan("one")).unwrap();
