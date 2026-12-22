@@ -12,6 +12,7 @@ use std::io::Read as _;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
+use quoin_core::ops::change_assurance::MAX_EXTERNAL_BASELINE_BYTES;
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
@@ -126,6 +127,18 @@ fn receipt_inputs_args(command: Command) -> Command {
         )
         .arg(Arg::new("decisions").long("decisions").required(true))
         .arg(Arg::new("audits").long("audits"))
+        .arg(
+            Arg::new("prior-external-baseline")
+                .long("prior-external-baseline")
+                .value_name("FILE")
+                .help("Retained prior external configuration manifest"),
+        )
+        .arg(
+            Arg::new("candidate-external-baseline")
+                .long("candidate-external-baseline")
+                .value_name("FILE")
+                .help("Retained candidate external configuration manifest"),
+        )
         .arg(
             Arg::new("diff-path")
                 .long("diff-path")
@@ -368,6 +381,7 @@ fn receipt(arguments: &ArgMatches) -> Result<Response, String> {
 }
 
 /// The request body naming the retained inputs a receipt is derived from.
+#[implements("FR-273-AC-6")]
 fn receipt_inputs(arguments: &ArgMatches) -> Result<serde_json::Value, String> {
     let decisions = bytes_of(&required(arguments, "decisions")?)?;
     let audits = arguments
@@ -383,6 +397,13 @@ fn receipt_inputs(arguments: &ArgMatches) -> Result<serde_json::Value, String> {
     let diff_paths: Option<Vec<String>> = arguments
         .get_many::<String>("diff-path")
         .map(|values| values.cloned().collect());
+    let manifest_hex = |name| -> Result<Option<String>, String> {
+        arguments
+            .get_one::<String>(name)
+            .map(|path| baseline_hex(path))
+            .transpose()
+            .map(Option::flatten)
+    };
     Ok(serde_json::json!({
         "repo": required(arguments, "repo")?,
         "record_id": required(arguments, "record")?,
@@ -391,9 +412,29 @@ fn receipt_inputs(arguments: &ArgMatches) -> Result<serde_json::Value, String> {
         "selections": selections,
         "decisions_hex": hex_of(&decisions),
         "audits_hex": audits.as_deref().map(hex_of),
+        "prior_external_baseline_hex": manifest_hex("prior-external-baseline")?,
+        "candidate_external_baseline_hex": manifest_hex("candidate-external-baseline")?,
         "diff_paths": diff_paths,
         "plan": arguments.get_one::<String>("plan"),
     }))
+}
+
+fn baseline_hex(path: &str) -> Result<Option<String>, String> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read {path}: {error}")),
+    };
+    let mut bytes = Vec::new();
+    file.take(u64::try_from(MAX_EXTERNAL_BASELINE_BYTES + 1).unwrap_or(u64::MAX))
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("cannot read {path}: {error}"))?;
+    if bytes.len() > MAX_EXTERNAL_BASELINE_BYTES {
+        return Err(format!(
+            "external baseline {path} exceeds {MAX_EXTERNAL_BASELINE_BYTES} bytes"
+        ));
+    }
+    Ok(Some(hex_of(&bytes)))
 }
 
 fn parse_selection(raw: &str) -> Result<serde_json::Value, String> {
@@ -409,7 +450,7 @@ fn parse_selection(raw: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "proof_id": proof_id, "attestation_id": attestation_id }))
 }
 
-#[implements("FR-065-AC-24", "FR-068-AC-6")]
+#[implements("FR-065-AC-24", "FR-068-AC-6", "FR-273-AC-6")]
 fn receipt_response(response: Response, json: bool, verified: bool) -> Result<Response, String> {
     if !response.outcome.carries_payload() {
         return Ok(response);
@@ -431,6 +472,7 @@ fn receipt_response(response: Response, json: bool, verified: bool) -> Result<Re
                 "outcome",
                 "reasons",
                 "proofs",
+                "external_configuration",
             ];
             let mut output = serde_json::Map::new();
             for field in fields {

@@ -457,6 +457,8 @@ pub struct ChangeAssuranceRecord {
     /// The tracker issues the change implements, sorted by `issue` then
     /// `workspace`. Empty means the record has no `change_requests` member.
     pub change_requests: Vec<ChangeRequest>,
+    /// The sealed delta of outside configuration items, when declared.
+    pub external_configuration: Option<crate::external::ExternalConfiguration>,
 }
 
 pub(super) const SUBJECT: Subject = Subject::Record;
@@ -487,6 +489,7 @@ impl ChangeAssuranceRecord {
             &self.definition,
             &self.review_workflow,
             &self.change_requests,
+            self.external_configuration.as_ref(),
         )
     }
 }

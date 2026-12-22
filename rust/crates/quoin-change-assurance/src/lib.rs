@@ -64,6 +64,7 @@
 
 pub mod attestations;
 pub mod error;
+pub mod external;
 pub mod ids;
 pub mod intake;
 pub mod model;
@@ -85,10 +86,10 @@ pub use crate::intake::{
 };
 pub use crate::model::attestation::ProofAttestation;
 pub use crate::model::outcome::{Check, Outcome, Reason};
-pub use crate::model::receipt::{ProofResult, VerificationReceipt};
+pub use crate::model::receipt::{ExternalVerification, ProofResult, VerificationReceipt};
 pub use crate::model::record::ChangeAssuranceRecord;
 pub use crate::records::{
     prepare_change_record, read_change_record_json, record_digest, verify_lineage,
 };
-pub use crate::verify::input::VerificationInput;
+pub use crate::verify::input::{RetainedExternalBaselines, VerificationInput};
 pub use crate::verify::{verify_change_assurance, verify_receipt};

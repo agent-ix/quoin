@@ -99,6 +99,15 @@ pub struct GoverningPlan {
     pub negative_controls: Option<NegativeControls>,
 }
 
+/// Exact manifest bytes retained for an external configuration delta.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RetainedExternalBaselines {
+    /// The prior inventory, if available.
+    pub prior: Option<Vec<u8>>,
+    /// The candidate inventory, if available.
+    pub candidate: Option<Vec<u8>>,
+}
+
 /// Everything one verification reads.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerificationInput {
@@ -113,6 +122,8 @@ pub struct VerificationInput {
     /// computes it from the bytes the caller read. A claimed approval is
     /// compared with this string.
     pub record_digest: String,
+    /// The manifest bytes the external configuration checks can use.
+    pub external_baselines: RetainedExternalBaselines,
     /// Its parent chain, as retained.
     pub parents: Vec<JsonValue>,
     /// The candidate revision the verification is about.

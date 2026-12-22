@@ -19,14 +19,17 @@
 pub mod apparatus;
 pub mod approval;
 pub mod audit;
+mod external;
 pub mod input;
 pub(crate) mod integrity;
 pub mod lineage;
 pub mod proofs;
 
+use ix_trace_rs::implements;
 use quoin_store::{JsonValue, canonical_bytes};
 
 use crate::error::ChangeAssuranceError;
+use crate::model::attestation::is_sha256_digest;
 use crate::model::json::compare_utf16;
 use crate::model::outcome::{Check, Outcome, Reason, normalize_reasons, outcome_for_reasons};
 use crate::model::receipt::{ReceiptChecks, ReceiptUnknown, VerificationReceipt};
@@ -37,6 +40,7 @@ use crate::records::{
 };
 use crate::verify::apparatus::ApparatusContext;
 use crate::verify::approval::policy_weakened;
+use crate::verify::external::ExternalChecks;
 use crate::verify::input::VerificationInput;
 use crate::verify::lineage::lineage_reason;
 use crate::verify::proofs::{ProofContext, judge, ordered_obligations, retained_under};
@@ -44,7 +48,7 @@ use crate::verify::proofs::{ProofContext, judge, ordered_obligations, retained_u
 pub use crate::verify::audit::{AdaptedAudit, AuditState, adapt_audit, map_audit_finding};
 pub use crate::verify::input::{
     AuditReport, GoverningPlan, ReportFinding, ReportUnevaluated, RetainedAttestation,
-    RetainedAudit, Selection, VerificationInput as Input,
+    RetainedAudit, RetainedExternalBaselines, Selection, VerificationInput as Input,
 };
 
 /// Verify retained evidence and produce a receipt.
@@ -57,6 +61,7 @@ pub use crate::verify::input::{
 ///
 /// Only when the receipt fails its own schema, which means this crate
 /// disagrees with itself rather than that the evidence is bad.
+#[implements("FR-273-AC-5", "FR-273-AC-6")]
 pub fn verify_change_assurance(
     input: &VerificationInput,
     integrity: Option<&mut dyn ProofIntegritySource>,
@@ -65,6 +70,9 @@ pub fn verify_change_assurance(
     let Ok(record) = read_change_record_json(&input.record) else {
         return schema_invalid_receipt(input);
     };
+    if record.external_configuration.is_some() && !is_sha256_digest(&input.record_digest) {
+        return schema_invalid_receipt(input);
+    }
     if record.record_id != input.record_id || record.revision != input.record_revision {
         record_reasons.push(Reason::RecordRevisionMismatch);
     }
@@ -105,7 +113,15 @@ pub fn verify_change_assurance(
         global_reasons.push(Reason::ProofIdMismatch);
     }
 
-    let proofs = judge_proofs(input, &record, integrity);
+    let external = record
+        .external_configuration
+        .as_ref()
+        .map(|configuration| ExternalChecks::new(configuration, input));
+    let proofs = judge_proofs(input, &record, integrity, external.as_ref());
+    let external_configuration = external.map(|checks| checks.finish(&proofs));
+    if let Some(verification) = &external_configuration {
+        global_reasons.extend(verification.check.reasons.iter().copied());
+    }
 
     let plan = input.governing_plan.as_ref();
     global_reasons.extend(apparatus::judge(&ApparatusContext {
@@ -156,6 +172,7 @@ pub fn verify_change_assurance(
         reasons,
         governing_plan_id: governing_plan_id(input)?,
         diff_paths_supplied: input.diff_paths.is_some(),
+        external_configuration,
     })
 }
 
@@ -211,6 +228,7 @@ fn judge_proofs(
     input: &VerificationInput,
     record: &ChangeAssuranceRecord,
     mut integrity: Option<&mut dyn ProofIntegritySource>,
+    external: Option<&ExternalChecks<'_>>,
 ) -> Vec<crate::model::receipt::ProofResult> {
     let mut results = Vec::new();
     for obligation in ordered_obligations(&record.definition.proof_obligations) {
@@ -240,10 +258,14 @@ fn judge_proofs(
             retained,
             audits,
         };
-        results.push(match &mut integrity {
+        let mut result = match &mut integrity {
             Some(source) => judge(&context, Some(&mut **source)),
             None => judge(&context, None),
-        });
+        };
+        if let Some(external) = external {
+            external.check_observation(&mut result, &context.retained);
+        }
+        results.push(result);
     }
     results
 }
@@ -288,6 +310,7 @@ pub fn schema_invalid_receipt(
         reasons: vec![Reason::SchemaInvalid],
         governing_plan_id: governing_plan_id(input)?,
         diff_paths_supplied: input.diff_paths.is_some(),
+        external_configuration: None,
     })
 }
 

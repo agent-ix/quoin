@@ -331,6 +331,7 @@ pub(crate) fn base_input() -> VerificationInput {
         record_revision: Revision::new(1, Subject::Record, "revision").unwrap(),
         record: json(&record_text()),
         record_digest: digest_of(&json(&record_text())),
+        external_baselines: Default::default(),
         parents: Vec::new(),
         candidate_revision: "candidate-1".to_owned(),
         selections: vec![Selection {

@@ -7,7 +7,7 @@
 
 use ix_trace_rs::implements;
 
-#[implements("FR-068-AC-13", "FR-068-AC-14", "FR-065-AC-24")]
+#[implements("FR-068-AC-13", "FR-068-AC-14", "FR-065-AC-24", "FR-273-AC-6")]
 pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Result<String, String> {
     let record_id = receipt
         .get("record_id")
@@ -71,8 +71,36 @@ pub(super) fn receipt_text(receipt: &serde_json::Value, verified: bool) -> Resul
             }
         }
     }
+    append_external_configuration(&mut lines, receipt);
     append_claimed_approval(&mut lines, receipt);
     Ok(lines.join("\n"))
+}
+
+fn append_external_configuration(lines: &mut Vec<String>, receipt: &serde_json::Value) {
+    let Some(external) = receipt.get("external_configuration") else {
+        return;
+    };
+    if let Some(outcome) = external
+        .pointer("/check/outcome")
+        .and_then(serde_json::Value::as_str)
+    {
+        lines.push(format!(
+            "  external configuration technical check: {outcome}"
+        ));
+    }
+    for label in ["prior", "candidate"] {
+        if let Some(manifest) = external.get(label)
+            && let (Some(id), Some(revision), Some(digest)) = (
+                manifest
+                    .get("baseline_id")
+                    .and_then(serde_json::Value::as_str),
+                manifest.get("revision").and_then(serde_json::Value::as_u64),
+                manifest.get("digest").and_then(serde_json::Value::as_str),
+            )
+        {
+            lines.push(format!("    {label}: {id} revision {revision} ({digest})"));
+        }
+    }
 }
 
 #[implements("FR-068-AC-13", "FR-068-AC-14")]

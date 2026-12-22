@@ -46,6 +46,8 @@ scheduler for the work an attestation describes.
 - `receipt` and `verify-receipt` also accept `--prior-external-baseline` and
   `--candidate-external-baseline` naming the retained manifest files for an
   [external configuration change](./FR-273-external-configuration-change-evidence.md).
+  Each manifest is limited to 4 MiB. An omitted or missing manifest is reported
+  as incomplete evidence when the record requires it.
 - `verify-receipt`: one receipt JSON file; it re-derives the receipt from the
   retained inputs the receipt names and compares the two byte for byte.
 - `schema`: an optional `--name` naming one of the three normative assets.

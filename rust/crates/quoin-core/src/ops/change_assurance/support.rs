@@ -382,6 +382,20 @@ pub(super) fn check_receipt_bounds(
         MAX_SCALAR_BYTES,
     )?;
     check_bound(op, "record_id", &request.record_id, MAX_SCALAR_BYTES)?;
+    for (field, value) in [
+        (
+            "prior_external_baseline_hex",
+            &request.prior_external_baseline_hex,
+        ),
+        (
+            "candidate_external_baseline_hex",
+            &request.candidate_external_baseline_hex,
+        ),
+    ] {
+        if let Some(hex) = value {
+            check_bound(op, field, hex, 2 * super::MAX_EXTERNAL_BASELINE_BYTES)?;
+        }
+    }
     let diff_len = request.diff_paths.as_ref().map_or(0, Vec::len);
     check_count(op, "diff_paths", diff_len, MAX_DIFF_PATHS)?;
     for path in request.diff_paths.iter().flatten() {

@@ -10,6 +10,7 @@ use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::error::{ChangeAssuranceError, FieldFailure};
+use crate::external::ExternalConfiguration;
 use crate::ids::{
     ImpactIdentity, NonEmptyText, ObligationId, ProofId, RecordId, Revision, RunId, SourceId,
     StatementId,
@@ -25,6 +26,7 @@ use crate::model::record::{
 };
 
 /// Read the record shape.
+#[implements("FR-273-AC-2", "FR-273-AC-5")]
 pub(super) fn read_record(
     value: &JsonValue,
 ) -> Result<ChangeAssuranceRecord, ChangeAssuranceError> {
@@ -44,6 +46,9 @@ pub(super) fn read_record(
     if carries_change_requests {
         members.push("change_requests");
     }
+    if root.optional("external_configuration").is_some() {
+        members.push("external_configuration");
+    }
     root.exact(&members)?;
     root.equals("schema_version", &number(SCHEMA_VERSION)?)?;
     root.equals("record_type", &JsonValue::string(RECORD_TYPE))?;
@@ -55,6 +60,12 @@ pub(super) fn read_record(
     let impact_snapshot = read_impact_snapshot(root)?;
     let definition = read_definition(root)?;
     let review_workflow = read_review_workflow(root)?;
+    let external_configuration = root
+        .optional("external_configuration")
+        .map(|value| {
+            ExternalConfiguration::read(value, &definition, &review_workflow.signed_approval)
+        })
+        .transpose()?;
     let change_requests = if carries_change_requests {
         read_change_requests(root)?
     } else {
@@ -70,6 +81,7 @@ pub(super) fn read_record(
         definition,
         review_workflow,
         change_requests,
+        external_configuration,
     })
 }
 

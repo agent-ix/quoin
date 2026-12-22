@@ -10,6 +10,7 @@ use ix_trace_rs::implements;
 use quoin_store::JsonValue;
 
 use crate::error::ChangeAssuranceError;
+use crate::external::ExternalConfiguration;
 use crate::ids::{RecordId, Revision};
 use crate::model::json::{number, object, string_values};
 use crate::model::record::{
@@ -19,7 +20,7 @@ use crate::model::record::{
 };
 
 /// Build the JSON form of a record.
-#[implements("FR-063-AC-19", "FR-063-AC-21")]
+#[implements("FR-063-AC-19", "FR-063-AC-21", "FR-273-AC-2")]
 #[allow(
     clippy::too_many_arguments,
     reason = "one argument per top-level member of the closed schema; grouping them \
@@ -34,6 +35,7 @@ pub(super) fn write_record(
     definition: &Definition,
     review_workflow: &ReviewWorkflow,
     change_requests: &[ChangeRequest],
+    external_configuration: Option<&ExternalConfiguration>,
 ) -> Result<JsonValue, ChangeAssuranceError> {
     let mut members = vec![
         ("schema_version", number(SCHEMA_VERSION)?),
@@ -121,6 +123,9 @@ pub(super) fn write_record(
                     .collect(),
             ),
         ));
+    }
+    if let Some(configuration) = external_configuration {
+        members.push(("external_configuration", configuration.to_json()?));
     }
     Ok(object(members))
 }
