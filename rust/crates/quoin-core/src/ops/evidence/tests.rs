@@ -691,7 +691,7 @@ fn tc_fr277_malformed_monitor_summary_writes_no_run() {
         "timestamp": "2026-12-22T00:00:00Z",
         "adapter": "fsl-monitor",
         "results": "{\"format\":\"filament.monitor-summary/1\",\"clauses\":[],\"records\":3,\"refused\":0}",
-        "log": "{\"observation\":{\"sample\":{}},\"stamp\":\"0\"}\n{\"end\":true}\n",
+        "log": include_str!("../../../../quoin-evidence/tests/fixtures/fsl-monitor/case-1.jsonl"),
     });
     let error = record(&request, &capabilities).expect_err("line count mismatch is refused");
     assert!(error.message.contains("line count"));
