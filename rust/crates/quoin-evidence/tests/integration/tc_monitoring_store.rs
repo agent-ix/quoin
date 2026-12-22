@@ -16,8 +16,9 @@ use std::collections::BTreeSet;
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionKey, SessionReport,
-    SessionResult, StoredSessions, ViolationStanding, judge_sessions, listed_sessions,
+    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionFault, SessionKey,
+    SessionReport, SessionResult, StoredSessions, ViolationStanding, judge_sessions,
+    listed_sessions,
 };
 use quoin_evidence::observation::Tool;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
@@ -718,7 +719,8 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
         (WARD, "pass", (2, 3), 3),
         (LAB, "pass", (1, 4), 4),
     ]);
-    assert!(judge(&passed, &[]).unwrap().faults.is_empty());
+    let none = Vec::<SessionFault>::new();
+    assert_eq!(judge(&passed, &[]).unwrap().faults, none);
     let mut bound = passed;
     change(&mut bound, "bindings.json", |graph| {
         let bindings = graph["bindings"].as_array_mut().unwrap();
@@ -752,7 +754,7 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
     change(&mut bound, &run_file(WARD, 2), |run| {
         run["entries"][0]["traceIds"] = json!([OTHER]);
     });
-    assert!(judge(&bound, &[]).unwrap().faults.is_empty());
+    assert_eq!(judge(&bound, &[]).unwrap().faults, none);
 
     // The sessions made both bindings, and none of them is left.
     for day in [2, 3] {

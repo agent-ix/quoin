@@ -120,14 +120,13 @@ impl Store {
     }
 
     fn record(&self, suite: &str, day: u8, adapter: &str, results: &str, extra: &[&str]) {
-        self.record_about(CRITERION, suite, day, adapter, results, extra);
+        self.record_about(CRITERION, (suite, day), adapter, results, extra);
     }
 
     fn record_about(
         &self,
         criterion: &str,
-        suite: &str,
-        day: u8,
+        (suite, day): (&str, u8),
         adapter: &str,
         results: &str,
         extra: &[&str],
@@ -908,7 +907,7 @@ fn tc_1555_145_a_binding_to_sessions_about_another_criterion_does_not_count() {
         .session(WARD, "pass", (1, 2), 2)
         .session(WARD, "pass", (2, 3), 3);
     let document = result("pass", (1, 4)).to_string();
-    store.record_about(OTHER, LAB, 4, "fsl-monitor-session", &document, &[]);
+    store.record_about(OTHER, (LAB, 4), "fsl-monitor-session", &document, &[]);
     assert_eq!(judged(OTHER), ["bound"]);
     store.rebind(|bindings| {
         let ward = bindings.iter().find(|binding| binding["suite"] == WARD);
