@@ -785,7 +785,7 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
         let trimmed = line.trim();
         let was_fenced = fence.is_some();
         if fence_line(trimmed, &mut fence) {
-            if separator_seen && !was_fenced {
+            if (separator_seen && !was_fenced) || (header.is_some() && !separator_seen) {
                 break;
             }
             continue;
@@ -800,17 +800,16 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
         if !in_section {
             continue;
         }
+        if header.is_some() && !separator_seen && (trimmed.is_empty() || !trimmed.contains('|')) {
+            break;
+        }
         if separator_seen && (trimmed.is_empty() || !trimmed.contains('|')) {
             break;
         }
         if !trimmed.contains('|') {
             continue;
         }
-        let cells = trimmed
-            .trim_matches('|')
-            .split('|')
-            .map(|cell| cell.trim().trim_matches('`').trim().to_owned())
-            .collect::<Vec<_>>();
+        let cells = split_markdown_cells(trimmed);
         if header.is_none() {
             if ["Stage", "Recipient", "Kind", "Due", "Sent", "Reference"]
                 .iter()
@@ -826,6 +825,9 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
                     let divider = cell.trim().trim_matches(':');
                     divider.len() >= 3 && divider.chars().all(|character| character == '-')
                 });
+            if !separator_seen {
+                break;
+            }
             continue;
         }
         if cells
@@ -863,6 +865,44 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
             reference: cell(row, "reference"),
         })
         .collect()
+}
+
+fn split_markdown_cells(line: &str) -> Vec<String> {
+    let line = line.trim();
+    let mut characters = line.chars().peekable();
+    if characters.peek() == Some(&'|') {
+        characters.next();
+    }
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut consecutive_backslashes = 0;
+    let mut collected = characters.collect::<Vec<_>>();
+    if collected.last() == Some(&'|') {
+        let preceding_backslashes = collected[..collected.len() - 1]
+            .iter()
+            .rev()
+            .take_while(|character| **character == '\\')
+            .count();
+        if preceding_backslashes % 2 == 0 {
+            collected.pop();
+        }
+    }
+    for character in collected {
+        if character == '|' && consecutive_backslashes % 2 == 0 {
+            cells.push(cell.trim().trim_matches('`').trim().replace("\\|", "|"));
+            cell.clear();
+            consecutive_backslashes = 0;
+            continue;
+        }
+        cell.push(character);
+        if character == '\\' {
+            consecutive_backslashes += 1;
+        } else {
+            consecutive_backslashes = 0;
+        }
+    }
+    cells.push(cell.trim().trim_matches('`').trim().replace("\\|", "|"));
+    cells
 }
 
 /// The clock as Markdown for a person, with the notice rows to add to the
@@ -1047,6 +1087,12 @@ mod tests {
         assert!(notice_rows(unmatched_fence).is_empty());
         let no_delimiter = "## Notices\n\nStage | Recipient | Kind | Due | Sent | Reference\nCRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1\n";
         assert!(notice_rows(no_delimiter).is_empty());
+        let separated_delimiter = "## Notices\n\nStage | Recipient | Kind | Due | Sent | Reference\n\nA note interrupted the table.\n--- | --- | --- | --- | --- | ---\nCRA early warning | ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1\n";
+        assert!(notice_rows(separated_delimiter).is_empty());
+        let escaped_pipe = "## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | Coordinator CSIRT \\| ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1 |\n| CRA notification | Coordinator CSIRT | regulator | due | 2026-12-01T21:00Z | SRP-2 |\n";
+        let escaped_rows = notice_rows(escaped_pipe);
+        assert_eq!(escaped_rows.len(), 2);
+        assert_eq!(escaped_rows[0].recipient, "Coordinator CSIRT | ENISA");
         assert!(notice_rows("# INC\n").is_empty());
     }
 }
