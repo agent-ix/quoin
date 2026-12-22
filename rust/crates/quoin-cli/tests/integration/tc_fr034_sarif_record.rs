@@ -215,3 +215,34 @@ fn only_the_clean_scan_binds_its_stated_discharge() {
         json!([{"obligation":"FR-001-AC-1","suite":"SUITE-CLEAN","symbols":[]}])
     );
 }
+
+/// A scan binding names no symbol, so an untagged criterion cannot make it stale.
+#[trace("FR-034-AC-9", "FR-030-AC-46")]
+#[test]
+fn audit_keeps_a_clean_scan_discharge_of_an_untagged_criterion() {
+    let fixture = Fixture::new();
+    let clean = fixture.record("SUITE-CLEAN", &["--discharges", "FR-001-AC-1"]);
+    assert_eq!(clean["bound"], json!(["FR-001-AC-1"]));
+    let output = fixture
+        .command()
+        .args(["evidence", "audit", "--module", ".", "--json"])
+        .output()
+        .unwrap();
+    let audit = payload(&output);
+    let kinds = |obligation: &str| -> Vec<&str> {
+        audit["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| finding["obligation"] == obligation)
+            .map(|finding| finding["kind"].as_str().unwrap())
+            .collect()
+    };
+    // `unknown-method` needs no evidence; the fixture declares no method catalog.
+    assert_eq!(kinds("FR-001-AC-1"), ["unknown-method"], "{audit}");
+    assert_eq!(
+        kinds("FR-001-AC-2"),
+        ["undischarged", "unknown-method"],
+        "{audit}"
+    );
+}

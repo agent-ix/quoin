@@ -6,6 +6,8 @@
 //! whose policy requires a human signature, and genesis-only record intake.
 //! It never writes decision events, signatures, approvals, or closure state.
 
+#![forbid(unsafe_code)]
+
 mod server;
 mod storage;
 

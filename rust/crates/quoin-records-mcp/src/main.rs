@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Agent-IX
 //! Environment-configured remote record MCP service.
 
+#![forbid(unsafe_code)]
+
 use std::env;
 use std::net::SocketAddr;
 use std::path::PathBuf;

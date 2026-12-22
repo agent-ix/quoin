@@ -363,6 +363,7 @@ fn collect_untagged(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
     }
 }
 
+#[implements("FR-030-AC-46")]
 fn without_stale_bindings(
     bindings: &serde_json::Value,
     runs: &serde_json::Value,
@@ -378,7 +379,8 @@ fn without_stale_bindings(
         bindings
             .into_iter()
             .filter_map(|mut binding| {
-                if !untagged.contains(binding.obligation.as_str()) {
+                // Only a symbol can go stale. A scan discharge names none.
+                if !untagged.contains(binding.obligation.as_str()) || binding.symbols.is_empty() {
                     return Some(binding);
                 }
                 let current = current_binders.get(binding.obligation.as_str());
