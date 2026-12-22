@@ -314,7 +314,6 @@ fn tc_1511_the_record_schema_agrees_with_the_reader_on_the_policy() {
         "key",
         "issuer",
         "ref",
-        "digest",
     ] {
         assert!(
             !names.iter().any(|name| name == trust_input),

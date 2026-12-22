@@ -182,7 +182,7 @@ fn tc_1511_the_digest_is_sha256_of_the_stored_bytes() {
 
 /// Two writes of one body store identical bytes and report one digest; a
 /// one-byte change reports another; the record body, the schema and the stored
-/// file hold no digest member.
+/// file hold no self digest.
 #[trace("FR-063-AC-15")]
 #[test]
 fn tc_1511_the_digest_is_stable_across_writes_and_sensitive_to_a_byte() {
@@ -210,7 +210,14 @@ fn tc_1511_the_digest_is_stable_across_writes_and_sensitive_to_a_byte() {
 
     let text = String::from_utf8(stored).unwrap();
     assert!(!text.contains("digest"), "{text}");
-    assert!(!quoin_change_assurance::schemas::CHANGE_ASSURANCE_RECORD_V2.contains("digest"));
+    let schema = json(quoin_change_assurance::schemas::CHANGE_ASSURANCE_RECORD_V2);
+    assert!(
+        common::member(&schema, "properties")
+            .as_object()
+            .unwrap()
+            .get("digest")
+            .is_none()
+    );
     assert!(
         read_change_record_json(&replacing(
             &json(&record_text()),

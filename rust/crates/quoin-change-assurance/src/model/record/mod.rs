@@ -469,7 +469,7 @@ impl ChangeAssuranceRecord {
     /// # Errors
     ///
     /// Every refusal of the v2 schema, including an undeclared member such as
-    /// a `digest`.
+    /// a top-level `digest`.
     pub fn from_json(value: &JsonValue) -> Result<Self, ChangeAssuranceError> {
         read_record(value)
     }
