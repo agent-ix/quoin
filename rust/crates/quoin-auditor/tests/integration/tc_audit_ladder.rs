@@ -608,6 +608,26 @@ fn only_mocked_bindings_make_a_mocked_confirmation() {
     );
 }
 
+/// `stops` and `press::stops` are two results of one run: the stand-in of the
+/// first says nothing of the second, although the names join.
+#[trace("FR-032-AC-43", "FR-032-AC-15")]
+#[test]
+fn a_stand_in_of_one_result_is_not_reported_for_another() {
+    let build = |results: &[&str]| {
+        let entries = results.iter().map(|name| pass(name)).collect();
+        let mut audited = input(
+            vec![ob("FR-9-AC-1", "the parser SHALL reject malformed input")],
+            vec![bind("FR-9-AC-1", "unit", &["press::stops"])],
+            vec![run_of("unit", None, entries)],
+        );
+        audited.injections = Some(vec![injection("unit", "stops", &["fake_parser_reject"])]);
+        let report = report(&audited);
+        of_kind(&report, "mocked-confirmation", "FR-9-AC-1").len()
+    };
+    assert_eq!(build(&["press::stops", "stops"]), 0);
+    assert_eq!(build(&["press::stops"]), 1);
+}
+
 /// The auditor skips a check it cannot perform when the catalog is absent.
 #[trace("FR-032-CON-3")]
 #[test]

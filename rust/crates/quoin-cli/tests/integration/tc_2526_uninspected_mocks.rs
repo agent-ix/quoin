@@ -113,6 +113,10 @@ impl Fixture {
 
     /// Record one passing run at second `at`: `(classname, name, criterion)`.
     fn record(&self, tool: &str, at: u32, cases: &[(&str, &str, &str)]) {
+        self.record_kind(tool, "Unit", at, cases);
+    }
+
+    fn record_kind(&self, tool: &str, kind: &str, at: u32, cases: &[(&str, &str, &str)]) {
         let mut xml = String::from("<testsuite name=\"press\">");
         for (class, name, criterion) in cases {
             write!(
@@ -127,7 +131,15 @@ impl Fixture {
         fs::write(&results, xml).unwrap();
         let timestamp = format!("2026-12-22T00:00:0{at}Z");
         let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "press"];
-        arguments.extend(["--adapter", "junit", "--tool", tool, "--results"]);
+        arguments.extend([
+            "--kind",
+            kind,
+            "--adapter",
+            "junit",
+            "--tool",
+            tool,
+            "--results",
+        ]);
         arguments.extend([results.to_str().unwrap(), "--timestamp", &timestamp]);
         self.ok(&arguments);
     }
@@ -371,4 +383,125 @@ fn an_inspection_before_any_run_says_to_record_the_run_first() {
         "{text}"
     );
     assert!(text.contains("Record the run first"), "{text}");
+}
+
+/// The text lists 20 tests and counts the rest; `--json` lists them all.
+#[trace("FR-032-AC-38")]
+#[test]
+fn the_text_lists_twenty_tests_and_the_json_lists_all() {
+    let fixture = Fixture::new(&[]);
+    let names: Vec<String> = (10..35).map(|n| format!("test_{n}")).collect();
+    let cases: Vec<(&str, &str, &str)> = names
+        .iter()
+        .map(|name| ("press_test", name.as_str(), "FR-001-AC-1"))
+        .collect();
+    fixture.record("unity 2.6.1", 0, &cases);
+    let text = fixture.inspect(&["--dry-run"]);
+    let listed = text.lines().filter(|line| line.contains("press_test::"));
+    assert_eq!(listed.count(), 20, "{text}");
+    assert!(text.contains("press_test::test_29"), "{text}");
+    assert!(!text.contains("press_test::test_30"), "{text}");
+    let last = "\n  - and 5 more; --json lists all";
+    assert!(text.trim_end().ends_with(last), "{text}");
+
+    let json: Value = serde_json::from_str(&fixture.inspect(&["--dry-run", "--json"])).unwrap();
+    let all = json["tests"]["notInspected"].as_array().unwrap();
+    let all: Vec<&str> = all
+        .iter()
+        .map(|test| test["symbol"].as_str().unwrap())
+        .collect();
+    let expected: Vec<String> = names.iter().map(|n| format!("press_test::{n}")).collect();
+    assert_eq!(all, expected);
+}
+
+/// The record of a suite without a run says that it compared nothing.
+#[trace("FR-032-AC-35")]
+#[test]
+fn an_inspection_without_a_run_records_no_run_and_two_empty_lists() {
+    let fixture = Fixture::new(&[("tests/press.rs", RUST_TEST)]);
+    fixture.inspect(&[]);
+    let stored = fs::read_to_string(fixture.inspection()).unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(
+        stored["tests"],
+        json!({"inspected": [], "notInspected": []})
+    );
+}
+
+/// Static analysis has no test source, yet nobody looked until an inspection of
+/// its suite is recorded.
+#[trace("FR-032-AC-41")]
+#[test]
+fn exempt_results_are_healthy_once_their_suite_was_inspected() {
+    let fixture = Fixture::new(&[]);
+    let case = ("lint", "clippy", "FR-001-AC-1");
+    fixture.record_kind("cargo 1.93.0", "Static", 0, &[case]);
+    let report = fixture.audit();
+    assert_eq!(report["healthy"], json!([]));
+    let checks = unevaluated(&report);
+    assert_eq!(checks.len(), 1);
+    assert!(
+        checks[0].1.contains("no current mock inspection exists"),
+        "{}",
+        checks[0].1
+    );
+    let text = fixture.inspect(&[]);
+    assert!(text.contains("tests inspected: none"), "{text}");
+    let report = fixture.audit();
+    assert_eq!(report["healthy"], json!(["FR-001-AC-1"]), "{report}");
+    assert_eq!(report["unevaluated"], json!([]));
+}
+
+/// Two classes with the same method: the mock of one is not reported for the
+/// other.
+#[trace("FR-032-AC-43", "FR-032-AC-45", "FR-032-AC-15")]
+#[test]
+fn a_mock_is_reported_for_its_own_test_only() {
+    let python = "class TestRealPress:\n    @trace(\"FR-001-AC-1\")\n    def test_stops(self):\n        \
+                  assert press.stops()\n\n\nclass TestPanel:\n    @trace(\"FR-001-AC-2\")\n    \
+                  def test_stops(self):\n        assert panel(Guard.mock())\n";
+    let fixture = Fixture::new(&[("tests/test_press.py", python)]);
+    let class = |name: &str| format!("tests.test_press.{name}");
+    let (real, panel) = (class("TestRealPress"), class("TestPanel"));
+    let cases = [
+        (real.as_str(), "test_stops", "FR-001-AC-1"),
+        (panel.as_str(), "test_stops", "FR-001-AC-2"),
+    ];
+    fixture.record("pytest 8.3.2", 0, &cases);
+    let text = fixture.inspect(&[]);
+    assert!(text.contains("tests inspected: 2 of 2"), "{text}");
+    let report = fixture.audit();
+    assert_eq!(report["healthy"], json!(["FR-001-AC-1"]), "{report}");
+    let findings = report["findings"].as_array().unwrap().iter();
+    let mocked: Vec<&Value> = findings
+        .filter(|finding| finding["kind"] == "mocked-confirmation")
+        .collect();
+    assert_eq!(mocked.len(), 1, "{report}");
+    assert_eq!(mocked[0]["obligation"], "FR-001-AC-2");
+    assert_eq!(mocked[0]["symbol"], "TestPanel.test_stops");
+}
+
+/// The names and the commands of `docs/how-to-record-ci-observations.md`.
+#[trace("FR-032-AC-48")]
+#[test]
+fn a_documentation_example_recorded_as_documented_is_healthy() {
+    let source = "//! Press.\n\n/// Sounds.\n///\n/// ```\n/// # // trace: FR-001-AC-1\n\
+                  /// press::alarm();\n/// ```\npub fn alarm() {}\n";
+    let manifest = "[package]\nname = \"press\"\n";
+    let fixture = Fixture::new(&[("src/lib.rs", source), ("Cargo.toml", manifest)]);
+    let results = fixture.home.path().join("results.json");
+    let entries = json!({"entries": [{
+        "symbol": "src/lib.rs - alarm (line 5)",
+        "outcome": "pass",
+        "traceIds": ["FR-001-AC-1"]
+    }]});
+    fs::write(&results, entries.to_string()).unwrap();
+    let mut arguments = vec!["evidence", "record", "--module", ".", "--suite", "press"];
+    arguments.extend(["--kind", "Unit", "--tool", "cargo 1.93.0", "--results"]);
+    arguments.push(results.to_str().unwrap());
+    fixture.ok(&arguments);
+    let text = fixture.inspect(&[]);
+    assert!(text.contains("tests inspected: 1 of 1"), "{text}");
+    let report = fixture.audit();
+    assert_eq!(report["healthy"], json!(["FR-001-AC-1"]), "{report}");
 }

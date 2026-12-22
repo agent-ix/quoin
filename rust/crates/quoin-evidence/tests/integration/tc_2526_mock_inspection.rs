@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which tests a mock inspection answers for (FR-032-AC-35..37, 41..43).
+//! Which tests a mock inspection answers for (FR-032-AC-35..37, 41..43). The
+//! states of single results are in `tc_2526_case_table`.
 //!
 //! Provenance: PLAT-2526
 
@@ -22,6 +23,7 @@ use quoin_evidence::{
 };
 
 const AT: &str = "2026-12-22T00:00:00Z";
+const PRESS: &str = "[workspace]\n[package]\nversion = \"1.0.0\"\nname = \"press\"\n";
 
 fn suite() -> SuiteId {
     SuiteId::new("press")
@@ -71,9 +73,10 @@ fn missed(inspection: &MockInspection) -> Vec<(&str, UninspectedReason, Option<&
 
 /// Each name a runner gives a test of this file is accepted, and `foreign`,
 /// which looks like one, is not.
-fn assert_names(path: &str, source: &str, names: &[&str], foreign: &[&str]) {
+fn assert_names(tool: &str, path: &str, source: &str, names: &[&str], foreign: &[&str]) {
     let all: Vec<&str> = names.iter().chain(foreign).copied().collect();
-    let inspection = inspect(&[(path, source)], &run("runner 1.0.0", None, passed(&all)));
+    let sources = [(path, source), ("Cargo.toml", PRESS)];
+    let inspection = inspect(&sources, &run(tool, None, passed(&all)));
     let not_found: Vec<&str> = missed(&inspection).iter().map(|test| test.0).collect();
     let mut expected = foreign.to_vec();
     expected.sort_unstable();
@@ -138,8 +141,16 @@ mod tests {
         "press::tests::configured",
         "press::tests::plain::case_1",
         "press::tests::explain",
+        "press::plain",
+        "belt::tests::plain",
     ];
-    assert_names("src/lib.rs", source, &names, &foreign);
+    assert_names(
+        "cargo-nextest 0.9.100",
+        "src/lib.rs",
+        source,
+        &names,
+        &foreign,
+    );
 }
 
 #[trace("FR-032-AC-36")]
@@ -176,13 +187,30 @@ def helper():
         "tests::test_press::TestPress::TestGuard::test_opens[a::b[c]]",
         "tests.test_press.PressCase.testCamelCase",
     ];
-    let foreign = ["helper", "test_runs_0", "tests::test_press::test_run"];
-    assert_names("tests/test_press.py", source, &names, &foreign);
+    let foreign = [
+        "helper",
+        "test_runs_0",
+        "tests::test_press::test_run",
+        "TestGuard.test_stops",
+        "tests.test_belt.test_runs",
+    ];
+    assert_names(
+        "runner 1.0.0",
+        "tests/test_press.py",
+        source,
+        &names,
+        &foreign,
+    );
 
     let expanded = "from parameterized import parameterized\n\n\
                     @parameterized.expand([1])\ndef test_runs(speed):\n    pass\n";
-    let names = ["test_runs", "tests::test_runs_0", "tests::test_runs_1_fast"];
+    let names = [
+        "test_runs",
+        "test_expanded::test_runs_0",
+        "tests::test_expanded::test_runs_1_fast",
+    ];
     assert_names(
+        "runner 1.0.0",
         "tests/test_expanded.py",
         expanded,
         &names,
@@ -228,16 +256,24 @@ const known = /x/.test("a pattern");
         "testByFunction",
         // The source shows nothing of these two titles; the file proves them.
         "tests/press::test::ts::press > x",
-        "press::test::ts::press > named by a constant",
+        "tests/press::test::ts::press > named by a constant",
     ];
     let foreign = [
         "press > named by a constant",
+        "press::test::ts::press > named by a constant",
+        "belt says \"open\"",
         "other::test::ts::press > named by a constant",
         "a group",
         "a pattern",
         "press adds nothing",
     ];
-    assert_names("tests/press.test.ts", source, &names, &foreign);
+    assert_names(
+        "vitest 3.2.4",
+        "tests/press.test.ts",
+        source,
+        &names,
+        &foreign,
+    );
 }
 
 /// The name alone is no proof while an unread file holds it too; the file that
@@ -246,6 +282,7 @@ const known = /x/.test("a pattern");
 #[test]
 fn a_name_in_an_unread_language_is_not_taken_for_the_one_that_was_read() {
     use UninspectedReason::{LanguageNotRead, NoTestFound};
+    let build = Some("CMakeLists.txt");
     let c = "TEST(Press, Stops) {}\nTEST_CASE(\"motor stops at once\") {}\n\
              void test_add(void) {}\n// test_address\n";
     let sources = [
@@ -270,6 +307,7 @@ fn a_name_in_an_unread_language_is_not_taken_for_the_one_that_was_read() {
         "native::test_add",
         "press.build",
         "test_other",
+        "test_address",
     ]);
     assert_eq!(
         missed(&cases(named)),
@@ -277,7 +315,7 @@ fn a_name_in_an_unread_language_is_not_taken_for_the_one_that_was_read() {
             ("Press::Stops", LanguageNotRead, cpp),
             ("motor stops at once", LanguageNotRead, cpp),
             ("native::test_add", LanguageNotRead, cpp),
-            ("press.build", NoTestFound, None),
+            ("press.build", LanguageNotRead, build),
         ]
     );
     // Parameterized GoogleTest names.
@@ -289,14 +327,11 @@ fn a_name_in_an_unread_language_is_not_taken_for_the_one_that_was_read() {
     );
     assert_eq!(found.tests.not_inspected.len(), 2);
 
-    for path in [
+    let found = cases(vec![at_path(
+        "test_binding::test_add",
         "python/test_binding.py",
-        "./test_binding.py",
-        "/ci/python/test_binding.py",
-    ] {
-        let found = cases(vec![at_path("native::test_add", path)]);
-        assert_eq!(missed(&found), [], "{path}");
-    }
+    )]);
+    assert_eq!(missed(&found), []);
     // The file decides against a name too, whether or not it is in the tree.
     let found = cases(vec![
         at_path("test_add", "python/test_other.py"),
@@ -308,7 +343,11 @@ fn a_name_in_an_unread_language_is_not_taken_for_the_one_that_was_read() {
         [
             ("test_add", NoTestFound, None),
             ("test_other", LanguageNotRead, cpp),
-            ("tests::test_other", LanguageNotRead, None),
+            (
+                "tests::test_other",
+                LanguageNotRead,
+                Some("generated/other_test.c")
+            ),
         ]
     );
     // One name with two results is inspected only when both are.
@@ -339,6 +378,8 @@ fn only_results_of_test_functions_are_asked_for() {
         "filament-analyze 0.1.0",
         "cli-agent-evals 1.0.0",
         "contract-conformance 1.0.0",
+        "kani 0.55.0",
+        "cargo-kani 0.55.0",
     ] {
         assert_eq!(count(run(tool, None, one())), 0, "{tool}");
     }
@@ -351,10 +392,19 @@ fn only_results_of_test_functions_are_asked_for() {
     ] {
         assert_eq!(count(run(tool, None, one())), 1, "{tool}");
     }
-    for kind in ["Analysis", "Eval", "Inspection", "Manual"] {
+    for kind in [
+        "Analysis",
+        "Compile",
+        "Eval",
+        "Inspection",
+        "Manual",
+        "Static",
+    ] {
         assert_eq!(count(run("runner 1.0.0", Some(kind), one())), 0, "{kind}");
+        // A known test runner's results are results of tests, whatever the kind.
+        assert_eq!(count(run("ctest 3.28.1", Some(kind), one())), 1, "{kind}");
     }
-    for kind in ["Unit", "Integration", "Static", "Demonstration"] {
+    for kind in ["Unit", "Integration", "Property", "Demonstration"] {
         assert_eq!(count(run("runner 1.0.0", Some(kind), one())), 1, "{kind}");
     }
     let mut score = RunEntry::new("press::stop", Outcome::Pass);
@@ -364,8 +414,8 @@ fn only_results_of_test_functions_are_asked_for() {
     assert_eq!(count(run("runner 1.0.0", None, entries)), 1);
 }
 
-/// A stand-in in a test that the auditor's join cannot reach by the source name
-/// is recorded under the runner's name as well.
+/// A stand-in is recorded under the name the run gave its test, and under the
+/// source name only for a test the run does not hold.
 #[trace("FR-032-AC-43", "FR-032-AC-16")]
 #[test]
 fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
@@ -373,7 +423,7 @@ fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
         (
             "tests/test_press.py",
             "class TestPress:\n    def test_guard(\n        self,\n    ):\n        text = \"\"\"\n\
-             unindented\n\"\"\"\n        FakeGuard.open()\n",
+             unindented\n\"\"\"\n        FakeGuard.open()\n\ndef test_idle():\n    FakeGuard.open()\n",
         ),
         (
             "tests/press.test.ts",
@@ -385,7 +435,9 @@ fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
              let text = r#\"}\"}\"#;\n    MockGuard::open();\n}\n",
         ),
     ];
-    let names = ["TestPress.test_guard", "press stops", "lib::runs::case_1"];
+    let names = ["TestPress.test_guard", "press stops", "press::runs::case_1"];
+    let mut sources = sources.to_vec();
+    sources.push(("Cargo.toml", PRESS));
     let found = inspect(&sources, &run("runner 1.0.0", None, passed(&names)));
     assert_eq!(missed(&found), []);
     let injections: Vec<(&str, u64)> = found
@@ -396,12 +448,10 @@ fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
     assert_eq!(
         injections,
         [
-            ("lib::runs::case_1", 5),
-            ("runs", 5),
+            ("press::runs::case_1", 5),
             ("press stops", 2),
-            ("stops", 2),
             ("TestPress.test_guard", 8),
-            ("test_guard", 8),
+            ("test_idle", 11),
         ]
     );
 }
