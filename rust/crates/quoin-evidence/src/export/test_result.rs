@@ -181,12 +181,10 @@ pub fn build_statement(
         .cloned()
         .collect();
     let counted = count(required, latest_runs, scope.source);
-    let undecided: BTreeSet<&str> = counted
-        .unbacked
-        .iter()
-        .filter(|test| test.is_not_evaluated())
-        .map(|test| test.obligation.as_str())
-        .collect();
+    let is_undecided = |obligation: &str| {
+        let mut tests = counted.unbacked.iter();
+        tests.any(|test| test.is_not_evaluated() && test.obligation == obligation)
+    };
     let bindings: Vec<&Binding> = counted.bindings.iter().collect();
 
     let mut configuration: BTreeMap<&str, TestConfiguration> = BTreeMap::new();
@@ -221,7 +219,7 @@ pub fn build_statement(
     for (obligation, obligation_bindings) in obligations {
         let verdict = if failing_trace(obligation, latest_runs) {
             Verdict::Failed
-        } else if obligation_bindings.is_empty() && undecided.contains(obligation) {
+        } else if obligation_bindings.is_empty() && is_undecided(obligation) {
             Verdict::Warned
         } else {
             classify(obligation, &obligation_bindings, &runs)

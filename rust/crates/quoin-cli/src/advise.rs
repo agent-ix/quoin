@@ -321,7 +321,8 @@ mod tests {
                 let payload = match name {
                     "quire.advise_inputs" => serde_json::json!({
                         "coverage": {"obligations": [], "diagnostics": [], "source_symbols": tests,
-                            "coverage_matrix": [{"criteria": [{"id": "FR-001-AC-1", "binders": tests}]}]},
+                            "coverage_matrix": [{"document": "spec/FR-001.md", "criteria":
+                                [{"id": "FR-001-AC-1", "status": "tagged", "binders": tests}]}]},
                         "properties": {"shapes": {}, "unresolved": []}
                     }),
                     "catalog.methods" => serde_json::json!({"methods": [{"name": "Test"}]}),

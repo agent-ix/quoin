@@ -47,10 +47,12 @@ enum Step {
     /// The suite is recorded at this second with these results, each of which
     /// names the criterion.
     Record(u32, &'static [(&'static str, &'static str)]),
+    /// The same for a second suite.
+    Other(u32, &'static [(&'static str, &'static str)]),
     /// The stored origins are dropped, as in a store of an earlier version.
     ForgetOrigins,
 }
-use Step::{Delete, ForgetOrigins, Garble, Move, Record, Source};
+use Step::{Delete, ForgetOrigins, Garble, Move, Other, Record, Source};
 
 const PASS: &[(&str, &str)] = &[("works", "pass")];
 const FAIL: &[(&str, &str)] = &[("works", "fail")];
@@ -204,16 +206,44 @@ const STORIES: &[Story] = &[
         status: "bound",
         detail: "bound by SUITE-1 (run 2026-12-22T00:00:02Z)",
     },
+    Story {
+        name: "deleted, failing, while another suite passes",
+        steps: &[
+            Source(TWO),
+            Record(1, PASS),
+            Record(2, FAIL),
+            Other(3, &[("other", "pass")]),
+            Source(TWO_WITHOUT_WORKS),
+        ],
+        status: "stale",
+        detail: FAILED_WITHOUT_TAG,
+    },
+    Story {
+        name: "one of two tests deleted, passing",
+        steps: &[
+            Source(TWO),
+            Record(1, &[("works", "pass"), ("other", "pass")]),
+            Source(TWO_WITHOUT_WORKS),
+        ],
+        status: "bound",
+        detail: TEST_REMOVED,
+    },
+    Story {
+        name: "recorded while its file could not be read, then renamed",
+        steps: &[Garble, Record(1, PASS), Source(RENAMED)],
+        status: "undischarged",
+        detail: NOT_RECORDED,
+    },
 ];
 
-fn record(fixture: &Fixture, second: u32, results: &[(&str, &str)]) {
+fn record(fixture: &Fixture, suite: &str, second: u32, results: &[(&str, &str)]) {
     let entries: Vec<Value> = results
         .iter()
         .map(|(symbol, outcome)| json!({"symbol": symbol, "outcome": outcome, "traceIds": [ID]}))
         .collect();
     let results = json!({ "entries": entries }).to_string();
-    fixture.record("SUITE-1", second, ["entries", "t 1.0.0"], &results, &[]);
-    fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
+    fixture.record(suite, second, ["entries", "t 1.0.0"], &results, &[]);
+    fixture.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
 }
 
 fn play(steps: &[Step]) -> Fixture {
@@ -227,7 +257,8 @@ fn play(steps: &[Step]) -> Fixture {
             Move => fs::rename(&file, tests.join("b.rs")).unwrap(),
             Delete => fs::remove_file(&file).unwrap(),
             Garble => fs::write(&file, b"fn works() {} // \xff\xfe\n").unwrap(),
-            Record(second, results) => record(&fixture, *second, results),
+            Record(second, results) => record(&fixture, "SUITE-1", *second, results),
+            Other(second, results) => record(&fixture, "SUITE-2", *second, results),
             ForgetOrigins => {
                 let mut stored: Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
                 stored["bindings"][0]
@@ -290,6 +321,30 @@ fn every_story_of_a_test_reads_as_its_evidence_does() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+/// A run entry that no stored binding holds counts for the matrix while its test
+/// carries the tag. A failing one stays, and a passing one is named, not dropped.
+#[trace("FR-115-AC-26", "FR-115-AC-31", "FR-032-AC-34")]
+#[test]
+fn a_run_entry_without_a_binding_never_leaves_without_a_word() {
+    let failing = play(&[
+        Source(TAGGED),
+        Record(1, PASS),
+        Other(2, &[("import_case", "fail")]),
+    ]);
+    let (criterion, text) = matrix(&failing);
+    assert_eq!(criterion["evidence_status"], "stale", "{text}");
+    assert!(text.contains("SUITE-2:import_case failed"), "{text}");
+
+    for (source, status) in [(TAGGED, "bound"), (OTHER_ONLY, "undischarged")] {
+        let passing = play(&[Source(source), Record(1, PASS)]);
+        let store = passing.repo.path().join("spec/evidence/bindings.json");
+        fs::write(store, r#"{"schemaVersion":1,"bindings":[]}"#).unwrap();
+        let (criterion, text) = matrix(&passing);
+        assert_eq!(criterion["evidence_status"], status, "{text}");
+        assert_eq!(text.contains(NOT_RECORDED), status != "bound", "{text}");
+    }
 }
 
 /// Recording a part of the suite removes the withdrawn test from the store and

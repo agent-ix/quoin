@@ -62,8 +62,8 @@ struct Indexed<'a> {
     class: Option<ClassContext<'a>>,
     /// Failures no later run has passed, in obligation order.
     failures: Vec<RecordedFailure>,
-    /// The stored tests that do not count and did not fail, per obligation.
-    uncounted: BTreeMap<&'a str, Vec<&'a UnbackedTest>>,
+    /// The stored tests that the source no longer backs.
+    unbacked: &'a [UnbackedTest],
 }
 
 impl<'a> Indexed<'a> {
@@ -125,20 +125,16 @@ impl<'a> Indexed<'a> {
             independence_by_obligation,
             class,
             failures: failures::standing(input),
-            uncounted: uncounted(&input.unbacked_tests),
+            unbacked: &input.unbacked_tests,
         }
     }
-}
 
-fn uncounted(tests: &[UnbackedTest]) -> BTreeMap<&str, Vec<&UnbackedTest>> {
-    let mut by_obligation: BTreeMap<&str, Vec<&UnbackedTest>> = BTreeMap::new();
-    for test in tests.iter().filter(|test| !test.failed) {
-        by_obligation
-            .entry(test.obligation.as_str())
-            .or_default()
-            .push(test);
+    /// The stored tests of an obligation that do not count. One that failed is
+    /// in a binding, and the ladder judges it there.
+    fn uncounted(&self, obligation: &str) -> impl Iterator<Item = &'a UnbackedTest> {
+        let tests = self.unbacked.iter();
+        tests.filter(move |test| !test.failed && test.obligation == obligation)
     }
-    by_obligation
 }
 
 /// What one obligation's pass produced, before the ladder decides.

@@ -305,7 +305,7 @@ fn request(
         .collect::<Vec<_>>();
     let Retained {
         runs,
-        bindings,
+        mut bindings,
         diagnostics,
     } = retained_runs(
         canonical_repo,
@@ -319,7 +319,7 @@ fn request(
     // the stored bindings without it is refused.
     let kept = decode_field::<Vec<Binding>>(audit_inputs, "bindings")?.unwrap_or_default();
     let unbacked_tests = decode_field(audit_inputs, "unbacked_tests")?.unwrap_or_default();
-    let bindings = only_counted(bindings, &kept);
+    keep_counted(&mut bindings, &kept);
     let injections = decode_field::<Vec<MockInjection>>(audit_inputs, "injections")?;
     let mock_inspection_suites =
         decode_field::<Vec<String>>(audit_inputs, "mock_inspection_suites")?;
@@ -588,23 +588,22 @@ impl HostRead<'_> {
     }
 }
 
-/// The stored bindings with only the tests that `counted` holds. `counted` can
-/// hold more, because the matrix adds the trace ids of a run.
+/// Leave in the stored bindings only the tests that `counted` holds. It can hold
+/// more, because the matrix adds the trace ids of a run.
 #[implements("FR-204-AC-10")]
-fn only_counted(stored: Vec<Binding>, counted: &[Binding]) -> Vec<Binding> {
+fn keep_counted(stored: &mut Vec<Binding>, counted: &[Binding]) {
     let counted: BTreeMap<_, _> = counted
         .iter()
         .map(|binding| ((&binding.obligation, &binding.suite), &binding.symbols))
         .collect();
-    stored
-        .into_iter()
-        .filter_map(|mut binding| {
-            let symbols = counted.get(&(&binding.obligation, &binding.suite))?;
-            let names_none = binding.symbols.is_empty();
-            binding.symbols.retain(|symbol| symbols.contains(symbol));
-            (names_none || !binding.symbols.is_empty()).then_some(binding)
-        })
-        .collect()
+    stored.retain_mut(|binding| {
+        let Some(symbols) = counted.get(&(&binding.obligation, &binding.suite)) else {
+            return false;
+        };
+        let names_none = binding.symbols.is_empty();
+        binding.symbols.retain(|symbol| symbols.contains(symbol));
+        names_none || !binding.symbols.is_empty()
+    });
 }
 
 /// What the store holds for qualification.

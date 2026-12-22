@@ -296,19 +296,16 @@ pub fn count_stored(
         bindings = trace_bindings(bindings, &runs, &field(coverage, "obligations")?);
     }
     let counted = count(bindings, &runs, &source_state(coverage)?);
-    let bindings = serde_json::to_value(counted.bindings).map_err(malformed)?;
-    let unbacked = serde_json::to_value(&counted.unbacked).map_err(malformed)?;
-    let store = store
-        .as_object_mut()
-        .ok_or_else(|| "evidence.audit_inputs is not an object".to_owned())?;
-    store.insert("bindings".to_owned(), bindings);
-    store.insert("unbacked_tests".to_owned(), unbacked);
+    if let Some(store) = store.as_object_mut() {
+        store.insert("bindings".to_owned(), serde_json::json!(counted.bindings));
+        let unbacked = serde_json::json!(counted.unbacked);
+        store.insert("unbacked_tests".to_owned(), unbacked);
+    }
     Ok(counted.unbacked)
 }
 
 /// Add in-memory matrix bindings for criterion ids carried by retained runs. An
 /// added test has no stored origin; one that is already bound keeps its own.
-#[implements("FR-115-AC-26")]
 fn trace_bindings(
     mut bindings: Vec<Binding>,
     runs: &[RunRecord],
@@ -322,8 +319,11 @@ fn trace_bindings(
                 if !known.contains(obligation.as_str()) {
                     continue;
                 }
+                // A clean scan's binding names no test and stands without one.
                 let binding = bindings.iter_mut().find(|binding| {
-                    binding.obligation.as_str() == obligation && binding.suite == run.suite
+                    binding.obligation.as_str() == obligation
+                        && binding.suite == run.suite
+                        && !binding.symbols.is_empty()
                 });
                 if let Some(binding) = binding {
                     if !binding.symbols.contains(&entry.symbol) {
@@ -408,12 +408,8 @@ fn drop_oversized_history(
 fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
-    let unreadable: Vec<String> = list(coverage, "unreadable_sources")?;
-    Ok(SourceState::scanned(
-        &matrix,
-        &tests,
-        !unreadable.is_empty(),
-    ))
+    let has_unreadable = !list::<String>(coverage, "unreadable_sources")?.is_empty();
+    Ok(SourceState::scanned(&matrix, &tests, has_unreadable))
 }
 
 /// Name the source files that Quire could not read: a test in one of them looks
@@ -421,14 +417,15 @@ fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
 #[implements("FR-030-AC-49")]
 #[must_use]
 pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
-    let files: Vec<String> = list(coverage, "unreadable_sources").ok()?;
+    let files = list::<String>(coverage, "unreadable_sources")
+        .ok()?
+        .join(", ");
     (!files.is_empty()).then(|| Diagnostic {
         code: "source-unreadable".to_owned(),
         message: format!(
-            "these source files could not be read, so their tests are unknown: {}",
-            files.join(", ")
+            "source files that could not be read, so their tests are unknown: {files}"
         ),
-        context: BTreeMap::from([("files".to_owned(), files.join(", "))]),
+        context: BTreeMap::from([("files".to_owned(), files)]),
     })
 }
 
@@ -746,11 +743,10 @@ pub fn list<T: serde::de::DeserializeOwned>(
     value: &serde_json::Value,
     name: &str,
 ) -> Result<Vec<T>, String> {
-    let list = value
-        .get(name)
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!([]));
-    serde_json::from_value(list)
+    let Some(list) = value.get(name) else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_value(list.clone())
         .map_err(|error| format!("core response {name} is malformed: {error}"))
 }
 
@@ -838,11 +834,9 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
     if !unbacked.is_empty() {
         lines.push(String::new());
         lines.push("Stored tests that the source no longer backs:".to_owned());
-        lines.extend(
-            unbacked
-                .iter()
-                .map(|test| format!("- {}: {test}", test.obligation)),
-        );
+        for test in &unbacked {
+            lines.push(format!("- {}: {test}", test.obligation));
+        }
     }
     if let Some(class) = report.get("classReport") {
         lines.push(String::new());
@@ -1093,7 +1087,9 @@ mod tests {
         serde_json::json!({
             "obligations": [{"id": "FR-001-AC-1"}],
             "source_symbols": named(false),
-            "coverage_matrix": [{"criteria": [{"id": "FR-001-AC-1", "binders": named(true)}]}]
+            "coverage_matrix": [{"document": "spec/FR-001.md", "criteria": [
+                {"id": "FR-001-AC-1", "status": "tagged", "binders": named(true)}
+            ]}]
         })
     }
 

@@ -215,14 +215,10 @@ fn independence_failed(
 #[implements("FR-032-AC-33")]
 fn undecided_origin(indexed: &Indexed<'_>, obligation: &Obligation) -> Option<UnevaluatedCheck> {
     let tests: Vec<_> = indexed
-        .uncounted
-        .get(obligation.id.as_str())?
-        .iter()
+        .uncounted(&obligation.id)
         .filter(|test| test.is_not_evaluated())
         .collect();
-    if tests.is_empty() {
-        return None;
-    }
+    tests.first()?;
     let suites: BTreeSet<&str> = tests.iter().map(|test| test.suite.as_str()).collect();
     let reasons: Vec<String> = tests.iter().map(ToString::to_string).collect();
     Some(UnevaluatedCheck {
@@ -253,12 +249,7 @@ fn undischarged(indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
             failures.join("; ")
         )
     };
-    for test in indexed
-        .uncounted
-        .get(obligation.id.as_str())
-        .into_iter()
-        .flatten()
-    {
+    for test in indexed.uncounted(&obligation.id) {
         summary = format!("{summary}; {test}");
     }
     Finding::new(

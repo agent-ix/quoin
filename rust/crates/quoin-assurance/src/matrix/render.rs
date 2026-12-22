@@ -22,7 +22,6 @@ pub fn render_markdown(matrix: &MatrixOutput) -> String {
 /// [`render_markdown`], naming in each criterion's detail the stored tests that
 /// the source no longer backs. The matrix payload is closed and has no member
 /// for them.
-#[implements("FR-115-AC-31")]
 #[must_use]
 pub fn render_markdown_with(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> String {
     let mut out = String::from("# Test Matrix\n");
@@ -224,10 +223,7 @@ fn detail_text(detail: &EvidenceDetail, criterion: &str, unbacked: &[UnbackedTes
         .iter()
         .filter(|test| test.obligation == criterion)
         .map(ToString::to_string)
-        .filter(|note| {
-            let mut findings = detail.findings.iter();
-            !findings.any(|finding| finding.summary.contains(note))
-        })
+        .filter(|note| !detail.findings.iter().any(|it| it.summary.contains(note)))
         .collect();
     let mut parts: Vec<String> = detail
         .findings

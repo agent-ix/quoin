@@ -293,10 +293,7 @@ impl<'a> ClassContext<'a> {
             .collect();
         let unpassed_kinds: BTreeSet<&str> = tally.keys().copied().collect();
         let undecided_kinds: BTreeSet<&str> = indexed
-            .uncounted
-            .get(obligation.id.as_str())
-            .into_iter()
-            .flatten()
+            .uncounted(&obligation.id)
             .filter(|test| test.is_not_evaluated())
             .filter_map(|test| indexed.runs_by_suite.get(test.suite.as_str()))
             .filter_map(|run| run.evidence_kind.as_deref())

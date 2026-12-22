@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+use quoin_finding_types::UnbackedTest;
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
 use crate::error::EvidenceError;
@@ -87,14 +88,8 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
     request: &RecordRequest,
     obligations: &[Obligation],
 ) -> Result<RecordOutcome, EvidenceError> {
-    record_run_inner(
-        source,
-        request,
-        obligations,
-        &[],
-        &SourceState::default(),
-        None,
-    )
+    let unseen = SourceState::default();
+    record_run_inner(source, request, obligations, &[], &unseen, None)
 }
 
 /// Record one suite run and use Quire's coverage binders to resolve source symbols.
@@ -159,9 +154,8 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         timestamp: request.timestamp.clone(),
         entries: request.entries.clone(),
     };
-    let is_replay = source
-        .read(&record_path(RUNS_DIR, &run.suite, &run.timestamp))?
-        .is_some();
+    let record = record_path(RUNS_DIR, &run.suite, &run.timestamp);
+    let is_replay = source.read(&record)?.is_some();
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,
@@ -188,7 +182,7 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         .collect();
     if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
         let join = ObligationJoin::new(obligations, coverage_matrix);
-        bindings = without_withdrawn(bindings, &run, state, &join);
+        drop_withdrawn(&mut bindings, &run, state, &join);
     }
     let mut bound = Vec::new();
 
@@ -200,14 +194,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         symbols.sort();
         symbols.dedup();
         let obligation = ObligationId::new(id);
-        let stored = before.get(&obligation);
         let origins = symbols
             .iter()
             .filter_map(|symbol| {
-                let stored = stored.and_then(|origins| origins.get(symbol)).copied();
-                let origin =
-                    state.origin_at_recording(id, symbol, &run.entries, stored, is_replay)?;
-                Some((symbol.clone(), origin))
+                let origins = before.get(&obligation);
+                let was = origins.and_then(|origins| origins.get(symbol)).copied();
+                let now = state.origin_at_recording(id, symbol, &run.entries, was, is_replay)?;
+                Some((symbol.clone(), now))
             })
             .collect();
         let outcome = bind(
@@ -237,47 +230,37 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     })
 }
 
-/// `bindings` without the tests of `run`'s suite that the source withdraws.
+/// Take out of `bindings` the tests of `run`'s suite that the source withdraws.
 ///
 /// `run` is the suite's newest, so an earlier failure of such a test ends here.
 /// One that fails in `run` itself and still names the criterion stays.
 #[implements("FR-030-AC-46")]
-fn without_withdrawn(
-    bindings: Vec<Binding>,
+fn drop_withdrawn(
+    bindings: &mut Vec<Binding>,
     run: &RunRecord,
     state: &SourceState,
     join: &ObligationJoin<'_>,
-) -> Vec<Binding> {
-    let still_fails = |criterion: &str, symbol: &str| {
+) {
+    let still_fails = |test: &UnbackedTest| {
         run.entries.iter().any(|entry| {
-            entry.symbol.as_str() == symbol
+            entry.symbol.as_str() == test.symbol
                 && matches!(entry.outcome, Outcome::Fail | Outcome::Error)
-                && join.obligations_of(entry).contains(criterion)
+                && join.obligations_of(entry).contains(&*test.obligation)
         })
     };
-    let withdrawn: BTreeSet<(String, String)> =
-        count(bindings.clone(), std::slice::from_ref(run), state)
-            .unbacked
-            .into_iter()
-            .filter(|test| test.reason.is_withdrawn())
-            .filter(|test| !still_fails(&test.obligation, &test.symbol))
-            .map(|test| (test.obligation, test.symbol))
-            .collect();
-    bindings
-        .into_iter()
-        .filter_map(|mut binding| {
-            if binding.suite != run.suite || binding.symbols.is_empty() {
-                return Some(binding);
+    let mut withdrawn = count(bindings.clone(), std::slice::from_ref(run), state).unbacked;
+    withdrawn.retain(|test| test.reason.is_withdrawn() && !still_fails(test));
+    for test in withdrawn {
+        let is_kept = |symbol: &SymbolId| symbol.as_str() != test.symbol;
+        bindings.retain_mut(|binding| {
+            if binding.suite != run.suite || binding.obligation.as_str() != test.obligation {
+                return true;
             }
-            let criterion = binding.obligation.as_str().to_owned();
-            let is_kept = |symbol: &SymbolId| {
-                !withdrawn.contains(&(criterion.clone(), symbol.as_str().to_owned()))
-            };
             binding.symbols.retain(is_kept);
             binding.origins.retain(|symbol, _| is_kept(symbol));
-            (!binding.symbols.is_empty()).then_some(binding)
-        })
-        .collect()
+            !binding.symbols.is_empty()
+        });
+    }
 }
 
 /// What a run's entries say about today's obligations.
