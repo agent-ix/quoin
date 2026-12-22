@@ -446,6 +446,20 @@ fn tc_1555_056_collection_keeps_violations_the_newest_and_what_is_attested() {
     expected.sort();
     assert_eq!(deleted, expected);
     assert_eq!(files(&after, &[3, 4, 6]).len(), 6);
+    let mut untouched = before.clone();
+    let named = gc(&mut untouched, true, &mut Vec::new()).unwrap();
+    assert_eq!(named, expected, "a dry run names the same files");
+    assert_eq!(untouched, before);
+    let logs = after.list_files("retired").unwrap();
+    let [log] = logs.as_slice() else {
+        panic!("one log");
+    };
+    let log = after.read(&format!("retired/{log}")).unwrap().unwrap();
+    for (day, is_named) in [(2, true), (3, false), (4, false), (5, true), (6, false)] {
+        for file in files(&before, &[day]) {
+            assert_eq!(log.contains(&file), is_named, "{file}");
+        }
+    }
     let judged = |store| faults(&judge(store, &[]).unwrap());
     assert_eq!(judged(&after), judged(&before));
 
