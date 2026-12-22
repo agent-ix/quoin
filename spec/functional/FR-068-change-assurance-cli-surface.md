@@ -46,8 +46,12 @@ scheduler for the work an attestation describes.
 - `receipt` and `verify-receipt` also accept `--prior-external-baseline` and
   `--candidate-external-baseline` naming the retained manifest files for an
   [external configuration change](./FR-273-external-configuration-change-evidence.md).
-  Each manifest is limited to 4 MiB. An omitted or missing manifest is reported
-  as incomplete evidence when the record requires it.
+  Each argument names a regular file. An omitted manifest, an inaccessible or
+  missing file, or a path that does not resolve to a regular file produces
+  incomplete evidence when the record requires that manifest. A readable file
+  with malformed or noncanonical bytes produces an invalid receipt. A readable
+  manifest over 4 MiB, an empty path or the stdin marker `-` causes exit 2
+  without a receipt.
 - `verify-receipt`: one receipt JSON file; it re-derives the receipt from the
   retained inputs the receipt names and compares the two byte for byte.
 - `schema`: an optional `--name` naming one of the three normative assets.
@@ -91,6 +95,11 @@ re-serialization would no longer be the file consumers validate against.
   record revision and its predecessors, the explicitly selected attestations and their
   retained outputs, the supplied decision history, and the supplied audit
   reports. A stored attestation that is not selected SHALL have no effect.
+- When the record's external configuration delta names a proof and its selected
+  attestation is absent from the store, Quoin SHALL preserve the selection and
+  emit a receipt carrying `attestation_missing`. Reverification SHALL derive
+  the same result given the same retained inputs. A different derived receipt
+  causes exit 2.
 - `receipt` SHALL preserve `unavailable` and `not_computed` results and missing
   evidence as their own outcomes and reasons, and SHALL NOT convert any of them
   into a pass or a failure.

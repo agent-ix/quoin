@@ -66,6 +66,8 @@ the exact stored record and the selected observations.
   a claim yields `approval_missing`. A claim over different stored record
   bytes yields `approval_record_mismatch`. Independent signer verification
   uses the [existing approval procedure](./FR-068-change-assurance-cli-surface.md).
+  Quoin SHALL derive the parsed record and its digest from one retained byte
+  buffer, so verification cannot pair a record body with another file's digest.
 - For each changed item, Quoin SHALL compare the output of the selected proof
   with the record digest, candidate reference, manifest scope and item ID.
   For a present item Quoin SHALL compare the observed and candidate item
@@ -73,6 +75,12 @@ the exact stored record and the selected observations.
   enumeration of unique item IDs for the matching scope that omits the removed
   item. A conflicting binding or malformed retained document is invalid.
   Missing evidence or partial matching coverage is incomplete.
+  When a selected producer's passing observation matches its attestation
+  bindings and content commitment, Quoin SHALL judge the record digest,
+  candidate reference, item ID and observed item state even when the manifest
+  scope or audit is unavailable. It SHALL compare the scope wherever a bound
+  manifest establishes it. An invalid observation takes precedence over
+  incomplete evidence.
 - When the delta is present, Quoin SHALL include the stored record digest, both
   manifest references and the technical check in the optional
   `external_configuration` receipt member. Quoin SHALL include external
@@ -88,9 +96,9 @@ the exact stored record and the selected observations.
 | --- | --- | --- |
 | FR-273-AC-1 | A baseline lists device configuration, firmware and patch items by distinct qualified IDs and by digest. Reordering the same items before encoding yields the same bytes and reference. A repeated ID, unqualified identity, malformed digest or extra field is rejected. | Test |
 | FR-273-AC-2 | A recorded add, update and removal with matching references and distinct declared proofs passes the delta check. An omitted delta row, wrong manifest bytes under the same ID and revision, kind change, repeated item or proof, and mismatched scope cannot pass. A record without the optional member keeps its canonical bytes. | Test |
-| FR-273-AC-3 | A selected, committed observation with the correct item, candidate and stored record digest verifies the item. Substituting an item, content digest, candidate reference or record digest is invalid. Unavailable manifest or observation evidence is incomplete. | Test |
+| FR-273-AC-3 | A selected, committed observation with the correct item, candidate and stored record digest verifies the item. Substituting an item, content digest, candidate reference or record digest is invalid, including when a baseline or audit is unavailable. A missing selected observation or inaccessible manifest produces incomplete evidence when the available inputs do not conflict. | Test |
 | FR-273-AC-4 | An explicit removal with matching complete coverage and the item absent passes. Partial coverage yields an incomplete check. Wrong scope or enumeration that still includes the item is invalid. | Test |
-| FR-273-AC-5 | A workflow approval without a claim yields `approval_missing`. An exact matching claim appears as `claimed_approval`; the relying party can reverify it using separately supplied trust. Substituting record bytes under the same ID and revision cannot reuse the original claim. | Test |
+| FR-273-AC-5 | A workflow approval without a claim yields `approval_missing`. An exact matching claim appears as `claimed_approval`; the relying party can reverify it using separately supplied trust. Verification derives the record body and digest from the same retained bytes. Substituting record bytes under the same ID and revision cannot reuse the original claim. | Test |
 | FR-273-AC-6 | Receipt and reverification use the same explicit retained manifest inputs and emit the record digest, bound manifest references and technical outcome. Changed retained inputs cannot verify the original receipt. | Test |
 
 ## Constraints
