@@ -33,6 +33,13 @@ pub(super) struct Entry {
     regular: bool,
 }
 
+impl Entry {
+    /// Whether Git records an ordinary file, not a symbolic link or submodule.
+    pub(super) fn is_regular(&self) -> bool {
+        self.regular
+    }
+}
+
 pub(super) struct Tree {
     pub(super) revision: String,
     pub(super) entries: Result<BTreeMap<String, Entry>, ReadError>,

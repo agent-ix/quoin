@@ -44,6 +44,11 @@ Use `*.schema.json` or the `$schema` member to identify JSON Schema sources.
 Local JSON pointer references resolve within the selected Git revision.
 Unresolved, remote, and dynamic references appear as coverage gaps.
 
+The check analyses requirements, contracts and services. A changed record
+under `spec/` of any other `type`, such as a control, is listed under
+**Coverage gaps** with its path, type and side as not analysed, and the
+coverage is then incomplete. Review those records yourself.
+
 ## Link written specifications
 
 Pass `--namespace OWNER/REPO` to match the repository in Quire addresses.
