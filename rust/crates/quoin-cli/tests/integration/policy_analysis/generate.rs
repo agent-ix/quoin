@@ -655,6 +655,26 @@ fn a_link_to_another_repository_is_not_a_link_to_a_local_record() {
         ),
     ]);
 
+    // The refusal says what was compared and where it comes from.
+    let clinic = Clinic::new();
+    clinic.edit(POLICY, "example-org/clinic/", "other-org/clinic/");
+    let foreign = (
+        "unresolved_reference",
+        "AUTH-POLICY-clinic.governs",
+        "ix://other-org/clinic/ROLE-clinician",
+    );
+    let refusal = clinic.refuses_watch(POLICY, "out", &[], foreign);
+    assert!(
+        refusal.contains("this repository is example-org/clinic, by its git origin remote"),
+        "{refusal}"
+    );
+    fs::remove_file(clinic.path(".git/config")).expect("no origin");
+    let refusal = clinic.refuses_watch(POLICY, "out", &[], foreign);
+    assert!(
+        refusal.contains("this repository has no git origin remote"),
+        "{refusal}"
+    );
+
     let clinic = Clinic::new();
     clinic.edit(
         "spec/ROLE-clinician.md",

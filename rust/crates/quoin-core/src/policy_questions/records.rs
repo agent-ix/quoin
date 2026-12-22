@@ -280,7 +280,7 @@ impl<'a> Records<'a> {
         };
         let Some(repository) = self.repository else {
             return Err(
-                "the git origin remote names no <org>/<repo>, so no qualified id can be resolved"
+                "this repository has no git origin remote that names its <org>/<repo>, so no qualified id can be resolved"
                     .to_owned(),
             );
         };
@@ -288,7 +288,11 @@ impl<'a> Records<'a> {
             .rsplit_once('/')
             .filter(|(owner, _)| owner.eq_ignore_ascii_case(repository))
             .map(|(_, id)| id)
-            .ok_or_else(|| format!("it is not ix://{repository}/<id>, a record of this repository"))
+            .ok_or_else(|| {
+                format!(
+                    "this repository is {repository}, by its git origin remote, and only ix://{repository}/<id> names a record of it"
+                )
+            })
     }
 
     /// The record of any type that `from` names in `field`.
@@ -524,9 +528,12 @@ impl<'a> Records<'a> {
         kind: &str,
         target: &str,
     ) -> Result<Option<Diagnostic>> {
-        let found = match self.local_id(target) {
-            Ok(id) => self.find(id)?,
-            Err(_) => None,
+        let (found, reason) = match self.local_id(target) {
+            Ok(id) => (
+                self.find(id)?,
+                "no record of this repository has this id".to_owned(),
+            ),
+            Err(reason) => (None, reason),
         };
         match found {
             Some(found) if found.kind == CLASSIFICATION => Err(PolicyQuestionError::new(
@@ -542,7 +549,7 @@ impl<'a> Records<'a> {
             None => Ok(Some(notice(
                 "unresolved_asset_link",
                 asset,
-                &format!("the target of its {kind} link is not a record of this repository"),
+                &format!("the target of its {kind} link does not resolve: {reason}"),
                 ("target", target),
             ))),
         }

@@ -589,19 +589,19 @@ fn retained_runs(
             as_committed(repo, path, bytes)
         }
     };
-    let analyses = policy_analysis_runs(&source)?;
+    let policy_runs = policy_analysis_runs(&source)?;
     for suite in list_recorded_suites(&source).map_err(|error| error.to_string())? {
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
             let path = format!("{directory}/{name}");
-            let analysis = analyses.get(&path);
-            if analysis == Some(&false) {
+            let usable = policy_runs.get(&path).copied();
+            if usable == Some(false) {
                 continue;
             }
             let Some(mut snapshot) = RunSnapshot::read(&source, path, as_stored)? else {
                 continue;
             };
-            if analysis.is_some() {
+            if usable.is_some() {
                 // Its companion is not the projection of a differential report.
                 snapshot.projection = None;
             }
