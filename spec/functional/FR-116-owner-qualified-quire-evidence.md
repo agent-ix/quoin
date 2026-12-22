@@ -324,11 +324,16 @@ signs release tags. The signature on the commit that introduced the
 the trusted signers file. The signer is the attester and the
 authentication method is `ssh-signature`.
 
-**Closing a monitoring violation.** An Inspection attestation whose material
-lists the files of a monitoring session that recorded a violation closes that
-violation ([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). It is admitted by the same signature and the
-same trusted signers file, and it qualifies nothing: for that target it yields
-no `qualified-record` and no non-qualified cause.
+**Closing a monitoring violation.** A target of an Inspection attestation whose
+material lists files of monitoring sessions
+([FR-280](./FR-280-run-and-record-a-monitoring-session.md)) and nothing else is a closing target. It closes the violations of
+the sessions it lists when it is admitted by the same signature and the same
+trusted signers file, the listed files are unchanged, it has at least one
+question, every finding is `pass`, and every finding has a note that is not
+empty. Otherwise it closes nothing, and the audit says why. In both cases it
+qualifies nothing: for that target it yields no `qualified-record` and no
+non-qualified cause. A target whose material lists any other file is an ordinary
+inspection, is judged as before, and closes nothing.
 
 **Selected targets.** The inventory is the FR-078 `SelectedInventory` that the
 caller supplies. `quoin_quire::evidence` resolves the requested target against
@@ -412,7 +417,7 @@ qualification and no current downstream discharge.
 | FR-116-AC-24 | An Inspection qualifies only when the introducing commit's SSH signature verifies against `.engineering-assurance/allowed_signers` read from the commit the GitHub API reports for the protected default branch (present in the checkout; never a local or remote-tracking ref); an unsigned commit, an unlisted key, a key added only on a pull request branch or the observed commit, or a signature from a commit that is not the file's introducing commit does not. | Test |
 | FR-116-AC-25 | A contradictory pair of observations for one selection is `record-conflict`, and a missing run or doctest invocation is `unevaluated`, while a missing lane or example stays `absent` with an `unevaluated` reliance refusal beside it; neither is replaced by an aggregate pass. | Test |
 | FR-116-AC-26 | The workspace members a doctest or gate observation covers are those of `cargo metadata` at the observed commit; an observed package outside that set, or a member of the set with no observation, does not qualify. `--workspace` and `--all` cover every member; `-p` and `--exclude` select and remove packages by name; `--manifest-path` covers none unless `--workspace` or `--all` is also given. A cargo invocation with no package selection covers no package: cargo selects the default package by working directory (a root package, or the `default-members` `cargo metadata` reports, only from the workspace root), and an observation does not record where it ran, so a run must pass `--workspace`, `--all` or `-p`. | Test |
-| FR-116-AC-27 | An Inspection attestation that closes a monitoring violation gives its criterion neither a `qualified-record` nor a non-qualified cause, whatever the declared method of the criterion is. An attestation for the same criterion that lists no session file is qualified as before. | Test |
+| FR-116-AC-27 | A target whose material lists session files only gives its criterion neither a `qualified-record` nor a non-qualified cause, whatever the declared method of the criterion is and whether or not it closes a violation. With a failing finding, an empty note or no question it closes none. An attestation for the same criterion that lists a session file beside another file, or no session file, is qualified as before and closes nothing. | Test |
 
 ## Dependencies
 

@@ -147,10 +147,16 @@ people to click through it.
   identity. A mismatch invalidates the pair.
 - For a monitoring-session pair, the run's one entry carries the SHA-256 digest
   of the document's stored bytes in `config.session_digest`, because the entry
-  alone does not repeat the counts and times of the document. FR-280 states when
-  a reader accepts the pair.
-- `gc` SHALL keep both files of a monitoring session that recorded a violation,
-  whatever its age (FR-030-AC-47).
+  alone does not repeat the counts and times of the document. The document is
+  published before the run. FR-280 states when a reader accepts the pair.
+- The `schemaVersion` of a monitoring-session run SHALL be 2 and that of every
+  other run 1, so that a Quoin that does not know sessions refuses the record
+  instead of misreading it (FR-280-AC-28).
+- A suite SHALL hold either monitoring sessions or other runs and scans. The
+  store SHALL refuse the other kind before it writes anything (FR-280-AC-27).
+- For a suite of monitoring sessions, `gc` SHALL keep both files of the newest
+  session by covered period, of the newest by timestamp, and of every session
+  that recorded a violation, whatever its age (FR-030-AC-47).
 - When `gc` removes an analysis companion, the store SHALL remove its exact
   paired run in the same operation; when it retains that run, it SHALL retain
   the companion too.
@@ -308,7 +314,7 @@ undischarged with the evidence sitting right there.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. | Test |
+| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: an allowlisted differential-report projection, the canonical authorization-policy result or the canonical monitoring-session result. No companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. The one digest is `config.session_digest` in the entry of a monitoring session, which FR-280 defines; `config` is an existing member and the record has no new field. | Test |
 | FR-030-AC-2 | Writes are canonical and byte-identical across repeated serialization of the same record. | Test |
 | FR-030-AC-3 | Two suites at one timestamp produce separate records. A re-run at the same timestamp is idempotent when the record is identical and refused, with the stored record unchanged, when it differs (see FR-030-AC-22). For an analysis companion/run pair, identical replay is idempotent and any changed companion or run at the occupied key is refused with both files unchanged. | Test |
 | FR-030-AC-4 | A passing symbol binds its obligation; a failing or skipped symbol binds nothing while its run is still recorded. | Test |
@@ -353,12 +359,14 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
 | FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
-| FR-030-AC-46 | When `evidence record` receives the current coverage matrix, it removes the binding for the suite being recorded when that suite's obligation row is `untagged` with no binders. Matrix and audit reads do not count a binding for an untagged obligation when its symbol still exists as a source test but no current binder names that obligation. Explicit runtime trace symbols absent from the current source remain evidence, and so does a binding that names no symbol, such as a clean scan bound through `--discharges`. | Test |
-| FR-030-AC-47 | `gc` keeps the run and the document of each monitoring session that recorded a violation, beside the newest run of the suite, and the retirement log names neither. `--dry-run` lists neither. | Test |
+| FR-030-AC-46 | When `evidence record` receives the current coverage matrix, it removes the binding for the suite being recorded when that suite's obligation row is `untagged` with no binders. Matrix and audit reads do not count a binding for an untagged obligation when its symbol still exists as a source test but no current binder names that obligation. Explicit runtime trace symbols absent from the current source remain evidence, and so does a binding that names no symbol, such as a clean scan bound through `--discharges`. The binding of a monitoring session is never removed or left out for lack of a source test: the session itself is the evidence, and a criterion checked by a monitor often has no test (FR-030-AC-48). | Test |
+| FR-030-AC-47 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and the retirement log names none of them. `--dry-run` lists none. | Test |
+| FR-030-AC-48 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it. | Test |
 
 > **CR note (PLAT-1555, 2026-12-22):** A monitoring session is the third kind of
-> pair (FR-280). Its entry holds the digest of the document in `config`; the
-> fields of `RunRecord` do not change. AC-47 is new.
+> pair (FR-280). Its entry holds the digest of the document in `config`, and its
+> `schemaVersion` is 2; the fields of `RunRecord` do not change. AC-46 excepts its
+> binding. AC-47 and AC-48 are new.
 
 > **CR note (PLAT-2503, 2026-12-22):** A source test's old binding no longer
 > counts when the current source no longer tags that criterion; explicit runtime
