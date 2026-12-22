@@ -10,7 +10,8 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::protocol::Response;
 use quoin_evidence::adapters::{
-    AdapterSelection, FindingParser, osv_advisory_artifact, refuse_artifact, select_finding_adapter,
+    AdapterSelection, FindingParser, matches_declared_tool, osv_advisory_artifact, refuse_artifact,
+    select_finding_adapter,
 };
 use time::OffsetDateTime;
 
@@ -28,6 +29,12 @@ const DESCRIPTION: &str = "The artifact of record for verification (FR-030). quo
 
 #[implements("FR-030-AC-17")]
 fn validate_tool_identity(tool: &str) -> Result<(), String> {
+    if ["afl++", "aflplusplus", "afl-fuzz"]
+        .iter()
+        .any(|alias| matches_declared_tool(tool, alias))
+    {
+        return Ok(());
+    }
     let (name, version) = tool.rsplit_once(' ').ok_or_else(|| {
         "--tool must be a tool name followed by an exact semantic version".to_owned()
     })?;

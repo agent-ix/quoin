@@ -217,11 +217,9 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
         }
         if line.contains("Test unit written") {
             let artifact = libfuzzer_artifact(line)?;
-            let is_slow_unit = slow_unit
-                || artifact
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|path| path.starts_with("slow-unit-"));
+            // LLVM emits a `Slowest unit:` diagnostic immediately before its
+            // corresponding announcement. Artifact names are user controlled.
+            let is_slow_unit = slow_unit;
             slow_unit = false;
             if !is_slow_unit {
                 artifacts.push(artifact);

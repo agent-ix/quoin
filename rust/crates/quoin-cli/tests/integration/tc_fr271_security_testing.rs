@@ -200,6 +200,20 @@ fn tc_fr271_stored_pen_test_and_fuzz_links_reach_json_and_human_audit_reports() 
                 "output": "#144 NEW cov: 3 ft: 7 corp: 2/9B exec/s: 10 rss: 31MB\nartifact_prefix='/tmp/corpus/'; Test unit written to artifacts/crash-1"
             }),
         ),
+        (
+            "SUITE-AFL-VERSION",
+            "afl-fuzz 4.31c",
+            "afl++",
+            json!({
+                "schemaVersion": "fuzzing-evidence-v1",
+                "target": "parser::afl_target",
+                "harness": "afl++",
+                "durationSeconds": 60,
+                "corpus": "sha256:corpus-afl",
+                "anomalyRefs": [],
+                "output": "saved_crashes : 0\ncorpus_count : 22\nexecs_done : 900\nedges_found : 90"
+            }),
+        ),
     ] {
         let output = fixture.record(suite, tool, adapter, &envelope);
         assert!(
@@ -217,7 +231,7 @@ fn tc_fr271_stored_pen_test_and_fuzz_links_reach_json_and_human_audit_reports() 
     );
     let report: Value = serde_json::from_slice(&json_output.stdout).expect("audit JSON");
     let records = report["securityTests"].as_array().expect("security tests");
-    assert_eq!(records.len(), 2, "{report}");
+    assert_eq!(records.len(), 3, "{report}");
     assert!(records.iter().any(|record| {
         record["securityTest"]["testType"] == "pen-test"
             && record["securityTest"]["findings"][0]["vulnerabilityRef"]

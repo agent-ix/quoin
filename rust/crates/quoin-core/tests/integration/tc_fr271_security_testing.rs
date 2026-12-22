@@ -345,6 +345,63 @@ fn tc_fr271_slow_libfuzzer_unit_is_not_a_crash() {
     assert_eq!(response["security_test"]["crashes"], json!([]));
 }
 
+#[trace("FR-271-AC-2", "FR-271-AC-5")]
+#[test]
+fn tc_fr271_crash_path_named_slow_unit_still_requires_and_keeps_link() {
+    let dir = repo();
+    let fuzz = json!({
+        "schemaVersion": "fuzzing-evidence-v1",
+        "target": "parser::fuzz_target",
+        "harness": "libfuzzer",
+        "durationSeconds": 60,
+        "corpus": "sha256:corpus-slow-prefix",
+        "anomalyRefs": [{
+            "artifact": "artifacts/slow-unit-real-crash",
+            "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-001"
+        }],
+        "output": "#100 INITED cov: 1 ft: 2\nartifact_prefix='/tmp/fuzz/'; Test unit written to artifacts/slow-unit-real-crash"
+    });
+    let response = request(
+        &dir,
+        "SUITE-SLOW-PREFIX-CRASH",
+        "",
+        "libFuzzer 1.0.0",
+        &fuzz.to_string(),
+    );
+    assert_eq!(
+        response["security_test"]["crashes"][0]["artifact"],
+        "artifacts/slow-unit-real-crash"
+    );
+    assert_eq!(
+        response["security_test"]["crashes"][0]["anomalyRef"],
+        "ix://agent-ix/quoin/spec/anomalies/ANOM-001"
+    );
+}
+
+#[trace("FR-271-AC-2")]
+#[test]
+fn tc_fr271_fuzzer_identity_rejects_wrapper_for_declared_alias() {
+    let dir = repo();
+    let fuzz = json!({
+        "schemaVersion": "fuzzing-evidence-v1",
+        "target": "parser::fuzz_target",
+        "harness": "libfuzzer",
+        "durationSeconds": 10,
+        "corpus": "sha256:corpus-a",
+        "anomalyRefs": [],
+        "output": "#1 INITED cov: 1 ft: 2"
+    });
+    let error = rejected(
+        &dir,
+        "SUITE-LIBFUZZER-WRAPPER",
+        "libfuzzer",
+        "libfuzzer wrapper 1.0.0",
+        &fuzz,
+    );
+    assert!(error.contains("result tool identity"), "{error}");
+    assert!(!dir.path().join("spec/evidence/scans").exists());
+}
+
 #[trace("FR-271-AC-2")]
 #[test]
 fn tc_fr271_omitted_zero_libfuzzer_counter_is_zero() {

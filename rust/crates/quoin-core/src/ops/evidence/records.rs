@@ -180,7 +180,7 @@ fn record_scan(
     // declared tool. A scan recorded under the wrong tool is a transcript that
     // names a producer that did not produce it.
     let tool_identity_matches = result.tool.as_deref().is_none_or(|reported| {
-        if adapter.name == "afl++" {
+        if ["afl++", "cargo-fuzz", "libfuzzer", "pen-test"].contains(&adapter.name) {
             reported == adapter.name
                 && adapter
                     .tools
