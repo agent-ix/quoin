@@ -4,18 +4,17 @@
 //! Which test functions the results of a run are results of, and so which of
 //! the results were inspected (FR-032-AC-35..37, 43..49).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ix_trace_rs::implements;
 
 use super::files::{Files, Named};
 use super::lexer::Language;
 use super::markers::Form;
-use super::rust_path::RustPaths;
 use super::title::{Title, comparable, is_made_of};
 use super::tools::{languages, test_entries};
 use super::unread::Names;
-use super::{StandIn, Test, examples::Examples};
+use super::{Sources, StandIn, Test, examples::Examples};
 use crate::error::EvidenceError;
 use crate::source::EvidenceSource;
 use crate::types::{RunEntry, RunRecord, UninspectedReason};
@@ -34,14 +33,13 @@ pub(super) enum State {
 
 /// The test functions of the repository, by what a result can share with them.
 pub(super) struct Index<'a> {
-    tests: &'a [Test],
+    sources: &'a Sources,
     /// By function name, or by a title that the source shows in full.
     named: HashMap<(Language, &'a str), Vec<usize>>,
     /// By one word of a title with parts that only a run knows.
     worded: HashMap<Word<'a>, Vec<usize>>,
     /// Titles of which the source shows no word, by file.
     wordless: HashMap<&'a str, Vec<usize>>,
-    paths: &'a RustPaths,
 }
 
 /// A word of a title, and on which side text that only a run knows touches it.
@@ -83,13 +81,13 @@ fn words_of(title: &Title) -> Vec<Word<'_>> {
 }
 
 impl<'a> Index<'a> {
-    pub(super) fn new(tests: &'a [Test], paths: &'a RustPaths) -> Self {
+    pub(super) fn new(sources: &'a Sources) -> Self {
+        let tests = &sources.tests;
         let mut index = Self {
-            tests,
+            sources,
             named: HashMap::new(),
             worded: HashMap::new(),
             wordless: HashMap::new(),
-            paths,
         };
         let mut counts: HashMap<Word<'_>, usize> = HashMap::new();
         let mut open: Vec<(usize, Vec<Word<'_>>)> = Vec::new();
@@ -183,7 +181,7 @@ impl<'a> Index<'a> {
         let candidates = self.candidates(language, name, asked.files);
         let tests = candidates
             .into_iter()
-            .filter_map(|number| self.tests.get(number));
+            .filter_map(|number| self.sources.tests.get(number));
         let mut fitting: Vec<(&Test, bool)> = tests
             .filter(|test| asked.files.is_none_or(|files| files.contains(&test.path)))
             .filter_map(|test| {
@@ -218,7 +216,7 @@ impl<'a> Index<'a> {
             .filter(|(at, segment)| **segment == test.marker.symbol && (*at == last || cases));
         functions.any(|(at, _)| {
             let named = segments.get(..at).unwrap_or_default();
-            self.paths.leads_to(named, &test.path, modules)
+            self.sources.paths.leads_to(named, &test.path, modules)
         })
     }
 }
@@ -352,7 +350,7 @@ fn decide_one<S: EvidenceSource + ?Sized>(
         let state = match named {
             Some(Named::Read(paths)) => {
                 let found = examples.read(source, &paths, line)?;
-                judge(found)
+                judge(found, &index.sources.unplaced)
             }
             Some(Named::NotRead(reason, path)) => refused(reason, path),
             None => refused(NoTestFound, None),
@@ -408,7 +406,7 @@ fn decide_one<S: EvidenceSource + ?Sized>(
         stand_ins: test.marker.end.map(|_| test.stand_ins.clone()),
     });
     Ok(Decision {
-        state: judge(fitting.collect()),
+        state: judge(fitting.collect(), &index.sources.unplaced),
         by_name_alone: known.is_none() && !is_named,
     })
 }
@@ -420,8 +418,8 @@ pub(super) struct Found {
 }
 
 /// What the tests that fit a result say of it together.
-#[implements("FR-032-AC-46", "FR-032-AC-47")]
-fn judge(found: Vec<Found>) -> State {
+#[implements("FR-032-AC-46", "FR-032-AC-47", "FR-032-AC-50")]
+fn judge(found: Vec<Found>, unplaced: &BTreeMap<String, StandIn>) -> State {
     if found.is_empty() {
         return State::NotInspected(UninspectedReason::NoTestFound, None);
     }
@@ -430,12 +428,19 @@ fn judge(found: Vec<Found>) -> State {
         return State::NotInspected(UninspectedReason::EndNotFound, path);
     }
     let is_one = found.len() == 1;
+    let paths = found.iter().map(|test| &test.path);
+    let in_doubt = paths
+        .clone()
+        .find(|path| unplaced.contains_key(*path))
+        .cloned();
     let stand_ins = found.into_iter().flat_map(|test| {
         let held = test.stand_ins.unwrap_or_default().into_iter();
         held.map(move |stand_in| (test.path.clone(), stand_in))
     });
     let stand_ins: Vec<(String, StandIn)> = stand_ins.collect();
-    if is_one || stand_ins.is_empty() {
+    if stand_ins.is_empty() && in_doubt.is_some() {
+        State::NotInspected(UninspectedReason::UnplacedStandIn, in_doubt)
+    } else if is_one || stand_ins.is_empty() {
         State::Inspected(stand_ins)
     } else {
         State::NotInspected(UninspectedReason::SeveralTests, None)
@@ -462,7 +467,7 @@ fn names_of(symbol: &str) -> BTreeSet<String> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Index, Language, RustPaths, Test};
+    use super::{Index, Language, Sources, Test};
     use crate::mock_inspection::lexer::Lexed;
     use crate::mock_inspection::markers::test_markers;
 
@@ -482,9 +487,11 @@ mod tests {
             marker,
             stand_ins: Vec::new(),
         });
-        let tests: Vec<Test> = tests.collect();
-        let paths = RustPaths::default();
-        let index = Index::new(&tests, &paths);
+        let sources = Sources {
+            tests: tests.collect(),
+            ..Sources::default()
+        };
+        let index = Index::new(&sources);
         let files = ["a".to_owned()];
         let compared = (0..count).map(|n| index.candidates(language, &name(n), Some(&files)).len());
         compared.sum()

@@ -39,10 +39,6 @@ pub(super) fn comparable(name: &str) -> String {
 }
 
 impl Title {
-    pub(super) fn literal(title: &str) -> Self {
-        Self(vec![comparable(title)])
-    }
-
     /// The title of the call that opens at `open`, and how the source writes
     /// it. `None` when the call has none, and registers no test of a name.
     pub(super) fn of_call(

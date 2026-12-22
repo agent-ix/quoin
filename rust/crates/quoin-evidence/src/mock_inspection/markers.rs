@@ -66,14 +66,14 @@ pub(super) fn test_markers(
 
 /// A module, class or group, and where it ends. One without a known end
 /// encloses what follows: the lexer saw no end up to where it lost track.
-struct Scope<T> {
-    at: usize,
-    end: Option<usize>,
-    name: T,
+pub(super) struct Scope<T> {
+    pub(super) at: usize,
+    pub(super) end: Option<usize>,
+    pub(super) name: T,
 }
 
 /// The names around each of the ascending `offsets`, outermost first.
-fn enclosing<T: Clone>(
+pub(super) fn enclosing<T: Clone>(
     mut scopes: Vec<Scope<T>>,
     offsets: impl Iterator<Item = usize>,
 ) -> Vec<Vec<T>> {
@@ -215,7 +215,6 @@ pattern!(
     SCRIPT_CALL,
     r"([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*[(<`]"
 );
-pattern!(SCRIPT_FUNCTION, r"\bfunction\s+(test\w*)\s*\(");
 pattern!(
     SCRIPT_ALIAS,
     r"\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]+)?=\s*[\w$.]+\.\s*extend\s*[(<]"
@@ -228,8 +227,7 @@ pub(super) fn aliases(source: &Lexed<'_>) -> impl Iterator<Item = String> {
         .filter_map(|found| Some(found.get(1)?.as_str().to_owned()))
 }
 
-/// JavaScript and TypeScript: a call that registers a test, or a function whose
-/// name starts with `test`.
+/// JavaScript and TypeScript: a call that registers a test.
 fn script_markers(source: &Lexed<'_>, aliases: &BTreeSet<String>) -> Vec<TestMarker> {
     let mut groups: Vec<Scope<Title>> = Vec::new();
     let mut tests: Vec<Scope<(Title, String)>> = Vec::new();
@@ -252,20 +250,6 @@ fn script_markers(source: &Lexed<'_>, aliases: &BTreeSet<String>) -> Vec<TestMar
                 name: title,
             });
         }
-    }
-    for found in SCRIPT_FUNCTION.captures_iter(&source.code) {
-        let (Some(whole), Some(name)) = (found.get(0), found.get(1)) else {
-            continue;
-        };
-        let body = source.closing(whole.end() - 1).and_then(|close| {
-            let body = source.code_from(close).find('{')?;
-            source.closing(close + body)
-        });
-        tests.push(Scope {
-            at: whole.start(),
-            end: body,
-            name: (Title::literal(name.as_str()), name.as_str().to_owned()),
-        });
     }
     tests.sort_by_key(|test| test.at);
     let groups = enclosing(groups, tests.iter().map(|test| test.at));

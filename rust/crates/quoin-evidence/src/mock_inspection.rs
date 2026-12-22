@@ -32,7 +32,7 @@ use ix_trace_rs::implements;
 
 use self::files::Files;
 use self::lexer::{Language, Lexed};
-use self::markers::{TestMarker, aliases, pattern, test_markers};
+use self::markers::{Scope, TestMarker, aliases, enclosing, pattern, test_markers};
 use self::proof::{Index, State, Verdict, decide};
 use self::rust_path::RustPaths;
 use self::tools::test_entries;
@@ -171,6 +171,15 @@ struct Test {
     stand_ins: Vec<StandIn>,
 }
 
+/// What the files that are read hold.
+#[derive(Default)]
+struct Sources {
+    tests: Vec<Test>,
+    paths: RustPaths,
+    /// By file, the first stand-in that is in no test function.
+    unplaced: BTreeMap<String, StandIn>,
+}
+
 /// One explicit stand-in in a test.
 #[derive(Debug, Clone)]
 struct StandIn {
@@ -194,28 +203,27 @@ pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
         .into_iter()
         .partition(|path| Language::of(path).is_some());
     let mut files = Files::new(source, read.iter().cloned().collect())?;
-    let (tests, paths) = tests_of(source, &read, &mut files)?;
+    let sources = sources_of(source, &read, &mut files)?;
     let run = latest_run(source, suite, &mut Vec::new())?;
     let verdicts = match &run {
         Some(run) => {
-            let index = Index::new(&tests, &paths);
+            let index = Index::new(&sources);
             decide(source, run, &index, &mut files, &unread)?
         }
         None => Vec::new(),
     };
     Ok(MockInspection {
-        injections: injections(suite, &tests, run.as_ref(), &verdicts),
-        tests: stated(run.as_ref(), &verdicts),
+        injections: injections(suite, &sources.tests, run.as_ref(), &verdicts),
+        tests: stated(run.as_ref(), &verdicts, &sources.unplaced),
     })
 }
 
-/// Every test function of the files that are read, and the module paths of the
-/// Rust files.
-fn tests_of<S: EvidenceSource + ?Sized>(
+/// Read every file whose language is known.
+fn sources_of<S: EvidenceSource + ?Sized>(
     source: &S,
     read: &[String],
     files: &mut Files<'_, S>,
-) -> Result<(Vec<Test>, RustPaths), EvidenceError> {
+) -> Result<Sources, EvidenceError> {
     let mut sources: Vec<(&String, Language, String)> = Vec::new();
     for path in read {
         if let Some(language) = Language::of(path) {
@@ -234,9 +242,11 @@ fn tests_of<S: EvidenceSource + ?Sized>(
         }
     }
     let mut tests = Vec::new();
-    for ((path, language, text), lexed) in sources.iter().zip(&lexed) {
+    let mut unplaced = BTreeMap::new();
+    for ((path, language, _), lexed) in sources.iter().zip(&lexed) {
         let markers = test_markers(lexed, *language, &known);
-        let held = stand_ins(text, &markers);
+        let (held, outside) = stand_ins(lexed, &markers);
+        unplaced.extend(outside.map(|stand_in| ((*path).clone(), stand_in)));
         tests.extend(
             markers
                 .into_iter()
@@ -252,7 +262,11 @@ fn tests_of<S: EvidenceSource + ?Sized>(
     let rust = rust.filter(|((_, language, _), _)| *language == Language::Rust);
     let rust = rust.map(|((path, ..), lexed)| (path.as_str(), lexed));
     let paths = RustPaths::new(rust, &files.packages()?);
-    Ok((tests, paths))
+    Ok(Sources {
+        tests,
+        paths,
+        unplaced,
+    })
 }
 
 /// The stand-ins to record: of each inspected test under the name the run gave
@@ -272,12 +286,12 @@ fn injections(
         line: Some(stand_in.line),
     };
     let mut found: Vec<MockInjection> = Vec::new();
-    let mut recorded: HashSet<(&str, u64)> = HashSet::new();
+    let mut recorded: HashSet<(&str, u64, &str)> = HashSet::new();
     for verdict in verdicts {
         if let State::Inspected(stand_ins) = &verdict.state {
             let symbol = verdict.entry.symbol.as_str();
             for (path, stand_in) in stand_ins {
-                recorded.insert((path, stand_in.line));
+                recorded.insert((path, stand_in.line, &stand_in.name));
                 found.push(injection(symbol, path, stand_in));
             }
         }
@@ -292,11 +306,15 @@ fn injections(
     }
     for test in tests {
         let symbol = test.marker.symbol.as_str();
-        let mut ends = symbol.rsplit("::");
-        if !joined.contains(symbol) && !ends.any(|end| joined.contains(end)) {
-            let held = test.stand_ins.iter();
-            let held = held.filter(|held| !recorded.contains(&(test.path.as_str(), held.line)));
-            found.extend(held.map(|stand_in| injection(symbol, &test.path, stand_in)));
+        let path = test.path.as_str();
+        let is_joined = symbol.rsplit("::").any(|end| joined.contains(end));
+        for held in &test.stand_ins {
+            if !recorded.contains(&(path, held.line, held.name.as_str())) {
+                // A name that joins no result: this test is not that one.
+                let placed = format!("{symbol} ({path}:{})", held.line);
+                let symbol = if is_joined { &placed } else { symbol };
+                found.push(injection(symbol, path, held));
+            }
         }
     }
     merged(found.into_iter())
@@ -305,14 +323,21 @@ fn injections(
 /// The statement a record carries. A symbol with several results is inspected
 /// only when each of them is.
 #[implements("FR-032-AC-35")]
-fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
+fn stated(
+    run: Option<&RunRecord>,
+    verdicts: &[Verdict<'_>],
+    unplaced: &BTreeMap<String, StandIn>,
+) -> InspectedTests {
     let mut not_inspected: BTreeMap<&SymbolId, UninspectedTest> = BTreeMap::new();
     for verdict in verdicts {
         if let State::NotInspected(reason, path) = &verdict.state {
             let symbol = &verdict.entry.symbol;
-            not_inspected
-                .entry(symbol)
-                .or_insert_with(|| UninspectedTest::new(symbol, *reason, path.clone()));
+            let mut test = UninspectedTest::new(symbol, *reason, path.clone());
+            if *reason == UninspectedReason::UnplacedStandIn {
+                let stand_in = path.as_ref().and_then(|path| unplaced.get(path));
+                test.line = stand_in.map(|stand_in| stand_in.line);
+            }
+            not_inspected.entry(symbol).or_insert(test);
         }
     }
     let inspected: BTreeSet<&SymbolId> = verdicts
@@ -327,33 +352,45 @@ fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
     }
 }
 
-/// The stand-ins inside each of one file's test functions.
-fn stand_ins(text: &str, markers: &[TestMarker]) -> Vec<Vec<StandIn>> {
+/// The stand-ins inside each of one file's test functions, and the first one
+/// that is in none of them. A comment or a string outside a test uses nothing.
+#[implements("FR-032-AC-50")]
+fn stand_ins(source: &Lexed<'_>, markers: &[TestMarker]) -> (Vec<Vec<StandIn>>, Option<StandIn>) {
     let mut held = vec![Vec::new(); markers.len()];
-    if markers.is_empty() {
-        return held;
-    }
+    let mut outside = None;
+    let names: Vec<(usize, &str)> = stand_in_names(source.text).collect();
+    let numbered = markers.iter().enumerate();
+    let spans = numbered.filter(|(_, marker)| marker.end.is_some());
+    let spans = spans.map(|(name, marker)| Scope {
+        at: marker.at,
+        end: marker.end,
+        name,
+    });
+    let around = enclosing(spans.collect(), names.iter().map(|(at, _)| *at));
     let mut line = 1;
     let mut counted = 0;
-    for (at, name) in stand_in_names(text) {
-        let between = text.get(counted..at).unwrap_or("");
+    for ((at, name), around) in names.into_iter().zip(around) {
+        let between = source.text.get(counted..at).unwrap_or("");
         line += between
             .bytes()
             .map(|byte| u64::from(byte == b'\n'))
             .sum::<u64>();
         counted = at;
-        // The innermost test that holds it.
-        let before = markers.partition_point(|marker| marker.at <= at);
-        let mut around = markers.iter().zip(&mut held).take(before).rev();
-        let around = around.find(|(marker, _)| marker.end.is_some_and(|end| at <= end));
-        if let Some((_, held)) = around {
-            held.push(StandIn {
-                name: name.to_owned(),
-                line,
-            });
+        let stand_in = StandIn {
+            name: name.to_owned(),
+            line,
+        };
+        if around.is_empty() && source.code_from(at).starts_with(name) {
+            outside.get_or_insert(stand_in);
+            continue;
+        }
+        for test in around {
+            if let Some(held) = held.get_mut(test) {
+                held.push(stand_in.clone());
+            }
         }
     }
-    held
+    (held, outside)
 }
 
 /// Each call of an explicit stand-in in `text`, with its offset.

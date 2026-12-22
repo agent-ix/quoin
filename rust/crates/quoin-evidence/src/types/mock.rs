@@ -44,6 +44,9 @@ pub enum UninspectedReason {
     SeveralTests,
     /// The test was found, and where it ends could not be determined.
     EndNotFound,
+    /// A stand-in in the test's file is in no test function that was found, so
+    /// it can be part of this test.
+    UnplacedStandIn,
     /// The record was written before inspections said which tests they read.
     /// Never stored: a reader says it of such a record.
     NotStated,
@@ -72,6 +75,9 @@ pub struct UninspectedTest {
     /// recorded it, when it matches no file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The line of the stand-in that decides it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
 }
 
 impl UninspectedTest {
@@ -82,6 +88,7 @@ impl UninspectedTest {
             symbol: symbol.clone(),
             reason,
             path,
+            line: None,
         }
     }
 }
@@ -127,6 +134,13 @@ impl std::fmt::Display for UninspectedTest {
                 formatter,
                 "where its test ends in {file} could not be determined"
             ),
+            UninspectedReason::UnplacedStandIn => {
+                write!(formatter, "{file}")?;
+                if let Some(line) = self.line {
+                    write!(formatter, ":{line}")?;
+                }
+                formatter.write_str(" uses a stand-in outside every test function that was found")
+            }
             UninspectedReason::NotStated => {
                 formatter.write_str("the inspection record does not say which tests it read")
             }
