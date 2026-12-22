@@ -22,7 +22,9 @@ use std::collections::BTreeMap;
 
 use quoin_auditor::advise::PropertyShape;
 pub use quoin_quire_types::FormalizationIdentity;
-use quoin_quire_types::{CoverageDiagnostic, CoverageMatrixRequirement, Obligation};
+use quoin_quire_types::{
+    CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation,
+};
 use serde::{Deserialize, Serialize};
 
 /// The largest `quire.coverage` or `quire.properties` request, in bytes.
@@ -127,11 +129,9 @@ pub struct DesignJoinRequest {
 
 /// The payload `quire.coverage` writes to stdout.
 ///
-/// Three fields of the engine's report. Six retained commands touched
-/// `obligations` and `diagnostics` and nothing else; `quoin matrix` adds
-/// `coverage_matrix`, the static axis `matrix.build` joins evidence onto. The
-/// rest of `CoverageReport` — totals, rows, symbols, the status census — is
-/// rendered by `quire` itself and was never quoin's to carry.
+/// The engine's obligations, diagnostics and static matrix, plus the source
+/// symbol inventory used by evidence audit. Totals, rows and the status census
+/// remain rendered by `quire` itself and are not carried here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CoveragePayload {
@@ -144,6 +144,9 @@ pub struct CoveragePayload {
     /// `matrix.build` forwards the absence too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub coverage_matrix: Vec<CoverageMatrixRequirement>,
+    /// Current source symbols, including tests without trace tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_symbols: Vec<CoverageMatrixBinder>,
     /// The ordered permitted values of each declared carried field, keyed by
     /// the carried name (quire-rs FR-090), omitted when empty as quire omits
     /// it. The class floors (FR-160) read the legal classes from here.
@@ -174,6 +177,9 @@ pub struct DesignMatrixPayload {
     pub diagnostics: Vec<CoverageDiagnostic>,
     /// The design-bearing matrix entries, exactly as the engine emitted them.
     pub coverage_matrix: Vec<serde_json::Value>,
+    /// Current source symbols, including tests without trace tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_symbols: Vec<CoverageMatrixBinder>,
     /// Required relations dropped while loading their declaring modules.
     /// Kept beside valid entries so partial engine results remain actionable.
     pub design_matrix_errors: Vec<serde_json::Value>,

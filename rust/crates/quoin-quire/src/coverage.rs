@@ -25,6 +25,7 @@ use ix_trace_rs::implements;
 pub use quire_rs::symbols::lean_bindings::{
     LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
 };
+use quoin_quire_types::CoverageMatrixBinder;
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub struct Outcome {
     pub report: quire_rs::CoverageReport,
     /// Advisory notices from the module, corpus and symbol walks.
     pub notices: Vec<Notice>,
+    /// All extracted source symbols, including untagged tests.
+    pub source_symbols: Vec<CoverageMatrixBinder>,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -88,6 +91,7 @@ pub(crate) fn compute_with_spec_loader(
         spec,
         graph,
         notices,
+        source_symbols,
         ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
@@ -100,6 +104,7 @@ pub(crate) fn compute_with_spec_loader(
     Ok(Outcome {
         report,
         notices,
+        source_symbols,
         documents,
     })
 }
@@ -151,6 +156,7 @@ pub(crate) struct Walked {
     pub(crate) spec: quire_rs::Spec,
     pub(crate) graph: quire_rs::symbols::trace::SymbolGraph,
     pub(crate) notices: Vec<Notice>,
+    pub(crate) source_symbols: Vec<CoverageMatrixBinder>,
     lean_source_paths: std::collections::BTreeSet<String>,
 }
 
@@ -229,11 +235,25 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
     }
 
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
+    let source_symbols = extraction
+        .symbols
+        .iter()
+        .filter(|symbol| symbol.kind.binds_trace_ids())
+        .map(|symbol| CoverageMatrixBinder {
+            path: symbol.path.clone(),
+            line: u64::try_from(symbol.line).unwrap_or(u64::MAX),
+            column: u64::try_from(symbol.column).unwrap_or(u64::MAX),
+            qualified_name: symbol.qualified_name.clone(),
+            kind: symbol.kind.as_str().to_owned(),
+            ignored: symbol.ignored,
+        })
+        .collect();
     Ok(Walked {
         registry,
         spec,
         graph,
         notices,
+        source_symbols,
         lean_source_paths: extraction.lean_source_paths,
     })
 }

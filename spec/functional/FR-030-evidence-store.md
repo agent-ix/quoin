@@ -345,11 +345,12 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-43 | Before a normal suite runs, `quoin evidence suite-context` captures the suite identity, the installed Quoin version, environment, observation time, embedded anomaly set with its producer version, and expected tests from the supplied nextest lists. It uses the identities under which the tests will be recorded and refuses empty or duplicate inventories. | Test |
 | FR-030-AC-44 | `quoin evidence retain-suite` reads the validated store run, its matrix, and the saved suite context to produce retained validation-report input with exact test outcomes, coverage, and producer details. It preserves the identity of every expected test, including tests whose outcomes are absent, and carries the context's anomaly set with the producer version. | Test |
 | FR-030-AC-45 | A Cedar-analysis write interrupted after one member of the run/companion pair is published is completed by replaying the identical request; the replay leaves both matching files and their trace bindings, exactly one run record, and a further replay changes nothing. A replay with mismatched question `traces`/entry `traceIds` or Cedar tool/result version is refused without changing either member. | Test |
-| FR-030-AC-46 | When `evidence record` receives the current coverage matrix, it removes existing bindings for obligations whose current matrix row is `untagged` with no binders. The matrix and audit then report no evidence for those obligations, while bindings for currently tagged obligations remain. | Test |
+| FR-030-AC-46 | When `evidence record` receives the current coverage matrix, it removes the binding for the suite being recorded when that suite's obligation row is `untagged` with no binders. Matrix and audit reads do not count a binding for an untagged obligation when its symbol still exists as a source test but no current binder names that obligation. Explicit runtime trace symbols absent from the current source remain evidence. | Test |
 
-> **CR note (PLAT-2503, 2026-12-22):** A binding no longer survives when the
-> current coverage matrix reports its obligation as untagged with no binders.
-> FR-030-AC-46 records the rule. Evidence-age behavior is unchanged.
+> **CR note (PLAT-2503, 2026-12-22):** A source test's old binding no longer
+> counts when the current source no longer tags that criterion; explicit runtime
+> trace symbols absent from current source remain evidence. FR-030-AC-46
+> records the rule. Evidence-age behavior is unchanged.
 
 > **CR note (PLAT-1853, 2026-11-23):** The store gains the `customer-artifacts`
 > family for records and documents the customer supplies, so a pack can list the

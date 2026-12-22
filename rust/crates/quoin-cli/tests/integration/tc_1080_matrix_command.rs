@@ -563,9 +563,8 @@ fn populated() -> Fixture {
     fixture
 }
 
-/// Removing the only source tag for an obligation withdraws the old binding
-/// when the same suite is recorded again, without disturbing a different
-/// currently tagged suite's evidence.
+/// Removing a source tag withdraws its source-backed binding while preserving
+/// an import suite's explicit runtime trace for an untagged criterion.
 #[trace("FR-030-AC-46", "FR-115-AC-6", "FR-115-AC-14")]
 #[test]
 fn tc_2503_recording_an_untagged_criterion_withdraws_its_binding() {
@@ -577,10 +576,6 @@ fn tc_2503_recording_an_untagged_criterion_withdraws_its_binding() {
 #[trace("FR-001-AC-1")]
 #[test]
 fn unit_case() {}
-
-#[trace("FR-001-AC-2")]
-#[test]
-fn integration_case() {}
 "#,
     );
 
@@ -623,14 +618,14 @@ fn integration_case() {}
         "initial tagged run: {}",
         String::from_utf8_lossy(&unit.stderr)
     );
-    let integration = record("integration", "integration_case", Some("FR-001-AC-2"), "01");
+    let import = record("import", "runtime_attachment", Some("FR-001-AC-2"), "01");
     assert_eq!(
-        integration.status.code(),
+        import.status.code(),
         Some(0),
-        "other-suite tagged run: {}",
-        String::from_utf8_lossy(&integration.stderr)
+        "explicit runtime import: {}",
+        String::from_utf8_lossy(&import.stderr)
     );
-    for suite in ["unit", "integration"] {
+    for suite in ["unit", "import"] {
         fixture.ok(&[
             "evidence",
             "inspect-mocks",
@@ -656,15 +651,8 @@ fn integration_case() {}
 
 #[test]
 fn unit_case() {}
-
-#[trace("FR-001-AC-2")]
-#[test]
-fn integration_case() {}
 "#,
     );
-    let untagged = record("unit", "unit_case", None, "03");
-    assert_eq!(untagged.status.code(), Some(1), "{untagged:?}");
-
     let matrix: Value =
         serde_json::from_str(&fixture.ok(&["matrix", "--module", ".", "--json"])).unwrap();
     let criteria = matrix["requirements"][0]["criteria"].as_array().unwrap();
@@ -678,8 +666,22 @@ fn integration_case() {}
         .iter()
         .find(|criterion| criterion["id"] == "FR-001-AC-2")
         .unwrap();
-    assert_eq!(retained["static_status"], "tagged");
+    assert_eq!(retained["static_status"], "untagged");
     assert_eq!(retained["evidence_status"], "bound");
+    let matrix_suites: Vec<_> = withdrawn["evidence_detail"]["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|binding| binding["suite"].as_str())
+        .collect();
+    assert!(matrix_suites.is_empty());
+    let runtime_suites: Vec<_> = retained["evidence_detail"]["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|binding| binding["suite"].as_str())
+        .collect();
+    assert_eq!(runtime_suites, ["import"]);
 
     let audit: Value =
         serde_json::from_str(&fixture.ok(&["evidence", "audit", "--module", ".", "--json"]))
@@ -690,19 +692,37 @@ fn integration_case() {}
     )
     .unwrap();
     assert!(
-        !bindings["bindings"]
+        bindings["bindings"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|binding| binding["obligation"] == "FR-001-AC-1")
+            .any(|binding| {
+                binding["obligation"] == "FR-001-AC-1" && binding["suite"] == "unit"
+            })
     );
+
+    let untagged = record("unit", "unit_case", None, "03");
+    assert_eq!(untagged.status.code(), Some(1), "{untagged:?}");
+    let bindings: Value = serde_json::from_slice(
+        &std::fs::read(fixture.repo().join("spec/evidence/bindings.json")).unwrap(),
+    )
+    .unwrap();
     assert!(
         bindings["bindings"]
             .as_array()
             .unwrap()
             .iter()
             .any(|binding| {
-                binding["obligation"] == "FR-001-AC-2" && binding["suite"] == "integration"
+                binding["obligation"] == "FR-001-AC-2" && binding["suite"] == "import"
+            })
+    );
+    assert!(
+        !bindings["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|binding| {
+                binding["obligation"] == "FR-001-AC-1" && binding["suite"] == "unit"
             })
     );
 }

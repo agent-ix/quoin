@@ -185,6 +185,7 @@ fn coverage_payload(
             .iter()
             .map(matrix_requirement)
             .collect(),
+        source_symbols: outcome.source_symbols.clone(),
         carried_vocabulary: report.carried_vocabulary.clone(),
         formalization_identities: include_formalization_identities.then(|| {
             report
@@ -256,6 +257,7 @@ pub fn design_matrix(
         obligations: outcome.report.obligations.iter().map(obligation).collect(),
         diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
         coverage_matrix,
+        source_symbols: outcome.source_symbols,
         design_matrix_errors,
         parented_target_groups,
         carried_vocabulary: outcome.report.carried_vocabulary,

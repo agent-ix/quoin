@@ -18,6 +18,8 @@ pub struct Outcome {
     pub design_matrix: DesignMatrix,
     /// Advisory notices from the module, corpus and symbol walks.
     pub notices: Vec<crate::Notice>,
+    /// All extracted source symbols, including untagged tests.
+    pub source_symbols: Vec<quoin_quire_types::CoverageMatrixBinder>,
 }
 
 /// Compute the coverage and design matrices from one corpus walk.
@@ -56,6 +58,7 @@ fn compute_with_spec_loader(
         report,
         design_matrix,
         notices: walked.notices,
+        source_symbols: walked.source_symbols,
     })
 }
 
