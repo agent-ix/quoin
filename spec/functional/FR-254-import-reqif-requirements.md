@@ -163,3 +163,4 @@ provenance digest.
 | FR-254-AC-7 | A pipe-containing criterion round-trips through the Quire matrix with its original text; a value containing inline Markdown or HTML structure is refused before writes. | Test |
 | FR-254-AC-8 | The importer refuses before writes when the installed module lacks the required `external_source` FR schema and mapping; generated fixture records validate with the compatible module. | Test |
 | FR-254-AC-9 | A test tagged to an imported criterion produces a `verifies` relation naming that criterion through normal Quire trace and a matrix binder naming the test source before and after same-revision re-import; the reviewable diff shows a changed source requirement on re-import. | Integration |
+| FR-254-AC-10 | A held scope lock excludes a second ReqIF import for the same scope while allowing a lock for a different scope. The same scope can be locked again after the first import releases its lock. | Test |
