@@ -112,6 +112,32 @@ What the store cannot tell, the audit cannot either:
   only result is pending still reads as having no evidence bound. The same holds
   for a policy-analysis question answered `unrecognized_output` (FR-276-AC-3).
 
+### A mock inspection says which tests it read
+
+The mock inspection reads test functions in Rust, Python, JavaScript and
+TypeScript. A suite written in another language, C and C++ among them, has
+nothing it can read, and "found no stand-in" is then no answer. The inspection
+therefore compares the tests of the suite's newest run with the test functions
+that it found, and the record names both sides: the tests it inspected and the
+tests it did not, each with a reason.
+
+A test counts as inspected only on **positive proof**: the inspector found the
+test function that the result names. A rule that instead looks for tests in
+unread languages fails where the runner's name is not in the source, for example
+a CTest name that only the build file holds, and would call that test inspected.
+A name alone is not proof when a file in an unread language holds the same name,
+as in a C library with a Python binding. Such a test is not inspected unless its
+result names the file it is in.
+
+Runners name one test function in several ways. The inspector accepts a module,
+class or `describe` qualification, a parameter id or a case name after the
+function's name, and a title with placeholders. A form that it does not know
+gives "not inspected", never "clean".
+
+Some results are not results of test functions: a monitor clause, a policy
+question, an SBOM component, an agent-eval scenario, a mutation score, a person's
+inspection. They have no test source, so no test source is missing for them.
+
 ## Inputs
 
 - Obligations from a validated `quire coverage --json` payload
@@ -164,6 +190,12 @@ What the store cannot tell, the audit cannot either:
   whether FR-030-AC-46 withdraws a failing entry.
 - IF the run history would take the auditor's request over its size limit, THEN
   the audit's assembly SHALL leave the history out and say so in a diagnostic.
+- WHEN a mock inspection runs, the inspector SHALL state for each test of the
+  suite's newest recorded run whether it inspected that test, and a reason when
+  it did not.
+- IF a test bound to an obligation was not inspected by the newest inspection of
+  its suite, THEN the auditor SHALL report the obligation's `mocked-confirmation`
+  check as not evaluated.
 - The auditor SHALL NOT execute any suite, spawn any test runner, or modify the
   store.
 
@@ -208,12 +240,37 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
 | FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure, give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
+| FR-032-AC-35 | An inspection record carries `tests` with `run`, the timestamp of the suite's newest recorded run, `inspected`, the tests of that run whose test function the inspector read, and `notInspected`, every other test of that run, each with its symbol, a `reason` (`language-not-read` or `no-test-found`) and, for the first, the `path` of the file in the unread language. Both lists are sorted. A suite with no recorded run gives no `run` and two empty lists. | Test |
+| FR-032-AC-36 | A Rust, Python, JavaScript or TypeScript test is inspected under each of these names: a Rust test under its module path, with any test attribute (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`), and with a case name after the function; a pytest or unittest function or method, alone or under its module and classes, with a parameter id; a JavaScript or TypeScript title alone or after its file and `describe` titles, whatever quotes it holds, and with `each` placeholders or template values. | Test |
+| FR-032-AC-37 | A test is `language-not-read` when its result names a file in an unread language, or names no file that was read and an unread-language file holds its name, even when a test function of the same name was read. It is `no-test-found` when neither a test function nor an unread-language file holds its name. A result that names a file that was read is matched in that file only. | Test |
+| FR-032-AC-38 | `quoin evidence inspect-mocks` prints how many tests of the suite's newest run it inspected and, when some were not, `NOT INSPECTED` with each test (at most 20 in the text) and its reason; `--json` carries the whole of `tests`. With no recorded run it says so and to record the run first. The exit code stays 0: the audit is the gate. | Test |
+| FR-032-AC-39 | An obligation with a bound test that was not inspected is reported under `unevaluated` as `mocked-confirmation`, with a reason that names the suite, the tests and why; it is not in `healthy`, and `--strict` does not pass. This holds when another bound test of the same obligation was inspected. An obligation of the same suite whose bound tests were all inspected keeps its healthy state. | Test |
+| FR-032-AC-40 | A record without `tests`, written before this member existed, can still be read. Its suite's tests are not evaluated, and neither is a test that the newest run reports and the newest inspection does not name; the reason tells the user to run `quoin evidence inspect-mocks` again. | Test |
+| FR-032-AC-41 | A result that is not the result of a test function needs no such statement: one of a run whose evidence kind is `Eval`, `Manual`, `Inspection` or `Analysis`, one of a run whose tool is exactly a tool that a run adapter for such results claims, and one that carries the `mutation-score` metric. An inspection record of the suite is still required. | Test |
+| FR-032-AC-42 | `evidence.audit_inputs` serves the tests not inspected as `uninspected_tests`, and leaves a suite out of `mock_inspection_suites` when one of its bound or trace-tagged tests was not inspected, so a caller that reads only the older member reports the suite as not evaluated. | Test |
+| FR-032-AC-43 | A stand-in found in a test function is recorded under the function's name and under each name of the newest run that AC-36 accepts and the exact or module-qualified join of AC-15 does not reach, so a mocked class method, parameterized case or nested title is not reported as clean. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) (the store it reads), [FR-031](./FR-031-catalog-driven-advisor.md) (the catalog method conformance is checked against), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligations it compares)
 - **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](ix://agent-ix/dossier/FR-167) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
 
+> **CR note (PLAT-2526, 2026-12-22):** `inspect-mocks` read every Rust, Python and
+> TypeScript file of the repository and never checked that it had read the tests
+> of the named suite. A C suite gave `injections: 0`, and its rows were healthy.
+> AC-35..43 make the record say which tests were inspected. Two rules were
+> measured. "A file in an unread language holds the test" called a CTest name
+> healthy, because only the build file holds that name. "The inspector found the
+> test function" did not, but with the forms known until now it called healthy
+> tests not inspected: 35 of the 3,236 test names in this repository
+> (`#[tokio::test]`), 3 of 7 in a pytest sample (class methods) and 13 of 14 in a
+> Vitest sample (`describe` titles). With the forms of AC-36 it loses none of
+> them. On its own it calls a C test healthy when a Python binding has a test of
+> the same name, so AC-37 also asks whether an unread-language file holds the
+> name. Existing inspection records carry no statement, so their suites are not
+> evaluated until `quoin evidence inspect-mocks` runs again. C and C++ inspection
+> is not built.
+>
 > **CR note (PLAT-2512, 2026-12-22):** The audit said "no evidence is bound" both
 > for a criterion that never ran and for one that ran and failed, and said
 > nothing of a failure beside a pass. AC-22..31 add the standing-failure rule,
