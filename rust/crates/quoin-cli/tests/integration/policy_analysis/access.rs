@@ -139,7 +139,7 @@ impl Wind {
             scratch,
             request: request(),
         };
-        copy_tree(&fixtures().join("../policy-access"), &wind.path("."));
+        copy_tree(&fixtures().join("../policy-access"), &wind.path(""));
         fs::create_dir(wind.path("criteria")).expect("criteria module");
         fs::copy(
             fixtures().join("criteria-module.yaml"),
