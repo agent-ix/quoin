@@ -36,7 +36,8 @@ const HEALTHY: (&str, &str) = ("healthy", "bound");
 const OPEN: (&str, &str) = ("stale-evidence failed-run", "stale");
 const NOT_ACCEPTED: (&str, &str) = ("stale-evidence missing-run", "stale");
 const NO_PASS: (&str, &str) = ("vacuous-evidence", "suspect");
-const UNBOUND: (&str, &str) = ("undischarged", "undischarged");
+/// The matrix says this of every criterion while the store binds none.
+const UNBOUND: (&str, &str) = ("undischarged", "no run evidence");
 
 /// Finds a valid owner signature on the commits whose subject starts with
 /// `owner`.
@@ -550,11 +551,17 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
             NOT_ACCEPTED,
         ),
     ];
-    for (case, act, expected) in cases {
+    // Every case is judged before the test fails, so that it names them all.
+    let mut wrong = Vec::new();
+    for (case, act, (audit, matrix)) in cases {
         let store = Store::new();
         act(&store);
-        store.assert_judged(case, expected);
+        let judged = store.judged();
+        if judged != (audit.to_owned(), matrix.to_owned()) {
+            wrong.push((case, judged));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 #[trace(
