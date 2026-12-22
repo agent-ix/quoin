@@ -841,6 +841,21 @@ fn tc_fr277_a_refused_observation_log_leaves_the_store_unchanged() {
             "",
             "lacks one of kind, actor, item, action",
         ),
+        log(
+            r#""text":"health""#,
+            r#""text":"Health""#,
+            "line 1 classification \"Health\"",
+        ),
+        log(
+            r#""text":"health""#,
+            r#""text":"HEALTH""#,
+            "line 1 classification \"HEALTH\"",
+        ),
+        log(
+            r#""text":"health""#,
+            r#""text":"health,financial""#,
+            "line 1 classification \"health,financial\"",
+        ),
     ]);
 }
 

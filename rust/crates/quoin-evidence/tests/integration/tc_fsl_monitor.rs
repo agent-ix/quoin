@@ -12,7 +12,7 @@
 )]
 
 use ix_trace_rs::trace;
-use quoin_evidence::adapters::{UnrepresentedResult, parse_fsl_monitor};
+use quoin_evidence::adapters::{UnrepresentedResult, parse_fsl_monitor, validate_monitor_log};
 use quoin_evidence::types::{Outcome, RunEntry};
 use serde_json::{Value, json};
 
@@ -78,4 +78,21 @@ fn each_clause_category_maps_to_its_own_outcome() {
             reason: "trace ended with the clause still pending".to_owned(),
         }])
     );
+}
+
+/// The FR-055 classifications that are not refused.
+#[trace("FR-277-AC-5")]
+#[test]
+fn an_empty_classification_and_every_category_are_accepted() {
+    for category in ["", "health", "personal", "financial"] {
+        let string = |text: &str| json!({ "kind": "string", "text": text });
+        let line = json!({
+            "observation": { "sample": {
+                "kind": { "integer": "0" }, "actor": string("u1"), "item": string("r1"),
+                "action": string("read"), "classification": string(category),
+            }},
+            "stamp": "0",
+        });
+        validate_monitor_log(&format!("{line}\n{{\"end\":true}}\n")).unwrap();
+    }
 }

@@ -64,17 +64,19 @@ fn required(name: &str) -> PathBuf {
     std::env::var_os(name).map_or_else(|| panic!("{name} must be set to run this test"), Into::into)
 }
 
-/// A log of FR-055 observations and its end line. `A`, `U`, `C` and `X` are an
-/// access by a new actor to a watched item, the audit of the latest access, a
-/// window close and a line of unknown kind.
+/// A log of FR-055 observations and its end line. `A`, `H`, `U`, `C` and `X`
+/// are an access by a new actor to a watched item, the same access written
+/// `Health`, the audit of the latest access, a window close and a line of
+/// unknown kind.
 fn log(kinds: &str) -> String {
     let mut text = String::new();
     let mut accesses = 0;
     for (position, kind) in kinds.chars().enumerate() {
-        accesses += u32::from(kind == 'A');
+        accesses += u32::from(matches!(kind, 'A' | 'H'));
         let latest = format!("u{accesses}");
         let (kind, who, class) = match kind {
             'A' => ("0", latest.as_str(), "health"),
+            'H' => ("0", latest.as_str(), "Health"),
             'U' => ("1", latest.as_str(), ""),
             'X' => ("3", latest.as_str(), "health"),
             _ => ("2", "", ""),
@@ -280,9 +282,9 @@ fn entry(clause: &str, outcome: &str) -> Value {
     })
 }
 
-/// FR-055 cases 2 and 1, in that order, in a fresh store. `dossier` counts the
-/// failure as no evidence; it does not name the failed entry.
-#[trace("FR-277-AC-1", "FR-277-AC-2", "FR-277-AC-7")]
+/// FR-055 cases 2 and 1, in that order, in a fresh store. After the failure
+/// `dossier` shows the criterion open; it does not name the failed entry.
+#[trace("FR-277-AC-1", "FR-277-AC-2", "FR-277-AC-6", "FR-277-AC-7")]
 #[test]
 fn a_violation_is_kept_unbound_and_a_later_success_supports_the_criterion() {
     let workflow = Workflow::new();
@@ -387,21 +389,48 @@ fn a_status_that_disagrees_with_the_categories_records_nothing() {
     assert!(workflow.evidence().exists());
 }
 
-/// FR-055 case 15: the monitor would write the checkpoint file if it ran.
+/// FR-055 case 15: the monitor would write the checkpoint file beside the
+/// request if it ran.
 #[trace("FR-277-AC-7")]
 #[test]
 fn a_control_line_is_refused_before_the_monitor_runs() {
     let workflow = Workflow::new();
+    let scratch = workflow.scratch.path();
+    for name in ["access_logging.fsl", "request.json"] {
+        fs::copy(
+            required("ACCESS_MONITOR_DIR").join(name),
+            scratch.join(name),
+        )
+        .unwrap();
+    }
     let checkpoint = log("AUC").replace(
         "{\"end\":true}",
         "{\"checkpoint\":\"rel.json\"}\n{\"end\":true}",
     );
     let refusal = workflow
-        .monitor(&shipped_request(), &checkpoint)
+        .monitor(&scratch.join("request.json"), &checkpoint)
         .err()
         .expect("case 15 is refused");
     assert!(refusal.contains("\"checkpoint\""), "{refusal}");
-    assert!(!workflow.repo.path().join("rel.json").exists());
+    assert!(!scratch.join("rel.json").exists());
+    assert!(!workflow.evidence().exists());
+}
+
+/// FR-055 case 19: the monitor alone reports `success` and exits 0, because the
+/// rule does not watch `Health`.
+#[trace("FR-277-AC-5", "FR-277-AC-7")]
+#[test]
+fn an_unknown_category_is_refused_before_the_monitor_runs() {
+    let workflow = Workflow::new();
+    let refusal = workflow
+        .monitor(&shipped_request(), &log("HC"))
+        .err()
+        .expect("case 19 is refused");
+    assert!(
+        refusal.contains("line 1 classification \"Health\""),
+        "{refusal}"
+    );
+    assert!(!workflow.scratch.path().join("records.jsonl").exists());
     assert!(!workflow.evidence().exists());
 }
 

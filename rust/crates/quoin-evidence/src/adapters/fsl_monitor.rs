@@ -19,6 +19,8 @@ use crate::types::{Outcome, RunEntry};
 const SUMMARY_FORMAT: &str = "filament.monitor-summary/1";
 const EVENT_FORMAT: &str = "filament.monitor-event/1";
 const END_LINE: &str = r#"{"end":true}"#;
+/// The spec-objects-security FR-023 categories, which FR-055 matches exactly.
+const CATEGORIES: [&str; 3] = ["health", "personal", "financial"];
 
 fn refuse(message: impl Into<String>) -> EvidenceError {
     EvidenceError::adapter("fsl-monitor", message)
@@ -103,7 +105,8 @@ pub fn parse_fsl_monitor(output: &str, log: &str) -> Result<AdapterResult, Evide
 ///
 /// # Errors
 ///
-/// Refuses any non-observation line, or a missing or misplaced end marker.
+/// Refuses any non-observation line, a classification that is neither empty nor
+/// an FR-023 category, or a missing or misplaced end marker.
 #[implements("FR-277-AC-5", "FR-277-AC-7")]
 pub fn validate_monitor_log(log: &str) -> Result<(), EvidenceError> {
     let mut lines: Vec<&str> = log.lines().collect();
@@ -133,17 +136,30 @@ fn validate_observation(position: usize, line: &str) -> Result<(), EvidenceError
     // A kind outside FR-055's range is the monitor's to refuse.
     let [kind] = members(what, kind, ["integer"], &[])?;
     text(what, kind)?;
-    for field in [actor, item, action, classification] {
-        let [kind, value] = members(what, field, ["kind", "text"], &[])?;
-        text(what, value)?;
-        if text(what, kind)? != "string" {
-            return Err(refuse(format!("{what} has a field that is not a string")));
-        }
+    for field in [actor, item, action] {
+        string_field(what, field)?;
+    }
+    // The rule does not watch an unknown category, so the monitor would pass it.
+    let category = string_field(what, classification)?;
+    if !category.is_empty() && !CATEGORIES.contains(&category) {
+        let known = CATEGORIES.join(", ");
+        return Err(refuse(format!(
+            "{what} classification {category:?} is neither empty nor one of {known}"
+        )));
     }
     if text(what, stamp)? != position.to_string() {
         return Err(refuse(format!("{what} stamp is not {position}")));
     }
     Ok(())
+}
+
+/// The text of one `{"kind":"string","text":…}` observation field.
+fn string_field<'a>(what: &str, field: &'a JsonValue) -> Result<&'a str, EvidenceError> {
+    let [kind, value] = members(what, field, ["kind", "text"], &[])?;
+    if text(what, kind)? != "string" {
+        return Err(refuse(format!("{what} has a field that is not a string")));
+    }
+    text(what, value)
 }
 
 /// The final output line, which must be the summary; every line before it is
