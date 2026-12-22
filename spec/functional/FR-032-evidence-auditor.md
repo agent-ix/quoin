@@ -69,7 +69,7 @@ audit tells the two apart without changing what counts as evidence:
   report's `recordedFailures`, beside whatever the criterion's findings say. A
   passing clause or suite does not hide the failure of another one. The list is information: it is no
   finding, it takes no criterion out of the healthy set and it moves no exit
-  code.
+  code. The one exception is an open monitoring violation, below.
 
 A failure **stands** until a later run of the same suite passes the same symbol.
 Two tests with one name in two files are two tests: when both entries carry a
@@ -85,6 +85,14 @@ The rule needs only the latest failure and the latest pass of each test that has
 failed, so that is all of the run history the audit reads. Its size follows the
 tests that have failed, not the number of runs.
 
+### A monitoring violation stands until a person closes it
+
+A test that passes after a fix shows that the fix works. A later clean monitoring
+period shows no such thing about an earlier violation: that access happened. So a
+violation that a monitoring session recorded
+([FR-280](./FR-280-run-and-record-a-monitoring-session.md)) is not superseded by a later pass. It is open until a signed
+record closes it, and while it is open its criterion is not healthy.
+
 What the store cannot tell, the audit cannot either:
 
 - **A fix and a later part of a split log look the same** when both are recorded
@@ -95,7 +103,8 @@ What the store cannot tell, the audit cannot either:
   collected, because its symbol never passes again.
 - **`quoin evidence gc` ends the memory of an earlier run.** It keeps the newest
   run of each suite and, of the others, only outcome counts, so a failure that
-  stood only in a collected run is no longer named.
+  stood only in a collected run is no longer named. A monitoring session with a
+  violation is not collected (FR-030-AC-47).
 - **A suite holding a run record that cannot be read is left out without a
   notice.** The store serves neither its newest run nor its history
   (FR-030-AC-29), so none of its failures is named, and nothing in the output
@@ -118,6 +127,7 @@ What the store cannot tell, the audit cannot either:
 - The binding graph and the newest run per suite from the store
 - Optionally, the run history of the tests that have failed. Without it, the newest runs are the history
 - The merged verification-method catalog
+- The monitoring sessions of the store, each with its document or the reason it is not accepted, and the signed records that close a violation. `quoin evidence audit` takes `--engineering-assurance` and `--allowed-signers`, as `quoin matrix` does, to check those signatures
 
 ## Outputs
 
@@ -127,6 +137,7 @@ What the store cannot tell, the audit cannot either:
 - The set of obligations whose evidence is healthy
 - `recordedFailures`: every standing failure in the runs the audit was given, as `{obligation, suite, symbol, outcome, timestamp}`, omitted when there is none
 - `recordedFailuresOmitted`: the reason code when the run history did not fit the audit request, omitted otherwise
+- `monitoringSessions`: the newest session of each suite and every session that recorded a violation, with the members that FR-280 states, omitted when the store holds none
 - Under `--strict`, a non-zero exit when any reported finding remains; and, when a class policy sets `gate: true` ([FR-160](./FR-160-per-class-evidence-floors.md)), a non-zero exit when a finding that policy caused remains
 
 ## Behavior
@@ -142,11 +153,21 @@ What the store cannot tell, the audit cannot either:
 - The auditor SHALL set a typed `cause` on every `stale-evidence` finding it
   emits, from the closed set `missing-run` (the bound suite has no recorded run
   in the store's `latest_runs`) and `failed-run` (the suite's newest recorded
-  run reports `fail` or `error` for a bound symbol), and SHALL omit `cause`
-  from every finding of any other kind.
+  run reports `fail` or `error` for a bound symbol, or an open monitoring
+  violation), and SHALL omit `cause` from every finding of any other kind.
 - The auditor SHALL emit at most one `stale-evidence` finding per obligation:
   the first stale suite in bytewise suite-name order, and within it the first
-  failing symbol in bytewise order, determines the finding and its `cause`.
+  failing symbol in bytewise order, determines the finding and its `cause`. An
+  open monitoring violation determines them before any stale suite does.
+- WHILE a bound obligation has an open monitoring violation, the auditor SHALL
+  emit one `stale-evidence` finding at high severity with `cause` `failed-run`
+  that names each open session's suite and timestamp and says that no person has
+  closed it. An obligation without a binding keeps its `undischarged` finding,
+  which names the session.
+- WHEN the newest run of a bound suite is a monitoring session that is not a
+  `pass`, the summary of the `vacuous-evidence` finding SHALL name the session's
+  outcome and reasons. The summary of an `undischarged` finding SHALL do so when
+  the criterion's newest session is not a `pass`.
 - The auditor SHALL treat a `fail` or `error` entry as standing until a run of
   the same suite with a strictly later timestamp passes the same symbol, at the
   same path when both entries carry one. A pass in the same run, at the same
@@ -159,11 +180,13 @@ What the store cannot tell, the audit cannot either:
   its `undischarged` finding SHALL say that it ran and failed and name each
   standing failure's suite, symbol and run.
 - `recordedFailures` and the run history SHALL change no finding's kind or
-  severity, no `healthy` or `unevaluated` entry and no exit code.
+  severity, no `healthy` or `unevaluated` entry and no exit code, except for an
+  open monitoring violation.
 - The audit's assembly SHALL decide per obligation and entry, after joining them,
   whether FR-030-AC-46 withdraws a failing entry.
 - IF the run history would take the auditor's request over its size limit, THEN
   the audit's assembly SHALL leave the history out and say so in a diagnostic.
+  Monitoring sessions are not part of the run history and SHALL NOT be left out.
 - The auditor SHALL NOT execute any suite, spawn any test runner, or modify the
   store.
 
@@ -208,12 +231,20 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
 | FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure, give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
+| FR-032-AC-32 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest run of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. When the violation is closed, the findings are those of a store without it. | Test |
+| FR-032-AC-33 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
+| FR-032-AC-34 | With an earlier passing session and a newest session that observed nothing or is incomplete, the obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons. With no passing session it yields `undischarged` with the same facts. A store without a monitoring session gives the same report as before, byte for byte. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) (the store it reads), [FR-031](./FR-031-catalog-driven-advisor.md) (the catalog method conformance is checked against), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligations it compares)
 - **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](ix://agent-ix/dossier/FR-167) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
 
+> **CR note (PLAT-1555, 2026-12-22):** A violation that a monitoring session
+> recorded is not superseded by a later pass and keeps its criterion out of the
+> healthy set until a signed record closes it. AC-32..34 are new. Nothing changes
+> for any other run.
+>
 > **CR note (PLAT-2512, 2026-12-22):** The audit said "no evidence is bound" both
 > for a criterion that never ran and for one that ran and failed, and said
 > nothing of a failure beside a pass. AC-22..31 add the standing-failure rule,

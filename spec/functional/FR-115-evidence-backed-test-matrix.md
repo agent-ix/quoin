@@ -226,8 +226,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   derives nothing from `summary`.
   - `cause` is a closed enum of exactly `missing-run` (the bound suite has no
     recorded run) and `failed-run` (the suite's newest recorded run reports
-    `fail` or `error` for a bound symbol), defined per suite by
-    FR-032-AC-17 and FR-032-AC-18..19.
+    `fail` or `error` for a bound symbol, or a monitoring session recorded a
+    violation that no person has closed), defined by FR-032-AC-17,
+    FR-032-AC-18..19 and FR-032-AC-32.
   - `cause` is **omitted** (never `null`) on every `FindingKind` other than
     `stale-evidence`. A `stale-evidence` finding the auditor supplies without a
     `cause` stays without one in the output; the matrix does not infer it.
