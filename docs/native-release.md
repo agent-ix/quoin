@@ -70,6 +70,26 @@ packages without publishing; `publish: true` publishes to public npm and
 smokes the published packages. See
 [FR-112](../spec/functional/FR-112-npm-distribution-from-release-assets.md).
 
+## Compare the default modules
+
+Before you prepare a release, compare `default-modules.yaml` with the newest
+published modules. Run this in the repository root:
+
+```bash
+grep -E '^ +(url|ref):' default-modules.yaml | paste - - |
+  while read -r _ url _ ref; do
+    newest="$(git ls-remote --tags --refs --sort=-version:refname \
+      "https://github.com/$url" 'v*' | sed -n '1s|.*/||p')"
+    test "$ref" = "$newest" || echo "$url: default $ref, newest ${newest:-unknown}"
+  done
+```
+
+No output means that the defaults are current. For each line that it prints, move
+the `ref` before the release, or say in the release note why it stays. Read what
+the new module version refuses that the old one accepted, and put that in the
+release note. `every_default_module_accepts_its_own_examples` in `make rust-test`
+checks that the set works together.
+
 ## Preflight an unsigned release candidate
 
 From the unsigned release candidate checkout, dispatch **Linux resource trial**
