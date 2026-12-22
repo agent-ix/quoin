@@ -891,7 +891,7 @@ fn tc_1792_105_edited_bindings_cannot_hide_a_bound_failure() {
 }
 
 /// The provenance does not name the suite of the sessions, and no binding does.
-#[trace("FR-185-AC-14")]
+#[trace("FR-185-AC-17")]
 #[test]
 fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests() {
     use agent_ix_monitoring_contracts::RESULTS_VALID;
@@ -946,5 +946,199 @@ fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests(
         );
         let names_it = stderr.contains("WARD") && stderr.contains("2026-03-02T12:00:00.000Z");
         assert_eq!(names_it, name != "pass", "{name}: {stderr}");
+    }
+}
+
+fn session_time(day: u8) -> String {
+    format!("2026-03-{day:02}T12:00:00.000Z")
+}
+
+/// Record a shipped session result over these days of March, and leave the
+/// bindings as they were.
+fn record_session(evidence: &Path, suite: &str, name: &str, days: (u8, u8), criterion: &str) {
+    use agent_ix_monitoring_contracts::RESULTS_VALID;
+    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
+    use quoin_evidence::store::write_session;
+    use quoin_evidence::{DiskEvidence, SuiteId};
+
+    let (_, text) = RESULTS_VALID
+        .iter()
+        .find(|(valid, _)| *valid == name)
+        .expect("a shipped result");
+    let at = |day: u8| format!("2026-03-{day:02}T00:00:00Z");
+    let mut result: Value = serde_json::from_str(text).expect("JSON");
+    result["period"] = json!({ "start": at(days.0), "end": at(days.1) });
+    result["covered_until"] = json!(at(days.1));
+    let contracts = Contracts::load().expect("the schemas compile");
+    let result = read_result(&contracts, result.to_string().as_bytes()).expect("a valid result");
+    let key = SessionKey {
+        suite: SuiteId::new(suite),
+        timestamp: session_time(days.1),
+        criterion: criterion.to_owned(),
+    };
+    let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
+    write_session(&mut DiskEvidence::at_path(evidence), &key, &result, None).expect("a session");
+    fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
+}
+
+/// The run of a session, from the root of the store.
+fn session_run_file(suite: &str, day: u8) -> String {
+    let suite = quoin_evidence::SuiteId::new(suite);
+    quoin_evidence::paths::record_path(quoin_evidence::paths::RUNS_DIR, &suite, &session_time(day))
+}
+
+/// Either could hide a violation, so the export refuses as the audit stops.
+#[trace("FR-185-AC-18")]
+#[test]
+fn tc_1555_153_a_session_that_could_hide_a_violation_refuses_the_export() {
+    for (case, criterion, words) in [
+        ("a sound session", "FR-1-AC-1", None),
+        // No Test obligation, and still an id that the matrix knows.
+        ("a criterion with another method", "FR-1-AC-2", None),
+        ("a retired criterion", "FR-1-AC-3", None),
+        ("an unknown criterion", "FR-1-AC-7", Some("FR-1-AC-7")),
+        (
+            "a document without its run",
+            "FR-1-AC-1",
+            Some("quoin evidence record"),
+        ),
+    ] {
+        let (root, subject, evidence) = all_passing();
+        record_session(&evidence, "WARD", "violation", (1, 2), criterion);
+        if case == "a document without its run" {
+            fs::remove_file(evidence.join(session_run_file("WARD", 2))).expect("removed");
+        }
+        let criteria = [
+            json!({"id": "FR-1-AC-1", "static_status": "tagged", "method": "Test"}),
+            json!({"id": "FR-1-AC-2", "static_status": "tagged", "method": "Inspection"}),
+            json!({"id": "FR-1-AC-3", "static_status": "retired", "method": "Test"}),
+        ];
+        let provenance =
+            write_provenance_with_criteria(&evidence, &criteria, &["suite-pass"], REVISION);
+        let output = root.path().join("statement.json");
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        let Some(words) = words else {
+            assert_eq!(exported.status.code(), Some(0), "{case}: {stderr}");
+            continue;
+        };
+        assert_eq!(exported.status.code(), Some(3), "{case}: {stderr}");
+        for part in ["evidence_store_invalid", "WARD", words] {
+            assert!(stderr.contains(part), "{case}: {part} is not in {stderr}");
+        }
+        assert!(!output.exists(), "{case}");
+    }
+}
+
+/// Sessions of a store, the question of an inspection that lists one file of
+/// `WARD`, and the list that the obligation is in: passed, warned or failed.
+type Retired = (
+    &'static str,
+    &'static [(&'static str, &'static str, (u8, u8))],
+    &'static str,
+    usize,
+);
+
+/// The export reads no signature, so a suite that may be retired neither gives a
+/// pass nor hides what it says.
+#[trace("FR-185-AC-19")]
+#[test]
+fn tc_1555_154_a_suite_that_may_be_retired_gives_no_pass() {
+    let cases: [Retired; 7] = [
+        ("no question", &[("WARD", "pass", (1, 4))], "Q1", 0),
+        ("alone", &[("WARD", "pass", (1, 4))], "retire-suite", 1),
+        (
+            "a suite that reaches less far",
+            &[("WARD", "pass", (1, 4)), ("LAB", "pass", (1, 3))],
+            "retire-suite",
+            1,
+        ),
+        (
+            "a suite that reaches further",
+            &[("WARD", "pass", (1, 4)), ("LAB", "pass", (1, 5))],
+            "retire-suite",
+            0,
+        ),
+        (
+            "one that reaches further and is no pass",
+            &[("WARD", "pass", (1, 4)), ("LAB", "incomplete", (1, 5))],
+            "retire-suite",
+            1,
+        ),
+        (
+            "a violation before the pass",
+            &[
+                ("WARD", "violation", (1, 2)),
+                ("WARD", "pass", (1, 4)),
+                ("LAB", "pass", (1, 5)),
+            ],
+            "retire-suite",
+            2,
+        ),
+        (
+            "a session that is no pass",
+            &[("WARD", "incomplete", (1, 4)), ("LAB", "pass", (1, 5))],
+            "retire-suite",
+            1,
+        ),
+    ];
+    for (case, sessions, question, place) in cases {
+        let (root, subject, evidence) = all_passing();
+        for (suite, name, days) in sessions {
+            record_session(&evidence, suite, name, *days, "FR-1-AC-1");
+        }
+        let listed = format!("spec/evidence/{}", session_run_file("WARD", 4));
+        let attestation = json!({
+            "targets": [{ "material": [listed], "questions": [{ "id": question }] }],
+        });
+        write_inspection(&evidence, &attestation.to_string());
+        let output = root.path().join("statement.json");
+        let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        assert_eq!(exported.status.code(), Some(0), "{case}: {stderr}");
+        let (_, passed, warned, failed) = lists(&output);
+        let expected = [0, 1, 2].map(|list| {
+            if list == place {
+                json!(["FR-1-AC-1"])
+            } else {
+                json!([])
+            }
+        });
+        assert_eq!([passed, warned, failed], expected, "{case}");
+        if case == "alone" {
+            let why = "an inspection asks to retire";
+            assert!(stderr.contains(why), "{stderr}");
+        }
+    }
+}
+
+fn write_inspection(evidence: &Path, text: &str) {
+    fs::create_dir_all(evidence.join("inspections")).expect("a directory");
+    fs::write(evidence.join("inspections/a.json"), text).expect("written");
+}
+
+/// Nobody can say what an inspection lists that cannot be read.
+#[trace("FR-185-AC-19")]
+#[test]
+fn tc_1555_155_an_unreadable_inspection_refuses_the_export_of_a_store_with_sessions() {
+    for has_session in [false, true] {
+        let (root, subject, evidence) = all_passing();
+        if has_session {
+            record_session(&evidence, "WARD", "pass", (1, 2), "FR-1-AC-1");
+        }
+        write_inspection(&evidence, "{");
+        let output = root.path().join("statement.json");
+        let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        let expected = if has_session { 3 } else { 0 };
+        assert_eq!(exported.status.code(), Some(expected), "{stderr}");
+        assert_eq!(
+            stderr.contains("inspections/a.json"),
+            has_session,
+            "{stderr}"
+        );
+        assert_eq!(output.exists(), !has_session);
     }
 }

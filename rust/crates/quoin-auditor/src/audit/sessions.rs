@@ -26,7 +26,7 @@ fn named(monitoring: Option<&MonitoringReport>, obligation: &str) -> Option<(Fau
 
 /// The one finding of a bound obligation whose suites of sessions are not all
 /// in a good state. It comes before every other check of what is bound.
-#[implements("FR-032-AC-32", "FR-032-AC-34")]
+#[implements("FR-032-AC-44", "FR-032-AC-46")]
 pub(super) fn finding(
     monitoring: Option<&MonitoringReport>,
     obligation: &Obligation,
@@ -62,7 +62,7 @@ pub(super) fn finding(
 }
 
 /// The summary of an obligation without a binding that has such sessions.
-#[implements("FR-032-AC-32", "FR-032-AC-34")]
+#[implements("FR-032-AC-44", "FR-032-AC-46")]
 pub(super) fn undischarged(
     monitoring: Option<&MonitoringReport>,
     obligation: &str,
@@ -105,7 +105,7 @@ pub(super) fn is_monitoring(
 
 /// List every open violation beside the failures of the run history, in the
 /// same order.
-#[implements("FR-032-AC-33")]
+#[implements("FR-032-AC-45")]
 pub(super) fn with_open_violations(
     mut failures: Vec<RecordedFailure>,
     monitoring: Option<&MonitoringReport>,

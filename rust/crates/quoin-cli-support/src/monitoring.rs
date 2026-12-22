@@ -12,8 +12,10 @@ use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Closing, Introduced, MonitoringReport, StoredSessions, judge_sessions, listed_sessions,
+    Closing, Inspected, Introduced, Listed, MonitoringReport, StoredSessions, asks_to_retire,
+    judge_sessions, listed_sessions,
 };
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR};
 use quoin_evidence::qualify::manual::{AdmittedInspection, InspectedTarget};
 
 use crate::analysis_evidence::{HostInputs, git, measured_head};
@@ -64,7 +66,7 @@ pub(crate) fn report(
         let verifier = host.signature_verifier.as_ref();
         crate::manual_acts::inspections(repo, verifier, measured_head(repo).as_deref())?
     };
-    judge(repo, stored, &inspections, Some(known))
+    judge(repo, stored, &inspections, known)
 }
 
 /// Judge the sessions with attestations that were read before.
@@ -72,12 +74,13 @@ pub(crate) fn judge(
     repo: &str,
     stored: &StoredSessions,
     inspections: &[AdmittedInspection],
-    known: Option<&BTreeSet<&str>>,
+    known: &BTreeSet<&str>,
 ) -> Result<Option<MonitoringReport>, String> {
     if is_empty(stored) {
         return Ok(None);
     }
-    judge_sessions(stored, &closings(repo, stored, inspections), known)
+    let closings = closings(repo, stored, inspections);
+    judge_sessions(stored, Inspected::Judged(&closings), known)
         .map(Some)
         .map_err(|stop| stop.to_string())
 }
@@ -97,21 +100,29 @@ fn closings(
             let Some(listed) = listed_sessions(target, stored) else {
                 continue;
             };
-            let introduced = introduced(repo, stored, admitted.signed.commit.as_deref(), target);
+            let introduced = introduced(
+                repo,
+                stored,
+                admitted.signed.commit.as_deref(),
+                target,
+                &listed,
+            );
             closings.extend(Closing::new(admitted, index, listed, &introduced));
         }
     }
     closings
 }
 
-/// What the introducing commit says: its time, and which documents of listed
-/// runs it did not hold.
-#[implements("FR-280-AC-20")]
+/// What the introducing commit says: its time, which documents of listed runs
+/// it did not hold, and for a target that asks to retire a suite, the session
+/// files that it held of the suites the target lists.
+#[implements("FR-280-AC-20", "FR-280-AC-29")]
 fn introduced(
     repo: &str,
     stored: &StoredSessions,
     commit: Option<&str>,
     target: &InspectedTarget,
+    listed: &Listed,
 ) -> Introduced {
     let Some(commit) = commit else {
         return Introduced::default();
@@ -136,7 +147,50 @@ fn introduced(
                 .is_ok_and(|output| !output.status.success())
         })
         .collect();
-    Introduced { at, missing }
+    let held = asks_to_retire(target)
+        .then(|| held(repo, stored, commit, listed))
+        .flatten();
+    Introduced { at, missing, held }
+}
+
+/// The session files that `commit` holds of the suites of the listed files.
+/// `None` when git cannot say it.
+fn held(
+    repo: &str,
+    stored: &StoredSessions,
+    commit: &str,
+    listed: &Listed,
+) -> Option<BTreeSet<String>> {
+    let directories: BTreeSet<String> = listed
+        .files
+        .iter()
+        .filter_map(|file| file.split('/').nth(1))
+        .flat_map(|suite| {
+            [RUNS_DIR, ANALYSIS_REPORTS_DIR].map(|family| format!("{STORE}/{family}/{suite}/"))
+        })
+        .collect();
+    let mut arguments = vec!["ls-tree", "-z", "--name-only", commit, "--"];
+    arguments.extend(directories.iter().map(String::as_str));
+    let output = git(repo, &arguments).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let names = String::from_utf8(output.stdout).ok()?;
+    // What lies in the suite now and is no session was none then.
+    let is_other = |file: &str| {
+        let file = file
+            .strip_prefix(STORE)
+            .and_then(|file| file.strip_prefix('/'));
+        file.is_some_and(|file| stored.other_files.iter().any(|other| other == file))
+    };
+    Some(
+        names
+            .split('\0')
+            .filter(|file| std::path::Path::new(file).extension() == Some("json".as_ref()))
+            .filter(|file| !is_other(file))
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 /// Take the closing targets out of what qualifies an act: closing a violation

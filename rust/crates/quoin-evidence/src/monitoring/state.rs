@@ -71,8 +71,22 @@ pub enum Fault {
     NotAPass,
     /// It is a newest session, and a pass over a time that had not come yet.
     Ahead,
-    /// Its suite is retired, and no other suite reaches further.
+    /// Its suite is retired, or may be, and no other suite reaches further.
     NothingFurther,
+}
+
+/// Whether a person retired a suite.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Retirement {
+    /// Nobody did.
+    #[default]
+    None,
+    /// An inspection asks for it, and the reader cannot tell whether a person
+    /// did: its signature was not read, or a file it lists changed after it.
+    /// The suite keeps its faults and does not speak for the criterion either.
+    Asked,
+    /// A person did.
+    Signed,
 }
 
 /// One suite of sessions of a criterion.
@@ -81,7 +95,7 @@ pub struct SuiteSessions {
     /// Its sessions, in any order.
     pub sessions: Vec<Standing>,
     /// Whether a person retired it.
-    pub retired: bool,
+    pub retirement: Retirement,
 }
 
 /// What the rule says about one suite. It keeps the criterion from being
@@ -128,16 +142,16 @@ pub fn suite_states(suites: &[SuiteSessions]) -> Vec<SuiteState> {
     let reached = suites
         .iter()
         .zip(&states)
-        .filter(|(suite, state)| !suite.retired && state.faults.is_empty())
+        .filter(|(suite, state)| suite.retirement == Retirement::None && state.faults.is_empty())
         .filter_map(|(suite, state)| suite.sessions.get(state.by_period?)?.end())
         .max();
     for (suite, state) in suites.iter().zip(&mut states) {
         let is_passed = |session: &Standing| is_after(reached, session.end());
-        if suite.retired
+        if suite.retirement != Retirement::None
             && !suite.sessions.iter().all(is_passed)
             && let Some(last) = state.by_period
         {
-            state.faults.insert(last, Fault::NothingFurther);
+            state.faults.entry(last).or_insert(Fault::NothingFurther);
         }
     }
     states
@@ -149,7 +163,7 @@ fn suite_state(suite: &SuiteSessions) -> SuiteState {
     let by_period = newest_by_period(sessions);
     let by_timestamp = newest(sessions, |session| session.recorded);
     let mut faults = BTreeMap::new();
-    if !suite.retired {
+    if suite.retirement != Retirement::Signed {
         let reached = by_period.and_then(|index| sessions.get(index)?.end());
         for (index, session) in sessions.iter().enumerate() {
             let is_newest = [by_period, by_timestamp].contains(&Some(index));
@@ -188,11 +202,13 @@ fn fault(session: &Standing, is_newest: bool, reached: Option<OffsetDateTime>) -
 
 /// The sessions of a suite that may be deleted without changing its state: all
 /// but the violations and the two newest, and none of a suite with a session
-/// that is not accepted.
-#[implements("FR-280-AC-22", "FR-030-AC-47")]
+/// that is not accepted. `is_asked` says that an inspection asks to retire the
+/// suite. Then all stay, because its list would become whole when a session that
+/// it leaves out is gone.
+#[implements("FR-280-AC-22", "FR-030-AC-51")]
 #[must_use]
-pub fn collectable(sessions: &[Standing]) -> BTreeSet<usize> {
-    if sessions.iter().any(|session| !session.accepted) {
+pub fn collectable(sessions: &[Standing], is_asked: bool) -> BTreeSet<usize> {
+    if is_asked || sessions.iter().any(|session| !session.accepted) {
         return BTreeSet::new();
     }
     let kept = [

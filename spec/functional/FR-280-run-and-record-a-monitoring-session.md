@@ -269,8 +269,13 @@ that still waits. A limit never leads to a `pass` or a `nothing_observed`.
   violation, closed or not, the newest session of a suite by covered period and
   the newest by timestamp. It SHALL delete nothing of a suite that holds a
   session which is not accepted, and no session with a file that an Inspection
-  attestation in the store lists. `gc` checks no signature, so this holds for
-  every such attestation. A retired suite therefore loses nothing.
+  attestation in the store lists. It SHALL delete nothing of a suite whose
+  sessions name more than one criterion, which only a merge of branches can make.
+- `quoin evidence gc` SHALL delete nothing of a suite when a target with a
+  question `retire-suite` lists one of its files, whether or not that target
+  retires the suite. `gc` checks no signature, so both rules about attestations
+  hold for every attestation in the store. When one cannot be read, `gc` SHALL
+  delete no session.
 
 ### The state of a suite
 
@@ -359,11 +364,14 @@ A source that was switched off, or a suite whose files cannot be repaired, would
 otherwise keep its criterion unhealthy for ever.
 
 - A closing attestation SHALL retire a suite only when one target of it has a
-  question with the id `retire-suite` and lists the files of every session that
-  the suite holds, whatever their outcome, and every condition of Closing a
-  violation holds. Such a question passes with a note, as every question of the
-  target does. It says that a person has examined the whole suite and that the
-  suite no longer speaks for the criterion.
+  question with the id `retire-suite`, lists every file of every session that the
+  suite holds now, whatever their outcome, and every session file that the suite
+  held in the commit that introduced the attestation, and every condition of
+  Closing a violation holds. Such a question passes with a note, as every question
+  of the target does. It says that a person has examined the whole suite and that
+  the suite no longer speaks for the criterion. Because the list is compared with
+  that commit too, deleting a session later never completes a list that a person
+  left incomplete.
 - Without that question a target retires nothing, also when it lists every file of
   the suite. It closes the violations it lists.
 - A target with that question that does not list every file retires nothing. It
@@ -379,8 +387,15 @@ otherwise keep its criterion unhealthy for ever.
   the suite was retired and that no other suite reaches further. A source that was
   switched off for good without a successor leaves its criterion there, because
   nobody monitors it.
-- A further session in the suite, or a change to a listed file, SHALL end the
-  retirement.
+- A further session in the suite SHALL end the retirement: the suite is judged by
+  its sessions again.
+- A change to a listed file, or its removal, SHALL end the retirement too, but it
+  does not make the suite speak for the criterion again. The same holds when the
+  signature, that commit or its files cannot be read, as without a signature
+  verifier, and the attestation itself is in order and its list is whole. Then
+  nobody can say whether the suite is retired, and the worse of both readings
+  counts: the suite keeps every fault of its own, its violations are open, it is
+  not the other suite that a retired one needs, and it needs such a suite itself.
 - A retirement does not repair a store that stops the audit. A document without
   its run, and a session for which no criterion is known, are repaired or removed
   first.
@@ -446,6 +461,12 @@ otherwise keep its criterion unhealthy for ever.
 - A session of which both files were deleted, and one whose run cannot be read
   and whose document is missing, in a suite without another session. The history
   of the repository shows both.
+- A session of which both files were deleted, when an attestation that asks to
+  retire its suite does not list them and the commit that introduced it does not
+  hold them: one that was recorded after a retirement, and one that was never
+  committed. With the further session gone, the retirement holds again. `gc`
+  deletes no such session. The history of the repository shows a deletion of a
+  committed file.
 - A stop of the monitoring. The last `pass` stays, and `covered until` shows how
   far it reaches.
 - A changed criterion id in the run of a session, when the new id is one that
@@ -460,8 +481,8 @@ their runs makes them stop instead of misreading them: `quoin matrix` and a
 `quoin evidence record` into the suite refuse, `quoin evidence gc` keeps every
 file of the suite, and `quoin evidence audit` gives a criterion that is bound to
 the suite the finding `stale-evidence`. Two things remain, so a repository with
-sessions needs the first version that has this requirement in every pipeline, and
-the release notes SHALL say so:
+sessions needs a later version in every pipeline, and the release notes SHALL say
+so:
 
 - `quoin evidence audit` says nothing about a suite whose sessions never bound
   the criterion;
@@ -500,14 +521,14 @@ the release notes SHALL say so:
 | FR-280-AC-19 | A signed closing attestation closes exactly the sessions whose files it lists. The audit then shows who closed it, when and why. With the mocks of each bound suite inspected (`quoin evidence inspect-mocks`), the criterion is `healthy` again only with a `pass` of that suite whose period ends after that of the violation. With no later session, with a `pass` of an earlier or the same period, and with a `pass` in another suite only, it is not: the finding says that no later period has passed, and the matrix shows `suspect`. | Test |
 | FR-280-AC-20 | A violation stays open when the attestation is unsigned, has a signer who is not admitted, lists only the run although the document exists, lists any file that is no session file, has a failing finding, has no question or an empty note, names another criterion, or when a listed file changed after it, and when no verifier is supplied. The report gives the reason. A waiver leaves it open. A violation without its document is closed by an attestation that lists the run alone when the document was already missing in the commit that introduced the attestation, and stays open when it was removed later. | Test |
 | FR-280-AC-21 | Two sessions with the same violation are two open violations; closing the first leaves the second open. | Test |
-| FR-280-AC-22 | `quoin evidence gc` keeps both files of every session with a violation, of the newest session by covered period and of the newest by timestamp, and removes the other sessions. The findings before and after it are the same. A session counts as a violation here when only its document or only its entry says so. From a suite with a session that is not accepted, and from a retired suite, it removes nothing, and it removes no session that an attestation lists. | Test |
+| FR-280-AC-22 | `quoin evidence gc` keeps both files of every session with a violation, of the newest session by covered period and of the newest by timestamp, and removes the other sessions. The findings before and after it are the same. A session counts as a violation here when only its document or only its entry says so. From a suite with a session that is not accepted, from one whose sessions name two criteria, and from one of which a target with a question `retire-suite` lists a file, it removes nothing, also when that target lists only a part of the suite, when a further session followed the retirement, and when nobody signed it. It removes no session that an attestation lists. | Test |
 | FR-280-AC-23 | With an earlier `pass` and a newer `nothing_observed` or `incomplete` session, the binding is unchanged, the criterion is not `healthy`, and the finding names the newer session with its outcome and reasons. This holds for a criterion that no source test names, for one that another suite passes, and for a suite in which no session ever passed. A later `pass` makes it `healthy` again, with the mocks of each bound suite inspected (`quoin evidence inspect-mocks`). | Test |
 | FR-280-AC-24 | `monitoringSessions` has the members of the table for each outcome and is absent from a store without a session. The text shows `covered until` with the time of the document, or `no covered period`. A session that ended years ago gives no finding for its age. | Test |
-| FR-280-AC-25 | The test drives every sequence of up to four steps over two suites of sessions through the pure function that gives the state of a criterion. The steps are a session of each outcome with a later, the same or an earlier period, recorded in or out of order and with a clock that was wrong; a damaged run or document; a closing; a retirement; and the removal that `gc` makes. The function gives a healthy state if and only if every rule under The state of a suite and Retiring a suite holds, which the test states separately from the code. A small named selection of sequences, with at least one of each kind and with a run of a test suite, runs through a store on disk with signed commits, and the audit and the matrix agree with the function. Only the first part is exhaustive. | Test |
+| FR-280-AC-25 | The test drives every sequence of up to four steps over two suites of sessions through the pure function that gives the state of a criterion. The steps are a session of each outcome with a later, the same or an earlier period, recorded in or out of order and with a clock that was wrong; a damaged run or document; a closing; a retirement that lists every session and one that leaves the oldest out; a listed file that was written anew; and the removal that `gc` makes. The function gives a healthy state if and only if every rule under The state of a suite and Retiring a suite holds, which the test states separately from the code. A small named selection of sequences, with at least one of each kind and with a run of a test suite, runs through a store on disk with signed commits, and the audit and the matrix agree with the function. Only the first part is exhaustive. | Test |
 | FR-280-AC-26 | After an incomplete session, a session over an older period that is recorded later and passes leaves the criterion not `healthy`. So does a `pass` with a later timestamp but an earlier period, and a `pass` with the latest period but an earlier timestamp than an incomplete one. A `pass` whose period ends more than 300 seconds after its timestamp does not count, and the finding says why; at 300 seconds it does. After a `pass` to 2099 and an incomplete session to 31 January, a `pass` to 5 January that is recorded last leaves the criterion not `healthy`. So it does after a `pass` to 2099 and a closed violation to 31 January. | Test |
 | FR-280-AC-27 | `quoin evidence record` refuses a run and a scan for a suite that holds a session, and a session for a suite that holds another run or scan, or a session of another source, rule or criterion. The store is unchanged. | Test |
 | FR-280-AC-28 | The run of a session has `schemaVersion` 2, and that of an ordinary run stays 1. A session with 1 and an ordinary run with 2 are refused by every reader. The run reader of Quoin 0.53, whose check accepts only 1, refuses it. | Test |
-| FR-280-AC-29 | A signed attestation of which one target has a passed question `retire-suite` with a note and lists every file of every session of a suite retires it: its open violations and sessions that are not accepted give no finding of their own, and the report shows `retired by <signer> on <date>`. The criterion is `healthy` only with another suite in a good state whose newest `period.end` is after every one of the retired suite. With no other suite, with one whose newest `period.end` is the same or earlier, and with one that is retired too, it is not: the finding says that nothing reaches further, and the matrix shows `suspect`. Without the question the same list closes the violations of the suite and does not retire it. With the question, a list without one of the files, two targets that list the files between them, a further session, a changed file, and a `retire-suite` question that failed or has no note each leave the suite not retired, and the report says why. An incomplete list still closes the violations of which it lists the files. | Test |
+| FR-280-AC-29 | A signed attestation of which one target has a passed question `retire-suite` with a note and lists every file of every session of a suite retires it: its open violations and sessions that are not accepted give no finding of their own, and the report shows `retired by <signer> on <date>`. The criterion is `healthy` only with another suite in a good state whose newest `period.end` is after every one of the retired suite. With no other suite, with one whose newest `period.end` is the same or earlier, and with one that is retired too, it is not: the finding says that nothing reaches further, and the matrix shows `suspect`. Without the question the same list closes the violations of the suite and does not retire it. With the question, a list without one of the files, two targets that list the files between them, a further session, and a `retire-suite` question that failed or has no note each leave the suite not retired, and the report says why. An incomplete list still closes the violations of which it lists the files. It stays incomplete, and the findings stay the same, when `gc` runs or when the sessions that it leaves out are deleted by hand, both for a suite that keeps the criterion from being `healthy` and for one that makes it so. With a changed or removed listed file, without a verifier, and when that commit cannot be read, the suite is not retired, keeps its own faults and does not make the criterion `healthy` without another suite in a good state that reaches further. | Test |
 | FR-280-AC-30 | A session that names a criterion which no requirement states stops the audit and the matrix, also when it is a `pass`, and the message names the suite, the timestamp and the id. | Test |
 
 ## Dependencies

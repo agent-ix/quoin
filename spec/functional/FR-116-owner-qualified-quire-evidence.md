@@ -331,8 +331,9 @@ the sessions it lists when it is admitted by the same signature and the same
 trusted signers file, the listed files are unchanged, it has at least one
 question, every finding is `pass`, and every finding has a note that is not
 empty. Otherwise it closes nothing, and the audit says why. A closing target that
-has a question `retire-suite` and lists the files of every session of a suite also
-retires that suite. In each case it qualifies nothing: for that target it yields
+has a question `retire-suite` and lists the files of every session that a suite
+holds, and held in the commit that introduced the attestation, also retires that
+suite. In each case it qualifies nothing: for that target it yields
 no `qualified-record` and no non-qualified cause. A target whose material lists
 any other file is an ordinary inspection, is judged as before, and closes nothing.
 

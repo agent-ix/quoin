@@ -16,9 +16,9 @@ use super::{bind, read_bindings, write_bindings};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId};
 use crate::monitoring::{
-    Contracts, OrphanDocument, SessionKey, SessionOutcome, SessionResult, StoredSession,
-    StoredSessions, differing_member, document_says_violation, entry_says_violation,
-    is_session_run, read_result, session_run, session_symbol,
+    Contracts, OrphanDocument, RETIRE_SUITE, STORE, SessionKey, SessionOutcome, SessionResult,
+    StoredSession, StoredSessions, differing_member, document_says_violation, entry_says_violation,
+    is_session_run, read_result, session_run, session_symbol, suite_of,
 };
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, record_path, stem_timestamp, suite_dir,
@@ -502,7 +502,7 @@ pub struct SessionWritten {
     "FR-280-AC-17",
     "FR-280-AC-27",
     "FR-280-AC-28",
-    "FR-030-AC-48"
+    "FR-030-AC-52"
 )]
 pub fn write_session<S: EvidenceSource + ?Sized>(
     source: &mut S,
@@ -574,14 +574,26 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
     })
 }
 
-/// The store files that an Inspection attestation lists, whoever signed it.
-/// `None` when one cannot be read, which is named in `skipped`: nobody can say
-/// what it lists.
-pub(super) fn attested_files<S: EvidenceSource + ?Sized>(
-    source: &S,
-    skipped: &mut Vec<String>,
-) -> Result<Option<BTreeSet<String>>, EvidenceError> {
-    let mut files = BTreeSet::new();
+/// What the Inspection attestations of a store list, whoever signed them.
+#[derive(Debug, Default)]
+pub(super) struct Attested {
+    /// The files, from the root of the store.
+    pub(super) files: BTreeSet<String>,
+    /// The suites of which a target that asks to retire a suite lists a file,
+    /// also when the file is gone.
+    pub(super) asked: BTreeSet<SuiteId>,
+}
+
+/// Read what the Inspection attestations of a store list. No signature is
+/// checked.
+///
+/// # Errors
+///
+/// [`EvidenceError::MonitoringSession`] naming an attestation that cannot be
+/// read: nobody can say what it lists. [`EvidenceError::StoreIo`] when the store
+/// cannot be read.
+pub(super) fn attested<S: EvidenceSource + ?Sized>(source: &S) -> Result<Attested, EvidenceError> {
+    let mut attested = Attested::default();
     for name in source.list_files(INSPECTIONS_DIR)? {
         let path = format!("{INSPECTIONS_DIR}/{name}");
         let value = match text_of(source, &path)? {
@@ -589,25 +601,43 @@ pub(super) fn attested_files<S: EvidenceSource + ?Sized>(
             FileText::Missing | FileText::Unreadable => None,
         };
         let Some(value) = value else {
-            skipped.push(path);
-            return Ok(None);
+            return Err(refuse(path, "the inspection attestation cannot be read"));
         };
         let targets = value.get("targets").and_then(Value::as_array);
-        for path in targets
-            .into_iter()
-            .flatten()
-            .filter_map(|target| target.get("material")?.as_array())
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            files.insert(
-                path.strip_prefix("spec/evidence/")
-                    .unwrap_or(path)
-                    .to_owned(),
-            );
+        for target in targets.into_iter().flatten() {
+            let list = |member: &str| target.get(member).and_then(Value::as_array);
+            let is_asking = list("questions")
+                .into_iter()
+                .flatten()
+                .any(|question| question.get("id").and_then(Value::as_str) == Some(RETIRE_SUITE));
+            for path in list("material")
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let file = path.strip_prefix(STORE).unwrap_or(path);
+                if is_asking {
+                    attested.asked.extend(suite_of(file).map(SuiteId::new));
+                }
+                attested.files.insert(file.to_owned());
+            }
         }
     }
-    Ok(Some(files))
+    Ok(attested)
+}
+
+/// The suites that a person may have retired, for a reader that checks no
+/// signature: a target that asks to retire a suite lists a file of them.
+///
+/// # Errors
+///
+/// [`EvidenceError::MonitoringSession`] naming an attestation that cannot be
+/// read, and [`EvidenceError::StoreIo`] when the store cannot be read.
+#[implements("FR-185-AC-19")]
+pub fn suites_asked_to_retire<S: EvidenceSource + ?Sized>(
+    source: &S,
+) -> Result<BTreeSet<SuiteId>, EvidenceError> {
+    Ok(attested(source)?.asked)
 }
 
 /// Where the store holds Inspection attestations.

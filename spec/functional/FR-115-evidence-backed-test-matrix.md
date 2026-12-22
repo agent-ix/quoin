@@ -228,7 +228,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
     recorded run, or a monitoring session is not accepted) and `failed-run` (the suite's newest recorded run reports
     `fail` or `error` for a bound symbol, or a monitoring session recorded a
     violation that no person has closed), defined by FR-032-AC-17,
-    FR-032-AC-18..19, FR-032-AC-32 and FR-032-AC-34.
+    FR-032-AC-18..19, FR-032-AC-44 and FR-032-AC-46.
   - `cause` is **omitted** (never `null`) on every `FindingKind` other than
     `stale-evidence`. A `stale-evidence` finding the auditor supplies without a
     `cause` stays without one in the output; the matrix does not infer it.

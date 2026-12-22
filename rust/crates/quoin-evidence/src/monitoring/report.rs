@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use super::SessionOutcome;
 use super::closing::{ClosedBy, Closing};
 use super::document::SessionResult;
-use super::state::{Fault, SuiteSessions, SuiteState, suite_states};
+use super::state::{Fault, Retirement, SuiteSessions, SuiteState, suite_states};
 use super::stored::{SESSION_ADAPTER, StoredSession, StoredSessions, session_tool};
+use crate::ids::SuiteId;
 
 /// Whether a person closed a violation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +183,16 @@ pub enum MonitoringStop {
     },
 }
 
+/// What a reader knows of the inspections that list sessions.
+#[derive(Debug, Clone, Copy)]
+pub enum Inspected<'a> {
+    /// Their signatures and the history were asked for.
+    Judged(&'a [Closing]),
+    /// Neither was, so every violation is open. The suites of which a target
+    /// that asks to retire a suite lists a file.
+    Unread(&'a BTreeSet<SuiteId>),
+}
+
 /// One suite with what the closings say of it.
 struct Judged<'a> {
     sessions: Vec<&'a StoredSession>,
@@ -190,6 +201,8 @@ struct Judged<'a> {
     closed: Vec<Option<&'a ClosedBy>>,
     /// Why an attestation that lists a file of the session does not close it.
     refused: Vec<Option<String>>,
+    retirement: Retirement,
+    /// Who retired the suite.
     retired: Option<&'a ClosedBy>,
     /// Why an attestation that asks to retire the suite does not.
     not_retired: Option<String>,
@@ -197,8 +210,7 @@ struct Judged<'a> {
 
 /// Judge the sessions of a store.
 ///
-/// `known` holds the criteria that a requirement states. `None` asks nothing,
-/// for a reader that has no such list.
+/// `known` holds the criteria that a requirement states.
 ///
 /// # Errors
 ///
@@ -213,8 +225,8 @@ struct Judged<'a> {
 )]
 pub fn judge_sessions(
     stored: &StoredSessions,
-    closings: &[Closing],
-    known: Option<&BTreeSet<&str>>,
+    inspected: Inspected<'_>,
+    known: &BTreeSet<&str>,
 ) -> Result<MonitoringReport, MonitoringStop> {
     if let Some(orphan) = stored.without_run.first() {
         return Err(MonitoringStop::WithoutRun {
@@ -234,7 +246,7 @@ pub fn judge_sessions(
     let mut suites = BTreeMap::new();
     let mut of_criterion: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (name, sessions) in by_suite {
-        let judged = judge_suite(sessions, closings, known)?;
+        let judged = judge_suite(sessions, inspected, known)?;
         for criterion in &judged.criteria {
             of_criterion.entry(criterion).or_default().push(name);
         }
@@ -259,7 +271,7 @@ pub fn judge_sessions(
             .iter()
             .map(|(_, suite)| SuiteSessions {
                 sessions: suite.standings(),
-                retired: suite.retired.is_some(),
+                retirement: suite.retirement,
             })
             .collect();
         let mut faults = Vec::new();
@@ -288,15 +300,15 @@ pub fn judge_sessions(
 
 fn judge_suite<'a>(
     sessions: Vec<&'a StoredSession>,
-    closings: &'a [Closing],
-    known: Option<&BTreeSet<&str>>,
+    inspected: Inspected<'a>,
+    known: &BTreeSet<&str>,
 ) -> Result<Judged<'a>, MonitoringStop> {
     let mut criteria: Vec<&str> = Vec::new();
     for session in &sessions {
         let Some(criterion) = session.criterion.as_deref() else {
             continue;
         };
-        if known.is_some_and(|known| !known.contains(criterion)) {
+        if !known.contains(criterion) {
             return Err(MonitoringStop::UnknownCriterion {
                 suite: session.suite.as_str().to_owned(),
                 timestamp: session.timestamp.clone(),
@@ -314,52 +326,93 @@ fn judge_suite<'a>(
             error: session.error.clone().unwrap_or_default(),
         });
     }
+    let closings = match inspected {
+        Inspected::Judged(closings) => closings,
+        Inspected::Unread(_) => &[],
+    };
     let (closed, refused) = sessions
         .iter()
-        .map(|session| {
-            let one = std::slice::from_ref(session);
-            decide(closings.iter(), one, &criteria, "closes nothing here")
-        })
+        .map(|session| closed_by(closings, session, &criteria))
         .unzip();
-    let retiring = closings.iter().filter(|closing| closing.retires);
-    let (retired, not_retired) =
-        decide(retiring, &sessions, &criteria, "does not retire the suite");
-    Ok(Judged {
+    let mut judged = Judged {
         sessions,
         criteria,
         closed,
         refused,
-        retired,
-        not_retired,
-    })
-}
-
-/// The first closing that holds for all of `sessions`. Without one, why the
-/// first that lists a file of any of them does not.
-fn decide<'a>(
-    closings: impl Iterator<Item = &'a Closing>,
-    sessions: &[&StoredSession],
-    criteria: &[&str],
-    fails: &str,
-) -> (Option<&'a ClosedBy>, Option<String>) {
-    let mut reason = None;
-    for closing in closings.filter(|closing| sessions.iter().any(|session| closing.lists(session)))
-    {
-        let refusal = sessions
-            .iter()
-            .find_map(|session| closing.refusal(session, criteria));
-        match (refusal, &closing.signed) {
-            (None, Ok(signed)) => return (Some(signed), None),
-            (refusal, _) => {
-                let refusal = refusal.unwrap_or_default();
-                reason.get_or_insert_with(|| format!("{} {fails}: {refusal}", closing.record));
+        retirement: Retirement::None,
+        retired: None,
+        not_retired: None,
+    };
+    match inspected {
+        Inspected::Judged(closings) => judged.retire(closings),
+        Inspected::Unread(asked) => {
+            let mut suites = judged.sessions.iter().map(|session| &session.suite);
+            if suites.any(|suite| asked.contains(suite)) {
+                judged.retirement = Retirement::Asked;
             }
         }
     }
-    (None, reason)
+    Ok(judged)
+}
+
+/// The first closing that closes `session`. Without one, why the first that
+/// lists a file of it does not.
+fn closed_by<'a>(
+    closings: &'a [Closing],
+    session: &StoredSession,
+    criteria: &[&str],
+) -> (Option<&'a ClosedBy>, Option<String>) {
+    let mut refused = None;
+    for closing in closings.iter().filter(|closing| closing.lists(session)) {
+        match (closing.refusal(session, criteria), &closing.signed) {
+            (None, Ok(signed)) => return (Some(signed), None),
+            (refusal, _) => {
+                let refusal = refusal.unwrap_or_default();
+                refused.get_or_insert_with(|| {
+                    format!("{} closes nothing here: {refusal}", closing.record)
+                });
+            }
+        }
+    }
+    (None, refused)
 }
 
 impl<'a> Judged<'a> {
+    /// Take the first closing that retires the suite. Without one, keep why the
+    /// first does not, and before that why one that may have been in order does
+    /// not.
+    #[implements("FR-280-AC-29")]
+    fn retire(&mut self, closings: &'a [Closing]) {
+        let Some(suite) = self.sessions.first().map(|session| &session.suite) else {
+            return;
+        };
+        for closing in closings
+            .iter()
+            .filter(|closing| closing.retires)
+            .filter(|closing| self.sessions.iter().any(|session| closing.lists(session)))
+        {
+            let rejection = match closing.retirement(suite, &self.sessions, &self.criteria) {
+                Ok(signed) => {
+                    self.retirement = Retirement::Signed;
+                    self.retired = Some(signed);
+                    self.not_retired = None;
+                    return;
+                }
+                Err(rejection) => rejection,
+            };
+            let is_first_open = !rejection.is_certain && self.retirement == Retirement::None;
+            if is_first_open {
+                self.retirement = Retirement::Asked;
+            }
+            if is_first_open || self.not_retired.is_none() {
+                self.not_retired = Some(format!(
+                    "{} does not retire the suite: {}",
+                    closing.record, rejection.reason
+                ));
+            }
+        }
+    }
+
     fn standings(&self) -> Vec<super::state::Standing> {
         self.sessions
             .iter()
@@ -404,12 +457,7 @@ impl<'a> Judged<'a> {
                     .as_ref()
                     .map_or("a later time", |result| result.period.end.as_str())
             ),
-            Fault::NothingFurther => format!(
-                "is the last of a suite that was retired{}, and no other suite of sessions in a good state reaches further",
-                self.retired.map_or_else(String::new, |by| {
-                    format!(" by {} on {}", by.by, day(&by.at))
-                })
-            ),
+            Fault::NothingFurther => self.nothing_further(),
         };
         Some(SessionFault {
             obligation: criterion.to_owned(),
@@ -422,6 +470,21 @@ impl<'a> Judged<'a> {
             fault,
             text,
         })
+    }
+
+    fn nothing_further(&self) -> String {
+        let suite = match self.retired {
+            Some(by) => format!("was retired by {} on {}", by.by, day(&by.at)),
+            None => "an inspection asks to retire".to_owned(),
+        };
+        let mut text = format!(
+            "is the last of a suite that {suite}, and no other suite of sessions in a good state reaches further"
+        );
+        if let Some(not_retired) = &self.not_retired {
+            // Writing to a string cannot fail.
+            let _ = write!(text, "; {not_retired}");
+        }
+        text
     }
 
     /// The two newest sessions, every violation and every session that is not

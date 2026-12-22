@@ -11,9 +11,10 @@ covered. The example checks that every access to a health record is audited.
 
 ## Before you start
 
-You need Quoin v0.54.0, `fsl` 0.3.1 or later, and the default modules
-(`quoin module ensure-defaults`). Every pipeline that reads this repository's
-evidence needs Quoin v0.54.0 too.
+You need `fsl` 0.3.1 or later and the default modules
+(`quoin module ensure-defaults`). Quoin 0.53 and older do not know monitoring
+sessions, so every pipeline that reads this repository's evidence needs a later
+version too.
 
 You also need:
 
@@ -157,8 +158,16 @@ an inspection as above, with one target that has both of these:
 ```
 
 Without that question the target only closes violations. When a file is missing
-from the list, the audit says which one, and the suite stays. After the retirement
-the criterion needs another suite of sessions that passed over a later period.
+from the list, the audit says which one, and the suite stays. Deleting that session
+does not complete the list: sign a new inspection that lists every file. After the
+retirement the criterion needs another suite of sessions that passed over a later
+period.
+
+`quoin evidence gc` deletes nothing of a suite that an inspection asks to retire.
+`quoin evidence export-test-result` cannot see who signed the inspection. Until
+another suite of sessions has passed over a later period, it lists the criterion in
+`warnedTests`, or in `failedTests` when the suite recorded a violation. A recorded
+violation keeps the criterion in `failedTests` after that too.
 
 ## Repair a damaged session
 

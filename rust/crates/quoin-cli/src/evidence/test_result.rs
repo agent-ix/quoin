@@ -3,7 +3,7 @@
 
 //! The evidence-store adapter for `quoin evidence export-test-result` (FR-185).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,9 +16,9 @@ use quoin_evidence::export::provenance::{Provenance, check_signed_subjects, read
 use quoin_evidence::export::test_result::{
     ExportError, ExportScope, build_statement, check_subject,
 };
-use quoin_evidence::monitoring::{MonitoringReport, judge_sessions};
+use quoin_evidence::monitoring::{Inspected, MonitoringReport, judge_sessions};
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{latest_runs, read_bindings, read_sessions};
+use quoin_evidence::store::{latest_runs, read_bindings, read_sessions, suites_asked_to_retire};
 use quoin_evidence::types::RunRecord;
 use quoin_store::store::{Content, StorePath, publish};
 use serde_json::Value;
@@ -50,7 +50,7 @@ pub(super) fn command() -> Command {
         )
 }
 
-#[implements("FR-185-AC-11", "FR-185-AC-14")]
+#[implements("FR-185-AC-11", "FR-185-AC-17")]
 pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let subject_path = required(arguments, "subject")?;
     let output_path = PathBuf::from(required(arguments, "output")?);
@@ -109,7 +109,7 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             )));
         }
     };
-    let monitoring = match read_monitoring(&source, &evidence_path) {
+    let monitoring = match read_monitoring(&source, &evidence_path, &provenance.criteria) {
         Ok(monitoring) => monitoring,
         Err(message) => return Ok(store_invalid(message)),
     };
@@ -146,8 +146,13 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
 }
 
 /// The state of the monitoring sessions, once every run of the store was read.
-#[implements("FR-185-AC-14")]
-fn read_monitoring(source: &DiskEvidence, evidence: &Path) -> Result<MonitoringReport, String> {
+/// `criteria` are those of the signed Test Matrix, which is complete.
+#[implements("FR-185-AC-17", "FR-185-AC-18", "FR-185-AC-19")]
+fn read_monitoring(
+    source: &DiskEvidence,
+    evidence: &Path,
+    criteria: &BTreeSet<String>,
+) -> Result<MonitoringReport, String> {
     let mut skipped = Vec::new();
     // Read only to refuse an unreadable store; the runs the statement rests on
     // are the ones the provenance binds by digest.
@@ -156,8 +161,16 @@ fn read_monitoring(source: &DiskEvidence, evidence: &Path) -> Result<MonitoringR
     let sessions = read_sessions(source).map_err(|error| error.to_string())?;
     // A session that cannot be read fails its obligation and not the export.
     skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));
-    // This command reads no git state, so it knows of no closed violation.
-    let monitoring = judge_sessions(&sessions, &[], None).map_err(|stop| stop.to_string())?;
+    // This command reads no git state and no signature. Without a session, no
+    // attestation has a say here.
+    let asked = if sessions.sessions.is_empty() {
+        BTreeSet::new()
+    } else {
+        suites_asked_to_retire(source).map_err(|error| error.to_string())?
+    };
+    let known = criteria.iter().map(String::as_str).collect();
+    let monitoring = judge_sessions(&sessions, Inspected::Unread(&asked), &known)
+        .map_err(|stop| stop.to_string())?;
     match skipped.first() {
         Some(path) => Err(format!(
             "{}: invalid run record",
@@ -169,7 +182,7 @@ fn read_monitoring(source: &DiskEvidence, evidence: &Path) -> Result<MonitoringR
 
 /// One diagnostic for each required obligation that a monitoring session keeps
 /// out of `passedTests`: the predicate has no member for a reason.
-#[implements("FR-185-AC-14")]
+#[implements("FR-185-AC-17")]
 fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diagnostic> {
     provenance
         .required

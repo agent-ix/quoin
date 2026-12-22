@@ -274,7 +274,7 @@ enum Verdict {
 
 impl Verdict {
     /// The verdict after the sessions of the obligation, which never raise it.
-    #[implements("FR-185-AC-14")]
+    #[implements("FR-185-AC-17")]
     fn with_sessions(self, monitoring: Option<&MonitoringReport>, obligation: &str) -> Self {
         let gravest = monitoring
             .into_iter()

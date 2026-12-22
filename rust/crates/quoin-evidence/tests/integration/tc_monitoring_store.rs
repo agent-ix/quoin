@@ -16,8 +16,9 @@ use std::collections::BTreeSet;
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionKey, SessionReport,
-    SessionResult, StoredSessions, ViolationStanding, judge_sessions, listed_sessions,
+    Closing, Fault, Inspected, Introduced, MonitoringReport, MonitoringStop, SessionKey,
+    SessionReport, SessionResult, StoredSessions, ViolationStanding, judge_sessions,
+    listed_sessions,
 };
 use quoin_evidence::observation::Tool;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
@@ -82,7 +83,8 @@ fn store(rows: &[Row]) -> MemoryEvidence {
 
 fn judge(store: &MemoryEvidence, closings: &[Closing]) -> Result<MonitoringReport, MonitoringStop> {
     let known = BTreeSet::from([CRITERION]);
-    judge_sessions(&read_sessions(store).unwrap(), closings, Some(&known))
+    let stored = read_sessions(store).unwrap();
+    judge_sessions(&stored, Inspected::Judged(closings), &known)
 }
 
 /// Suite, day of the record and reason of each fault.
@@ -170,7 +172,7 @@ fn tc_1555_050_a_session_is_one_entry_of_version_two_and_only_a_pass_binds() {
     assert!(validate_run_record(&ordinary).is_err());
 }
 
-#[trace("FR-280-AC-17", "FR-030-AC-48")]
+#[trace("FR-280-AC-17", "FR-030-AC-52")]
 #[test]
 fn tc_1555_051_the_same_session_again_changes_nothing_and_completes_a_pair() {
     let whole = store(&[(WARD, "pass", (1, 2), 2)]);
@@ -425,7 +427,7 @@ fn files(store: &MemoryEvidence, days: &[u8]) -> Vec<String> {
         .collect()
 }
 
-#[trace("FR-280-AC-22", "FR-030-AC-47")]
+#[trace("FR-280-AC-22", "FR-030-AC-51")]
 #[test]
 fn tc_1555_056_collection_keeps_violations_the_newest_and_what_is_attested() {
     let all = [
@@ -543,24 +545,46 @@ fn retirement(material: &[String]) -> AdmittedInspection {
     admitted
 }
 
-fn closings(
-    store: &MemoryEvidence,
-    admitted: &AdmittedInspection,
-    missing: &[String],
-) -> Vec<Closing> {
-    let stored = read_sessions(store).unwrap();
-    let introduced = Introduced {
+/// What the commit that introduced an attestation says, when it held `store`.
+fn introduced_in(store: &MemoryEvidence, missing: &[String]) -> Introduced {
+    let mut held = BTreeSet::new();
+    for suite in [WARD, LAB] {
+        for family in [RUNS_DIR, ANALYSIS_REPORTS_DIR] {
+            for name in store.list_files(&format!("{family}/{suite}")).unwrap() {
+                held.insert(format!("spec/evidence/{family}/{suite}/{name}"));
+            }
+        }
+    }
+    Introduced {
         at: Some("2026-03-20T10:00:00+01:00".to_owned()),
         missing: missing
             .iter()
             .map(|file| format!("spec/evidence/{file}"))
             .collect(),
-    };
+        held: Some(held),
+    }
+}
+
+/// The closings of an attestation that was introduced with `store` as it is.
+fn closings(
+    store: &MemoryEvidence,
+    admitted: &AdmittedInspection,
+    missing: &[String],
+) -> Vec<Closing> {
+    closings_of(store, admitted, &introduced_in(store, missing))
+}
+
+fn closings_of(
+    store: &MemoryEvidence,
+    admitted: &AdmittedInspection,
+    introduced: &Introduced,
+) -> Vec<Closing> {
+    let stored = read_sessions(store).unwrap();
     let targets = admitted.signed.record.targets.iter().enumerate();
     targets
         .filter_map(|(index, target)| {
             let listed = listed_sessions(target, &stored)?;
-            Closing::new(admitted, index, listed, &introduced)
+            Closing::new(admitted, index, listed, introduced)
         })
         .collect()
 }
@@ -837,4 +861,171 @@ fn tc_1555_063_a_retirement_ends_with_a_further_session_and_needs_a_successor() 
     let alone = store(&rows[..2]);
     let report = retired(&alone, &retirement(&all));
     assert_eq!(faults(&report), [fault(WARD, 5, Fault::NothingFurther)]);
+}
+
+/// Put the attestation into the store, as `gc` reads it.
+fn write_attestation(store: &mut MemoryEvidence, admitted: &AdmittedInspection) {
+    let text = serde_json::to_string(&admitted.signed.record).unwrap();
+    store.write("inspections/a.json", text.as_bytes()).unwrap();
+}
+
+/// The faults and the retired suites.
+fn said(report: &MonitoringReport) -> (Vec<(String, u8, Fault)>, Vec<String>) {
+    (faults(report), report.retired.clone())
+}
+
+/// Every suite of three sessions, with a successor and without one, and lists of
+/// its sessions in an attestation that asks to retire it. Then `gc`, or a person
+/// by hand, deletes what the list leaves out.
+#[trace("FR-280-AC-22", "FR-280-AC-29", "FR-030-AC-51")]
+#[test]
+fn tc_1555_064_a_deletion_never_completes_the_list_of_a_retirement() {
+    const KINDS: [&str; 3] = ["pass", "incomplete", "violation"];
+    let lists: [&[u8]; 4] = [&[4], &[2, 4], &[3, 4], &[2, 3, 4]];
+    let mut stores = Vec::new();
+    for first in KINDS {
+        for second in KINDS {
+            for third in KINDS {
+                let rows = [
+                    (WARD, first, (1, 2), 2),
+                    (WARD, second, (2, 3), 3),
+                    (WARD, third, (3, 4), 4),
+                    (LAB, "pass", (1, 6), 6),
+                ];
+                for count in [3, 4] {
+                    let name = format!("{first}, {second}, {third} of {count}");
+                    stores.push((name, store(&rows[..count])));
+                }
+            }
+        }
+    }
+    for (name, sound) in &stores {
+        for days in lists {
+            let name = format!("{name}, listed {days:?}");
+            let is_whole = days.len() == 3;
+            let admitted = retirement(&files(sound, days));
+            let mut before = sound.clone();
+            write_attestation(&mut before, &admitted);
+            let introduced = introduced_in(&before, &[]);
+            let judged = |store: &MemoryEvidence| {
+                said(&judge(store, &closings_of(store, &admitted, &introduced)).unwrap())
+            };
+            let first = judged(&before);
+            assert_eq!(first.1 == [WARD], is_whole, "{name}");
+
+            let mut after = before.clone();
+            let deleted = gc(&mut after, false, &mut Vec::new()).unwrap();
+            assert_eq!(deleted, Vec::<String>::new(), "{name}");
+            assert_eq!(judged(&after), first, "gc: {name}");
+
+            for day in [2, 3].iter().filter(|day| !days.contains(day)) {
+                for file in files(&before, &[*day]) {
+                    after.remove(&file).unwrap();
+                }
+            }
+            assert_eq!(judged(&after).1 == [WARD], is_whole, "by hand: {name}");
+        }
+    }
+    assert_eq!(stores.len(), 54);
+}
+
+#[trace("FR-280-AC-22", "FR-280-AC-29")]
+#[test]
+fn tc_1555_065_collection_after_a_further_session_does_not_bring_a_retirement_back() {
+    let mut store = store(&[(WARD, "pass", (2, 4), 4), (WARD, "pass", (3, 5), 5)]);
+    let admitted = retirement(&files(&store, &[4, 5]));
+    write_attestation(&mut store, &admitted);
+    let introduced = introduced_in(&store, &[]);
+    // Older by its period and by its record, so that it decides nothing.
+    let older = document("pass", (1, 2));
+    write_session(&mut store, &key(WARD, 2), &older, None).unwrap();
+    let judged = |store: &MemoryEvidence| {
+        said(&judge(store, &closings_of(store, &admitted, &introduced)).unwrap())
+    };
+    let before = judged(&store);
+    assert_eq!(before, (vec![], vec![]));
+    gc(&mut store, false, &mut Vec::new()).unwrap();
+    assert_eq!(judged(&store), before);
+    assert_eq!(files(&store, &[2]).len(), 2);
+}
+
+/// A suite that is good and reaches further than every other one: it is healthy
+/// when it is not retired, and has nothing further when it is or may be.
+#[trace("FR-280-AC-29", "FR-280-AC-20")]
+#[test]
+fn tc_1555_066_a_retirement_that_cannot_be_checked_is_not_taken_for_none() {
+    type Host = Change<(AdmittedInspection, Introduced)>;
+    let store = store(&[(WARD, "pass", (1, 6), 6), (LAB, "pass", (1, 5), 5)]);
+    let cases: [(&str, bool, Host); 9] = [
+        ("", true, |_| {}),
+        ("no signature verifier", true, |(admitted, _)| {
+            admitted.signed.signer = Signer::Unavailable("no signature verifier".to_owned());
+        }),
+        ("changed after it", true, |(admitted, _)| {
+            admitted.material_current = vec![Some(false)];
+        }),
+        ("could not be compared", true, |(admitted, _)| {
+            admitted.material_current = vec![None];
+        }),
+        ("the time of the commit", true, |(_, introduced)| {
+            introduced.at = None;
+        }),
+        ("the files that the suite held", true, |(_, introduced)| {
+            introduced.held = None;
+        }),
+        ("not admitted: unsigned", false, |(admitted, _)| {
+            admitted.signed.signer = Signer::Rejected("unsigned".to_owned());
+        }),
+        ("an empty note", false, |(admitted, _)| {
+            admitted.signed.record.targets[0].questions[1].note = " ".to_owned();
+        }),
+        (
+            "does not list runs/WARD/1.json, which the suite held in the commit",
+            false,
+            |(_, introduced)| {
+                let held = introduced.held.as_mut().unwrap();
+                held.insert("spec/evidence/runs/WARD/1.json".to_owned());
+            },
+        ),
+    ];
+    for (reason, may_be_retired, change) in cases {
+        let mut host = (retirement(&files(&store, &[6])), introduced_in(&store, &[]));
+        change(&mut host);
+        let report = judge(&store, &closings_of(&store, &host.0, &host.1)).unwrap();
+        let expected = if may_be_retired {
+            vec![fault(WARD, 6, Fault::NothingFurther)]
+        } else {
+            vec![]
+        };
+        assert_eq!(faults(&report), expected, "{reason}");
+        assert_eq!(report.retired == [WARD], reason.is_empty(), "{reason}");
+        let error = report
+            .sessions
+            .iter()
+            .find_map(|session| session.error.as_deref())
+            .unwrap_or_default();
+        assert!(error.contains(reason), "{reason} is not in {error}");
+    }
+}
+
+/// Two branches can each begin a suite with the same name.
+#[trace("FR-280-AC-22")]
+#[test]
+fn tc_1555_067_collection_leaves_a_suite_about_two_criteria_alone() {
+    let mut store = store(&[
+        (WARD, "pass", (1, 2), 2),
+        (WARD, "pass", (2, 3), 3),
+        (WARD, "pass", (3, 4), 4),
+    ]);
+    let mut collected = store.clone();
+    let deleted = gc(&mut collected, true, &mut Vec::new()).unwrap();
+    assert_eq!(deleted.len(), 4, "with one criterion it collects two");
+    change(&mut store, &run_file(WARD, 2), |run| {
+        run["entries"][0]["traceIds"] = json!(["FR-1-AC-2"]);
+    });
+    let stored = read_sessions(&store).unwrap();
+    assert_eq!(stored.sessions[0].criterion.as_deref(), Some("FR-1-AC-2"));
+    assert_eq!(stored.sessions[0].error, None);
+    let deleted = gc(&mut store, false, &mut Vec::new()).unwrap();
+    assert_eq!(deleted, Vec::<String>::new());
 }

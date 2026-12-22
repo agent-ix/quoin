@@ -337,9 +337,9 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
     "FR-280-AC-25",
     "FR-280-AC-26",
     "FR-280-AC-29",
-    "FR-032-AC-32",
-    "FR-032-AC-34",
-    "FR-030-AC-48",
+    "FR-032-AC-44",
+    "FR-032-AC-46",
+    "FR-030-AC-52",
     "FR-115-AC-26"
 )]
 #[test]
@@ -616,8 +616,8 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
     "FR-280-AC-19",
     "FR-280-AC-22",
     "FR-280-AC-24",
-    "FR-032-AC-33",
-    "FR-030-AC-47"
+    "FR-032-AC-45",
+    "FR-030-AC-51"
 )]
 #[test]
 fn tc_1555_141_the_report_names_the_session_and_who_closed_it() {
@@ -720,7 +720,7 @@ fn tc_1555_143_a_store_that_could_hide_a_violation_stops_both_commands() {
     store.assert_stops(&[WARD, "2026-03-02T12:00:00.000Z", CRITERION]);
 }
 
-#[trace("FR-280-AC-27", "FR-030-AC-46", "FR-030-AC-48")]
+#[trace("FR-280-AC-27", "FR-030-AC-46", "FR-030-AC-52")]
 #[test]
 fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     let store = Store::new();
@@ -773,4 +773,80 @@ fn tc_1555_144_a_session_binds_a_criterion_without_a_test_and_stays_bound() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("holds monitoring sessions"), "{error}");
     assert_eq!(files(&store.site.evidence()), before);
+}
+
+#[trace("FR-280-AC-22", "FR-280-AC-29", "FR-030-AC-51")]
+#[test]
+fn tc_1555_145_no_deletion_completes_a_retirement_that_a_person_left_incomplete() {
+    let cases: [Case; 2] = [
+        (
+            "a suite that keeps the criterion from being healthy",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3)
+                    .session(WARD, "incomplete", (3, 4), 4);
+                store.session(LAB, "pass", (1, 6), 6);
+            },
+            NO_PASS,
+        ),
+        (
+            "a suite that speaks for the criterion",
+            |store| {
+                store
+                    .session(WARD, "pass", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3)
+                    .session(WARD, "pass", (3, 4), 4);
+            },
+            HEALTHY,
+        ),
+    ];
+    for (case, act, expected) in cases {
+        let store = Store::new();
+        act(&store);
+        store.retire(&store.pairs(WARD, &[3, 4]));
+        store.assert_judged(case, expected);
+        let output = store.site.quoin(&["evidence", "gc", "--json"]);
+        let collected: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(collected["deleted"], json!([]), "{case}");
+        store.assert_judged(&format!("{case}, after gc"), expected);
+        for file in store.pairs(WARD, &[2]) {
+            fs::remove_file(file).unwrap();
+        }
+        store.commit("remove");
+        store.assert_judged(&format!("{case}, after a deletion by hand"), expected);
+        let text = store.text();
+        for part in [
+            "does not retire the suite: it does not list analysis-reports/WARD/2026-03-02T12",
+            "which the suite held in the commit",
+        ] {
+            assert!(text.contains(part), "{case}: {part} is not in {text}");
+        }
+    }
+}
+
+#[trace("FR-280-AC-29")]
+#[test]
+fn tc_1555_146_a_retired_suite_does_not_speak_again_when_nobody_can_check_it() {
+    let store = Store::new();
+    store
+        .session(WARD, "pass", (1, 4), 4)
+        .session(LAB, "pass", (1, 3), 3);
+    store.assert_judged("before", HEALTHY);
+    store.retire(&store.pairs(WARD, &[4]));
+    store.assert_judged("retired", NO_PASS);
+    let output = store
+        .site
+        .quoin(&["evidence", "audit", "--module", ".", "--json"]);
+    let audit: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(audit["findings"][0]["kind"], "vacuous-evidence", "{audit}");
+    let summary = audit["findings"][0]["summary"].as_str().unwrap();
+    assert!(summary.contains("close.json"), "{summary}");
+
+    let run = store.run(WARD, 4);
+    let mut text = fs::read_to_string(&run).unwrap();
+    text.push('\n');
+    fs::write(&run, text).unwrap();
+    store.commit("reformat");
+    store.assert_judged("a listed file was written anew", NO_PASS);
 }

@@ -201,13 +201,24 @@ which this requirement adopts unchanged. The predicate fields conform to the
   a suite without a run for an obligation bound to it.
 - The export verifies no signature and reads no Git state (FR-185-CON-1), so it
   cannot tell that a person closed a violation or retired a suite. Quoin SHALL
-  treat every recorded violation as open and every suite as not retired.
+  treat every recorded violation as open. A suite counts as possibly retired when
+  a target with a question `retire-suite` of an Inspection attestation in the
+  store lists one of its files, whoever signed it. Such a suite keeps its own
+  faults and gives no pass: without another suite of sessions that is not possibly
+  retired, is in a good state and reaches further, as FR-280 defines it, the
+  obligation goes to `warnedTests`, unless another rule puts it in `failedTests`.
+- An Inspection attestation that was removed or changed in the evidence directory
+  cannot be noticed here, because no Git state is read. `quoin evidence audit`
+  notices it.
 - The predicate has no member for a reason. Quoin SHALL write one diagnostic to
   stderr for each obligation that a monitoring session keeps out of
   `passedTests`, with the obligation, suite, timestamp and outcome of the session.
 - When a session stops the audit because no criterion is known for it, or
   because its document has no run (FR-280), Quoin SHALL refuse the export with
-  `evidence_store_invalid`.
+  `evidence_store_invalid`. The known criteria are all criterion ids of the signed
+  `testMatrix`, whatever their status and method. It SHALL refuse in the same way
+  when the store holds a session and an Inspection attestation that cannot be
+  read.
 - This export SHALL NOT define a second staleness rule.
 - Quoin SHALL sort and deduplicate the three test lists.
 - Quoin SHALL place each obligation in exactly one list.
@@ -252,7 +263,9 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-11 | Quoin verifies the maintained suite-declaration file against the signed `suiteDeclarationsSha256`; a missing or changed file refuses export. | Test |
 | FR-185-AC-12 | A valid source-workflow provenance signature, authenticated by the Engineering Assurance verifier, with matching suite-declaration digest, complete matrix, matching present run-record digests, and matching subject revision permits verdict evaluation. A signed null run digest lists affected obligations in `failedTests`; a non-null digest whose run record is missing or changed refuses export without output. Missing, malformed, or subject-mismatched provenance, a run record for the wrong suite, and a non-hex or empty matrix also refuse export. Signature and trust failures are the Engineering Assurance verifier's refusals (FR-069). Version-1 RunRecord values remain readable without acquiring revision fields. | Test |
 | FR-185-AC-13 | A provenance whose `testMatrix` is the `requirements` array `quoin matrix --json` wrote for a repository exports, and its result lists cover exactly the criterion ids of that array. | Test |
-| FR-185-AC-14 | An obligation whose provenance-bound test passes is in `failedTests` when a monitoring session recorded a violation for it or is not accepted, and in `warnedTests` when the newest session is `incomplete` or `nothing_observed`. It is never in `passedTests`. This holds when the provenance does not name the session suite and when no session ever bound the obligation, and stderr names the suite and timestamp. With only sessions in a good state, in a suite that never bound it, the obligation is in `passedTests`. A violation that a signed attestation closed still gives `failedTests`. | Test |
+| FR-185-AC-17 | An obligation whose provenance-bound test passes is in `failedTests` when a monitoring session recorded a violation for it or is not accepted, and in `warnedTests` when the newest session is `incomplete` or `nothing_observed`. It is never in `passedTests`. This holds when the provenance does not name the session suite and when no session ever bound the obligation, and stderr names the suite and timestamp. With only sessions in a good state, in a suite that never bound it, the obligation is in `passedTests`. A violation that a signed attestation closed still gives `failedTests`. | Test |
+| FR-185-AC-18 | The export exits 3 with `evidence_store_invalid`, names the suite and leaves no output file in each of these cases: a session names a criterion id that the signed `testMatrix` does not have, also when it recorded a violation; and a session document has no run. A session about a criterion of the matrix that is retired or has another method than `Test` does not refuse the export. With a session in the store, an Inspection attestation that cannot be read refuses it with the path of the attestation; without a session it does not. | Test |
+| FR-185-AC-19 | With a target in the store that has a question `retire-suite` and lists one file of a suite of sessions in a good state, the obligation is in `warnedTests`, and stderr says that an inspection asks to retire the suite. So it is with another suite that reaches less far or is no `pass`. With another suite in a good state that reaches further it is in `passedTests`. A violation in the suite still gives `failedTests`, and a newest session that is no `pass` still gives `warnedTests`. Without that question the attestation changes nothing. | Test |
 
 ## Dependencies
 

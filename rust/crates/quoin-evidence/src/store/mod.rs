@@ -28,7 +28,8 @@ pub use gc::{COLLECTED_FAMILIES, gc};
 pub use graph::{BindOutcome, bind, read_bindings, write_bindings};
 pub use history::{AuditRuns, audit_runs, failure_history};
 pub use monitoring::{
-    SessionWritten, SuiteSubject, check_session_suite, read_sessions, write_session,
+    SessionWritten, SuiteSubject, check_session_suite, read_sessions, suites_asked_to_retire,
+    write_session,
 };
 pub(crate) use policy_analysis::open_questions;
 pub use policy_analysis::{

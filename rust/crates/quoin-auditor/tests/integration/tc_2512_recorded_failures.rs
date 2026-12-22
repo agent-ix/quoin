@@ -357,7 +357,7 @@ fn the_history_changes_only_the_failures_and_the_unbound_summary() {
 
 /// An open violation of a monitoring session is no part of the run history, so
 /// it is listed without one. A session that is only no pass is no failure.
-#[trace("FR-032-AC-31", "FR-032-AC-33")]
+#[trace("FR-032-AC-31", "FR-032-AC-45")]
 #[test]
 fn tc_1555_062_an_open_violation_is_listed_when_the_history_was_left_out() {
     let fault = |timestamp: &str, fault: Fault| SessionFault {

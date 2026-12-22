@@ -963,8 +963,8 @@ fn list<T: serde::de::DeserializeOwned>(
 }
 
 /// The recorded failures that have no effect. An open violation of a monitoring
-/// session has one, so it is not among them (FR-032-AC-33).
-#[implements("FR-032-AC-27", "FR-032-AC-33")]
+/// session has one, so it is not among them (FR-032-AC-45).
+#[implements("FR-032-AC-27", "FR-032-AC-45")]
 fn failure_rows(
     report: &serde_json::Value,
     sessions: &[SessionReport],

@@ -294,7 +294,12 @@ fn request(
         .ok_or_else(|| "repository path is not UTF-8".to_owned())?;
     let mut host = repository_observations(canonical_repo, inputs)?;
     let sessions = crate::monitoring::stored(audit_inputs)?;
-    host.monitoring = crate::monitoring::judge(canonical_repo, &sessions, &host.inspections, None)?;
+    let known = obligations
+        .iter()
+        .map(|obligation| obligation.id.as_str())
+        .collect();
+    host.monitoring =
+        crate::monitoring::judge(canonical_repo, &sessions, &host.inspections, &known)?;
     crate::monitoring::without_closings(&mut host.inspections, &sessions);
     let current_formal_rule_status = observations
         .iter()
