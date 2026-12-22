@@ -577,6 +577,10 @@ const CENSUS_OF_THE_OLDER_DOMAINS: &[(&str, usize)] = &[
         crate::ops::graph::MAX_SCALAR_BYTES,
     ),
     (
+        "ops::change_assurance::MAX_EXTERNAL_BASELINE_BYTES",
+        crate::ops::change_assurance::MAX_EXTERNAL_BASELINE_BYTES,
+    ),
+    (
         "ops::change_assurance::MAX_INTAKE_BYTES",
         crate::ops::change_assurance::MAX_INTAKE_BYTES,
     ),

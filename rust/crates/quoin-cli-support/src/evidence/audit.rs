@@ -363,6 +363,7 @@ fn collect_untagged(value: &serde_json::Value, ids: &mut BTreeSet<String>) {
     }
 }
 
+#[implements("FR-030-AC-46")]
 fn without_stale_bindings(
     bindings: &serde_json::Value,
     runs: &serde_json::Value,
@@ -378,7 +379,9 @@ fn without_stale_bindings(
         bindings
             .into_iter()
             .filter_map(|mut binding| {
-                if !untagged.contains(binding.obligation.as_str()) {
+                // A clean scan binds through `--discharges` and names no symbol
+                // (FR-034-AC-16), so no source test can make it stale.
+                if binding.symbols.is_empty() || !untagged.contains(binding.obligation.as_str()) {
                     return Some(binding);
                 }
                 let current = current_binders.get(binding.obligation.as_str());
@@ -1129,6 +1132,30 @@ mod tests {
                 "suite": "import",
                 "symbols": ["runtime_attachment"]
             }])
+        );
+    }
+
+    #[trace("FR-030-AC-46")]
+    #[test]
+    fn tc_2513_a_binding_that_names_no_symbol_is_not_stale() {
+        let bindings = serde_json::json!([
+            {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []},
+            {"obligation": "FR-001-AC-1", "suite": "unit", "symbols": ["unit_case"]}
+        ]);
+        let filtered = without_stale_bindings(
+            &bindings,
+            &serde_json::json!([]),
+            &BTreeSet::from(["FR-001-AC-1".to_owned()]),
+            &BTreeSet::from([("tests/unit.rs".to_owned(), "unit_case".to_owned())]),
+            &BTreeMap::new(),
+        )
+        .expect("bindings are filtered");
+
+        assert_eq!(
+            filtered,
+            serde_json::json!([
+                {"obligation": "FR-001-AC-1", "suite": "scan", "symbols": []}
+            ])
         );
     }
 

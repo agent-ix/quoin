@@ -20,6 +20,7 @@
   "quoin-modules": "spec",
   "quoin-quire": "spec",
   "quoin-quire-types": "spec",
+  "quoin-records-mcp": "evidence",
   "quoin-semantic": "spec",
   "quoin-store": "evidence",
   "quoin-suite-trace": "evidence",
