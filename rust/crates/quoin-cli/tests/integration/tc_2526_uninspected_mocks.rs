@@ -204,7 +204,7 @@ fn a_c_suite_is_not_healthy_because_its_tests_were_not_read() {
     assert_eq!(
         checks[0].1,
         "tests of press were not inspected for mocks: press_test::test_press_stops: \
-         tests/press_test.c holds this name and is in a language that is not inspected."
+         its test can be in tests/press_test.c, which is in a language that is not inspected."
     );
     let (strict, exit) = fixture.strict();
     assert_ne!(exit, Some(0));
@@ -213,8 +213,8 @@ fn a_c_suite_is_not_healthy_because_its_tests_were_not_read() {
 
     let expected = "\n  injections: 0\n  tests inspected: 0 of 1\n  NOT INSPECTED: 1 test(s). The \
                     audit reports their mocked-confirmation check as not evaluated.\n  - \
-                    press_test::test_press_stops: tests/press_test.c holds this name and is in a \
-                    language that is not inspected";
+                    press_test::test_press_stops: its test can be in tests/press_test.c, which is \
+                    in a language that is not inspected";
     assert!(text.trim_end().ends_with(expected), "{text}");
 }
 

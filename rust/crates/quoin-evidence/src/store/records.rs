@@ -26,7 +26,7 @@ use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
     FindingRecord, FuzzCrashEvidence, FuzzMetric, InspectedTests, MockInspectionRecord, RunRecord,
-    STORE_SCHEMA_VERSION, SecurityTestEvidence, qualified_spec_reference,
+    STORE_SCHEMA_VERSION, SecurityTestEvidence, UninspectedReason, qualified_spec_reference,
 };
 
 /// What the store orders records by: the caller's timestamp, then the file name.
@@ -466,7 +466,14 @@ fn inspected_tests(tests: &InspectedTests) -> Result<(), EvidenceError> {
             ));
         }
         if let Some(path) = test.path.as_deref() {
-            repository_path(label, &format!("{field}.path"), path)?;
+            let field = format!("{field}.path");
+            match test.reason {
+                // As the result recorded it, when it matches no file.
+                UninspectedReason::LanguageNotRead
+                | UninspectedReason::FileNotRead
+                | UninspectedReason::PathOutsideRepository => text(label, &field, path)?,
+                _ => repository_path(label, &field, path)?,
+            }
         }
         if tests.inspected.binary_search(&test.symbol).is_ok() {
             return Err(invalid(

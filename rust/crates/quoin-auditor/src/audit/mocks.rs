@@ -12,8 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
 use quoin_combinatorial::js;
+use quoin_evidence::SymbolId;
 pub use quoin_evidence::mock_inspection::same_test_symbol;
-use quoin_evidence::types::{Binding, MockInjection, SuiteUninspected, UninspectedTest};
+use quoin_evidence::types::{Binding, MockInjection, RunRecord, SuiteUninspected, UninspectedTest};
 use quoin_finding_types::UnevaluatedCheck;
 use quoin_quire_types::Obligation;
 
@@ -175,12 +176,15 @@ fn injects_the_subject(identifier: &str, subject: &BTreeSet<String>) -> bool {
 ///
 /// One entry per binding that has one, in binding order — the retained
 /// `for…of` over the sorted bindings, keeping the FIRST injection that
-/// qualifies for each.
+/// qualifies for each. An injection under the name of one result of the suite's
+/// run in `runs` is that result's alone.
+#[implements("FR-032-AC-43")]
 #[must_use]
 pub fn mocked_bindings<'a>(
     obligation: &Obligation,
     bindings: &[&Binding],
     injections: &'a [MockInjection],
+    runs: &BTreeMap<&str, &RunRecord>,
 ) -> Vec<&'a MockInjection> {
     if injections.is_empty() {
         return Vec::new();
@@ -190,6 +194,15 @@ pub fn mocked_bindings<'a>(
         return Vec::new();
     }
 
+    let is_of = |symbol: &SymbolId, injection: &MockInjection| {
+        let is_result = || {
+            let run = runs.get(injection.suite.as_str());
+            let mut results = run.iter().flat_map(|run| &run.entries);
+            results.any(|entry| entry.symbol == injection.symbol)
+        };
+        *symbol == injection.symbol
+            || (same_test_symbol(symbol.as_str(), injection.symbol.as_str()) && !is_result())
+    };
     let mut found = Vec::new();
     for binding in bindings {
         let hit = injections
@@ -199,7 +212,7 @@ pub fn mocked_bindings<'a>(
                     && binding
                         .symbols
                         .iter()
-                        .any(|symbol| same_test_symbol(symbol.as_str(), injection.symbol.as_str()))
+                        .any(|symbol| is_of(symbol, injection))
             })
             .find(|injection| {
                 injection

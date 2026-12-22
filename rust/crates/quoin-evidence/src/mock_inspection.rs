@@ -14,20 +14,28 @@
 //! A suite in a language this does not read has no stand-in to find, and that
 //! is no answer. So the inspection compares the tests of the suite's newest run
 //! with the test functions it found, and says which tests it inspected. A test
-//! counts as inspected only when its test function was found; see [`proof`].
+//! counts as inspected only when its own test function was found; see [`proof`].
 
+mod examples;
+mod files;
 mod lexer;
 mod markers;
 mod proof;
+mod rust_path;
+mod title;
+mod tools;
+mod unread;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use ix_trace_rs::implements;
-use regex::Regex;
 
-use self::lexer::Language;
-use self::markers::{TestMarker, test_markers};
-use self::proof::{FileMarkers, Verdict, decide, test_entries};
+use self::files::Files;
+use self::lexer::{Language, Lexed};
+use self::markers::{TestMarker, aliases, pattern, test_markers};
+use self::proof::{Index, State, Verdict, decide};
+use self::rust_path::RustPaths;
+use self::tools::test_entries;
 use crate::error::EvidenceError;
 use crate::ids::{SuiteId, SymbolId};
 use crate::source::EvidenceSource;
@@ -156,13 +164,27 @@ pub struct MockInspection {
     pub tests: InspectedTests,
 }
 
+/// One test function of the repository.
+struct Test {
+    path: String,
+    marker: TestMarker,
+    stand_ins: Vec<StandIn>,
+}
+
+/// One explicit stand-in in a test.
+#[derive(Debug, Clone)]
+struct StandIn {
+    name: String,
+    line: u64,
+}
+
 /// Inspect the repository's test source for explicit stand-in constructors, and
 /// say which tests of the suite's newest run were inspected.
 ///
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the walk or a read fails.
-#[implements("FR-032-AC-16", "FR-032-AC-43")]
+#[implements("FR-032-AC-16")]
 pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
@@ -171,47 +193,113 @@ pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
         .source_files()?
         .into_iter()
         .partition(|path| Language::of(path).is_some());
-    let mut files = FileMarkers::new();
-    // Each stand-in with the start of the test function that holds it.
-    let mut found: Vec<(usize, MockInjection)> = Vec::new();
-    for path in read {
-        let Some(language) = Language::of(&path) else {
-            continue;
-        };
-        let text = source.source_text(&path)?;
-        let markers = test_markers(&text, language);
-        found.extend(stand_ins(&text, &path, &markers, suite));
-        files.insert(path, markers);
-    }
-
+    let mut files = Files::new(source, read.iter().cloned().collect())?;
+    let (tests, paths) = tests_of(source, &read, &mut files)?;
     let run = latest_run(source, suite, &mut Vec::new())?;
     let verdicts = match &run {
-        Some(run) => decide(source, run, &files, &unread)?,
+        Some(run) => {
+            let index = Index::new(&tests, &paths);
+            decide(source, run, &index, &mut files, &unread)?
+        }
         None => Vec::new(),
     };
-    // A stand-in under a name the auditor's exact join does not reach is also
-    // recorded under the name the run gave the test.
-    let mut renamed: Vec<MockInjection> = Vec::new();
-    for verdict in &verdicts {
-        let recorded = verdict.entry.symbol.as_str();
-        for (path, marker) in &verdict.markers {
-            if same_test_symbol(recorded, &marker.symbol) {
-                continue;
-            }
-            let held = found.iter().filter(|(at, injection)| {
-                *at == marker.at && injection.path.as_deref() == Some(*path)
-            });
-            renamed.extend(held.map(|(_, injection)| MockInjection {
-                symbol: verdict.entry.symbol.clone(),
-                ..injection.clone()
-            }));
-        }
-    }
-    let injections = found.into_iter().map(|(_, injection)| injection);
     Ok(MockInspection {
-        injections: merged(injections.chain(renamed)),
+        injections: injections(suite, &tests, run.as_ref(), &verdicts),
         tests: stated(run.as_ref(), &verdicts),
     })
+}
+
+/// Every test function of the files that are read, and the module paths of the
+/// Rust files.
+fn tests_of<S: EvidenceSource + ?Sized>(
+    source: &S,
+    read: &[String],
+    files: &mut Files<'_, S>,
+) -> Result<(Vec<Test>, RustPaths), EvidenceError> {
+    let mut sources: Vec<(&String, Language, String)> = Vec::new();
+    for path in read {
+        if let Some(language) = Language::of(path) {
+            sources.push((path, language, source.source_text(path)?));
+        }
+    }
+    let lexed: Vec<Lexed<'_>> = sources
+        .iter()
+        .map(|(path, language, text)| Lexed::new(text, path, *language))
+        .collect();
+    let mut known = BTreeSet::new();
+    for ((path, language, _), lexed) in sources.iter().zip(&lexed) {
+        if *language == Language::Script {
+            known.extend(aliases(lexed));
+            files.add_config(path, lexed);
+        }
+    }
+    let mut tests = Vec::new();
+    for ((path, language, text), lexed) in sources.iter().zip(&lexed) {
+        let markers = test_markers(lexed, *language, &known);
+        let held = stand_ins(text, &markers);
+        tests.extend(
+            markers
+                .into_iter()
+                .zip(held)
+                .map(|(marker, stand_ins)| Test {
+                    path: (*path).clone(),
+                    marker,
+                    stand_ins,
+                }),
+        );
+    }
+    let rust = sources.iter().zip(&lexed);
+    let rust = rust.filter(|((_, language, _), _)| *language == Language::Rust);
+    let rust = rust.map(|((path, ..), lexed)| (path.as_str(), lexed));
+    let paths = RustPaths::new(rust, &files.packages()?);
+    Ok((tests, paths))
+}
+
+/// The stand-ins to record: of each inspected test under the name the run gave
+/// it, and of a test that no result can be of under the name in the source.
+#[implements("FR-032-AC-43")]
+fn injections(
+    suite: &SuiteId,
+    tests: &[Test],
+    run: Option<&RunRecord>,
+    verdicts: &[Verdict<'_>],
+) -> Vec<MockInjection> {
+    let injection = |symbol: &str, path: &str, stand_in: &StandIn| MockInjection {
+        suite: suite.clone(),
+        symbol: SymbolId::new(symbol),
+        injects: vec![stand_in.name.clone()],
+        path: Some(path.to_owned()),
+        line: Some(stand_in.line),
+    };
+    let mut found: Vec<MockInjection> = Vec::new();
+    let mut recorded: HashSet<(&str, u64)> = HashSet::new();
+    for verdict in verdicts {
+        if let State::Inspected(stand_ins) = &verdict.state {
+            let symbol = verdict.entry.symbol.as_str();
+            for (path, stand_in) in stand_ins {
+                recorded.insert((path, stand_in.line));
+                found.push(injection(symbol, path, stand_in));
+            }
+        }
+    }
+    // Every name that `same_test_symbol` can join with a result of the run.
+    let mut joined: HashSet<&str> = HashSet::new();
+    for entry in run.iter().flat_map(|run| &run.entries) {
+        let symbol = entry.symbol.as_str();
+        joined.insert(symbol);
+        let ends = symbol.match_indices("::");
+        joined.extend(ends.filter_map(|(at, _)| symbol.get(at + 2..)));
+    }
+    for test in tests {
+        let symbol = test.marker.symbol.as_str();
+        let mut ends = symbol.rsplit("::");
+        if !joined.contains(symbol) && !ends.any(|end| joined.contains(end)) {
+            let held = test.stand_ins.iter();
+            let held = held.filter(|held| !recorded.contains(&(test.path.as_str(), held.line)));
+            found.extend(held.map(|stand_in| injection(symbol, &test.path, stand_in)));
+        }
+    }
+    merged(found.into_iter())
 }
 
 /// The statement a record carries. A symbol with several results is inspected
@@ -220,7 +308,7 @@ pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
 fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
     let mut not_inspected: BTreeMap<&SymbolId, UninspectedTest> = BTreeMap::new();
     for verdict in verdicts {
-        if let Some((reason, path)) = &verdict.unread {
+        if let State::NotInspected(reason, path) = &verdict.state {
             let symbol = &verdict.entry.symbol;
             not_inspected
                 .entry(symbol)
@@ -239,34 +327,41 @@ fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
     }
 }
 
-/// The explicit stand-ins inside one file's test functions.
-fn stand_ins(
-    text: &str,
-    path: &str,
-    markers: &[TestMarker],
-    suite: &SuiteId,
-) -> Vec<(usize, MockInjection)> {
+/// The stand-ins inside each of one file's test functions.
+fn stand_ins(text: &str, markers: &[TestMarker]) -> Vec<Vec<StandIn>> {
+    let mut held = vec![Vec::new(); markers.len()];
     if markers.is_empty() {
-        return Vec::new();
+        return held;
     }
-    call_regex()
-        .captures_iter(text)
-        .filter_map(|capture| {
-            let (whole, identifier) = (capture.get(0)?, capture.get(1)?);
-            if !looks_like_stand_in(identifier.as_str()) {
-                return None;
-            }
-            let marker = nearest_marker(markers, whole.start())?;
-            let injection = MockInjection {
-                suite: suite.clone(),
-                symbol: SymbolId::new(marker.symbol.clone()),
-                injects: vec![identifier.as_str().to_owned()],
-                path: Some(path.to_owned()),
-                line: Some(line_of(text, whole.start())),
-            };
-            Some((marker.at, injection))
-        })
-        .collect()
+    let mut line = 1;
+    let mut counted = 0;
+    for (at, name) in stand_in_names(text) {
+        let between = text.get(counted..at).unwrap_or("");
+        line += between
+            .bytes()
+            .map(|byte| u64::from(byte == b'\n'))
+            .sum::<u64>();
+        counted = at;
+        // The innermost test that holds it.
+        let before = markers.partition_point(|marker| marker.at <= at);
+        let mut around = markers.iter().zip(&mut held).take(before).rev();
+        let around = around.find(|(marker, _)| marker.end.is_some_and(|end| at <= end));
+        if let Some((_, held)) = around {
+            held.push(StandIn {
+                name: name.to_owned(),
+                line,
+            });
+        }
+    }
+    held
+}
+
+/// Each call of an explicit stand-in in `text`, with its offset.
+fn stand_in_names(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let calls = CALL.captures_iter(text);
+    let calls =
+        calls.filter_map(|capture| Some((capture.get(0)?.start(), capture.get(1)?.as_str())));
+    calls.filter(|(_, identifier)| looks_like_stand_in(identifier))
 }
 
 /// Merge the stand-ins of one line and symbol, and sort them.
@@ -307,35 +402,11 @@ fn merged(found: impl Iterator<Item = MockInjection>) -> Vec<MockInjection> {
     out
 }
 
-/// A qualified call: a capitalized type, one or more `::`/`.` segments, `(`.
-fn call_regex() -> Regex {
-    #[expect(
-        clippy::expect_used,
-        reason = "a literal pattern that fails to compile is a build-time defect, not a runtime condition, and the test below exercises it"
-    )]
-    Regex::new(r"\b([A-Z][A-Za-z0-9_]*(?:(?:::|\.)[A-Za-z_][A-Za-z0-9_]*)+)\s*\(")
-        .expect("the call pattern is a literal")
-}
-
-/// The 1-based line an offset falls on.
-fn line_of(text: &str, at: usize) -> u64 {
-    let prefix = text.get(..at).unwrap_or(text);
-    u64::try_from(prefix.matches('\n').count() + 1).unwrap_or(u64::MAX)
-}
-
-/// The innermost test span containing an offset, or `None` outside every test.
-fn nearest_marker(markers: &[TestMarker], at: usize) -> Option<&TestMarker> {
-    let mut found = None;
-    for marker in markers {
-        if marker.at > at {
-            break;
-        }
-        if at <= marker.end {
-            found = Some(marker);
-        }
-    }
-    found
-}
+// A qualified call: a capitalized type, one or more `::`/`.` segments, `(`.
+pattern!(
+    CALL,
+    r"\b([A-Z][A-Za-z0-9_]*(?:(?:::|\.)[A-Za-z_][A-Za-z0-9_]*)+)\s*\("
+);
 
 /// Whether an identifier declares itself a stand-in.
 ///

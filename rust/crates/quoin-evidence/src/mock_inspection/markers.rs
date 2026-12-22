@@ -1,128 +1,131 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The test functions of one source file, and the names a runner gives them.
+//! The test functions of one source file, with the modules, classes and groups
+//! around them.
+
+use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use regex::Regex;
 
-use super::lexer::{Language, closing, python_body_end, skip_trivia, string_end};
+use super::lexer::{Language, Lexed};
+use super::title::Title;
 
 /// One test function's span in a source file.
 #[derive(Debug, Clone)]
 pub(super) struct TestMarker {
     pub(super) at: usize,
-    pub(super) end: usize,
+    /// Where it ends, when that can be determined.
+    pub(super) end: Option<usize>,
     /// The name as the source writes it.
     pub(super) symbol: String,
-    naming: Naming,
+    pub(super) form: Form,
 }
 
-/// How a runner's name relates to the name in the source.
+/// What a runner builds a test's name from, by language.
 #[derive(Debug, Clone)]
-enum Naming {
-    /// A Rust function; `cases` when its attribute makes a module of cases.
-    Rust { cases: bool },
-    /// A Python function; `expanded` when the file uses a library that numbers
-    /// the copies of a parameterized test.
-    Python { expanded: bool },
-    /// A title written out in full.
-    Title,
-    /// A title with parts that only a run knows.
-    Template(Regex),
-    /// A title of which the source shows nothing.
-    Unknown,
+pub(super) enum Form {
+    /// `cases` when an attribute makes a module of cases of the function.
+    Rust { cases: bool, modules: Vec<String> },
+    /// `expanded` when the file uses a library that numbers the copies of a
+    /// parameterized test.
+    Python {
+        expanded: bool,
+        classes: Vec<String>,
+    },
+    /// The title, after those of the groups around it.
+    Script { titles: Vec<Title> },
 }
 
-fn literal(pattern: &str) -> Regex {
-    #[expect(
-        clippy::expect_used,
-        reason = "a literal pattern that fails to compile is a build-time defect, and the tests below exercise each one"
-    )]
-    Regex::new(pattern).expect("the pattern is a literal")
-}
-
-/// One space for every run of white space, as an XML attribute reads.
-pub(super) fn collapse(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Whether `recorded` is `title`, or ends with it after a separator.
-fn ends_with_title(recorded: &str, title: &str) -> bool {
-    !title.is_empty()
-        && recorded
-            .strip_suffix(title)
-            .is_some_and(|before| !before.ends_with(char::is_alphanumeric))
-}
-
-impl TestMarker {
-    /// Whether a result recorded under `recorded` is a result of this test.
-    ///
-    /// `in_file` says that the result names this marker's file, which is the
-    /// only proof there is for a title that the source does not show.
-    #[implements("FR-032-AC-36")]
-    pub(super) fn is_named_by(&self, recorded: &str, in_file: bool) -> bool {
-        match &self.naming {
-            Naming::Rust { cases } => {
-                let mut segments = recorded.rsplit("::");
-                segments.next() == Some(&self.symbol)
-                    || (*cases && segments.any(|segment| segment == self.symbol))
-            }
-            Naming::Python { expanded } => {
-                let function = python_function(recorded);
-                function == self.symbol
-                    || (*expanded
-                        && function
-                            .strip_prefix(self.symbol.as_str())
-                            .and_then(|rest| rest.strip_prefix('_'))
-                            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())))
-            }
-            Naming::Title => ends_with_title(recorded, &self.symbol),
-            Naming::Template(pattern) => pattern.is_match(recorded),
-            Naming::Unknown => in_file,
-        }
-    }
-
-    /// How much of the name the source shows, to prefer the closest match.
-    pub(super) fn known_length(&self) -> usize {
-        match self.naming {
-            Naming::Unknown => 0,
-            Naming::Template(_) => 1,
-            _ => self.symbol.len() + 1,
-        }
-    }
-}
-
-/// The function part of a pytest or unittest name: no parameter id, no module
-/// and no class.
-pub(super) fn python_function(recorded: &str) -> &str {
-    let head = match recorded.split_once('[') {
-        Some((head, _)) if recorded.ends_with(']') => head,
-        _ => recorded,
+/// A pattern that is compiled once. It is a literal, and the tests exercise each.
+macro_rules! pattern {
+    ($name:ident, $pattern:literal) => {
+        static $name: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new($pattern).expect("the pattern is a literal")
+        });
     };
-    head.rsplit([':', '.']).next().unwrap_or(head)
 }
+pub(super) use pattern;
 
-/// Every test function in one file, ordered by position.
-pub(super) fn test_markers(text: &str, language: Language) -> Vec<TestMarker> {
+/// Every test function in one file, ordered by position. `aliases` are the
+/// names that `extend(…)` gave the test function of the repository's scripts.
+pub(super) fn test_markers(
+    source: &Lexed<'_>,
+    language: Language,
+    aliases: &BTreeSet<String>,
+) -> Vec<TestMarker> {
     let mut markers = match language {
-        Language::Rust => rust_markers(text),
-        Language::Python => python_markers(text),
-        Language::Script => script_markers(text),
+        Language::Rust => rust_markers(source),
+        Language::Python => python_markers(source),
+        Language::Script => script_markers(source, aliases),
     };
     markers.sort_by_key(|marker| marker.at);
     markers
 }
 
+/// A module, class or group, and where it ends. One without a known end
+/// encloses what follows: the lexer saw no end up to where it lost track.
+struct Scope<T> {
+    at: usize,
+    end: Option<usize>,
+    name: T,
+}
+
+/// The names around each of the ascending `offsets`, outermost first.
+fn enclosing<T: Clone>(
+    mut scopes: Vec<Scope<T>>,
+    offsets: impl Iterator<Item = usize>,
+) -> Vec<Vec<T>> {
+    scopes.sort_by_key(|scope| scope.at);
+    let mut coming = scopes.iter().peekable();
+    let mut open: Vec<&Scope<T>> = Vec::new();
+    offsets
+        .map(|offset| {
+            while let Some(scope) = coming.next_if(|scope| scope.at < offset) {
+                open.push(scope);
+            }
+            open.retain(|scope| scope.end.is_none_or(|end| end >= offset));
+            open.iter().map(|scope| scope.name.clone()).collect()
+        })
+        .collect()
+}
+
+pattern!(RUST_ATTRIBUTE, r"#\s*\[\s*((?:\w+\s*::\s*)*\w+)");
+pattern!(
+    RUST_FUNCTION,
+    r#"^(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern(?:\s+"[^"]*")?)\s+)*fn\s+(?:r#)?(\w+)"#
+);
+pattern!(RUST_MODULE, r"\bmod\s+(?:r#)?(\w+)\s*\{");
+
+/// The inline modules around each of the ascending `offsets`, outermost first.
+pub(super) fn rust_modules(
+    source: &Lexed<'_>,
+    offsets: impl Iterator<Item = usize>,
+) -> Vec<Vec<String>> {
+    let modules = RUST_MODULE.captures_iter(&source.code);
+    let modules = modules.filter_map(|module| {
+        let (whole, name) = (module.get(0)?, module.get(1)?);
+        Some(Scope {
+            at: whole.start(),
+            end: source.closing(whole.end() - 1),
+            name: name.as_str().to_owned(),
+        })
+    });
+    enclosing(modules.collect(), offsets)
+}
+
 /// Rust: a function under an attribute whose path names a test.
-fn rust_markers(text: &str) -> Vec<TestMarker> {
-    let attribute = literal(r"#\s*\[\s*((?:\w+\s*::\s*)*\w+)");
-    let function = literal(
-        r#"^(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern(?:\s+"[^"]*")?)\s+)*fn\s+(?:r#)?(\w+)"#,
-    );
-    let mut markers: Vec<TestMarker> = Vec::new();
-    for found in attribute.captures_iter(text) {
-        let (Some(whole), Some(path)) = (found.get(0), found.get(1)) else {
+fn rust_markers(source: &Lexed<'_>) -> Vec<TestMarker> {
+    struct Found {
+        at: usize,
+        name_at: usize,
+        name: String,
+        cases: bool,
+    }
+    let mut found: Vec<Found> = Vec::new();
+    for attribute in RUST_ATTRIBUTE.captures_iter(&source.code) {
+        let (Some(whole), Some(path)) = (attribute.get(0), attribute.get(1)) else {
             continue;
         };
         let name = path.as_str().rsplit(':').next().unwrap_or("").trim();
@@ -132,212 +135,221 @@ fn rust_markers(text: &str) -> Vec<TestMarker> {
         }
         // Past this attribute and every other one, to the item they sit on.
         let mut at = whole.start();
-        while text.get(at..).is_some_and(|rest| rest.starts_with('#')) {
-            let open = text.get(at..).and_then(|rest| rest.find('['));
-            let Some(open) = open.map(|offset| at + offset) else {
+        while source.code_from(at).starts_with('#') {
+            let open = source.code_from(at).find('[').map(|offset| at + offset);
+            let Some(close) = open.and_then(|open| source.closing(open)) else {
                 break;
             };
-            at = skip_trivia(
-                text,
-                closing(text, open, Language::Rust) + 1,
-                Language::Rust,
-            );
+            at = source.next_code(close + 1);
         }
-        let item = text.get(at..).unwrap_or("");
-        let Some(name) = function.captures(item).and_then(|found| found.get(1)) else {
+        let function = RUST_FUNCTION.captures(source.code_from(at));
+        let Some(name) = function.and_then(|function| function.get(1)) else {
             continue;
         };
-        let after = at + name.end();
-        if let Some(known) = markers
-            .iter_mut()
-            .rev()
-            .find(|marker| marker.at <= at && at < marker.end)
-        {
+        let name_at = at + name.start();
+        match found.last_mut() {
             // A second test attribute on a function already found.
-            if known.symbol == name.as_str()
-                && let Naming::Rust { cases: known } = &mut known.naming
-            {
-                *known |= cases;
-                continue;
-            }
+            Some(known) if known.name_at == name_at => known.cases |= cases,
+            _ => found.push(Found {
+                at: whole.start(),
+                name_at,
+                name: name.as_str().to_owned(),
+                cases,
+            }),
         }
-        let open = text.get(after..).and_then(|rest| rest.find('{'));
-        markers.push(TestMarker {
-            at: whole.start(),
-            end: open.map_or(after, |open| closing(text, after + open, Language::Rust)),
-            symbol: name.as_str().to_owned(),
-            naming: Naming::Rust { cases },
-        });
     }
-    markers
-}
-
-/// Python: a function or method whose name starts with `test`.
-fn python_markers(text: &str) -> Vec<TestMarker> {
-    let expanded = text.contains("parameterized") || text.contains("ddt");
-    literal(r"(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+(test\w*)\s*[(\[]")
-        .captures_iter(text)
-        .filter_map(|found| {
-            let (whole, name) = (found.get(0)?, found.get(1)?);
-            let signature = closing(text, whole.end() - 1, Language::Python);
-            Some(TestMarker {
-                at: name.start(),
-                end: python_body_end(text, name.start(), signature + 1),
-                symbol: name.as_str().to_owned(),
-                naming: Naming::Python { expanded },
-            })
+    let modules = rust_modules(source, found.iter().map(|found| found.at));
+    let found = found.into_iter().zip(modules);
+    found
+        .map(|(found, modules)| {
+            let open = source.code_from(found.name_at).find('{');
+            TestMarker {
+                at: found.at,
+                end: open.and_then(|open| source.closing(found.name_at + open)),
+                symbol: found.name,
+                form: Form::Rust {
+                    cases: found.cases,
+                    modules,
+                },
+            }
         })
         .collect()
 }
 
+pattern!(
+    PYTHON_TEST,
+    r"(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+(test\w*)\s*[(\[]"
+);
+pattern!(PYTHON_CLASS, r"(?m)^[ \t]*class[ \t]+(\w+)");
+
+/// Python: a function or method whose name starts with `test`.
+fn python_markers(source: &Lexed<'_>) -> Vec<TestMarker> {
+    let expanded = source.text.contains("parameterized") || source.text.contains("ddt");
+    let named = |pattern: &Regex| -> Vec<Scope<String>> {
+        pattern
+            .captures_iter(&source.code)
+            .filter_map(|found| {
+                let (whole, name) = (found.get(0)?, found.get(1)?);
+                Some(Scope {
+                    at: name.start(),
+                    end: source.python_body_end(name.start(), whole.end()),
+                    name: name.as_str().to_owned(),
+                })
+            })
+            .collect()
+    };
+    let tests = named(&PYTHON_TEST);
+    let classes = enclosing(named(&PYTHON_CLASS), tests.iter().map(|test| test.at));
+    let tests = tests.into_iter().zip(classes);
+    tests
+        .map(|(test, classes)| TestMarker {
+            at: test.at,
+            end: test.end,
+            symbol: test.name,
+            form: Form::Python { expanded, classes },
+        })
+        .collect()
+}
+
+pattern!(
+    SCRIPT_CALL,
+    r"([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*[(<`]"
+);
+pattern!(SCRIPT_FUNCTION, r"\bfunction\s+(test\w*)\s*\(");
+pattern!(
+    SCRIPT_ALIAS,
+    r"\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]+)?=\s*[\w$.]+\.\s*extend\s*[(<]"
+);
+
+/// The names that this file gives a test function made by `extend(…)`.
+pub(super) fn aliases(source: &Lexed<'_>) -> impl Iterator<Item = String> {
+    SCRIPT_ALIAS
+        .captures_iter(&source.code)
+        .filter_map(|found| Some(found.get(1)?.as_str().to_owned()))
+}
+
 /// JavaScript and TypeScript: a call that registers a test, or a function whose
 /// name starts with `test`.
-fn script_markers(text: &str) -> Vec<TestMarker> {
-    const SCRIPT: Language = Language::Script;
-    let call = literal(r"\b(?:test|it|specify|fit|xit|xtest)((?:\s*\.\s*\w+)*)\s*[(<`]");
-    let mut markers: Vec<TestMarker> = call
-        .captures_iter(text)
-        .filter_map(|found| {
-            let (whole, chain) = (found.get(0)?, found.get(1)?.as_str());
-            if is_foreign_member(text.get(..whole.start())?) {
-                return None;
-            }
-            let member = chain.rsplit('.').next().unwrap_or("").trim();
-            if matches!(
-                member,
-                "describe"
-                    | "step"
-                    | "use"
-                    | "extend"
-                    | "beforeEach"
-                    | "afterEach"
-                    | "beforeAll"
-                    | "afterAll"
-            ) {
-                return None;
-            }
-            let mut open = whole.end() - 1;
-            if text.get(open..)?.starts_with('<') {
-                open = skip_trivia(text, closing(text, open, SCRIPT) + 1, SCRIPT);
-            }
-            // `each(table)`, `each` with a tagged table, and `skipIf(condition)`
-            // return the function that registers the test.
-            let is_table = matches!(member, "each" | "for");
-            if is_table || matches!(member, "skipIf" | "runIf") {
-                let end = if text.get(open..)?.starts_with('`') {
-                    string_end(text, open, SCRIPT)
-                } else {
-                    closing(text, open, SCRIPT)
-                };
-                open = skip_trivia(text, end + 1, SCRIPT);
-            }
-            if !text.get(open..)?.starts_with('(') {
-                return None;
-            }
-            let end = closing(text, open, SCRIPT);
-            let title = skip_trivia(text, open + 1, SCRIPT);
-            let (symbol, naming) = title_at(text, title, end, is_table)?;
-            Some(TestMarker {
-                at: whole.start(),
-                end,
-                symbol,
-                naming,
-            })
-        })
-        .collect();
-    let function = literal(r"\bfunction\s+(test\w*)\s*\(");
-    markers.extend(function.captures_iter(text).filter_map(|found| {
-        let (whole, name) = (found.get(0)?, found.get(1)?);
-        let body = text.get(whole.end()..)?.find('{')? + whole.end();
-        Some(TestMarker {
-            at: whole.start(),
-            end: closing(text, body, SCRIPT),
-            symbol: name.as_str().to_owned(),
-            naming: Naming::Title,
-        })
-    }));
-    markers
-}
-
-/// Whether the text before a name makes it a member of something that registers
-/// no test, such as `pattern.test(value)`.
-fn is_foreign_member(before: &str) -> bool {
-    before.trim_end().strip_suffix('.').is_some_and(|owner| {
-        !["Deno", "t", "test", "it"].iter().any(|known| {
-            owner
-                .trim_end()
-                .strip_suffix(known)
-                .is_some_and(|rest| !rest.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
-        })
-    })
-}
-
-/// The title that starts at `at`, inside a call that ends at `end`.
-fn title_at(text: &str, at: usize, end: usize, is_table: bool) -> Option<(String, Naming)> {
-    let quote = text.get(at..)?.chars().next()?;
-    if !matches!(quote, '"' | '\'' | '`') {
-        // Not a literal. Only a call that also passes a function registers a
-        // test; `test(value)` is an ordinary call.
-        let arguments = text.get(at..end)?;
-        let title = arguments.split(',').next()?.trim();
-        let registers = arguments.contains("=>") || arguments.contains("function");
-        return registers.then(|| (collapse(title), Naming::Unknown));
-    }
-    let close = string_end(text, at, Language::Script);
-    let written = text.get(at + 1..close)?;
-    let after = skip_trivia(text, close + 1, Language::Script);
-    let is_joined = !matches!(text.get(after..)?.chars().next(), Some(',' | ')'));
-    let title = collapse(&unescape(written));
-    if title.is_empty() {
-        return None;
-    }
-    let mut holes = String::from(r"\$\{[^}]*\}");
-    if quote != '`' {
-        holes.clear();
-    }
-    if is_table {
-        if !holes.is_empty() {
-            holes.push('|');
-        }
-        holes.push_str(r"%[A-Za-z#$%]|\$[\w.#]+");
-    }
-    let mut known: Vec<&str> = if holes.is_empty() {
-        vec![title.as_str()]
-    } else {
-        literal(&holes).split(&title).collect()
-    };
-    if is_joined {
-        known.push("");
-    }
-    let naming = if known.len() == 1 {
-        Naming::Title
-    } else if known
-        .iter()
-        .any(|part| part.contains(char::is_alphanumeric))
-    {
-        let parts: Vec<String> = known.into_iter().map(regex::escape).collect();
-        let pattern = format!(r"(?s)(?:^|[^\p{{L}}\p{{N}}]){}$", parts.join(".*"));
-        Naming::Template(Regex::new(&pattern).ok()?)
-    } else {
-        Naming::Unknown
-    };
-    Some((title, naming))
-}
-
-/// A string literal's text, with its escapes resolved as far as a title needs.
-fn unescape(written: &str) -> String {
-    let mut out = String::new();
-    let mut characters = written.chars();
-    while let Some(character) = characters.next() {
-        if character != '\\' {
-            out.push(character);
+fn script_markers(source: &Lexed<'_>, aliases: &BTreeSet<String>) -> Vec<TestMarker> {
+    let mut groups: Vec<Scope<Title>> = Vec::new();
+    let mut tests: Vec<Scope<(Title, String)>> = Vec::new();
+    for found in SCRIPT_CALL.captures_iter(&source.code) {
+        let Some(name) = found.get(1) else { continue };
+        let Some(call) = Registration::at(source, name.start(), name.as_str(), aliases) else {
             continue;
-        }
-        match characters.next() {
-            Some('n' | 't' | 'r') => out.push(' '),
-            Some(escaped) => out.push(escaped),
-            None => {}
+        };
+        let Some(title) = Title::of_call(source, call.open, call.is_table) else {
+            continue;
+        };
+        let (at, end) = (name.start(), source.closing(call.open));
+        if call.is_group {
+            let name = title.0;
+            groups.push(Scope { at, end, name });
+        } else {
+            tests.push(Scope {
+                at,
+                end,
+                name: title,
+            });
         }
     }
-    out
+    for found in SCRIPT_FUNCTION.captures_iter(&source.code) {
+        let (Some(whole), Some(name)) = (found.get(0), found.get(1)) else {
+            continue;
+        };
+        let body = source.closing(whole.end() - 1).and_then(|close| {
+            let body = source.code_from(close).find('{')?;
+            source.closing(close + body)
+        });
+        tests.push(Scope {
+            at: whole.start(),
+            end: body,
+            name: (Title::literal(name.as_str()), name.as_str().to_owned()),
+        });
+    }
+    tests.sort_by_key(|test| test.at);
+    let groups = enclosing(groups, tests.iter().map(|test| test.at));
+    let tests = tests.into_iter().zip(groups);
+    tests
+        .map(|(test, mut titles)| {
+            let (title, symbol) = test.name;
+            titles.push(title);
+            TestMarker {
+                at: test.at,
+                end: test.end,
+                symbol,
+                form: Form::Script { titles },
+            }
+        })
+        .collect()
+}
+
+/// A call that registers a test or a group of tests.
+struct Registration {
+    is_group: bool,
+    /// The title has placeholders that a table fills in.
+    is_table: bool,
+    /// The bracket before the title.
+    open: usize,
+}
+
+impl Registration {
+    /// Read `it.only(`, `test.skipIf(slow).each(rows)(` and their kin.
+    #[implements("FR-032-AC-36")]
+    fn at(
+        source: &Lexed<'_>,
+        start: usize,
+        name: &str,
+        aliases: &BTreeSet<String>,
+    ) -> Option<Self> {
+        let before = source.code.get(..start)?.trim_end();
+        if before.ends_with('.') {
+            // A member of something else, such as `pattern.test(value)`.
+            return None;
+        }
+        let mut is_group = matches!(
+            name,
+            "describe" | "context" | "suite" | "fdescribe" | "xdescribe"
+        );
+        let mut is_owner = matches!(name, "Deno" | "QUnit" | "t");
+        let is_test = matches!(name, "test" | "it" | "specify" | "fit" | "xit" | "xtest");
+        if !(is_group || is_owner || is_test || aliases.contains(name)) {
+            return None;
+        }
+        let mut is_table = false;
+        let mut at = source.next_code(start + name.len());
+        while source.code_from(at).starts_with('.') {
+            at = source.next_code(at + 1);
+            let rest = source.code_from(at);
+            let length = rest.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$')));
+            let member = rest.get(..length?)?;
+            at = source.next_code(at + member.len());
+            match member {
+                "test" => is_owner = false,
+                "describe" => is_group = true,
+                "after" | "afterAll" | "afterEach" | "before" | "beforeAll" | "beforeEach"
+                | "configure" | "extend" | "step" | "use" => return None,
+                // These return the function that registers the test.
+                "each" | "for" | "runIf" | "skipIf" => {
+                    is_table |= matches!(member, "each" | "for");
+                    at = Self::past_type_arguments(source, at)?;
+                    at = source.next_code(source.closing(at)? + 1);
+                }
+                _ => {}
+            }
+        }
+        let open = Self::past_type_arguments(source, at)?;
+        (!is_owner && source.code_from(open).starts_with('(')).then_some(Self {
+            is_group,
+            is_table,
+            open,
+        })
+    }
+
+    fn past_type_arguments(source: &Lexed<'_>, at: usize) -> Option<usize> {
+        if !source.code_from(at).starts_with('<') {
+            return Some(at);
+        }
+        Some(source.next_code(source.type_arguments_end(at)? + 1))
+    }
 }

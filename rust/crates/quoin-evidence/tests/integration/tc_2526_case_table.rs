@@ -109,6 +109,66 @@ const CASES: &[Case] = &[
         ],
     },
     Case {
+        what: "nextest: a module declared with a path",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            ("tests/line/main.rs", "mod belt;\n"),
+            (
+                "tests/line/belt.rs",
+                "#[path = \"../common/mod.rs\"]\n#[allow(dead_code)]\nmod shared;\n",
+            ),
+            (
+                "tests/common/mod.rs",
+                "mod guard;\n#[test]\nfn stops() {}\n",
+            ),
+            (
+                "tests/common/guard.rs",
+                "mod tests { #[test] fn opens() { Guard::mock(); } }\n",
+            ),
+        ],
+        results: &[
+            ("press-line::line::belt::shared::stops", None, "inspected"),
+            (
+                "press-line::line::belt::shared::guard::tests::opens",
+                None,
+                "mock",
+            ),
+            (
+                "press-line::line::other::shared::stops",
+                None,
+                "no-test-found",
+            ),
+        ],
+    },
+    Case {
+        what: "nextest: an included file, and modules below a file with a path",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            ("src/lib.rs", "mod belt;\n"),
+            (
+                "src/belt.rs",
+                "mod tests {\n    include!(\"belt/open.rs\");\n}\n\
+                 mod whole {\n    include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/parts/whole.rs\"));\n}\n\
+                 #[path = \"parts/drive_all.rs\"]\nmod drive;\n",
+            ),
+            ("src/belt/open.rs", RUST_CLEAN),
+            ("parts/whole.rs", "#[test]\nfn fits() {}\n"),
+            ("src/parts/drive_all.rs", "mod gear;\n"),
+            (
+                "src/parts/gear.rs",
+                "#[test]\nfn turns() { Gear::mock(); }\n",
+            ),
+        ],
+        results: &[
+            ("press-line::belt::tests::stops", None, "inspected"),
+            ("press-line::belt::drive::gear::turns", None, "mock"),
+            ("press-line::belt::whole::fits", None, "inspected"),
+            ("press-line::belt::other::stops", None, "no-test-found"),
+        ],
+    },
+    Case {
         what: "several tests fit and one has a mock",
         tool: ("pytest 8.3.2", None),
         files: &[
@@ -214,6 +274,8 @@ const CASES: &[Case] = &[
             ("src/lib.rs - (line 1)", None, "inspected"),
             ("src/lib.rs - alarm (line 7)", None, "mock"),
             ("src/lib.rs - alarm (line 6)", None, "no-test-found"),
+            // The line that closes the first example.
+            ("src/lib.rs - (line 3)", None, "no-test-found"),
             ("src/lib.rs - alarm (line 70)", None, "no-test-found"),
             ("src/belt.rs - alarm (line 7)", None, "file-not-read"),
         ],
@@ -569,6 +631,28 @@ const CASES: &[Case] = &[
             ("src/a::test::ts::guard opens", None, "inspected"),
             ("guard opens", None, "no-test-found"),
         ],
+    },
+    Case {
+        what: "limit, pytest: a method that a class inherits",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "class Common:\n    def test_stops(self):\n        pass\n\n\
+             class TestPress(Common):\n    pass\n",
+        )],
+        results: &[("TestPress.test_stops", None, "no-test-found")],
+    },
+    Case {
+        what: "limit, cargo: a test that a macro names",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "macro_rules! t { ($n:ident) => { #[test] fn $n() {} } }\nt!(stops);\n",
+            ),
+        ],
+        results: &[("press-line::stops", None, "no-test-found")],
     },
     // --- Results that are not results of test functions (AC-41).
     Case {

@@ -33,8 +33,17 @@ pub struct MockInjection {
 pub enum UninspectedReason {
     /// The test is, or may be, in a language the inspection does not read.
     LanguageNotRead,
+    /// The result names a file that the inspection did not read.
+    FileNotRead,
+    /// The result names a file outside the repository.
+    PathOutsideRepository,
     /// No file the inspection reads holds a test function of this name.
     NoTestFound,
+    /// Several tests can have this name, and not all of them are without a
+    /// stand-in.
+    SeveralTests,
+    /// The test was found, and where it ends could not be determined.
+    EndNotFound,
     /// The record was written before inspections said which tests they read.
     /// Never stored: a reader says it of such a record.
     NotStated,
@@ -59,7 +68,8 @@ pub struct UninspectedTest {
     pub symbol: SymbolId,
     /// Why.
     pub reason: UninspectedReason,
-    /// The file in the unread language, repo-relative.
+    /// The file that decides it, repo-relative; or the path as the result
+    /// recorded it, when it matches no file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
@@ -76,24 +86,51 @@ impl UninspectedTest {
     }
 }
 
+/// What to do about a path that matches no file.
+const RECORD_PATHS: &str = "record the results with paths relative to the repository or to the \
+                            package folder";
+
 impl std::fmt::Display for UninspectedTest {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}: ", self.symbol)?;
-        match (self.reason, self.path.as_deref()) {
-            (UninspectedReason::LanguageNotRead, Some(path)) => write!(
-                formatter,
-                "{path} holds this name and is in a language that is not inspected"
-            ),
-            (UninspectedReason::LanguageNotRead, None) => {
-                formatter.write_str("its file is in a language that is not inspected")
+        let path = self.path.as_deref();
+        let file = path.unwrap_or("the file that the result names");
+        match self.reason {
+            UninspectedReason::LanguageNotRead => match path {
+                Some(path) => write!(
+                    formatter,
+                    "its test can be in {path}, which is in a language that is not inspected"
+                ),
+                None => formatter.write_str("its tests are in a language that is not inspected"),
+            },
+            UninspectedReason::FileNotRead => {
+                write!(formatter, "{file} was not read; {RECORD_PATHS}")
             }
-            (UninspectedReason::NoTestFound, _) => formatter.write_str(
+            UninspectedReason::PathOutsideRepository => {
+                write!(
+                    formatter,
+                    "{file} is outside this repository; {RECORD_PATHS}"
+                )
+            }
+            UninspectedReason::NoTestFound => formatter.write_str(
                 "no Rust, Python, JavaScript or TypeScript test function of this name was found",
             ),
-            (UninspectedReason::NotStated, _) => {
+            UninspectedReason::SeveralTests => match path {
+                Some(path) => write!(
+                    formatter,
+                    "several tests can have this name: {path} is in a folder that is not read"
+                ),
+                None => formatter
+                    .write_str("several tests have this name, and one or more use a stand-in"),
+            },
+            UninspectedReason::EndNotFound => write!(
+                formatter,
+                "where its test ends in {file} could not be determined"
+            ),
+            UninspectedReason::NotStated => {
                 formatter.write_str("the inspection record does not say which tests it read")
             }
-            (UninspectedReason::NotNamed, _) => {
+            UninspectedReason::NotNamed => {
                 formatter.write_str("the newest run reports it and the inspection does not name it")
             }
         }

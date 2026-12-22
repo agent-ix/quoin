@@ -75,7 +75,12 @@ pub(super) fn run(
     if let Some(check) = uninspected(indexed, obligation, bindings) {
         pass.unevaluated.push(check);
     }
-    let mocked = mocked_bindings(obligation, bindings, indexed.injections);
+    let mocked = mocked_bindings(
+        obligation,
+        bindings,
+        indexed.injections,
+        &indexed.runs_by_suite,
+    );
     // Reported only when EVERY binding is mocked. One suite standing in a
     // dependency while another exercises the real path is ordinary test design.
     if !mocked.is_empty()
