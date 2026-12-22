@@ -94,7 +94,22 @@ pub fn build_router(config: ServerConfig) -> Result<Router, ServerError> {
 }
 
 fn build_oauth_config(config: &ServerConfig) -> Result<OAuthConfig, ServerError> {
-    let passkey_path = config.data_dir.join("passkeys.json");
+    storage::verify_private_directory(&config.data_dir)?;
+    let state_dir = oauth_resource_state_dir(config)?;
+    match std::fs::create_dir(&state_dir) {
+        Ok(()) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o700))
+                    .map_err(|_| ServerError::InsecureDataDirectory(state_dir.clone()))?;
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(ServerError::InsecureDataDirectory(state_dir)),
+    }
+    storage::verify_private_directory(&state_dir)?;
+    let passkey_path = state_dir.join("passkeys.json");
     let origin = canonical_origin(&config.public_url)?;
     OAuthConfig::builder(
         origin,
@@ -111,6 +126,12 @@ fn build_oauth_config(config: &ServerConfig) -> Result<OAuthConfig, ServerError>
     })
     .build()
     .map_err(|error| ServerError::OAuth(error.to_string()))
+}
+
+fn oauth_resource_state_dir(config: &ServerConfig) -> Result<PathBuf, ServerError> {
+    let resource = format!("{}/mcp", canonical_origin(&config.public_url)?);
+    let key = quoin_store::attachment::sha256_hex(resource.as_bytes());
+    Ok(config.data_dir.join(format!("resource-{key}")))
 }
 
 fn build_router_with_stores<T, C, P>(
@@ -439,8 +460,9 @@ pub fn server_description() -> serde_json::Value {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::{
-        AuthCode, Router, ServerConfig, ServerError, build_oauth_config, build_router,
-        build_router_with_stores, create_default_stores, json, server_description, validate_config,
+        AccessTokenEntry, AuthCode, Router, ServerConfig, ServerError, build_oauth_config,
+        build_router, build_router_with_stores, create_default_stores, json,
+        oauth_resource_state_dir, server_description, validate_config,
     };
     use crate::storage::RecordStorage;
     use axum::body::Body;
@@ -521,7 +543,7 @@ mod tests {
         clippy::too_many_lines,
         reason = "in a test, panic is the failure report"
     )]
-    #[trace("FR-274-AC-1", "FR-274-AC-3", "FR-274-AC-4")]
+    #[trace("FR-274-AC-1", "FR-274-AC-3")]
     async fn streams_json_only_and_rejects_legacy_get() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().expect("temporary directory");
@@ -641,7 +663,13 @@ mod tests {
         clippy::too_many_lines,
         reason = "in a test, a panic is the failure report"
     )]
-    #[trace("FR-274-AC-2", "FR-274-AC-5", "FR-274-AC-6")]
+    #[trace(
+        "FR-274-AC-1",
+        "FR-274-AC-2",
+        "FR-274-AC-4",
+        "FR-274-AC-5",
+        "FR-274-AC-6"
+    )]
     async fn routed_tools_read_list_and_idempotently_open_required_record_without_deciding() {
         use std::os::unix::fs::PermissionsExt;
 
@@ -816,6 +844,62 @@ mod tests {
         assert!(validate_config(&config()).is_ok());
     }
 
+    #[tokio::test]
+    #[allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        reason = "a test panic reports the failed resource-isolation assertion"
+    )]
+    #[cfg(unix)]
+    #[trace("FR-274-AC-4")]
+    async fn oauth_tokens_are_loaded_only_from_their_canonical_resource_state() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("OAuth state root");
+        std::fs::set_permissions(temp.path(), std::fs::Permissions::from_mode(0o700))
+            .expect("private OAuth state root");
+        let mut first = config();
+        first.data_dir = temp.path().to_path_buf();
+        let first_state = oauth_resource_state_dir(&first).expect("first resource state");
+        let first_oauth = build_oauth_config(&first).expect("first OAuth config");
+        let (first_tokens, _, _) = create_default_stores(&first_oauth);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("current time")
+            .as_secs();
+        first_tokens
+            .store_access_token(
+                "resource-bound-token".to_owned(),
+                AccessTokenEntry::new("client".to_owned(), now, 3600, String::new()),
+            )
+            .await
+            .expect("persist first resource token");
+        let (reloaded_first_tokens, _, _) = create_default_stores(&first_oauth);
+        assert!(
+            reloaded_first_tokens
+                .get_access_token("resource-bound-token")
+                .await
+                .expect("reload token from first resource store")
+                .is_some()
+        );
+
+        let mut second = first;
+        second.public_url = "https://other.example.test/".to_owned();
+        let second_state = oauth_resource_state_dir(&second).expect("second resource state");
+        let second_oauth = build_oauth_config(&second).expect("second OAuth config");
+        let (second_tokens, _, _) = create_default_stores(&second_oauth);
+        assert_ne!(first_state, second_state);
+        assert!(
+            second_tokens
+                .get_access_token("resource-bound-token")
+                .await
+                .expect("look up token in second resource store")
+                .is_none()
+        );
+    }
+
     #[test]
     #[allow(
         clippy::unwrap_used,
@@ -846,6 +930,7 @@ mod tests {
         reason = "in a test, panic is the failure report"
     )]
     #[cfg(unix)]
+    #[trace("FR-274-AC-3")]
     async fn plat_2369_oauth_dynamic_registration_allows_configured_redirect_only() {
         use std::os::unix::fs::PermissionsExt;
 

@@ -12,6 +12,8 @@ Remote MCP access to Quoin change-assurance records, over MCP Streamable HTTP at
 
 Record listing scans at most 10,000 filesystem entries, depth 8, and 4 MiB of rendered results. Reads and writes are bounded and reject symlink components. OAuth uses mcp-oauth's authorization-code/PKCE, dynamic registration capped at 64 clients and passkey flow. OAuth resource discovery uses the canonical public `/mcp` URL. The OAuth data directory must already exist, be owned by the service user and have mode 0700 or stricter; its SDK-managed state files contain OAuth secrets and must remain private. API keys are a separate read-only bearer fallback, at least 32 bytes, and are only accepted when the service is bound to loopback and explicitly configured behind a TLS proxy. That proxy must remove client supplied `X-Forwarded-Proto` and set it itself from the TLS connection.
 
+OAuth clients, tokens and passkeys are stored in a private subdirectory keyed by the canonical `/mcp` resource URL. Changing the public resource URL starts a separate OAuth state and prevents tokens from the old resource from being accepted.
+
 When all 64 OAuth client registrations are occupied, new registrations are refused. There is no client deletion endpoint; an operator must arrange a controlled OAuth-state rotation before registering another client.
 
 ## Client setup
