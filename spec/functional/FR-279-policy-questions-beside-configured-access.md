@@ -96,8 +96,9 @@ it adds a gap to each row it affects.
   set. Quoin SHALL list each such result of an asked environment once, with its
   revisions as the caller wrote them. A row refers to the results of its
   environment.
-- A row without such a result, or with one that states no change, has the gap
-  `no_comparison`.
+- A row has the gap `no_comparison` if there is no such result, or if the run
+  did not establish how the permitted requests changed. The value `unchanged` is
+  an established result and gives no gap.
 - One environment covers all roles, so a change that another role causes is in
   the same result. The fixed limit `comparison_covers_every_role` says so.
 - A result that no row shows is listed in `unmatched` with its verdict and the
@@ -113,7 +114,8 @@ it adds a gap to each row it affects.
   and a text whose `fresh_until` is not later than the point is
   `deployed_policy_stale`. The verdict does not change.
 - An observation later than its point, or a `fresh_until` that is not later than
-  the observation, is refused.
+  the observation, is refused. So is a current text that was observed before the
+  text of the earlier point.
 - `text_change` compares the deployed texts of the two points: `same`,
   `different` or `unknown`. It is `unknown` if a text is missing or stale. With
   an earlier point, this is the gap `text_change_unknown`. Without an earlier
@@ -123,11 +125,21 @@ it adds a gap to each row it affects.
 
 - For each asset that a question names, Quoin SHALL evaluate FR-270 once and
   include its report unchanged.
+- An export whose authority and kind are not one of the `sources` is refused,
+  because FR-270 would leave it out.
 - The holders of a role are the subjects of its approved role assignments that
-  FR-268 does not exclude by date or by the tenant of a group. A group is
-  replaced by its members in the selected directory exports, nested groups
-  included. An assignment counts for its role whatever asset scope it names,
-  because the policy text does not see that scope.
+  FR-268 does not exclude by date. A group is replaced by its members in the
+  selected directory exports, nested groups included. An assignment counts for
+  its role whatever asset scope it names, because the policy text does not see
+  that scope. The fixed limit `assignment_scope_not_applied` says so.
+- The FR-268 tenant rule applies to each group that has an approved record, a
+  nested one included. The members of a group of another tenant do not hold the
+  role through it. A group without a verifiable tenant gives the gap
+  `role_holders_incomplete`.
+- A member that is not a known group is a person only if it is an approved
+  principal or an account in a selected directory export. Any other member is not
+  listed and gives the gap `role_holders_incomplete`, because it can be a group
+  whose rows are missing.
 - Quoin SHALL list each person who holds the role at one of the two points. For
   each point it shows whether the person holds the role, the approved decision
   and the configured decision. A decision that the FR-268 report does not list
@@ -165,6 +177,7 @@ The schema is closed. An invalid request returns an error and no report.
 | `cedar_role_membership_not_observed` | The role membership that the service gives to Cedar is not an input. |
 | `comparison_revisions_not_bound` | The revisions of a comparison are the text that its caller wrote. |
 | `comparison_covers_every_role` | A comparison covers all roles of its environment. |
+| `assignment_scope_not_applied` | A holder can have the role by an assignment for another asset. The approved decision does apply that scope. |
 
 ## Acceptance Criteria
 
@@ -173,13 +186,13 @@ The schema is closed. An invalid request returns an error and no report.
 | FR-279-AC-1 | A supplier's role may read a turbine's vibration and nothing else, in the records, the policy text and the exports. The row for `dispatch` names the role and asset by qualified address and shows `holds`, an approved `deny` and a configured `deny`. It has no gap. The FR-270 report beside it allows the supplier `read_vibration`. | Test |
 | FR-279-AC-2 | The policy text also permits `dispatch` to that role. The row shows `does_not_hold` with Cedar's counterexample, and its comparison shows `widened` with a counterexample. The configured decision stays `deny`. | Test |
 | FR-279-AC-3 | A second person joins the supplier's group in the directory, and an export adds a direct `dispatch` grant. The row shows the new holder and a configured `allow` that was `deny` before. The verdict stays `holds` and `text_change` is `same`. | Test |
-| FR-279-AC-4 | No deployed text, a text that differs in one byte, and a stale text each add their gap to every row, and the verdict stays as recorded. An observation later than the point is refused. | Test |
+| FR-279-AC-4 | No deployed text, a text that differs in one byte, and a stale text each add their gap to every row, and the verdict stays as recorded. An observation later than the point is refused, and so is a current text that was observed before the earlier one. | Test |
 | FR-279-AC-5 | After a record change that adds a role, a grant or another Cedar name for a role, and after a change of a generated policy file, every row has `questions_differ_from_records`. | Test |
 | FR-279-AC-6 | The row shows the suite and timestamp of the run that the request names. A later run in this suite, readable or damaged, is a gap on every row. A missing or damaged named run is refused. | Test |
 | FR-279-AC-7 | A question without a result, a result for another environment, an additional result, and each verdict other than `holds` and `does_not_hold` add their gap. A set without questions gives the gap `no_questions` and no row. | Test |
-| FR-279-AC-8 | A comparison with another policy path or schema path is in `unmatched`, not on a row, and the row has `no_comparison`. A comparison of this policy is listed once for its environment. | Test |
-| FR-279-AC-9 | A partial or stale directory and an assignment without a valid interval each give `role_holders_incomplete`, also when no holder is found. A holder without a listed decision has the `absence` value, which is `unknown` for an incomplete search. An expired assignment gives no holder. | Test |
-| FR-279-AC-10 | Every report validates against the published schema and has all limits. An unknown request field, an input outside the request directory and an unknown policy record are refused without a report. | Test |
+| FR-279-AC-8 | A comparison with another policy path or schema path is in `unmatched`, not on a row, and the row has `no_comparison`. A comparison of this policy is listed once for its environment, also when two roles have a question about it, and both rows refer to it. | Test |
+| FR-279-AC-9 | A partial or stale directory and an assignment without a valid interval each give `role_holders_incomplete`, also when no holder is found. A holder without a listed decision has the `absence` value, which is `unknown` for an incomplete search. An expired assignment gives no holder. A person in a nested group holds the role. A nested group of another tenant gives no holder, one without a tenant gives `role_holders_incomplete`, and so does a member without rows that is neither an approved principal nor an account. | Test |
+| FR-279-AC-10 | Every report validates against the published schema and has all limits. An unknown request field, an input outside the request directory, an export that is not of one of the `sources` and an unknown policy record are refused without a report. | Test |
 
 ## Dependencies
 
