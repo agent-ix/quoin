@@ -177,7 +177,7 @@ impl Corpus {
             let Some(sample) = Address::new(&snapshot.repo, "identity") else {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             };
-            snapshot.repo = sample.repo().to_owned();
+            sample.repo().clone_into(&mut snapshot.repo);
             if snapshot.revision.trim().is_empty() || members.contains_key(&snapshot.repo) {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             }

@@ -69,6 +69,23 @@ pub(super) fn tree(repo: &Path, revision: &str) -> Result<Tree, ReadError> {
     })
 }
 
+pub(super) fn merge_base(repo: &Path, base: &Tree, head: &Tree) -> Result<Tree, ReadError> {
+    let common = bytes(
+        &mut trusted_git::command(
+            repo,
+            &["merge-base", "--all", &base.revision, &head.revision],
+        ),
+        128,
+    )?;
+    let common = std::str::from_utf8(&common)
+        .map_err(|_| ReadError::Encoding)?
+        .trim();
+    if !object_id(common) {
+        return Err(ReadError::Object);
+    }
+    tree(repo, common)
+}
+
 fn entries(raw: &[u8]) -> Result<BTreeMap<String, Entry>, ReadError> {
     let raw = std::str::from_utf8(raw).map_err(|_| ReadError::Encoding)?;
     raw.split_terminator('\0')

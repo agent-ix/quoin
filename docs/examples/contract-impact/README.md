@@ -9,7 +9,7 @@ request author's account ID. An absent account list leaves attribution
 unknown. This flag describes the configured PR account, so commits an agent
 made through a person's account need separate provenance.
 
-The check compares the base and head specified in the GitHub event and puts
+The check compares the PR head with its common ancestor on the target branch. It puts
 the report in the **Contract impact** job summary. It runs the same analysis
 for every author. Treat it as an advisory check. Exit 1 means the summary
 contains a usable result with gaps to review.

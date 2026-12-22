@@ -529,16 +529,12 @@ pub(super) fn join(
         let mut connected = false;
         for (other, relation) in edges.get(id).into_iter().flatten() {
             if let Some(target) = input.catalog.artifacts.get(*other)
-                && target.kind != Kind::Requirement
+                && (artifact.kind != Kind::Requirement || target.kind != Kind::Requirement)
             {
                 connected = true;
-                let reason = format!("linked to {} by {}", qualify(input.namespace, id), relation);
-                if let Some(reasons) = reach.get_mut(other) {
-                    // Keep the shortest witness rather than adding cyclic reasons.
-                    if reasons.is_empty() {
-                        reasons.insert(reason);
-                    }
-                } else {
+                if !reach.contains_key(other) {
+                    let reason =
+                        format!("linked to {} by {}", qualify(input.namespace, id), relation);
                     reach.insert(other, BTreeSet::from([reason]));
                     pending.push_back(other);
                 }

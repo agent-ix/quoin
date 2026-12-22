@@ -22,8 +22,9 @@ SHALL flag the review with that attribution and apply the same analysis.
 
 ## Inputs
 
-The caller SHALL supply a local Git repository, comparison base and exact
+Quoin SHALL accept a local Git repository, comparison base and exact
 head to `quoin import impact --repo <DIR> --base <COMMIT> --head <COMMIT>`.
+When the caller selects `--merge-base`, Quoin SHALL compare the unique common ancestor of the base and head with the exact head.
 The caller MAY set the repository's qualified specification namespace and
 supply actor identity and maintainer-configured agent account identifiers.
 The written specification source is Markdown under `spec/`. The caller MAY

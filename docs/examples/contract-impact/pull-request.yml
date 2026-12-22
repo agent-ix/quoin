@@ -32,6 +32,6 @@ jobs:
           AGENT_IDS: ${{ vars.QUOIN_CODING_AGENT_IDS }}
         run: >-
           "$RUNNER_TEMP/quoin-tools/node_modules/.bin/quoin" --no-project-config import impact --repo "$GITHUB_WORKSPACE"
-          --base "$BASE_SHA" --head "$HEAD_SHA" --namespace "$SPEC_NAMESPACE"
+          --base "$BASE_SHA" --head "$HEAD_SHA" --merge-base --namespace "$SPEC_NAMESPACE"
           --actor-id "$PR_AUTHOR_ID" --agent-ids "$AGENT_IDS" --markdown
           >> "$GITHUB_STEP_SUMMARY"

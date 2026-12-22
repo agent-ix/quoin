@@ -141,6 +141,12 @@ pub(crate) fn impact_args() -> Command {
                 .required(true),
         )
         .arg(
+            Arg::new("merge_base")
+                .long("merge-base")
+                .action(ArgAction::SetTrue)
+                .help("Compare against the common ancestor of base and head"),
+        )
+        .arg(
             Arg::new("namespace")
                 .long("namespace")
                 .value_name("OWNER/REPO")
@@ -274,10 +280,10 @@ fn run_inventory(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
         records: inventory.records.values().collect(),
         gaps: &inventory.gaps,
     };
-    response(
+    Ok(response(
         canonical_json(&output).map_err(|error| error.to_string())?,
         output.complete,
-    )
+    ))
 }
 
 #[implements("FR-272-AC-1", "FR-272-AC-2", "FR-272-AC-3", "FR-272-AC-4")]
@@ -291,6 +297,14 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
     let (base, head) = match (git::tree(repo, base), git::tree(repo, head)) {
         (Ok(base), Ok(head)) => (base, head),
         (Err(error), _) | (_, Err(error)) => return Ok(refused(error)),
+    };
+    let base = if args.get_flag("merge_base") && base.revision != head.revision {
+        match git::merge_base(repo, &base, &head) {
+            Ok(common) => common,
+            Err(error) => return Ok(refused(error)),
+        }
+    } else {
+        base
     };
     let actor_id = args.get_one::<u64>("actor_id").copied();
     let namespace = args
@@ -404,7 +418,7 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
     } else {
         canonical_json(&report).map_err(|error| error.to_string())?
     };
-    response(rendered, report.complete)
+    Ok(response(rendered, report.complete))
 }
 
 fn collect_gaps(
@@ -512,8 +526,8 @@ fn refused(error: git::ReadError) -> Response {
     }
 }
 
-fn response(rendered: String, complete: bool) -> Result<Response, String> {
-    Ok(Response {
+fn response(rendered: String, complete: bool) -> Response {
+    Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: Vec::new(),
         outcome: if complete {
@@ -521,5 +535,5 @@ fn response(rendered: String, complete: bool) -> Result<Response, String> {
         } else {
             Outcome::Partial
         },
-    })
+    }
 }
