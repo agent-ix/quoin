@@ -229,8 +229,8 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
   suite's newest recorded run whether it inspected that test, and a reason when
   it did not.
 - IF a stand-in in a read file lies in no test function that the inspector found,
-  THEN the inspector SHALL state each test of that file that holds no stand-in
-  itself as not inspected, with the file and the line of the stand-in.
+  THEN the inspector SHALL state each test of that file as not inspected, with
+  the file and the line of the stand-in, also a test that holds one itself.
 - IF the suite's newest recorded run is not the run that the newest inspection
   names, THEN the auditor SHALL report the suite's tests as not inspected.
 - IF a test bound to an obligation was not inspected by the newest inspection of
@@ -295,7 +295,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-47 | A test function whose end cannot be determined is `end-not-found`, and so is a JavaScript or TypeScript test whose title is a string and whose call passes no function literal. The body of a Rust test starts after its parameter list, and a Python test starts at its first decorator. Brackets and quotes in comments, in JavaScript regular expressions, template strings and JSX text, and in every form of Python and Rust string do not end a test. | Test |
 | FR-032-AC-48 | A Rust documentation example recorded as `<path> - <item> (line <n>)`, with or without ` - compile`, ` - compile fail` or ` - should panic` after it, is inspected in the example that opens on that line, with the path matched as in AC-44. It is `no-test-found` when no example opens there. | Test |
 | FR-032-AC-49 | The work to match a run grows with the number of its results plus the number of test functions, not with their product: a result is compared only with test functions that share its name or a word of its title, and with those of the file it names whose title the source does not show. | Test |
-| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43; and when it is in no test function that was found, each result of the run that leads to a test or documentation example of that file and would be inspected without a stand-in of its own is `unplaced-stand-in`, with the file and the line. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside a test function. | Test |
+| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43; and when it is in no test function that was found, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside a test function. | Test |
 
 ## Dependencies
 
