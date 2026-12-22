@@ -129,7 +129,7 @@ fn tc_fr271_pen_test_and_fuzzer_records_keep_typed_context_and_links() {
             "artifact": "artifacts/crash-1",
             "anomalyRef": "ix://agent-ix/quoin/spec/anomalies/ANOM-001",
         }],
-        "output": "#144 NEW cov: 3 ft: 7 corp: 2/9b exec/s: 10 rss: 31MB\nartifact_prefix='/tmp/corpus/'; Test unit written to artifacts/crash-1",
+        "output": "#1 INITED cov: 1\n#144 NEW cov: 3 ft: 7 corp: 2/9b exec/s: 10 rss: 31MB\nartifact_prefix='/tmp/corpus/'; Test unit written to artifacts/crash-1",
     })
     .to_string();
     let response = request(&dir, "SUITE-FUZZ", "", "cargo fuzz 0.12.0", &fuzz);
@@ -305,6 +305,67 @@ fn tc_fr271_fuzz_crash_requires_a_matching_anomaly_reference() {
     assert!(error.contains("CORE_BAD_REQUEST"), "{error}");
     assert!(!dir.path().join("spec/evidence/scans").exists());
     assert!(!dir.path().join("spec/evidence/bindings.json").exists());
+
+    let error = rejected(
+        &dir,
+        "SUITE-BAD-AFL-WRAPPER",
+        "",
+        "afl-fuzz wrapper 4.31c",
+        &json!({
+            "schemaVersion": "fuzzing-evidence-v1",
+            "target": "parser::afl_target",
+            "harness": "afl++",
+            "durationSeconds": 120,
+            "corpus": "sha256:corpus-b",
+            "anomalyRefs": [],
+            "output": "saved_crashes : 0\ncorpus_count : 22\nexecs_done : 900\nedges_found : 90"
+        }),
+    );
+    assert!(error.contains("CORE_BAD_REQUEST"), "{error}");
+    assert!(!dir.path().join("spec/evidence/scans").exists());
+    assert!(!dir.path().join("spec/evidence/runs").exists());
+    assert!(!dir.path().join("spec/evidence/bindings.json").exists());
+}
+
+#[trace("FR-271-AC-2", "FR-271-AC-5")]
+#[test]
+fn tc_fr271_slow_libfuzzer_unit_is_not_a_crash() {
+    let dir = repo();
+    let fuzz = json!({
+        "schemaVersion": "fuzzing-evidence-v1",
+        "target": "parser::slow_target",
+        "harness": "libfuzzer",
+        "durationSeconds": 60,
+        "corpus": "sha256:corpus-slow",
+        "anomalyRefs": [],
+        "output": "#100 INITED cov: 1 ft: 2\nSlowest unit: 5 s:\nartifact_prefix='/tmp/fuzz/'; Test unit written to /tmp/fuzz/slow-unit-abc\n#101 DONE cov: 1 ft: 2"
+    });
+    let response = request(&dir, "SUITE-SLOW", "", "libFuzzer 1.0.0", &fuzz.to_string());
+    assert_eq!(response["findings"], json!([]));
+    assert_eq!(response["security_test"]["crashes"], json!([]));
+}
+
+#[trace("FR-271-AC-2")]
+#[test]
+fn tc_fr271_omitted_zero_libfuzzer_counter_is_zero() {
+    let dir = repo();
+    let fuzz = json!({
+        "schemaVersion": "fuzzing-evidence-v1",
+        "target": "parser::zero_target",
+        "harness": "libfuzzer",
+        "durationSeconds": 60,
+        "corpus": "sha256:corpus-zero",
+        "anomalyRefs": [],
+        "output": "#200 INITED cov: 5"
+    });
+    let response = request(&dir, "SUITE-ZERO", "", "libFuzzer 1.0.0", &fuzz.to_string());
+    assert_eq!(
+        response["security_test"]["coverage"],
+        json!([
+            {"name": "edges", "value": 5},
+            {"name": "features", "value": 0}
+        ])
+    );
 }
 
 #[trace("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-5")]

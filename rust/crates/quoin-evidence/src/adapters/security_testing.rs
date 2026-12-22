@@ -201,7 +201,11 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
     let mut corpus_count = None;
     let mut corpus_size = None;
     let mut artifacts = Vec::new();
+    let mut slow_unit = false;
     for line in document.output.lines() {
+        if line.contains("Slowest unit:") {
+            slow_unit = true;
+        }
         if line.contains("cov:") || line.contains("ft:") {
             let progress = libfuzzer_progress(line)?;
             let (cov, features) = (progress.coverage, progress.features);
@@ -212,7 +216,16 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
             }
         }
         if line.contains("Test unit written") {
-            artifacts.push(libfuzzer_artifact(line)?);
+            let artifact = libfuzzer_artifact(line)?;
+            let is_slow_unit = slow_unit
+                || artifact
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|path| path.starts_with("slow-unit-"));
+            slow_unit = false;
+            if !is_slow_unit {
+                artifacts.push(artifact);
+            }
         }
     }
     let coverage = coverage
@@ -391,14 +404,14 @@ fn libfuzzer_progress(line: &str) -> Result<LibFuzzerProgress, EvidenceError> {
             return Err(refused("libfuzzer", "duplicate libFuzzer progress field"));
         }
     }
-    match (cov, features) {
-        (Some(coverage), Some(features)) => Ok(LibFuzzerProgress {
-            coverage,
-            features,
-            corpus,
-        }),
-        _ => Err(refused("libfuzzer", "malformed libFuzzer progress line")),
+    if cov.is_none() && features.is_none() {
+        return Err(refused("libfuzzer", "malformed libFuzzer progress line"));
     }
+    Ok(LibFuzzerProgress {
+        coverage: cov.unwrap_or_default(),
+        features: features.unwrap_or_default(),
+        corpus,
+    })
 }
 
 fn parse_libfuzzer_corpus(value: &str) -> Result<(u64, Option<String>), EvidenceError> {

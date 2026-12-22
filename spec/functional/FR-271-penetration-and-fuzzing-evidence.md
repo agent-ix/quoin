@@ -48,17 +48,23 @@ because a later run is clean.
   `anomalyRefs`, and `output` are required. Every `anomalyRefs` entry requires
   `artifact` and `anomalyRef`. `output` is the native tool text. cargo-fuzz and
   libFuzzer output SHALL contain a well-formed progress row with a native
-  status token (`NEW`, `REDUCE`, `pulse`, `INITED`, `RELOAD`, or `DONE`),
-  numeric `cov` and `ft`, and any well-formed crash announcement. Both the
+  status token (`NEW`, `REDUCE`, `pulse`, `INITED`, `RELOAD`, or `DONE`) and at
+  least one numeric `cov` or `ft` counter. An omitted counter is recorded as
+  zero; later progress rows replace earlier coverage values. Both the
   standalone `Test unit written to <path>` form and LLVM's
   `artifact_prefix='<prefix>'; Test unit written to <path>` form are accepted;
-  truncated announcements are refused. When `corp: <count>/<size>` is
+  truncated announcements are refused. An LLVM `Slowest unit:` diagnostic and
+  its `slow-unit-` artifact announcement are timing context, not crashes, and
+  do not require or create an anomaly reference. When `corp: <count>/<size>` is
   reported, Quoin SHALL retain the count and the size string with its producer
   unit (such as `9b`, `10Kb`, or `1Mb`) in `corpus_count` and `corpus_size`.
   These optional fields are absent when the producer does not report `corp`.
   AFL++
   output SHALL contain numeric `saved_crashes`, `corpus_count`, `execs_done`,
   and `edges_found`; `saved_crashes` SHALL equal the number of `anomalyRefs`.
+- Tool selection and result identity SHALL match a declared tool alias as a
+  complete case-insensitive name, optionally followed by one valid version
+  token such as `4.31c` or `1.0.0`; extra name tokens are invalid.
 - A vulnerability or anomaly reference SHALL match the qualified syntax
   `ix://<org>/<repo>/spec/<path>/<ID>`: `<org>` and `<repo>` are non-empty
   single segments; each path segment SHALL start with an ASCII letter or digit
@@ -82,10 +88,10 @@ because a later run is clean.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-271-AC-1 | A complete penetration-test envelope writes a finding-shaped record containing scope, tester, independence, dates, vulnerability references and retest states; missing required fields and invalid date order are refused without a write. | Test |
-| FR-271-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus identifier, coverage and reported corpus count/size, and map every reported crash to its explicitly supplied anomaly reference; native status and both complete crash-announcement forms are accepted while malformed forms are refused. | Test |
+| FR-271-AC-2 | `cargo-fuzz` and `libFuzzer` native log samples preserve campaign target, harness, duration, corpus identifier, coverage and reported corpus count/size, and map each crash artifact to its explicitly supplied anomaly reference; native status and both complete crash-announcement forms are accepted, slow-unit announcements remain non-crashes, and malformed forms are refused. | Test |
 | FR-271-AC-3 | An AFL++ `fuzzer_stats` sample preserves its reported execution and coverage metrics and maps each reported unique crash to exactly one explicitly supplied anomaly reference; mismatched crash counts are refused. | Test |
 | FR-271-AC-4 | The stored scan and `evidence record` response expose typed security-test metadata and links; the JSON verification report exposes them under `securityTests`, and the human report displays each test and its linked records. | Integration |
-| FR-271-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, and empty or unsupported reports are refused before a scan or binding is written. | Test |
+| FR-271-AC-5 | Unknown fields, malformed output, absent campaign metadata, invalid references, undeclared tool names or extra identity words, and empty or unsupported reports are refused before a scan or binding is written. | Test |
 | FR-271-AC-6 | Each adapter accepts text and returns parsed records without invoking an operating-system process or accessing files or networks. | Inspection |
 | FR-271-AC-7 | `quoin evidence record --help` states the versioned envelope names and required fields; this requirement provides complete example envelopes for both input types. | Test |
 

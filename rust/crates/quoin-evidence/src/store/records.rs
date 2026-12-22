@@ -14,6 +14,7 @@ use ix_trace_rs::implements;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::adapters::matches_declared_tool;
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::paths::{
@@ -321,14 +322,9 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                 .iter()
                 .map(|metric| metric.name.as_str())
                 .collect::<std::collections::BTreeSet<_>>();
-            let afl_tool = record
-                .tool
-                .split_ascii_whitespace()
-                .next()
-                .unwrap_or_default();
             if ["afl++", "afl-fuzz", "aflplusplus"]
                 .iter()
-                .any(|alias| afl_tool.eq_ignore_ascii_case(alias))
+                .any(|alias| matches_declared_tool(&record.tool, alias))
                 && (coverage_names.len() != 1
                     || !coverage_names.contains("edges_found")
                     || ["saved_crashes", "corpus_count", "execs_done"]

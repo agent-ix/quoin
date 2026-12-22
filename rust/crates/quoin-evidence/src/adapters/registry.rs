@@ -298,17 +298,80 @@ pub fn select_finding_adapter(selection: AdapterSelection<'_>) -> Option<Finding
         .find(|adapter| {
             adapter.tools.iter().any(|claim| {
                 if adapter.name == "afl++" {
-                    tool.get(..claim.len())
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(claim))
-                        && tool
-                            .get(claim.len()..)
-                            .is_none_or(|suffix| suffix.starts_with(char::is_whitespace))
+                    matches_declared_tool(&tool, claim)
                 } else {
                     tool.contains(claim)
                 }
             })
         })
         .copied()
+}
+
+/// Whether a declared tool alias exactly matches an identity with an optional
+/// version suffix.
+#[must_use]
+pub fn matches_declared_tool(requested: &str, alias: &str) -> bool {
+    if requested.trim() != requested {
+        return false;
+    }
+    let Some(prefix) = requested.get(..alias.len()) else {
+        return false;
+    };
+    if !prefix.eq_ignore_ascii_case(alias) {
+        return false;
+    }
+    let Some(suffix) = requested.get(alias.len()..) else {
+        return false;
+    };
+    if suffix.is_empty() {
+        return true;
+    }
+    let Some(version) = suffix.strip_prefix(char::is_whitespace).map(str::trim) else {
+        return false;
+    };
+    valid_tool_version(version)
+}
+
+fn valid_tool_version(value: &str) -> bool {
+    if value.is_empty() || !value.is_ascii() || value.bytes().any(|byte| byte.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let (numeric, suffix) = value
+        .find('-')
+        .or_else(|| value.find('+'))
+        .map_or((value, None), |index| {
+            (&value[..index], Some(&value[index..]))
+        });
+    if suffix.is_some_and(|suffix| {
+        suffix.len() < 2
+            || suffix[1..]
+                .bytes()
+                .any(|byte| !byte.is_ascii_alphanumeric() && !matches!(byte, b'.' | b'-' | b'+'))
+    }) {
+        return false;
+    }
+    let mut segments = numeric.split('.').peekable();
+    while let Some(segment) = segments.next() {
+        if segment.is_empty() {
+            return false;
+        }
+        if segments.peek().is_some() {
+            if !segment.bytes().all(|byte| byte.is_ascii_digit()) {
+                return false;
+            }
+        } else {
+            let digits = segment.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0
+                || !segment[digits..]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphabetic())
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Choose a run-shaped adapter: an explicit `--adapter` wins, else the suite's
@@ -357,8 +420,8 @@ pub fn select_adapter(selection: AdapterSelection<'_>) -> Result<RunAdapter, Evi
 )]
 mod tests {
     use super::{
-        ADAPTERS, AdapterSelection, FINDING_ADAPTERS, adapter_names, select_adapter,
-        select_finding_adapter,
+        ADAPTERS, AdapterSelection, FINDING_ADAPTERS, adapter_names, matches_declared_tool,
+        select_adapter, select_finding_adapter,
     };
     use ix_trace_rs::trace;
     use std::collections::BTreeSet;
@@ -545,5 +608,15 @@ mod tests {
             assert_eq!(select_by_tool(tool, "afl++"), "afl++", "{tool}");
         }
         assert_eq!(select_by_tool("not-afl-fuzz 4.31c", "afl++"), "(none)");
+        assert!(matches_declared_tool("afl-fuzz 4.31.0", "afl-fuzz"));
+        assert!(matches_declared_tool("AFL-FUZZ 4.31c", "afl-fuzz"));
+        assert!(!matches_declared_tool(
+            "afl-fuzz wrapper 4.31.0",
+            "afl-fuzz"
+        ));
+        assert!(!matches_declared_tool(
+            "afl-fuzz 4.31.0 wrapper",
+            "afl-fuzz"
+        ));
     }
 }

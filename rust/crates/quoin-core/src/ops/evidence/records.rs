@@ -12,7 +12,8 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
-    AdapterSelection, refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
+    AdapterSelection, matches_declared_tool, refuse_artifact, refuse_policy, select_adapter,
+    select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
@@ -184,7 +185,7 @@ fn record_scan(
         && !adapter
             .tools
             .iter()
-            .any(|alias| reported == adapter.name && declared_tool_alias(&request.tool, alias))
+            .any(|alias| reported == adapter.name && matches_declared_tool(&request.tool, alias))
     {
         return Err(CoreError::new(
             CoreErrorCode::Refused,
@@ -263,15 +264,6 @@ fn record_scan(
             security_test: result.security_test.clone(),
         })
     })
-}
-
-fn declared_tool_alias(requested: &str, alias: &str) -> bool {
-    requested
-        .get(..alias.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(alias))
-        && requested
-            .get(alias.len()..)
-            .is_none_or(|suffix| suffix.starts_with(char::is_whitespace))
 }
 
 /// The obligation ids a recorder stated with `--discharges`: trimmed, sorted,
