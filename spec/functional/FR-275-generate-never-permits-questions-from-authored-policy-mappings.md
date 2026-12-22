@@ -75,11 +75,12 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   is authoritative, including the required `change_impact_bindings` array.
   Quoin and Engineering Assurance consume this same model and schema; neither
   maintains hand-written schema JSON or a private wire variant.
-- `QuestionTraceBinding` is a separate generic semantic-core TypeSpec model
-  with exactly `role_id`, `asset_id`, `verb`, and non-empty `trace_ids`. The
-  additive AuthorizationPolicy field is an array of these bindings. A duplicate
-  role/asset/verb tuple is a typed `duplicate_question_trace_binding` refusal;
-  an absent exact tuple yields no trace ids.
+- `QuestionTraceBinding` is the generic closed record model declared in
+  spec-objects-security FR-054. The `AuthorizationPolicy` field is an array of
+  bindings with exactly one complete environment key and non-empty unique
+  `trace_ids`. A duplicate role/asset/verb tuple is a typed
+  `duplicate_question_trace_binding` refusal; an absent exact tuple yields no
+  trace ids.
 
 ## Behavior
 
