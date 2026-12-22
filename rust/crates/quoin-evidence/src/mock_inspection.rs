@@ -137,6 +137,10 @@ fn uninspected(run: &RunRecord, stated: Option<&InspectedTests>) -> Vec<Uninspec
             .map(|symbol| UninspectedTest::new(symbol, UninspectedReason::NotStated, None))
             .collect();
     };
+    let outdated = |symbol| UninspectedTest::new(symbol, UninspectedReason::Outdated, None);
+    if stated.run.as_ref() != Some(&run.timestamp) {
+        return symbols.into_iter().map(outdated).collect();
+    }
     let inspected: BTreeSet<&SymbolId> = stated.inspected.iter().collect();
     let named: BTreeMap<&SymbolId, &UninspectedTest> = stated
         .not_inspected
@@ -147,10 +151,8 @@ fn uninspected(run: &RunRecord, stated: Option<&InspectedTests>) -> Vec<Uninspec
         .into_iter()
         .filter(|symbol| !inspected.contains(symbol))
         .map(|symbol| {
-            named.get(symbol).map_or_else(
-                || UninspectedTest::new(symbol, UninspectedReason::NotNamed, None),
-                |test| (*test).clone(),
-            )
+            let named = named.get(symbol).map(|test| (*test).clone());
+            named.unwrap_or_else(|| outdated(symbol))
         })
         .collect()
 }

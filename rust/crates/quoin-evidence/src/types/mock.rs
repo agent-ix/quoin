@@ -50,15 +50,16 @@ pub enum UninspectedReason {
     /// The record was written before inspections said which tests they read.
     /// Never stored: a reader says it of such a record.
     NotStated,
-    /// A run newer than the inspection reports the test. Never stored either.
-    NotNamed,
+    /// The inspection does not speak for the suite's newest run. Never stored
+    /// either.
+    Outdated,
 }
 
 impl UninspectedReason {
     /// Whether another run of `quoin evidence inspect-mocks` can answer.
     #[must_use]
     pub const fn is_outdated(self) -> bool {
-        matches!(self, Self::NotStated | Self::NotNamed)
+        matches!(self, Self::NotStated | Self::Outdated)
     }
 }
 
@@ -144,8 +145,8 @@ impl std::fmt::Display for UninspectedTest {
             UninspectedReason::NotStated => {
                 formatter.write_str("the inspection record does not say which tests it read")
             }
-            UninspectedReason::NotNamed => {
-                formatter.write_str("the newest run reports it and the inspection does not name it")
+            UninspectedReason::Outdated => {
+                formatter.write_str("the inspection does not cover the suite's newest run")
             }
         }
     }
