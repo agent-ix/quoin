@@ -181,6 +181,10 @@ impl Store {
 
     /// Record a run of an ordinary suite that passes.
     fn passing_test(&self, day: u8) -> &Self {
+        self.passing_run(TESTS, day)
+    }
+
+    fn passing_run(&self, suite: &str, day: u8) -> &Self {
         let log = self.site.home.path().join("log");
         fs::write(&log, "{\"end\":true}\n").unwrap();
         let summary = json!({
@@ -192,7 +196,7 @@ impl Store {
             }],
         });
         let extra = ["--log", log.to_str().unwrap()];
-        self.record(TESTS, day, "fsl-monitor", &summary.to_string(), &extra);
+        self.record(suite, day, "fsl-monitor", &summary.to_string(), &extra);
         self
     }
 
@@ -218,6 +222,11 @@ impl Store {
 
     /// Commit what there is, then an attestation of these files.
     fn attest(&self, material: &[PathBuf], subject: &str) -> &Self {
+        let note = "The audit entry was written late.";
+        self.attest_as("close.json", note, material, subject)
+    }
+
+    fn attest_as(&self, file: &str, note: &str, material: &[PathBuf], subject: &str) -> &Self {
         self.commit("record");
         let material: Vec<&str> = material
             .iter()
@@ -234,7 +243,7 @@ impl Store {
                 "material": material,
                 "questions": [{
                     "id": "Q1", "text": "Why can it be closed?", "finding": "pass",
-                    "note": "The audit entry was written late.",
+                    "note": note,
                 }],
             }],
             "procedure": "read",
@@ -243,7 +252,7 @@ impl Store {
         });
         let directory = self.site.evidence().join("inspections");
         fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("close.json"), attestation.to_string()).unwrap();
+        fs::write(directory.join(file), attestation.to_string()).unwrap();
         self.commit(subject);
         self
     }
@@ -366,14 +375,16 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
     "FR-280-AC-23",
     "FR-280-AC-25",
     "FR-280-AC-26",
+    "FR-280-AC-29",
     "FR-032-AC-44",
     "FR-032-AC-46",
+    "FR-030-AC-46",
     "FR-030-AC-52",
     "FR-115-AC-26"
 )]
 #[test]
 fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
-    let cases: [Case; 24] = [
+    let cases: [Case; 25] = [
         (
             "a pass",
             |store| {
@@ -582,6 +593,15 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
             NOT_ACCEPTED,
         ),
         (
+            "an ordinary run in the place of the only session",
+            |store| {
+                store.session(WARD, "pass", (1, 2), 2);
+                store.remove(&store.pairs(WARD, &[2]));
+                store.passing_run(WARD, 3);
+            },
+            NOT_ACCEPTED,
+        ),
+        (
             "and its binding",
             |store| {
                 store
@@ -689,10 +709,14 @@ fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
     store
         .session(WARD, "violation", (1, 2), 2)
         .session(WARD, "pass", (2, 3), 3);
-    store.attest(&store.pairs(WARD, &[2]), SIGNED);
+    // The second one corrects the first, which stays in the store.
+    let closed = store.pairs(WARD, &[2]);
+    store.attest_as("a1.json", " ", &closed, SIGNED);
+    store.attest(&closed, SIGNED);
     store.assert_judged("with a verifier and the whole history", HEALTHY);
     let command = ["evidence", "audit", "--module", ".", "--json"];
-    let assert_open = |case: &str, output: &Output, why: Option<&[&str]>| {
+    let faulty = ["a1.json", "its question Q1 has an empty note"];
+    let assert_open = |case: &str, output: &Output, why: &[&[&str]]| {
         let audit: Value = serde_json::from_slice(&output.stdout)
             .unwrap_or_else(|_| panic!("{case}: {}", String::from_utf8_lossy(&output.stderr)));
         assert_eq!(audit["healthy"], json!([]), "{case}");
@@ -700,16 +724,23 @@ fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
         assert_eq!(audit["findings"][0]["cause"], "failed-run", "{case}");
         let shown = &audit["monitoringSessions"][0];
         assert_eq!(shown["violation"]["state"], "open", "{case}");
-        let error = shown["error"].as_str();
-        assert_eq!(error.is_some(), why.is_some(), "{case}: {error:?}");
-        for part in why.into_iter().flatten() {
-            assert!(error.unwrap().contains(part), "{case}: {error:?}");
+        // One line for each attestation, in the order of the files.
+        let lines: Vec<&str> = shown["error"].as_str().unwrap().lines().collect();
+        assert_eq!(lines.len(), why.len(), "{case}: {lines:?}");
+        for (line, words) in lines.iter().zip(why) {
+            assert!(
+                words.iter().all(|word| line.contains(word)),
+                "{case}: {lines:?}"
+            );
         }
     };
     assert_open(
         "without a verifier",
         &store.site.quoin(&command),
-        Some(&["close.json", "no signature verifier is configured"]),
+        &[
+            &faulty,
+            &["close.json", "no signature verifier is configured"],
+        ],
     );
 
     // Everything is as it was, and only the history is short.
@@ -719,8 +750,16 @@ fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
     assert_open(
         "in a shallow clone",
         &store.read(&["evidence", "audit", "--json"]),
-        Some(&["close.json", "git fetch --unshallow", "fetch-depth: 0"]),
+        &[
+            &faulty,
+            &["close.json", "git fetch --unshallow", "fetch-depth: 0"],
+        ],
     );
+    let text = store.text();
+    for file in ["a1.json", "close.json"] {
+        let line = format!("\n  - spec/evidence/inspections/{file} closes nothing here: ");
+        assert!(text.contains(&line), "{text}");
+    }
     store.assert_judged("in a shallow clone", OPEN);
     fs::remove_file(&shallow).unwrap();
     store.assert_judged("with the whole history again", HEALTHY);
@@ -731,7 +770,7 @@ fn tc_1555_142_a_closing_that_cannot_be_checked_leaves_the_violation_open() {
     assert_open(
         "removed, without a verifier",
         &store.site.quoin(&command),
-        None,
+        &[&faulty],
     );
     fs::write(&shallow, format!("{}\n", store.head())).unwrap();
     store.assert_judged("removed, in a shallow clone", OPEN);

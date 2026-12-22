@@ -65,9 +65,9 @@ pub enum Fault {
     OpenViolation,
     /// Its run and document cannot be accepted.
     NotAccepted,
-    /// The criterion is bound to its suite, and no session in it names the
+    /// The criterion is bound to a suite, and no session in it names the
     /// criterion.
-    OtherCriterion,
+    NotNamed,
     /// Its violation is closed, and no later period has passed.
     NoLaterPass,
     /// It is a newest session of its suite and no pass.

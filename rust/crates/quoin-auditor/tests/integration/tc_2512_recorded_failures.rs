@@ -363,7 +363,7 @@ fn tc_1555_062_an_open_violation_is_listed_when_the_history_was_left_out() {
     let fault = |timestamp: &str, fault: Fault| SessionFault {
         obligation: ID.to_owned(),
         suite: "ward".to_owned(),
-        timestamp: timestamp.to_owned(),
+        timestamp: Some(timestamp.to_owned()),
         symbol: "session".to_owned(),
         fault,
         text: "is what the session says".to_owned(),

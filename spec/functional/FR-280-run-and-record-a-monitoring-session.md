@@ -288,6 +288,11 @@ that suite names the criterion, whatever else is in the suite. A criterion with 
 binding that does not count SHALL NOT be `healthy`, because those sessions say
 nothing about it.
 
+The same holds for a binding that a session made, when its suite holds no session
+any more, also when an ordinary run took the place of the sessions. A session made
+the binding when a symbol in it begins with `fsl-monitor-session:`. Only a person
+takes such a binding out of `bindings.json`.
+
 The state of a suite is **good** when all of these hold:
 
 - every session in it is accepted, except a violation without a document that a
@@ -326,17 +331,17 @@ source any more. Quoin has no record that says that a suite no longer speaks for
 the criterion. A person who has decided so removes the files of all its sessions
 in a commit, as for a session with a wrong clock, together with the bindings to
 the suite in `bindings.json`. While such a binding stays, the criterion has the
-finding `stale-evidence`, because the suite has no run. Quoin does not detect such
-a removal, and it takes violations out of the state too, so the commit deserves a
-review.
+finding `stale-evidence`, because the suite holds no session. Without the
+binding Quoin does not detect such a removal, and it takes violations out of the
+state too, so the commit deserves a review.
 
 Every reader that can call a criterion passed or qualified SHALL use this one
 state: the audit, the matrix, the in-toto export
 ([FR-185](./FR-185-in-toto-test-result-export.md)) and the qualification of acts
 ([FR-116](./FR-116-owner-qualified-quire-evidence.md)).
 
-A criterion that no session names and that has no binding to a suite of sessions
-is judged as before.
+A criterion that no session names, and that has no binding to a suite of sessions
+and none that a session made, is judged as before.
 
 ### Closing a violation
 
@@ -361,8 +366,10 @@ close it, and neither does time.
   introduced the file is who closed it, and the time of that commit is when.
 - The attestation SHALL close the violation only when that commit is admitted
   under the trusted signers file and the files it lists are still the ones that
-  were examined. When a closing attestation closes nothing, the report SHALL say
-  why.
+  were examined. When no attestation closes a violation, the report SHALL say of
+  each one that lists a file of the session why it does not. A correct attestation
+  beside a faulty older one needs that, when only the checkout keeps it from
+  closing.
 - A reader that cannot check this SHALL show the violation as open: without a
   signature verifier, in a checkout without the whole history of the repository,
   and when the attestation is not in the store any more. For a checkout without
@@ -394,12 +401,12 @@ close it, and neither does time.
 | `suite`, `timestamp` | The key of the record. |
 | `session` | The result document, unchanged. Absent when it is not accepted. |
 | `violation` | Only for a session that recorded one: `state` (`open` or `closed`), and for a closed one `closed_by`, `closed_at`, `record` and `notes`. |
-| `error` | Why the session or its closing attestation is not accepted. Absent otherwise. |
+| `error` | Why the session is not accepted, and why each attestation that lists it does not close it, one line for each. Absent otherwise. |
 
 - The text report SHALL have a section `Monitoring sessions` with one line for
-  each item: the criterion, the suite, the wording below, and
-  `covered until <time>`, or `no covered period` when `covered_until` equals
-  `period.start`.
+  each item, and below it one for each reason in `error`. The line of an item has
+  the criterion, the suite, the wording below, and `covered until <time>`, or
+  `no covered period` when `covered_until` equals `period.start`.
 
 | Outcome | Wording |
 | --- | --- |
@@ -420,13 +427,13 @@ close it, and neither does time.
 | --- | --- | --- |
 | A violation is open | `stale-evidence`, `cause` `failed-run` | `stale` |
 | A session is not accepted, and is no closed violation without a document | `stale-evidence`, `cause` `missing-run` | `stale` |
-| A binding to a suite of sessions does not count, because no session in it names the criterion | `stale-evidence`, `cause` `missing-run` | `stale` |
+| A binding to a suite of sessions, or one that a session made, does not count, because no session in the suite names the criterion | `stale-evidence`, `cause` `missing-run` | `stale` |
 | A newest session is not a `pass` or does not count as one, or a closed violation, with or without its document, has no later `pass` | `vacuous-evidence` | `suspect` |
 
 - The finding SHALL name each session that keeps a suite from a good state, with
   its suite, timestamp, outcome and reasons. For a binding that does not count it
   SHALL name the suite, the timestamp of its newest session and the criteria that
-  its sessions name.
+  its sessions name, or say that the suite holds no session.
 - A criterion without a binding keeps its `undischarged` finding, which SHALL
   name the same sessions. A session that is not a `pass` never binds, in the
   matrix neither.
@@ -443,9 +450,15 @@ close it, and neither does time.
 - A session of which both files were deleted, or were replaced by an ordinary
   run. The state of the suite is that of the sessions that stay. This is also how
   a person takes a session or a whole suite out (see The state of a suite), so
-  such a commit deserves a review. The history of the repository shows it.
+  such a commit deserves a review. The history of the repository shows it. When no
+  session stays, it is noticed only while the criterion is bound to the suite by a
+  session, so not when none ever passed or when the binding was removed too.
+- A run that cannot be read, in a suite about two criteria, when nothing else in
+  the store names its criterion: no other session and no binding. The damage then
+  counts only for the criteria that the other sessions name.
 - A session whose run cannot be read and whose document is missing, in a suite
-  without another session. The history of the repository shows it.
+  without another session, when no session bound the criterion to the suite. The
+  history of the repository shows it.
 - A stop of the monitoring. The last `pass` stays, and `covered until` shows how
   far it reaches.
 - A changed criterion id in the run of a session, when the new id is one that
@@ -499,7 +512,7 @@ so:
 | FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. Recording that document with the `fsl-monitor-session` adapter writes the pair that the command would have written. A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp, and that command completes the pair. | Test |
 | FR-280-AC-18 | After a violation, a later `pass` of the same suite binds the criterion, and the violation is still open: the criterion is not `healthy`, the matrix shows `stale`, and the finding names the session with the violation. A later pass in another suite changes none of this. The mocks of each bound suite are inspected (`quoin evidence inspect-mocks`), so nothing else keeps the criterion from being healthy. | Test |
 | FR-280-AC-19 | A signed closing attestation closes exactly the sessions whose files it lists. The audit then shows who closed it, when and why. With the mocks of each bound suite inspected (`quoin evidence inspect-mocks`), the criterion is `healthy` again only with a `pass` of that suite whose period ends after that of the violation. With no later session, with a `pass` of an earlier or the same period, and with a `pass` in another suite only, it is not: the finding says that no later period has passed, and the matrix shows `suspect`. | Test |
-| FR-280-AC-20 | A violation stays open when the attestation is unsigned, has a signer who is not admitted, lists only the run although the document exists, lists any file that is no session file, has a failing finding, has no question or an empty note, names another criterion, when a listed file changed after it, when no verifier is supplied, when the checkout is a shallow clone, and, for a reader that cannot notice the removal and stop on it, after the attestation itself was removed. The report gives the reason when the attestation is there, and for a shallow clone names `git fetch --unshallow` and `fetch-depth: 0`. A waiver leaves it open. A violation without its document is closed by an attestation that lists the run alone when the document was already missing in the commit that introduced the attestation, and stays open when it was removed later. | Test |
+| FR-280-AC-20 | A violation stays open when the attestation is unsigned, has a signer who is not admitted, lists only the run although the document exists, lists any file that is no session file, has a failing finding, has no question or an empty note, names another criterion, when a listed file changed after it, when no verifier is supplied, when the checkout is a shallow clone, and, for a reader that cannot notice the removal and stop on it, after the attestation itself was removed. The report gives the reason when the attestation is there, and for a shallow clone names `git fetch --unshallow` and `fetch-depth: 0`. When several attestations list the violation, it gives the reason of each, so an older one with a fault does not hide what keeps the correct one from closing. A waiver leaves it open. A violation without its document is closed by an attestation that lists the run alone when the document was already missing in the commit that introduced the attestation, and stays open when it was removed later. | Test |
 | FR-280-AC-21 | Two sessions with the same violation are two open violations; closing the first leaves the second open. | Test |
 | FR-280-AC-22 | `quoin evidence gc` keeps both files of every session with a violation, of the newest session by covered period and of the newest by timestamp, and removes the other sessions. The findings before and after it are the same. A session counts as a violation here when only its document or only its entry says so. From a suite with a session that is not accepted, and from one whose sessions name two criteria, it removes nothing. It removes no session that an attestation lists, and none at all when an attestation cannot be read. | Test |
 | FR-280-AC-23 | With an earlier `pass` and a newer `nothing_observed` or `incomplete` session, the binding is unchanged, the criterion is not `healthy`, and the finding names the newer session with its outcome and reasons. This holds for a criterion that no source test names, for one that another suite passes, and for a suite in which no session ever passed. A later `pass` makes it `healthy` again, with the mocks of each bound suite inspected (`quoin evidence inspect-mocks`). So does removing the files of all sessions of a suite that is not in a good state together with its binding, beside another suite in a good state; while the binding stays, the finding is `stale-evidence`. | Test |
@@ -508,7 +521,7 @@ so:
 | FR-280-AC-26 | After an incomplete session, a session over an older period that is recorded later and passes leaves the criterion not `healthy`. So does a `pass` with a later timestamp but an earlier period, and a `pass` with the latest period but an earlier timestamp than an incomplete one. A `pass` whose period ends more than 300 seconds after its timestamp does not count, and the finding says why; at 300 seconds it does. After a `pass` to 2099 and an incomplete session to 31 January, a `pass` to 5 January that is recorded last leaves the criterion not `healthy`. So it does after a `pass` to 2099 and a closed violation to 31 January. | Test |
 | FR-280-AC-27 | `quoin evidence record` refuses a run and a scan for a suite that holds a session, and a session for a suite that holds another run or scan, or a session of another source, rule or criterion. The store is unchanged. | Test |
 | FR-280-AC-28 | The run of a session has `schemaVersion` 2, and that of an ordinary run stays 1. A session with 1 and an ordinary run with 2 are refused by every reader. The run reader of Quoin 0.53, whose check accepts only 1, refuses it. | Test |
-| FR-280-AC-29 | A criterion that is bound to a suite whose sessions name only another criterion is not `healthy`, although every session of the suite passed. The audit gives `stale-evidence` with `cause` `missing-run`, and the finding names the suite, its newest session and the criterion that the sessions name. The matrix shows `stale`, and the in-toto export has the criterion in `failedTests`. This holds beside another suite that passes for the criterion, and after a person removed the session files about one of two criteria of a suite and left its binding. Without that binding, and for the criterion that the sessions name, nothing changes. | Test |
+| FR-280-AC-29 | A criterion that is bound to a suite whose sessions name only another criterion is not `healthy`, although every session of the suite passed. The audit gives `stale-evidence` with `cause` `missing-run`, and the finding names the suite, its newest session and the criterion that the sessions name. The matrix shows `stale`, and the in-toto export has the criterion in `failedTests`. This holds beside another suite that passes for the criterion, and after a person removed the session files about one of two criteria of a suite and left its binding. Without that binding, and for the criterion that the sessions name, nothing changes. A binding that a session made gives the same finding after the removal of all session files of its suite, also beside a later ordinary run of that suite that passes for the criterion; recording that run leaves the binding in place. | Test |
 | FR-280-AC-30 | A session that names a criterion which no requirement states stops the audit and the matrix, also when it is a `pass`, and the message names the suite, the timestamp and the id. | Test |
 
 ## Dependencies

@@ -43,10 +43,10 @@ pub(super) fn finding(
             Some(StaleCause::MissingRun),
             "rests on a monitoring session that cannot be accepted",
         ),
-        Fault::OtherCriterion => (
+        Fault::NotNamed => (
             FindingKind::STALE_EVIDENCE,
             Some(StaleCause::MissingRun),
-            "is bound to a suite of monitoring sessions about another criterion",
+            "rests on a binding to monitoring sessions of which none names it",
         ),
         Fault::NoLaterPass | Fault::NotAPass | Fault::Ahead => (
             FindingKind::VACUOUS_EVIDENCE,
@@ -86,7 +86,7 @@ fn is_open(fault: &SessionFault) -> bool {
 /// member, for the reason `independence` is not one.
 pub(super) fn members(monitoring: Option<&MonitoringReport>) -> Result<OtherMembers, AuditorError> {
     let mut members = OtherMembers::new();
-    if let Some(monitoring) = monitoring {
+    if let Some(monitoring) = monitoring.filter(|monitoring| !monitoring.sessions.is_empty()) {
         let sessions = serde_json::to_value(&monitoring.sessions)
             .map_err(|error| AuditorError::report_not_serialisable(&error))?;
         members.insert("monitoringSessions".to_owned(), sessions);
@@ -104,7 +104,9 @@ pub(super) fn is_monitoring(
             .faults
             .iter()
             .filter(|fault| is_open(fault))
-            .any(|fault| fault.suite == failure.suite && fault.timestamp == failure.timestamp)
+            .any(|fault| {
+                fault.suite == failure.suite && fault.timestamp.as_ref() == Some(&failure.timestamp)
+            })
     })
 }
 
@@ -123,12 +125,14 @@ pub(super) fn with_open_violations(
             .faults
             .iter()
             .filter(|fault| is_open(fault))
-            .map(|fault| RecordedFailure {
-                obligation: fault.obligation.clone(),
-                suite: fault.suite.clone(),
-                symbol: fault.symbol.clone(),
-                outcome: Outcome::Fail.as_str().to_owned(),
-                timestamp: fault.timestamp.clone(),
+            .filter_map(|fault| {
+                Some(RecordedFailure {
+                    obligation: fault.obligation.clone(),
+                    suite: fault.suite.clone(),
+                    symbol: fault.symbol.clone(),
+                    outcome: Outcome::Fail.as_str().to_owned(),
+                    timestamp: fault.timestamp.clone()?,
+                })
             }),
     );
     failures.sort_by(|left, right| {

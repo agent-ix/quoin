@@ -1609,7 +1609,8 @@ mod tests {
         let fixture = formal_rule_status_fixture();
         let repo_path = fixture.repo.path().to_str().expect("repository path");
         let verifier_marker = fixture.verifier_marker.clone();
-        let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
+        let audit_inputs =
+            serde_json::json!({"bindings": [], "injections": null, "mock_inspection_suites": null});
         let (formal_request, _) = request(
             repo_path,
             &[],
@@ -1937,7 +1938,8 @@ printf '{{"protocol":"engineering-assurance.signature-verify-result/v1","status"
             github_repository: Some("agent-ix/quoin".to_owned()),
             ..super::HostInputs::default()
         };
-        let audit_inputs = serde_json::json!({"injections": null, "mock_inspection_suites": null});
+        let audit_inputs =
+            serde_json::json!({"bindings": [], "injections": null, "mock_inspection_suites": null});
         let read = || {
             let (mut built, _) = request(
                 root.to_str().expect("repo path"),

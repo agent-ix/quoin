@@ -14,8 +14,8 @@ use super::document::SessionResult;
 use super::moment::Moment;
 use super::state::Standing;
 use super::{Reason, SessionOutcome};
-use crate::ids::SuiteId;
-use crate::types::{Outcome, RunEntry, RunRecord, SESSION_RUN_VERSION};
+use crate::ids::{SuiteId, SymbolId};
+use crate::types::{Binding, Outcome, RunEntry, RunRecord, SESSION_RUN_VERSION};
 
 /// The adapter name, and the first part of the symbol of every session.
 pub const SESSION_ADAPTER: &str = "fsl-monitor-session";
@@ -24,10 +24,21 @@ const OUTCOME: &str = "session_outcome";
 /// The member of `config` with the digest of the document.
 const DIGEST: &str = "session_digest";
 
+/// Whether a symbol is one that only a monitoring session has.
+fn is_session_symbol(symbol: &SymbolId) -> bool {
+    let rest = symbol.as_str().strip_prefix(SESSION_ADAPTER);
+    rest.is_some_and(|rest| rest.starts_with(':'))
+}
+
+/// Whether a monitoring session made this binding, alone or among others.
+#[must_use]
+pub fn is_bound_by_session(binding: &Binding) -> bool {
+    binding.symbols.iter().any(is_session_symbol)
+}
+
 /// Whether an entry is that of a monitoring session.
 fn is_session_entry(entry: &RunEntry) -> bool {
-    let symbol = entry.symbol.as_str().strip_prefix(SESSION_ADAPTER);
-    symbol.is_some_and(|rest| rest.starts_with(':'))
+    is_session_symbol(&entry.symbol)
         || entry
             .config
             .as_ref()

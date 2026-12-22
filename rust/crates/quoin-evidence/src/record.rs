@@ -17,6 +17,7 @@ use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::join::ObligationJoin;
+use crate::monitoring::is_bound_by_session;
 use crate::source::EvidenceSource;
 use crate::store::{
     bind, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
@@ -172,8 +173,11 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         .filter(|criterion| criterion.status == "untagged" && criterion.binders.is_empty())
         .map(|criterion| criterion.id.as_str())
         .collect();
+    // No source test backs a session, so none is missed for its binding.
     bindings.retain(|binding| {
-        binding.suite != request.suite || !untagged.contains(binding.obligation.as_str())
+        binding.suite != request.suite
+            || !untagged.contains(binding.obligation.as_str())
+            || is_bound_by_session(binding)
     });
     let mut bound = Vec::new();
 

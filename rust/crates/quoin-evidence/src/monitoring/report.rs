@@ -14,7 +14,9 @@ use super::SessionOutcome;
 use super::closing::{ClosedBy, Closing};
 use super::document::SessionResult;
 use super::state::{Fault, SuiteState, suite_state};
-use super::stored::{SESSION_ADAPTER, StoredSession, StoredSessions, session_tool};
+use super::stored::{
+    SESSION_ADAPTER, StoredSession, StoredSessions, is_bound_by_session, session_tool,
+};
 use crate::types::Binding;
 
 /// Whether a person closed a violation.
@@ -65,12 +67,13 @@ pub struct SessionReport {
     /// The violation, when it recorded one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub violation: Option<ViolationReport>,
-    /// Why the session, or the attestation that lists it, is not accepted.
+    /// Why the session is not accepted, and why each attestation that lists it
+    /// does not close it, one line for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
-/// One session that keeps its criterion from being healthy.
+/// One session, or a suite without one, that keeps a criterion from being healthy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -79,8 +82,9 @@ pub struct SessionFault {
     pub obligation: String,
     /// The suite.
     pub suite: String,
-    /// The timestamp of the record.
-    pub timestamp: String,
+    /// The timestamp of the record. `None` when the suite holds no session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<String>,
     /// The symbol of the entry.
     pub symbol: String,
     /// The reason.
@@ -91,11 +95,11 @@ pub struct SessionFault {
 
 impl std::fmt::Display for SessionFault {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "the session {} of {} {}",
-            self.timestamp, self.suite, self.text
-        )
+        match &self.timestamp {
+            Some(timestamp) => write!(formatter, "the session {timestamp} of ")?,
+            None => formatter.write_str("the suite ")?,
+        }
+        write!(formatter, "{} {}", self.suite, self.text)
     }
 }
 
@@ -169,8 +173,8 @@ struct Judged<'a> {
     /// The criteria its sessions name.
     criteria: Vec<&'a str>,
     closed: Vec<Option<&'a ClosedBy>>,
-    /// Why an attestation that lists a file of the session does not close it.
-    refused: Vec<Option<String>>,
+    /// Why each attestation that lists a file of the session does not close it.
+    refused: Vec<Vec<String>>,
 }
 
 /// Judge the sessions of a store.
@@ -223,12 +227,13 @@ pub fn judge_sessions(
         // The newest session stands for the suite.
         if let Some(newest) = state.by_timestamp {
             for criterion in suite.unnamed(name, bindings) {
-                let fault = suite.fault(criterion, newest, Fault::OtherCriterion);
+                let fault = suite.fault(criterion, newest, Fault::NotNamed);
                 report.faults.extend(fault);
             }
         }
         report.sessions.extend(suite.shown(&state));
     }
+    report.faults.extend(without_sessions(stored, bindings));
     report.faults.sort_by(|left, right| {
         (&left.obligation, left.fault, &left.suite, &left.timestamp).cmp(&(
             &right.obligation,
@@ -238,6 +243,32 @@ pub fn judge_sessions(
         ))
     });
     Ok(report)
+}
+
+/// The bindings that a session made to a suite that holds none any more.
+#[implements("FR-280-AC-29")]
+fn without_sessions(
+    stored: &StoredSessions,
+    bindings: &[Binding],
+) -> impl Iterator<Item = SessionFault> {
+    bindings
+        .iter()
+        .filter(|binding| is_bound_by_session(binding))
+        .filter(|binding| {
+            let mut sessions = stored.sessions.iter();
+            !sessions.any(|session| session.suite == binding.suite)
+        })
+        .map(|binding| SessionFault {
+            obligation: binding.obligation.as_str().to_owned(),
+            suite: binding.suite.as_str().to_owned(),
+            timestamp: None,
+            symbol: SESSION_ADAPTER.to_owned(),
+            fault: Fault::NotNamed,
+            text: format!(
+                "holds no monitoring session, and one bound {} to it",
+                binding.obligation.as_str()
+            ),
+        })
 }
 
 fn judge_suite<'a>(
@@ -280,22 +311,23 @@ fn judge_suite<'a>(
     })
 }
 
-/// The first closing that closes `session`. Without one, why the first that
-/// lists a file of it does not.
+/// The first closing that closes `session`. Without one, why each that lists a
+/// file of it does not: the fault of one says nothing about the next.
+#[implements("FR-280-AC-20")]
 fn closed_by<'a>(
     closings: &'a [Closing],
     session: &StoredSession,
     criteria: &[&str],
-) -> (Option<&'a ClosedBy>, Option<String>) {
-    let mut refused = None;
+) -> (Option<&'a ClosedBy>, Vec<String>) {
+    let mut refused = Vec::new();
     for closing in closings.iter().filter(|closing| closing.lists(session)) {
         match (closing.refusal(session, criteria), &closing.signed) {
-            (None, Ok(signed)) => return (Some(signed), None),
+            (None, Ok(signed)) => return (Some(signed), Vec::new()),
             (refusal, _) => {
                 let refusal = refusal.unwrap_or_default();
-                refused.get_or_insert_with(|| {
-                    format!("{} closes nothing here: {refusal}", closing.record)
-                });
+                let reason = format!("{} closes nothing here: {refusal}", closing.record);
+                // It can quote the attestation, and each reason has one line.
+                refused.push(reason.replace(char::is_control, " "));
             }
         }
     }
@@ -322,11 +354,11 @@ impl<'a> Judged<'a> {
             .collect()
     }
 
-    fn at(&self, index: usize) -> Option<(&'a StoredSession, Option<&'a ClosedBy>, Option<&str>)> {
+    fn at(&self, index: usize) -> Option<(&'a StoredSession, Option<&'a ClosedBy>, &[String])> {
         Some((
             *self.sessions.get(index)?,
             *self.closed.get(index)?,
-            self.refused.get(index)?.as_deref(),
+            self.refused.get(index)?,
         ))
     }
 
@@ -336,7 +368,7 @@ impl<'a> Judged<'a> {
         let text = match fault {
             Fault::OpenViolation => {
                 let mut text = format!("recorded a violation that is open ({found})");
-                if let Some(refused) = refused {
+                for refused in refused {
                     // Writing to a string cannot fail.
                     let _ = write!(text, "; {refused}");
                 }
@@ -346,7 +378,7 @@ impl<'a> Judged<'a> {
                 "is not accepted: {}",
                 session.error.as_deref().unwrap_or("its files disagree")
             ),
-            Fault::OtherCriterion => format!(
+            Fault::NotNamed => format!(
                 "is the newest of a suite whose sessions name {}, and none names {criterion}, which is bound to it",
                 self.criteria.join(" and ")
             ),
@@ -366,7 +398,7 @@ impl<'a> Judged<'a> {
         Some(SessionFault {
             obligation: criterion.to_owned(),
             suite: session.suite.as_str().to_owned(),
-            timestamp: session.timestamp.clone(),
+            timestamp: Some(session.timestamp.clone()),
             symbol: session
                 .symbol
                 .clone()
@@ -389,11 +421,13 @@ impl<'a> Judged<'a> {
             })
             .filter_map(|(index, _)| {
                 let (session, closed, refused) = self.at(index)?;
-                let error = [session.error.as_deref(), refused]
-                    .into_iter()
-                    .flatten()
+                let error = session
+                    .error
+                    .iter()
+                    .chain(refused)
+                    .map(String::as_str)
                     .collect::<Vec<_>>()
-                    .join("; ");
+                    .join("\n");
                 Some(SessionReport {
                     obligation: session.criterion.as_deref().unwrap_or(first).to_owned(),
                     suite: session.suite.as_str().to_owned(),
@@ -449,7 +483,7 @@ fn day(at: &str) -> &str {
 }
 
 impl SessionReport {
-    /// The one line of the text report.
+    /// The line of the text report, and one below it for each reason in `error`.
     #[implements("FR-280-AC-6", "FR-280-AC-24")]
     #[must_use]
     pub fn line(&self) -> String {
@@ -470,8 +504,8 @@ impl SessionReport {
             line.push_str(", ");
             line.push_str(&coverage_words(session));
         }
-        if let Some(error) = &self.error {
-            let _ = write!(line, " ({error})");
+        for reason in self.error.iter().flat_map(|error| error.lines()) {
+            let _ = write!(line, "\n  - {reason}");
         }
         line
     }

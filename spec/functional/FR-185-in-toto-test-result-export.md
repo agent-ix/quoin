@@ -194,7 +194,8 @@ which this requirement adopts unchanged. The predicate fields conform to the
   obligation. When a suite is not in a good state, Quoin SHALL NOT put the
   obligation in `passedTests`. It goes to `failedTests` where the audit gives
   `stale-evidence`, which is an open violation, a session that is not accepted or
-  a binding to a suite of sessions of which none names the obligation.
+  a binding to a suite of sessions of which none names the obligation, or a
+  binding that a session made to a suite that holds none any more.
   Where the audit gives `vacuous-evidence` it goes to `warnedTests`, unless
   another rule puts it in `failedTests`.
 - The provenance does not cover those sessions. Quoin SHALL let them take a pass

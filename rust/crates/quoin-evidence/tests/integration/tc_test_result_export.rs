@@ -514,7 +514,7 @@ fn sessions(obligation: &str, fault: Fault) -> MonitoringReport {
         faults: vec![SessionFault {
             obligation: obligation.to_owned(),
             suite: "WARD".to_owned(),
-            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
+            timestamp: Some("2026-03-02T12:00:00.000Z".to_owned()),
             symbol: "fsl-monitor-session:ward-records:AccessIsAudited".to_owned(),
             fault,
             text: String::new(),
@@ -553,7 +553,7 @@ fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
     for (fault, expected) in [
         (Fault::OpenViolation, [0, 0, 1]),
         (Fault::NotAccepted, [0, 0, 1]),
-        (Fault::OtherCriterion, [0, 0, 1]),
+        (Fault::NotNamed, [0, 0, 1]),
         (Fault::NotAPass, [0, 1, 0]),
         (Fault::NoLaterPass, [0, 1, 0]),
         (Fault::Ahead, [0, 1, 0]),

@@ -192,9 +192,9 @@ fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diag
             let mut faults = monitoring.faults_of(obligation).peekable();
             let first = faults.peek().copied()?;
             let context = [
-                ("obligation", obligation),
-                ("suite", &first.suite),
-                ("timestamp", &first.timestamp),
+                ("obligation", Some(obligation)),
+                ("suite", Some(&first.suite)),
+                ("timestamp", first.timestamp.as_ref()),
             ];
             let named: Vec<String> = faults.map(ToString::to_string).collect();
             Some(Diagnostic {
@@ -202,7 +202,7 @@ fn held_back(monitoring: &MonitoringReport, provenance: &Provenance) -> Vec<Diag
                 message: format!("{obligation} is not in passedTests: {}", named.join("; ")),
                 context: context
                     .into_iter()
-                    .map(|(name, value)| (name.to_owned(), value.clone()))
+                    .filter_map(|(name, value)| Some((name.to_owned(), value?.clone())))
                     .collect(),
             })
         })

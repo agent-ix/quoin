@@ -176,7 +176,7 @@ fn monitored(id: &str, fault: Fault) -> MonitoringReport {
         faults: vec![SessionFault {
             obligation: id.to_owned(),
             suite: "WARD".to_owned(),
-            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
+            timestamp: Some("2026-03-02T12:00:00.000Z".to_owned()),
             symbol: "fsl-monitor-session:ward-records:AccessIsAudited".to_owned(),
             fault,
             text: "is what the session says".to_owned(),
@@ -231,7 +231,7 @@ fn tc_1555_150_a_session_in_a_bad_state_takes_a_qualified_act_away() {
         for fault in [
             Fault::OpenViolation,
             Fault::NotAccepted,
-            Fault::OtherCriterion,
+            Fault::NotNamed,
             Fault::NotAPass,
             Fault::NoLaterPass,
         ] {

@@ -155,8 +155,8 @@ in one commit:
 1. Delete the files of all its sessions, under `spec/evidence/runs/` and
    `spec/evidence/analysis-reports/`.
 2. When a session of it ever passed, delete the entries with this suite from
-   `spec/evidence/bindings.json`. Otherwise the audit says that the suite has no
-   run.
+   `spec/evidence/bindings.json`. Otherwise the audit says that the suite holds no
+   session.
 
 ```sh
 git rm -r spec/evidence/runs/SUITE-010 spec/evidence/analysis-reports/SUITE-010
@@ -165,6 +165,11 @@ git rm -r spec/evidence/runs/SUITE-010 spec/evidence/analysis-reports/SUITE-010
 Say why in the commit message, and have the commit reviewed. Quoin does not detect
 it, and it removes the violations of the suite from the audit too. The history of
 the repository keeps the files.
+
+Leave the closing attestations of the suite in `spec/evidence/inspections/`: the
+audit stops when a commit without an admitted signature removes one. Without
+another suite of sessions, a unit test alone can then make the criterion healthy,
+although nobody monitors it.
 
 ## Repair a damaged session
 

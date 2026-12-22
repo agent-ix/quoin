@@ -97,7 +97,7 @@ fn faults_of(report: &MonitoringReport, criterion: &str) -> Vec<(String, u8, Fau
     report
         .faults_of(criterion)
         .map(|fault| {
-            let day = fault.timestamp[8..10].parse().unwrap();
+            let day = fault.timestamp.as_ref().unwrap()[8..10].parse().unwrap();
             (fault.suite.clone(), day, fault.fault)
         })
         .collect()
@@ -662,6 +662,32 @@ fn tc_1555_058_an_attestation_that_is_not_in_order_closes_nothing_and_says_why()
     }
     let in_order = closings(&store, &attestation(&both), &[]);
     assert_eq!(faults(&judge(&store, &in_order).unwrap()), []);
+
+    // Each attestation has its line, whatever it says itself.
+    let mut faulty = attestation(&both);
+    faulty.signed.record.targets[0].questions[0].id = "Q\n1".to_owned();
+    faulty.signed.record.targets[0].questions[0].note.clear();
+    let mut unchecked = attestation(&both);
+    unchecked.signed.file = "spec/evidence/inspections/b.json".to_owned();
+    unchecked.signed.signer = Signer::Unavailable("no signature verifier".to_owned());
+    let listed = [
+        closings(&store, &faulty, &[]),
+        closings(&store, &unchecked, &[]),
+    ]
+    .concat();
+    let report = judge(&store, &listed).unwrap();
+    let lines: Vec<&str> = report.sessions[0]
+        .error
+        .as_deref()
+        .unwrap()
+        .lines()
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("inspections/a.json closes nothing here: its question Q 1 has"));
+    assert!(lines[1].contains("inspections/b.json") && lines[1].contains("no signature verifier"));
+    assert_eq!(report.sessions[0].line().lines().count(), 3);
+    let both_closed = [listed, in_order].concat();
+    assert_eq!(faults(&judge(&store, &both_closed).unwrap()), []);
 }
 
 #[trace("FR-280-AC-20")]
@@ -706,7 +732,7 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
     });
     let report = judge(&bound, &[]).unwrap();
     assert!(faults(&report).is_empty(), "{report:?}");
-    let does_not_count = [fault(WARD, 3, Fault::OtherCriterion)];
+    let does_not_count = [fault(WARD, 3, Fault::NotNamed)];
     assert_eq!(faults_of(&report, OTHER), does_not_count);
     let said = report.faults_of(OTHER).next().unwrap().to_string();
     for part in [WARD, "2026-03-03T12:00:00.000Z", CRITERION, OTHER] {
@@ -719,7 +745,7 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
     write_session(&mut open, &key(WARD, 4), &violation, None).unwrap();
     let report = judge(&open, &[]).unwrap();
     assert_eq!(faults(&report), [fault(WARD, 4, Fault::OpenViolation)]);
-    let does_not_count = [fault(WARD, 4, Fault::OtherCriterion)];
+    let does_not_count = [fault(WARD, 4, Fault::NotNamed)];
     assert_eq!(faults_of(&report, OTHER), does_not_count);
 
     // One session that names it is enough, also an older one.
@@ -727,6 +753,26 @@ fn tc_1555_060_a_binding_counts_only_when_a_session_names_the_criterion() {
         run["entries"][0]["traceIds"] = json!([OTHER]);
     });
     assert!(judge(&bound, &[]).unwrap().faults.is_empty());
+
+    // The sessions made both bindings, and none of them is left.
+    for day in [2, 3] {
+        bound.remove(&run_file(WARD, day)).unwrap();
+        bound.remove(&document_file(WARD, day)).unwrap();
+    }
+    let assert_lost = |store: &MemoryEvidence| {
+        let report = judge(store, &[]).unwrap();
+        for criterion in [CRITERION, OTHER] {
+            let found: Vec<_> = report.faults_of(criterion).collect();
+            let [fault] = found.as_slice() else {
+                panic!("{criterion}: {found:?}");
+            };
+            assert_eq!((fault.fault, &fault.timestamp), (Fault::NotNamed, &None));
+            assert!(fault.to_string().starts_with("the suite WARD holds no"));
+        }
+    };
+    assert_lost(&bound);
+    write_run(&mut bound, &other_run(WARD, 5)).unwrap();
+    assert_lost(&bound);
 }
 
 /// Two branches can each begin a suite with the same name.

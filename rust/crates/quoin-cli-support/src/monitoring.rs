@@ -12,7 +12,8 @@ use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Closing, Introduced, MonitoringReport, StoredSessions, judge_sessions, listed_sessions,
+    Closing, Introduced, MonitoringReport, StoredSessions, is_bound_by_session, judge_sessions,
+    listed_sessions,
 };
 use quoin_evidence::qualify::manual::{AdmittedInspection, InspectedTarget};
 use quoin_evidence::types::Binding;
@@ -48,7 +49,8 @@ fn bindings(audit_inputs: &serde_json::Value) -> Result<Vec<Binding>, String> {
 
 /// Judge the sessions of `repo` for the audit. `audit_inputs` has the bindings
 /// that the reader counts, and `known` holds the criteria that a requirement
-/// states. `None` for a store without a session.
+/// states. `None` for a store without a session and without a binding that one
+/// made.
 ///
 /// # Errors
 ///
@@ -61,8 +63,9 @@ pub(crate) fn report(
     host: &HostInputs,
     known: &BTreeSet<&str>,
 ) -> Result<Option<MonitoringReport>, String> {
+    // Without a session there is nothing to close.
     if is_empty(stored) {
-        return Ok(None);
+        return judge(repo, audit_inputs, stored, &[], known);
     }
     let canonical = std::path::Path::new(repo)
         .canonicalize()
@@ -87,11 +90,12 @@ pub(crate) fn judge(
     inspections: &[AdmittedInspection],
     known: &BTreeSet<&str>,
 ) -> Result<Option<MonitoringReport>, String> {
-    if is_empty(stored) {
+    let bindings = bindings(audit_inputs)?;
+    if is_empty(stored) && !bindings.iter().any(is_bound_by_session) {
         return Ok(None);
     }
     let closings = closings(repo, stored, inspections);
-    judge_sessions(stored, &bindings(audit_inputs)?, &closings, known)
+    judge_sessions(stored, &bindings, &closings, known)
         .map(Some)
         .map_err(|stop| stop.to_string())
 }

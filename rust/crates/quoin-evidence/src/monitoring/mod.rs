@@ -37,8 +37,8 @@ pub use session::{
 };
 pub use state::{Fault, Standing, SuiteState, collectable, suite_state};
 pub use stored::{
-    OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions, is_session_run,
-    session_run, session_symbol, session_tool,
+    OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions,
+    is_bound_by_session, is_session_run, session_run, session_symbol, session_tool,
 };
 pub(crate) use stored::{differing_member, document_says_violation, entry_says_violation};
 
