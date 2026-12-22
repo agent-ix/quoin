@@ -135,5 +135,6 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 - **Upstream**: Engineering Assurance FR-115 defines the result protocol;
   FR-275 defines generated question ids and traces.
 - **Downstream**: Policy change-impact results from Engineering Assurance
-  FR-116 flow through this adapter. Dossier FR-153 owns the failure-only
-  analysis evidence display in the FR-040 derived assurance view.
+  FR-116 flow through this adapter. Dossier FR-153-AC-13 owns the failure-only
+  analysis evidence display from the retained companion in the FR-040 derived
+  assurance view.
