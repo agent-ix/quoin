@@ -212,11 +212,9 @@ fn coverage_payload(
 /// Give each criterion in the coverage matrix `rows` its `test_case_binders`.
 #[implements("FR-030-AC-50", "FR-115-AC-32")]
 pub fn set_test_case_binders(rows: &mut [serde_json::Value], named: &TestCaseBinders) {
-    let criteria = rows.iter_mut().filter_map(|row| row.get_mut("criteria"));
-    for criterion in criteria
-        .filter_map(serde_json::Value::as_array_mut)
-        .flatten()
-    {
+    let rows = rows.iter_mut().filter_map(|row| row.get_mut("criteria"));
+    let criteria = rows.filter_map(serde_json::Value::as_array_mut);
+    for criterion in criteria.flatten() {
         let id = criterion.get("id").and_then(serde_json::Value::as_str);
         let tests = id.and_then(|id| named.get(id)).cloned().unwrap_or_default();
         if let Some(criterion) = criterion.as_object_mut() {

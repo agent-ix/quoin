@@ -201,10 +201,8 @@ impl SourceState {
             let there = there.or_else(|| carriers.map(files)).unwrap_or_default();
             !here.is_disjoint(&held) && !there.is_disjoint(&held) && here.is_disjoint(&there)
         };
-        let stored = stored
-            .iter()
-            .filter(|it| it.obligation.as_str() == criterion);
-        let origins = stored.filter_map(|binding| {
+        let is_named = |it: &&Binding| it.obligation.as_str() == criterion;
+        let origins = stored.iter().filter(is_named).filter_map(|binding| {
             let origin = *binding.origins.get(test)?;
             let is_known = origin >= SymbolOrigin::Untagged && !is_another_test(&binding.suite);
             (binding.suite == run.suite || is_known).then_some(origin)
@@ -298,9 +296,8 @@ pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -
             let Some(reason) = source.unbacked(criterion, origin, now) else {
                 return true;
             };
-            let number =
-                |of: &[Outcome]| results.iter().filter(|it| of.contains(&it.outcome)).count();
-            let failed = number(&[Outcome::Fail, Outcome::Error]) > 0;
+            let outcomes: Vec<Outcome> = results.iter().map(|entry| entry.outcome).collect();
+            let failed = outcomes.contains(&Outcome::Fail) || outcomes.contains(&Outcome::Error);
             let is_unread = reason == UnbackedReason::SourceUnreadable;
             let unread = is_unread.then(|| source.unread_files(criterion));
             let unread = unread.unwrap_or_default();
@@ -310,7 +307,7 @@ pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -
                 symbol: symbol.as_str().to_owned(),
                 reason,
                 failed,
-                skipped: !results.is_empty() && number(&[Outcome::Skip]) == results.len(),
+                skipped: !outcomes.is_empty() && outcomes.iter().all(|it| *it == Outcome::Skip),
                 unread,
             });
             failed
