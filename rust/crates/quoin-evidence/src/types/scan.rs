@@ -27,19 +27,17 @@ pub(crate) fn qualified_spec_reference(value: &str) -> bool {
         return false;
     };
     let segments = identity.split('/').collect::<Vec<_>>();
-    if segments.len() < 5
-        || !reference_segment(segments[0])
-        || !reference_segment(segments[1])
-        || segments[2] != "spec"
-        || segments[3..segments.len() - 1]
-            .iter()
+    let [org, repo, "spec", path @ .., id] = segments.as_slice() else {
+        return false;
+    };
+    if path.is_empty()
+        || [org, repo]
+            .into_iter()
+            .chain(path)
             .any(|segment| !reference_segment(segment))
     {
         return false;
     }
-    let Some(id) = segments.last() else {
-        return false;
-    };
     let Some((kind, sequence)) = id.split_once('-') else {
         return false;
     };

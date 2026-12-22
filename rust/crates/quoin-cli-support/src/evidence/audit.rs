@@ -671,7 +671,7 @@ fn render_security_tests(records: &[serde_json::Value]) -> String {
             .and_then(serde_json::Value::as_str)
             .unwrap_or("unknown");
         rendered.push_str(&format!("- {suite}: {kind}\n"));
-        rendered.push_str(&format!("  {}\n", test));
+        rendered.push_str(&format!("  {test}\n"));
     }
     rendered
 }

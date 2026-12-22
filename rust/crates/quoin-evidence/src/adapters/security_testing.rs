@@ -198,8 +198,7 @@ pub fn parse_libfuzzer(raw: &str) -> Result<FindingResult, EvidenceError> {
 fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult, EvidenceError> {
     let document = parse_fuzz_envelope(raw, "libfuzzer")?;
     let mut coverage = None;
-    let mut corpus_count = None;
-    let mut corpus_size = None;
+    let mut corpus = None;
     let mut artifacts = Vec::new();
     let mut slow_unit = false;
     for line in document.output.lines() {
@@ -210,9 +209,8 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
             let progress = libfuzzer_progress(line)?;
             let (cov, features) = (progress.coverage, progress.features);
             coverage = Some(vec![metric("edges", cov), metric("features", features)]);
-            if let Some((count, size)) = progress.corpus {
-                corpus_count = Some(count);
-                corpus_size = size;
+            if progress.corpus.is_some() {
+                corpus = progress.corpus;
             }
         }
         if line.contains("Test unit written") {
@@ -233,10 +231,11 @@ fn parse_libfuzzer_named(raw: &str, tool: &'static str) -> Result<FindingResult,
         tool,
         document,
         findings,
-        coverage,
-        Vec::new(),
-        corpus_count,
-        corpus_size,
+        CampaignMetrics {
+            coverage,
+            execution: Vec::new(),
+            corpus,
+        },
     ))
 }
 
@@ -298,32 +297,37 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
             finding
         })
         .collect();
-    let coverage = vec![metric("edges_found", edges)];
-    let execution_metrics = vec![
-        metric("saved_crashes", saved_crashes),
-        metric("corpus_count", corpus_count),
-        metric("execs_done", execs_done),
-    ];
-    Ok(fuzz_result(
-        "afl++",
-        document,
-        findings,
-        coverage,
-        execution_metrics,
-        None,
-        None,
-    ))
+    let metrics = CampaignMetrics {
+        coverage: vec![metric("edges_found", edges)],
+        execution: vec![
+            metric("saved_crashes", saved_crashes),
+            metric("corpus_count", corpus_count),
+            metric("execs_done", execs_done),
+        ],
+        corpus: None,
+    };
+    Ok(fuzz_result("afl++", document, findings, metrics))
 }
+
+/// What the fuzzer reported about a campaign, beside its crashes.
+struct CampaignMetrics {
+    coverage: Vec<FuzzMetric>,
+    execution: Vec<FuzzMetric>,
+    corpus: Option<CorpusReport>,
+}
+
+/// A corpus unit count, and its size as the producer wrote it.
+type CorpusReport = (u64, Option<String>);
 
 fn fuzz_result(
     tool: &'static str,
     document: FuzzDocument,
     findings: Vec<Finding>,
-    coverage: Vec<FuzzMetric>,
-    execution_metrics: Vec<FuzzMetric>,
-    corpus_count: Option<u64>,
-    corpus_size: Option<String>,
+    metrics: CampaignMetrics,
 ) -> FindingResult {
+    let (corpus_count, corpus_size) = metrics
+        .corpus
+        .map_or((None, None), |(count, size)| (Some(count), size));
     let crashes = document.anomaly_refs;
     FindingResult {
         findings,
@@ -338,8 +342,8 @@ fn fuzz_result(
             corpus: document.corpus,
             corpus_count,
             corpus_size,
-            coverage,
-            execution_metrics,
+            coverage: metrics.coverage,
+            execution_metrics: metrics.execution,
             crashes,
         }),
     }
@@ -348,7 +352,7 @@ fn fuzz_result(
 struct LibFuzzerProgress {
     coverage: u64,
     features: u64,
-    corpus: Option<(u64, Option<String>)>,
+    corpus: Option<CorpusReport>,
 }
 
 fn libfuzzer_progress(line: &str) -> Result<LibFuzzerProgress, EvidenceError> {
@@ -412,7 +416,7 @@ fn libfuzzer_progress(line: &str) -> Result<LibFuzzerProgress, EvidenceError> {
     })
 }
 
-fn parse_libfuzzer_corpus(value: &str) -> Result<(u64, Option<String>), EvidenceError> {
+fn parse_libfuzzer_corpus(value: &str) -> Result<CorpusReport, EvidenceError> {
     let (count, size) = value
         .split_once('/')
         .map_or((value, None), |(count, size)| {
