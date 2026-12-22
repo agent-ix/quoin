@@ -99,8 +99,9 @@ What the store cannot tell, the audit cannot either:
 - **A suite holding a run record that cannot be read is left out without a
   notice.** The store serves neither its newest run nor its history
   (FR-030-AC-29), so none of its failures is named, and nothing in the output
-  says that the suite was left out. An empty or absent `recordedFailures` therefore does not prove that no
-  failure stands.
+  says that the suite was left out. An empty or absent `recordedFailures`
+  therefore does not prove that no failure stands. `quoin matrix` stops on such a
+  record instead.
 - **An entry that names no criterion names none here.** `cargo-mutants` writes
   no criterion id and reports source functions, not tests: its `fail` is a
   surviving mutant, not a failed criterion. `sbom` records only passes. A failing
@@ -108,7 +109,8 @@ What the store cannot tell, the audit cannot either:
   only through the coverage matrix, and by nothing when no source test carries
   the criterion.
 - **A `pending` monitor clause leaves no entry** (FR-277-AC-3). A criterion whose
-  only result is pending still reads as having no evidence bound.
+  only result is pending still reads as having no evidence bound. The same holds
+  for a policy-analysis question answered `unrecognized_output` (FR-276-AC-3).
 
 ## Inputs
 
