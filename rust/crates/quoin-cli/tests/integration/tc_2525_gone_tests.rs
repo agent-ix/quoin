@@ -28,7 +28,7 @@ const OTHER_ONLY: &str = "#[test]\nfn unrelated() {}\n";
 
 const TAG_REMOVED: &str = "SUITE-1:works is withdrawn: the test no longer carries";
 const TEST_REMOVED: &str = "SUITE-1:works is withdrawn: the test is no longer in the source";
-const LOST: &str = "SUITE-1:works is not evaluated: the test was in the source before";
+const LOST: &str = "SUITE-1:works is not evaluated: the test left the source before its result";
 const NOT_RECORDED: &str = "SUITE-1:works is not evaluated: the store does not say";
 const UNREADABLE: &str = "SUITE-1:works is not evaluated: the test was not found and";
 const FAILED_WITHOUT_TAG: &str = "SUITE-1:works failed and stays until its suite is recorded";

@@ -233,21 +233,22 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
                 .map(str::to_owned)
                 .collect()
         });
+    let coverage = coverage.payload;
     let mut response = invoke(
         "evidence.record",
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
             "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact,
-            "results": results, "log": log, "discharges": discharges, "obligations": coverage.payload.get("obligations").cloned().unwrap_or_else(|| serde_json::json!([])),
+            "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage, "obligations")?,
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
-            "coverage_matrix": coverage.payload.get("coverage_matrix").cloned().unwrap_or_else(|| serde_json::json!([])),
-            "source_symbols": coverage.payload.get("source_symbols").cloned().unwrap_or_else(|| serde_json::json!([])),
-            "unreadable_sources": coverage.payload.get("unreadable_sources").cloned().unwrap_or_else(|| serde_json::json!([])),
+            "coverage_matrix": audit::list::<serde_json::Value>(&coverage, "coverage_matrix")?,
+            "source_symbols": audit::list::<serde_json::Value>(&coverage, "source_symbols")?,
+            "unreadable_sources": audit::list::<serde_json::Value>(&coverage, "unreadable_sources")?,
         }),
     )?;
     response
         .diagnostics
-        .extend(audit::unreadable_sources(&coverage.payload));
+        .extend(audit::unreadable_sources(&coverage));
     render(response, |payload| {
         if arguments.get_flag("json") {
             return serde_json::to_string_pretty(payload).map_err(|error| error.to_string());

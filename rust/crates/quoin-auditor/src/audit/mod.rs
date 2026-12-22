@@ -174,8 +174,7 @@ struct Pass {
 pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
     // Refused before anything is audited: a class floor that silently does not
     // apply reads as a passing gate (FR-160).
-    let class = ClassContext::prepare(input)?;
-    let indexed = Indexed::of(input, class);
+    let indexed = Indexed::of(input, ClassContext::prepare(input)?);
 
     let mut obligations: Vec<&quoin_quire_types::Obligation> = input.obligations.iter().collect();
     obligations.sort_by(|left, right| js::compare(&left.id, &right.id));

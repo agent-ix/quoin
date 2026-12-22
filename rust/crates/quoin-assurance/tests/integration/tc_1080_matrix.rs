@@ -719,26 +719,26 @@ fn the_text_dates_the_evidence_and_names_the_tests_that_do_not_count() {
     let withdrawn = "unit:gone is withdrawn: the test is no longer in the source";
 
     let healthy = audit(&[], &["FR-001-AC-1"], &[]);
-    let (status, text) = render(&[binding("FR-001-AC-1", "unit")], &healthy);
+    let (status, rendered) = render(&[binding("FR-001-AC-1", "unit")], &healthy);
     assert_eq!(status, EvidenceStatus::Bound);
     let dated = format!("| bound by unit (run 2026-01-02T00:00:00Z); {withdrawn}; unit:unknown is");
-    assert!(text.contains(&dated), "{text}");
+    assert!(rendered.contains(&dated), "{rendered}");
 
     // Nothing counts, but the store is not empty.
     let undecided = audit(&[], &[], &[unevaluated("FR-001-AC-1", "test-origin")]);
-    let (status, text) = render(&[], &undecided);
+    let (status, rendered) = render(&[], &undecided);
     assert_eq!(status, EvidenceStatus::Undischarged);
     assert!(
-        text.contains(&format!("| {withdrawn}; unit:unknown is not evaluated: ")),
-        "{text}"
+        rendered.contains(&format!("| {withdrawn}; unit:unknown is not evaluated: ")),
+        "{rendered}"
     );
-    assert!(!text.contains("test-origin"), "{text}");
+    assert!(!rendered.contains("test-origin"), "{rendered}");
 
     // A finding that names a test already is not repeated.
     let mut finding = finding("FR-001-AC-1", "undischarged");
     finding["summary"] = json!(format!("no evidence is bound to FR-001-AC-1; {withdrawn}"));
-    let (_, text) = render(&[], &audit(&[finding], &[], &[]));
-    assert_eq!(text.matches(withdrawn).count(), 1, "{text}");
+    let (_, rendered) = render(&[], &audit(&[finding], &[], &[]));
+    assert_eq!(rendered.matches(withdrawn).count(), 1, "{rendered}");
 }
 
 /// Design blocks and per-criterion references survive the matrix join unchanged.

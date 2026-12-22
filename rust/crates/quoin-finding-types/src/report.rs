@@ -76,23 +76,13 @@ impl UnbackedReason {
         matches!(self, Self::TagRemoved | Self::TestRemoved)
     }
 
-    /// The reason, and what to do about one that leaves the test undecided.
     const fn text(self) -> &'static str {
         match self {
             Self::TagRemoved => "the test no longer carries the criterion's tag",
             Self::TestRemoved => "the test is no longer in the source",
-            Self::OriginNotRecorded => {
-                "the store does not say whether the test was in the source; run the suite again \
-                 and record it"
-            }
-            Self::CriterionUntagged => {
-                "the test was never in the source and no test carries the criterion's tag any \
-                 more; run the suite again and record it"
-            }
-            Self::AbsentWhenRecorded => {
-                "the test was in the source before and was not when its result was recorded; run \
-                 the suite again and record it"
-            }
+            Self::OriginNotRecorded => "the store does not say whether the test was in the source",
+            Self::CriterionUntagged => "the test was never in the source and no test has the tag",
+            Self::AbsentWhenRecorded => "the test left the source before its result was recorded",
             Self::SourceUnreadable => "the test was not found and a source file could not be read",
         }
     }
@@ -132,13 +122,16 @@ impl std::fmt::Display for UnbackedTest {
         } else {
             "is not evaluated"
         };
-        write!(
-            formatter,
-            "{}:{} {state}: {}",
-            self.suite,
-            self.symbol,
-            self.reason.text()
-        )
+        // A new run settles what the store does not know. It does not make a
+        // file readable, and it says nothing about a test that is withdrawn.
+        let remedy = match self.reason {
+            UnbackedReason::OriginNotRecorded
+            | UnbackedReason::CriterionUntagged
+            | UnbackedReason::AbsentWhenRecorded => "; run the suite again and record it",
+            _ => "",
+        };
+        let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());
+        write!(formatter, "{suite}:{symbol} {state}: {reason}{remedy}")
     }
 }
 
@@ -242,6 +235,7 @@ mod tests {
             healthy: vec!["FR-001-AC-1".to_owned()],
             unevaluated: Vec::new(),
             recorded_failures: Vec::new(),
+            unbacked_tests: Vec::new(),
             other: OtherMembers::new(),
         };
         assert_eq!(

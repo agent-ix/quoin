@@ -4007,6 +4007,7 @@ dependencies = [
  "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs",
+ "quoin-finding-types",
  "quoin-quire-types",
  "quoin-store",
  "quoin-yaml",

@@ -26,7 +26,7 @@ use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixUnbackedClaim, Targe
 use serde::{Deserialize, Serialize};
 
 mod render;
-pub use self::render::{design_cell, render_markdown};
+pub use self::render::{design_cell, render_markdown, render_markdown_with};
 
 /// The `matrix.build` request: the three inputs, supplied whole.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

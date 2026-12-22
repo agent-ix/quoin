@@ -163,13 +163,6 @@ fn build_with_limit(
     if let Some(report) = report.as_object_mut() {
         report.remove("recordedFailures");
     }
-    let unbacked_tests: Vec<UnbackedTest> = report
-        .get("unbackedTests")
-        .map_or_else(
-            || Ok(Vec::new()),
-            |tests| serde_json::from_value(tests.clone()),
-        )
-        .map_err(|error| format!("auditor.audit unbackedTests are malformed: {error}"))?;
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited
             .coverage
@@ -248,7 +241,7 @@ fn build_with_limit(
     Ok(Built::Matrix(MatrixBuilt {
         response,
         audit_diagnostics: diagnostics,
-        unbacked_tests,
+        unbacked_tests: audited.unbacked_tests,
     }))
 }
 

@@ -919,9 +919,12 @@ fn the_signed_matrix_and_not_the_working_tree_backs_a_test() {
     fs::remove_file(&test).expect("the test is deleted");
     assert_eq!(export(&named), before);
 
-    let mut bare = criterion("FR-1-AC-1");
-    bare["binders"] = json!([]);
+    let bare =
+        json!({"id": "FR-1-AC-1", "static_status": "untagged", "method": "Test", "binders": []});
     let unnamed = write_provenance_with_criteria(&evidence, &[bare], &["suite-pass"], REVISION);
     let statement: Value = serde_json::from_slice(&export(&unnamed)).expect("JSON");
-    assert_eq!(statement["predicate"]["warnedTests"], json!(["FR-1-AC-1"]));
+    assert_eq!(
+        statement.pointer("/predicate/warnedTests"),
+        Some(&json!(["FR-1-AC-1"]))
+    );
 }

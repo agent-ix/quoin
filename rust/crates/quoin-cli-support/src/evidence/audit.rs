@@ -15,7 +15,7 @@ use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
 use quoin_finding_types::{RecordedFailure, UnbackedTest};
-use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
+use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, Obligation};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -75,6 +75,8 @@ pub struct Audited {
     /// The store's whole host input, used by the FR-153 evidence bridge, with the
     /// counted bindings and `unbacked_tests`.
     pub store_inputs: serde_json::Value,
+    /// Every stored test that the source no longer backs (FR-032-AC-32).
+    pub unbacked_tests: Vec<UnbackedTest>,
 }
 
 /// What [`assemble`] produced.
@@ -215,7 +217,7 @@ fn assemble_with_operation(
         return Ok(Assembly::Declined(catalog));
     }
     let with_trace_ids = coverage_operation == "quire.design_matrix";
-    count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
+    let unbacked_tests = count_stored(&mut store.payload, &coverage.payload, with_trace_ids)?;
     let bindings = field(&store.payload, "bindings")?;
     let runs = field(&store.payload, "runs")?;
     let independence = independence_assessments(&policy, &bindings)?;
@@ -227,7 +229,7 @@ fn assemble_with_operation(
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
-        "unbackedTests": field(&store.payload, "unbacked_tests")?,
+        "unbackedTests": unbacked_tests,
         "runs": runs,
         "runHistory": history,
         "scans": scans,
@@ -264,12 +266,13 @@ fn assemble_with_operation(
         audit_input: field(&request, "input")?,
         response: audited,
         store_inputs: store.payload,
+        unbacked_tests,
     })))
 }
 
 /// Put the counted bindings of FR-030 in the place of the stored ones in an
 /// `evidence.audit_inputs` payload, and the tests that the source no longer
-/// backs beside them as `unbacked_tests`.
+/// backs beside them as `unbacked_tests`, which it also returns.
 ///
 /// `coverage` is the Quire payload that names the source's tests. With
 /// `with_trace_ids` the newest runs' trace ids count as bindings too, which only
@@ -283,7 +286,7 @@ pub fn count_stored(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     with_trace_ids: bool,
-) -> Result<(), String> {
+) -> Result<Vec<UnbackedTest>, String> {
     let malformed =
         |error| format!("evidence.audit_inputs bindings or runs are malformed: {error}");
     let mut bindings: Vec<Binding> =
@@ -292,15 +295,15 @@ pub fn count_stored(
     if with_trace_ids {
         bindings = trace_bindings(bindings, &runs, &field(coverage, "obligations")?);
     }
-    let counted = count(bindings, &runs, &source_state(coverage));
+    let counted = count(bindings, &runs, &source_state(coverage)?);
     let bindings = serde_json::to_value(counted.bindings).map_err(malformed)?;
-    let unbacked = serde_json::to_value(counted.unbacked).map_err(malformed)?;
+    let unbacked = serde_json::to_value(&counted.unbacked).map_err(malformed)?;
     let store = store
         .as_object_mut()
         .ok_or_else(|| "evidence.audit_inputs is not an object".to_owned())?;
     store.insert("bindings".to_owned(), bindings);
     store.insert("unbacked_tests".to_owned(), unbacked);
-    Ok(())
+    Ok(counted.unbacked)
 }
 
 /// Add in-memory matrix bindings for criterion ids carried by retained runs. An
@@ -364,10 +367,7 @@ fn resolved_history(
     let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
     let obligations: Vec<Obligation> =
         serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
-    let matrix = coverage.get("coverage_matrix").cloned().unwrap_or_default();
-    let matrix: Option<Vec<CoverageMatrixRequirement>> =
-        serde_json::from_value(matrix).map_err(malformed)?;
-    let matrix = matrix.unwrap_or_default();
+    let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let join = ObligationJoin::new(&obligations, &matrix);
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
         if entry.outcome != RunOutcome::Pass {
@@ -405,52 +405,15 @@ fn drop_oversized_history(
 
 /// The source's tests and their tags, from a `quire.coverage` or
 /// `quire.design_matrix` payload.
-fn source_state(coverage: &serde_json::Value) -> SourceState {
-    let mut state = SourceState::default();
-    if let Some(matrix) = coverage.get("coverage_matrix") {
-        collect_carriers(matrix, &mut state);
-    }
-    for test in members(coverage, "source_symbols") {
-        if let Some((path, name)) = test_locus(test) {
-            state.add_test(path, name);
-        }
-    }
-    state.set_scanned(members(coverage, "unreadable_sources").next().is_some());
-    state
-}
-
-fn collect_carriers(value: &serde_json::Value, state: &mut SourceState) {
-    match value {
-        serde_json::Value::Array(values) => {
-            for value in values {
-                collect_carriers(value, state);
-            }
-        }
-        serde_json::Value::Object(object) => {
-            if let Some(id) = object.get("id").and_then(serde_json::Value::as_str) {
-                for (path, name) in members(value, "binders").filter_map(test_locus) {
-                    state.add_carrier(id, path, name);
-                }
-            }
-            for value in object.values() {
-                collect_carriers(value, state);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn members<'a>(
-    value: &'a serde_json::Value,
-    name: &str,
-) -> impl Iterator<Item = &'a serde_json::Value> {
-    let list = value.get(name).and_then(serde_json::Value::as_array);
-    list.into_iter().flatten()
-}
-
-fn test_locus(test: &serde_json::Value) -> Option<(&str, &str)> {
-    let text = |name: &str| test.get(name).and_then(serde_json::Value::as_str);
-    Some((text("path")?, text("qualified_name")?))
+fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
+    let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
+    let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
+    let unreadable: Vec<String> = list(coverage, "unreadable_sources")?;
+    Ok(SourceState::scanned(
+        &matrix,
+        &tests,
+        !unreadable.is_empty(),
+    ))
 }
 
 /// Name the source files that Quire could not read: a test in one of them looks
@@ -458,9 +421,7 @@ fn test_locus(test: &serde_json::Value) -> Option<(&str, &str)> {
 #[implements("FR-030-AC-49")]
 #[must_use]
 pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
-    let files: Vec<&str> = members(coverage, "unreadable_sources")
-        .filter_map(serde_json::Value::as_str)
-        .collect();
+    let files: Vec<String> = list(coverage, "unreadable_sources").ok()?;
     (!files.is_empty()).then(|| Diagnostic {
         code: "source-unreadable".to_owned(),
         message: format!(
@@ -776,6 +737,23 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
         .ok_or_else(|| format!("core response did not return {name}"))
 }
 
+/// A list member of a core payload, empty when the payload leaves it out.
+///
+/// # Errors
+///
+/// Returns an error if the member is not a list of `T`.
+pub fn list<T: serde::de::DeserializeOwned>(
+    value: &serde_json::Value,
+    name: &str,
+) -> Result<Vec<T>, String> {
+    let list = value
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([]));
+    serde_json::from_value(list)
+        .map_err(|error| format!("core response {name} is malformed: {error}"))
+}
+
 #[implements("FR-032-AC-27", "FR-032-AC-32")]
 fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
     let mut lines = Vec::new();
@@ -786,13 +764,7 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         .get("unevaluated")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
-    let failures: Vec<RecordedFailure> = report
-        .get("recordedFailures")
-        .map_or_else(
-            || Ok(Vec::new()),
-            |value| serde_json::from_value(value.clone()),
-        )
-        .map_err(|error| format!("auditor.audit recordedFailures are malformed: {error}"))?;
+    let failures: Vec<RecordedFailure> = list(report, "recordedFailures")?;
     let mut listed: Vec<String> = failures
         .iter()
         .map(|failure| format!("- {}: {failure}", failure.obligation))
@@ -801,13 +773,7 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
     listed.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
         format!("- not listed: the run history does not fit the audit request ({code})")
     }));
-    let unbacked: Vec<UnbackedTest> = report
-        .get("unbackedTests")
-        .map_or_else(
-            || Ok(Vec::new()),
-            |value| serde_json::from_value(value.clone()),
-        )
-        .map_err(|error| format!("auditor.audit unbackedTests are malformed: {error}"))?;
+    let unbacked: Vec<UnbackedTest> = list(report, "unbackedTests")?;
     if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() && unbacked.is_empty() {
         lines.push(format!(
             "{} obligation(s) with healthy evidence; nothing to report",
