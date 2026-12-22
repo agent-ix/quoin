@@ -495,7 +495,7 @@ fn a_stand_in_in_no_test_of_the_run_is_recorded_with_its_place() {
     assert_eq!(
         found.tests.not_inspected[0].to_string(),
         "TestPress.test_stops: test_press.py:9 uses a stand-in outside every test function that \
-         was found"
+         was found, so this test may confirm the stand-in and not the real thing"
     );
 }
 

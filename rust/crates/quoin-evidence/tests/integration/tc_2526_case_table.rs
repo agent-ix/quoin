@@ -24,7 +24,7 @@ use regex::Regex;
 
 /// `inspected`: read, no stand-in. `mock`: read, with a stand-in reported for
 /// it. `exempt`: not a result of a test function. Anything else is the reason
-/// it was not inspected.
+/// it was not inspected, after `mock` when a stand-in of its own is reported.
 struct Case {
     what: &'static str,
     /// The run's tool, then its evidence kind when it states one.
@@ -919,7 +919,7 @@ const CASES: &[Case] = &[
         ],
         results: &[
             ("press-line::stops", None, "unplaced-stand-in"),
-            ("press-line::runs", None, "mock"),
+            ("press-line::runs", None, "mock, unplaced-stand-in"),
             ("press-line::belt::turns", None, "inspected"),
             ("src/lib.rs - (line 1)", None, "unplaced-stand-in"),
         ],
@@ -1016,6 +1016,9 @@ fn state(case: &Case, found: &MockInspection, symbol: &str) -> String {
         .any(|test| test.as_str() == symbol);
     match (reason, is_inspected, accuses) {
         (Some(reason), false, false) => reason,
+        (Some(reason), false, true) if reason == "unplaced-stand-in" => {
+            format!("mock, {reason}")
+        }
         (None, true, true) => "mock".to_owned(),
         (None, true, false) => "inspected".to_owned(),
         (None, false, false) => "exempt".to_owned(),
@@ -1066,11 +1069,12 @@ static STAND_IN: LazyLock<Regex> =
 static TEST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:it|test|rstest)\b|\bdef test|```").unwrap());
 
-/// The results that count as clean: inspected, and no stand-in reported.
+/// The results that count as clean: inspected. A stand-in of its own can be a
+/// harmless one, so it does not answer for another one in the file.
 fn clean(case: &Case, found: &MockInspection) -> BTreeSet<&'static str> {
     let results = case.results.iter().map(|(symbol, ..)| *symbol);
     results
-        .filter(|symbol| state(case, found, symbol) == "inspected")
+        .filter(|symbol| ["inspected", "mock"].contains(&&*state(case, found, symbol)))
         .collect()
 }
 
