@@ -18,7 +18,8 @@ use quoin_core::policy_questions::{
 };
 use quoin_core::protocol::Response;
 use quoin_quire::{ModuleSelection, ScopeRoot, records};
-use quoin_store::{StoreError, fsync_directory, read_regular_file_bounded};
+use quoin_store::store::fsync_directory;
+use quoin_store::{StoreError, read_regular_file_bounded};
 use tempfile::Builder;
 
 pub(crate) const ABOUT: &str = "Generate authorization-policy questions from authored records.";
@@ -159,15 +160,18 @@ fn output_directory(root: &Path, given: &str) -> Result<PathBuf> {
             "a link leads out of the repository".to_owned(),
         ));
     }
-    match fs::read_dir(&target) {
-        Ok(mut entries) if entries.next().is_none() => Ok(target),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(target),
-        Ok(_) => Err(refuse(
+    let first = match fs::read_dir(&target) {
+        Ok(mut entries) => entries.next(),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(refuse(Refusal::OutputFailed, error.to_string())),
+    };
+    if first.is_some() {
+        return Err(refuse(
             Refusal::OutputDirectoryNotEmpty,
             "it holds files; nothing was changed".to_owned(),
-        )),
-        Err(error) => Err(refuse(Refusal::OutputFailed, error.to_string())),
+        ));
     }
+    Ok(target)
 }
 
 /// Write every file beside the target, then rename the whole directory into
