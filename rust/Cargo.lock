@@ -4058,7 +4058,6 @@ dependencies = [
  "quoin-modules",
  "quoin-store",
  "regex",
- "semver",
  "serde",
  "serde_json",
  "tempfile",
