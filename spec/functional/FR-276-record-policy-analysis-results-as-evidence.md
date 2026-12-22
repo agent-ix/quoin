@@ -70,12 +70,22 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   `--tool cedar <semver>`. Before publish and on reopen, the store requires
   every represented run entry's `traceIds` to equal its question's `traces`;
   any release or trace mismatch is a typed pair-integrity refusal.
+- For a `change_impact` question, the result carries the selected nullable
+  `trace_binding` from Engineering Assurance FR-115 beside its `traces`. The
+  binding is either `null` or the closed object
+  `{principal_type, action, resource_type, trace_ids}`. Before publish and on
+  reopen, the adapter checks from the result bytes that a non-null binding's
+  tuple equals the question's `request_env` and its sorted `trace_ids` equal
+  the question's sorted `traces`; `null` requires empty `traces`. A mismatch
+  is a typed pair-integrity refusal. Ordinary question kinds must not contain
+  `trace_binding`. This check reads no policy source or object state.
 - For ordinary questions, traces come only from the exact question-specific
   binding emitted by FR-275. For a `change_impact` question, the producer uses
-  the sorted unique union of `traces` from question-set questions whose full
-  `request_env` equals the aggregate environment, as FR-116 specifies. The
-  adapter validates and preserves those supplied traces; it never derives
-  policy-wide traces or copies traces to unrelated questions.
+  the selected `change_impact_binding` in the Engineering Assurance result,
+  as FR-115 and FR-116 specify. The adapter validates and preserves those
+  supplied traces and binding; it never derives a union from other question
+  kinds, policy-wide traces, or source object state, or copies traces to
+  unrelated questions.
 - An empty `questions` array is refused; missing questions SHALL not be
   treated as an empty passing run.
 - Duplicate aggregate question ids or child step ids are refused before any

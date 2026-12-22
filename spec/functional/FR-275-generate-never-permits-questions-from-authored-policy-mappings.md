@@ -156,7 +156,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-10 | A 256-question selection writes 259 total files (set, two staged inputs, 256 policy files); a 257-question selection returns `question_budget_exceeded` with no partial files. | Test |
 | FR-275-AC-11 | A selection with no never-permits questions emits stdout `question_set=question-set.json status=no_work questions=0 generated_policy_files=0` and a set with empty `questions`, mapped `environments`, and no generated policy files; the normal analyzer returns `cedar_analysis_no_questions` before launch and creates no passing result. | Test |
 | FR-275-AC-12 | A policy-wide trace link is not inherited by generated questions. Exact question bindings supply only their own trace ids; in a same-policy pair with one `holds` and one `does_not_hold`, only the explicitly bound question carries the criterion id. | Test |
-| FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real FR-114 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Test |
+| FR-275-AC-13 | The clinician/billing fixture passes the emitted question-set bytes unchanged to the real Engineering Assurance FR-117 runner: clinician-only application access yields `holds` for the generated billing question; adding the billing grant yields `does_not_hold` with the exact generated question id and retained counterexample. | Test |
 | FR-275-AC-14 | An `acts_on` permission and a legacy `resource` permission each produce the same exact direct-grant suppression; a declaration with both fields, duplicate trace-binding tuple, duplicate mapped resource type, duplicate role EntityUID, or duplicate action EntityUID is refused without output. | Test |
 
 ## Dependencies
@@ -164,5 +164,5 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 - **Upstream**: spec-objects-security FR-054, its additive `cedar_entities`
   contract and pending `QuestionTraceBinding` amendment; the PLAT-1441
   regulated-category field.
-- **Downstream**: Engineering Assurance FR-114 consumes the question set and
+- **Downstream**: Engineering Assurance FR-117 consumes the question set and
   runs each primitive through Cedar symbolic analysis.
