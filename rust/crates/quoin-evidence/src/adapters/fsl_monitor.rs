@@ -12,7 +12,7 @@ use std::fmt;
 
 use ix_trace_rs::implements;
 use serde::Deserialize;
-use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::{AdapterResult, UnrepresentedResult};
