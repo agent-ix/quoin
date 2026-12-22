@@ -155,6 +155,9 @@ fn tc_1555_121_the_same_events_give_the_same_document_live_and_from_a_file() {
     }
 }
 
+/// The stream, the steps of the monitor, the period asked for and the reason.
+type Undecided<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)], &'a str);
+
 #[trace("FR-280-AC-4", "FR-280-AC-14")]
 #[test]
 fn tc_1555_122_nothing_undecided_or_unheard_binds_the_criterion() {
@@ -162,7 +165,7 @@ fn tc_1555_122_nothing_undecided_or_unheard_binds_the_criterion() {
     let period: &[(&str, &str)] = &[("--from", FROM), ("--to", SECOND_CLOSE)];
     let undecided = "say pending 0";
     let killed = "kill -9 $$";
-    let cases: [(&str, &[&str], &[(&str, &str)], &str); 8] = [
+    let cases: [Undecided; 8] = [
         ("", &[], &[], "no_window"),
         ("", &[], period, "no_window"),
         (complete, &[HOLDS, undecided], &[], "verdict_undecided"),
@@ -338,7 +341,7 @@ fn tc_1555_127_no_content_of_an_event_is_kept_or_said() {
             .into_iter()
             .filter(|file| !before.contains(file))
             .collect();
-        assert!(!written.is_empty());
+        assert_ne!(written, Vec::<std::path::PathBuf>::new());
         for file in &written {
             assert!(file.starts_with(site.evidence()), "{}", file.display());
         }
@@ -475,6 +478,7 @@ fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) {
     assert_eq!(store(), before, "{extra:?}");
 }
 
+#[allow(clippy::too_many_lines, reason = "a table of refusals")]
 #[trace("FR-280-AC-13")]
 #[test]
 fn tc_1555_132_what_cannot_be_recorded_is_refused_before_the_first_event() {
@@ -676,7 +680,7 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         files(&site.evidence()),
-        [other.clone()],
+        std::slice::from_ref(&other),
         "nothing is stored"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();

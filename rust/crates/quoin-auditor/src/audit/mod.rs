@@ -278,7 +278,7 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
     // implementation accepted. See `quoin_finding_types::AuditReport::other`.
     // The assessments are typed on this side of the boundary, which is the
     // side that knows what it wrote.
-    let mut other = quoin_finding_types::OtherMembers::new();
+    let mut other = sessions::members(input.monitoring.as_ref())?;
     if let Some(independence) = independence {
         let mut records = serde_json::to_value(independence)
             .map_err(|error| AuditorError::report_not_serialisable(&error))?;
@@ -292,15 +292,6 @@ pub fn audit(input: &AuditInput) -> Result<AuditReport, AuditorError> {
             }
         }
         other.insert("independence".to_owned(), records);
-    }
-
-    // Not a declared member for the reason `independence` is not one.
-    if let Some(monitoring) = &input.monitoring {
-        other.insert(
-            "monitoringSessions".to_owned(),
-            serde_json::to_value(&monitoring.sessions)
-                .map_err(|error| AuditorError::report_not_serialisable(&error))?,
-        );
     }
 
     if let Some(report) = class_report {

@@ -747,7 +747,7 @@ fn tc_1555_028_a_count_stops_at_the_largest_number_of_the_result() {
             .change("/window/accesses", json!(LARGEST));
     }
     let ran = run(Stream::plan(), &stream.text(), &mut holds);
-    assert!(ran.judged.is_empty());
+    assert_eq!(ran.judged, [] as [u64; 0]);
     assert_eq!(reasons(&ran), ["window_mismatch"]);
     assert_eq!(
         ran.findings.subjects,

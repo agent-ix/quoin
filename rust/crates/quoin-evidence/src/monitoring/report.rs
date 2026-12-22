@@ -503,10 +503,12 @@ impl SessionReport {
         let mut line = format!("{} {} {}: ", self.obligation, self.suite, self.timestamp);
         match (&self.violation, &self.session) {
             (Some(violation), _) => {
-                line.push_str(&match (&violation.closed_by, &violation.closed_at) {
-                    (Some(by), Some(at)) => format!("violation, closed by {by} on {}", day(at)),
-                    _ => "violation, open".to_owned(),
-                })
+                if let (Some(by), Some(at)) = (&violation.closed_by, &violation.closed_at) {
+                    // Writing to a string cannot fail.
+                    let _ = write!(line, "violation, closed by {by} on {}", day(at));
+                } else {
+                    line.push_str("violation, open");
+                }
             }
             (None, Some(session)) => line.push_str(&outcome_words(session)),
             (None, None) => line.push_str("not accepted"),

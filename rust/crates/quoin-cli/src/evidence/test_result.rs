@@ -109,35 +109,10 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             )));
         }
     };
-    let mut skipped = Vec::new();
-    // Read only to refuse an unreadable store; the runs the statement rests on
-    // are the ones the provenance binds by digest, read below.
-    match latest_runs(&source, &mut skipped) {
-        Ok(_) => (),
-        Err(error) => {
-            return Ok(store_invalid(format!(
-                "{}: {error}",
-                evidence_path.display()
-            )));
-        }
-    }
-    let sessions = match read_sessions(&source) {
-        Ok(sessions) => sessions,
-        Err(error) => return Ok(store_invalid(error.to_string())),
-    };
-    // A session that cannot be read fails its obligation and not the export.
-    skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));
-    // This command reads no git state, so it knows of no closed violation.
-    let monitoring = match judge_sessions(&sessions, &[], None) {
+    let monitoring = match read_monitoring(&source, &evidence_path) {
         Ok(monitoring) => monitoring,
-        Err(stop) => return Ok(store_invalid(stop.to_string())),
+        Err(message) => return Ok(store_invalid(message)),
     };
-    if let Some(path) = skipped.first() {
-        return Ok(store_invalid(format!(
-            "{}: invalid run record",
-            evidence_path.join(path).display()
-        )));
-    }
 
     let runs = match bound_runs(&evidence_path, &provenance) {
         Ok(runs) => runs,
@@ -168,6 +143,28 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
             "rendered": format!("Exported in-toto Test Result statement to {}", output_path.display())
         }))
     })
+}
+
+/// The state of the monitoring sessions, once every run of the store was read.
+#[implements("FR-185-AC-14")]
+fn read_monitoring(source: &DiskEvidence, evidence: &Path) -> Result<MonitoringReport, String> {
+    let mut skipped = Vec::new();
+    // Read only to refuse an unreadable store; the runs the statement rests on
+    // are the ones the provenance binds by digest.
+    latest_runs(source, &mut skipped)
+        .map_err(|error| format!("{}: {error}", evidence.display()))?;
+    let sessions = read_sessions(source).map_err(|error| error.to_string())?;
+    // A session that cannot be read fails its obligation and not the export.
+    skipped.retain(|path| !sessions.sessions.iter().any(|session| session.run == *path));
+    // This command reads no git state, so it knows of no closed violation.
+    let monitoring = judge_sessions(&sessions, &[], None).map_err(|stop| stop.to_string())?;
+    match skipped.first() {
+        Some(path) => Err(format!(
+            "{}: invalid run record",
+            evidence.join(path).display()
+        )),
+        None => Ok(monitoring),
+    }
 }
 
 /// One diagnostic for each required obligation that a monitoring session keeps

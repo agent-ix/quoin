@@ -289,14 +289,13 @@ fn now() -> Result<(Moment, String), String> {
 
 /// The `fsl` to run, as a path that a change of the directory does not change.
 fn find_fsl(given: Option<&String>) -> Result<PathBuf, String> {
-    let found = match given {
-        Some(path) => PathBuf::from(path),
-        None => {
-            let name = format!("fsl{}", std::env::consts::EXE_SUFFIX);
-            let path: OsString = std::env::var_os("PATH").unwrap_or_default();
-            crate::flow::find_executable(&name, &path)
-                .ok_or_else(|| "fsl is not on PATH; name it with --fsl".to_owned())?
-        }
+    let found = if let Some(path) = given {
+        PathBuf::from(path)
+    } else {
+        let name = format!("fsl{}", std::env::consts::EXE_SUFFIX);
+        let path: OsString = std::env::var_os("PATH").unwrap_or_default();
+        crate::flow::find_executable(&name, &path)
+            .ok_or_else(|| "fsl is not on PATH; name it with --fsl".to_owned())?
     };
     found
         .canonicalize()

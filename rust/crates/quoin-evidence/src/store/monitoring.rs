@@ -16,8 +16,8 @@ use super::{bind, read_bindings, write_bindings};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId};
 use crate::monitoring::{
-    Contracts, OrphanDocument, SESSION_ADAPTER, SessionKey, SessionOutcome, SessionResult,
-    StoredSession, StoredSessions, differing_member, document_says_violation, entry_says_violation,
+    Contracts, OrphanDocument, SessionKey, SessionOutcome, SessionResult, StoredSession,
+    StoredSessions, differing_member, document_says_violation, entry_says_violation,
     is_session_run, read_result, session_run, session_symbol,
 };
 use crate::paths::{
@@ -72,15 +72,19 @@ struct Files {
     document: DocumentFile,
 }
 
-/// The text of a store file. Bytes that are not UTF-8 are no text.
-fn text_of<S: EvidenceSource + ?Sized>(
-    source: &S,
-    path: &str,
-) -> Result<Option<Option<String>>, EvidenceError> {
+/// A store file, as far as it can be read.
+enum FileText {
+    Missing,
+    /// It is there, and its bytes are not UTF-8.
+    Unreadable,
+    Read(String),
+}
+
+fn text_of<S: EvidenceSource + ?Sized>(source: &S, path: &str) -> Result<FileText, EvidenceError> {
     match source.read(path) {
-        Ok(Some(text)) => Ok(Some(Some(text))),
-        Ok(None) => Ok(None),
-        Err(EvidenceError::StoreRead { .. }) => Ok(Some(None)),
+        Ok(Some(text)) => Ok(FileText::Read(text)),
+        Ok(None) => Ok(FileText::Missing),
+        Err(EvidenceError::StoreRead { .. }) => Ok(FileText::Unreadable),
         Err(other) => Err(other),
     }
 }
@@ -94,24 +98,26 @@ impl Files {
         let run_path = format!("{}/{name}", suite_dir(RUNS_DIR, suite));
         let document_path = format!("{}/{name}", suite_dir(ANALYSIS_REPORTS_DIR, suite));
         let run = match text_of(source, &run_path)? {
-            None => RunFile::Missing,
-            Some(text) => text
-                .and_then(|text| decode::<RunRecord>(&run_path, &text).ok())
-                .map_or(RunFile::Unreadable, |run| RunFile::Read {
-                    is_valid: run.validate().is_ok()
-                        && run.suite == *suite
-                        && record_path(RUNS_DIR, suite, &run.timestamp) == run_path,
-                    run: Box::new(run),
-                }),
+            FileText::Missing => RunFile::Missing,
+            FileText::Unreadable => RunFile::Unreadable,
+            FileText::Read(text) => {
+                decode::<RunRecord>(&run_path, &text)
+                    .ok()
+                    .map_or(RunFile::Unreadable, |run| RunFile::Read {
+                        is_valid: run.validate().is_ok()
+                            && run.suite == *suite
+                            && record_path(RUNS_DIR, suite, &run.timestamp) == run_path,
+                        run: Box::new(run),
+                    })
+            }
         };
         let document = match text_of(source, &document_path)? {
-            None => DocumentFile::Missing,
-            Some(text) => text
-                .and_then(|text| {
-                    let value = serde_json::from_str(&text).ok()?;
-                    Some(DocumentFile::Read { text, value })
-                })
-                .unwrap_or(DocumentFile::Unreadable),
+            FileText::Missing => DocumentFile::Missing,
+            FileText::Unreadable => DocumentFile::Unreadable,
+            FileText::Read(text) => match serde_json::from_str(&text) {
+                Ok(value) => DocumentFile::Read { text, value },
+                Err(_) => DocumentFile::Unreadable,
+            },
         };
         let stem = name.strip_suffix(".json").unwrap_or(name);
         Ok(Self {
@@ -397,7 +403,7 @@ impl<'a> SuiteSubject<'a> {
             return Some("criterion");
         }
         if let Some(result) = &session.result {
-            let stored = Self::of(result, self.criterion);
+            let stored = SuiteSubject::of(result, self.criterion);
             return if stored.source != self.source {
                 Some("source")
             } else if stored.authority != self.authority || stored.identity != self.identity {
@@ -520,17 +526,17 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
     };
     // Both are looked at before either is written.
     for (path, bytes) in [(&document_path, &document), (&run_path, &run_bytes)] {
-        if text_of(source, path)?
-            .is_some_and(|text| text.is_none_or(|text| text.as_bytes() != bytes.as_slice()))
-        {
-            return Err(taken(path));
+        match text_of(source, path)? {
+            FileText::Missing => {}
+            FileText::Read(text) if text.as_bytes() == bytes.as_slice() => {}
+            FileText::Read(_) | FileText::Unreadable => return Err(taken(path)),
         }
     }
     let bindings = read_bindings(source)?.bindings;
     let is_new_document = source.publish(&document_path, &document)?;
     let mut is_new_run = false;
     let mut is_newly_bound = false;
-    let mut publish = || -> Result<(), EvidenceError> {
+    let publish = || -> Result<(), EvidenceError> {
         is_new_run = source.publish(&run_path, &run_bytes)?;
         if result.outcome != SessionOutcome::Pass {
             return Ok(());
@@ -578,9 +584,10 @@ pub(super) fn attested_files<S: EvidenceSource + ?Sized>(
     let mut files = BTreeSet::new();
     for name in source.list_files(INSPECTIONS_DIR)? {
         let path = format!("{INSPECTIONS_DIR}/{name}");
-        let value = text_of(source, &path)?
-            .flatten()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let value = match text_of(source, &path)? {
+            FileText::Read(text) => serde_json::from_str::<Value>(&text).ok(),
+            FileText::Missing | FileText::Unreadable => None,
+        };
         let Some(value) = value else {
             skipped.push(path);
             return Ok(None);

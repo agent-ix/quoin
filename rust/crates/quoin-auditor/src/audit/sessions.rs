@@ -9,8 +9,12 @@
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
 use quoin_evidence::types::Outcome;
-use quoin_finding_types::{Finding, FindingKind, RecordedFailure, Severity, StaleCause};
+use quoin_finding_types::{
+    Finding, FindingKind, OtherMembers, RecordedFailure, Severity, StaleCause,
+};
 use quoin_quire_types::Obligation;
+
+use crate::error::AuditorError;
 
 /// The sessions that keep one obligation from being healthy, as one text.
 fn named(monitoring: Option<&MonitoringReport>, obligation: &str) -> Option<(Fault, String)> {
@@ -69,8 +73,20 @@ pub(super) fn undischarged(
     ))
 }
 
-fn is_open(fault: &&SessionFault) -> bool {
+fn is_open(fault: &SessionFault) -> bool {
     fault.fault == Fault::OpenViolation
+}
+
+/// The member of the report with the state of the sessions. It is no declared
+/// member, for the reason `independence` is not one.
+pub(super) fn members(monitoring: Option<&MonitoringReport>) -> Result<OtherMembers, AuditorError> {
+    let mut members = OtherMembers::new();
+    if let Some(monitoring) = monitoring {
+        let sessions = serde_json::to_value(&monitoring.sessions)
+            .map_err(|error| AuditorError::report_not_serialisable(&error))?;
+        members.insert("monitoringSessions".to_owned(), sessions);
+    }
+    Ok(members)
 }
 
 /// Whether a listed failure is an open monitoring violation.
@@ -82,7 +98,7 @@ pub(super) fn is_monitoring(
         monitoring
             .faults
             .iter()
-            .filter(is_open)
+            .filter(|fault| is_open(fault))
             .any(|fault| fault.suite == failure.suite && fault.timestamp == failure.timestamp)
     })
 }
@@ -101,7 +117,7 @@ pub(super) fn with_open_violations(
         monitoring
             .faults
             .iter()
-            .filter(is_open)
+            .filter(|fault| is_open(fault))
             .map(|fault| RecordedFailure {
                 obligation: fault.obligation.clone(),
                 suite: fault.suite.clone(),

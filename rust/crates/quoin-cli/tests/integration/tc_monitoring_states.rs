@@ -310,6 +310,7 @@ impl Store {
 /// One sequence and what both commands have to say after it.
 type Case = (&'static str, fn(&Store), (&'static str, &'static str));
 
+#[allow(clippy::too_many_lines, reason = "a table of sequences")]
 #[trace(
     "FR-280-AC-18",
     "FR-280-AC-19",

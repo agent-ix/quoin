@@ -422,7 +422,7 @@ fn tc_1555_043_a_violation_is_open_until_closed_and_then_needs_a_later_pass() {
     let violated = suite(&[over(Violation, 1, 1), later]);
     assert_eq!(
         faults(std::slice::from_ref(&violated)),
-        [open.clone()],
+        std::slice::from_ref(&open),
         "a later pass closes nothing"
     );
     assert_eq!(faults(&[violated, other.clone()]), [open.clone(), vec![]]);
@@ -462,7 +462,10 @@ fn tc_1555_044_a_retired_suite_needs_another_that_reaches_further() {
     let retired = retire(&[over(Violation, 1, 1), over(Neither, 5, 5)]);
     let behind = vec![(1, Fault::NothingFurther)];
     let with = |other: Suite| faults(&[retired.clone(), other]);
-    assert_eq!(faults(std::slice::from_ref(&retired)), [behind.clone()]);
+    assert_eq!(
+        faults(std::slice::from_ref(&retired)),
+        std::slice::from_ref(&behind)
+    );
     assert_eq!(with(suite(&[over(Pass, 6, 6)])), [vec![], vec![]]);
     assert_eq!(with(suite(&[over(Pass, 5, 6)])), [behind.clone(), vec![]]);
     assert_eq!(with(suite(&[over(Pass, 4, 6)])), [behind.clone(), vec![]]);

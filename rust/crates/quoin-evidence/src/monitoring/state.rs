@@ -14,6 +14,10 @@ use time::{Duration, OffsetDateTime};
 const AHEAD: Duration = Duration::seconds(300);
 
 /// What one session contributes to the state of its suite.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "five facts that vary independently of each other"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Standing {
     /// The timestamp of the record. `None` when nothing legible states it.
@@ -169,7 +173,7 @@ fn is_after(reached: Option<OffsetDateTime>, end: Option<OffsetDateTime>) -> boo
 fn fault(session: &Standing, is_newest: bool, reached: Option<OffsetDateTime>) -> Option<Fault> {
     if session.violation && !session.closed {
         Some(Fault::OpenViolation)
-    } else if !session.accepted && !(session.violation && session.document_missing) {
+    } else if !(session.accepted || session.violation && session.document_missing) {
         Some(Fault::NotAccepted)
     } else if session.violation && !is_after(reached, session.end()) {
         Some(Fault::NoLaterPass)

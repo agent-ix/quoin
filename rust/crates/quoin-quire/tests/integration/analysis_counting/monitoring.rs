@@ -129,7 +129,7 @@ fn tested() -> ((Vec<RetainedRun>, Vec<Binding>), HostObservations) {
         })
     };
     let mut ci = analysis_execution("doctest");
-    ci.association.job = "gate".to_owned();
+    "gate".clone_into(&mut ci.association.job);
     let mut observation = serde_json::to_value(&ci.observation).unwrap();
     observation["job"] = json!("gate");
     observation["invocations"] = json!([

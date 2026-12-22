@@ -321,7 +321,7 @@ fn monitoring_report(
         .filter_map(|obligation| obligation.get("id")?.as_str())
         .collect();
     crate::monitoring::report(repo, &sessions, host, &known)?
-        .map(|report| serde_json::to_value(report))
+        .map(serde_json::to_value)
         .transpose()
         .map_err(|error| format!("cannot serialize the monitoring sessions: {error}"))
 }
@@ -951,7 +951,43 @@ fn field(value: &serde_json::Value, name: &str) -> Result<serde_json::Value, Str
         .ok_or_else(|| format!("core response did not return {name}"))
 }
 
-#[implements("FR-032-AC-27", "FR-032-AC-33", "FR-280-AC-24")]
+/// A list of the report that is there only when it has something to say.
+fn list<T: serde::de::DeserializeOwned>(
+    report: &serde_json::Value,
+    name: &str,
+) -> Result<Vec<T>, String> {
+    let value = report.get(name).cloned();
+    value
+        .map_or_else(|| Ok(Vec::new()), serde_json::from_value)
+        .map_err(|error| format!("auditor.audit {name} are malformed: {error}"))
+}
+
+/// The recorded failures that have no effect. An open violation of a monitoring
+/// session has one, so it is not among them (FR-032-AC-33).
+#[implements("FR-032-AC-27", "FR-032-AC-33")]
+fn failure_rows(
+    report: &serde_json::Value,
+    sessions: &[SessionReport],
+) -> Result<Vec<String>, String> {
+    let failures: Vec<RecordedFailure> = list(report, "recordedFailures")?;
+    let is_session = |failure: &RecordedFailure| {
+        sessions
+            .iter()
+            .any(|session| session.suite == failure.suite && session.timestamp == failure.timestamp)
+    };
+    let mut rows: Vec<String> = failures
+        .iter()
+        .filter(|failure| !is_session(failure))
+        .map(|failure| format!("- {}: {failure}", failure.obligation))
+        .collect();
+    let omitted = report.get("recordedFailuresOmitted");
+    rows.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
+        format!("- not listed: the run history does not fit the audit request ({code})")
+    }));
+    Ok(rows)
+}
+
+#[implements("FR-032-AC-27", "FR-280-AC-24")]
 fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Result<String, String> {
     let mut lines = Vec::new();
     let findings = reported
@@ -961,35 +997,8 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
         .get("unevaluated")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| "auditor.audit did not return unevaluated checks".to_owned())?;
-    let failures: Vec<RecordedFailure> = report
-        .get("recordedFailures")
-        .map_or_else(
-            || Ok(Vec::new()),
-            |value| serde_json::from_value(value.clone()),
-        )
-        .map_err(|error| format!("auditor.audit recordedFailures are malformed: {error}"))?;
-    let sessions: Vec<SessionReport> = report
-        .get("monitoringSessions")
-        .map_or_else(
-            || Ok(Vec::new()),
-            |value| serde_json::from_value(value.clone()),
-        )
-        .map_err(|error| format!("auditor.audit monitoringSessions are malformed: {error}"))?;
-    let mut listed: Vec<String> = failures
-        .iter()
-        // An open violation does have an effect, so it is not under the
-        // heading that denies one (FR-032-AC-33).
-        .filter(|failure| {
-            !sessions.iter().any(|session| {
-                session.suite == failure.suite && session.timestamp == failure.timestamp
-            })
-        })
-        .map(|failure| format!("- {}: {failure}", failure.obligation))
-        .collect();
-    let omitted = report.get("recordedFailuresOmitted");
-    listed.extend(omitted.and_then(serde_json::Value::as_str).map(|code| {
-        format!("- not listed: the run history does not fit the audit request ({code})")
-    }));
+    let sessions: Vec<SessionReport> = list(report, "monitoringSessions")?;
+    let mut listed = failure_rows(report, &sessions)?;
     if findings.is_empty() && unevaluated.is_empty() && listed.is_empty() {
         lines.push(format!(
             "{} obligation(s) with healthy evidence; nothing to report",

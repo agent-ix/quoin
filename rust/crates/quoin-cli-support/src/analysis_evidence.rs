@@ -1742,6 +1742,7 @@ mod tests {
                 inputs: &inputs,
                 authorized: &[],
                 current_formal_rule_status: None,
+                sessions: &super::StoredSessions::default(),
             };
             let root = self.repo.path().to_str().expect("UTF-8 temp path");
             super::retained_runs(root, &read).map(|retained| {
@@ -2506,6 +2507,7 @@ printf '{"protocol":"engineering-assurance.signature-verify-result/v1","status":
             inputs: &inputs,
             authorized: &[],
             current_formal_rule_status: None,
+            sessions: &super::StoredSessions::default(),
         };
         let collected = super::collect_bundles(".", &snapshots, &read);
         assert!(matches!(

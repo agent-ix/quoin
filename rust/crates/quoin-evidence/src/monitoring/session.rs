@@ -204,14 +204,23 @@ struct Closed {
     time: Moment,
 }
 
+/// Where a session is in its stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Before the first window close of a stream that was already running.
+    Joining,
+    Running,
+    /// No further line belongs to it.
+    Ended,
+}
+
 /// A session that is running.
 #[derive(Debug)]
 pub struct Session<'c> {
     contracts: &'c Contracts,
     plan: Plan,
     lines: u64,
-    waiting: bool,
-    ended: bool,
+    stage: Stage,
     rule_changed: bool,
     reasons: BTreeSet<Reason>,
     limits: BTreeMap<Limit, LimitNote>,
@@ -243,10 +252,13 @@ impl<'c> Session<'c> {
     pub fn new(contracts: &'c Contracts, plan: Plan) -> Self {
         Self {
             contracts,
-            waiting: plan.join,
+            stage: if plan.join {
+                Stage::Joining
+            } else {
+                Stage::Running
+            },
             plan,
             lines: 0,
-            ended: false,
             rule_changed: false,
             reasons: BTreeSet::new(),
             limits: BTreeMap::new(),
@@ -277,11 +289,11 @@ impl<'c> Session<'c> {
         judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
     ) -> Step {
         let mut step = Step::default();
-        if self.ended {
+        if self.stage == Stage::Ended {
             return step;
         }
         if self.lines >= self.plan.limits.session_lines {
-            self.ended = true;
+            self.stage = Stage::Ended;
             self.undecided(Some(Limit::SessionLines), self.lines.saturating_add(1));
             step.end = Some(End::LineLimit);
             return step;
@@ -293,8 +305,10 @@ impl<'c> Session<'c> {
             }
             Line::Bytes(_) | Line::TooLong => Err(Refusal::TooLong),
         };
-        if self.waiting {
-            self.waiting = !matches!(&read, Ok(event) if event.kind == Kind::Close);
+        if self.stage == Stage::Joining {
+            if matches!(&read, Ok(event) if event.kind == Kind::Close) {
+                self.stage = Stage::Running;
+            }
             return step;
         }
         match read {
@@ -434,7 +448,7 @@ impl<'c> Session<'c> {
         if let Some(asked) = &self.plan.asked
             && event.time >= asked.end
         {
-            self.ended = true;
+            self.stage = Stage::Ended;
             step.end = Some(End::PeriodReached);
         }
         self.previous = Some(Closed {

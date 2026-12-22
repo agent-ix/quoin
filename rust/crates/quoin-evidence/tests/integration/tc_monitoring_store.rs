@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionKey, SessionResult,
-    StoredSessions, ViolationStanding, judge_sessions, listed_sessions,
+    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, SessionKey, SessionReport,
+    SessionResult, StoredSessions, ViolationStanding, judge_sessions, listed_sessions,
 };
 use quoin_evidence::observation::Tool;
 use quoin_evidence::qualify::manual::{
@@ -40,6 +40,8 @@ const LAB: &str = "LAB";
 
 /// One session: suite, shipped result, days of its period, day of its record.
 type Row = (&'static str, &'static str, (u8, u8), u8);
+/// What a case does to a sound value.
+type Change<T> = fn(&mut T);
 
 fn key(suite: &str, day: u8) -> SessionKey {
     SessionKey {
@@ -202,7 +204,7 @@ fn tc_1555_052_a_suite_holds_the_sessions_of_one_subject_and_nothing_else() {
         "{refusal}"
     );
 
-    let changes: [(&str, fn(&mut SessionResult)); 4] = [
+    let changes: [(&str, Change<SessionResult>); 4] = [
         ("source", |result| result.source = "lab-records".to_owned()),
         ("rule", |result| result.rule.authority = "acme".to_owned()),
         ("rule", |result| result.rule.identity = "orders".to_owned()),
@@ -368,11 +370,7 @@ fn tc_1555_054_a_session_without_a_known_criterion_stops_the_audit() {
 fn tc_1555_055_the_report_shows_the_newest_sessions_in_words() {
     let lines = |rows: &[Row]| -> Vec<String> {
         let report = judge(&store(rows), &[]).unwrap();
-        report
-            .sessions
-            .iter()
-            .map(|session| session.line())
-            .collect()
+        report.sessions.iter().map(SessionReport::line).collect()
     };
     let at = |day: u8| format!("{CRITERION} {WARD} 2026-03-{day:02}T12:00:00.000Z: ");
     assert_eq!(
@@ -579,7 +577,7 @@ fn tc_1555_057_a_closing_attestation_closes_exactly_what_it_lists() {
 fn tc_1555_058_an_attestation_that_is_not_in_order_closes_nothing_and_says_why() {
     let store = store(&[(WARD, "violation", (1, 2), 2), (WARD, "pass", (2, 3), 3)]);
     let both = files(&store, &[2]);
-    let cases: [(&str, fn(&mut AdmittedInspection)); 10] = [
+    let cases: [(&str, Change<AdmittedInspection>); 10] = [
         ("not admitted: unsigned", |admitted| {
             admitted.signed.signer = Signer::Rejected("unsigned".to_owned());
         }),
@@ -663,11 +661,7 @@ fn tc_1555_060_a_whole_list_retires_a_suite_and_a_part_does_not() {
     let report = retired(&whole, &attestation(&all));
     assert_eq!(faults(&report), []);
     assert_eq!(report.retired, [WARD]);
-    let lines: Vec<String> = report
-        .sessions
-        .iter()
-        .map(|session| session.line())
-        .collect();
+    let lines: Vec<String> = report.sessions.iter().map(SessionReport::line).collect();
     let words = "retired by owner@example.invalid on 2026-03-20";
     assert!(lines.iter().any(|line| line.contains(words)), "{lines:?}");
 
@@ -685,7 +679,7 @@ fn tc_1555_060_a_whole_list_retires_a_suite_and_a_part_does_not() {
     for admitted in [attestation(part), divided] {
         let report = retired(&whole, &admitted);
         assert_eq!(report.retired, Vec::<String>::new());
-        assert!(!faults(&report).is_empty());
+        assert_ne!(faults(&report), Vec::<(String, u8, Fault)>::new());
     }
     let mut changed = attestation(&all);
     changed.material_current = vec![Some(false)];

@@ -328,7 +328,10 @@ fn record_session(
     }
     let contracts = Contracts::load().map_err(|error| map_error(&error, op))?;
     let result = read_result(&contracts, request.results.as_bytes()).map_err(|refusal| {
-        let error = EvidenceError::adapter(SESSION_ADAPTER, refusal.to_string());
+        let error = EvidenceError::Adapter {
+            adapter: SESSION_ADAPTER.to_owned(),
+            message: refusal.to_string(),
+        };
         map_error(&error, op)
     })?;
     let tool = session_tool(&result.fsl_version);

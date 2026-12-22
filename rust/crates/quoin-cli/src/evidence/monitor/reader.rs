@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn tc_1555_100_the_last_line_break_makes_no_line_and_a_missing_one_loses_none() {
         let read = |text: &'static str| all(Cursor::new(text), LIMIT);
-        assert!(read("").is_empty());
+        assert_eq!(read(""), Vec::<Received>::new());
         assert_eq!(read("a\nb\n"), [line("a"), line("b")]);
         assert_eq!(read("a\nb"), [line("a"), line("b")]);
         assert_eq!(
