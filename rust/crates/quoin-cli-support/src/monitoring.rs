@@ -161,3 +161,130 @@ pub(crate) fn without_closings(inspections: &mut Vec<AdmittedInspection>, stored
     }
     inspections.retain(|admitted| !admitted.signed.record.targets.is_empty());
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test assertions may panic"
+)]
+mod tests {
+    use ix_trace_rs::trace;
+    use quoin_evidence::ids::SuiteId;
+    use quoin_evidence::monitoring::{
+        Contracts, Limits, Moment, Plan, Rule, Session, SessionIdentity, SessionKey, SessionResult,
+    };
+    use quoin_evidence::qualify::manual::{AdmittedInspection, Signed, Signer};
+    use quoin_evidence::source::MemoryEvidence;
+    use quoin_evidence::store::{read_sessions, write_session};
+    use serde_json::json;
+
+    use super::without_closings;
+
+    const RUN: &str = "spec/evidence/runs/WARD/2026-03-02T12~3A00~3A00.000Z.json";
+    const DOCUMENT: &str = "spec/evidence/analysis-reports/WARD/2026-03-02T12~3A00~3A00.000Z.json";
+
+    /// A store with one session, which received nothing.
+    fn store() -> MemoryEvidence {
+        let contracts = Contracts::load().expect("the schemas compile");
+        let plan = Plan {
+            source: "ward-records".to_owned(),
+            asked: None,
+            join: false,
+            limits: Limits::default(),
+        };
+        let ended = Moment::parse("2026-03-02T12:00:00Z").expect("a time");
+        let findings = Session::new(&contracts, plan).finish(&ended);
+        let digest = format!("sha256:{}", "1".repeat(64));
+        let identity = SessionIdentity {
+            source: "ward-records".to_owned(),
+            rule: Rule {
+                authority: "agent-ix".to_owned(),
+                identity: "access-logging".to_owned(),
+                clause: "AccessIsAudited".to_owned(),
+                digest: digest.clone(),
+                request_digest: digest,
+            },
+            fsl_version: "0.3.1".to_owned(),
+        };
+        let key = SessionKey {
+            suite: SuiteId::new("WARD"),
+            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
+            criterion: "FR-1-AC-1".to_owned(),
+        };
+        let mut store = MemoryEvidence::new();
+        let result = SessionResult::new(identity, findings);
+        write_session(&mut store, &key, &result, None).expect("a session");
+        store
+    }
+
+    /// One attestation with a target for each list of files.
+    fn admitted(materials: &[&[&str]]) -> AdmittedInspection {
+        let targets: Vec<_> = materials
+            .iter()
+            .map(|material| {
+                json!({
+                    "target": { "source": "s", "document": "d", "id": "FR-1-AC-1", "origin": "criterion" },
+                    "material": material,
+                    "questions": [{ "id": "Q1", "text": "?", "finding": "pass", "note": "late" }],
+                })
+            })
+            .collect();
+        AdmittedInspection {
+            signed: Signed {
+                file: "spec/evidence/inspections/a.json".to_owned(),
+                commit: None,
+                signer: Signer::Unavailable("unsigned".to_owned()),
+                record: serde_json::from_value(json!({
+                    "protocol": "quoin.inspection-attestation/v1",
+                    "targets": targets,
+                    "procedure": "read",
+                    "recording_tool": { "name": "recorder", "version": "1.0" },
+                    "ci_not_applicable_reason": "requires-human-judgement",
+                }))
+                .expect("an attestation"),
+            },
+            // Each its own value, so that a wrong pairing shows.
+            material_current: (0..materials.len())
+                .map(|index| {
+                    [Some(true), Some(false), None]
+                        .get(index)
+                        .copied()
+                        .flatten()
+                })
+                .collect(),
+        }
+    }
+
+    #[trace("FR-116-AC-27")]
+    #[test]
+    fn tc_1555_113_a_target_that_lists_only_session_files_qualifies_nothing() {
+        let stored = read_sessions(&store()).expect("the sessions");
+        let mixed: &[&str] = &[RUN, "ci.yml"];
+        let other: &[&str] = &["ci.yml"];
+        let mut read = vec![
+            admitted(&[&[RUN, DOCUMENT]]),
+            admitted(&[&[RUN], mixed, other]),
+        ];
+        without_closings(&mut read, &stored);
+        let [kept] = read.as_slice() else {
+            panic!("the attestation that only closes is left out");
+        };
+        let materials: Vec<&[String]> = kept
+            .signed
+            .record
+            .targets
+            .iter()
+            .map(|target| target.material.as_slice())
+            .collect();
+        assert_eq!(materials, [mixed, other]);
+        assert_eq!(kept.material_current, [Some(false), None]);
+
+        // A store without a session leaves every attestation as it is.
+        let before = vec![admitted(&[&[RUN, DOCUMENT]])];
+        let mut read = before.clone();
+        let none = read_sessions(&MemoryEvidence::new()).expect("no session");
+        without_closings(&mut read, &none);
+        assert_eq!(read, before);
+    }
+}

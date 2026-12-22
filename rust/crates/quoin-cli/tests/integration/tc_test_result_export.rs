@@ -889,3 +889,61 @@ fn tc_1792_105_edited_bindings_cannot_hide_a_bound_failure() {
     assert_eq!(passed, json!(["FR-1-AC-1"]));
     assert_eq!(failed, json!(["FR-1-AC-2"]));
 }
+
+/// The provenance does not name the suite of the sessions, and no binding does.
+#[trace("FR-185-AC-14")]
+#[test]
+fn tc_1555_151_a_monitoring_session_keeps_an_obligation_out_of_the_passed_tests() {
+    use agent_ix_monitoring_contracts::RESULTS_VALID;
+    use quoin_evidence::monitoring::{Contracts, SessionKey, read_result};
+    use quoin_evidence::store::write_session;
+    use quoin_evidence::{DiskEvidence, SuiteId};
+
+    let contracts = Contracts::load().expect("the schemas compile");
+    for (name, passed, warned, failed) in [
+        ("pass", json!(["FR-1-AC-1"]), json!([]), json!([])),
+        ("incomplete", json!([]), json!(["FR-1-AC-1"]), json!([])),
+        (
+            "nothing-observed",
+            json!([]),
+            json!(["FR-1-AC-1"]),
+            json!([]),
+        ),
+        ("violation", json!([]), json!([]), json!(["FR-1-AC-1"])),
+        ("damaged", json!([]), json!([]), json!(["FR-1-AC-1"])),
+    ] {
+        let (root, subject, evidence) = all_passing();
+        let output = root.path().join("statement.json");
+        let bindings = fs::read(evidence.join("bindings.json")).expect("bindings");
+        let recorded = if name == "damaged" { "pass" } else { name };
+        let (_, text) = RESULTS_VALID
+            .iter()
+            .find(|(valid, _)| *valid == recorded)
+            .expect("a shipped result");
+        let key = SessionKey {
+            suite: SuiteId::new("WARD"),
+            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
+            criterion: "FR-1-AC-1".to_owned(),
+        };
+        let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
+        let mut store = DiskEvidence::at_path(&evidence);
+        write_session(&mut store, &key, &result, None).expect("a session");
+        fs::write(evidence.join("bindings.json"), bindings).expect("no session binds");
+        if name == "damaged" {
+            let stem = "2026-03-02T12~3A00~3A00.000Z.json";
+            fs::remove_file(evidence.join("analysis-reports/WARD").join(stem)).expect("removed");
+        }
+        let provenance = write_provenance(&evidence, &["FR-1-AC-1"], &["suite-pass"], REVISION);
+        let exported = invoke_with(&subject, &output, &evidence, &provenance);
+        let stderr = String::from_utf8_lossy(&exported.stderr);
+        assert_eq!(exported.status.code(), Some(0), "{name}: {stderr}");
+        let (_, found_passed, found_warned, found_failed) = lists(&output);
+        assert_eq!(
+            (found_passed, found_warned, found_failed),
+            (passed, warned, failed),
+            "{name}"
+        );
+        let names_it = stderr.contains("WARD") && stderr.contains("2026-03-02T12:00:00.000Z");
+        assert_eq!(names_it, name != "pass", "{name}: {stderr}");
+    }
+}

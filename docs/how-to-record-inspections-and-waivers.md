@@ -177,4 +177,6 @@ Any other status comes with a `cause` and a `detail`:
 | `wrong-revision` | A `material` file changed after the inspection was committed. |
 | `failed` | A question has the finding `fail`. |
 
+An inspection whose `material` lists only files of monitoring sessions qualifies nothing. It [closes a violation](how-to-monitor-access-logging.md#close-a-violation) that a session recorded.
+
 Do not delete or rewrite a signed record in an unsigned commit: `quoin matrix` then stops until the record is restored or an owner signs the removal. A shallow clone admits no signer.

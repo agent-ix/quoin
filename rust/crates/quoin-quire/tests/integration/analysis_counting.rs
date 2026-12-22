@@ -19,6 +19,8 @@
     reason = "in a test, a panic IS the failure report"
 )]
 
+mod monitoring;
+
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use ix_trace_rs::trace;

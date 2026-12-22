@@ -81,3 +81,29 @@ fn evidence_help_exposes_both_suite_producers() {
         }
     }
 }
+
+/// The monitor is advertised with its arguments and what its exit code means.
+#[trace("FR-280-AC-4")]
+#[test]
+fn tc_1555_152_evidence_help_describes_the_monitor() {
+    let help = text(&invoke(&["evidence", "--help"]).stdout);
+    assert!(help.contains("monitor"), "{help}");
+    let output = invoke(&["evidence", "monitor", "--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = text(&output.stdout);
+    for literal in [
+        "--suite",
+        "--source",
+        "--request",
+        "--discharges",
+        "--input",
+        "--join",
+        "--from",
+        "--to",
+        "--grace",
+        "--fsl",
+        "Exit code 0 is a recorded pass.",
+    ] {
+        assert!(help.contains(literal), "help omits {literal}: {help}");
+    }
+}
