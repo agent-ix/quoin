@@ -93,10 +93,12 @@ inspected:
 - results of an FSL monitor, a policy analysis or an SBOM tool, and mutation scores
 
 Quoin takes the kind and the tool as you record them. If you record tests with
-`--kind Static` and a tool name that Quoin does not know, such as `make 4.4`, their
-mocks are not checked and nothing says so. Under the name of a test runner that
-Quoin knows, the kind makes no difference: the tests are checked. The name `cargo`
-alone covers both `cargo test` and `cargo clippy`, so there the kind decides.
+`--kind Static` and a tool name that Quoin does not know, such as `make 4.4.1`,
+their mocks are not checked and the audit does not report it. Only the command
+shows it: `tests inspected: none; the newest run holds no result of a test function`.
+Under the name of a test runner that Quoin knows, the kind makes no difference: the
+tests are checked. The name `cargo` alone covers both `cargo test` and
+`cargo clippy`, so there the kind decides.
 
 The suite still needs an inspection. Run `quoin evidence inspect-mocks` for it once.
 
