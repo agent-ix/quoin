@@ -131,11 +131,13 @@ serde = { version = "=1.0.230", features = ["derive"] }
 # majors in the graph, which `cargo deny` refuses — correctly. `ref-cast` is
 # at 1.0.27 for the same reason.
 schemars = { version = "=1.2.2", features = ["derive"] }
-# Raised from =1.0.150 (this branch) to =1.0.151 (main) on merge: main's pin is
-# the higher of the two and a pin moves UP, never down. Nothing on this branch
-# requires 1.0.150 specifically; it was simply the latest when the branch was
-# cut.
-serde_json = "=1.0.151"
+# At least 1.0.157: RUSTSEC-2026-0650, -0649 and -0659 are fixed there.
+#
+# With `arbitrary_precision`, which some dependencies turn on for the whole
+# workspace, this version keeps the integer text `-0` in a `Value` instead of
+# reading it as `0`: `as_u64` is `None`, `as_i64` is `Some(0)`, and it is not
+# equal to `0`.
+serde_json = "=1.0.157"
 subtle = "=2.6.1"
 serde_json_canonicalizer = "=0.3.2"
 sha2 = "=0.10.9"
