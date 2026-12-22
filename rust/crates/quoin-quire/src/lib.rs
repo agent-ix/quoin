@@ -128,3 +128,14 @@ pub mod model {
         RelationReport, RestrictedClauseSet,
     };
 }
+
+/// Quire's parser and source-change engine for contract impact reports.
+pub mod contract_impact {
+    pub use quire_rs::impact::{
+        FileChange, ImpactInput, LineRange, RevisionSide, SourceSnapshot, analyze,
+    };
+    pub use quire_rs::traceability::{
+        SourceLanguage, TraceMarkerForm, TraceMarkerSyntax, TraceTagGrammar, TraceabilityModel,
+    };
+    pub use quire_rs::{QuireDocument, QuireSection, parse_document, parse_tables};
+}

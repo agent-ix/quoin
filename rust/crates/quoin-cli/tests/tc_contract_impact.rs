@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Exercises the FR-271 and FR-272 native CLI with real Git objects.
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "a failed fixture or behavioral assertion is a test failure"
+)]
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+use ix_trace_rs::trace;
+use serde_json::Value;
+use tempfile::{TempDir, tempdir};
+
+fn git(repo: &Path, args: &[&str]) -> String {
+    let result = Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        result.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    String::from_utf8(result.stdout)
+        .expect("UTF-8 Git result")
+        .trim()
+        .to_owned()
+}
+
+fn repository() -> TempDir {
+    let dir = tempdir().expect("fixture repository");
+    git(dir.path(), &["init", "-q"]);
+    dir
+}
+
+fn commit(repo: &Path) -> String {
+    git(repo, &["add", "--all"]);
+    let tree = git(repo, &["write-tree"]);
+    let previous = Command::new("git")
+        .current_dir(repo)
+        .args(["rev-parse", "--verify", "HEAD"])
+        .output()
+        .expect("check for fixture parent");
+    let parent = if previous.status.success() {
+        format!(
+            "parent {}\n",
+            String::from_utf8_lossy(&previous.stdout).trim()
+        )
+    } else {
+        String::new()
+    };
+    let mut child = Command::new("git")
+        .current_dir(repo)
+        .args(["hash-object", "-w", "-t", "commit", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("create fixture commit object");
+    write!(child.stdin.take().expect("commit pipe"),
+        "tree {tree}\n{parent}author Fixture <test@example.invalid> 1 +0000\ncommitter Fixture <test@example.invalid> 1 +0000\n\nFixture revision\n"
+    ).expect("write fixture commit object");
+    let output = child.wait_with_output().expect("read commit object id");
+    assert!(output.status.success());
+    let oid = String::from_utf8(output.stdout)
+        .expect("UTF-8 commit id")
+        .trim()
+        .to_owned();
+    git(repo, &["update-ref", "HEAD", &oid]);
+    oid
+}
+
+fn write(repo: &Path, path: &str, data: &str) {
+    let path = repo.join(path);
+    fs::create_dir_all(path.parent().expect("file parent")).expect("create fixture directory");
+    fs::write(path, data).expect("write fixture data");
+}
+
+fn run(repo: &Path, command: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_quoin"))
+        .current_dir(repo)
+        .args(["--no-project-config", "import", command])
+        .args(args)
+        .output()
+        .expect("run native Quoin")
+}
+
+fn report(output: &Output, code: i32) -> Value {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("the report is valid JSON")
+}
+
+fn inventory(doc: &Value) -> &[Value] {
+    doc["records"].as_array().expect("inventory records")
+}
+
+fn by_locator<'a>(doc: &'a Value, locator: &str) -> &'a Value {
+    inventory(doc)
+        .iter()
+        .find(|record| record["id"]["locator"] == locator)
+        .expect("expected locator")
+}
+
+fn openapi(description: &str) -> String {
+    format!(
+        r"openapi: 3.1.0
+info:
+  title: Order API
+  version: '1'
+paths:
+  /orders:
+    get:
+      summary: {description}
+      responses:
+        '200':
+          description: Listed
+  /status:
+    get:
+      responses:
+        '200':
+          description: Healthy
+"
+    )
+}
+
+#[trace("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-3")]
+#[test]
+fn imports_three_source_formats_and_refreshes_by_commit() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Read orders"));
+    write(
+        path,
+        "orders.proto",
+        r#"syntax = "proto3"; package shop; message Order { string id = 1; } message Deleted {} service Orders { rpc Get(Order) returns (Order); }"#,
+    );
+    write(
+        path,
+        "orders.schema.json",
+        r##"{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{"Id":{"type":"string"}},"$ref":"#/$defs/Id"}"##,
+    );
+    let base = commit(path);
+    let old_output = run(path, "contracts", &["--revision", &base]);
+    let old = report(&old_output, 0);
+    assert_eq!(old["revision"], base);
+    assert_eq!(
+        by_locator(&old, "#/paths/~1orders/get")["service"],
+        "Order API"
+    );
+    assert_eq!(
+        by_locator(&old, "shop.Orders.Get")["references"][0]["targets"][0]["locator"],
+        "shop.Order"
+    );
+    assert_eq!(inventory(&old).iter().find(|record| record["id"]["format"] == "json_schema" && record["id"]["locator"] == "#")
+        .expect("JSON Schema root")["references"][0]["targets"][0]["locator"], "#/$defs/Id");
+
+    write(path, "openapi.yaml", &openapi("List orders"));
+    write(
+        path,
+        "orders.proto",
+        r#"syntax = "proto3"; package shop; message Order { uint32 id = 1; } service Orders { rpc Get(Order) returns (Order); }"#,
+    );
+    write(
+        path,
+        "orders.schema.json",
+        r##"{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{"Id":{"type":"integer"}},"$ref":"#/$defs/Id"}"##,
+    );
+    let head = commit(path);
+    write(path, "openapi.yaml", "uncommitted contents");
+    let output = run(path, "contracts", &["--revision", &head]);
+    let new = report(&output, 0);
+    for locator in ["#/paths/~1orders/get", "shop.Order", "#/$defs/Id"] {
+        let (before, after) = (by_locator(&old, locator), by_locator(&new, locator));
+        assert_eq!(before["id"], after["id"]);
+        assert_ne!(
+            before["definition"], after["definition"],
+            "changed source definition {locator}"
+        );
+    }
+    assert_eq!(
+        by_locator(&old, "#/paths/~1status/get"),
+        by_locator(&new, "#/paths/~1status/get")
+    );
+    assert!(
+        !inventory(&new)
+            .iter()
+            .any(|record| record["id"]["locator"] == "shop.Deleted")
+    );
+    assert_eq!(
+        run(path, "contracts", &["--revision", &base]).stdout,
+        old_output.stdout
+    );
+    assert_eq!(
+        run(path, "contracts", &["--revision", &head]).stdout,
+        output.stdout
+    );
+}
+
+#[trace("FR-272-AC-1")]
+#[test]
+fn openapi_only_review_formats_the_changed_endpoint_and_agent_status() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Read orders"));
+    let base = commit(path);
+    write(path, "openapi.yaml", &openapi("List orders"));
+    let head = commit(path);
+    let args = [
+        "--base",
+        base.as_str(),
+        "--head",
+        head.as_str(),
+        "--agent-ids",
+        "42",
+    ];
+    let agent = report(
+        &run(
+            path,
+            "impact",
+            &[args.as_slice(), &["--actor-id", "42"]].concat(),
+        ),
+        0,
+    );
+    let other = report(
+        &run(
+            path,
+            "impact",
+            &[args.as_slice(), &["--actor-id", "17"]].concat(),
+        ),
+        0,
+    );
+    let unknown = report(&run(path, "impact", &args), 0);
+    assert_eq!(agent["attribution"], "agent");
+    assert_eq!(other["attribution"], "other");
+    assert_eq!(unknown["attribution"], "unknown");
+    assert_eq!(agent["contracts"], other["contracts"]);
+    assert_eq!(agent["written"], serde_json::json!([]));
+    let output = run(
+        path,
+        "impact",
+        &[args.as_slice(), &["--actor-id", "42", "--markdown"]].concat(),
+    );
+    assert!(output.status.success());
+    let summary = String::from_utf8(output.stdout).expect("summary text");
+    assert!(summary.contains("GET /orders"), "{summary}");
+    assert!(summary.contains("Order API"), "{summary}");
+    assert!(summary.contains("coding agent"), "{summary}");
+    assert!(!summary.contains("/status"), "{summary}");
+    assert!(!summary.contains("FR-"), "{summary}");
+}
+
+#[trace("FR-271-AC-2", "FR-271-AC-3", "FR-272-AC-2")]
+#[test]
+fn reports_shared_schema_impact_but_a_parse_gap_does_not_prove_removal() {
+    let repo = repository();
+    let path = repo.path();
+    let consumer = r#"openapi: 3.0.3
+info: {title: Shared API, version: '1'}
+paths:
+  /shared:
+    get:
+      responses:
+        '200':
+          description: Shared
+          content:
+            application/json:
+              schema:
+                $ref: model.schema.json
+"#;
+    write(path, "openapi.yaml", consumer);
+    write(path, "model.schema.json", r#"{"type":"string"}"#);
+    write(path, "malformed.openapi.yaml", &openapi("Present"));
+    write(path, "deleted.openapi.yaml", &openapi("Will be deleted"));
+    let base = commit(path);
+    write(
+        path,
+        "model.schema.json",
+        r#"{"type":"integer","$ref":"https://example.invalid/remote.json"}"#,
+    );
+    write(path, "malformed.openapi.yaml", "openapi: [broken");
+    fs::remove_file(path.join("deleted.openapi.yaml")).expect("remove source");
+    write(path, "large.openapi.yaml", &"x".repeat(1024 * 1024 + 1));
+    write(path, "unsupported.openapi.yaml", "openapi: 2.0.0");
+    let head = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+    let hits = data["contracts"].as_array().expect("impact rows");
+    assert!(
+        hits.iter().any(
+            |hit| hit["id"]["locator"] == "#/paths/~1shared/get" && hit["change"] == "affected"
+        ),
+        "{data}"
+    );
+    assert!(
+        hits.iter()
+            .any(|hit| hit["id"]["path"] == "deleted.openapi.yaml" && hit["change"] == "removed"),
+        "{data}"
+    );
+    assert!(
+        !hits
+            .iter()
+            .any(|hit| hit["id"]["path"] == "malformed.openapi.yaml" && hit["change"] == "removed"),
+        "{data}"
+    );
+    let gaps = data["gaps"].as_array().expect("coverage gaps");
+    for path in [
+        "malformed.openapi.yaml",
+        "large.openapi.yaml",
+        "unsupported.openapi.yaml",
+    ] {
+        assert!(
+            gaps.iter()
+                .any(|gap| gap["path"] == path && gap["code"] == "source_unavailable"),
+            "{data}"
+        );
+    }
+    assert!(
+        gaps.iter()
+            .any(|gap| gap["path"] == "model.schema.json" && gap["code"] == "reference_unresolved"),
+        "{data}"
+    );
+}
+
+#[trace("FR-272-AC-3", "FR-272-AC-4")]
+#[test]
+fn joins_written_spec_and_code_changes_with_side_provenance() {
+    let repo = repository();
+    let path = repo.path();
+    let requirement = r"---
+id: FR-001
+type: FR
+relationships:
+  - {target: 'ix://example/shop/orders-contract', type: depends_on}
+---
+# Order requirement
+
+## Description
+
+The service returns one order.
+
+## Acceptance Criteria
+
+| ID | Criteria | Verification |
+|---|---|---|
+| FR-001-AC-1 | Returns an order. | Test |
+";
+    write(path, "spec/order.md", requirement);
+    write(
+        path,
+        "spec/contract.md",
+        r"---
+id: orders-contract
+type: interface
+relationships:
+  - {target: 'ix://example/shop/orders-service', type: owned_by}
+---
+# Order contract
+",
+    );
+    write(
+        path,
+        "spec/service.md",
+        "---\nid: orders-service\ntype: service\n---\n# Order service\n",
+    );
+    write(
+        path,
+        "spec/unbound.md",
+        "---\nid: unbound\ntype: service\ntitle: Order service\n---\n",
+    );
+    write(
+        path,
+        "src/lib.rs",
+        "#[implements(\"FR-001-AC-1\")]\nfn read_order() -> u8 { 1 }\n",
+    );
+    let base = commit(path);
+    write(
+        path,
+        "src/lib.rs",
+        "#[implements(\"FR-001-AC-1\")]\nfn read_order() -> u8 { 2 }\n",
+    );
+    let traced = commit(path);
+    write(
+        path,
+        "spec/order.md",
+        &requirement.replace("one order", "an order by ID"),
+    );
+    let changed = commit(path);
+    fs::remove_file(path.join("spec/order.md")).expect("delete requirement");
+    let deleted = commit(path);
+    for (from, to, reason, side) in [
+        (&base, &traced, "implements FR-001-AC-1", "head"),
+        (&traced, &changed, "written artifact changed", "head"),
+        (&changed, &deleted, "written artifact changed", "base"),
+    ] {
+        let output = run(
+            path,
+            "impact",
+            &["--namespace", "example/shop", "--base", from, "--head", to],
+        );
+        let data = report(&output, 0);
+        assert_eq!(data["contracts"], serde_json::json!([]));
+        let hits = data["written"].as_array().expect("written impact");
+        for id in ["FR-001", "orders-contract", "orders-service"] {
+            assert!(
+                hits.iter()
+                    .any(|hit| hit["id"] == format!("ix://example/shop/{id}")
+                        && hit["site"]["side"] == side),
+                "{data}"
+            );
+        }
+        assert!(
+            hits.iter().any(|hit| hit["reason"]
+                .as_str()
+                .is_some_and(|value| value.contains(reason))),
+            "{data}"
+        );
+        assert!(
+            !hits
+                .iter()
+                .any(|hit| hit["id"] == "ix://example/shop/unbound"),
+            "{data}"
+        );
+    }
+}

@@ -1,0 +1,51 @@
+# See contract changes on a pull request
+
+Copy [the workflow](pull-request.yml) to `.github/workflows/contract-impact.yml`
+in the repository you want to review. Set the repository variable
+`QUOIN_CONTRACT_IMPACT_VERSION` to the exact Quoin release that includes
+`quoin import impact`. Set `QUOIN_CODING_AGENT_IDS` to the comma-separated
+numeric GitHub account IDs of your coding agents. The check uses the pull
+request author's account ID. An absent account list leaves attribution
+unknown. This flag describes the configured PR account, so commits an agent
+made through a person's account need separate provenance.
+
+The check compares the base and head specified in the GitHub event and puts
+the report in the **Contract impact** job summary. It runs the same analysis
+for every author. Treat it as an advisory check. Exit 1 means the summary
+contains a usable result with gaps to review.
+
+## Try a repository with only OpenAPI
+
+Commit a file named `openapi.yaml` with two operations. Change one operation
+in a second commit and open a pull request. The job summary lists the changed
+method and path and the service named by `info.title`.
+
+To preview the report from the repository, run:
+
+```sh
+quoin --no-project-config import impact --base HEAD^ --head HEAD --markdown
+quoin --no-project-config import contracts --revision HEAD
+```
+
+The inventory is regenerated from the named Git commit each time. The JSON
+report is the default for `import impact`. OpenAPI accepts JSON and YAML.
+Protobuf uses tracked `.proto` sources, with imports rooted at the repository.
+Use `*.schema.json` or the `$schema` member to identify JSON Schema sources.
+Local JSON pointer references resolve within the selected Git revision.
+Unresolved, remote, and dynamic references appear as coverage gaps.
+
+## Link written specifications
+
+Pass `--namespace OWNER/REPO` to match the repository in Quire addresses.
+Use `relationships` in `spec/` artifacts to link to a requirement, interface,
+contract, service, or a native record. Reference a native record by its path
+and locator. For example, use
+`ix://example/shop/openapi.yaml#/paths/~1orders/get` for `GET /orders`.
+For protobuf, put the qualified symbol after the hash. Rust `#[implements]`
+tags can link changed source symbols to a requirement or one of its declared
+criteria. The report identifies which revision supplied each relationship.
+
+To include the FR-062 dependency graph, pass `--graph-export`,
+`--graph-premises`, `--graph-audit`, and `--graph-revision` together. The
+graph revision must be the full head commit of the comparison. Use the
+same head to produce all graph inputs.

@@ -24,7 +24,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 /// Root-help description for the `import` command family.
-pub(crate) const ABOUT: &str = "Import offline ReqIF requirements into source-owned FR records.";
+pub(crate) const ABOUT: &str = "Import source-owned requirements and API contracts.";
 
 const MAPPING_SCHEMA: &str = "quoin-reqif-import-mapping/v1";
 const STATE_SCHEMA: &str = "quoin-reqif-import-state/v1";
@@ -61,6 +61,8 @@ pub(crate) fn command() -> Command {
         .about(ABOUT)
         .subcommand_required(true)
         .arg_required_else_help(true)
+        .subcommand(crate::contracts::import_args())
+        .subcommand(crate::contracts::impact_args())
         .subcommand(
             Command::new("reqif")
                 .about("Import a local ReqIF 1.2 file as functional-requirement records")
@@ -111,6 +113,9 @@ pub(crate) fn command() -> Command {
 
 /// Run a parsed ReqIF import command.
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
+    if let Some((operation @ ("contracts" | "impact"), args)) = arguments.subcommand() {
+        return crate::contracts::run(operation, args);
+    }
     let Some(("reqif", selected)) = arguments.subcommand() else {
         return Err("an unknown import command reached dispatch".to_owned());
     };

@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! FR-271 OpenAPI and JSON Schema projections and local references.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ix_trace_rs::implements;
+use serde_json::{Map, Value};
+
+use super::inventory::{Format, Id, Kind, Parsed, Record, Reference};
+
+const METHODS: &[&str] = &[
+    "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
+];
+
+pub(super) fn format_hint(path: &str) -> Option<Format> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let (stem, extension) = name.rsplit_once('.')?;
+    if !matches!(extension, "yaml" | "yml" | "json") {
+        return None;
+    }
+    if matches!(stem, "openapi" | "swagger") || stem.ends_with(".openapi") {
+        Some(Format::OpenApi)
+    } else if extension == "json" && (stem == "schema" || stem.ends_with(".schema")) {
+        Some(Format::JsonSchema)
+    } else {
+        None
+    }
+}
+
+pub(super) fn has_marker(text: &str) -> bool {
+    text.contains("openapi") || text.contains("$schema")
+}
+
+#[implements("FR-271-AC-1", "FR-271-AC-3")]
+pub(super) fn parse(
+    path: &str,
+    text: &str,
+    hint: Option<Format>,
+) -> Result<Option<Parsed>, String> {
+    let value: Value = if path.ends_with(".json") {
+        serde_json::from_str(text).map_err(|error| error.to_string())?
+    } else {
+        quoin_yaml::from_str_bounded(text, 64).map_err(|error| error.to_string())?
+    };
+    let format = hint.or_else(|| {
+        if value.get("openapi").is_some() {
+            Some(Format::OpenApi)
+        } else if path.ends_with(".json") && value.get("$schema").is_some() {
+            Some(Format::JsonSchema)
+        } else {
+            None
+        }
+    });
+    let records = match format {
+        Some(Format::OpenApi) => openapi(path, &value)?,
+        Some(Format::JsonSchema) => json_schema(path, &value)?,
+        Some(Format::Protobuf) | None => return Ok(None),
+    };
+    Ok(Some(Parsed {
+        json: Some(value),
+        ..Parsed::from(records)
+    }))
+}
+
+fn object(value: &Value) -> Result<&Map<String, Value>, String> {
+    value
+        .as_object()
+        .ok_or_else(|| "expected an object".to_owned())
+}
+
+fn child_map<'a>(value: &'a Value, key: &str) -> Result<Option<&'a Map<String, Value>>, String> {
+    value.get(key).map(object).transpose()
+}
+
+fn title(value: &Value) -> Option<String> {
+    value
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+fn segment(text: &str) -> String {
+    text.replace('~', "~0").replace('/', "~1")
+}
+
+fn definition(
+    format: Format,
+    path: &str,
+    locator: String,
+    kind: Kind,
+    body: Value,
+    service: Option<String>,
+) -> Record {
+    let mut references = BTreeSet::new();
+    collect_refs(
+        &body,
+        false,
+        format == Format::JsonSchema && locator == "#",
+        &mut references,
+    );
+    let mut record = Record::new(format, path, locator, kind, body);
+    record.declared = references;
+    record.service = service;
+    record
+}
+
+fn collect_refs(
+    value: &Value,
+    resource_base: bool,
+    resource_root: bool,
+    refs: &mut BTreeSet<Reference>,
+) {
+    if let Some(map) = value.as_object() {
+        let resource_base = resource_base || (!resource_root && map.contains_key("$id"));
+        for (key, value) in map {
+            if key == "$ref"
+                && let Some(raw) = value.as_str()
+            {
+                refs.insert(Reference::Json {
+                    raw: raw.to_owned(),
+                    resource_base,
+                });
+            } else if matches!(key.as_str(), "$dynamicRef" | "$recursiveRef")
+                && let Some(raw) = value.as_str()
+            {
+                refs.insert(Reference::Json {
+                    raw: raw.to_owned(),
+                    resource_base: true,
+                });
+            } else if !matches!(key.as_str(), "example" | "default" | "enum" | "const") {
+                collect_refs(value, resource_base, false, refs);
+            }
+        }
+    } else if let Some(values) = value.as_array() {
+        for value in values {
+            collect_refs(value, resource_base, false, refs);
+        }
+    }
+}
+
+fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
+    let version = value
+        .get("openapi")
+        .and_then(Value::as_str)
+        .and_then(|value| semver::Version::parse(value).ok())
+        .filter(|version| version.major == 3);
+    if version.is_none() {
+        return Err("expected an OpenAPI 3 document".to_owned());
+    }
+    let service = value.get("info").and_then(title);
+    let mut records = Vec::new();
+    for key in ["security", "servers"] {
+        if let Some(context) = value.get(key) {
+            records.push(definition(
+                Format::OpenApi,
+                path,
+                format!("#/{key}"),
+                Kind::Component,
+                context.clone(),
+                service.clone(),
+            ));
+        }
+    }
+    for family in ["paths", "webhooks"] {
+        if let Some(paths) = child_map(value, family)? {
+            for (route, item) in paths.iter().filter(|(route, _)| !route.starts_with("x-")) {
+                let pointer = format!("#/{family}/{}", segment(route));
+                openapi_item(
+                    path,
+                    value,
+                    item,
+                    &pointer,
+                    service.as_deref(),
+                    &mut records,
+                )?;
+            }
+        }
+    }
+    if let Some(components) = child_map(value, "components")? {
+        for (category, entries) in components
+            .iter()
+            .filter(|(category, _)| !category.starts_with("x-"))
+        {
+            for (name, content) in object(entries)? {
+                records.push(definition(
+                    Format::OpenApi,
+                    path,
+                    format!("#/components/{}/{}", segment(category), segment(name)),
+                    Kind::Component,
+                    content.clone(),
+                    service.clone(),
+                ));
+            }
+        }
+    }
+    Ok(records)
+}
+
+fn openapi_item(
+    path: &str,
+    root: &Value,
+    item: &Value,
+    pointer: &str,
+    service: Option<&str>,
+    records: &mut Vec<Record>,
+) -> Result<(), String> {
+    let item = object(item)?;
+    for key in ["parameters", "servers"] {
+        if let Some(context) = item.get(key) {
+            records.push(definition(
+                Format::OpenApi,
+                path,
+                format!("{pointer}/{key}"),
+                Kind::Component,
+                context.clone(),
+                service.map(str::to_owned),
+            ));
+        }
+    }
+    if item.contains_key("$ref") {
+        records.push(definition(
+            Format::OpenApi,
+            path,
+            pointer.to_owned(),
+            Kind::Component,
+            Value::Object(item.clone()),
+            service.map(str::to_owned),
+        ));
+    }
+    for (method, body) in item
+        .iter()
+        .filter(|(method, _)| METHODS.contains(&method.as_str()))
+    {
+        records.push(operation(path, root, item, body, pointer, method, service)?);
+    }
+    if let Some(methods) = item.get("additionalOperations") {
+        for (method, body) in object(methods)? {
+            records.push(operation(
+                path,
+                root,
+                item,
+                body,
+                pointer,
+                &format!("additionalOperations/{}", segment(method)),
+                service,
+            )?);
+        }
+    }
+    Ok(())
+}
+
+fn operation(
+    path: &str,
+    root: &Value,
+    item: &Map<String, Value>,
+    body: &Value,
+    pointer: &str,
+    method: &str,
+    service: Option<&str>,
+) -> Result<Record, String> {
+    object(body)?;
+    let mut result = definition(
+        Format::OpenApi,
+        path,
+        format!("{pointer}/{method}"),
+        Kind::Operation,
+        body.clone(),
+        service.map(str::to_owned),
+    );
+    let mut depends = |raw| {
+        result.declared.insert(Reference::Json {
+            raw,
+            resource_base: false,
+        });
+    };
+    if item.contains_key("$ref") {
+        depends(pointer.to_owned());
+    }
+    if item.contains_key("parameters") {
+        depends(format!("{pointer}/parameters"));
+    }
+    if body.get("servers").is_none() {
+        if item.contains_key("servers") {
+            depends(format!("{pointer}/servers"));
+        } else if root.get("servers").is_some() {
+            depends("#/servers".to_owned());
+        }
+    }
+    if body.get("security").is_none() && root.get("security").is_some() {
+        depends("#/security".to_owned());
+    }
+    let security = body
+        .get("security")
+        .or_else(|| root.get("security"))
+        .and_then(Value::as_array);
+    for requirement in security.into_iter().flatten().filter_map(Value::as_object) {
+        for scheme in requirement.keys() {
+            result.declared.insert(Reference::Json {
+                raw: format!("#/components/securitySchemes/{}", segment(scheme)),
+                resource_base: false,
+            });
+        }
+    }
+    Ok(result)
+}
+
+fn json_schema(path: &str, body: &Value) -> Result<Vec<Record>, String> {
+    if !(body.is_object() || body.is_boolean()) {
+        return Err("expected a JSON Schema object or boolean".to_owned());
+    }
+    if let Some(dialect) = body.get("$schema") {
+        let dialect = dialect.as_str().unwrap_or_default().trim_end_matches('#');
+        if !matches!(
+            dialect,
+            "https://json-schema.org/draft/2020-12/schema"
+                | "https://json-schema.org/draft/2019-09/schema"
+                | "http://json-schema.org/draft-07/schema"
+                | "http://json-schema.org/draft-06/schema"
+                | "http://json-schema.org/draft-04/schema"
+        ) {
+            return Err(format!("unsupported JSON Schema dialect: {dialect}"));
+        }
+    }
+    let mut records = Vec::new();
+    schema_nodes(path, "#", body, &mut records)?;
+    Ok(records)
+}
+
+fn schema_nodes(
+    path: &str,
+    pointer: &str,
+    body: &Value,
+    records: &mut Vec<Record>,
+) -> Result<(), String> {
+    if !(body.is_object() || body.is_boolean()) {
+        return Err("expected a JSON Schema definition object or boolean".to_owned());
+    }
+    let mut normalized = body.clone();
+    for container in ["$defs", "definitions"] {
+        if let Some(definitions) = child_map(body, container)? {
+            for (name, content) in definitions {
+                schema_nodes(
+                    path,
+                    &format!("{pointer}/{container}/{}", segment(name)),
+                    content,
+                    records,
+                )?;
+            }
+            if let Some(map) = normalized.as_object_mut() {
+                map.remove(container);
+            }
+        }
+    }
+    records.push(definition(
+        Format::JsonSchema,
+        path,
+        pointer.to_owned(),
+        Kind::Schema,
+        normalized,
+        None,
+    ));
+    Ok(())
+}
+
+/// Resolve Git-relative document references and JSON pointer fragments.
+#[implements("FR-271-AC-2", "FR-272-AC-2")]
+pub(super) fn resolve(
+    inputs: &BTreeMap<String, Parsed>,
+    path: &str,
+    raw: &str,
+    resource_base: bool,
+) -> Option<Vec<Id>> {
+    if resource_base {
+        return None;
+    }
+    let (file, pointer) = raw.split_once('#').unwrap_or((raw, ""));
+    let target_path = if file.is_empty() {
+        path.to_owned()
+    } else {
+        local_path(path, &decode(file)?)?
+    };
+    let target = inputs.get(&target_path)?;
+    let document = target.json.as_ref()?;
+    let pointer = decode(pointer)?;
+    document.pointer(&pointer)?;
+    let locator = format!("#{pointer}");
+    let record = target
+        .records
+        .iter()
+        .filter(|record| {
+            record.id.locator == locator
+                || locator
+                    .strip_prefix(&record.id.locator)
+                    .is_some_and(|tail| tail.starts_with('/'))
+        })
+        .max_by_key(|record| record.id.locator.len());
+    if let Some(record) = record {
+        Some(vec![record.id.clone()])
+    } else {
+        let targets: Vec<_> = target
+            .records
+            .iter()
+            .filter(|record| {
+                record
+                    .id
+                    .locator
+                    .strip_prefix(&locator)
+                    .is_some_and(|tail| tail.starts_with('/'))
+            })
+            .map(|record| record.id.clone())
+            .collect();
+        (!targets.is_empty()).then_some(targets)
+    }
+}
+
+fn decode(input: &str) -> Option<String> {
+    let mut bytes = input.bytes();
+    let mut decoded = Vec::with_capacity(input.len());
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let high = char::from(bytes.next()?).to_digit(16)?;
+            let low = char::from(bytes.next()?).to_digit(16)?;
+            decoded.push(u8::try_from(high * 16 + low).ok()?);
+        } else {
+            decoded.push(byte);
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn local_path(path: &str, file: &str) -> Option<String> {
+    if file.starts_with('/') || file.contains([':', '\\', '?', '\0']) {
+        return None;
+    }
+    let mut parts: Vec<_> = path.split('/').collect();
+    parts.pop();
+    for part in file.split('/') {
+        match part {
+            "." => (),
+            ".." => {
+                parts.pop()?;
+            }
+            "" => return None,
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}

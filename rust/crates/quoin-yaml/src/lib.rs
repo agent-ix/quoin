@@ -92,12 +92,37 @@ pub fn from_str(yaml: &str) -> Result<Value, YamlError> {
 ///
 /// As [`from_str`], plus [`YamlError::Unrepresentable`] when an alias appears.
 pub fn from_str_without_aliases(yaml: &str) -> Result<Value, YamlError> {
+    from_str_bounded(yaml, usize::MAX)
+}
+
+/// Read a YAML document without aliases or nesting beyond `max_depth`.
+///
+/// # Errors
+///
+/// Returns a parse error or refuses an alias or a nesting depth greater
+/// than the supplied limit before materializing any YAML nodes.
+pub fn from_str_bounded(yaml: &str, max_depth: usize) -> Result<Value, YamlError> {
+    let mut depth = 0usize;
     for event in saphyr_parser::Parser::new_from_str(yaml) {
         let (event, _) = event?;
-        if matches!(event, saphyr_parser::Event::Alias(_)) {
-            return Err(YamlError::Unrepresentable(
-                "YAML aliases are not accepted in this file".to_owned(),
-            ));
+        match event {
+            saphyr_parser::Event::Alias(_) => {
+                return Err(YamlError::Unrepresentable(
+                    "YAML aliases are not accepted in this file".to_owned(),
+                ));
+            }
+            saphyr_parser::Event::MappingStart(..) | saphyr_parser::Event::SequenceStart(..) => {
+                depth += 1;
+                if depth > max_depth {
+                    return Err(YamlError::Unrepresentable(format!(
+                        "YAML nesting exceeds {max_depth}"
+                    )));
+                }
+            }
+            saphyr_parser::Event::MappingEnd | saphyr_parser::Event::SequenceEnd => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => (),
         }
     }
     from_str(yaml)

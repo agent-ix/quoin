@@ -19,6 +19,7 @@ mod catalog;
 mod change_assurance;
 mod class_obligations;
 mod config;
+mod contracts;
 mod core_runtime;
 mod discharge;
 mod dossier;

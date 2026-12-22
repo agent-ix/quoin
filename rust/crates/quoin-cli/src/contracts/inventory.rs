@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Shared FR-271 inventory, source availability and reference resolution.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use ix_trace_rs::implements;
+use serde::Serialize;
+use serde_json::Value;
+
+use super::{git, json, proto};
+
+const MAX_CANDIDATES: usize = 4096;
+const MAX_RECORDS: usize = 20_000;
+const MAX_REFERENCES: usize = 64_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Format {
+    OpenApi,
+    Protobuf,
+    JsonSchema,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(super) struct Id {
+    pub(super) format: Format,
+    pub(super) path: String,
+    pub(super) locator: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Kind {
+    Operation,
+    Component,
+    Service,
+    Message,
+    Enum,
+    Schema,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub(super) struct Record {
+    pub(super) id: Id,
+    pub(super) kind: Kind,
+    pub(super) service: Option<String>,
+    pub(super) definition: Value,
+    #[serde(skip)]
+    pub(super) declared: BTreeSet<Reference>,
+    pub(super) references: Vec<ResolvedReference>,
+}
+
+impl Record {
+    pub(super) fn new(
+        format: Format,
+        path: &str,
+        locator: String,
+        kind: Kind,
+        definition: Value,
+    ) -> Self {
+        Self {
+            id: Id {
+                format,
+                path: path.to_owned(),
+                locator,
+            },
+            kind,
+            service: None,
+            definition,
+            declared: BTreeSet::new(),
+            references: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Reference {
+    Json { raw: String, resource_base: bool },
+    Proto { name: String, scope: String },
+    Import(String),
+}
+
+impl Reference {
+    fn text(&self) -> &str {
+        match self {
+            Self::Json { raw, .. } => raw,
+            Self::Proto { name, .. } | Self::Import(name) => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(super) struct ResolvedReference {
+    pub(super) declared: String,
+    pub(super) targets: Vec<Id>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum GapCode {
+    TreeUnavailable,
+    SourceUnavailable,
+    InputLimit,
+    ReferenceUnresolved,
+    WrittenUnavailable,
+    TraceIncomplete,
+    UnlinkedRequirement,
+    WrittenLinkUnresolved,
+    GraphUnavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub(super) struct Gap {
+    pub(super) code: GapCode,
+    pub(super) path: String,
+    pub(super) detail: String,
+}
+
+pub(super) fn gap(code: GapCode, path: impl Into<String>, detail: impl ToString) -> Gap {
+    Gap {
+        code,
+        path: path.into(),
+        detail: detail.to_string(),
+    }
+}
+
+pub(super) struct Parsed {
+    pub(super) records: Vec<Record>,
+    pub(super) json: Option<Value>,
+    pub(super) imports: BTreeSet<String>,
+    pub(super) public_imports: BTreeSet<String>,
+}
+
+impl From<Vec<Record>> for Parsed {
+    fn from(records: Vec<Record>) -> Self {
+        Self {
+            records,
+            json: None,
+            imports: BTreeSet::new(),
+            public_imports: BTreeSet::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Inventory {
+    pub(super) tree_available: bool,
+    pub(super) unavailable: BTreeSet<String>,
+    pub(super) parsed_paths: BTreeSet<String>,
+    pub(super) records: BTreeMap<Id, Record>,
+    pub(super) gaps: Vec<Gap>,
+}
+
+enum Source {
+    Parsed(Parsed),
+    Unrecognized,
+    Unavailable(String),
+}
+
+#[implements("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-3", "FR-272-AC-2")]
+pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
+    let entries = match &tree.entries {
+        Ok(entries) => entries,
+        Err(error) => {
+            return Inventory {
+                gaps: vec![gap(GapCode::TreeUnavailable, "", error)],
+                ..Inventory::default()
+            };
+        }
+    };
+    let mut inventory = Inventory {
+        tree_available: true,
+        ..Inventory::default()
+    };
+    let mut inputs = BTreeMap::new();
+    let mut budget = git::MAX_INPUT_BYTES;
+    let mut records = 0usize;
+    let mut references = 0usize;
+    for (index, (path, entry)) in entries
+        .iter()
+        .filter(|(path, _)| candidate(path))
+        .enumerate()
+    {
+        if index >= MAX_CANDIDATES || budget == 0 {
+            inventory.tree_available = false;
+            inventory.gaps.push(gap(
+                GapCode::InputLimit,
+                path,
+                "contract source discovery limit",
+            ));
+            break;
+        }
+        match read(repo, path, entry, &mut budget) {
+            Source::Parsed(source) => {
+                records += source.records.len();
+                references += source
+                    .records
+                    .iter()
+                    .map(|record| record.declared.len())
+                    .sum::<usize>();
+                if records > MAX_RECORDS || references > MAX_REFERENCES {
+                    inventory.tree_available = false;
+                    inventory.gaps.push(gap(
+                        GapCode::InputLimit,
+                        path,
+                        "inventory record or reference limit",
+                    ));
+                    break;
+                }
+                inputs.insert(path.clone(), source);
+            }
+            Source::Unavailable(reason) => {
+                inventory.unavailable.insert(path.clone());
+                inventory
+                    .gaps
+                    .push(gap(GapCode::SourceUnavailable, path, reason));
+            }
+            Source::Unrecognized => {
+                inventory.unavailable.insert(path.clone());
+            }
+        }
+    }
+    let references = resolve_references(&inputs, &mut inventory.gaps);
+    for (path, source) in inputs {
+        inventory.parsed_paths.insert(path.clone());
+        for mut record in source.records {
+            record.references = references.get(&record.id).cloned().unwrap_or_default();
+            inventory.records.insert(record.id.clone(), record);
+        }
+    }
+    inventory.gaps.sort();
+    inventory
+}
+
+fn candidate(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension, "proto" | "json" | "yaml" | "yml"))
+}
+
+fn read(repo: &Path, path: &str, entry: &git::Entry, budget: &mut usize) -> Source {
+    let hint = json::format_hint(path);
+    let result = git::blob(repo, entry, budget);
+    if path.ends_with(".proto") {
+        return parsed(
+            result
+                .map_err(|error| error.to_string())
+                .and_then(|text| proto::parse(path, &text)),
+        );
+    }
+    let text = match result {
+        Ok(text) => text,
+        Err(error) if hint.is_some() => return Source::Unavailable(error.to_string()),
+        Err(_) => return Source::Unrecognized,
+    };
+    if hint.is_none() && !json::has_marker(&text) {
+        return Source::Unrecognized;
+    }
+    match json::parse(path, &text, hint) {
+        Ok(Some(source)) => Source::Parsed(source),
+        Ok(None) => Source::Unrecognized,
+        Err(error) => Source::Unavailable(error),
+    }
+}
+
+fn parsed(result: Result<Parsed, String>) -> Source {
+    match result {
+        Ok(source) => Source::Parsed(source),
+        Err(error) => Source::Unavailable(error),
+    }
+}
+
+fn resolve_references(
+    inputs: &BTreeMap<String, Parsed>,
+    gaps: &mut Vec<Gap>,
+) -> BTreeMap<Id, Vec<ResolvedReference>> {
+    let symbols = proto::symbol_index(inputs);
+    inputs
+        .iter()
+        .flat_map(|(path, source)| {
+            source
+                .records
+                .iter()
+                .filter(|record| !record.declared.is_empty())
+                .map(|record| (path, record))
+        })
+        .map(|(path, record)| {
+            let mut resolved = Vec::new();
+            for reference in &record.declared {
+                let targets = match reference {
+                    Reference::Json { raw, resource_base } => {
+                        json::resolve(inputs, path, raw, *resource_base)
+                    }
+                    Reference::Proto { name, scope } => {
+                        proto::resolve(inputs, &symbols, path, name, scope)
+                    }
+                    Reference::Import(import) => inputs
+                        .get(import)
+                        .filter(|source| source.json.is_none())
+                        .map(|_| Vec::new()),
+                };
+                if let Some(targets) = targets {
+                    resolved.push(ResolvedReference {
+                        declared: reference.text().to_owned(),
+                        targets,
+                    });
+                } else {
+                    gaps.push(gap(
+                        GapCode::ReferenceUnresolved,
+                        path,
+                        format!("{}: {}", record.id.locator, reference.text()),
+                    ));
+                }
+            }
+            resolved.sort_unstable();
+            (record.id.clone(), resolved)
+        })
+        .collect()
+}
