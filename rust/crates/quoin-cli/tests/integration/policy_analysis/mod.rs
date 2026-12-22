@@ -77,16 +77,25 @@ fn stderr(output: &Output) -> String {
 struct Clinic {
     repo: tempfile::TempDir,
     home: tempfile::TempDir,
+    /// Where the module set is read from.
+    modules: PathBuf,
 }
 
 impl Clinic {
     fn new() -> Self {
         let repo = tempfile::tempdir().expect("repository fixture");
         copy_tree(&fixtures().join("repository"), repo.path());
-        Self {
+        let clinic = Self {
             repo,
             home: tempfile::tempdir().expect("isolated home"),
-        }
+            modules: fixtures().join("modules"),
+        };
+        fs::create_dir(clinic.path(".git")).expect("git directory");
+        clinic.write(
+            ".git/config",
+            "[remote \"origin\"]\n\turl = https://github.com/example-org/clinic.git\n",
+        );
+        clinic
     }
 
     fn path(&self, path: &str) -> PathBuf {
@@ -128,7 +137,7 @@ impl Clinic {
             .current_dir(self.repo.path())
             .env("HOME", self.home.path())
             .env("IX_HOME", self.home.path())
-            .env("IX_FILAMENT_MODULES_PATH", fixtures().join("modules"))
+            .env("IX_FILAMENT_MODULES_PATH", &self.modules)
             .env_remove("IX_SCHEMA_PATH")
             .env_remove("QUOIN_MODULE_PATHS");
         command
@@ -163,6 +172,23 @@ impl Clinic {
         set
     }
 
+    /// Generate into `output` and return what stderr says was left out: the code
+    /// and the asset.
+    fn notices(&self, output: &str, watched: &[&str]) -> Vec<(String, String)> {
+        self.generate(output, watched);
+        let result = self.run(POLICY, &format!("{output}-again"), watched);
+        let text = stderr(&result);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let diagnostics: Vec<Value> = serde_json::from_str(&text).expect("one JSON list");
+        let member = |value: &Value| value.as_str().expect("text").to_owned();
+        diagnostics
+            .iter()
+            .map(|notice| (member(&notice["code"]), member(&notice["context"]["asset"])))
+            .collect()
+    }
+
     /// Assert that generation is refused with this code, field and value, and
     /// that it leaves nothing behind.
     fn refuses(&self, code: &str, field: &str, value: &str) {
@@ -174,7 +200,17 @@ impl Clinic {
     }
 
     fn refuses_run(&self, policy: &str, output: &str, (code, field, value): (&str, &str, &str)) {
-        let result = self.run(policy, output, &[]);
+        self.refuses_watch(policy, output, &[], (code, field, value));
+    }
+
+    fn refuses_watch(
+        &self,
+        policy: &str,
+        output: &str,
+        watched: &[&str],
+        (code, field, value): (&str, &str, &str),
+    ) -> String {
+        let result = self.run(policy, output, watched);
         let diagnostics = stderr(&result);
         assert_ne!(result.status.code(), Some(0), "{code}");
         assert_eq!(stdout(&result), "", "{code}");
@@ -183,6 +219,7 @@ impl Clinic {
         assert_eq!(context["refusal"], code, "{diagnostics}");
         assert_eq!(context["field"], field, "{diagnostics}");
         assert_eq!(context["value"], value, "{diagnostics}");
+        diagnostics
     }
 }
 

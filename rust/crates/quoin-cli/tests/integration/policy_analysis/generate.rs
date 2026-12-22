@@ -8,7 +8,7 @@ use engineering_assurance::policy_analysis::QuestionSet;
 use ix_trace_rs::trace;
 use serde_json::json;
 
-use super::{Clinic, POLICY, ids, tree};
+use super::{Clinic, POLICY, copy_tree, fixtures, ids, tree};
 
 const VIEW: &str = r#"action == ClinicApp::Action::"view", resource is ClinicApp::Document"#;
 const GRANTS_VIEW: &str =
@@ -222,7 +222,7 @@ fn a_missing_record_or_cedar_file_is_refused() {
             |clinic| clinic.edit("spec/ROLE-clinician.md", "PERM-view-record", "PERM-gone"),
             "unresolved_reference",
             "ROLE-clinician.grants",
-            "PERM-gone",
+            "ix://example-org/clinic/PERM-gone",
         ),
         (
             |clinic| {
@@ -234,13 +234,13 @@ fn a_missing_record_or_cedar_file_is_refused() {
             },
             "unresolved_reference",
             "PERM-view-record.acts_on",
-            "ASSET-gone",
+            "ix://example-org/clinic/ASSET-gone",
         ),
         (
             |clinic| clinic.edit("spec/ASSET-patient-record.md", "CLASS-health", "CLASS-gone"),
             "unresolved_reference",
             "ASSET-patient-record.references",
-            "CLASS-gone",
+            "ix://example-org/clinic/CLASS-gone",
         ),
         (
             |clinic| {
@@ -585,4 +585,231 @@ fn a_record_that_only_carries_policy_fields_is_not_a_policy() {
         );
         clinic.refuses("not_an_authorization_policy", field, value);
     }
+}
+
+#[trace("FR-275-AC-17")]
+#[test]
+fn a_link_to_another_repository_is_not_a_link_to_a_local_record() {
+    assert_each_refused(&[
+        (
+            |clinic| {
+                clinic.record(
+                    "ROLE-billing",
+                    "role",
+                    "relationships:\n  - {type: grants, target: ix://other-org/other-repo/PERM-view-record}\n",
+                );
+            },
+            "unresolved_reference",
+            "ROLE-billing.grants",
+            "ix://other-org/other-repo/PERM-view-record",
+        ),
+        (
+            |clinic| clinic.edit("spec/PERM-view-record.md", "example-org/", "other-org/"),
+            "unresolved_reference",
+            "PERM-view-record.acts_on",
+            "ix://other-org/clinic/ASSET-patient-record",
+        ),
+        (
+            |clinic| {
+                clinic.record(
+                    "PERM-view-record",
+                    "permission",
+                    "verb: view\nresource: ix://example-org/other/ASSET-patient-record\n",
+                );
+            },
+            "unresolved_reference",
+            "PERM-view-record.resource",
+            "ix://example-org/other/ASSET-patient-record",
+        ),
+        (
+            |clinic| clinic.edit("spec/ASSET-patient-record.md", "clinic/", "clinic/spec/"),
+            "unresolved_reference",
+            "ASSET-patient-record.references",
+            "ix://example-org/clinic/spec/CLASS-health",
+        ),
+        (
+            |clinic| clinic.edit(POLICY, "example-org/clinic/", "example-org/"),
+            "unresolved_reference",
+            "AUTH-POLICY-clinic.governs",
+            "ix://example-org/ROLE-clinician",
+        ),
+        (
+            |clinic| fs::remove_file(clinic.path(".git/config")).expect("no origin"),
+            "unresolved_reference",
+            "AUTH-POLICY-clinic.governs",
+            "ix://example-org/clinic/ROLE-clinician",
+        ),
+    ]);
+
+    let clinic = Clinic::new();
+    clinic.edit(
+        "spec/ROLE-clinician.md",
+        "example-org/clinic",
+        "Example-Org/Clinic",
+    );
+    assert_eq!(
+        ids(&clinic.generate("out", &[])),
+        ["never-permits:ROLE-billing:view:ASSET-patient-record"]
+    );
+}
+
+/// With another role to ask about, a foreign grant did not empty the set: it
+/// dropped the billing question and excused billing in the auditor's, so an
+/// application policy that lets billing in was reported as holding.
+#[trace("FR-275-AC-17")]
+#[test]
+fn a_foreign_grant_does_not_make_a_role_a_granting_role() {
+    let clinic = Clinic::new();
+    clinic.role("auditor", "");
+    let two = [
+        "never-permits:ROLE-auditor:view:ASSET-patient-record",
+        "never-permits:ROLE-billing:view:ASSET-patient-record",
+    ];
+    assert_eq!(ids(&clinic.generate("before", &[])), two);
+    clinic.record(
+        "ROLE-billing",
+        "role",
+        "relationships:\n  - {type: grants, target: ix://other-org/other-repo/PERM-view-record}\n",
+    );
+    clinic.refuses(
+        "unresolved_reference",
+        "ROLE-billing.grants",
+        "ix://other-org/other-repo/PERM-view-record",
+    );
+}
+
+#[trace("FR-275-AC-18")]
+#[test]
+fn a_damaged_classification_link_is_refused_on_an_unmapped_asset() {
+    for relationships in [
+        "relationships: {type: references, target: CLASS-health}\n",
+        "relationships:\n  - {type: references, to: CLASS-health}\n",
+        "relationships:\n  - {type: references, target: [CLASS-health]}\n",
+        "relationships:\n  - {type: reference, target: CLASS-health}\n",
+    ] {
+        let clinic = Clinic::new();
+        clinic.record("ASSET-lab", "asset", relationships);
+        clinic.refuses("invalid_record", "id", "ASSET-lab");
+    }
+}
+
+#[trace("FR-275-AC-19")]
+#[test]
+fn a_watched_category_is_one_that_the_module_declares() {
+    let mut clinic = Clinic::new();
+    for (watched, value) in [
+        (vec!["helth"], "helth"),
+        (vec!["health,financial"], "health,financial"),
+        (vec!["health", "finacial"], "finacial"),
+        (vec!["genetic"], "genetic"),
+    ] {
+        let expected = ("unknown_watched_category", "--watch", value);
+        let refusal = clinic.refuses_watch(POLICY, "out", &watched, expected);
+        assert!(refusal.contains("health, personal, financial"), "{refusal}");
+        assert!(!clinic.path("out").exists());
+    }
+
+    let modules = tempfile::tempdir().expect("another module set");
+    copy_tree(&fixtures().join("modules"), modules.path());
+    let schema = modules
+        .path()
+        .join("spec-objects-security/schemas/DataClassificationFrontmatter.json");
+    let text = fs::read_to_string(&schema).expect("the contract");
+    fs::write(&schema, text.replace("\"personal\"", "\"genetic\"")).expect("another vocabulary");
+    clinic.modules = modules.path().to_path_buf();
+    assert_eq!(
+        clinic.generate("genetic", &["genetic"])["status"],
+        "no_work"
+    );
+    clinic.refuses_watch(
+        POLICY,
+        "out",
+        &["personal"],
+        ("unknown_watched_category", "--watch", "personal"),
+    );
+}
+
+#[trace("FR-275-AC-20")]
+#[test]
+fn a_verb_role_or_asset_that_the_mapping_leaves_out_is_refused() {
+    assert_each_refused(&[
+        (
+            |clinic| {
+                clinic.record(
+                    "PERM-delete-record",
+                    "permission",
+                    "verb: delete\nrelationships:\n  - {type: acts_on, target: ASSET-patient-record}\n",
+                );
+            },
+            "unmapped_permission_verb",
+            "cedar_entities.actions",
+            "delete",
+        ),
+        (
+            |clinic| {
+                clinic.record("ROLE-auditor", "role", "");
+                clinic.edit(
+                    POLICY,
+                    "relationships:\n",
+                    "relationships:\n  - {type: governs, target: ROLE-auditor}\n",
+                );
+            },
+            "unmapped_governed_role",
+            "cedar_entities.roles",
+            "ROLE-auditor",
+        ),
+        (
+            |clinic| {
+                clinic.record("ASSET-invoice", "asset", "");
+                clinic.edit(
+                    POLICY,
+                    "  resources:\n",
+                    "  resources:\n    ASSET-invoice: ClinicApp::Invoice\n",
+                );
+            },
+            "unclassified_mapped_asset",
+            "cedar_entities.resources",
+            "ASSET-invoice",
+        ),
+    ]);
+}
+
+#[trace("FR-275-AC-21")]
+#[test]
+fn an_asset_that_nothing_is_asked_about_is_named_on_stderr() {
+    let clinic = Clinic::new();
+    assert_eq!(clinic.notices("plain", &[]), []);
+
+    clinic.record("ASSET-shelf", "asset", "");
+    clinic.record("CLASS-public", "data_classification", "");
+    clinic.record(
+        "ASSET-map",
+        "asset",
+        "relationships:\n  - {type: references, target: CLASS-public}\n",
+    );
+    clinic.record(
+        "CLASS-financial",
+        "data_classification",
+        "regulated_categories: [financial]\n",
+    );
+    clinic.record(
+        "ASSET-invoice",
+        "asset",
+        "relationships:\n  - {type: references, target: CLASS-financial}\n",
+    );
+    clinic.edit(
+        "spec/ASSET-patient-record.md",
+        "relationships:\n",
+        "relationships:\n  - {type: reference, target: ix://other-org/shared/CLASS-health}\n",
+    );
+    let notice = |code: &str, asset: &str| (code.to_owned(), asset.to_owned());
+    assert_eq!(
+        clinic.notices("left-out", &[]),
+        [
+            notice("unwatched_asset", "ASSET-invoice"),
+            notice("unwatched_asset", "ASSET-map"),
+            notice("unresolved_asset_link", "ASSET-patient-record"),
+            notice("unclassified_asset", "ASSET-shelf"),
+        ]
+    );
 }

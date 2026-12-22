@@ -17,7 +17,9 @@ use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId, SymbolId};
 use crate::source::EvidenceSource;
-use crate::store::{bind, read_bindings, write_analysis_pair, write_bindings, write_run};
+use crate::store::{
+    bind, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
+};
 use crate::types::{Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 
 /// What a caller supplies to record one run.
@@ -150,10 +152,17 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     };
 
     let Discharge {
-        discharged,
+        mut discharged,
         unmatched,
         ambiguous,
     } = discharge_entries(&request.entries, obligations, coverage_matrix);
+    // A policy analysis asks several questions about one criterion, and one
+    // that is not answered leaves the criterion open (FR-276-AC-20).
+    if let Some(projection) = projection {
+        let open = open_questions(projection)?;
+        let left_open = discharge_entries(&open, obligations, coverage_matrix).discharged;
+        discharged.retain(|id, _| !left_open.contains_key(id));
+    }
 
     let mut bindings = read_bindings(source)?.bindings;
     let untagged: BTreeSet<&str> = coverage_matrix

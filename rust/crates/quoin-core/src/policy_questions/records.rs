@@ -13,12 +13,16 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::error::{PolicyQuestionError, PolicyQuestionRefusal as Refusal};
+use crate::protocol::Diagnostic;
 
 const POLICY: &str = "authorization_policy";
 const ROLE: &str = "role";
 const PERMISSION: &str = "permission";
 const ASSET: &str = "asset";
-const CLASSIFICATION: &str = "data_classification";
+/// The record type whose contract declares the regulated categories.
+pub const CLASSIFICATION: &str = "data_classification";
+/// The field of [`CLASSIFICATION`] that lists them.
+pub const CATEGORIES: &str = "regulated_categories";
 
 /// The record types whose declared contract a reader must check.
 pub const CHECKED_TYPES: &[&str] = &[POLICY, ROLE, PERMISSION, ASSET, CLASSIFICATION];
@@ -114,6 +118,7 @@ impl Declaration {
                 )
             })?;
         declaration.cedar_entities.check()?;
+        records.check_governed(document, &declaration.cedar_entities)?;
         Ok(declaration)
     }
 
@@ -193,16 +198,27 @@ impl CedarEntities {
     }
 }
 
+/// The assets of the repository, sorted by whether a question can be about them.
+#[derive(Default)]
+pub(super) struct Assets<'a> {
+    /// The assets that carry data of a watched category.
+    pub(super) watched: BTreeSet<&'a str>,
+    /// Why nothing is asked about each other asset.
+    pub(super) notices: Vec<Diagnostic>,
+}
+
 /// The records of the repository, by id.
 pub(super) struct Records<'a> {
     corpus: &'a Corpus,
+    /// The `<org>/<repo>` of the repository, when it is known.
+    repository: Option<&'a str>,
     by_id: BTreeMap<&'a str, Vec<&'a Document>>,
 }
 
 impl<'a> Records<'a> {
     /// Index the corpus. A file that could not be read as a record could be any
     /// of the records a question depends on, so it stops the run.
-    pub(super) fn new(corpus: &'a Corpus) -> Result<Self> {
+    pub(super) fn new(corpus: &'a Corpus, repository: Option<&'a str>) -> Result<Self> {
         let unreadable = corpus
             .unreadable
             .iter()
@@ -226,7 +242,11 @@ impl<'a> Records<'a> {
         for document in &corpus.documents {
             by_id.entry(&document.id).or_default().push(document);
         }
-        Ok(Self { corpus, by_id })
+        Ok(Self {
+            corpus,
+            repository,
+            by_id,
+        })
     }
 
     /// The record with this id, whatever its type.
@@ -251,16 +271,76 @@ impl<'a> Records<'a> {
             .transpose()
     }
 
-    /// The record that `from` names in `field`.
-    fn target(&self, from: &Document, field: &str, id: &str, kind: &str) -> Result<&'a Document> {
-        self.of_type(id, kind)?.ok_or_else(|| {
-            PolicyQuestionError::new(
-                Refusal::UnresolvedReference,
-                format!("{}.{field}", from.id),
-                id,
-                format!("no {kind} record has this id"),
-            )
-        })
+    /// The id that `target` names in this repository, or why it names none. A
+    /// record of another repository can have the same last part.
+    #[implements("FR-275-AC-17")]
+    fn local_id<'t>(&self, target: &'t str) -> std::result::Result<&'t str, String> {
+        let Some(qualified) = target.strip_prefix("ix://") else {
+            return Ok(target);
+        };
+        let Some(repository) = self.repository else {
+            return Err(
+                "the git origin remote names no <org>/<repo>, so no qualified id can be resolved"
+                    .to_owned(),
+            );
+        };
+        qualified
+            .rsplit_once('/')
+            .filter(|(owner, _)| owner.eq_ignore_ascii_case(repository))
+            .map(|(_, id)| id)
+            .ok_or_else(|| format!("it is not ix://{repository}/<id>, a record of this repository"))
+    }
+
+    /// The record of any type that `from` names in `field`.
+    fn referenced(&self, from: &Document, field: &str, target: &str) -> Result<&'a Document> {
+        let refuse = |detail| unresolved(from, field, target, detail);
+        self.find(self.local_id(target).map_err(refuse)?)?
+            .ok_or_else(|| refuse("no record of this repository has this id".to_owned()))
+    }
+
+    /// The valid record of one type that `from` names in `field`.
+    fn target(
+        &self,
+        from: &Document,
+        field: &str,
+        target: &str,
+        kind: &str,
+    ) -> Result<&'a Document> {
+        let found = self.referenced(from, field, target)?;
+        if found.kind == kind {
+            valid(found)
+        } else {
+            let detail = format!("no {kind} record has this id");
+            Err(unresolved(from, field, target, detail))
+        }
+    }
+
+    /// Refuse a role that the policy links to but does not map: no question
+    /// would be asked about it. The link type is not read, because a misspelled
+    /// `governs` would hide the role.
+    #[implements("FR-275-AC-20")]
+    fn check_governed(&self, policy: &Document, entities: &CedarEntities) -> Result<()> {
+        for (kind, target) in links(policy)? {
+            let linked = if kind == "governs" {
+                Some(self.referenced(policy, kind, target)?)
+            } else {
+                self.local_id(target)
+                    .ok()
+                    .map_or(Ok(None), |id| self.find(id))?
+            };
+            if let Some(role) = linked
+                && role.kind == ROLE
+                && !entities.roles.contains_key(&role.id)
+            {
+                return Err(PolicyQuestionError::new(
+                    Refusal::UnmappedGovernedRole,
+                    "cedar_entities.roles",
+                    &role.id,
+                    "the policy governs this role, which has no Cedar name",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Refuse a mapping key that names no record.
@@ -315,8 +395,11 @@ impl<'a> Records<'a> {
         let Some(role) = self.of_type(role_id, ROLE)? else {
             return Ok(grants);
         };
-        for id in targets(role, "grants") {
-            let permission = self.target(role, "grants", id, PERMISSION)?;
+        for (_, target) in links(role)?
+            .into_iter()
+            .filter(|(kind, _)| *kind == "grants")
+        {
+            let permission = self.target(role, "grants", target, PERMISSION)?;
             let asset = self.permitted_asset(permission)?;
             grants.insert((asset, verb(permission).unwrap_or_default().to_owned()));
         }
@@ -326,7 +409,11 @@ impl<'a> Records<'a> {
     /// The one asset a permission names, by its `acts_on` link or by its older
     /// `resource` field.
     fn permitted_asset(&self, permission: &Document) -> Result<String> {
-        let linked: Vec<&str> = targets(permission, "acts_on").collect();
+        let linked: Vec<&str> = links(permission)?
+            .into_iter()
+            .filter(|(kind, _)| *kind == "acts_on")
+            .map(|(_, target)| target)
+            .collect();
         let field = permission
             .frontmatter
             .get("resource")
@@ -339,12 +426,9 @@ impl<'a> Records<'a> {
                 detail,
             ))
         };
-        let (name, id) = match (linked.as_slice(), field) {
-            ([id], None) => ("acts_on", *id),
-            ([], Some(Value::String(resource))) => (
-                "resource",
-                resource.rsplit('/').next().unwrap_or(resource.as_str()),
-            ),
+        let (name, target) = match (linked.as_slice(), field) {
+            ([target], None) => ("acts_on", *target),
+            ([], Some(Value::String(resource))) => ("resource", resource.as_str()),
             ([], _) => {
                 return refuse(
                     Refusal::PermissionWithoutResource,
@@ -366,32 +450,154 @@ impl<'a> Records<'a> {
                 );
             }
         };
-        Ok(self.target(permission, name, id, ASSET)?.id.clone())
+        Ok(self.target(permission, name, target, ASSET)?.id.clone())
     }
 
-    /// Every asset that carries data of a watched category.
-    #[implements("FR-275-AC-3")]
-    pub(super) fn watched_assets(&self, watched: &BTreeSet<String>) -> Result<BTreeSet<&'a str>> {
-        let mut assets = BTreeSet::new();
-        for asset in &self.corpus.documents {
-            if asset.kind != ASSET {
-                continue;
-            }
-            for id in targets(asset, "references") {
-                let target = self.find(id)?.ok_or_else(|| {
-                    PolicyQuestionError::new(
-                        Refusal::UnresolvedReference,
-                        format!("{}.references", asset.id),
-                        id,
-                        "no record has this id, so it could be a watched classification",
-                    )
-                })?;
-                if target.kind == CLASSIFICATION && is_watched(valid(target)?, watched) {
-                    assets.insert(valid(asset)?.id.as_str());
+    /// Which assets are watched. Every asset is checked before this is decided,
+    /// so that a damaged classification link cannot make one unwatched, and an
+    /// asset that is not watched is named in a notice.
+    #[implements("FR-275-AC-3", "FR-275-AC-18", "FR-275-AC-20", "FR-275-AC-21")]
+    pub(super) fn assets(
+        &self,
+        entities: &CedarEntities,
+        watched: &BTreeSet<String>,
+    ) -> Result<Assets<'a>> {
+        let mut assets = Assets::default();
+        for asset in self.of_kind(ASSET) {
+            self.find(&asset.id)?;
+            let asset = valid(asset)?;
+            let mut classified = false;
+            let mut categories: BTreeSet<&str> = BTreeSet::new();
+            for (kind, target) in links(asset)? {
+                if kind == "references" {
+                    let found = self.referenced(asset, kind, target)?;
+                    if found.kind == CLASSIFICATION {
+                        classified = true;
+                        categories.extend(regulated(valid(found)?));
+                    }
+                } else if let Some(notice) = self.other_asset_link(asset, kind, target)? {
+                    assets.notices.push(notice);
                 }
+            }
+            if !classified && entities.resources.contains_key(&asset.id) {
+                return Err(PolicyQuestionError::new(
+                    Refusal::UnclassifiedMappedAsset,
+                    "cedar_entities.resources",
+                    &asset.id,
+                    "the asset references no data classification, so it is not known whether to ask about it",
+                ));
+            }
+            if categories
+                .iter()
+                .any(|category| watched.contains(*category))
+            {
+                assets.watched.insert(asset.id.as_str());
+            } else if classified {
+                let has = if categories.is_empty() {
+                    "none".to_owned()
+                } else {
+                    categories.into_iter().collect::<Vec<_>>().join(", ")
+                };
+                assets.notices.push(notice(
+                    "unwatched_asset",
+                    asset,
+                    "nothing is asked about it: no classification of it has a watched category",
+                    ("categories", &has),
+                ));
+            } else {
+                assets.notices.push(notice(
+                    "unclassified_asset",
+                    asset,
+                    "nothing is asked about it: it references no data classification",
+                    ("path", &asset.path.display().to_string()),
+                ));
             }
         }
         Ok(assets)
+    }
+
+    /// An asset names a classification only by `references`. A link of another
+    /// type is refused when it does, and named when its target cannot be read.
+    fn other_asset_link(
+        &self,
+        asset: &Document,
+        kind: &str,
+        target: &str,
+    ) -> Result<Option<Diagnostic>> {
+        let found = match self.local_id(target) {
+            Ok(id) => self.find(id)?,
+            Err(_) => None,
+        };
+        match found {
+            Some(found) if found.kind == CLASSIFICATION => Err(PolicyQuestionError::new(
+                Refusal::InvalidRecord,
+                "id",
+                &asset.id,
+                format!(
+                    "its {kind} link names the data classification {}; only references does",
+                    found.id
+                ),
+            )),
+            Some(_) => Ok(None),
+            None => Ok(Some(notice(
+                "unresolved_asset_link",
+                asset,
+                &format!("the target of its {kind} link is not a record of this repository"),
+                ("target", target),
+            ))),
+        }
+    }
+
+    /// Refuse a permission on a watched asset whose verb has no Cedar action: no
+    /// question would be asked about that verb.
+    #[implements("FR-275-AC-20")]
+    pub(super) fn check_verbs(
+        &self,
+        entities: &CedarEntities,
+        watched: &BTreeSet<&str>,
+    ) -> Result<()> {
+        for permission in self.of_kind(PERMISSION) {
+            let permission = valid(permission)?;
+            let asset = self.permitted_asset(permission)?;
+            let verb = verb(permission).unwrap_or_default();
+            if watched.contains(asset.as_str()) && !entities.actions.contains_key(verb) {
+                return Err(PolicyQuestionError::new(
+                    Refusal::UnmappedPermissionVerb,
+                    "cedar_entities.actions",
+                    verb,
+                    format!("{} acts on the watched asset {asset}", permission.id),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn of_kind(&self, kind: &'static str) -> impl Iterator<Item = &'a Document> {
+        let corpus = self.corpus;
+        corpus
+            .documents
+            .iter()
+            .filter(move |document| document.kind == kind)
+    }
+}
+
+fn unresolved(from: &Document, field: &str, target: &str, detail: String) -> PolicyQuestionError {
+    PolicyQuestionError::new(
+        Refusal::UnresolvedReference,
+        format!("{}.{field}", from.id),
+        target,
+        detail,
+    )
+}
+
+fn notice(code: &str, asset: &Document, detail: &str, (name, value): (&str, &str)) -> Diagnostic {
+    Diagnostic {
+        code: code.to_owned(),
+        message: format!("{}: {detail}", asset.id),
+        context: BTreeMap::from([
+            ("asset".to_owned(), asset.id.clone()),
+            (name.to_owned(), value.to_owned()),
+        ]),
     }
 }
 
@@ -408,25 +614,46 @@ fn valid(document: &Document) -> Result<&Document> {
     }
 }
 
-fn targets<'d>(document: &'d Document, edge: &'d str) -> impl Iterator<Item = &'d str> {
-    document
-        .edges
+/// The type and target of each authored link, exactly as written. The edges of
+/// a [`Document`] name only the last part of a target and leave out an entry
+/// that has none.
+#[implements("FR-275-AC-18")]
+fn links(document: &Document) -> Result<BTreeSet<(&str, &str)>> {
+    let refuse =
+        |detail: &str| PolicyQuestionError::new(Refusal::InvalidRecord, "id", &document.id, detail);
+    let entries = match document.frontmatter.get("relationships") {
+        None | Some(Value::Null) => return Ok(BTreeSet::new()),
+        Some(Value::Array(entries)) => entries,
+        Some(_) => return Err(refuse("relationships is not a list")),
+    };
+    entries
         .iter()
-        .filter(move |(_, kind)| kind == edge)
-        .map(|(target, _)| target.as_str())
+        .map(|entry| {
+            let target = entry
+                .get("target")
+                .and_then(Value::as_str)
+                .ok_or_else(|| refuse("a relationship has no text target"))?;
+            let kind = match entry.get("type") {
+                None => "references",
+                Some(kind) => kind
+                    .as_str()
+                    .ok_or_else(|| refuse("a relationship has a type that is not text"))?,
+            };
+            Ok((kind, target))
+        })
+        .collect()
 }
 
 fn verb(permission: &Document) -> Option<&str> {
     permission.frontmatter.get("verb").and_then(Value::as_str)
 }
 
-fn is_watched(classification: &Document, watched: &BTreeSet<String>) -> bool {
+fn regulated(classification: &Document) -> impl Iterator<Item = &str> {
     classification
         .frontmatter
-        .get("regulated_categories")
+        .get(CATEGORIES)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .any(|category| watched.contains(category))
 }

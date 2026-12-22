@@ -4,17 +4,21 @@
 //! The recorded policy analysis: a run and the result document it came from,
 //! read back as one pair (FR-276, FR-030).
 
+use std::collections::BTreeSet;
+
 use engineering_assurance::policy_analysis::{AnalysisResult, RESULT_PROTOCOL};
 use ix_trace_rs::implements;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::adapters::{policy_entries, read_result};
+use crate::adapters::{open_entries, policy_entries, read_result};
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
-use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
+use crate::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path, stem_timestamp};
 use crate::source::EvidenceSource;
 use crate::store::codec::decode;
 use crate::store::records::validate_run_record;
+use crate::timestamp::parse_timestamp;
 use crate::types::{RunEntry, RunRecord};
 
 /// One recorded policy analysis, checked as a pair.
@@ -29,6 +33,75 @@ pub struct PolicyAnalysisRecord {
 /// Whether a retained companion is a policy-analysis result.
 pub(crate) fn is_policy_analysis(companion: &Value) -> bool {
     companion.get("schema").and_then(Value::as_str) == Some(RESULT_PROTOCOL)
+}
+
+/// The questions of a retained analysis that do not hold, as the entries they
+/// would have if they held. Empty for a companion of another kind.
+///
+/// # Errors
+///
+/// [`EvidenceError`] when a policy analysis does not read.
+pub(crate) fn open_questions(companion: &Value) -> Result<Vec<RunEntry>, EvidenceError> {
+    if !is_policy_analysis(companion) {
+        return Ok(Vec::new());
+    }
+    let result = read_result(companion, companion.to_string().as_bytes())?;
+    Ok(open_entries(&result))
+}
+
+/// The two members of a pair, as far as each can be read.
+struct Members {
+    run: Result<Option<RunRecord>, EvidenceError>,
+    companion: Result<Option<Value>, EvidenceError>,
+}
+
+impl Members {
+    fn read<S: EvidenceSource + ?Sized>(source: &S, run: &str, companion: &str) -> Self {
+        Self {
+            run: read_member(source, run),
+            companion: read_member(source, companion),
+        }
+    }
+
+    /// Whether a member that can be read says this is a policy analysis.
+    fn is_policy_analysis(&self) -> bool {
+        let run = self.run.as_ref().ok().and_then(Option::as_ref);
+        let companion = self.companion.as_ref().ok().and_then(Option::as_ref);
+        run.is_some_and(|run| run.tool.starts_with("cedar "))
+            || companion.is_some_and(is_policy_analysis)
+    }
+
+    /// The pair at these paths, when both members are there and agree.
+    fn check(
+        self,
+        suite: &SuiteId,
+        run_path: &str,
+        companion_path: &str,
+    ) -> Result<PolicyAnalysisRecord, EvidenceError> {
+        let refuse = |detail: &str| EvidenceError::AnalysisPair {
+            at: run_path.to_owned(),
+            detail: detail.to_owned(),
+        };
+        let (Some(run), Some(companion)) = (self.run?, self.companion?) else {
+            return Err(refuse("one member of the run and result pair is missing"));
+        };
+        validate_run_record(&run)?;
+        if &run.suite != suite || record_path(RUNS_DIR, suite, &run.timestamp) != run_path {
+            return Err(refuse("the run names another suite or timestamp"));
+        }
+        let result = check_pair(companion_path, &run, &companion)?;
+        Ok(PolicyAnalysisRecord { run, result })
+    }
+}
+
+fn read_member<S: EvidenceSource + ?Sized, T: DeserializeOwned>(
+    source: &S,
+    path: &str,
+) -> Result<Option<T>, EvidenceError> {
+    source
+        .read(path)?
+        .map(|text| decode(path, &text))
+        .transpose()
 }
 
 /// Read the policy analysis recorded at a suite and timestamp, or `None` when
@@ -57,35 +130,83 @@ pub fn read_policy_analysis<S: EvidenceSource + ?Sized>(
 ) -> Result<Option<PolicyAnalysisRecord>, EvidenceError> {
     let run_path = record_path(RUNS_DIR, suite, timestamp);
     let companion_path = record_path(ANALYSIS_REPORTS_DIR, suite, timestamp);
-    let run: Option<RunRecord> = source
-        .read(&run_path)?
-        .map(|text| decode(&run_path, &text))
-        .transpose()?;
-    let companion: Option<Value> = source
-        .read(&companion_path)?
-        .map(|text| decode(&companion_path, &text))
-        .transpose()?;
-    let is_cedar_run = run
-        .as_ref()
-        .is_some_and(|run| run.tool.starts_with("cedar "));
-    if !is_cedar_run && !companion.as_ref().is_some_and(is_policy_analysis) {
-        return Ok(None);
+    let members = Members::read(source, &run_path, &companion_path);
+    if members.is_policy_analysis() {
+        return members.check(suite, &run_path, &companion_path).map(Some);
     }
-    let (Some(run), Some(companion)) = (run, companion) else {
-        return Err(EvidenceError::AnalysisPair {
-            at: run_path,
-            detail: "one member of the run and result pair is missing".to_owned(),
-        });
-    };
-    validate_run_record(&run)?;
-    if &run.suite != suite || run.timestamp != timestamp {
-        return Err(EvidenceError::AnalysisPair {
-            at: run_path,
-            detail: "the run names another suite or timestamp".to_owned(),
-        });
+    members.run?;
+    members.companion?;
+    Ok(None)
+}
+
+/// One key of the store that holds a policy analysis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolicyAnalysisEntry {
+    /// The suite it was recorded for.
+    pub suite: SuiteId,
+    /// The timestamp it was recorded at.
+    pub timestamp: String,
+    /// The checked pair, or why it cannot be used.
+    pub record: Result<PolicyAnalysisRecord, EvidenceError>,
+}
+
+/// Every policy analysis of a store, by suite and then by time.
+///
+/// A key counts when a run or a companion is there. A broken pair is an entry
+/// with its error, so it hides neither itself nor another. A member that can be
+/// read decides whether the key is a policy analysis; a companion that cannot
+/// be read and has no run could be one, and its entry says so.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] when a directory of the store cannot be listed.
+#[implements("FR-276-AC-21")]
+pub fn read_policy_analyses<S: EvidenceSource + ?Sized>(
+    source: &S,
+) -> Result<Vec<PolicyAnalysisEntry>, EvidenceError> {
+    let mut keys = BTreeSet::new();
+    for family in [RUNS_DIR, ANALYSIS_REPORTS_DIR] {
+        for suite in source.list_directories(family)? {
+            for file in source.list_files(&format!("{family}/{suite}"))? {
+                keys.insert((suite.clone(), file));
+            }
+        }
     }
-    let result = check_pair(&companion_path, &run, &companion)?;
-    Ok(Some(PolicyAnalysisRecord { run, result }))
+    let mut entries: Vec<PolicyAnalysisEntry> = keys
+        .into_iter()
+        .filter_map(|(suite, file)| {
+            let run_path = format!("{RUNS_DIR}/{suite}/{file}");
+            let companion_path = format!("{ANALYSIS_REPORTS_DIR}/{suite}/{file}");
+            let suite = SuiteId::new(suite);
+            let members = Members::read(source, &run_path, &companion_path);
+            let record = if members.is_policy_analysis() {
+                members.check(&suite, &run_path, &companion_path)
+            } else if let (Ok(None), Err(error)) = (&members.run, &members.companion) {
+                Err(EvidenceError::AnalysisPair {
+                    at: companion_path,
+                    detail: format!(
+                        "the kind of this analysis could not be determined: it has no run, and {error}"
+                    ),
+                })
+            } else {
+                return None;
+            };
+            let stem = file.strip_suffix(".json").unwrap_or(&file);
+            Some(PolicyAnalysisEntry {
+                suite,
+                timestamp: stem_timestamp(stem).unwrap_or_else(|| stem.to_owned()),
+                record,
+            })
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        a.suite
+            .as_str()
+            .cmp(b.suite.as_str())
+            .then_with(|| parse_timestamp(&a.timestamp).cmp(&parse_timestamp(&b.timestamp)))
+            .then_with(|| a.timestamp.cmp(&b.timestamp))
+    });
+    Ok(entries)
 }
 
 /// Check that a run says exactly what its result document says.

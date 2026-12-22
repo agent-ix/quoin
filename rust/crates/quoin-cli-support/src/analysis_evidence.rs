@@ -3,6 +3,7 @@
 
 //! Host-side assembly for the read-only FR-153 analysis evidence bridge.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Output;
@@ -17,7 +18,9 @@ use quoin_evidence::qualify::{
     RetainedRun, RunObservation, USE_DECISIONS,
 };
 use quoin_evidence::source::DiskEvidence;
-use quoin_evidence::store::{list_recorded_suites, list_runs, validate_run_record};
+use quoin_evidence::store::{
+    list_recorded_suites, list_runs, read_policy_analyses, validate_run_record,
+};
 use quoin_evidence::trust::validate_trust_decision;
 use quoin_evidence::types::{Binding, MockInjection, RunRecord, TrustDecision};
 use quoin_quire::coverage::Request as ScopeRequest;
@@ -586,10 +589,14 @@ fn retained_runs(
             as_committed(repo, path, bytes)
         }
     };
+    let broken = broken_policy_analyses(&source)?;
     for suite in list_recorded_suites(&source).map_err(|error| error.to_string())? {
         let directory = suite_dir(RUNS_DIR, &suite);
         for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
             let path = format!("{directory}/{name}");
+            if broken.contains(&path) {
+                continue;
+            }
             let Some(snapshot) = RunSnapshot::read(&source, path, as_stored)? else {
                 continue;
             };
@@ -636,6 +643,18 @@ fn retained_runs(
         })
         .collect();
     Ok((runs, bindings))
+}
+
+/// The run paths of the policy analyses that cannot be used. Their own reader
+/// reports each; here they would only hide the evidence of every other run.
+#[implements("FR-276-AC-22")]
+fn broken_policy_analyses(source: &DiskEvidence) -> Result<BTreeSet<String>, String> {
+    Ok(read_policy_analyses(source)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|entry| entry.record.is_err())
+        .map(|entry| record_path(RUNS_DIR, &entry.suite, &entry.timestamp))
+        .collect())
 }
 
 type Collection = Result<Collected, NotAdmitted>;
@@ -1618,6 +1637,47 @@ mod tests {
         RunSnapshot::read(&DiskEvidence::new(repo), RUN.to_owned(), |_, bytes| bytes)
             .expect("retained run is readable")
             .expect("retained run is canonical")
+    }
+
+    /// A policy analysis that lost a member is its own reader's report; every
+    /// other record that cannot be read still stops the whole reading.
+    #[trace("FR-276-AC-22")]
+    #[test]
+    fn a_broken_policy_analysis_does_not_hide_the_other_runs() {
+        let (repo, _) = pair_repo();
+        let root = repo.path();
+        let store = root.join("spec/evidence");
+        let write = |path: &str, text: &str| {
+            let path = store.join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+            fs::write(path, text).expect("record");
+        };
+        let inputs = super::HostInputs::default();
+        let retained = || {
+            let read = super::HostRead {
+                inputs: &inputs,
+                authorized: &[],
+                current_formal_rule_status: None,
+            };
+            super::retained_runs(root.to_str().expect("UTF-8 temp path"), &read)
+                .map(|(runs, _)| runs.into_iter().map(|run| run.file).collect::<Vec<_>>())
+        };
+        let analysis = "SUITE-AUTHZ/2026-11-13T00~3A00~3A00Z.json";
+        write(
+            &format!("runs/{analysis}"),
+            r#"{"schemaVersion":1,"suite":"SUITE-AUTHZ","tool":"cedar 4.14.1","timestamp":"2026-11-13T00:00:00Z","entries":[]}"#,
+        );
+        assert_eq!(retained().expect("the companion is missing"), [RUN]);
+        write(&format!("runs/{analysis}"), "<<<<<<< HEAD");
+        write(
+            &format!("analysis-reports/{analysis}"),
+            r#"{"schema":"authorization-policy-analysis-result/v1"}"#,
+        );
+        assert_eq!(retained().expect("the run is damaged"), [RUN]);
+
+        write(&format!("analysis-reports/{analysis}"), "{}");
+        let error = retained().expect_err("nothing says this is a policy analysis");
+        assert!(error.contains(analysis), "{error}");
     }
 
     /// A committed pair in a checkout that converted its line endings.

@@ -16,7 +16,7 @@ use quoin_evidence::adapters::{
     check_cedar_selection, parse_cedar_analysis,
 };
 use quoin_evidence::record::{RecordOutcome, RecordRequest, record_run_with_analysis_projection};
-use quoin_evidence::store::read_policy_analysis;
+use quoin_evidence::store::{read_policy_analyses, read_policy_analysis};
 use quoin_evidence::{
     EvidenceError, EvidenceErrorCode, EvidenceSource, MemoryEvidence, Outcome, SuiteId,
 };
@@ -60,23 +60,30 @@ fn record(
     document: &Value,
     tool: &str,
 ) -> Result<RecordOutcome, EvidenceError> {
+    let obligations = ["FR-001-AC-1", "FR-001-AC-2", "FR-001-AC-3"].map(obligation);
+    record_at(source, document, tool, ("SUITE-AUTHZ", STAMP), &obligations)
+}
+
+fn record_at(
+    source: &mut MemoryEvidence,
+    document: &Value,
+    tool: &str,
+    (suite, timestamp): (&str, &str),
+    obligations: &[Obligation],
+) -> Result<RecordOutcome, EvidenceError> {
     let result = read(document)?;
     let projection = result.analysis_projection.expect("the complete result");
     record_run_with_analysis_projection(
         source,
         &RecordRequest {
-            suite: SuiteId::new("SUITE-AUTHZ"),
+            suite: SuiteId::new(suite),
             tool: tool.to_owned(),
             evidence_kind: None,
             lineage: None,
-            timestamp: STAMP.to_owned(),
+            timestamp: timestamp.to_owned(),
             entries: result.entries,
         },
-        &[
-            obligation("FR-001-AC-1"),
-            obligation("FR-001-AC-2"),
-            obligation("FR-001-AC-3"),
-        ],
+        obligations,
         &projection,
     )
 }
@@ -136,24 +143,47 @@ fn each_verdict_becomes_the_documented_entry() {
     assert_eq!(unrepresented[0].state, "unrecognized_output");
 }
 
+/// The texts must hold for a set that a person wrote, whose own policy can
+/// describe anything, so the role is named only for a generated set.
 #[trace("FR-276-AC-19")]
 #[test]
 fn only_an_entry_that_holds_states_its_limits() {
-    let result = read(&document(SIX)).expect("the result reads");
-    let config = |index: usize| result.entries[index].config.clone();
-    let holds = config(0).expect("the never-permits entry holds");
-    assert_eq!(holds.len(), 2);
-    assert_eq!(
-        holds[HOLDS_SCOPE],
-        "Covers only entities that fit the schema."
-    );
-    assert_eq!(
-        holds[HOLDS_MEANING],
-        "This role gives no access to a person who holds none of the granting roles separately."
-    );
-    assert!((1..5).all(|index| config(index).is_none()));
-    let closed = config(5).expect("the action-closed entry holds");
-    assert_eq!(closed.into_keys().collect::<Vec<_>>(), [HOLDS_SCOPE]);
+    let scope = "Covers only requests and entities that conform to the supplied schema. It says nothing about a service that does not validate against that schema.";
+    let never_permits = "In this environment, no request is permitted by both the application policy and the question's own policy. For a set written by quoin policy-analysis generate, this means that the role alone gives no access to a person who holds none of the granting roles separately.";
+    let action_closed = "In this environment, the application policy permits no request.";
+    let change_impact = "In this environment, the later policy permits no request that the earlier policy does not permit. It does not say that the earlier policy is correct.";
+    for (text, expected) in [
+        (
+            SIX,
+            vec![
+                Some(never_permits),
+                None,
+                None,
+                None,
+                None,
+                Some(action_closed),
+            ],
+        ),
+        (
+            CHANGES,
+            vec![Some(change_impact), None, None, Some(change_impact)],
+        ),
+    ] {
+        let entries = read(&document(text)).expect("the result reads").entries;
+        let configs: Vec<_> = entries.into_iter().map(|entry| entry.config).collect();
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|meaning| {
+                meaning.map(|meaning| {
+                    std::collections::BTreeMap::from([
+                        (HOLDS_SCOPE.to_owned(), scope.to_owned()),
+                        (HOLDS_MEANING.to_owned(), meaning.to_owned()),
+                    ])
+                })
+            })
+            .collect();
+        assert_eq!(configs, expected);
+    }
 }
 
 /// Engineering Assurance FR-116-AC-5 and PLAT-1552 criterion 7 on Quoin's side:
@@ -216,6 +246,38 @@ fn only_the_bound_question_that_holds_can_discharge_a_criterion() {
     assert_eq!(bound, ["FR-001-AC-1"]);
 }
 
+/// One question that holds does not prove a criterion that another question of
+/// the same result, whatever its verdict, leaves open.
+#[trace("FR-276-AC-20")]
+#[test]
+fn a_criterion_needs_every_question_that_names_it() {
+    let six = document(SIX);
+    let questions = six["questions"].as_array().expect("questions");
+    let mut by_test_case = obligation("FR-001-AC-1");
+    by_test_case.target_ids = Some(vec!["TC-001".to_owned()]);
+    let obligations = [by_test_case];
+    let mut left_open = 0;
+    for (index, question) in questions.iter().enumerate().skip(1) {
+        let holds = question["verdict"] == "holds";
+        left_open += usize::from(!holds);
+        for name in ["FR-001-AC-1", "TC-001"] {
+            let mut document = six.clone();
+            document["questions"][index]["traces"] = json!([name]);
+            let mut source = MemoryEvidence::new();
+            let key = ("SUITE-AUTHZ", STAMP);
+            let outcome = record_at(&mut source, &document, TOOL, key, &obligations)
+                .expect("the result is recorded");
+            let bound: Vec<_> = outcome.bound.iter().map(ToString::to_string).collect();
+            let expected: &[&str] = if holds { &["FR-001-AC-1"] } else { &[] };
+            assert_eq!(bound, expected, "{name} on {question}");
+            let stored = reopened(&source).expect("the pair agrees").expect("a pair");
+            let entries = read(&document).expect("the result reads").entries;
+            assert_eq!(stored.run.entries, entries);
+        }
+    }
+    assert_eq!(left_open, 5);
+}
+
 /// Replaces the value at `pointer`; `Value::Null` for a member removes it.
 fn changed(text: &str, pointer: &str, value: Value) -> Value {
     let mut document = document(text);
@@ -262,7 +324,7 @@ fn assert_refused(faults: Vec<Fault>) {
     }
 }
 
-#[trace("FR-276-AC-4", "FR-276-AC-8", "FR-276-AC-14", "NFR-045")]
+#[trace("FR-276-AC-4", "FR-276-AC-8", "NFR-045")]
 #[test]
 fn a_document_without_the_shape_is_refused_at_its_first_fault() {
     assert_refused(vec![
@@ -358,7 +420,13 @@ fn a_document_without_the_shape_is_refused_at_its_first_fault() {
 }
 
 /// Duplicate ids are Quoin's half of Engineering Assurance FR-115-AC-11.
-#[trace("FR-276-AC-4", "FR-276-AC-10", "FR-276-AC-16", "NFR-045")]
+#[trace(
+    "FR-276-AC-4",
+    "FR-276-AC-10",
+    "FR-276-AC-14",
+    "FR-276-AC-16",
+    "NFR-045"
+)]
 #[test]
 fn a_document_that_contradicts_itself_is_refused() {
     let other_environment = json!({
@@ -595,4 +663,104 @@ fn a_key_that_holds_no_policy_analysis_reads_as_none() {
         )
         .expect("another analysis");
     assert_eq!(reopened(&source), Ok(None));
+}
+
+#[trace("FR-276-AC-21")]
+#[test]
+fn a_listing_names_every_policy_analysis_and_each_broken_pair() {
+    let (early, late) = ("2026-12-21T00:00:00Z", STAMP);
+    let path = |family: &str, suite: &str, day: &str| {
+        format!("{family}/{suite}/2026-12-{day}T00~3A00~3A00Z.json")
+    };
+    let mut source = MemoryEvidence::new();
+    let six = document(SIX);
+    for (suite, timestamp) in [
+        ("SUITE-B", late),
+        ("SUITE-B", early),
+        ("SUITE-A", late),
+        ("SUITE-C", late),
+        ("SUITE-D", late),
+        ("SUITE-E", late),
+        ("SUITE-F", late),
+        ("SUITE-G", late),
+        ("SUITE-H", late),
+    ] {
+        record_at(&mut source, &six, TOOL, (suite, timestamp), &[]).expect("recorded");
+    }
+    let damaged = b"<<<<<<< HEAD";
+    let mut damage = |family, suite| {
+        source
+            .write(&path(family, suite, "22"), damaged)
+            .expect("a damaged member");
+    };
+    damage("runs", "SUITE-C");
+    damage("analysis-reports", "SUITE-D");
+    damage("analysis-reports", "SUITE-E");
+    // Nothing that can be read says what the next two are.
+    damage("runs", "SUITE-F");
+    damage("runs", "SUITE-G");
+    damage("analysis-reports", "SUITE-G");
+    for (family, suite) in [
+        ("analysis-reports", "SUITE-A"),
+        ("runs", "SUITE-E"),
+        ("analysis-reports", "SUITE-F"),
+    ] {
+        source
+            .remove(&path(family, suite, "22"))
+            .expect("a missing member");
+    }
+    let run = path("runs", "SUITE-H", "22");
+    let changed = changed(
+        &stored(&source, &run).expect("the run"),
+        "/entries/1/outcome",
+        json!("pass"),
+    );
+    source
+        .write(&run, changed.to_string().as_bytes())
+        .expect("a changed run");
+    // Another analysis, whose run cannot be read.
+    source
+        .write(
+            &path("analysis-reports", "SUITE-I", "22"),
+            b"{\"protocol\":\"quoin.analysis-report-projection/v1\"}",
+        )
+        .expect("another analysis");
+    source
+        .write(&path("runs", "SUITE-I", "22"), damaged)
+        .expect("a damaged run");
+
+    let listed: Vec<_> = read_policy_analyses(&source)
+        .expect("the store lists")
+        .into_iter()
+        .map(|entry| {
+            let error = entry.record.err().map(|error| error.to_string());
+            (entry.suite.to_string(), entry.timestamp, error)
+        })
+        .collect();
+    let keys: Vec<_> = listed
+        .iter()
+        .map(|(suite, timestamp, error)| (suite.as_str(), timestamp.as_str(), error.is_none()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("SUITE-A", late, false),
+            ("SUITE-B", early, true),
+            ("SUITE-B", late, true),
+            ("SUITE-C", late, false),
+            ("SUITE-D", late, false),
+            ("SUITE-E", late, false),
+            ("SUITE-H", late, false),
+        ]
+    );
+    for (index, expected) in [
+        (0, "missing"),
+        (3, "runs/SUITE-C"),
+        (4, "analysis-reports/SUITE-D"),
+        (5, "could not be determined"),
+        (6, "entries[1].outcome"),
+    ] {
+        let error = listed[index].2.as_deref().expect("an error");
+        assert!(error.contains(expected), "{error}");
+    }
 }

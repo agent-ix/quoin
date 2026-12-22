@@ -22,9 +22,11 @@ use engineering_assurance::policy_analysis::{
 use ix_trace_rs::implements;
 use quoin_quire::records::Corpus;
 
+use crate::protocol::Diagnostic;
+
 pub use error::{PolicyQuestionError, PolicyQuestionRefusal};
-pub use records::CHECKED_TYPES;
-use records::{CedarEntities, Declaration, QuestionKey, Records, Traces};
+use records::{Assets, CedarEntities, Declaration, QuestionKey, Records, Traces};
+pub use records::{CATEGORIES, CHECKED_TYPES, CLASSIFICATION};
 
 /// The name of the question-set document in the output directory.
 pub const QUESTION_SET_FILE: &str = "question-set.json";
@@ -39,12 +41,29 @@ type Result<T> = std::result::Result<T, PolicyQuestionError>;
 /// The files of a finished question set, by path in the output directory.
 pub type OutputFiles = BTreeMap<String, Vec<u8>>;
 
+/// What to generate the questions from, beside the records.
+#[derive(Debug, Clone, Copy)]
+pub struct QuestionRequest<'a> {
+    /// The policy record as the corpus names it.
+    pub record: &'a Path,
+    /// The policy record as the command line named it.
+    pub given: &'a str,
+    /// The `<org>/<repo>` of the repository, when it is known.
+    pub repository: Option<&'a str>,
+    /// The regulated categories that the loaded module declares.
+    pub vocabulary: &'a [String],
+    /// The regulated categories to ask about.
+    pub watched: &'a BTreeSet<String>,
+}
+
 /// The questions one policy record needs, before its Cedar files are read.
 #[derive(Debug)]
 pub struct QuestionPlan {
     set: QuestionSet,
     /// The generated policies, by path.
     policies: Vec<(String, String)>,
+    /// What was left out of the selection.
+    notices: Vec<Diagnostic>,
 }
 
 /// Refuse a path that is not a normalized relative path with `/` separators.
@@ -70,8 +89,7 @@ pub fn check_relative_path(field: &str, path: &str) -> Result<()> {
 }
 
 impl QuestionPlan {
-    /// Decide the questions of the policy record at `path`, which the command
-    /// line named as `given`, for the watched categories.
+    /// Decide the questions of one policy record for the watched categories.
     ///
     /// # Errors
     ///
@@ -83,20 +101,16 @@ impl QuestionPlan {
         "FR-275-AC-10",
         "FR-275-AC-11"
     )]
-    pub fn new(
-        corpus: &Corpus,
-        path: &Path,
-        given: &str,
-        watched: &BTreeSet<String>,
-    ) -> Result<Self> {
-        let records = Records::new(corpus)?;
-        let declaration = Declaration::read(&records, path, given)?;
+    pub fn new(corpus: &Corpus, request: &QuestionRequest<'_>) -> Result<Self> {
+        check_watched(request)?;
+        let records = Records::new(corpus, request.repository)?;
+        let declaration = Declaration::read(&records, request.record, request.given)?;
         check_relative_path("policy_file", &declaration.policy_file)?;
         check_relative_path("schema_file", &declaration.schema_file)?;
         let entities = &declaration.cedar_entities;
         let traces = declaration.traces()?;
         records.check_mapped(entities)?;
-        let watched = records.watched_assets(watched)?;
+        let Assets { watched, notices } = records.assets(entities, request.watched)?;
         if let Some(asset) = watched
             .iter()
             .find(|asset| !entities.resources.contains_key(**asset))
@@ -108,6 +122,7 @@ impl QuestionPlan {
                 "a watched asset has no Cedar resource type",
             ));
         }
+        records.check_verbs(entities, &watched)?;
         let grants = entities
             .roles
             .keys()
@@ -146,6 +161,7 @@ impl QuestionPlan {
                 questions,
             },
             policies,
+            notices,
         })
     }
 
@@ -159,6 +175,13 @@ impl QuestionPlan {
     #[must_use]
     pub fn schema_file(&self) -> &str {
         &self.set.source_schema_path
+    }
+
+    /// Each asset or link that was left out, and why.
+    #[must_use]
+    #[implements("FR-275-AC-21")]
+    pub fn notices(&self) -> &[Diagnostic] {
+        &self.notices
     }
 
     /// The one line a successful run prints.
@@ -208,6 +231,28 @@ impl QuestionPlan {
         files.insert(self.set.schema_path, schema);
         files.insert(QUESTION_SET_FILE.to_owned(), document);
         Ok(files)
+    }
+}
+
+/// Refuse a category that no classification can have: it would match nothing,
+/// and the set would look complete.
+#[implements("FR-275-AC-19")]
+fn check_watched(request: &QuestionRequest<'_>) -> Result<()> {
+    match request
+        .watched
+        .iter()
+        .find(|category| !request.vocabulary.contains(category))
+    {
+        None => Ok(()),
+        Some(category) => Err(PolicyQuestionError::new(
+            PolicyQuestionRefusal::UnknownWatchedCategory,
+            "--watch",
+            category,
+            format!(
+                "one of these regulated categories per --watch: {}",
+                request.vocabulary.join(", ")
+            ),
+        )),
     }
 }
 

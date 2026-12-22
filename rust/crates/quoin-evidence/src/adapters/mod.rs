@@ -40,7 +40,7 @@ pub use cargo_mutants::parse_cargo_mutants;
 pub use cedar_analysis::{
     CEDAR_ANALYSIS, HOLDS_MEANING, HOLDS_SCOPE, check_cedar_selection, parse_cedar_analysis,
 };
-pub(crate) use cedar_analysis::{policy_entries, read_result};
+pub(crate) use cedar_analysis::{open_entries, policy_entries, read_result};
 pub use contract_conformance::{PROTOCOL, parse_contract_conformance};
 pub use differential_report::{
     build_approved_claim_selection, build_approved_formal_rule_selection,

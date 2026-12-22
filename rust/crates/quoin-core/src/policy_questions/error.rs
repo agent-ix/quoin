@@ -23,6 +23,8 @@ pub enum PolicyQuestionRefusal {
     RecordsUnavailable,
     /// A file below the document root could not be read as a record.
     UnreadableRecord,
+    /// A watched category is not one that the module declares.
+    UnknownWatchedCategory,
     /// The named policy file is not a record below the document root.
     PolicyRecordNotFound,
     /// The record's `type` or `object` is not `authorization_policy`.
@@ -53,6 +55,12 @@ pub enum PolicyQuestionRefusal {
     AmbiguousPermissionResource,
     /// A watched asset has no Cedar resource type.
     UnmappedWatchedAsset,
+    /// A mapped asset has no data classification.
+    UnclassifiedMappedAsset,
+    /// A permission on a watched asset has a verb without a Cedar action.
+    UnmappedPermissionVerb,
+    /// The policy governs a role without a Cedar name.
+    UnmappedGovernedRole,
     /// The selection needs more questions than one set admits.
     QuestionBudgetExceeded,
     /// The finished set does not satisfy the shared protocol.
@@ -71,6 +79,7 @@ impl PolicyQuestionRefusal {
             Self::OutputFailed => "output_failed",
             Self::RecordsUnavailable => "records_unavailable",
             Self::UnreadableRecord => "unreadable_record",
+            Self::UnknownWatchedCategory => "unknown_watched_category",
             Self::PolicyRecordNotFound => "policy_record_not_found",
             Self::NotAnAuthorizationPolicy => "not_an_authorization_policy",
             Self::InvalidRecord => "invalid_record",
@@ -86,6 +95,9 @@ impl PolicyQuestionRefusal {
             Self::PermissionWithoutResource => "permission_without_resource",
             Self::AmbiguousPermissionResource => "ambiguous_permission_resource",
             Self::UnmappedWatchedAsset => "unmapped_watched_asset",
+            Self::UnclassifiedMappedAsset => "unclassified_mapped_asset",
+            Self::UnmappedPermissionVerb => "unmapped_permission_verb",
+            Self::UnmappedGovernedRole => "unmapped_governed_role",
             Self::QuestionBudgetExceeded => "question_budget_exceeded",
             Self::InvalidQuestionSet => "invalid_question_set",
         }

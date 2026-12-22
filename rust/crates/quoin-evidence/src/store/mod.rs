@@ -24,7 +24,10 @@ mod trust_store;
 
 pub use gc::{COLLECTED_FAMILIES, gc};
 pub use graph::{BindOutcome, bind, read_bindings, write_bindings};
-pub use policy_analysis::{PolicyAnalysisRecord, read_policy_analysis};
+pub(crate) use policy_analysis::open_questions;
+pub use policy_analysis::{
+    PolicyAnalysisEntry, PolicyAnalysisRecord, read_policy_analyses, read_policy_analysis,
+};
 pub use records::{list_recorded_suites, scan_is_vacuous, validate_run_record};
 pub use trust_store::{read_trust_decision, read_trust_decisions, write_trust_decision};
 

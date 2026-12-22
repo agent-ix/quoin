@@ -3,13 +3,13 @@
 
 //! The generated questions, answered by the real analyzer.
 //!
-//! Not part of the default suite. Run it with the absolute paths of the
-//! programs:
+//! Not part of the default suite and not run in CI. Run it from the repository
+//! root with the absolute paths of the programs:
 //!
 //! ```sh
 //! QUOIN_TEST_ENGINEERING_ASSURANCE=/abs/engineering-assurance \
 //! QUOIN_TEST_CEDAR=/abs/cedar QUOIN_TEST_CVC5=/abs/cvc5 \
-//!   cargo test -p quoin-cli --test integration policy_analysis::real_runner -- --ignored
+//!   make policy-analysis-real-test
 //! ```
 
 use std::fs;

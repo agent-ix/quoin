@@ -13,10 +13,10 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_core::error::CoreError;
 use quoin_core::policy_questions::{
-    CHECKED_TYPES, OutputFiles, PolicyQuestionError, PolicyQuestionRefusal as Refusal,
-    QuestionPlan, check_relative_path,
+    CATEGORIES, CHECKED_TYPES, CLASSIFICATION, OutputFiles, PolicyQuestionError,
+    PolicyQuestionRefusal as Refusal, QuestionPlan, QuestionRequest, check_relative_path,
 };
-use quoin_core::protocol::Response;
+use quoin_core::protocol::{Diagnostic, Response};
 use quoin_quire::{ModuleSelection, ScopeRoot, records};
 use quoin_store::store::fsync_directory;
 use quoin_store::{StoreError, read_regular_file_bounded};
@@ -64,7 +64,7 @@ pub(crate) fn command() -> Command {
                         .value_name("CATEGORY")
                         .action(ArgAction::Append)
                         .default_value("health")
-                        .help("Regulated category to ask about; repeat for more"),
+                        .help("One regulated category to ask about; repeat for more"),
                 ),
         )
 }
@@ -88,33 +88,55 @@ pub(crate) fn run(arguments: &ArgMatches) -> std::result::Result<Response, Strin
     let root = ScopeRoot::open(".").map_err(|error| error.to_string())?;
     Ok(
         match generate(root.as_path(), text(RECORD)?, text(OUTPUT)?, &watched) {
-            Ok(summary) => Response::ok(serde_json::json!({ "rendered": summary })),
+            Ok((summary, notices)) => {
+                let mut response = Response::ok(serde_json::json!({ "rendered": summary }));
+                response.diagnostics = notices;
+                response
+            }
             Err(error) => Response::refusal(&CoreError::from(error)),
         },
     )
 }
 
+/// Generate one question set; the summary line, and what was left out.
 #[implements("FR-275-AC-4", "FR-275-AC-8")]
-fn generate(root: &Path, record: &str, output: &str, watched: &BTreeSet<String>) -> Result<String> {
+fn generate(
+    root: &Path,
+    record: &str,
+    output: &str,
+    watched: &BTreeSet<String>,
+) -> Result<(String, Vec<Diagnostic>)> {
     check_relative_path("--policy-record", record)?;
     check_relative_path("--output-dir", output)?;
     let target = output_directory(root, output)?;
     let (record_path, _) = input(root, "--policy-record", record)?;
-    let corpus = records::read_documents(root, &ModuleSelection::ScopeOrAmbient, CHECKED_TYPES)
-        .map_err(|error| {
-            PolicyQuestionError::new(
-                Refusal::RecordsUnavailable,
-                "--policy-record",
-                record,
-                error.to_string(),
-            )
-        })?;
-    let plan = QuestionPlan::new(&corpus, &record_path, record, watched)?;
+    let unavailable = |error: quoin_quire::Error| {
+        PolicyQuestionError::new(
+            Refusal::RecordsUnavailable,
+            "--policy-record",
+            record,
+            error.to_string(),
+        )
+    };
+    let modules = ModuleSelection::ScopeOrAmbient;
+    let vocabulary = records::declared_choices(root, &modules, CLASSIFICATION, CATEGORIES)
+        .map_err(unavailable)?;
+    let corpus = records::read_documents(root, &modules, CHECKED_TYPES).map_err(unavailable)?;
+    let plan = QuestionPlan::new(
+        &corpus,
+        &QuestionRequest {
+            record: &record_path,
+            given: record,
+            repository: quoin_config::package_from_git_config(root).as_deref(),
+            vocabulary: &vocabulary,
+            watched,
+        },
+    )?;
     let (_, policy) = input(root, "policy_file", plan.policy_file())?;
     let (_, schema) = input(root, "schema_file", plan.schema_file())?;
-    let summary = plan.summary();
+    let answer = (plan.summary(), plan.notices().to_vec());
     publish(&target, output, &plan.into_files(policy, schema)?)?;
-    Ok(summary)
+    Ok(answer)
 }
 
 /// Read one regular file of the repository, with its canonical path.

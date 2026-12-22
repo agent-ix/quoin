@@ -32,9 +32,10 @@ pub const HOLDS_SCOPE: &str = "holds_scope";
 /// The entry `config` key that says what a `holds` means for its question.
 pub const HOLDS_MEANING: &str = "holds_meaning";
 
-const SCOPE: &str = "Covers only entities that fit the schema.";
-const NEVER_PERMITS: &str =
-    "This role gives no access to a person who holds none of the granting roles separately.";
+const SCOPE: &str = "Covers only requests and entities that conform to the supplied schema. It says nothing about a service that does not validate against that schema.";
+const NEVER_PERMITS: &str = "In this environment, no request is permitted by both the application policy and the question's own policy. For a set written by quoin policy-analysis generate, this means that the role alone gives no access to a person who holds none of the granting roles separately.";
+const ACTION_CLOSED: &str = "In this environment, the application policy permits no request.";
+const CHANGE_IMPACT: &str = "In this environment, the later policy permits no request that the earlier policy does not permit. It does not say that the earlier policy is correct.";
 
 /// Longest part of a validator's own words that a refusal repeats.
 const MAX_DETAIL_CHARS: usize = 300;
@@ -262,12 +263,32 @@ pub(crate) fn policy_entries(result: &AnalysisResult) -> Vec<RunEntry> {
         .collect()
 }
 
+/// The entries that the questions which do not hold would have if they held.
+/// What these would discharge is what this result leaves open.
+#[implements("FR-276-AC-20")]
+pub(crate) fn open_entries(result: &AnalysisResult) -> Vec<RunEntry> {
+    result
+        .questions
+        .iter()
+        .filter(|question| question.verdict != Verdict::Holds)
+        .map(|question| {
+            let mut entry = RunEntry::new(symbol(question), Outcome::Pass);
+            entry.trace_ids = Some(question.traces.clone());
+            entry
+        })
+        .collect()
+}
+
 /// What a `holds` covers, stated on the entry that would otherwise read as an
 /// unlimited pass.
 fn limits(kind: QuestionKind) -> BTreeMap<String, String> {
-    let mut limits = BTreeMap::from([(HOLDS_SCOPE.to_owned(), SCOPE.to_owned())]);
-    if kind == QuestionKind::NeverPermits {
-        limits.insert(HOLDS_MEANING.to_owned(), NEVER_PERMITS.to_owned());
-    }
-    limits
+    let meaning = match kind {
+        QuestionKind::NeverPermits => NEVER_PERMITS,
+        QuestionKind::ActionClosed => ACTION_CLOSED,
+        QuestionKind::ChangeImpact => CHANGE_IMPACT,
+    };
+    BTreeMap::from([
+        (HOLDS_SCOPE.to_owned(), SCOPE.to_owned()),
+        (HOLDS_MEANING.to_owned(), meaning.to_owned()),
+    ])
 }
