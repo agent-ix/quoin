@@ -2,13 +2,11 @@
 // Copyright (C) 2026 Agent-IX
 //! The three normative JSON Schema assets for FR-063, FR-064 and FR-065.
 //!
-//! # Why they live here and not in the TypeScript tree
-//!
-//! They described shapes this crate produces while being stored beside the
-//! reader that emitted them (`src/store/schemas/`, quoin#503). That is the
-//! wrong way round: after the store cutover the directory holding them is
-//! deleted, and a normative contract whose home disappears with a port stage
-//! is a contract nothing is responsible for.
+//! The FR-063 record and FR-065 receipt schemas are generated from
+//! `typespec/main.tsp`. From the repository root, install the pinned build
+//! inputs with `make build-inputs`, then run `make change-assurance-schemas`
+//! to regenerate those two assets. CI checks them byte-for-byte with
+//! `make change-assurance-schemas-check`.
 //!
 //! They are **data**, not logic — `quoin change-assurance schema` prints one
 //! byte-for-byte so a consumer validates against the same file the writer

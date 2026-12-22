@@ -1,350 +1,642 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agent-ix.github.io/quoin/schemas/change-assurance-record-v2.schema.json",
-  "title": "ChangeAssuranceRecordV2",
-  "type": "object",
-  "required": [
-    "schema_version",
-    "record_type",
-    "record_id",
-    "revision",
-    "subject",
-    "source_connections",
-    "impact_snapshot",
-    "definition",
-    "review_workflow"
-  ],
-  "allOf": [{
-    "if": { "required": ["external_configuration"] },
-    "then": {
-      "properties": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://agent-ix.github.io/quoin/schemas/change-assurance-record-v2.schema.json",
+    "type": "object",
+    "properties": {
+        "schema_version": {
+            "type": "number",
+            "const": 2
+        },
+        "record_type": {
+            "type": "string",
+            "const": "change_assurance"
+        },
+        "record_id": {
+            "$ref": "#/$defs/EvidenceId"
+        },
+        "revision": {
+            "$ref": "#/$defs/PositiveInteger"
+        },
+        "subject": {
+            "$ref": "#/$defs/ChangeSubject"
+        },
+        "source_connections": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/SourceConnection"
+            },
+            "minItems": 1
+        },
+        "impact_snapshot": {
+            "$ref": "#/$defs/ImpactSnapshot"
+        },
+        "definition": {
+            "$ref": "#/$defs/ChangeDefinition"
+        },
+        "change_requests": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/ChangeRequest"
+            },
+            "minItems": 1
+        },
         "review_workflow": {
-          "properties": {
-            "signed_approval": {
-              "properties": { "required": { "const": true } }
-            }
-          }
+            "$ref": "#/$defs/ReviewWorkflow"
+        },
+        "external_configuration": {
+            "$ref": "#/$defs/ExternalConfiguration"
         }
-      }
-    }
-  }],
-  "properties": {
-    "external_configuration": { "$ref": "#/$defs/external_configuration" },
-    "schema_version": { "const": 2 },
-    "record_type": { "const": "change_assurance" },
-    "record_id": { "$ref": "#/$defs/identity" },
-    "revision": { "type": "integer", "minimum": 1 },
-    "subject": {
-      "type": "object",
-      "required": ["repository", "base_revision", "scope"],
-      "properties": {
-        "repository": { "type": "string", "minLength": 1 },
-        "base_revision": { "type": "string", "minLength": 1 },
-        "scope": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        }
-      },
-      "additionalProperties": false
     },
-    "source_connections": {
-      "type": "array",
-      "minItems": 1,
-      "items": { "$ref": "#/$defs/source_connection" }
+    "required": [
+        "schema_version",
+        "record_type",
+        "record_id",
+        "revision",
+        "subject",
+        "source_connections",
+        "impact_snapshot",
+        "definition",
+        "review_workflow"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
     },
-    "impact_snapshot": {
-      "type": "object",
-      "required": ["identity", "revision", "completeness", "truncated", "gaps"],
-      "properties": {
-        "identity": { "$ref": "#/$defs/identity" },
-        "revision": { "type": "string", "minLength": 1 },
-        "completeness": {
-          "type": "string",
-          "enum": ["complete", "incomplete"]
-        },
-        "truncated": { "type": "boolean" },
-        "gaps": {
-          "type": "array",
-          "items": { "type": "string", "minLength": 1 }
-        }
-      },
-      "additionalProperties": false
-    },
-    "definition": {
-      "type": "object",
-      "required": [
-        "requirements",
-        "preservation_constraints",
-        "proof_obligations",
-        "unknowns"
-      ],
-      "properties": {
-        "requirements": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/$defs/requirement" }
-        },
-        "preservation_constraints": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/preservation_constraint" }
-        },
-        "proof_obligations": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/$defs/proof_obligation" }
-        },
-        "unknowns": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/unknown" }
-        }
-      },
-      "additionalProperties": false
-    },
-    "change_requests": {
-      "type": "array",
-      "minItems": 1,
-      "items": { "$ref": "#/$defs/change_request" }
-    },
-    "review_workflow": {
-      "type": "object",
-      "required": ["run_id", "decision_event_kind", "signed_approval"],
-      "properties": {
-        "run_id": { "$ref": "#/$defs/identity" },
-        "decision_event_kind": {
-          "const": "change_assurance.review_decided"
-        },
-        "signed_approval": {
-          "type": "object",
-          "required": ["required", "signature_kinds", "approvers"],
-          "properties": {
-            "required": { "type": "boolean" },
-            "signature_kinds": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "type": "string", "enum": ["ssh", "gitsign"] }
+    "allOf": [
+        {
+            "if": {
+                "required": [
+                    "external_configuration"
+                ]
             },
-            "approvers": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "type": "string", "minLength": 1 }
-            }
-          },
-          "allOf": [
-            {
-              "if": { "properties": { "required": { "const": true } } },
-              "then": { "properties": { "signature_kinds": { "minItems": 1 } } },
-              "else": {
+            "then": {
                 "properties": {
-                  "signature_kinds": { "maxItems": 0 },
-                  "approvers": { "maxItems": 0 }
+                    "review_workflow": {
+                        "properties": {
+                            "signed_approval": {
+                                "properties": {
+                                    "required": {
+                                        "const": true
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-              }
             }
-          ],
-          "additionalProperties": false
         }
-      },
-      "additionalProperties": false
-    }
-  },
-  "$defs": {
-    "qualified_external_id": {
-      "type": "string",
-      "maxLength": 256,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
-    },
-    "external_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "external_baseline_reference": {
-      "type": "object",
-      "required": ["baseline_id", "revision", "digest"],
-      "properties": {
-        "baseline_id": { "$ref": "#/$defs/qualified_external_id" },
-        "revision": { "type": "integer", "minimum": 1 },
-        "digest": { "$ref": "#/$defs/external_digest" }
-      },
-      "additionalProperties": false
-    },
-    "external_configuration": {
-      "type": "object",
-      "required": ["prior", "candidate", "changes"],
-      "properties": {
-        "prior": { "$ref": "#/$defs/external_baseline_reference" },
-        "candidate": { "$ref": "#/$defs/external_baseline_reference" },
-        "changes": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
+    ],
+    "$comment": "Generated from typespec/main.tsp. Regenerate with make change-assurance-schemas.",
+    "title": "ChangeAssuranceRecordV2",
+    "$defs": {
+        "EvidenceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "PositiveInteger": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "ChangeSubject": {
             "type": "object",
-            "required": ["item_id", "kind", "before_digest", "after_digest", "proof_id"],
             "properties": {
-              "item_id": { "$ref": "#/$defs/qualified_external_id" },
-              "kind": { "enum": ["device_configuration", "firmware", "patch"] },
-              "before_digest": { "$ref": "#/$defs/optional_external_digest" },
-              "after_digest": { "$ref": "#/$defs/optional_external_digest" },
-              "proof_id": { "$ref": "#/$defs/identity" }
+                "repository": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "base_revision": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "scope": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/NonEmptyText"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                }
             },
-            "additionalProperties": false
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "optional_external_digest": {
-      "anyOf": [{ "$ref": "#/$defs/external_digest" }, { "type": "null" }]
-    },
-    "identity": {
-      "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
-    },
-    "change_request": {
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["tracker", "workspace", "issue"],
-          "properties": {
-            "tracker": { "const": "linear" },
-            "workspace": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            "required": [
+                "repository",
+                "base_revision",
+                "scope"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "SourceConnection": {
+            "type": "object",
+            "properties": {
+                "source_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "kind": {
+                    "$ref": "#/$defs/SourceKind"
+                },
+                "revision": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "path": {
+                    "$ref": "#/$defs/SourcePath"
+                }
             },
-            "issue": { "$ref": "#/$defs/change_request_issue" }
-          },
-          "additionalProperties": false
+            "required": [
+                "source_id",
+                "kind",
+                "revision",
+                "path"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        {
-          "type": "object",
-          "required": ["tracker", "site", "issue"],
-          "properties": {
-            "tracker": { "const": "jira" },
-            "site": {
-              "type": "string",
-              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+        "ImpactSnapshot": {
+            "type": "object",
+            "properties": {
+                "identity": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "revision": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "completeness": {
+                    "$ref": "#/$defs/Completeness"
+                },
+                "truncated": {
+                    "type": "boolean"
+                },
+                "gaps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/NonEmptyText"
+                    }
+                }
             },
-            "issue": { "$ref": "#/$defs/change_request_issue" }
-          },
-          "additionalProperties": false
-        }
-      ]
-    },
-    "change_request_issue": {
-      "type": "string",
-      "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
-    },
-    "source_connection": {
-      "type": "object",
-      "required": ["source_id", "kind", "revision", "path"],
-      "properties": {
-        "source_id": { "$ref": "#/$defs/identity" },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "requirement",
-            "test",
-            "api",
-            "architecture",
-            "impact_evidence",
-            "recovery_evidence",
-            "other"
-          ]
+            "required": [
+                "identity",
+                "revision",
+                "completeness",
+                "truncated",
+                "gaps"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        "revision": { "type": "string", "minLength": 1 },
-        "path": {
-          "type": "string",
-          "pattern": "^(?!\\.\\.?(?:/|$))[^/\\\\\\u0000]+(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000]+)*$"
-        }
-      },
-      "additionalProperties": false
-    },
-    "requirement": {
-      "type": "object",
-      "required": ["id", "statement", "source_ids"],
-      "properties": {
-        "id": { "$ref": "#/$defs/identity" },
-        "statement": { "type": "string", "minLength": 1 },
-        "source_ids": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/identity" }
-        }
-      },
-      "additionalProperties": false
-    },
-    "preservation_constraint": {
-      "type": "object",
-      "required": ["id", "statement", "source_ids"],
-      "properties": {
-        "id": { "$ref": "#/$defs/identity" },
-        "statement": { "type": "string", "minLength": 1 },
-        "source_ids": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/identity" }
-        }
-      },
-      "additionalProperties": false
-    },
-    "command": {
-      "type": "object",
-      "required": ["argv", "working_directory"],
-      "properties": {
-        "argv": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string" }
+        "ChangeDefinition": {
+            "type": "object",
+            "properties": {
+                "requirements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/RequirementStatement"
+                    },
+                    "minItems": 1
+                },
+                "preservation_constraints": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/RequirementStatement"
+                    }
+                },
+                "proof_obligations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ProofObligation"
+                    },
+                    "minItems": 1
+                },
+                "unknowns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Unknown"
+                    }
+                }
+            },
+            "required": [
+                "requirements",
+                "preservation_constraints",
+                "proof_obligations",
+                "unknowns"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        "working_directory": { "type": "string", "minLength": 1 }
-      },
-      "additionalProperties": false
-    },
-    "proof_obligation": {
-      "type": "object",
-      "required": [
-        "proof_id",
-        "statement",
-        "obligation_ids",
-        "evidence_kind",
-        "command",
-        "tool_identity",
-        "configuration_ref"
-      ],
-      "properties": {
-        "proof_id": { "$ref": "#/$defs/identity" },
-        "statement": { "type": "string", "minLength": 1 },
-        "obligation_ids": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/identity" }
+        "ChangeRequest": {
+            "oneOf": [
+                {
+                    "$ref": "#/$defs/WorkspaceChangeRequest"
+                },
+                {
+                    "$ref": "#/$defs/SiteChangeRequest"
+                }
+            ]
         },
-        "evidence_kind": { "$ref": "#/$defs/identity" },
-        "command": { "$ref": "#/$defs/command" },
-        "tool_identity": { "type": "string", "minLength": 1 },
-        "configuration_ref": { "type": "string", "minLength": 1 }
-      },
-      "additionalProperties": false
-    },
-    "unknown": {
-      "type": "object",
-      "required": ["id", "statement", "disposition", "owner"],
-      "properties": {
-        "id": { "$ref": "#/$defs/identity" },
-        "statement": { "type": "string", "minLength": 1 },
-        "disposition": {
-          "type": "string",
-          "enum": ["open", "accepted", "deferred", "resolved"]
+        "ReviewWorkflow": {
+            "type": "object",
+            "properties": {
+                "run_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "decision_event_kind": {
+                    "type": "string",
+                    "const": "change_assurance.review_decided"
+                },
+                "signed_approval": {
+                    "$ref": "#/$defs/SignedApprovalPolicy"
+                }
+            },
+            "required": [
+                "run_id",
+                "decision_event_kind",
+                "signed_approval"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
         },
-        "owner": { "type": "string", "minLength": 1 },
-        "resolution": { "type": "string", "minLength": 1 }
-      },
-      "additionalProperties": false
+        "ExternalConfiguration": {
+            "type": "object",
+            "properties": {
+                "prior": {
+                    "$ref": "#/$defs/BaselineReference"
+                },
+                "candidate": {
+                    "$ref": "#/$defs/BaselineReference"
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ExternalItemChange"
+                    },
+                    "minItems": 1
+                }
+            },
+            "required": [
+                "prior",
+                "candidate",
+                "changes"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "NonEmptyText": {
+            "type": "string",
+            "minLength": 1
+        },
+        "SourceKind": {
+            "type": "string",
+            "enum": [
+                "requirement",
+                "test",
+                "api",
+                "architecture",
+                "impact_evidence",
+                "recovery_evidence",
+                "other"
+            ]
+        },
+        "SourcePath": {
+            "type": "string",
+            "pattern": "^(?!\\.\\.?(?:/|$))[^/\\\\\\u0000]+(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000]+)*$"
+        },
+        "Completeness": {
+            "type": "string",
+            "enum": [
+                "complete",
+                "incomplete"
+            ]
+        },
+        "RequirementStatement": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "statement": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "source_ids": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceId"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                }
+            },
+            "required": [
+                "id",
+                "statement",
+                "source_ids"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "ProofObligation": {
+            "type": "object",
+            "properties": {
+                "proof_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "statement": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "obligation_ids": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceId"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "evidence_kind": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "command": {
+                    "$ref": "#/$defs/Command"
+                },
+                "tool_identity": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "configuration_ref": {
+                    "$ref": "#/$defs/NonEmptyText"
+                }
+            },
+            "required": [
+                "proof_id",
+                "statement",
+                "obligation_ids",
+                "evidence_kind",
+                "command",
+                "tool_identity",
+                "configuration_ref"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "Unknown": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/EvidenceId"
+                },
+                "statement": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "disposition": {
+                    "$ref": "#/$defs/UnknownDisposition"
+                },
+                "owner": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "resolution": {
+                    "$ref": "#/$defs/NonEmptyText"
+                }
+            },
+            "required": [
+                "id",
+                "statement",
+                "disposition",
+                "owner"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "WorkspaceChangeRequest": {
+            "type": "object",
+            "properties": {
+                "tracker": {
+                    "type": "string",
+                    "const": "linear"
+                },
+                "workspace": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "issue": {
+                    "$ref": "#/$defs/TrackerIssue"
+                }
+            },
+            "required": [
+                "tracker",
+                "workspace",
+                "issue"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "SiteChangeRequest": {
+            "type": "object",
+            "properties": {
+                "tracker": {
+                    "type": "string",
+                    "const": "jira"
+                },
+                "site": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                },
+                "issue": {
+                    "$ref": "#/$defs/TrackerIssue"
+                }
+            },
+            "required": [
+                "tracker",
+                "site",
+                "issue"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "SignedApprovalPolicy": {
+            "type": "object",
+            "properties": {
+                "required": {
+                    "type": "boolean"
+                },
+                "signature_kinds": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/SignatureKind"
+                    },
+                    "uniqueItems": true
+                },
+                "approvers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/NonEmptyText"
+                    },
+                    "uniqueItems": true
+                }
+            },
+            "required": [
+                "required",
+                "signature_kinds",
+                "approvers"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "properties": {
+                            "required": {
+                                "const": true
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "signature_kinds": {
+                                "minItems": 1
+                            }
+                        }
+                    },
+                    "else": {
+                        "properties": {
+                            "signature_kinds": {
+                                "maxItems": 0
+                            },
+                            "approvers": {
+                                "maxItems": 0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "BaselineReference": {
+            "type": "object",
+            "properties": {
+                "baseline_id": {
+                    "$ref": "#/$defs/QualifiedItemId"
+                },
+                "revision": {
+                    "$ref": "#/$defs/PositiveInteger"
+                },
+                "digest": {
+                    "$ref": "#/$defs/ContentDigest"
+                }
+            },
+            "required": [
+                "baseline_id",
+                "revision",
+                "digest"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "ExternalItemChange": {
+            "type": "object",
+            "properties": {
+                "item_id": {
+                    "$ref": "#/$defs/QualifiedItemId"
+                },
+                "kind": {
+                    "$ref": "#/$defs/ExternalItemKind"
+                },
+                "before_digest": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ContentDigest"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "after_digest": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ContentDigest"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "proof_id": {
+                    "$ref": "#/$defs/EvidenceId"
+                }
+            },
+            "required": [
+                "item_id",
+                "kind",
+                "before_digest",
+                "after_digest",
+                "proof_id"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "Command": {
+            "type": "object",
+            "properties": {
+                "argv": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "minItems": 1
+                },
+                "working_directory": {
+                    "$ref": "#/$defs/NonEmptyText"
+                }
+            },
+            "required": [
+                "argv",
+                "working_directory"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            }
+        },
+        "UnknownDisposition": {
+            "type": "string",
+            "enum": [
+                "open",
+                "accepted",
+                "deferred",
+                "resolved"
+            ]
+        },
+        "TrackerIssue": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}$"
+        },
+        "SignatureKind": {
+            "type": "string",
+            "enum": [
+                "ssh",
+                "gitsign"
+            ]
+        },
+        "QualifiedItemId": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "ContentDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "ExternalItemKind": {
+            "type": "string",
+            "enum": [
+                "device_configuration",
+                "firmware",
+                "patch"
+            ]
+        }
     }
-  },
-  "additionalProperties": false
 }

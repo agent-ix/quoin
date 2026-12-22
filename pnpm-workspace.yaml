@@ -2,6 +2,10 @@ packages:
   # Quoin has one lockfile importer.
   - "."
 
+overrides:
+  # The 1.15 emitter's newer asset-emitter versions import compiler APIs added in 1.17.
+  '@typespec/json-schema@1.15.0>@typespec/asset-emitter': 0.79.1
+
 minimumReleaseAge: 14400
 minimumReleaseAgeExclude:
   - "@agent-ix/*"

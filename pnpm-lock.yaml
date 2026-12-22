@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@typespec/json-schema@1.15.0>@typespec/asset-emitter': 0.79.1
+
 importers:
 
   .:
@@ -14,6 +17,13 @@ importers:
       '@agent-ix/semantic-schema':
         specifier: 0.5.0
         version: 0.5.0
+    devDependencies:
+      '@typespec/compiler':
+        specifier: 1.15.0
+        version: 1.15.0
+      '@typespec/json-schema':
+        specifier: 1.15.0
+        version: 1.15.0(@typespec/compiler@1.15.0)
 
 packages:
 
@@ -172,11 +182,11 @@ packages:
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
     engines: {node: '>=18.0.0'}
 
-  '@typespec/asset-emitter@0.79.3':
-    resolution: {integrity: sha512-mqEcgz4wSLe+Y8epvOTJnoOar/ePLSA/xirIaCSPVUvdbZo+fKvPfnKNiPvwtSuhEYlDPewva3PLTPtOTe6GXA==}
-    engines: {node: '>=22.0.0'}
+  '@typespec/asset-emitter@0.79.1':
+    resolution: {integrity: sha512-53s3GLu5BwNkl7Itr/OizfhymTV2u7k5/cwjUOAt03AUDfiKlwbsp+iCIsq1vccJuoDOiXOceJOfL8rAf4/9LQ==}
+    engines: {node: '>=20.0.0'}
     peerDependencies:
-      '@typespec/compiler': ^1.17.0
+      '@typespec/compiler': ^1.10.0
 
   '@typespec/compiler@1.15.0':
     resolution: {integrity: sha512-NbCIRAIzyozchlSaGPVuyV43bC+y+OpXYCuT+8M8kt35Ln9zWzLFcIt7irofQ5QUXBZrHsBFpI5fTOFdCGeWCA==}
@@ -489,7 +499,7 @@ snapshots:
     dependencies:
       minipass: 7.1.3
 
-  '@typespec/asset-emitter@0.79.3(@typespec/compiler@1.15.0)':
+  '@typespec/asset-emitter@0.79.1(@typespec/compiler@1.15.0)':
     dependencies:
       '@typespec/compiler': 1.15.0
 
@@ -516,7 +526,7 @@ snapshots:
 
   '@typespec/json-schema@1.15.0(@typespec/compiler@1.15.0)':
     dependencies:
-      '@typespec/asset-emitter': 0.79.3(@typespec/compiler@1.15.0)
+      '@typespec/asset-emitter': 0.79.1(@typespec/compiler@1.15.0)
       '@typespec/compiler': 1.15.0
       yaml: 2.9.1
 
