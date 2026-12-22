@@ -241,13 +241,22 @@ fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
     }
 }
 
-/// One failing result per adapter. The last column says why nothing is named.
+/// Adapter, tool, results, extra arguments, and why nothing is named if so.
+type AdapterCase = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    Result<(), &'static str>,
+);
+
+/// One failing result per adapter.
 #[trace("FR-032-AC-30")]
 #[test]
 fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
-    let discharges = ["--discharges", "FR-001-AC-1"];
+    let discharges: &[&str] = &["--discharges", "FR-001-AC-1"];
     let conformance = r#"{"protocol":"filament.contract.conformance-jsonl/v1","corpus_id":"c","operation":"o","fixture_id":"f","status":"mismatch","trace_ids":["FR-001-AC-1"]}"#;
-    let cases: [(&str, &str, &str, &[&str], Result<(), &str>); 9] = [
+    let cases: [AdapterCase; 9] = [
         (
             "entries",
             "runner 1.0.0",
@@ -280,7 +289,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             "sbom",
             "syft 1.0.0",
             r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"name":"s","purl":"pkg:cargo/s@1.0.0"}]}"#,
-            &discharges,
+            discharges,
             Err("an inventory records only passes"),
         ),
         (
