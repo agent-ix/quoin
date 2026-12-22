@@ -107,6 +107,7 @@ pub(super) enum GapCode {
     InputLimit,
     ReferenceUnresolved,
     WrittenUnavailable,
+    RecordNotAnalysed,
     TraceIncomplete,
     UnlinkedRequirement,
     WrittenLinkUnresolved,

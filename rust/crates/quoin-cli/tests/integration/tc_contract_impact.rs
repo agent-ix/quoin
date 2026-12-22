@@ -954,10 +954,10 @@ fn joins_catalog_endpoint_relationships_and_flags_an_unsupported_kind() {
             .expect("unsupported source gap")
             .iter()
             .any(|gap| {
-                gap["code"] == "written_unavailable"
+                gap["code"] == "record_not_analysed"
                     && gap["side"] == "head"
                     && gap["path"] == "spec/queue.md"
-                    && gap["detail"] == "unsupported Architecture kind: queue"
+                    && gap["detail"] == "record type queue is not analysed"
             }),
         "{data}"
     );
@@ -1141,4 +1141,157 @@ fn a_zero_that_gains_a_sign_is_not_a_changed_definition() {
         locators.iter().all(|locator| !locator.contains("Low")),
         "{changed}"
     );
+}
+
+fn record(kind: &str, id: &str, body: &str) -> String {
+    format!("---\nid: {id}\ntitle: {id}\ntype: {kind}\n---\n# {id}\n\n{body}\n")
+}
+
+/// The report's coverage gaps as sorted `(side, path, detail)` rows, asserting
+/// that each one is an unanalysed-record gap.
+fn not_analysed(data: &Value) -> Vec<(String, String, String)> {
+    let text = |gap: &Value, field: &str| gap[field].as_str().expect("gap field").to_owned();
+    let mut rows: Vec<_> = data["gaps"]
+        .as_array()
+        .expect("coverage gaps")
+        .iter()
+        .map(|gap| {
+            assert_eq!(gap["code"], "record_not_analysed", "{data}");
+            (text(gap, "side"), text(gap, "path"), text(gap, "detail"))
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+fn rows(expected: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
+    let mut rows: Vec<_> = expected
+        .iter()
+        .map(|(side, path, kind)| {
+            (
+                (*side).to_owned(),
+                (*path).to_owned(),
+                format!("record type {kind} is not analysed"),
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+#[trace("FR-272-AC-6")]
+#[test]
+fn a_commit_changing_only_a_control_is_named_and_incomplete() {
+    let repo = repository();
+    let path = repo.path();
+    let control = "spec/controls/CTRL-101-own-orders-only.md";
+    write(path, control, &record("control", "CTRL-101", "Own orders."));
+    write(
+        path,
+        "spec/controls/CTRL-102.md",
+        &record("control", "CTRL-102", "Unchanged."),
+    );
+    let base = commit(path);
+    write(path, control, &record("control", "CTRL-101", "Any order."));
+    let head = commit(path);
+    let args = ["--base", base.as_str(), "--head", head.as_str()];
+
+    let data = report(&run(path, "impact", &args), 1);
+    assert_eq!(data["complete"], false, "{data}");
+    assert_eq!(
+        not_analysed(&data),
+        rows(&[("base", control, "control"), ("head", control, "control")]),
+        "{data}"
+    );
+
+    let output = run(path, "impact", &[&args[..], &["--markdown"]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    let summary = String::from_utf8(output.stdout).expect("UTF-8 summary");
+    assert!(summary.contains("Coverage: incomplete"), "{summary}");
+    for (side, revision) in [("Base", &base), ("Head", &head)] {
+        let line = format!(
+            "- {side} {revision} · RecordNotAnalysed · {control} · record type control is not analysed"
+        );
+        assert!(summary.contains(&line), "{summary}");
+    }
+    assert!(!summary.contains("CTRL-102"), "{summary}");
+}
+
+#[trace("FR-272-AC-6")]
+#[test]
+fn unanalysed_records_are_named_on_the_side_that_holds_them() {
+    let repo = repository();
+    let path = repo.path();
+    let removed = record("control", "CTRL-1", "Removed.");
+    let renamed = record("control", "CTRL-2", "Renamed.");
+    write(path, "spec/removed.md", &removed);
+    write(path, "spec/old-name.md", &renamed);
+    write(path, "spec/to-control.md", &record("FR", "FR-001", "Text."));
+    write(
+        path,
+        "spec/from-control.md",
+        &record("control", "CTRL-3", "Text."),
+    );
+    write(path, "spec/notes.md", "# Notes\n");
+    write(path, "spec/plain.md", "---\ntitle: Plain\n---\n# Plain\n");
+    write(path, "spec/kept.md", &record("control", "CTRL-4", "Kept."));
+    write(
+        path,
+        "spec/leaves.md",
+        &record("control", "CTRL-5", "Leaves."),
+    );
+    std::os::unix::fs::symlink("../elsewhere", path.join("spec/linked")).expect("symlink");
+    let base = commit(path);
+    fs::remove_file(path.join("spec/removed.md")).expect("remove control");
+    fs::rename(path.join("spec/old-name.md"), path.join("spec/new-name.md"))
+        .expect("rename control");
+    fs::create_dir(path.join("archive")).expect("directory outside spec");
+    fs::rename(path.join("spec/leaves.md"), path.join("archive/leaves.md"))
+        .expect("move control out of spec");
+    write(path, "spec/added.md", &record("hazard", "HAZ-1", "Added."));
+    write(
+        path,
+        "spec/to-control.md",
+        &record("control", "FR-001", "Text."),
+    );
+    write(
+        path,
+        "spec/from-control.md",
+        &record("FR", "FR-002", "Text."),
+    );
+    write(path, "spec/notes.md", "# Edited notes\n");
+    write(path, "spec/plain.md", "---\ntitle: Edited\n---\n# Edited\n");
+    write(
+        path,
+        "spec/listed-type.md",
+        "---\ntype: [control]\n---\n# Listed\n",
+    );
+    fs::remove_file(path.join("spec/linked")).expect("remove symlink");
+    std::os::unix::fs::symlink("../other", path.join("spec/linked")).expect("symlink");
+    let head = commit(path);
+
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &head]), 1);
+    let mut gaps: Vec<_> = data["gaps"].as_array().expect("coverage gaps").clone();
+    gaps.retain(|gap| gap["code"] != "unlinked_requirement");
+    let mut data = data.clone();
+    data["gaps"] = Value::Array(gaps);
+    let mut expected = rows(&[
+        ("base", "spec/removed.md", "control"),
+        ("base", "spec/old-name.md", "control"),
+        ("head", "spec/new-name.md", "control"),
+        ("base", "spec/leaves.md", "control"),
+        ("head", "spec/added.md", "hazard"),
+        ("head", "spec/to-control.md", "control"),
+        ("base", "spec/from-control.md", "control"),
+        ("head", "spec/listed-type.md", r#"["control"]"#),
+    ]);
+    for side in ["base", "head"] {
+        expected.push((
+            side.to_owned(),
+            "spec/linked".to_owned(),
+            "symbolic link or submodule is not analysed".to_owned(),
+        ));
+    }
+    expected.sort();
+    assert_eq!(not_analysed(&data), expected, "{data}");
 }
