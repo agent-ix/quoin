@@ -43,8 +43,11 @@ such as `queue` or an untagged `part`.
 
 Quoin SHALL accept Quire's typed frontmatter `relationships` entries
 (`target` and optional `type`, defaulting to `references`) and the
-Architecture module's located relationship tables (`Name | Verb | Target |
-Multiplicity` under `Relationships`). A target SHALL be a local artifact
+Architecture module's located relationship tables under `Relationships`.
+Quoin SHALL accept the ordered columns `Name | Verb | Target | Multiplicity`
+with an optional final `Source Multiplicity` column. Quoin SHALL require a
+valid target multiplicity and validate any nonempty source multiplicity
+against FR-104. A target SHALL be a local artifact
 ID or a qualified `ix://` address. Quoin SHALL preserve the declared verb
 in its relationship evidence. Quoin SHALL report malformed, unresolvable,
 or unsupported declarations as coverage gaps.
@@ -95,7 +98,8 @@ FR-062 evidence graph inputs. The ISO types come from
 [`spec-artifacts-iso`](https://github.com/agent-ix/spec-artifacts-iso),
 the Architecture types come from
 [`spec-objects-architecture`](https://github.com/agent-ix/spec-objects-architecture),
-and Quire FR-037 and FR-104 own the authored relationship forms.
+Quire FR-037 owns the frontmatter relationship form. Quoin FR-104 and
+Quire FR-076 own the located relationship table form.
 
 ## Acceptance Criteria
 
