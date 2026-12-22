@@ -566,7 +566,7 @@ fn populated() -> Fixture {
 /// Removing the only source tag for an obligation withdraws the old binding
 /// when the same suite is recorded again, without disturbing a different
 /// currently tagged suite's evidence.
-#[trace("FR-030-AC-45", "FR-115-AC-6", "FR-115-AC-14")]
+#[trace("FR-030-AC-46", "FR-115-AC-6", "FR-115-AC-14")]
 #[test]
 fn tc_2503_recording_an_untagged_criterion_withdraws_its_binding() {
     let fixture = repository(MODULE);

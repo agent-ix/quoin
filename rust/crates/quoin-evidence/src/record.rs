@@ -96,7 +96,7 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 /// # Errors
 ///
 /// Returns the same errors as [`record_run`].
-#[implements("FR-030-AC-45")]
+#[implements("FR-030-AC-46")]
 pub fn record_run_with_coverage_matrix<S: EvidenceSource + ?Sized>(
     source: &mut S,
     request: &RecordRequest,
