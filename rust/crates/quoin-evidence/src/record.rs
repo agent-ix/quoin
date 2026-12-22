@@ -175,18 +175,27 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     }
 
     let mut bindings = read_bindings(source)?.bindings;
-    let before: BTreeMap<ObligationId, _> = bindings
+    // A run that is recorded again changes nothing, so no other suite is asked.
+    let before: Vec<Binding> = bindings
         .iter()
-        .filter(|binding| binding.suite == request.suite)
-        .map(|binding| (binding.obligation.clone(), binding.origins.clone()))
+        .filter(|binding| discharged.contains_key(binding.obligation.as_str()))
+        .filter(|binding| !is_replay || binding.suite == run.suite)
+        .cloned()
         .collect();
+    let suites: BTreeSet<&SuiteId> = before.iter().map(|binding| &binding.suite).collect();
+    let newest = suites
+        .into_iter()
+        .filter_map(|suite| latest_run(source, suite, &mut Vec::new()).transpose())
+        .collect::<Result<Vec<_>, _>>()?;
     // The suite's newest run decides again for each of its stored tests. The rule
     // keeps a test that failed in it, and `bind` puts back one that it connects.
-    if !is_replay
-        && state.is_complete()
-        && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run)
-    {
-        bindings = count(bindings, std::slice::from_ref(&run), state).bindings;
+    // A criterion whose tag may be in an unread file keeps every test.
+    if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
+        let (decided, mut kept): (Vec<_>, Vec<_>) = bindings
+            .into_iter()
+            .partition(|binding| state.is_complete(binding.obligation.as_str()));
+        kept.extend(count(decided, std::slice::from_ref(&run), state).bindings);
+        bindings = kept;
     }
     let mut bound = Vec::new();
 
@@ -198,11 +207,16 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         symbols.sort();
         symbols.dedup();
         let obligation = ObligationId::new(id);
+        if !before
+            .iter()
+            .any(|it| it.obligation == obligation && it.suite == run.suite)
+        {
+            bound.push(obligation.clone());
+        }
         let origins = symbols
             .iter()
             .filter_map(|symbol| {
-                let origins = before.get(&obligation);
-                let was = origins.and_then(|origins| origins.get(symbol)).copied();
+                let was = state.stored_origin(id, symbol, &run, &before, &newest);
                 let now = state.origin_at_recording(id, symbol, &run.entries, was, is_replay)?;
                 Some((symbol.clone(), now))
             })
@@ -218,10 +232,6 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
             },
         );
         bindings = outcome.bindings;
-        let id = ObligationId::new(id);
-        if !before.contains_key(&id) {
-            bound.push(id);
-        }
     }
 
     write_bindings(source, &bindings)?;

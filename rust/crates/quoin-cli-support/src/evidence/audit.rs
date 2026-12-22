@@ -14,8 +14,10 @@ use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
-use quoin_finding_types::{RecordedFailure, UnbackedTest};
-use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, Obligation};
+use quoin_finding_types::{RecordedFailure, UnbackedTest, first_files};
+use quoin_quire_types::{
+    CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, UnreadableSource,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -411,8 +413,8 @@ fn drop_oversized_history(
 fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
-    let has_unreadable = !list::<String>(coverage, "unreadable_sources")?.is_empty();
-    Ok(SourceState::scanned(&matrix, &tests, has_unreadable))
+    let unread: Vec<UnreadableSource> = list(coverage, "unreadable_sources")?;
+    Ok(SourceState::scanned(&matrix, &tests, &unread))
 }
 
 /// Name the source files that Quire could not read: a test in one of them looks
@@ -420,9 +422,8 @@ fn source_state(coverage: &serde_json::Value) -> Result<SourceState, String> {
 #[implements("FR-030-AC-49")]
 #[must_use]
 pub fn unreadable_sources(coverage: &serde_json::Value) -> Option<Diagnostic> {
-    let files = list::<String>(coverage, "unreadable_sources")
-        .ok()?
-        .join(", ");
+    let files: Vec<UnreadableSource> = list(coverage, "unreadable_sources").ok()?;
+    let files = first_files(files.iter().map(|file| file.path.as_str()));
     (!files.is_empty()).then(|| Diagnostic {
         code: "source-unreadable".to_owned(),
         message: format!(
@@ -1195,7 +1196,8 @@ mod tests {
         assert_eq!(listed[0]["symbol"], "works");
     }
 
-    /// A payload names the unreadable files, and their tests are not evaluated.
+    /// A payload names the unreadable files, at most ten, and a test is not evaluated
+    /// only beside one that may hold the criterion's tag.
     #[trace("FR-030-AC-49")]
     #[test]
     fn an_unreadable_source_file_is_named_and_withdraws_nothing() {
@@ -1209,12 +1211,32 @@ mod tests {
         let (_, listed) = counted(&stored, &entries, &source, false);
         assert_eq!(listed[0]["reason"], "test-removed");
 
-        source["unreadable_sources"] = serde_json::json!(["tests/a.rs"]);
+        for (file, reason) in [
+            (
+                serde_json::json!({"path": "tests/a.rs"}),
+                "source-unreadable",
+            ),
+            (
+                serde_json::json!({"path": "tests/a.rs", "criteria": ["FR-001-AC-1"]}),
+                "source-unreadable",
+            ),
+            (
+                serde_json::json!({"path": "tests/a.rs", "criteria": ["FR-001-AC-2"]}),
+                "test-removed",
+            ),
+        ] {
+            source["unreadable_sources"] = serde_json::json!([file]);
+            let notice = unreadable_sources(&source).expect("a diagnostic");
+            assert_eq!(notice.code, "source-unreadable");
+            assert!(notice.message.ends_with(": tests/a.rs"));
+            let (_, listed) = counted(&stored, &entries, &source, false);
+            assert_eq!(listed[0]["reason"], reason, "{file}");
+        }
+
+        let files = (0..12).map(|at| serde_json::json!({"path": format!("{at}.rs")}));
+        source["unreadable_sources"] = files.collect();
         let notice = unreadable_sources(&source).expect("a diagnostic");
-        assert_eq!(notice.code, "source-unreadable");
-        assert!(notice.message.contains("tests/a.rs"));
-        let (_, listed) = counted(&stored, &entries, &source, false);
-        assert_eq!(listed[0]["reason"], "source-unreadable");
+        assert!(notice.message.ends_with(", 8.rs, 9.rs and 2 more"));
     }
 
     #[trace("FR-094-AC-3")]

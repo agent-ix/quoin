@@ -52,22 +52,24 @@ impl EvidenceLineage {
 }
 
 /// What the source said about a test when its result was recorded (FR-030-AC-47).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// A later value keeps a test from counting in more cases once it is untagged or gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum SymbolOrigin {
-    /// The test was in the source and carried the criterion's tag.
-    Tagged,
-    /// The test was in the source without the tag.
-    Untagged,
-    /// No such test was in the source, and another test carried the criterion.
-    AbsentCriterionTagged,
     /// No such test was in the source, and no test carried the criterion.
     Absent,
+    /// No such test was in the source, and another test carried the criterion.
+    AbsentCriterionTagged,
+    /// The test was in the source without the tag.
+    Untagged,
     /// The test was in the source at an earlier recording and not at this one. It
     /// never carried the criterion's tag.
     Lost,
-    /// The same for a test that once carried the tag.
+    /// The test was in the source and carried the criterion's tag.
+    Tagged,
+    /// The same as `Lost` for a test that once carried the tag.
     LostTagged,
 }
 

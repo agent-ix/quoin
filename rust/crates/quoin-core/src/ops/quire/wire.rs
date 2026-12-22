@@ -24,6 +24,7 @@ use quoin_auditor::advise::PropertyShape;
 pub use quoin_quire_types::FormalizationIdentity;
 use quoin_quire_types::{
     CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation,
+    UnreadableSource,
 };
 use serde::{Deserialize, Serialize};
 
@@ -150,7 +151,7 @@ pub struct CoveragePayload {
     /// Source files the symbol walk could not read or parse, so a test they
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unreadable_sources: Vec<String>,
+    pub unreadable_sources: Vec<UnreadableSource>,
     /// The ordered permitted values of each declared carried field, keyed by
     /// the carried name (quire-rs FR-090), omitted when empty as quire omits
     /// it. The class floors (FR-160) read the legal classes from here.
@@ -187,7 +188,7 @@ pub struct DesignMatrixPayload {
     /// Source files the symbol walk could not read or parse, so a test they
     /// hold is missing from `source_symbols` (FR-030-AC-49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unreadable_sources: Vec<String>,
+    pub unreadable_sources: Vec<UnreadableSource>,
     /// Required relations dropped while loading their declaring modules.
     /// Kept beside valid entries so partial engine results remain actionable.
     pub design_matrix_errors: Vec<serde_json::Value>,

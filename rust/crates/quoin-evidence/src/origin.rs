@@ -11,8 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_finding_types::{UnbackedReason, UnbackedTest};
-use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement};
+use quoin_finding_types::{UnbackedReason, UnbackedTest, first_files};
+use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, UnreadableSource};
 
 use crate::ids::{SuiteId, SymbolId};
 use crate::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
@@ -25,6 +25,9 @@ fn add(places: &mut Places, path: &str, test: &str) {
     files.insert(path.to_owned());
 }
 
+/// Stands for every criterion in [`SourceState::partial`].
+const EVERY: &str = "";
+
 /// What a source tree says about its tests.
 ///
 /// The default knows nothing: no test, no tag, and no complete scan.
@@ -32,11 +35,12 @@ fn add(places: &mut Places, path: &str, test: &str) {
 pub struct SourceState {
     carriers: BTreeMap<String, Places>,
     tests: Places,
-    /// The criteria whose list of carriers may be incomplete.
-    partial: BTreeSet<String>,
-    /// Whether every source file was read, or `None` when nobody walked them: a
-    /// test that is not named may still be there then.
-    all_read: Option<bool>,
+    /// Whether somebody walked the source: a test that is not named may still be
+    /// there otherwise.
+    is_walked: bool,
+    /// The criteria whose list of carriers may be incomplete, each with the unread
+    /// files that may hold its tag. [`EVERY`] stands for all of them.
+    partial: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Where a named test is.
@@ -50,13 +54,13 @@ enum Now {
 }
 
 impl SourceState {
-    /// The state of a coverage run: its matrix, every test it found, and whether
-    /// it failed to read a source file.
+    /// The state of a coverage run: its matrix, every test it found, and the
+    /// source files that it could not read.
     #[must_use]
     pub fn scanned(
         coverage_matrix: &[CoverageMatrixRequirement],
         tests: &[CoverageMatrixBinder],
-        has_unreadable: bool,
+        unread: &[UnreadableSource],
     ) -> Self {
         let mut state = Self::default();
         for criterion in coverage_matrix.iter().flat_map(|entry| &entry.criteria) {
@@ -68,7 +72,7 @@ impl SourceState {
         for test in tests {
             state.add_test(&test.path, &test.qualified_name);
         }
-        state.set_scanned(has_unreadable);
+        state.set_scanned(unread);
         state
     }
 
@@ -81,7 +85,7 @@ impl SourceState {
 
     /// State that more tests may carry a criterion than the ones named.
     pub fn set_partial(&mut self, criterion: &str) {
-        self.partial.insert(criterion.to_owned());
+        self.partial.entry(criterion.to_owned()).or_default();
     }
 
     /// Name a test, whatever it carries.
@@ -89,15 +93,30 @@ impl SourceState {
         add(&mut self.tests, path, test);
     }
 
-    /// State that every readable source file was walked, so an unnamed test is
-    /// gone unless a file could not be read.
-    pub const fn set_scanned(&mut self, has_unreadable: bool) {
-        self.all_read = Some(!has_unreadable);
+    /// State that every source file but those in `unread` was walked, so a test that
+    /// is not named is gone, unless one of them may hold the criterion's tag.
+    pub fn set_scanned(&mut self, unread: &[UnreadableSource]) {
+        self.is_walked = true;
+        for file in unread {
+            let every = || BTreeSet::from([EVERY.to_owned()]);
+            for criterion in file.criteria.clone().unwrap_or_else(every) {
+                let files = self.partial.entry(criterion).or_default();
+                files.insert(file.path.clone());
+            }
+        }
     }
 
-    /// Whether every source file was read, so a test that is not named is gone.
-    pub(crate) fn is_complete(&self) -> bool {
-        self.all_read == Some(true)
+    /// Whether every file that may hold the criterion's tag was read, so a test
+    /// that is not named is gone.
+    pub(crate) fn is_complete(&self, criterion: &str) -> bool {
+        let is_partial = |criterion| self.partial.contains_key(criterion);
+        self.is_walked && !is_partial(criterion) && !is_partial(EVERY)
+    }
+
+    /// The unread files that may hold the criterion's tag, for a reader.
+    fn unread_files(&self, criterion: &str) -> String {
+        let files = [criterion, EVERY].map(|key| self.partial.get(key));
+        first_files(files.into_iter().flatten().flatten().map(String::as_str))
     }
 
     /// Where `test` is now, given the files its results name.
@@ -114,7 +133,7 @@ impl SourceState {
         let carriers = self.carriers.get(criterion);
         if carriers.is_some_and(|carriers| named(carriers, exact)) {
             Now::Tagged
-        } else if self.all_read.is_none() {
+        } else if !self.is_walked {
             Now::NotTagged
         } else if named(&self.tests, exact) {
             Now::Untagged
@@ -147,12 +166,49 @@ impl SourceState {
             (Now::Tagged, _) | (Now::Untagged, Some(Tagged | LostTagged)) => Some(Tagged),
             (Now::Untagged, _) => Some(Untagged),
             (Now::NotTagged, _) => before,
-            (Now::Gone, _) if !self.is_complete() => before,
+            (Now::Gone, _) if !self.is_complete(criterion) => before,
             (Now::Gone, Some(Tagged | LostTagged)) => Some(LostTagged),
             (Now::Gone, Some(Untagged | Lost)) => Some(Lost),
             (Now::Gone, _) if self.carriers.contains_key(criterion) => Some(AbsentCriterionTagged),
             (Now::Gone, _) => Some(Absent),
         }
+    }
+
+    /// The origin that `stored` holds for `test` before `run` is recorded, the
+    /// strictest when several suites hold one.
+    ///
+    /// `newest` are the newest runs of the suites in `stored`. The origin of another suite is left out when it says that the
+    /// test was never in the source, or when it is that of another test of the same
+    /// name: the source holds both side by side. A stored test whose results name no
+    /// file is one that carries the criterion.
+    #[implements("FR-030-AC-47")]
+    pub(crate) fn stored_origin(
+        &self,
+        criterion: &str,
+        test: &SymbolId,
+        run: &RunRecord,
+        stored: &[Binding],
+        newest: &[RunRecord],
+    ) -> Option<SymbolOrigin> {
+        let files = |places: &Places| places.get(test.as_str()).cloned().unwrap_or_default();
+        let held = files(&self.tests);
+        let here = paths_in(&run.entries, test).unwrap_or_default();
+        let is_another_test = |suite: &SuiteId| {
+            let other = newest.iter().find(|run| run.suite == *suite);
+            let there = other.and_then(|run| paths_in(&run.entries, test));
+            let carriers = self.carriers.get(criterion);
+            let there = there.or_else(|| carriers.map(files)).unwrap_or_default();
+            !here.is_disjoint(&held) && !there.is_disjoint(&held) && here.is_disjoint(&there)
+        };
+        let stored = stored
+            .iter()
+            .filter(|it| it.obligation.as_str() == criterion);
+        let origins = stored.filter_map(|binding| {
+            let origin = *binding.origins.get(test)?;
+            let is_known = origin >= SymbolOrigin::Untagged && !is_another_test(&binding.suite);
+            (binding.suite == run.suite || is_known).then_some(origin)
+        });
+        origins.max()
     }
 
     /// Why a test does not count, or `None` when it does.
@@ -167,13 +223,13 @@ impl SourceState {
         match (origin, now) {
             (Some(Lost | LostTagged), _) => Some(UnbackedReason::AbsentWhenRecorded),
             (Some(Absent), _) | (_, Now::Tagged) | (Some(Untagged), Now::Untagged) => None,
-            (Some(Tagged), Now::NotTagged) if self.partial.contains(criterion) => {
+            (Some(Tagged), Now::NotTagged) if self.partial.contains_key(criterion) => {
                 Some(UnbackedReason::SourceUnreadable)
             }
             (Some(Tagged), Now::Untagged | Now::NotTagged) => Some(UnbackedReason::TagRemoved),
             (Some(AbsentCriterionTagged), _) if self.carriers.contains_key(criterion) => None,
             (None, Now::Untagged) => Some(UnbackedReason::OriginNotRecorded),
-            (_, Now::Untagged | Now::Gone) if self.all_read == Some(false) => {
+            (_, Now::Untagged | Now::Gone) if self.is_walked && !self.is_complete(criterion) => {
                 Some(UnbackedReason::SourceUnreadable)
             }
             (Some(Tagged | Untagged), Now::Gone) => Some(UnbackedReason::TestRemoved),
@@ -181,6 +237,12 @@ impl SourceState {
             (Some(Untagged) | None, _) => Some(UnbackedReason::OriginNotRecorded),
         }
     }
+}
+
+/// The files that `entries` name for `test`, or `None` when one names none.
+fn paths_in(entries: &[RunEntry], test: &SymbolId) -> Option<BTreeSet<String>> {
+    let paths = paths_of(entries.iter().filter(|entry| entry.symbol == *test))?;
+    Some(paths.into_iter().map(str::to_owned).collect())
 }
 
 /// The files the results of one test name, or `None` when one names none.
@@ -235,15 +297,20 @@ pub fn count(bindings: Vec<Binding>, runs: &[RunRecord], source: &SourceState) -
             let Some(reason) = source.unbacked(criterion, origin, now) else {
                 return true;
             };
-            let failed = results
-                .iter()
-                .any(|entry| matches!(entry.outcome, Outcome::Fail | Outcome::Error));
+            let number =
+                |of: &[Outcome]| results.iter().filter(|it| of.contains(&it.outcome)).count();
+            let failed = number(&[Outcome::Fail, Outcome::Error]) > 0;
+            let is_unread = reason == UnbackedReason::SourceUnreadable;
+            let unread = is_unread.then(|| source.unread_files(criterion));
+            let unread = unread.unwrap_or_default();
             counted.unbacked.push(UnbackedTest {
                 obligation: criterion.to_owned(),
                 suite: suite.to_owned(),
                 symbol: symbol.as_str().to_owned(),
                 reason,
                 failed,
+                skipped: !results.is_empty() && number(&[Outcome::Skip]) == results.len(),
+                unread,
             });
             failed
         });

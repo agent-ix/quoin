@@ -193,7 +193,7 @@ fn coverage_payload(
             .map(|entry| matrix_requirement(entry, &named))
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
-        unreadable_sources: unreadable_sources(&outcome.notices),
+        unreadable_sources: outcome.unread.clone(),
         carried_vocabulary: report.carried_vocabulary.clone(),
         formalization_identities: include_formalization_identities.then(|| {
             report
@@ -206,6 +206,22 @@ fn coverage_payload(
                 })
                 .collect()
         }),
+    }
+}
+
+/// Give each criterion in the coverage matrix `rows` its `test_case_binders`.
+#[implements("FR-030-AC-50", "FR-115-AC-32")]
+pub fn set_test_case_binders(rows: &mut [serde_json::Value], named: &TestCaseBinders) {
+    let criteria = rows.iter_mut().filter_map(|row| row.get_mut("criteria"));
+    for criterion in criteria
+        .filter_map(serde_json::Value::as_array_mut)
+        .flatten()
+    {
+        let id = criterion.get("id").and_then(serde_json::Value::as_str);
+        let tests = id.and_then(|id| named.get(id)).cloned().unwrap_or_default();
+        if let Some(criterion) = criterion.as_object_mut() {
+            criterion.insert("test_case_binders".to_owned(), serde_json::json!(tests));
+        }
     }
 }
 
@@ -227,15 +243,6 @@ fn test_case_binders(
         }
     }
     named
-}
-
-#[implements("FR-030-AC-49")]
-fn unreadable_sources(notices: &[quoin_quire::Notice]) -> Vec<String> {
-    notices
-        .iter()
-        .filter(|notice| notice.kind == quoin_quire::NoticeKind::SourceUnreadable)
-        .filter_map(|notice| notice.path.clone())
-        .collect()
 }
 
 /// Answer a `quire.design_matrix` over the same request as `quire.coverage`.
@@ -278,18 +285,7 @@ pub fn design_matrix(
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| CoreError::new(CoreErrorCode::Io, error.to_string()))?;
-    for criterion in coverage_matrix
-        .iter_mut()
-        .filter_map(|entry| entry.get_mut("criteria")?.as_array_mut())
-        .flatten()
-    {
-        let id = criterion.get("id").and_then(serde_json::Value::as_str);
-        let tests = id.and_then(|id| named.get(id)).cloned();
-        if let Some(criterion) = criterion.as_object_mut() {
-            let tests = serde_json::json!(tests.unwrap_or_default());
-            criterion.insert("test_case_binders".to_owned(), tests);
-        }
-    }
+    set_test_case_binders(&mut coverage_matrix, &named);
     let design_matrix_errors = outcome
         .design_matrix
         .errors
@@ -309,7 +305,7 @@ pub fn design_matrix(
         diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
         coverage_matrix,
         source_symbols: outcome.source_symbols,
-        unreadable_sources: unreadable_sources(&outcome.notices),
+        unreadable_sources: outcome.unread,
         design_matrix_errors,
         parented_target_groups,
         carried_vocabulary: outcome.report.carried_vocabulary,

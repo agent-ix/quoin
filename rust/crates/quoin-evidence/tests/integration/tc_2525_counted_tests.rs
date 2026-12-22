@@ -18,10 +18,10 @@ use quoin_evidence::origin::{SourceState, count};
 use quoin_evidence::record::{
     RecordRequest, record_run_with_analysis_projection, record_run_with_coverage_matrix,
 };
-use quoin_evidence::store::read_bindings;
+use quoin_evidence::store::{read_bindings, write_bindings};
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{MemoryEvidence, ObligationId, SuiteId, SymbolId};
-use quoin_quire_types::Obligation;
+use quoin_quire_types::{Obligation, UnreadableSource};
 use serde_json::json;
 
 const SPEC: &str = include_str!("../../../../../spec/functional/FR-030-evidence-store.md");
@@ -63,7 +63,16 @@ fn origin(name: &str) -> Option<SymbolOrigin> {
     (name != "nothing").then(|| serde_json::from_value(json!(name)).expect("an origin"))
 }
 
-fn source(now: &str, elsewhere: &str, has_unreadable: bool) -> SourceState {
+/// An unread file that holds the ids of `criteria`, or every id.
+fn unread(path: &str, criteria: Option<&[&str]>) -> UnreadableSource {
+    UnreadableSource {
+        path: path.to_owned(),
+        criteria: criteria.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
+    }
+}
+
+/// `is_unread` says that an unread file holds the criterion's id.
+fn source(now: &str, elsewhere: &str, is_unread: bool) -> SourceState {
     let mut state = SourceState::default();
     match now {
         "tagged" => state.add_carrier(ID, HERE, "works"),
@@ -73,7 +82,9 @@ fn source(now: &str, elsewhere: &str, has_unreadable: bool) -> SourceState {
     if elsewhere == "yes" {
         state.add_carrier(ID, HERE, "other");
     }
-    state.set_scanned(has_unreadable);
+    let held = [ID];
+    let ids: &[&str] = if is_unread { &held } else { &["FR-002-AC-1"] };
+    state.set_scanned(&[unread("tests/unread.rs", Some(ids))]);
     state
 }
 
@@ -205,7 +216,7 @@ fn a_moved_test_counts_and_a_namesake_does_not_stand_in() {
 
     let mut moved = SourceState::default();
     moved.add_carrier(ID, "tests/b.rs", "works");
-    moved.set_scanned(false);
+    moved.set_scanned(&[]);
     assert_eq!(verdict(bound(tagged), &runs, &moved), (true, None));
 
     let mut namesake = moved;
@@ -362,7 +373,7 @@ fn a_partly_recorded_suite_loses_the_withdrawn_test_only() {
 }
 
 /// A run older than the suite's newest removes nothing, and neither does one
-/// recorded beside an unreadable file.
+/// recorded beside an unread file that holds the criterion's id.
 #[trace("FR-030-AC-46", "FR-030-AC-49")]
 #[test]
 fn an_older_run_and_an_unreadable_file_remove_nothing() {
@@ -536,4 +547,189 @@ fn an_analysis_recording_stores_origins() {
     .expect("the pair is recorded");
     let origin = Some(SymbolOrigin::AbsentCriterionTagged);
     assert_eq!(stored(&store)["consistency"], origin);
+}
+
+/// Record a pass of `works` in `suite` as run `second`, with the file it names.
+fn record_in(
+    store: &mut MemoryEvidence,
+    (suite, second): (&str, u32),
+    path: Option<&str>,
+    state: &SourceState,
+) -> Option<SymbolOrigin> {
+    let mut request = request(second, &[("works", Outcome::Pass)]);
+    request.suite = SuiteId::new(suite);
+    for entry in &mut request.entries {
+        entry.path = path.map(str::to_owned);
+    }
+    record_run_with_coverage_matrix(store, &request, &[obligation()], &[], state)
+        .expect("the run is recorded");
+    let bindings = read_bindings(store).expect("the store reads").bindings;
+    let own = bindings.iter().find(|it| it.suite.as_str() == suite);
+    own.and_then(|it| it.origins.get(&SymbolId::new("works")).copied())
+}
+
+/// A second suite gets the origin that follows from the strictest stored one, and
+/// one that was never in the source says nothing for another suite.
+#[trace("FR-030-AC-47")]
+#[test]
+fn a_recording_looks_up_the_stored_origin_in_every_suite() {
+    use SymbolOrigin::{Absent, AbsentCriterionTagged, Lost, LostTagged, Tagged, Untagged};
+    let untagged = source("untagged", "no", false);
+    let gone = source("gone", "no", false);
+    for (first, when_untagged, when_gone) in [
+        (Some(Tagged), Tagged, LostTagged),
+        (Some(LostTagged), Tagged, LostTagged),
+        (Some(Untagged), Untagged, Lost),
+        (Some(Lost), Untagged, Lost),
+        (Some(AbsentCriterionTagged), Untagged, Absent),
+        (Some(Absent), Untagged, Absent),
+        (None, Untagged, Absent),
+    ] {
+        for (state, expected) in [(&untagged, when_untagged), (&gone, when_gone)] {
+            let mut store = MemoryEvidence::new();
+            write_bindings(&mut store, &[bound(first)]).expect("the store is written");
+            let origin = record_in(&mut store, ("SUITE-2", 2), None, state);
+            assert_eq!(origin, Some(expected), "{first:?}");
+        }
+    }
+
+    // Beside an unread file that holds the id, the origin stays as it was, but one
+    // that was never in the source is not taken from another suite.
+    let hidden = source("gone", "no", true);
+    for (first, expected) in [
+        (Some(Tagged), Some(Tagged)),
+        (Some(Untagged), Some(Untagged)),
+        (Some(AbsentCriterionTagged), None),
+        (Some(Absent), None),
+        (None, None),
+    ] {
+        let mut store = MemoryEvidence::new();
+        write_bindings(&mut store, &[bound(first)]).expect("the store is written");
+        let origin = record_in(&mut store, ("SUITE-2", 2), None, &hidden);
+        assert_eq!(origin, expected, "{first:?}");
+    }
+
+    // The strictest of three, and the suite's own when no other is stricter.
+    let mut store = MemoryEvidence::new();
+    let mut third = bound(Some(Tagged));
+    third.suite = SuiteId::new("SUITE-3");
+    write_bindings(&mut store, &[bound(Some(Untagged)), third]).expect("the store is written");
+    let origin = record_in(&mut store, (SUITE, 2), None, &gone);
+    assert_eq!(origin, Some(LostTagged));
+
+    // A stored run of the first suite, recorded again, does not ask the second.
+    let mut store = MemoryEvidence::new();
+    let first = record_in(&mut store, (SUITE, 1), None, &untagged);
+    let tagged = source("tagged", "no", false);
+    assert_eq!(
+        record_in(&mut store, ("SUITE-2", 2), None, &tagged),
+        Some(Tagged)
+    );
+    let again = record_in(&mut store, (SUITE, 1), None, &untagged);
+    assert_eq!((first, again), (Some(Untagged), Some(Untagged)));
+}
+
+/// Two tests of one name stay apart while the source holds both and the files are
+/// known. Otherwise they count as one, which is the stricter answer.
+#[trace("FR-030-AC-47")]
+#[test]
+fn the_stored_origin_of_a_namesake_in_another_file_does_not_apply() {
+    use SymbolOrigin::{Tagged, Untagged};
+    const THERE: &str = "tests/b.rs";
+    let both = |carrier: Option<&str>| {
+        let mut state = SourceState::default();
+        state.add_test(HERE, "works");
+        state.add_test(THERE, "works");
+        if let Some(path) = carrier {
+            state.add_carrier(ID, path, "works");
+        }
+        state.set_scanned(&[]);
+        state
+    };
+    let mut moved = SourceState::default();
+    moved.add_test(THERE, "works");
+    moved.set_scanned(&[]);
+    for (label, first, second, now, expected) in [
+        (
+            "both name a file",
+            Some(HERE),
+            Some(THERE),
+            both(None),
+            Untagged,
+        ),
+        ("the same file", Some(HERE), Some(HERE), both(None), Tagged),
+        (
+            "only the result, the tag is there",
+            None,
+            Some(THERE),
+            both(Some(HERE)),
+            Untagged,
+        ),
+        (
+            "only the result, the tag is gone",
+            None,
+            Some(THERE),
+            both(None),
+            Tagged,
+        ),
+        ("only the stored one", Some(HERE), None, both(None), Tagged),
+        ("neither", None, None, both(None), Tagged),
+        (
+            "the first file is gone",
+            Some(HERE),
+            Some(THERE),
+            moved,
+            Tagged,
+        ),
+    ] {
+        let mut store = MemoryEvidence::new();
+        let at_first = both(Some(HERE));
+        assert_eq!(
+            record_in(&mut store, (SUITE, 1), first, &at_first),
+            Some(Tagged)
+        );
+        let origin = record_in(&mut store, ("SUITE-2", 2), second, &now);
+        assert_eq!(origin, Some(expected), "{label}");
+    }
+}
+
+/// An unread file matters for the criteria whose id it holds, or for all when its
+/// bytes say nothing. The listed test names at most ten files, and the number left.
+#[trace("FR-030-AC-46", "FR-030-AC-49", "FR-032-AC-32")]
+#[test]
+fn an_unread_file_matters_for_the_criteria_it_may_hold() {
+    let files = |count: usize, criteria: Option<&[&str]>| -> Vec<UnreadableSource> {
+        let names = (1..=count).map(|at| format!("tests/{at:02}.rs"));
+        names.map(|name| unread(&name, criteria)).collect()
+    };
+    let ten = "tests/01.rs, tests/02.rs, tests/03.rs, tests/04.rs, tests/05.rs, \
+               tests/06.rs, tests/07.rs, tests/08.rs, tests/09.rs, tests/10.rs";
+    for (unread, named) in [
+        (files(30, Some(&["FR-001-AC-12", "FR-002-AC-1"])), None),
+        (
+            files(1, Some(&[ID, "FR-002-AC-1"])),
+            Some("tests/01.rs".to_owned()),
+        ),
+        (files(1, None), Some("tests/01.rs".to_owned())),
+        (files(10, Some(&[ID])), Some(ten.to_owned())),
+        (files(13, None), Some(format!("{ten} and 3 more"))),
+    ] {
+        let mut state = SourceState::default();
+        state.set_scanned(&unread);
+        let runs = [run(vec![RunEntry::new("works", Outcome::Pass)])];
+        let counted = count(vec![bound(Some(SymbolOrigin::Tagged))], &runs, &state);
+        let listed = &counted.unbacked[0];
+        assert_eq!(listed.unread, named.clone().unwrap_or_default());
+        let text = listed.to_string();
+        match named {
+            None => assert!(
+                text.contains("is withdrawn: the test is no longer"),
+                "{text}"
+            ),
+            Some(files) => {
+                let end = format!("({files}); make each file readable or exclude it");
+                assert!(text.ends_with(&end), "{text}");
+            }
+        }
+    }
 }

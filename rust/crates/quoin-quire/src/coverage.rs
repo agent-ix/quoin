@@ -20,12 +20,12 @@
 
 use crate::error::{Error, Result};
 use crate::ids::{DOCUMENT_ROOT_DIR, ScopeRoot};
-use crate::modules::{ModuleSelection, Notice, NoticeKind};
+use crate::modules::{ModuleSelection, Notice, NoticeKind, unreadable_sources};
 use ix_trace_rs::implements;
 pub use quire_rs::symbols::lean_bindings::{
     LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
 };
-use quoin_quire_types::CoverageMatrixBinder;
+use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,8 @@ pub struct Outcome {
     pub source_symbols: Vec<CoverageMatrixBinder>,
     /// Each trace id that a source test carries, beside that test.
     pub test_claims: Vec<(String, CoverageMatrixBinder)>,
+    /// The source files the walk could not read.
+    pub unread: Vec<UnreadableSource>,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -99,6 +101,7 @@ pub(crate) fn compute_with_spec_loader(
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
+    let unread = unreadable_sources(&request.scope, &notices, &report.obligations);
     let documents = if include_documents {
         snapshot_from_spec(&spec)
     } else {
@@ -109,6 +112,7 @@ pub(crate) fn compute_with_spec_loader(
         notices,
         source_symbols,
         test_claims,
+        unread,
         documents,
     })
 }

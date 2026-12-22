@@ -122,6 +122,7 @@ impl QuireHost for FakeEngine {
             }],
             source_symbols: Vec::new(),
             test_claims: Vec::new(),
+            unread: Vec::new(),
             documents: Vec::new(),
         })
     }
@@ -145,6 +146,7 @@ impl QuireHost for FakeEngine {
                 notices: Vec::new(),
                 source_symbols: Vec::new(),
                 test_claims: Vec::new(),
+                unread: Vec::new(),
                 documents: self.snapshot.clone(),
             },
             properties: quoin_quire::properties::Outcome {
@@ -203,6 +205,7 @@ impl QuireHost for FakeEngine {
             notices: Vec::new(),
             source_symbols: Vec::new(),
             test_claims: Vec::new(),
+            unread: Vec::new(),
         })
     }
 

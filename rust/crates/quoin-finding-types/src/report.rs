@@ -83,7 +83,9 @@ impl UnbackedReason {
             Self::OriginNotRecorded => "the store does not say whether the test was in the source",
             Self::CriterionUntagged => "the test was never in the source and no test has the tag",
             Self::AbsentWhenRecorded => "the test left the source before its result was recorded",
-            Self::SourceUnreadable => "the test was not found and a source file could not be read",
+            Self::SourceUnreadable => {
+                "the test was not found and an unread file may hold the criterion's tag"
+            }
         }
     }
 }
@@ -103,6 +105,13 @@ pub struct UnbackedTest {
     /// Whether it failed in the newest run of its suite. A failed test stays in
     /// its binding, so that failure is still reported.
     pub failed: bool,
+    /// Whether the newest run of its suite reports it, and only as skipped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
+    /// The unread files that may hold the criterion's tag, for
+    /// [`UnbackedReason::SourceUnreadable`]: at most ten, then the number left.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unread: String,
 }
 
 impl UnbackedTest {
@@ -122,19 +131,36 @@ impl std::fmt::Display for UnbackedTest {
         } else {
             "is not evaluated"
         };
-        // A new run settles what the store does not know. It does not make a
-        // file readable, and it says nothing about a test that is withdrawn.
+        let unread = format!(" ({}); make each file readable or exclude it", self.unread);
+        // A new pass settles what the store does not know. It says nothing about a
+        // test that is withdrawn.
         let remedy = match self.reason {
+            UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged
+                if self.skipped =>
+            {
+                "; the newest run skipped it, so it needs a run in which it passes"
+            }
             UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged => {
                 "; run the suite again and record it"
             }
             UnbackedReason::AbsentWhenRecorded => {
                 "; record a run without it, or give it the tag and a name that is in the source"
             }
+            UnbackedReason::SourceUnreadable => &unread,
             _ => "",
         };
         let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());
         write!(formatter, "{suite}:{symbol} {state}: {reason}{remedy}")
+    }
+}
+
+/// The first ten of `files`, then the number of the others.
+#[must_use]
+pub fn first_files<'a>(mut files: impl Iterator<Item = &'a str>) -> String {
+    let named = files.by_ref().take(10).collect::<Vec<_>>().join(", ");
+    match files.count() {
+        0 => named,
+        left => format!("{named} and {left} more"),
     }
 }
 

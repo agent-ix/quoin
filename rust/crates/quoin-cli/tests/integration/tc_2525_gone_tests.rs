@@ -38,7 +38,9 @@ const LOST: &str = "SUITE-1:works is not evaluated: the test left the source bef
 const LOST_REMEDY: &str =
     "; record a run without it, or give it the tag and a name that is in the source";
 const NOT_RECORDED: &str = "SUITE-1:works is not evaluated: the store does not say";
-const UNREADABLE: &str = "SUITE-1:works is not evaluated: the test was not found and";
+const UNREADABLE: &str = "SUITE-1:works is not evaluated: the test was not found and an unread file may hold the criterion's tag (tests/a.rs); make each file readable or exclude it";
+const UNREADABLE_STRAY: &str = "SUITE-1:works is not evaluated: the test was not found and an unread file may hold the criterion's tag (tests/stray.rs);";
+const SKIPPED: &str = "SUITE-1:works[case-1] is not evaluated: the store does not say whether the test was in the source; the newest run skipped it, so it needs a run in which it passes";
 const FAILED_WITHOUT_TAG: &str = "SUITE-1:works failed and stays until its suite is recorded";
 const BOUND: &str = "bound by SUITE-1 (run 2026-12-22T00:00:01Z)";
 const BOUND_BY_2: &str = "bound by SUITE-1 (run 2026-12-22T00:00:02Z)";
@@ -56,8 +58,15 @@ enum Step {
     Move,
     /// `tests/a.rs` is deleted.
     Delete,
-    /// `tests/a.rs` is not UTF-8.
+    /// `tests/a.rs` keeps its text and is not UTF-8 any more.
     Garble,
+    /// `tests/stray.rs` holds these bytes. `inspect-mocks` refuses a tree with such
+    /// a file, so a story records its suite once before.
+    Stray(&'static [u8]),
+    /// `tests/b.rs` holds this text.
+    Twin(&'static str),
+    /// `works` passes in this suite at this second, with this file in its result.
+    PassIn(&'static str, u32, &'static str),
     /// The suite is recorded at this second with these results, each of which
     /// names the criterion.
     Record(u32, &'static [(&'static str, &'static str)]),
@@ -71,13 +80,21 @@ enum Step {
     ForgetOrigins,
 }
 use Step::{
-    Delete, ForgetOrigins, Garble, Move, Other, Record, RecordBare, RecordCase, Row, Source,
+    Delete, ForgetOrigins, Garble, Move, Other, PassIn, Record, RecordBare, RecordCase, Row,
+    Source, Stray, Twin,
 };
 
 const PASS: &[(&str, &str)] = &[("works", "pass")];
 const FAIL: &[(&str, &str)] = &[("works", "fail")];
 const OTHER_PASS: &[(&str, &str)] = &[("other", "pass")];
 const UNRELATED: &[(&str, &str)] = &[("unrelated", "skip")];
+/// A name that no test in the source has, as a parameterised test reports it.
+const GENERATED: &[(&str, &str)] = &[("works[case-1]", "pass")];
+const GENERATED_SKIP: &[(&str, &str)] = &[("works[case-1]", "skip")];
+/// Not UTF-8, and with the id of another criterion only.
+const NO_ID: &[u8] = b"#[trace(\"FR-001-AC-12\")]\nfn stray() {} // \xff\n";
+/// The start of a file in UTF-16.
+const UTF_16: &[u8] = b"\xff\xfef\0n\0 \0s\0";
 
 struct Story {
     name: &'static str,
@@ -265,7 +282,7 @@ const STORIES: &[Story] = &[
     },
     Story {
         name: "recorded while its file could not be read, then renamed",
-        steps: &[Garble, Record(1, PASS), Source(RENAMED)],
+        steps: &[Source(TAGGED), Garble, Record(1, PASS), Source(RENAMED)],
         status: "undischarged",
         detail: NOT_RECORDED,
     },
@@ -432,6 +449,155 @@ const STORIES: &[Story] = &[
         status: "bound",
         detail: BOUND_BY_2,
     },
+    Story {
+        name: "tag removed, old results recorded under another suite",
+        steps: &[
+            Source(TAGGED),
+            Record(1, PASS),
+            Source(UNTAGGED),
+            Other(2, PASS),
+        ],
+        status: "undischarged",
+        detail: "SUITE-2:works is withdrawn: the test no longer carries",
+    },
+    Story {
+        name: "deleted, old results recorded under another suite",
+        steps: &[Source(TAGGED), Record(1, PASS), Delete, Other(2, PASS)],
+        status: "undischarged",
+        detail: "SUITE-2:works is not evaluated: the test left the source before its result",
+    },
+    Story {
+        name: "a second suite runs the same tagged test",
+        steps: &[Source(TAGGED), Record(1, PASS), Other(2, PASS)],
+        status: "bound",
+        detail: "bound by SUITE-2 (run 2026-12-22T00:00:02Z)",
+    },
+    Story {
+        name: "tag removed, another test of the same name in another file",
+        steps: &[
+            Source(TAGGED),
+            Twin(UNTAGGED),
+            PassIn("SUITE-1", 1, "tests/a.rs"),
+            Source(UNTAGGED),
+            PassIn("SUITE-2", 2, "tests/b.rs"),
+        ],
+        status: "bound",
+        detail: "bound by SUITE-2 (run 2026-12-22T00:00:02Z)",
+    },
+    Story {
+        name: "tag removed, two tests of the same name and no file in the results",
+        steps: &[
+            Source(TAGGED),
+            Twin(UNTAGGED),
+            Record(1, PASS),
+            Source(UNTAGGED),
+            Other(2, PASS),
+        ],
+        status: "undischarged",
+        detail: "SUITE-2:works is withdrawn: the test no longer carries",
+    },
+    Story {
+        name: "an unrelated file cannot be read, generated name",
+        steps: &[
+            Source(RENAMED),
+            RecordBare(1, UNRELATED),
+            Stray(NO_ID),
+            Record(2, GENERATED),
+        ],
+        status: "bound",
+        detail: BOUND_BY_2,
+    },
+    Story {
+        name: "an unrelated file cannot be read, generated name, no tag",
+        steps: &[
+            Source(UNTAGGED),
+            RecordBare(1, UNRELATED),
+            Stray(NO_ID),
+            Record(2, GENERATED),
+        ],
+        status: "bound",
+        detail: BOUND_BY_2,
+    },
+    Story {
+        name: "an unrelated file cannot be read, old store recorded once more",
+        steps: &[
+            Source(TAGGED),
+            Record(1, GENERATED),
+            ForgetOrigins,
+            Stray(NO_ID),
+            Record(2, GENERATED),
+        ],
+        status: "bound",
+        detail: BOUND_BY_2,
+    },
+    Story {
+        name: "deleted, while an unrelated file cannot be read",
+        steps: &[Source(TAGGED), Record(1, PASS), Stray(NO_ID), Delete],
+        status: "undischarged",
+        detail: TEST_REMOVED,
+    },
+    Story {
+        name: "deleted, while a file in UTF-16 cannot be read",
+        steps: &[Source(TAGGED), Record(1, PASS), Stray(UTF_16), Delete],
+        status: "undischarged",
+        detail: UNREADABLE_STRAY,
+    },
+    Story {
+        name: "the file with the tag cannot be read, then it can",
+        steps: &[Source(TAGGED), Record(1, PASS), Garble, Source(TAGGED)],
+        status: "bound",
+        detail: BOUND,
+    },
+    Story {
+        name: "the file with the test case tag cannot be read",
+        steps: &[
+            Row(CASE_ROW),
+            Source(CASE_TAGGED),
+            RecordCase(1, PASS),
+            Garble,
+        ],
+        status: "undischarged",
+        detail: UNREADABLE,
+    },
+    Story {
+        name: "tag removed, and the file cannot be read any more",
+        steps: &[Source(TAGGED), Record(1, PASS), Source(UNTAGGED), Garble],
+        status: "undischarged",
+        detail: TEST_REMOVED,
+    },
+    Story {
+        name: "generated name, skipped in each run",
+        steps: &[
+            Source(TAGGED),
+            Record(1, GENERATED_SKIP),
+            Record(2, GENERATED_SKIP),
+        ],
+        status: "undischarged",
+        detail: SKIPPED,
+    },
+    Story {
+        name: "old store, generated name, skipped in the new run",
+        steps: &[
+            Source(TAGGED),
+            Record(1, GENERATED),
+            ForgetOrigins,
+            Record(2, GENERATED_SKIP),
+        ],
+        status: "undischarged",
+        detail: SKIPPED,
+    },
+    Story {
+        name: "old store, generated name, skipped and then passing",
+        steps: &[
+            Source(TAGGED),
+            Record(1, GENERATED),
+            ForgetOrigins,
+            Record(2, GENERATED_SKIP),
+            Record(3, GENERATED),
+        ],
+        status: "bound",
+        detail: BOUND_BY_3,
+    },
 ];
 
 /// Record `results`, each of which names `ids`.
@@ -455,7 +621,20 @@ fn play(steps: &[Step]) -> Fixture {
             Source(text) => fs::write(&file, text).unwrap(),
             Move => fs::rename(&file, tests.join("b.rs")).unwrap(),
             Delete => fs::remove_file(&file).unwrap(),
-            Garble => fs::write(&file, b"fn works() {} // \xff\xfe\n").unwrap(),
+            Garble => {
+                let text = fs::read(&file).unwrap();
+                fs::write(&file, [&text[..], b"// \xff\xfe\n"].concat()).unwrap();
+            }
+            Stray(bytes) => fs::write(tests.join("stray.rs"), bytes).unwrap(),
+            Twin(text) => fs::write(tests.join("b.rs"), text).unwrap(),
+            PassIn(suite, second, path) => {
+                let entry = json!({
+                    "symbol": "works", "outcome": "pass", "traceIds": [ID], "path": path
+                });
+                let results = json!({ "entries": [entry] }).to_string();
+                fixture.record(suite, *second, ["entries", "t 1.0.0"], &results, &[]);
+                fixture.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
+            }
             Record(second, results) => record(&fixture, "SUITE-1", *second, &[ID], results),
             RecordCase(second, results) => {
                 record(&fixture, "SUITE-1", *second, &["TC-001"], results);
@@ -502,6 +681,7 @@ fn matrix(fixture: &Fixture) -> (Value, String) {
 #[trace(
     "FR-030-AC-46",
     "FR-030-AC-47",
+    "FR-030-AC-49",
     "FR-030-AC-50",
     "FR-032-AC-32",
     "FR-032-AC-33",

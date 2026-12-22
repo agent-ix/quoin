@@ -911,6 +911,8 @@ fn a_test_that_is_not_evaluated_does_not_satisfy_a_required_method() {
             symbol: "unit::t".to_owned(),
             reason,
             failed: false,
+            skipped: false,
+            unread: String::new(),
         }];
         let out = report(&input);
         let found = of_kind(&out, "class-method-missing");

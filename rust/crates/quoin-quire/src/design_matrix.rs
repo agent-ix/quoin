@@ -22,6 +22,8 @@ pub struct Outcome {
     pub source_symbols: Vec<quoin_quire_types::CoverageMatrixBinder>,
     /// Each trace id that a source test carries, beside that test.
     pub test_claims: Vec<(String, quoin_quire_types::CoverageMatrixBinder)>,
+    /// The source files the walk could not read.
+    pub unread: Vec<quoin_quire_types::UnreadableSource>,
 }
 
 /// Compute the coverage and design matrices from one corpus walk.
@@ -56,7 +58,9 @@ fn compute_with_spec_loader(
         &walked.registry,
         &report,
     )?;
+    let (scope, rows) = (&request.scope, &report.obligations);
     Ok(Outcome {
+        unread: crate::modules::unreadable_sources(scope, &walked.notices, rows),
         report,
         design_matrix,
         notices: walked.notices,

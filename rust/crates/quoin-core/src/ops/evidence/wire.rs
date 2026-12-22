@@ -384,7 +384,7 @@ pub struct RecordRequest {
     pub source_symbols: Option<Vec<quoin_quire_types::CoverageMatrixBinder>>,
     /// The source files that coverage run could not read.
     #[serde(default)]
-    pub unreadable_sources: Vec<String>,
+    pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
 }
 
 /// The payload `evidence.record` writes to stdout.

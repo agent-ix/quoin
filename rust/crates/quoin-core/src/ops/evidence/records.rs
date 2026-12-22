@@ -34,6 +34,7 @@ use quoin_evidence::types::{
     Binding, FindingRecord, MockInspectionRecord, STORE_SCHEMA_VERSION, TrustDecision,
 };
 use quoin_evidence::{ObligationId, SuiteId};
+use quoin_quire_types::UnreadableSource;
 
 use crate::capabilities::{Capabilities, EvidenceHost};
 use crate::error::{CoreError, CoreErrorCode};
@@ -457,11 +458,13 @@ fn record_entries(
             }
         }
     }
-    let state = SourceState::scanned(
-        &request.coverage_matrix,
-        request.source_symbols.as_deref().unwrap_or_default(),
-        request.source_symbols.is_none() || !request.unreadable_sources.is_empty(),
-    );
+    let tests = request.source_symbols.as_deref().unwrap_or_default();
+    let unread = &request.unreadable_sources;
+    let mut state = SourceState::scanned(&request.coverage_matrix, tests, unread);
+    if request.source_symbols.is_none() {
+        // A caller that did not look knows as little as one that could read no file.
+        state.set_scanned(&[UnreadableSource::default()]);
+    }
     let root = host.store_root(Path::new(&request.repo));
     host.with_store(Path::new(&request.repo), &mut |source| {
         let store_request = StoreRecordRequest {

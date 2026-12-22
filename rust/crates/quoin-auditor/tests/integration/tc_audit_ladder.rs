@@ -1052,6 +1052,8 @@ fn unbacked(symbol: &str, reason: UnbackedReason) -> UnbackedTest {
         symbol: symbol.to_owned(),
         reason,
         failed: false,
+        skipped: false,
+        unread: String::new(),
     }
 }
 

@@ -14,9 +14,11 @@ use std::collections::BTreeMap;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
+use quoin_core::ops::quire::set_test_case_binders;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 use quoin_evidence::qualify::{Cause, Premise, RetainedRun};
 use quoin_finding_types::UnbackedTest;
+use quoin_quire_types::CoverageMatrixRequirement;
 
 use crate::core_runtime::{Failure, invoke};
 use crate::evidence::audit::{
@@ -197,8 +199,14 @@ fn build_with_limit(
         request.insert("coverage".to_owned(), coverage.clone());
     }
     // Display the design rows from the same Quire result as the analysis items.
+    // Its rows have no test case members, so those of the coverage run are added.
     let mut design = analysis.design;
-    copy_test_case_binders(&mut design, &audited.coverage);
+    let found: Vec<CoverageMatrixRequirement> = list(&audited.coverage, "coverage_matrix")?;
+    let found = found.into_iter().flat_map(|row| row.criteria);
+    let named = found.filter_map(|criterion| Some((criterion.id, criterion.test_case_binders?)));
+    if let Some(rows) = design.as_array_mut() {
+        set_test_case_binders(rows, &named.collect());
+    }
     request.insert("design_coverage".to_owned(), design);
     request.insert(
         "parented_target_groups".to_owned(),
@@ -245,35 +253,6 @@ fn build_with_limit(
         audit_diagnostics: diagnostics,
         unbacked_tests: list(&audited.store_inputs, "unbacked_tests")?,
     }))
-}
-
-/// Give each criterion in `rows` the `test_case_binders` that the coverage run
-/// found for it. The analysis computes its rows without them.
-#[implements("FR-115-AC-32")]
-fn copy_test_case_binders(rows: &mut serde_json::Value, coverage: &serde_json::Value) {
-    let rows_of = |value: &serde_json::Value| value.as_array().cloned().unwrap_or_default();
-    let criteria = coverage.get("coverage_matrix").map(rows_of);
-    let found: BTreeMap<String, serde_json::Value> = criteria
-        .iter()
-        .flatten()
-        .filter_map(|row| row.get("criteria").map(rows_of))
-        .flatten()
-        .filter_map(|criterion| {
-            let id = criterion.get("id")?.as_str()?.to_owned();
-            Some((id, criterion.get("test_case_binders")?.clone()))
-        })
-        .collect();
-    let rows = rows.as_array_mut().into_iter().flatten();
-    for criterion in rows
-        .filter_map(|row| row.get_mut("criteria")?.as_array_mut())
-        .flatten()
-    {
-        let id = criterion.get("id").and_then(serde_json::Value::as_str);
-        let tests = id.and_then(|id| found.get(id)).cloned();
-        if let (Some(criterion), Some(tests)) = (criterion.as_object_mut(), tests) {
-            criterion.insert("test_case_binders".to_owned(), tests);
-        }
-    }
 }
 
 /// Keep only the documents below `<repo>/spec` in what `matrix.build` is

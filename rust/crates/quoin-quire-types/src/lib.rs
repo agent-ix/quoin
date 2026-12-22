@@ -66,6 +66,8 @@ pub use clauses::{
     OutputPolicy, SetPolicy,
 };
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 /// One obligation, as quoin reads it off `quire coverage --json`.
@@ -362,6 +364,20 @@ pub struct CoverageMatrixBinder {
     /// as quire does.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignored: bool,
+}
+
+/// A source file that the symbol walk could not read or parse.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UnreadableSource {
+    /// Repo-relative, `/`-separated.
+    pub path: String,
+    /// The criteria whose tag the file may hold, because its bytes hold the id of
+    /// the criterion or of a test case in its row. Absent when the bytes are not
+    /// plain text or could not be had: the file may hold any tag then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criteria: Option<BTreeSet<String>>,
 }
 
 #[expect(
