@@ -101,8 +101,9 @@ element whose authored `name` is the supplier name. A package's declared
 licence is read from its `hasDeclaredLicense` relationship to a licensing
 element. Unresolved identities are not invented, and missing optional values
 remain absent. The resulting components have the same shape as the matching
-SPDX 2.3 packages, so the run adapter and SOUP promoter continue using this
-single reader. Every graph element must have a unique SPDX identifier; a
+SPDX 2.3 packages in the run adapter. Dossier v0.1.0 uses Quoin v0.46.0 for
+SOUP promotion and accepts CycloneDX and SPDX 2.3 there. Every graph element
+must have a unique SPDX identifier. A
 missing or duplicate identifier refuses the document. A `suppliedBy` target
 that does not resolve to an Agent, Person, Organization or SoftwareAgent
 contributes no supplier. Person, Organization and SoftwareAgent are concrete

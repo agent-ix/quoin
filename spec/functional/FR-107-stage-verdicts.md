@@ -84,7 +84,7 @@ collections the report is already built from.
 ## Dependencies
 
 - FR-044 defines the plan-governed store and the report this extends.
-- FR-045 defines the portfolio view this extends.
+- [FR-045](ix://agent-ix/dossier/FR-045) defines the portfolio view this extends.
 - engineering-assurance FR-020 owns the `objective` block's schema and type.
 - engineering-assurance FR-021 owns `decision_rule`'s schema, type and
   evaluation (`DecisionRule::holds`), which AC-7 and AC-8 apply.

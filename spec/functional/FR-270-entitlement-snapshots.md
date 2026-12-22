@@ -128,4 +128,4 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 
 - [Operational control evidence use case](../usecase/US-016-assess-operational-controls.md)
 - [FR-268 effective access and delegated administration](./FR-268-effective-access.md)
-- [FR-248 customer workflow engine boundary](ix://agent-ix/dossier/FR-248)
+- [FR-248](ix://agent-ix/dossier/FR-248) defines the customer workflow engine boundary.

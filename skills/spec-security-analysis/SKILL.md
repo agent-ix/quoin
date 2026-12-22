@@ -11,7 +11,7 @@ Analyze a component's specification and implementation to generate security comp
 
 Install Dossier for source-profile evaluation. Quoin supplies the authoring
 catalog for the resulting control records. See the
-[v0.47.0 migration note](../../docs/release-notes/v0.47.0.md).
+[v0.47.0 migration note](https://github.com/agent-ix/quoin/blob/main/docs/release-notes/v0.47.0.md).
 
 ## Sources
 

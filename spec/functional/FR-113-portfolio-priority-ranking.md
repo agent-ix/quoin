@@ -123,7 +123,7 @@ requirement's tests trace against directly.
 
 ## Dependencies
 
-- FR-045 defines the portfolio view this extends, and the boundary ("no cross-
+- [FR-045](ix://agent-ix/dossier/FR-045) defines the portfolio view this extends, and the boundary ("no cross-
   repository aggregate, no quality verdict") this requirement's advisory ranking
   stays inside.
 - FR-107 defines the stage-verdict machinery this reuses "usable evidence" from, and

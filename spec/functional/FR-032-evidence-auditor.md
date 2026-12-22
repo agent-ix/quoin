@@ -138,7 +138,7 @@ different from the answer being yes.
 > binding hash it compared (FR-030 CR note). FR-032-AC-2 and TC-138 are withdrawn;
 > FR-032-AC-1 and FR-032-AC-8 lose their hash clauses, and the `suspect-link`
 > finding kind, its `evidence_suspect` receipt reason (FR-065) and the
-> `suspect-link` evidence-reference state of the authored argument view (FR-047)
+> `suspect-link` evidence-reference state of the authored argument view ([FR-047](ix://agent-ix/dossier/FR-047))
 > go with it. The `suspect` evidence status of FR-115 remains for the
 > mocked-confirmation, insufficient-independence and vacuous-evidence kinds. The
 > ids are not reused.
