@@ -18,7 +18,7 @@ relationships:
 When a pull request changes an imported contract or a written specification,
 Quoin SHALL report the affected contracts, requirements and services to the
 reviewer. When the configured actor metadata identifies a coding agent, Quoin
-SHALL flag the review with that attribution and apply the same analysis.
+SHALL identify the author as an agent. Quoin SHALL apply the same analysis to each author.
 
 ## Inputs
 
@@ -65,7 +65,7 @@ arguments SHALL yield an error.
   and runs a trusted Quoin executable using read-only permissions. Quoin
   SHALL show unknown attribution when actor evidence is insufficient and
   display coverage gaps in the check summary. The check SHALL neither
-  approve changes nor enforce a merge rule.
+  approve changes or enforce a merge rule.
 
 ## Dependencies
 

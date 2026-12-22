@@ -286,7 +286,7 @@ fn resolve_references(
                 .records
                 .iter()
                 .filter(|record| !record.declared.is_empty())
-                .map(|record| (path, record))
+                .map(move |record| (path, record))
         })
         .map(|(path, record)| {
             let mut resolved = Vec::new();

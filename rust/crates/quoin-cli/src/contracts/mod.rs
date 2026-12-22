@@ -157,7 +157,7 @@ pub(crate) fn impact_args() -> Command {
             Arg::new("actor_id")
                 .long("actor-id")
                 .value_name("ACCOUNT-ID")
-                .value_parser(value_parser!(u64).range(1..)),
+                .value_parser(actor_id),
         )
         .arg(
             Arg::new("agent_ids")
@@ -243,6 +243,18 @@ fn agent_ids(value: &str) -> Result<BTreeSet<u64>, &'static str> {
         .collect()
 }
 
+fn actor_id(value: &str) -> Result<Option<u64>, &'static str> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    value
+        .parse()
+        .ok()
+        .filter(|id| *id != 0)
+        .map(Some)
+        .ok_or("actor account must be a positive numeric GitHub account ID")
+}
+
 fn attribution(actor: Option<u64>, accounts: Option<&BTreeSet<u64>>) -> Attribution {
     match (actor, accounts) {
         (Some(actor), Some(list)) if list.contains(&actor) => Attribution::Agent,
@@ -306,7 +318,7 @@ fn run_impact(repo: &Path, args: &ArgMatches) -> Result<Response, String> {
     } else {
         base
     };
-    let actor_id = args.get_one::<u64>("actor_id").copied();
+    let actor_id = args.get_one::<Option<u64>>("actor_id").copied().flatten();
     let namespace = args
         .get_one::<String>("namespace")
         .ok_or("missing specification namespace")?;

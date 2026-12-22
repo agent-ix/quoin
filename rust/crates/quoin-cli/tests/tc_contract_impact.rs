@@ -435,3 +435,162 @@ relationships:
         );
     }
 }
+
+#[trace("FR-272-AC-1", "FR-272-AC-5")]
+#[test]
+fn pull_request_comparison_excludes_changes_only_on_the_target_branch() {
+    let repo = repository();
+    let path = repo.path();
+    write(path, "openapi.yaml", &openapi("Common endpoint"));
+    let common = commit(path);
+    write(path, "openapi.yaml", &openapi("PR endpoint"));
+    let head = commit(path);
+    git(path, &["reset", "--hard", &common]);
+    write(path, "another.openapi.yaml", &openapi("Target branch only"));
+    let base = commit(path);
+
+    let data = report(
+        &run(
+            path,
+            "impact",
+            &["--base", &base, "--head", &head, "--merge-base"],
+        ),
+        0,
+    );
+    assert_eq!(data["base_revision"], common);
+    assert_eq!(data["head_revision"], head);
+    let changes = data["contracts"].as_array().expect("impact rows");
+    assert!(
+        changes
+            .iter()
+            .any(|hit| hit["id"]["path"] == "openapi.yaml" && hit["change"] == "modified")
+    );
+    assert!(
+        !changes
+            .iter()
+            .any(|hit| hit["id"]["path"] == "another.openapi.yaml")
+    );
+}
+
+#[trace("FR-272-AC-4")]
+#[test]
+fn accepted_graph_expands_the_head_requirement_and_refuses_a_stale_revision() {
+    let repo = repository();
+    let path = repo.path();
+    let modules = serde_json::json!([{
+        "name":"example","version":"1.0.0","schemas":[{"archetype":"FR"}]
+    }]);
+    let premises =
+        serde_json::json!({"format":"quire-assurance","format_version":1,"modules":modules});
+    let relation_kinds: Vec<_> = quoin_graph_analysis::DEFAULT_RELATION_KINDS
+        .iter()
+        .map(|kind| {
+            serde_json::json!({
+                "kind":kind,"availability":"available","sources":["module_vocabulary"]
+            })
+        })
+        .collect();
+    let export = serde_json::json!({
+        "format":"quire-assurance","format_version":1,"modules":modules,
+        "artifacts":[
+            {"id":"FR-001","artifact_type":"FR","locator":{"path":"spec/FR-001.md","line":1}},
+            {"id":"FR-002","artifact_type":"FR","locator":{"path":"spec/FR-002.md","line":1}}
+        ],
+        "obligations":[],"symbols":[],"relation_kinds":relation_kinds,
+        "relations":[{
+            "kind":"corpus","source":"FR-002","target":"FR-001","edge_type":"depends_on","resolution":"resolved",
+            "locator":{"path":"spec/FR-002.md","line":5},"freshness":"not_applicable"
+        }],
+        "relation_observations":[]
+    });
+    let audit = serde_json::json!({
+        "format":"quoin-audit-envelope","format_version":1,"export":premises,
+        "report":{"findings":[],"healthy":[],"unevaluated":[]}
+    });
+    write(
+        path,
+        "spec/FR-001.md",
+        "---\nid: FR-001\ntype: FR\nrelationships:\n  - {target: 'ix://local/repository/order', type: depends_on}\n---\n# Common\n",
+    );
+    write(
+        path,
+        "spec/FR-002.md",
+        "---\nid: FR-002\ntype: FR\nrelationships:\n  - {target: 'ix://local/repository/dependent-order', type: depends_on}\n---\n# Dependent\n",
+    );
+    write(
+        path,
+        "spec/interface.md",
+        "---\nid: order\ntype: interface\n---\n# Order contract\n",
+    );
+    write(
+        path,
+        "spec/dependent.md",
+        "---\nid: dependent-order\ntype: interface\n---\n# Dependent order contract\n",
+    );
+    write(
+        path,
+        "spec/evidence/bindings.json",
+        r#"{"schemaVersion":1,"bindings":[]}"#,
+    );
+    let base = commit(path);
+    write(
+        path,
+        "spec/FR-001.md",
+        "---\nid: FR-001\ntype: FR\nrelationships:\n  - {target: 'ix://local/repository/order', type: depends_on}\n---\n# Common changed\n",
+    );
+    let head = commit(path);
+    for (name, value) in [
+        ("export.json", export),
+        ("premises.json", premises),
+        ("audit.json", audit),
+    ] {
+        write(path, name, &value.to_string());
+    }
+    let opts = [
+        "--base",
+        &base,
+        "--head",
+        &head,
+        "--graph-export",
+        "export.json",
+        "--graph-premises",
+        "premises.json",
+        "--graph-audit",
+        "audit.json",
+        "--graph-revision",
+    ];
+    let current = report(
+        &run(path, "impact", &[opts.as_slice(), &[&head]].concat()),
+        0,
+    );
+    let dependent = current["written"]
+        .as_array()
+        .expect("written rows")
+        .iter()
+        .find(|row| row["id"] == "ix://local/repository/FR-002" && row["site"]["side"] == "head")
+        .expect("accepted graph finds the dependent requirement");
+    assert!(
+        dependent["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("FR-062"))
+    );
+
+    let stale = report(
+        &run(path, "impact", &[opts.as_slice(), &[&base]].concat()),
+        1,
+    );
+    assert!(
+        stale["gaps"]
+            .as_array()
+            .expect("gaps")
+            .iter()
+            .any(|gap| gap["code"] == "graph_unavailable")
+    );
+    assert!(
+        !stale["written"]
+            .as_array()
+            .expect("written rows")
+            .iter()
+            .any(|row| row["id"] == "ix://local/repository/FR-002")
+    );
+}
