@@ -15,6 +15,7 @@ use super::{git, json, proto};
 const MAX_CANDIDATES: usize = 4096;
 const MAX_RECORDS: usize = 20_000;
 const MAX_REFERENCES: usize = 64_000;
+const MAX_EXPANDED_EDGES: usize = 64_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -160,6 +161,32 @@ enum Source {
     Unavailable(String),
 }
 
+struct SourceBudget {
+    bytes: usize,
+    records: usize,
+    references: usize,
+}
+
+impl SourceBudget {
+    fn new() -> Self {
+        Self {
+            bytes: git::MAX_INPUT_BYTES,
+            records: 0,
+            references: 0,
+        }
+    }
+
+    fn admit(&mut self, source: &Parsed) -> bool {
+        self.records += source.records.len();
+        self.references += source
+            .records
+            .iter()
+            .map(|record| record.declared.len())
+            .sum::<usize>();
+        self.records <= MAX_RECORDS && self.references <= MAX_REFERENCES
+    }
+}
+
 #[implements("FR-271-AC-1", "FR-271-AC-2", "FR-271-AC-3", "FR-272-AC-2")]
 pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
     let entries = match &tree.entries {
@@ -176,15 +203,14 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
         ..Inventory::default()
     };
     let mut inputs = BTreeMap::new();
-    let mut budget = git::MAX_INPUT_BYTES;
-    let mut records = 0usize;
-    let mut references = 0usize;
+    let mut budget = SourceBudget::new();
+    let mut failed = BTreeSet::new();
     for (index, (path, entry)) in entries
         .iter()
         .filter(|(path, _)| candidate(path))
         .enumerate()
     {
-        if index >= MAX_CANDIDATES || budget == 0 {
+        if index >= MAX_CANDIDATES || budget.bytes == 0 {
             inventory.tree_available = false;
             inventory.gaps.push(gap(
                 GapCode::InputLimit,
@@ -193,15 +219,9 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
             ));
             break;
         }
-        match read(repo, path, entry, &mut budget) {
+        match read(repo, path, entry, &mut budget.bytes) {
             Source::Parsed(source) => {
-                records += source.records.len();
-                references += source
-                    .records
-                    .iter()
-                    .map(|record| record.declared.len())
-                    .sum::<usize>();
-                if records > MAX_RECORDS || references > MAX_REFERENCES {
+                if !budget.admit(&source) {
                     inventory.tree_available = false;
                     inventory.gaps.push(gap(
                         GapCode::InputLimit,
@@ -213,6 +233,7 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
                 inputs.insert(path.clone(), source);
             }
             Source::Unavailable(reason) => {
+                failed.insert(path.clone());
                 inventory.unavailable.insert(path.clone());
                 inventory
                     .gaps
@@ -223,16 +244,102 @@ pub(super) fn import(repo: &Path, tree: &git::Tree) -> Inventory {
             }
         }
     }
-    let references = resolve_references(&inputs, &mut inventory.gaps);
+    if inventory.tree_available {
+        load_fragments(
+            repo,
+            entries,
+            &mut inputs,
+            failed,
+            &mut budget,
+            &mut inventory,
+        );
+    }
+    let mut references = resolve_references(&inputs, &mut inventory.gaps);
     for (path, source) in inputs {
         inventory.parsed_paths.insert(path.clone());
         for mut record in source.records {
-            record.references = references.get(&record.id).cloned().unwrap_or_default();
+            record.references = references.remove(&record.id).unwrap_or_default();
             inventory.records.insert(record.id.clone(), record);
         }
     }
     inventory.gaps.sort();
     inventory
+}
+
+fn fragment_paths<'a>(path: &'a str, source: &'a Parsed) -> impl Iterator<Item = String> + 'a {
+    source
+        .records
+        .iter()
+        .flat_map(|record| &record.declared)
+        .filter_map(move |reference| {
+            if let Reference::Json { raw, resource_base } = reference {
+                let (target, _) = json::reference_location(path, raw, *resource_base)?;
+                let extension = Path::new(&target).extension()?.to_str()?;
+                if target != path && matches!(extension, "json" | "yaml" | "yml") {
+                    return Some(target);
+                }
+            }
+            None
+        })
+}
+
+#[implements("FR-271-AC-2", "FR-272-AC-2")]
+fn load_fragments(
+    repo: &Path,
+    entries: &BTreeMap<String, git::Entry>,
+    inputs: &mut BTreeMap<String, Parsed>,
+    mut seen: BTreeSet<String>,
+    budget: &mut SourceBudget,
+    inventory: &mut Inventory,
+) {
+    let mut pending: BTreeSet<_> = inputs
+        .iter()
+        .flat_map(|(path, source)| fragment_paths(path, source))
+        .collect();
+    let mut opened = 0;
+    while let Some(path) = pending.pop_first() {
+        if inputs.contains_key(&path) || !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(entry) = entries.get(&path) else {
+            continue;
+        };
+        if opened >= MAX_CANDIDATES || budget.bytes == 0 {
+            inventory.tree_available = false;
+            inventory.gaps.push(gap(
+                GapCode::InputLimit,
+                path,
+                "referenced source discovery limit",
+            ));
+            break;
+        }
+        opened += 1;
+        let source = git::blob(repo, entry, &mut budget.bytes)
+            .map_err(|error| error.to_string())
+            .and_then(|text| json::fragment(&path, &text));
+        match source {
+            Ok(source) if budget.admit(&source) => {
+                pending.extend(fragment_paths(&path, &source));
+                inventory.unavailable.remove(&path);
+                inputs.insert(path, source);
+            }
+            Ok(_) => {
+                inventory.tree_available = false;
+                inventory.gaps.push(gap(
+                    GapCode::InputLimit,
+                    path,
+                    "inventory record or reference limit",
+                ));
+                break;
+            }
+            Err(error) => {
+                inventory.unavailable.insert(path.clone());
+                inventory
+                    .gaps
+                    .push(gap(GapCode::SourceUnavailable, path, error));
+            }
+        }
+    }
 }
 
 fn candidate(path: &str) -> bool {
@@ -282,6 +389,8 @@ fn resolve_references(
     gaps: &mut Vec<Gap>,
 ) -> BTreeMap<Id, Vec<ResolvedReference>> {
     let symbols = proto::symbol_index(inputs);
+    let mut remaining = MAX_EXPANDED_EDGES;
+    let mut capped = false;
     inputs
         .iter()
         .flat_map(|(path, source)| {
@@ -296,27 +405,42 @@ fn resolve_references(
             for reference in &record.declared {
                 let targets = match reference {
                     Reference::Json { raw, resource_base } => {
-                        json::resolve(inputs, path, raw, *resource_base)
+                        json::resolve(inputs, path, raw, *resource_base, remaining)
                     }
                     Reference::Proto { name, scope } => {
-                        proto::resolve(inputs, &symbols, path, name, scope)
+                        let targets = proto::resolve(inputs, &symbols, path, name, scope);
+                        if targets.as_ref().is_some_and(|targets| targets.len() > remaining) {
+                            Err(())
+                        } else {
+                            Ok(targets)
+                        }
                     }
-                    Reference::Import(import) => inputs
+                    Reference::Import(import) => Ok(inputs
                         .get(import)
                         .filter(|source| source.json.is_none())
-                        .map(|_| Vec::new()),
+                        .map(|_| Vec::new())),
                 };
-                if let Some(targets) = targets {
-                    resolved.push(ResolvedReference {
-                        declared: reference.text().to_owned(),
-                        targets,
-                    });
-                } else {
-                    gaps.push(gap(
+                match targets {
+                    Ok(Some(targets)) => {
+                        remaining -= targets.len();
+                        resolved.push(ResolvedReference {
+                            declared: reference.text().to_owned(),
+                            targets,
+                        });
+                    }
+                    Ok(None) => gaps.push(gap(
                         GapCode::ReferenceUnresolved,
                         path,
                         format!("{}: {}", record.id.locator, reference.text()),
-                    ));
+                    )),
+                    Err(()) if !capped => {
+                        capped = true;
+                        gaps.push(gap(GapCode::InputLimit, path, format!(
+                            "expanded dependency edge limit ({MAX_EXPANDED_EDGES}); omitted targets for {}: {}",
+                            record.id.locator, reference.text()
+                        )));
+                    }
+                    Err(()) => (),
                 }
             }
             resolved.sort_unstable();

@@ -19,6 +19,11 @@ the report in the **Contract impact** job summary. It runs the same analysis
 for every author. Treat it as an advisory check. Exit 1 means the summary
 contains a usable result with gaps to review.
 
+GitHub runs the example in the pull request merge context. A pull request
+that edits the workflow can therefore change the check that produces its
+own summary. Use a workflow definition controlled outside the pull request
+under review when the result must serve as trusted review evidence.
+
 ## Try a repository with only OpenAPI
 
 Commit a file named `openapi.yaml` with two operations. Change one operation
@@ -43,7 +48,10 @@ Unresolved, remote, and dynamic references appear as coverage gaps.
 
 Pass `--namespace OWNER/REPO` to match the repository in Quire addresses.
 Use `relationships` in `spec/` artifacts to link to a requirement, interface,
-contract, service, or a native record. Reference a native record by its path
+endpoint, contract, service, or a native record. Architecture declarations
+can also use a `Relationships` table with `Name`, `Verb`, `Target` and
+`Multiplicity` columns. Tag a service described by an Architecture
+`part` with `service`. Reference a native record by its path
 and locator. For example, use
 `ix://example/shop/openapi.yaml#/paths/~1orders/get` for `GET /orders`.
 For protobuf, put the qualified symbol after the hash. Rust `#[implements]`

@@ -56,8 +56,8 @@ impl Site {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 struct LocatedGap {
-    side: Side,
-    revision: String,
+    side: Option<Side>,
+    revision: Option<String>,
     #[serde(flatten)]
     gap: Gap,
 }
@@ -65,8 +65,16 @@ struct LocatedGap {
 impl LocatedGap {
     fn new(side: Side, revision: &str, gap: Gap) -> Self {
         Self {
-            side,
-            revision: revision.to_owned(),
+            side: Some(side),
+            revision: Some(revision.to_owned()),
+            gap,
+        }
+    }
+
+    fn comparison(gap: Gap) -> Self {
+        Self {
+            side: None,
+            revision: None,
             gap,
         }
     }
@@ -390,12 +398,7 @@ fn add_written_impact(
         base_catalog: &base_catalog,
         head_catalog: &head_catalog,
     });
-    report.gaps.extend(
-        seeds
-            .gaps
-            .drain(..)
-            .map(|gap| LocatedGap::new(Side::Head, &head.revision, gap)),
-    );
+    report.gaps.append(&mut seeds.gaps);
     written::seed_native_links(
         &base_catalog,
         namespace,

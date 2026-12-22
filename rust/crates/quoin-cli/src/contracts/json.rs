@@ -40,18 +40,11 @@ pub(super) fn parse(
     text: &str,
     hint: Option<Format>,
 ) -> Result<Option<Parsed>, String> {
-    let is_json = Path::new(path)
-        .extension()
-        .is_some_and(|extension| extension == "json");
-    let value: Value = if is_json {
-        serde_json::from_str(text).map_err(|error| error.to_string())?
-    } else {
-        quoin_yaml::from_str_bounded(text, 64).map_err(|error| error.to_string())?
-    };
+    let value = document(path, text)?;
     let format = hint.or_else(|| {
         if value.get("openapi").is_some() {
             Some(Format::OpenApi)
-        } else if is_json && value.get("$schema").is_some() {
+        } else if json_path(path) && value.get("$schema").is_some() {
             Some(Format::JsonSchema)
         } else {
             None
@@ -66,6 +59,30 @@ pub(super) fn parse(
         json: Some(value),
         ..Parsed::from(records)
     }))
+}
+
+fn json_path(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "json")
+}
+
+fn document(path: &str, text: &str) -> Result<Value, String> {
+    if json_path(path) {
+        serde_json::from_str(text).map_err(|error| error.to_string())
+    } else {
+        quoin_yaml::from_str_bounded(text, 64).map_err(|error| error.to_string())
+    }
+}
+
+#[implements("FR-271-AC-2")]
+pub(super) fn fragment(path: &str, text: &str) -> Result<Parsed, String> {
+    let value = document(path, text)?;
+    let records = json_schema(path, &value)?;
+    Ok(Parsed {
+        json: Some(value),
+        ..Parsed::from(records)
+    })
 }
 
 fn object(value: &Value) -> Result<&Map<String, Value>, String> {
@@ -145,16 +162,32 @@ fn collect_refs(
     }
 }
 
+#[implements("FR-271-AC-3", "FR-272-AC-2")]
 fn openapi(path: &str, value: &Value) -> Result<Vec<Record>, String> {
     let version = value
         .get("openapi")
         .and_then(Value::as_str)
         .and_then(|value| semver::Version::parse(value).ok())
-        .filter(|version| version.major == 3);
-    if version.is_none() {
-        return Err("expected an OpenAPI 3 document".to_owned());
+        .filter(|version| version.major == 3 && version.minor <= 2)
+        .ok_or("expected a supported OpenAPI 3 document")?;
+    let info = value.get("info").ok_or("OpenAPI requires an info object")?;
+    if ["title", "version"]
+        .iter()
+        .any(|key| info.get(key).and_then(Value::as_str).is_none())
+    {
+        return Err("OpenAPI requires string info.title and info.version fields".to_owned());
     }
-    let service = value.get("info").and_then(title);
+    if version.minor == 0 && child_map(value, "paths")?.is_none() {
+        return Err("OpenAPI 3.0 requires a paths object".to_owned());
+    }
+    if version.minor > 0
+        && ["paths", "components", "webhooks"]
+            .iter()
+            .all(|key| value.get(key).is_none())
+    {
+        return Err("OpenAPI requires a paths, components or webhooks object".to_owned());
+    }
+    let service = title(info);
     let mut records = Vec::new();
     for key in ["security", "servers"] {
         if let Some(context) = value.get(key) {
@@ -385,20 +418,22 @@ pub(super) fn resolve(
     path: &str,
     raw: &str,
     resource_base: bool,
-) -> Option<Vec<Id>> {
-    if resource_base {
-        return None;
-    }
-    let (file, pointer) = raw.split_once('#').unwrap_or((raw, ""));
-    let target_path = if file.is_empty() {
-        path.to_owned()
-    } else {
-        local_path(path, &decode(file)?)?
+    remaining: usize,
+) -> Result<Option<Vec<Id>>, ()> {
+    let Some((target_path, pointer)) = reference_location(path, raw, resource_base) else {
+        return Ok(None);
     };
-    let target = inputs.get(&target_path)?;
-    let document = target.json.as_ref()?;
-    let pointer = decode(pointer)?;
-    document.pointer(&pointer)?;
+    let Some(target) = inputs.get(&target_path) else {
+        return Ok(None);
+    };
+    if target
+        .json
+        .as_ref()
+        .and_then(|document| document.pointer(&pointer))
+        .is_none()
+    {
+        return Ok(None);
+    }
     let locator = format!("#{pointer}");
     let record = target
         .records
@@ -411,7 +446,10 @@ pub(super) fn resolve(
         })
         .max_by_key(|record| record.id.locator.len());
     if let Some(record) = record {
-        Some(vec![record.id.clone()])
+        if remaining == 0 {
+            return Err(());
+        }
+        Ok(Some(vec![record.id.clone()]))
     } else {
         let targets: Vec<_> = target
             .records
@@ -423,10 +461,36 @@ pub(super) fn resolve(
                     .strip_prefix(&locator)
                     .is_some_and(|tail| tail.starts_with('/'))
             })
-            .map(|record| record.id.clone())
+            .take(remaining.saturating_add(1))
             .collect();
-        (!targets.is_empty()).then_some(targets)
+        if targets.len() > remaining {
+            return Err(());
+        }
+        Ok((!targets.is_empty()).then(|| {
+            targets
+                .into_iter()
+                .map(|record| record.id.clone())
+                .collect()
+        }))
     }
+}
+
+pub(super) fn reference_location(
+    path: &str,
+    raw: &str,
+    resource_base: bool,
+) -> Option<(String, String)> {
+    if resource_base {
+        return None;
+    }
+    let (file, pointer) = raw.split_once('#').unwrap_or((raw, ""));
+    let target_path = if file.is_empty() {
+        path.to_owned()
+    } else {
+        local_path(path, &decode(file)?)?
+    };
+    let pointer = decode(pointer)?;
+    (pointer.is_empty() || pointer.starts_with('/')).then_some((target_path, pointer))
 }
 
 fn decode(input: &str) -> Option<String> {

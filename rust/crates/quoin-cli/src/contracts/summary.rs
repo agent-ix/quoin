@@ -75,10 +75,14 @@ pub(super) fn render(report: &Report<'_>) -> String {
     if !report.gaps.is_empty() {
         output.push_str("\n## Coverage gaps\n\n");
         for item in &report.gaps {
+            let location = item.side.zip(item.revision.as_deref()).map_or_else(
+                || "comparison".to_owned(),
+                |(side, revision)| format!("{side:?} {revision}"),
+            );
             let _ = writeln!(
                 output,
-                "- {:?} · {:?} · {} · {}",
-                item.side,
+                "- {} · {:?} · {} · {}",
+                location,
                 item.gap.code,
                 text(&item.gap.path),
                 text(&item.gap.detail)
