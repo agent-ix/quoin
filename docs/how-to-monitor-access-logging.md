@@ -11,9 +11,9 @@ covered. The example checks that every access to a health record is audited.
 
 ## Before you start
 
-You need Quoin v0.52.0, `fsl` 0.3.1 or later, and the default modules
+You need Quoin v0.54.0, `fsl` 0.3.1 or later, and the default modules
 (`quoin module ensure-defaults`). Every pipeline that reads this repository's
-evidence needs Quoin v0.52.0 too.
+evidence needs Quoin v0.54.0 too.
 
 You also need:
 
