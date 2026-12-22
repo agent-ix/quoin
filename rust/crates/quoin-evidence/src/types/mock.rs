@@ -44,8 +44,8 @@ pub enum UninspectedReason {
     SeveralTests,
     /// The test was found, and where it ends could not be determined.
     EndNotFound,
-    /// A stand-in in the test's file is in no test function that was found, so
-    /// it can be part of this test.
+    /// A stand-in in the test's file is in no test function that the run has a
+    /// result of, so it can be part of this test.
     UnplacedStandIn,
     /// The record was written before inspections said which tests they read.
     /// Never stored: a reader says it of such a record.
@@ -141,8 +141,8 @@ impl std::fmt::Display for UninspectedTest {
                     write!(formatter, ":{line}")?;
                 }
                 formatter.write_str(
-                    " uses a stand-in outside every test function that was found, so this test \
-                     may confirm the stand-in and not the real thing",
+                    " uses a stand-in outside every test that the run has a result of, so this \
+                     test may confirm the stand-in and not the real thing",
                 )
             }
             UninspectedReason::NotStated => {

@@ -956,16 +956,205 @@ const CASES: &[Case] = &[
                 "mod real { #[test] fn stops() {} }\nmod panel { #[test] fn stops() { MockPress::stops(); } }\n",
             ),
         ],
-        results: &[("press-line::real::stops", None, "inspected")],
+        results: &[("press-line::real::stops", None, "unplaced-stand-in")],
+    },
+    // --- Only a test with a result places a stand-in (AC-50).
+    Case {
+        what: "FND-020 a pytest fixture named like a test",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "@pytest.fixture\ndef test_press():\n    return MockPress.stops()\n\n\
+             @trace(\"FR-001-AC-1\")\ndef test_stops(test_press):\n    assert test_press\n",
+        )],
+        results: &[("test_stops", None, "unplaced-stand-in")],
+    },
+    Case {
+        what: "FND-020 a pytest fixture of the module that yields",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "@pytest.fixture(scope=\"module\")\ndef test_client():\n    \
+             yield MockPress.stops()\n\ndef test_stops(test_client):\n    assert test_client\n",
+        )],
+        results: &[("test_press::test_stops", None, "unplaced-stand-in")],
+    },
+    Case {
+        what: "FND-020 a method of a helper class named like a test",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "class Rig:\n    def test_drive(self):\n        return MockPress.stops()\n\n\
+             def test_stops():\n    assert Rig().test_drive()\n",
+        )],
+        results: &[("test_stops", None, "unplaced-stand-in")],
+    },
+    Case {
+        what: "FND-021 node: a mock in the test around the one with the result",
+        tool: ("node 22.22.1", None),
+        files: &[(
+            "press.test.mjs",
+            "test('press', async (t) => {\n  const p = MockPress.stops();\n  \
+             await t.test('stops', () => { p; });\n});\n",
+        )],
+        results: &[("test::stops", None, "unplaced-stand-in")],
+    },
+    Case {
+        what: "node: a mock in the inner test, which has the result",
+        tool: ("node 22.22.1", None),
+        files: &[(
+            "press.test.mjs",
+            "test('press', async (t) => {\n  await t.test('stops', () => { MockPress.stops(); });\n  \
+             await t.test('runs', () => {});\n});\n",
+        )],
+        results: &[
+            ("test::stops", None, "mock"),
+            ("test::runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a mock in a test that a filter left out",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "#[test]\n#[ignore]\nfn stops() { MockPress::stops(); }\n#[test]\nfn runs() {}\n",
+            ),
+            ("src/belt.rs", "#[test]\nfn turns() {}\n"),
+        ],
+        results: &[
+            ("press-line::runs", None, "unplaced-stand-in"),
+            ("press-line::belt::turns", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "the same mock when the run reports its test",
+        tool: ("cargo-nextest 0.9.100", None),
+        files: &[
+            ("Cargo.toml", CARGO),
+            (
+                "src/lib.rs",
+                "#[test]\n#[ignore]\nfn stops() { MockPress::stops(); }\n#[test]\nfn runs() {}\n",
+            ),
+        ],
+        results: &[
+            ("press-line::stops", None, "mock"),
+            ("press-line::runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a mock in a test whose results name their cases",
+        tool: ("runner 1.0.0", None),
+        files: &[
+            (
+                "test_press.py",
+                "@pytest.mark.parametrize(\"at\", [1, 2])\ndef test_stops(at):\n    \
+                 MockPress.stops()\n\ndef test_runs():\n    pass\n",
+            ),
+            (
+                "src/lib.rs",
+                "#[rstest]\n#[case(1)]\nfn opens(#[case] at: u8) { MockPress::opens(); }\n\
+                 #[test]\nfn shuts() {}\n",
+            ),
+            (
+                "a.test.js",
+                "it.each([1])('turns %i times', () => { MockPress.turns(); });\nit('idles', () => {});\n",
+            ),
+        ],
+        results: &[
+            ("test_stops[1]", None, "mock"),
+            ("test_stops[2]", None, "mock"),
+            ("test_runs", None, "inspected"),
+            ("opens::case_1", None, "mock"),
+            ("shuts", None, "inspected"),
+            ("a::test::js::turns 1 times", None, "mock"),
+            ("a::test::js::idles", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a mock in one of several tests that a result fits",
+        tool: ("pytest 8.3.2", None),
+        files: &[
+            ("a/test_press.py", PY_CLEAN),
+            (
+                "b/test_press.py",
+                "def test_stops():\n    MockPress.stops()\n\ndef test_runs():\n    pass\n",
+            ),
+        ],
+        results: &[
+            ("test_stops", None, "several-tests"),
+            ("test_runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a mock in a namesake of a test whose end is not found",
+        tool: ("pytest 8.3.2", None),
+        files: &[
+            (
+                "a/test_press.py",
+                "def test_stops():\n    text = \"\"\"open\n",
+            ),
+            (
+                "b/test_press.py",
+                "def test_stops():\n    MockPress.stops()\n\ndef test_runs():\n    pass\n",
+            ),
+        ],
+        results: &[
+            ("test_stops", None, "end-not-found"),
+            ("test_runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a mock in a test that a C file can hold as well",
+        tool: ("runner 1.0.0", None),
+        files: &[
+            ("native/press.c", "void test_stops(void) {}\n"),
+            (
+                "test_press.py",
+                "def test_stops():\n    MockPress.stops()\n\ndef test_runs():\n    pass\n",
+            ),
+        ],
+        results: &[
+            ("test_stops", None, "language-not-read"),
+            ("test_runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a mock beside a test inside the test with the result",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "def test_stops():\n    MockPress.opens()\n    def test_double():\n        \
+             return MockPress.stops()\n    assert test_double()\n\ndef test_runs():\n    pass\n",
+        )],
+        results: &[
+            ("test_stops", None, "mock"),
+            ("test_runs", None, "inspected"),
+        ],
+    },
+    Case {
+        what: "a comment and a string in a fixture named like a test",
+        tool: ("pytest 8.3.2", None),
+        files: &[(
+            "test_press.py",
+            "@pytest.fixture\ndef test_press():\n    # Not MockNote.stops().\n    \
+             return \"MockNote.stops()\"\n\ndef test_stops(test_press):\n    pass\n",
+        )],
+        results: &[("test_stops", None, "inspected")],
     },
 ];
 
 fn inspected(case: &Case) -> (tempfile::TempDir, MockInspection) {
-    inspected_with(case, case.files)
+    inspected_with(case, case.files, Outcome::Pass)
 }
 
 /// The inspection of a case's results in a repository of `files`.
-fn inspected_with(case: &Case, files: &[(&str, &str)]) -> (tempfile::TempDir, MockInspection) {
+fn inspected_with(
+    case: &Case,
+    files: &[(&str, &str)],
+    outcome: Outcome,
+) -> (tempfile::TempDir, MockInspection) {
     let repo = tempfile::tempdir().unwrap();
     for (path, text) in files {
         let path = repo.path().join(path);
@@ -975,7 +1164,7 @@ fn inspected_with(case: &Case, files: &[(&str, &str)]) -> (tempfile::TempDir, Mo
     let root = repo.path().canonicalize().unwrap();
     let entries = case.results.iter().map(|(symbol, path, _)| RunEntry {
         path: path.map(|path| path.replace("{root}", root.to_str().unwrap())),
-        ..RunEntry::new(*symbol, Outcome::Pass)
+        ..RunEntry::new(*symbol, outcome)
     });
     let run = RunRecord {
         schema_version: STORE_SCHEMA_VERSION,
@@ -991,17 +1180,18 @@ fn inspected_with(case: &Case, files: &[(&str, &str)]) -> (tempfile::TempDir, Mo
     (repo, found)
 }
 
+/// Whether the run of a case has a result of this name.
+fn is_result(case: &Case, symbol: &SymbolId) -> bool {
+    let mut names = case.results.iter().map(|(name, ..)| *name);
+    names.any(|name| symbol.as_str() == name)
+}
+
 /// The state of one result. A stand-in that the auditor would report for a test
 /// that was not inspected is an error, and reads as one.
 fn state(case: &Case, found: &MockInspection, symbol: &str) -> String {
-    let is_result = |symbol: &SymbolId| {
-        case.results
-            .iter()
-            .any(|(name, ..)| symbol.as_str() == *name)
-    };
     let accuses = found.injections.iter().any(|injection| {
         injection.symbol.as_str() == symbol
-            || (!is_result(&injection.symbol)
+            || (!is_result(case, &injection.symbol)
                 && same_test_symbol(symbol, injection.symbol.as_str()))
     });
     let missed = found.tests.not_inspected.iter();
@@ -1060,6 +1250,23 @@ fn each_result_has_the_state_the_table_gives_it() {
     assert!(wrong.is_empty(), "wrong rows:\n{}", wrong.join("\n"));
 }
 
+/// A test that the run reports as skipped or failed is as much a test of the
+/// run as one that passed.
+#[trace("FR-032-AC-50", "FR-032-AC-35")]
+#[test]
+fn the_outcome_of_a_result_changes_no_state() {
+    for case in CASES {
+        let (_repo, passed) = inspected(case);
+        for outcome in [Outcome::Skip, Outcome::Fail] {
+            let (_repo, found) = inspected_with(case, case.files, outcome);
+            for (symbol, ..) in case.results {
+                let states = [&found, &passed].map(|found| state(case, found, symbol));
+                assert_eq!(states[0], states[1], "{} | {outcome:?}", case.what);
+            }
+        }
+    }
+}
+
 /// A call of a stand-in, found without the inspector's help. The table writes
 /// `MockNote` where a name is no use.
 static STAND_IN: LazyLock<Regex> =
@@ -1078,11 +1285,22 @@ fn clean(case: &Case, found: &MockInspection) -> BTreeSet<&'static str> {
         .collect()
 }
 
+/// Whether a stand-in recorded under `symbol` is reported for a test of the run:
+/// under the name of a result, or under a name that a result which is not clean
+/// holds. A name that only the source gives is no test of the run: a fixture or
+/// a helper can be named like a test.
+fn is_of_the_run(case: &Case, found: &MockInspection, symbol: &SymbolId) -> bool {
+    let name = symbol.as_str().split(" (").next().unwrap();
+    let clean = clean(case, found);
+    let mut unclean = case.results.iter().filter(|(own, ..)| !clean.contains(own));
+    is_result(case, symbol) || unclean.any(|(own, ..)| own.contains(name))
+}
+
 /// The stand-ins of a case that are neither reported nor keep every test of
 /// their file from being clean. A clean result is one of the file when it is no
 /// longer clean once the file has no tests.
 fn lost(case: &Case, files: &[(&str, &str)]) -> Vec<String> {
-    let (_repo, found) = inspected_with(case, files);
+    let (_repo, found) = inspected_with(case, files, Outcome::Pass);
     let mut lost = Vec::new();
     for (index, (path, text)) in files.iter().enumerate() {
         let is_read = [".rs", ".py", ".js", ".ts", ".tsx", ".mjs"];
@@ -1091,7 +1309,10 @@ fn lost(case: &Case, files: &[(&str, &str)]) -> Vec<String> {
         }
         let is_reported = |line: u64| {
             let mut reported = found.injections.iter();
-            reported.any(|one| one.path.as_deref() == Some(*path) && one.line == Some(line))
+            reported.any(|one| {
+                (one.path.as_deref(), one.line) == (Some(*path), Some(line))
+                    && is_of_the_run(case, &found, &one.symbol)
+            })
         };
         let lines = text.lines().zip(1_u64..);
         let uses: Vec<&str> = lines
@@ -1106,7 +1327,7 @@ fn lost(case: &Case, files: &[(&str, &str)]) -> Vec<String> {
         let no_tests = TEST.replace_all(text, "none");
         let mut others = files.to_vec();
         others[index] = (path, &no_tests);
-        let (_repo, without) = inspected_with(case, &others);
+        let (_repo, without) = inspected_with(case, &others, Outcome::Pass);
         let without = clean(case, &without);
         for symbol in clean(case, &found).difference(&without) {
             lost.push(format!("{} | {symbol} | {path} | {uses:?}", case.what));
@@ -1125,8 +1346,9 @@ fn no_stand_in_of_the_table_is_lost() {
     assert!(lost.is_empty(), "lost:\n{}", lost.join("\n"));
 }
 
-/// Whatever the reason that a stand-in is in no known test, its file is not
-/// clean: here one stands at the end of each file of the table.
+/// Whatever the reason that a stand-in is in no test of the run, its file is not
+/// clean: here one stands at the end of each file of the table, outside the
+/// tests and in a function that looks like a test and has no result.
 #[trace("FR-032-AC-50")]
 #[test]
 fn a_stand_in_added_to_any_file_of_the_table_is_not_lost() {
@@ -1134,19 +1356,30 @@ fn a_stand_in_added_to_any_file_of_the_table_is_not_lost() {
     let mut added = 0;
     for case in CASES {
         for (index, (path, text)) in case.files.iter().enumerate() {
-            let probe = match path.rsplit_once('.').unwrap().1 {
-                "rs" => "\nfn probe() { MockProbe::stops(); }\n",
-                "py" => "\nMockProbe.stops()\n",
-                "js" | "ts" | "tsx" | "mjs" => "\nMockProbe.stops();\n",
+            let probes = match path.rsplit_once('.').unwrap().1 {
+                "rs" => [
+                    "\nfn probe() { MockProbe::stops(); }\n",
+                    "\n#[test]\nfn probe() { MockProbe::stops(); }\n",
+                ],
+                "py" => [
+                    "\nMockProbe.stops()\n",
+                    "\ndef test_probe():\n    MockProbe.stops()\n",
+                ],
+                "js" | "ts" | "tsx" | "mjs" => [
+                    "\nMockProbe.stops();\n",
+                    "\nit('probe', () => { MockProbe.stops(); });\n",
+                ],
                 _ => continue,
             };
-            let probed = format!("{text}{probe}");
-            let mut files = case.files.to_vec();
-            files[index] = (path, &probed);
-            failed.extend(lost(case, &files));
-            added += 1;
+            for probe in probes {
+                let with_probe = format!("{text}{probe}");
+                let mut files = case.files.to_vec();
+                files[index] = (path, &with_probe);
+                failed.extend(lost(case, &files));
+                added += 1;
+            }
         }
     }
-    assert!(added > 60, "{added}");
+    assert!(added > 150, "{added}");
     assert!(failed.is_empty(), "lost:\n{}", failed.join("\n"));
 }

@@ -180,8 +180,31 @@ struct Test {
 struct Sources {
     tests: Vec<Test>,
     paths: RustPaths,
-    /// By file, the first stand-in that is in no test function.
-    unplaced: BTreeMap<String, StandIn>,
+    /// By file, where its code uses a stand-in, in order.
+    uses: BTreeMap<String, Vec<Use>>,
+}
+
+impl Sources {
+    /// By file, the line of the first stand-in that is in no test function with
+    /// a result. The source alone does not say that a function is a test: a
+    /// pytest fixture can be named like one.
+    #[implements("FR-032-AC-50")]
+    fn unplaced(&self, with_result: &HashSet<usize>) -> BTreeMap<&str, u64> {
+        let is_placed = |one: &Use| one.around.iter().any(|test| with_result.contains(test));
+        let files = self.uses.iter();
+        let unplaced = files.filter_map(|(path, uses)| {
+            let first = uses.iter().find(|one| !is_placed(one))?;
+            Some((path.as_str(), first.line))
+        });
+        unplaced.collect()
+    }
+}
+
+/// One use of a stand-in in code.
+struct Use {
+    line: u64,
+    /// The test functions around it, as indices of [`Sources::tests`].
+    around: Vec<usize>,
 }
 
 /// One explicit stand-in in a test.
@@ -218,7 +241,7 @@ pub fn inspect_mocks<S: EvidenceSource + ?Sized>(
     };
     Ok(MockInspection {
         injections: injections(suite, &sources.tests, run.as_ref(), &verdicts),
-        tests: stated(run.as_ref(), &verdicts, &sources.unplaced),
+        tests: stated(run.as_ref(), &verdicts),
     })
 }
 
@@ -246,11 +269,11 @@ fn sources_of<S: EvidenceSource + ?Sized>(
         }
     }
     let mut tests = Vec::new();
-    let mut unplaced = BTreeMap::new();
+    let mut uses = BTreeMap::new();
     for ((path, language, _), lexed) in sources.iter().zip(&lexed) {
         let markers = test_markers(lexed, *language, &known);
-        let (held, outside) = stand_ins(lexed, &markers);
-        unplaced.extend(outside.map(|stand_in| ((*path).clone(), stand_in)));
+        let (held, in_code) = stand_ins(lexed, &markers, tests.len());
+        uses.insert((*path).clone(), in_code);
         tests.extend(
             markers
                 .into_iter()
@@ -266,11 +289,7 @@ fn sources_of<S: EvidenceSource + ?Sized>(
     let rust = rust.filter(|((_, language, _), _)| *language == Language::Rust);
     let rust = rust.map(|((path, ..), lexed)| (path.as_str(), lexed));
     let paths = RustPaths::new(rust, &files.packages()?);
-    Ok(Sources {
-        tests,
-        paths,
-        unplaced,
-    })
+    Ok(Sources { tests, paths, uses })
 }
 
 /// The stand-ins to record: of each inspected test under the name the run gave
@@ -292,7 +311,7 @@ fn injections(
     let mut found: Vec<MockInjection> = Vec::new();
     let mut recorded: HashSet<(&str, u64, &str)> = HashSet::new();
     for verdict in verdicts {
-        if let State::Inspected(stand_ins) | State::Unplaced(_, stand_ins) = &verdict.state {
+        if let State::Inspected(stand_ins) | State::Unplaced(_, _, stand_ins) = &verdict.state {
             let symbol = verdict.entry.symbol.as_str();
             for (path, stand_in) in stand_ins {
                 recorded.insert((path, stand_in.line, &stand_in.name));
@@ -327,11 +346,7 @@ fn injections(
 /// The statement a record carries. A symbol with several results is inspected
 /// only when each of them is.
 #[implements("FR-032-AC-35")]
-fn stated(
-    run: Option<&RunRecord>,
-    verdicts: &[Verdict<'_>],
-    unplaced: &BTreeMap<String, StandIn>,
-) -> InspectedTests {
+fn stated(run: Option<&RunRecord>, verdicts: &[Verdict<'_>]) -> InspectedTests {
     let mut not_inspected: BTreeMap<&SymbolId, UninspectedTest> = BTreeMap::new();
     for verdict in verdicts {
         let symbol = &verdict.entry.symbol;
@@ -339,8 +354,8 @@ fn stated(
             State::NotInspected(reason, path) => {
                 UninspectedTest::new(symbol, *reason, path.clone())
             }
-            State::Unplaced(path, _) => UninspectedTest {
-                line: unplaced.get(path).map(|stand_in| stand_in.line),
+            State::Unplaced(path, line, _) => UninspectedTest {
+                line: Some(*line),
                 ..UninspectedTest::new(
                     symbol,
                     UninspectedReason::UnplacedStandIn,
@@ -363,12 +378,17 @@ fn stated(
     }
 }
 
-/// The stand-ins inside each of one file's test functions, and the first one
-/// that is in none of them. A comment or a string outside a test uses nothing.
+/// The stand-ins inside each of one file's test functions, and each use of one
+/// in the file's code: a comment or a string uses nothing. `first` is the index
+/// of the file's first test among those of the repository.
 #[implements("FR-032-AC-50")]
-fn stand_ins(source: &Lexed<'_>, markers: &[TestMarker]) -> (Vec<Vec<StandIn>>, Option<StandIn>) {
+fn stand_ins(
+    source: &Lexed<'_>,
+    markers: &[TestMarker],
+    first: usize,
+) -> (Vec<Vec<StandIn>>, Vec<Use>) {
     let mut held = vec![Vec::new(); markers.len()];
-    let mut outside = None;
+    let mut uses = Vec::new();
     let names: Vec<(usize, &str)> = stand_in_names(source.text).collect();
     let numbered = markers.iter().enumerate();
     let spans = numbered.filter(|(_, marker)| marker.end.is_some());
@@ -391,17 +411,17 @@ fn stand_ins(source: &Lexed<'_>, markers: &[TestMarker]) -> (Vec<Vec<StandIn>>, 
             name: name.to_owned(),
             line,
         };
-        if around.is_empty() && source.code_from(at).starts_with(name) {
-            outside.get_or_insert(stand_in);
-            continue;
-        }
-        for test in around {
-            if let Some(held) = held.get_mut(test) {
+        for test in &around {
+            if let Some(held) = held.get_mut(*test) {
                 held.push(stand_in.clone());
             }
         }
+        if source.code_from(at).starts_with(name) {
+            let around = around.into_iter().map(|test| first + test).collect();
+            uses.push(Use { line, around });
+        }
     }
-    (held, outside)
+    (held, uses)
 }
 
 /// Each call of an explicit stand-in in `text`, with its offset.

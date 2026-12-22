@@ -4,7 +4,7 @@
 //! Which test functions the results of a run are results of, and so which of
 //! the results were inspected (FR-032-AC-35..37, 43..49).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ix_trace_rs::implements;
 
@@ -30,8 +30,8 @@ pub(super) enum State {
     Inspected(Vec<(String, StandIn)>),
     NotInspected(UninspectedReason, Option<String>),
     /// The test was read, with these stand-ins, and its file, named first, has
-    /// one that is in no test function.
-    Unplaced(String, Vec<(String, StandIn)>),
+    /// one on this line that is in no test function with a result.
+    Unplaced(String, u64, Vec<(String, StandIn)>),
     /// The run says that a result without a test function is none of one.
     Exempt,
 }
@@ -180,16 +180,16 @@ impl<'a> Index<'a> {
         found
     }
 
-    /// The tests that a result can be a result of.
+    /// The tests that a result can be a result of, each with its index.
     #[implements("FR-032-AC-45", "FR-032-AC-46")]
-    fn fitting(&self, language: Language, name: &str, asked: &Asked<'_>) -> Vec<&'a Test> {
+    fn fitting(&self, language: Language, name: &str, asked: &Asked<'_>) -> Vec<(usize, &'a Test)> {
         let candidates = self.candidates(language, name, asked.files);
         let tests = candidates
             .into_iter()
-            .filter_map(|number| self.sources.tests.get(number));
-        let mut fitting: Vec<(&Test, bool)> = tests
-            .filter(|test| asked.files.is_none_or(|files| files.contains(&test.path)))
-            .filter_map(|test| {
+            .filter_map(|number| Some((number, self.sources.tests.get(number)?)));
+        let mut fitting: Vec<((usize, &Test), bool)> = tests
+            .filter(|(_, test)| asked.files.is_none_or(|files| files.contains(&test.path)))
+            .filter_map(|(number, test)| {
                 let (fits, is_known) = match &test.marker.form {
                     Form::Rust { cases, modules } => {
                         (self.is_rust_name(name, test, *cases, modules), true)
@@ -203,7 +203,7 @@ impl<'a> Index<'a> {
                         (is_proof && is_made_of(name, titles), is_known)
                     }
                 };
-                fits.then_some((test, is_known))
+                fits.then_some(((number, test), is_known))
             })
             .collect();
         let has_known = fitting.iter().any(|(_, is_known)| *is_known);
@@ -294,11 +294,16 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
     let mut verdicts = Vec::new();
     // Results that a file in an unread language may hold.
     let mut in_doubt: Vec<(usize, BTreeSet<String>)> = Vec::new();
+    // The test functions that a result leads to, inspected or not.
+    let mut with_result: HashSet<usize> = HashSet::new();
+    let mut read: Vec<Vec<String>> = Vec::new();
     let mut wanted = Names::default();
     let mut examples = Examples::new(source);
     for entry in test_entries(run) {
         let name = own_name(run, entry.symbol.as_str());
         let mut decision = decide_one(entry, name, known, index, files, &mut examples)?;
+        with_result.extend(decision.tests);
+        read.push(decision.files);
         if has_exempt && leads_to_no_test(&decision.state) {
             decision.state = State::Exempt;
             decision.by_name_alone = known.is_none();
@@ -321,8 +326,27 @@ pub(super) fn decide<'a, S: EvidenceSource + ?Sized>(
             verdict.state = State::NotInspected(reason, Some(path.clone()));
         }
     }
+    // Only now is it known which of the test functions have a result.
+    let unplaced = index.sources.unplaced(&with_result);
+    for (verdict, files) in verdicts.iter_mut().zip(&read) {
+        place(&mut verdict.state, files, &unplaced);
+    }
     verdicts.retain(|verdict| !matches!(verdict.state, State::Exempt));
     Ok(verdicts)
+}
+
+/// Withdraw "inspected" when one of the `files` of the result's tests has a
+/// stand-in that is in no test with a result: the test can depend on it.
+#[implements("FR-032-AC-50")]
+fn place(state: &mut State, files: &[String], unplaced: &BTreeMap<&str, u64>) {
+    let mut lines = files
+        .iter()
+        .filter_map(|path| Some((path, unplaced.get(path.as_str())?)));
+    if let State::Inspected(stand_ins) = state
+        && let Some((path, line)) = lines.next()
+    {
+        *state = State::Unplaced(path.clone(), *line, std::mem::take(stand_ins));
+    }
 }
 
 /// Whether nothing that was read is a test of the result.
@@ -339,6 +363,10 @@ const fn leads_to_no_test(state: &State) -> bool {
 
 struct Decision {
     state: State,
+    /// The test functions that the result leads to, as indices, and the files
+    /// of those or of the documentation example.
+    tests: Vec<usize>,
+    files: Vec<String>,
     /// Neither the tool nor a file said that the test is in a language that is
     /// read.
     by_name_alone: bool,
@@ -356,29 +384,32 @@ fn decide_one<S: EvidenceSource + ?Sized>(
     const ALL: &[Language] = &[Language::Rust, Language::Python, Language::Script];
     let decided = |state| Decision {
         state,
+        tests: Vec::new(),
+        files: Vec::new(),
         by_name_alone: false,
+    };
+    let judged = |found: Vec<Found>, tests| Decision {
+        files: found.iter().map(|test| test.path.clone()).collect(),
+        tests,
+        ..decided(judge(found))
     };
     let refused = |reason, path| State::NotInspected(reason, path);
     let languages = known.unwrap_or(ALL);
     if languages.is_empty() {
         return Ok(Decision {
-            state: refused(LanguageNotRead, None),
             by_name_alone: true,
+            ..decided(refused(LanguageNotRead, None))
         });
     }
     let example = documentation_example(symbol).filter(|_| languages.contains(&Language::Rust));
     let named = entry.path.as_deref().or(example.map(|(path, _)| path));
     let mut named = named.map(|path| files.named(path));
     if let Some((_, line)) = example {
-        let state = match named {
-            Some(Named::Read(paths)) => {
-                let found = examples.read(&paths, line)?;
-                judge(found, &index.sources.unplaced)
-            }
-            Some(Named::NotRead(reason, path)) => refused(reason, path),
-            None => refused(NoTestFound, None),
-        };
-        return Ok(decided(state));
+        return Ok(match named {
+            Some(Named::Read(paths)) => judged(examples.read(&paths, line)?, Vec::new()),
+            Some(Named::NotRead(reason, path)) => decided(refused(reason, path)),
+            None => decided(refused(NoTestFound, None)),
+        });
     }
 
     let titled = comparable(symbol);
@@ -415,22 +446,26 @@ fn decide_one<S: EvidenceSource + ?Sized>(
         };
         index.fitting(*language, name, &asked)
     });
-    let fitting: Vec<&Test> = fitting.collect();
+    let fitting: Vec<(usize, &Test)> = fitting.collect();
     let is_named = asked.files.is_some();
     if fitting.is_empty() {
         let (reason, path) = missing.unwrap_or((NoTestFound, None));
         return Ok(Decision {
-            state: refused(reason, path),
             by_name_alone: known.is_none() && !is_named,
+            ..decided(refused(reason, path))
         });
     }
-    let fitting = fitting.into_iter().map(|test| Found {
-        path: test.path.clone(),
-        stand_ins: test.marker.end.map(|_| test.stand_ins.clone()),
-    });
+    let (tests, found) = fitting
+        .into_iter()
+        .map(|(number, test)| {
+            let stand_ins = test.marker.end.map(|_| test.stand_ins.clone());
+            let path = test.path.clone();
+            (number, Found { path, stand_ins })
+        })
+        .unzip();
     Ok(Decision {
-        state: judge(fitting.collect(), &index.sources.unplaced),
         by_name_alone: known.is_none() && !is_named,
+        ..judged(found, tests)
     })
 }
 
@@ -441,8 +476,8 @@ pub(super) struct Found {
 }
 
 /// What the tests that fit a result say of it together.
-#[implements("FR-032-AC-46", "FR-032-AC-47", "FR-032-AC-50")]
-fn judge(found: Vec<Found>, unplaced: &BTreeMap<String, StandIn>) -> State {
+#[implements("FR-032-AC-46", "FR-032-AC-47")]
+fn judge(found: Vec<Found>) -> State {
     if found.is_empty() {
         return State::NotInspected(UninspectedReason::NoTestFound, None);
     }
@@ -451,8 +486,6 @@ fn judge(found: Vec<Found>, unplaced: &BTreeMap<String, StandIn>) -> State {
         return State::NotInspected(UninspectedReason::EndNotFound, path);
     }
     let is_one = found.len() == 1;
-    let mut paths = found.iter().map(|test| &test.path);
-    let in_doubt = paths.find(|path| unplaced.contains_key(*path)).cloned();
     let stand_ins = found.into_iter().flat_map(|test| {
         let held = test.stand_ins.unwrap_or_default().into_iter();
         held.map(move |stand_in| (test.path.clone(), stand_in))
@@ -461,10 +494,7 @@ fn judge(found: Vec<Found>, unplaced: &BTreeMap<String, StandIn>) -> State {
     if !is_one && !stand_ins.is_empty() {
         return State::NotInspected(UninspectedReason::SeveralTests, None);
     }
-    match in_doubt {
-        Some(path) => State::Unplaced(path, stand_ins),
-        None => State::Inspected(stand_ins),
-    }
+    State::Inspected(stand_ins)
 }
 
 /// The names an unread language could give the test of a result.

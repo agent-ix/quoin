@@ -424,7 +424,11 @@ fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
         (
             "tests/test_press.py",
             "class TestPress:\n    def test_guard(\n        self,\n    ):\n        text = \"\"\"\n\
-             unindented\n\"\"\"\n        FakeGuard.open()\n\ndef test_idle():\n    FakeGuard.open()\n",
+             unindented\n\"\"\"\n        FakeGuard.open()\n",
+        ),
+        (
+            "tests/test_idle.py",
+            "def test_idle():\n    FakeGuard.open()\n",
         ),
         (
             "tests/press.test.ts",
@@ -451,8 +455,8 @@ fn a_stand_in_is_recorded_under_the_name_the_run_gave_the_test() {
         [
             ("press::runs::case_1", 5),
             ("press stops", 2),
+            ("test_idle", 2),
             ("TestPress.test_guard", 8),
-            ("test_idle", 11),
         ]
     );
 }
@@ -494,8 +498,8 @@ fn a_stand_in_in_no_test_of_the_run_is_recorded_with_its_place() {
     );
     assert_eq!(
         found.tests.not_inspected[0].to_string(),
-        "TestPress.test_stops: test_press.py:9 uses a stand-in outside every test function that \
-         was found, so this test may confirm the stand-in and not the real thing"
+        "TestPress.test_stops: test_press.py:9 uses a stand-in outside every test that the run \
+         has a result of, so this test may confirm the stand-in and not the real thing"
     );
 }
 
