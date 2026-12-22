@@ -652,16 +652,12 @@ fn optional_field(
 
 fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> {
     let mut in_section = false;
-    let mut in_fence = false;
+    let mut fence = None;
     let mut fields = std::collections::BTreeMap::new();
     let mut table_started = false;
     for line in record.lines() {
         let trimmed = line.trim();
-        if is_fence(trimmed) {
-            in_fence = !in_fence;
-            continue;
-        }
-        if in_fence {
+        if fence_line(trimmed, &mut fence) {
             continue;
         }
         if trimmed.starts_with("## ") {
@@ -701,8 +697,29 @@ fn reporting_fields(record: &str) -> std::collections::BTreeMap<String, String> 
     fields
 }
 
-fn is_fence(line: &str) -> bool {
-    line.starts_with("```") || line.starts_with("~~~")
+fn fence_line(line: &str, fence: &mut Option<(char, usize)>) -> bool {
+    let line = line.trim_start();
+    let Some(marker @ ('`' | '~')) = line.chars().next() else {
+        return fence.is_some();
+    };
+    let run_length = line
+        .chars()
+        .take_while(|character| *character == marker)
+        .count();
+    if run_length < 3 {
+        return fence.is_some();
+    }
+    let trailing = line.chars().skip(run_length).collect::<String>();
+    match *fence {
+        Some((opened_marker, opened_length)) => {
+            if marker == opened_marker && run_length >= opened_length && trailing.trim().is_empty()
+            {
+                *fence = None;
+            }
+        }
+        None => *fence = Some((marker, run_length)),
+    }
+    true
 }
 
 /// Notice rows sent at or after `at`, so an update counts only once its
@@ -760,17 +777,17 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
 #[implements("FR-262")]
 pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
     let mut in_section = false;
-    let mut in_fence = false;
+    let mut fence = None;
     let mut header: Option<Vec<String>> = None;
     let mut separator_seen = false;
     let mut rows = Vec::new();
     for line in record.lines() {
         let trimmed = line.trim();
-        if is_fence(trimmed) {
-            in_fence = !in_fence;
-            continue;
-        }
-        if in_fence {
+        let was_fenced = fence.is_some();
+        if fence_line(trimmed, &mut fence) {
+            if separator_seen && !was_fenced {
+                break;
+            }
             continue;
         }
         if trimmed.starts_with("## ") {
@@ -780,7 +797,13 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
             in_section = trimmed.trim_start_matches('#').trim() == "Notices";
             continue;
         }
-        if !in_section || !trimmed.contains('|') {
+        if !in_section {
+            continue;
+        }
+        if separator_seen && (trimmed.is_empty() || !trimmed.contains('|')) {
+            break;
+        }
+        if !trimmed.contains('|') {
             continue;
         }
         let cells = trimmed
@@ -810,6 +833,9 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
             .all(|cell| cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
         {
             continue;
+        }
+        if cells.len() != header.as_ref().map_or(0, |columns| columns.len()) {
+            break;
         }
         rows.push(cells);
     }
@@ -1009,6 +1035,16 @@ mod tests {
         assert_eq!(rows[0].sent, "2026-12-01T20:00Z");
         let prose_and_unbordered = "## Notices\n\nRecorded after filing:\n\nStage | Recipient | Kind | Due | Sent | Reference\n--- | --- | --- | --- | --- | ---\nCRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1\n\n## Recovery\n";
         assert_eq!(notice_rows(prose_and_unbordered).len(), 1);
+        let detached = "## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1 |\n\nDetached | pipe | text | due | 2026-12-01T21:00Z | SRP-2 |\n";
+        assert_eq!(notice_rows(detached).len(), 1);
+        let non_table = "## Notices\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| CRA early warning | ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1 |\nNotes follow\n| Detached | pipe | row | due | 2026-12-01T21:00Z | SRP-2 |\n";
+        assert_eq!(notice_rows(non_table).len(), 1);
+        let fenced_example = "## Notices\n\n```md\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| Fake | ENISA | regulator | due | 2026-12-01T20:00Z | EXAMPLE |\n```\n\nStage | Recipient | Kind | Due | Sent | Reference\n--- | --- | --- | --- | --- | ---\nReal | ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1\n";
+        assert_eq!(notice_rows(fenced_example)[0].stage, "Real");
+        let same_char_minimum = "## Notices\n\n````md\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| Fake | ENISA | regulator | due | 2026-12-01T20:00Z | EXAMPLE |\n~~~\n```\n````\n\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| Real | ENISA | regulator | due | 2026-12-01T20:00Z | SRP-1 |\n";
+        assert_eq!(notice_rows(same_char_minimum)[0].stage, "Real");
+        let unmatched_fence = "## Notices\n\n```md\n| Stage | Recipient | Kind | Due | Sent | Reference |\n|---|---|---|---|---|---|\n| Fake | ENISA | regulator | due | 2026-12-01T20:00Z | EXAMPLE |\n";
+        assert!(notice_rows(unmatched_fence).is_empty());
         let no_delimiter = "## Notices\n\nStage | Recipient | Kind | Due | Sent | Reference\nCRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1\n";
         assert!(notice_rows(no_delimiter).is_empty());
         assert!(notice_rows("# INC\n").is_empty());
