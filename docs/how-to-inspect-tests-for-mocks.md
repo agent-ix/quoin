@@ -12,8 +12,9 @@ with the criteria the tests are bound to.
 
 ## Inspect a suite
 
-Record the run first. The inspection compares the test source with the tests of
-the suite's newest run.
+Record the run, then inspect, then audit. The inspection compares the test source
+with the suite's newest run, and speaks for that run only. Inspect again after
+every recorded run: until then, the audit does not evaluate the suite's tests.
 
 ```sh
 quoin evidence record --repo . --suite SUITE-001 \
@@ -41,7 +42,7 @@ is the check that fails.
 Quoin inspects a test only when the recorded result leads to one test function.
 
 - **Give `--tool` the name of the test runner**, such as `cargo-nextest 0.9.100`,
-  `pytest 8.3.2` or `vitest 3.2.4`. Quoin then looks only at tests in the runner's
+  `pytest 8.3.2`, `vitest 3.2.4` or `node 22.22.1`. Quoin then looks only at tests in the runner's
   language. Results of CTest, GoogleTest, Unity and CppUTest are never inspected.
   With any other name, Quoin looks at all four languages, and a test whose name
   a C file could also define is not inspected.
@@ -75,9 +76,10 @@ affected.
 | The path is outside this repository | The results come from another folder or machine. Record them with relative paths. |
 | No test function of this name was found | Check that the run's test names come from this source tree. Quoin does not find tests that a macro generates or that a Python class inherits. For a title that the source does not show, such as `it.each(rows)('%s')` or `it(NAME, ...)`, record the test's file: only the file can lead to such a test. |
 | Several tests have this name | At least one of them uses a stand-in, and Quoin cannot tell which test ran. Record the test's file or its classes, or give the tests different names. |
-| Where its test ends could not be determined | Quoin lost track of a quote or a bracket in that file. Have a person review the test. |
+| Where its test ends could not be determined | The body of the test is a function defined elsewhere, or Quoin lost track of a quote or a bracket in that file. Write the body in the call of the test, or have a person review it. |
+| A file uses a stand-in outside every test function that was found | The message names the file and the line. Set-up code, a helper or a test that Quoin did not recognize uses the stand-in, so any test of the file can depend on it. Move it into the tests that need it, or have a person review the file. |
 | The inspection record does not say which tests it read | An earlier version of Quoin wrote the record. Run `quoin evidence inspect-mocks` again. |
-| The newest run reports it and the inspection does not name it | The suite ran again with new tests. Run `quoin evidence inspect-mocks` again. |
+| The inspection does not cover the suite's newest run | The suite ran again after the inspection. Run `quoin evidence inspect-mocks` again. |
 
 When you run the command again with `--timestamp`, use a new time. Quoin keeps
 each record and refuses a different one at the same time.
@@ -87,20 +89,39 @@ each record and refuses a different one at the same time.
 Some results do not come from test functions, and are never listed as not
 inspected:
 
-- results of a run recorded with `--kind` `Analysis`, `Compile`, `Eval`,
-  `Inspection`, `Manual` or `Static`
-- results of a proof tool, such as `--tool "cargo-kani 0.55.0"`
 - results of an FSL monitor, a policy analysis or an SBOM tool, and mutation scores
+- results of a proof tool, such as `--tool "cargo-kani 0.55.0"`, that lead to no
+  test function
+- results of a run recorded with `--kind` `Analysis`, `Compile`, `Eval`,
+  `Inspection`, `Manual` or `Static`, that lead to no test function
 
-Quoin takes the kind and the tool as you record them. If you record tests with
-`--kind Static` and a tool name that Quoin does not know, such as `make 4.4.1`,
-their mocks are not checked and the audit does not report it. Only the command
-shows it: `tests inspected: none; the newest run holds no result of a test function`.
-Under the name of a test runner that Quoin knows, the kind makes no difference: the
-tests are checked. The name `cargo` alone covers both `cargo test` and
-`cargo clippy`, so there the kind decides.
+A kind given by mistake hides no test that Quoin finds. If you record a test run
+with `--kind Static`, Quoin still inspects each result that leads to a test
+function, and still lists a result whose name a C file could define. Under the
+name of a test runner that Quoin knows, the kind makes no difference at all.
 
-The suite still needs an inspection. Run `quoin evidence inspect-mocks` for it once.
+The suite still needs an inspection. Run `quoin evidence inspect-mocks` for it
+after each recorded run.
+
+## What an inspected test can still hide
+
+"Inspected" means that the search found no stand-in it knows. A person still has
+to look for these:
+
+- **Other forms of a mock.** The search knows a call on a type whose name starts
+  with `Mock`, `Fake`, `Stub` or `Spy`, such as `MockClock::new()`, and a call such
+  as `Policy.allow()` or `Check::success()`. It does not know `MagicMock()`,
+  `patch("press.stop")`, `MockPress(1)`, `jest.fn()`, `jest.mock("./press")` or
+  `vi.mock("./press")`.
+- **Code in other files.** Set-up code, fixtures and helpers that a test uses from
+  another file, such as `conftest.py` or `tests/common/mod.rs`, are not followed.
+  For Node's own test runner, the code of a test around `t.test(...)` is not in
+  the report, so its stand-ins are recorded but accuse no result.
+- **Namesakes under a tool that Quoin does not know.** If a shell script reports a
+  test with the name of a Rust function, Quoin inspects the Rust function. Record
+  the test runner's name with `--tool`, or the test's file.
+- **Tests that lead to no source under an exempt kind or a proof tool**, such as
+  tests that a macro generates. Record them under their test runner's name.
 
 ## Update every user of a shared store
 
