@@ -89,8 +89,9 @@ no other content of an event.
 ## Close a violation
 
 A later session that passes does not close a violation. A person does, with a
-signed inspection that lists both files of the session and nothing else. Save it
-as a new file under `spec/evidence/inspections/`:
+signed inspection that lists both files of the session and nothing else. Take the
+two paths from the output of the session, from `spec/` on. Save the inspection as
+a new file under `spec/evidence/inspections/`:
 
 ```json
 {
@@ -104,8 +105,8 @@ as a new file under `spec/evidence/inspections/`:
         "origin": "authored-row"
       },
       "material": [
-        "spec/evidence/runs/SUITE-010/2026-12-22T08~3A00~3A07.120Z.json",
-        "spec/evidence/analysis-reports/SUITE-010/2026-12-22T08~3A00~3A07.120Z.json"
+        "spec/evidence/runs/SUITE-010/2026-12-22T08~3A00~3A07~2E120Z.json",
+        "spec/evidence/analysis-reports/SUITE-010/2026-12-22T08~3A00~3A07~2E120Z.json"
       ],
       "questions": [
         {

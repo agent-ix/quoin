@@ -42,7 +42,7 @@ impl Specs {
 
     fn count(
         &self,
-        id: &str,
+        requested: Vec<String>,
         (runs, bindings): (Vec<RetainedRun>, Vec<Binding>),
         host: HostObservations,
     ) -> Counted {
@@ -57,8 +57,8 @@ impl Specs {
                     ids::ModuleRoot::open(self.0.path()).unwrap(),
                 ]),
             },
-            requested: vec![id.to_owned()],
-            requested_targets: vec![None],
+            requested_targets: vec![None; requested.len()],
+            requested,
             runs,
             bindings,
             injections: Some(Vec::new()),
@@ -69,7 +69,8 @@ impl Specs {
     }
 
     fn target(&self, id: &str) -> TargetLocus {
-        let found = self.count(id, (Vec::new(), Vec::new()), HostObservations::default());
+        let nothing = (Vec::new(), Vec::new());
+        let found = self.count(Vec::new(), nothing, HostObservations::default());
         let criterion = found
             .report
             .coverage_matrix
@@ -207,7 +208,14 @@ fn tc_1555_150_a_session_in_a_bad_state_takes_a_qualified_act_away() {
                 monitoring,
                 ..host.clone()
             };
-            specs.count(id, evidence.clone(), host)
+            // As in the commands: an inspection comes from its attestation,
+            // and no retained run is asked for.
+            let requested = if method == "Inspection" {
+                Vec::new()
+            } else {
+                vec![id.to_owned()]
+            };
+            specs.count(requested, evidence.clone(), host)
         };
         for good in [None, Some(MonitoringReport::default())] {
             let outcome = count(good);
@@ -249,6 +257,6 @@ fn tc_1555_150_a_session_in_a_bad_state_takes_a_qualified_act_away() {
         monitoring: Some(MonitoringReport::default()),
         ..admitted()
     };
-    let alone = specs.count(AC1, (Vec::new(), Vec::new()), host);
+    let alone = specs.count(vec![AC1.to_owned()], (Vec::new(), Vec::new()), host);
     assert_ne!(status(&alone, AC1), CoverageMatrixStatus::QualifiedRecord);
 }

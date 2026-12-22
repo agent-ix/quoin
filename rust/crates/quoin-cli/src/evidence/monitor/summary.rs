@@ -116,11 +116,67 @@ fn limit(note: &LimitNote) -> String {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic IS the failure report"
+)]
 mod tests {
+    use agent_ix_monitoring_contracts::RESULTS_VALID;
     use ix_trace_rs::trace;
-    use quoin_evidence::monitoring::{Limit, LimitNote};
+    use quoin_evidence::monitoring::{Contracts, Limit, LimitNote, Refusal, Refused, read_result};
 
-    use super::limit;
+    use super::{Failure, Notes, limit, lines};
+
+    /// Each fact that the document has no member for has its own line, and is
+    /// not said when it is not so.
+    #[trace("FR-280-AC-10", "FR-280-AC-11")]
+    #[test]
+    fn tc_1555_114_the_summary_says_what_the_document_does_not() {
+        let contracts = Contracts::load().expect("the schemas compile");
+        let (_, text) = RESULTS_VALID
+            .iter()
+            .find(|(name, _)| *name == "pass")
+            .expect("a shipped result");
+        let result = read_result(&contracts, text.as_bytes()).expect("a valid result");
+        let plain = lines(&result, &Notes::default());
+        let added = |notes: &Notes| -> Vec<String> {
+            let mut lines = lines(&result, notes);
+            assert_eq!(lines.drain(..plain.len()).collect::<Vec<_>>(), plain);
+            lines
+        };
+
+        let broken = Notes {
+            is_broken: true,
+            ..Notes::default()
+        };
+        assert_eq!(added(&broken), ["  the input ended with a read error"]);
+        let longer = Notes {
+            goes_on: true,
+            ..Notes::default()
+        };
+        let [line] = added(&longer).try_into().expect("one line");
+        assert!(line.starts_with("  the file goes on after"), "{line}");
+        let failed = Notes {
+            failed: Some((46, Failure::Stopped)),
+            ..Notes::default()
+        };
+        let [line] = added(&failed).try_into().expect("one line");
+        assert!(line.starts_with("  window close 46: "), "{line}");
+
+        // Seven refused lines: all are counted, and the first five are named.
+        let mut refused = Notes::default();
+        for line in 1..=7 {
+            refused.refuse(Refused {
+                line,
+                refusal: Refusal::TooLong,
+            });
+        }
+        let shown = added(&refused);
+        assert_eq!(shown.len(), 6);
+        assert_eq!(shown.first().expect("a line"), "  refused lines: 7");
+        let last = shown.last().expect("a line");
+        assert!(last.starts_with("    line 5: "), "{last}");
+    }
 
     #[trace("FR-280-AC-10")]
     #[test]

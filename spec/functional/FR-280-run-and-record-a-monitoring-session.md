@@ -9,6 +9,8 @@ relationships:
     type: depends_on
   - target: "ix://agent-ix/quoin/FR-032"
     type: depends_on
+  - target: "ix://agent-ix/quoin/FR-036"
+    type: depends_on
   - target: "ix://agent-ix/quoin/FR-116"
     type: depends_on
   - target: "ix://agent-ix/spec-objects-security/FR-061"
@@ -155,6 +157,9 @@ it. Otherwise the first window opens after `--from`, which is a `stream_cut`.
 
 - Only `fsl monitor` SHALL decide whether a rule holds in a window. No other
   part of Quoin, its tests included, evaluates a rule.
+- This command SHALL be the only part of Quoin that starts `fsl`, which
+  [FR-036](./FR-036-architecture-conformance.md) lists for it. It finds `fsl` on
+  `PATH`, or where `--fsl` says.
 - The command SHALL give each window's FR-055 log to its own `fsl monitor` run
   through stdin.
 - The final summary of a run SHALL map to one verdict for the window:
@@ -442,7 +447,7 @@ otherwise keep its criterion unhealthy for ever.
 
 ### Older versions of Quoin
 
-Quoin 0.51 and older do not know monitoring sessions. The `schemaVersion` 2 of
+Quoin 0.53 and older do not know monitoring sessions. The `schemaVersion` 2 of
 their runs makes them stop instead of misreading them: `quoin matrix` and a
 `quoin evidence record` into the suite refuse, `quoin evidence gc` keeps every
 file of the suite, and `quoin evidence audit` gives a criterion that is bound to
@@ -493,7 +498,7 @@ the release notes SHALL say so:
 | FR-280-AC-25 | The test drives every sequence of up to four steps over two suites of sessions through the pure function that gives the state of a criterion. The steps are a session of each outcome with a later, the same or an earlier period, recorded in or out of order and with a clock that was wrong; a damaged run or document; a closing; a retirement; and the removal that `gc` makes. The function gives a healthy state if and only if every rule under The state of a suite and Retiring a suite holds, which the test states separately from the code. A small named selection of sequences, with at least one of each kind and with a run of a test suite, runs through a store on disk with signed commits, and the audit and the matrix agree with the function. Only the first part is exhaustive. | Test |
 | FR-280-AC-26 | After an incomplete session, a session over an older period that is recorded later and passes leaves the criterion not `healthy`. So does a `pass` with a later timestamp but an earlier period, and a `pass` with the latest period but an earlier timestamp than an incomplete one. A `pass` whose period ends more than 300 seconds after its timestamp does not count, and the finding says why; at 300 seconds it does. After a `pass` to 2099 and an incomplete session to 31 January, a `pass` to 5 January that is recorded last leaves the criterion not `healthy`. So it does after a `pass` to 2099 and a closed violation to 31 January. | Test |
 | FR-280-AC-27 | `quoin evidence record` refuses a run and a scan for a suite that holds a session, and a session for a suite that holds another run or scan, or a session of another source, rule or criterion. The store is unchanged. | Test |
-| FR-280-AC-28 | The run of a session has `schemaVersion` 2, and that of an ordinary run stays 1. A session with 1 and an ordinary run with 2 are refused by every reader. The run reader of Quoin 0.51, whose check accepts only 1, refuses it. | Test |
+| FR-280-AC-28 | The run of a session has `schemaVersion` 2, and that of an ordinary run stays 1. A session with 1 and an ordinary run with 2 are refused by every reader. The run reader of Quoin 0.53, whose check accepts only 1, refuses it. | Test |
 | FR-280-AC-29 | A signed attestation of which one target lists every file of every session of a suite retires it: its open violations and sessions that are not accepted give no finding of their own, and the report shows `retired by <signer> on <date>`. The criterion is `healthy` only with another suite in a good state whose newest `period.end` is after every one of the retired suite. With no other suite, with one whose newest `period.end` is the same or earlier, and with one that is retired too, it is not: the finding says that nothing reaches further, and the matrix shows `suspect`. A list without one of the files, two targets that list the files between them, a further session, and a changed file each leave the suite not retired. | Test |
 | FR-280-AC-30 | A session that names a criterion which no requirement states stops the audit and the matrix, also when it is a `pass`, and the message names the suite, the timestamp and the id. | Test |
 
@@ -507,4 +512,6 @@ the release notes SHALL say so:
   summary and exit status; [FR-277](./FR-277-fsl-monitor-run-evidence.md) the
   summary checks; [FR-030](./FR-030-evidence-store.md) the store;
   [FR-032](./FR-032-evidence-auditor.md) the audit;
+  [FR-036](./FR-036-architecture-conformance.md) the executables that Quoin
+  starts;
   [FR-116](./FR-116-owner-qualified-quire-evidence.md) the signed attestation.

@@ -21,6 +21,8 @@ use std::process::{Command, Output};
 
 use agent_ix_monitoring_contracts::RESULTS_VALID;
 use ix_trace_rs::trace;
+use quoin_evidence::ids::SuiteId;
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
 use quoin_test_support::write_script;
 use serde_json::{Value, json};
 
@@ -172,16 +174,16 @@ impl Store {
     }
 
     fn file(&self, family: &str, suite: &str, day: u8) -> PathBuf {
-        let name = format!("{}.json", recorded(day).replace(':', "~3A"));
-        self.site.evidence().join(family).join(suite).join(name)
+        let file = record_path(family, &SuiteId::new(suite), &recorded(day));
+        self.site.evidence().join(file)
     }
 
     fn run(&self, suite: &str, day: u8) -> PathBuf {
-        self.file("runs", suite, day)
+        self.file(RUNS_DIR, suite, day)
     }
 
     fn document(&self, suite: &str, day: u8) -> PathBuf {
-        self.file("analysis-reports", suite, day)
+        self.file(ANALYSIS_REPORTS_DIR, suite, day)
     }
 
     /// Both files of these sessions.
@@ -326,7 +328,7 @@ type Case = (&'static str, fn(&Store), (&'static str, &'static str));
 )]
 #[test]
 fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
-    let cases: [Case; 22] = [
+    let cases: [Case; 23] = [
         (
             "a pass",
             |store| {
@@ -446,6 +448,18 @@ fn tc_1555_140_the_audit_and_the_matrix_follow_the_state_of_the_sessions() {
                     .session(WARD, "violation", (1, 2), 2)
                     .session(WARD, "pass", (2, 3), 3);
                 store.attest(&store.pairs(WARD, &[2]), SIGNED);
+                fs::remove_file(store.document(WARD, 2)).unwrap();
+                store.commit("remove");
+            },
+            OPEN,
+        ),
+        (
+            "a run that was listed alone while its document was there",
+            |store| {
+                store
+                    .session(WARD, "violation", (1, 2), 2)
+                    .session(WARD, "pass", (2, 3), 3);
+                store.attest(&[store.run(WARD, 2)], SIGNED);
                 fs::remove_file(store.document(WARD, 2)).unwrap();
                 store.commit("remove");
             },

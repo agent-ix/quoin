@@ -311,7 +311,8 @@ fn tc_1555_017_a_close_before_its_opening_is_judged_but_covers_nothing() {
         .close()
         .change("/window/opened", json!("2026-03-02T10:00:00Z"));
     let ran = run(Stream::plan(), &stream.text(), &mut holds);
-    assert_eq!(reasons(&ran), ["window_mismatch"]);
+    // No window reaches the end of that period either.
+    assert_eq!(reasons(&ran), ["window_mismatch", "stream_cut"]);
     let opened = moment("2026-03-02T10:00:00Z");
     assert_eq!(ran.findings.period.start, opened);
     assert_eq!(ran.findings.period.end, opened);
@@ -341,7 +342,8 @@ fn tc_1555_019_a_line_over_the_limit_is_refused_and_one_at_it_is_not() {
         (limit + 1, vec!["sequence_gap", "event_refused"]),
     ] {
         let mut lines: Vec<String> = complete.stream.lines().map(str::to_owned).collect();
-        lines[1] = format!("{:<length$}", lines[1]);
+        let padding = length - lines[1].len();
+        lines[1].push_str(&" ".repeat(padding));
         assert_eq!(lines[1].len(), length);
         let ran = run(plan(complete), &lines.join("\n"), &mut holds);
         assert_eq!(reasons(&ran), reason);

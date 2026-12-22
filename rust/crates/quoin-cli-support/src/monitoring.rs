@@ -174,6 +174,7 @@ mod tests {
     use quoin_evidence::monitoring::{
         Contracts, Limits, Moment, Plan, Rule, Session, SessionIdentity, SessionKey, SessionResult,
     };
+    use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
     use quoin_evidence::qualify::manual::{AdmittedInspection, Signed, Signer};
     use quoin_evidence::source::MemoryEvidence;
     use quoin_evidence::store::{read_sessions, write_session};
@@ -181,8 +182,15 @@ mod tests {
 
     use super::without_closings;
 
-    const RUN: &str = "spec/evidence/runs/WARD/2026-03-02T12~3A00~3A00.000Z.json";
-    const DOCUMENT: &str = "spec/evidence/analysis-reports/WARD/2026-03-02T12~3A00~3A00.000Z.json";
+    const TIMESTAMP: &str = "2026-03-02T12:00:00.000Z";
+
+    /// The run and the document of the session, as the store names them.
+    fn pair() -> [String; 2] {
+        [RUNS_DIR, ANALYSIS_REPORTS_DIR].map(|family| {
+            let file = record_path(family, &SuiteId::new("WARD"), TIMESTAMP);
+            format!("spec/evidence/{file}")
+        })
+    }
 
     /// A store with one session, which received nothing.
     fn store() -> MemoryEvidence {
@@ -209,7 +217,7 @@ mod tests {
         };
         let key = SessionKey {
             suite: SuiteId::new("WARD"),
-            timestamp: "2026-03-02T12:00:00.000Z".to_owned(),
+            timestamp: TIMESTAMP.to_owned(),
             criterion: "FR-1-AC-1".to_owned(),
         };
         let mut store = MemoryEvidence::new();
@@ -260,11 +268,13 @@ mod tests {
     #[test]
     fn tc_1555_113_a_target_that_lists_only_session_files_qualifies_nothing() {
         let stored = read_sessions(&store()).expect("the sessions");
-        let mixed: &[&str] = &[RUN, "ci.yml"];
+        let pair = pair();
+        let [run, document] = pair.each_ref().map(String::as_str);
+        let mixed: &[&str] = &[run, "ci.yml"];
         let other: &[&str] = &["ci.yml"];
         let mut read = vec![
-            admitted(&[&[RUN, DOCUMENT]]),
-            admitted(&[&[RUN], mixed, other]),
+            admitted(&[&[run, document]]),
+            admitted(&[&[run], mixed, other]),
         ];
         without_closings(&mut read, &stored);
         let [kept] = read.as_slice() else {
@@ -281,7 +291,7 @@ mod tests {
         assert_eq!(kept.material_current, [Some(false), None]);
 
         // A store without a session leaves every attestation as it is.
-        let before = vec![admitted(&[&[RUN, DOCUMENT]])];
+        let before = vec![admitted(&[&[run, document]])];
         let mut read = before.clone();
         let none = read_sessions(&MemoryEvidence::new()).expect("no session");
         without_closings(&mut read, &none);

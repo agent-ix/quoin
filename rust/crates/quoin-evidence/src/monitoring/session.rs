@@ -523,7 +523,12 @@ impl<'c> Session<'c> {
                 .last()
                 .is_some_and(|(number, _)| number + 1 == start);
             let doubtful = self.conflicts.iter().any(|conflict| *conflict >= start);
-            sound &= earlier.is_empty() && (!whole || agrees);
+            // They are in no window. That is a mismatch of the stream, and no
+            // window is uncovered by it.
+            if !earlier.is_empty() {
+                self.reasons.insert(Reason::WindowMismatch);
+            }
+            sound &= !whole || agrees;
             if whole && agrees && !began_earlier && !doubtful {
                 (decided, violation) = self.judge(number, start, judge);
             }

@@ -762,8 +762,8 @@ fn tc_1555_135_the_json_output_names_both_files_and_holds_the_document() {
     assert_eq!(shown["document"], session.document());
     let (run, document) = session.files.clone().unwrap();
     for (member, file) in [("run_path", run), ("document_path", document)] {
-        let path = shown[member].as_str().unwrap();
-        assert!(file.ends_with(path), "{path} is not {}", file.display());
+        let path = site.repo.path().join(shown[member].as_str().unwrap());
+        assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
     }
     // The digests are those of the two files that were given.
     let rule = &shown["document"]["rule"];

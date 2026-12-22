@@ -101,6 +101,12 @@ runtime/capability inputs. This is ADR-0011 invariant 1 made mechanical: quoin d
 conformance suites on the consumer's behalf. `git` is the repository inspection the corpus
 enumeration uses.
 
+`fsl` is a fixed dependency of one command only, `quoin evidence monitor`
+([FR-280](./FR-280-run-and-record-a-monitoring-session.md)). A person starts the session and names
+the rule file. Quoin then runs the monitor that decides this rule over the events of a running
+system. That is no conformance suite of the consumer. No other part of quoin starts `fsl`, and the
+check accepts it only from the source file of that command.
+
 The set is asserted **whole and sorted**, not as membership. A new binary fails by default rather than
 passing until someone remembers to extend a list — the failure mode of every denylist, and the one
 `quire-rs`'s `# extend as needed` comment demonstrates.
@@ -121,19 +127,19 @@ behind a dynamic expression.
 | FR-036-AC-5 | The adapter is selected by `--adapter`, and by `--tool` for the tools emitting this shape (`audit-script`, `audit-static`, `import-linter`, `dependency-cruiser`, `make ci`). | Test |
 | FR-036-AC-6 | An architectural statement is advised `architecture-conformance`, with both halves of the catalog's rule matching. | Test |
 | FR-036-AC-7 | No workspace crate depends on `quoin-cli`: the CLI is a leaf and the engine crates load without it. | Test |
-| FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `gh`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, and `/bin/sh`), the operator's own `$EDITOR` (`config edit`), the command the operator gives `quoin observe`, and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. | Test |
+| FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `gh`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, and `/bin/sh`), `fsl` for `quoin evidence monitor` only, the operator's own `$EDITOR` (`config edit`), the command the operator gives `quoin observe`, and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. A start of `fsl` in any other source file fails the check. | Test |
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
 
 ## Constraints
 
 | ID | Constraint | Type | Validation |
 |----|-----------|------|------------|
-| FR-036-CON-1 | quoin SHALL NOT execute a conformance tool. The adapter reads captured output; the consumer's CI runs the check (ADR-0011 invariant 1). | Design | Test |
+| FR-036-CON-1 | quoin SHALL NOT execute a conformance tool. The adapter reads captured output; the consumer's CI runs the check (ADR-0011 invariant 1). The `fsl monitor` runs of `quoin evidence monitor` (FR-280) judge the events of a running system, not the consumer's repository, and are no conformance tool. | Design | Test |
 | FR-036-CON-2 | quoin SHALL NOT ship a conformance engine. The method rides per-language tooling and the audit-script pattern. | Design | Inspection |
 | FR-036-CON-3 | `module-boundary` and `layering` SHALL NOT match the same phrase. Two characteristics sharing a trigger are one characteristic with two names. | Design | Test |
 | FR-036-CON-4 | The author of a conformance check SHALL observe it fail against an injected violation before relying on it. A check never seen to fail is not a check. | Process | Inspection |
 
 ## Dependencies
 
-- **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) (adapter contract and registry), [FR-034](./FR-034-finding-shaped-evidence.md) (finding-shaped records and vacuity), [NFR-007](../non-functional/NFR-007-external-tool-invocation.md) (the external-tool allowlist this enforces)
+- **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) (adapter contract and registry), [FR-034](./FR-034-finding-shaped-evidence.md) (finding-shaped records and vacuity), [NFR-007](../non-functional/NFR-007-external-tool-invocation.md) (the external-tool allowlist this enforces), [FR-280](./FR-280-run-and-record-a-monitoring-session.md) (the one command that starts `fsl`)
 - **Downstream**: `agent-ix/quoin#128` (the 41 unmintable characteristics), `agent-ix/quire-rs#178` (migrating five of the seven audit scripts to `cargo deny` and clippy)

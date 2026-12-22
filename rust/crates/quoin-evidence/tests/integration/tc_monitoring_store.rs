@@ -20,6 +20,7 @@ use quoin_evidence::monitoring::{
     SessionResult, StoredSessions, ViolationStanding, judge_sessions, listed_sessions,
 };
 use quoin_evidence::observation::Tool;
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
 use quoin_evidence::qualify::manual::{
     AdmittedInspection, CiNotApplicable, Finding, INSPECTION_PROTOCOL, InspectedTarget,
     InspectionAttestation, InspectionQuestion, Signed, Signer,
@@ -51,12 +52,18 @@ fn key(suite: &str, day: u8) -> SessionKey {
     }
 }
 
+/// The file as the store names it.
+fn file_of(family: &str, suite: &str, day: u8) -> String {
+    let key = key(suite, day);
+    record_path(family, &key.suite, &key.timestamp)
+}
+
 fn run_file(suite: &str, day: u8) -> String {
-    format!("runs/{suite}/2026-03-{day:02}T12~3A00~3A00.000Z.json")
+    file_of(RUNS_DIR, suite, day)
 }
 
 fn document_file(suite: &str, day: u8) -> String {
-    run_file(suite, day).replacen("runs/", "analysis-reports/", 1)
+    file_of(ANALYSIS_REPORTS_DIR, suite, day)
 }
 
 fn store(rows: &[Row]) -> MemoryEvidence {

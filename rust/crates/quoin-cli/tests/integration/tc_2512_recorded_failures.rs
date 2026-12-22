@@ -13,6 +13,7 @@
 use std::fs;
 use std::process::{Command, Output};
 
+use agent_ix_monitoring_contracts::RESULTS_VALID;
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
@@ -262,7 +263,9 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     // Two questions about the criterion, of which one does not hold: the other
     // does not bind it (FR-276-AC-20).
     let analysis = VERDICTS.replace("FR-001-AC-2", "FR-001-AC-1");
-    let cases: [AdapterCase<'_>; 10] = [
+    let violation = RESULTS_VALID.iter().find(|(name, _)| *name == "violation");
+    let (_, violation) = violation.unwrap();
+    let cases: [AdapterCase<'_>; 11] = [
         (
             "entries",
             "runner 1.0.0",
@@ -321,6 +324,13 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
         ),
         ("cedar-analysis", "cedar 4.14.1", &analysis, &[], Ok(())),
         ("fsl-monitor", "fsl monitor 1.0.0", "", &[], Ok(())),
+        (
+            "fsl-monitor-session",
+            "fsl monitor 0.3.1",
+            violation,
+            discharges,
+            Ok(()),
+        ),
     ];
     let covered: std::collections::BTreeSet<&str> = cases.iter().map(|case| case.0).collect();
     let registered = quoin_evidence::adapters::ADAPTERS.iter().map(|a| a.name);
@@ -339,10 +349,13 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
             Ok(()) => {
                 assert_eq!(failures.len(), 1, "{adapter}: {report}");
                 let summary = report["findings"][0]["summary"].as_str().unwrap();
-                assert!(
-                    summary.starts_with("FR-001-AC-1 ran and failed"),
-                    "{adapter}: {summary}"
-                );
+                // The finding names a session as a session, not as a run.
+                let words = if adapter == "fsl-monitor-session" {
+                    "no evidence is bound to FR-001-AC-1; its monitoring sessions do not support it"
+                } else {
+                    "FR-001-AC-1 ran and failed"
+                };
+                assert!(summary.starts_with(words), "{adapter}: {summary}");
             }
             Err(why) => assert_eq!(failures.len(), 0, "{adapter}: {why}: {report}"),
         }
