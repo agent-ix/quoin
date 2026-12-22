@@ -22,7 +22,8 @@ use quoin_change_assurance::verify::{
     AuditReport, ReportFinding, ReportUnevaluated, RetainedAudit,
 };
 use quoin_change_assurance::{
-    AttestationId, EvidenceStore, RecordId, Revision, Subject, read_change_record_with_digest,
+    AttestationId, ChangeAssuranceRecord, EvidenceStore, RecordId, RetainedChangeRecord, Revision,
+    Subject, read_retained_change_record,
 };
 use quoin_measurement::plans::{PlanLoadOptions, load_measurement_plans};
 use quoin_measurement::source::DiskMeasurement;
@@ -81,11 +82,10 @@ pub(super) fn stored_record(
     record_id: &RecordId,
     revision: Revision,
     op: &'static str,
-) -> Result<(JsonValue, String), CoreError> {
-    let (record, digest) = read_change_record_with_digest(store, record_id, revision)
+) -> Result<(ChangeAssuranceRecord, RetainedChangeRecord), CoreError> {
+    read_retained_change_record(store, record_id, revision)
         .map_err(|e| map_error(&e, op))?
-        .ok_or_else(|| missing(op, "record_id", &format!("{record_id}/{revision}"), ""))?;
-    Ok((record.to_json().map_err(|e| map_error(&e, op))?, digest))
+        .ok_or_else(|| missing(op, "record_id", &format!("{record_id}/{revision}"), ""))
 }
 
 /// Every retained predecessor of `revision`, in revision order, as stored.

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use ix_trace_rs::trace;
+use quoin_core::ops::change_assurance::MAX_EXTERNAL_BASELINE_BYTES;
 use quoin_store::attachment::sha256_hex;
 use quoin_store::{canonical_bytes, parse_strict_json};
 use serde_json::{Value, json};
@@ -173,6 +174,21 @@ impl Fixture {
     }
 
     fn receipt(&self, command: &str, extra: &[&str]) -> Output {
+        self.receipt_with(
+            command,
+            "proof-1=att-1",
+            &self.path_text("candidate.json"),
+            extra,
+        )
+    }
+
+    fn receipt_with(
+        &self,
+        command: &str,
+        selection: &str,
+        candidate: &str,
+        extra: &[&str],
+    ) -> Output {
         let mut args = vec![
             command,
             "--record",
@@ -182,16 +198,11 @@ impl Fixture {
             "--candidate-revision",
             "candidate-1",
             "--select",
-            "proof-1=att-1",
+            selection,
             "--json",
         ];
-        let paths = [
-            "decisions.json",
-            "audits.json",
-            "prior.json",
-            "candidate.json",
-        ]
-        .map(|name| self.path_text(name));
+        let paths =
+            ["decisions.json", "audits.json", "prior.json"].map(|name| self.path_text(name));
         args.extend([
             "--decisions",
             &paths[0],
@@ -200,7 +211,7 @@ impl Fixture {
             "--prior-external-baseline",
             &paths[2],
             "--candidate-external-baseline",
-            &paths[3],
+            candidate,
         ]);
         args.extend_from_slice(extra);
         self.quoin(&args)
@@ -276,6 +287,95 @@ fn change_assurance_external_receipt_binds_manifests_and_observation() {
         missing["external_configuration"]["check"]["reasons"],
         json!(["external_baseline_missing"])
     );
+}
+
+#[trace("FR-068-AC-5", "FR-068-AC-7", "FR-273-AC-3")]
+#[test]
+fn change_assurance_external_receipt_preserves_an_unavailable_selection() {
+    let fixture = Fixture::create();
+    let candidate = fixture.path_text("candidate.json");
+    let selection = "proof-1=att-missing";
+    let receipt = json_output(
+        &fixture.receipt_with("receipt", selection, &candidate, &[]),
+        1,
+    );
+    assert_eq!(receipt["outcome"], "incomplete");
+    assert_eq!(receipt["proofs"][0]["attestation_id"], "att-missing");
+    assert_eq!(
+        receipt["proofs"][0]["reasons"],
+        json!(["attestation_missing"])
+    );
+    assert_eq!(
+        receipt["external_configuration"]["check"]["reasons"],
+        json!(["attestation_missing"])
+    );
+    fixture.write("receipt.json", &receipt);
+    let stored = fixture.path_text("receipt.json");
+    let verified = json_output(
+        &fixture.receipt_with(
+            "verify-receipt",
+            selection,
+            &candidate,
+            &["--input", &stored],
+        ),
+        1,
+    );
+    assert_eq!(verified["proofs"], receipt["proofs"]);
+    assert_eq!(
+        verified["external_configuration"],
+        receipt["external_configuration"]
+    );
+}
+
+#[trace(
+    "FR-068-AC-5",
+    "FR-068-AC-6",
+    "FR-068-AC-7",
+    "FR-273-AC-3",
+    "FR-273-AC-6"
+)]
+#[test]
+fn change_assurance_external_receipt_distinguishes_manifest_input_failures() {
+    let fixture = Fixture::create();
+    let candidate = fixture.path("candidate.json");
+    fs::remove_file(&candidate).expect("candidate exists");
+    fs::create_dir(&candidate).expect("candidate is now inaccessible as a file");
+    let receipt = json_output(&fixture.receipt("receipt", &[]), 1);
+    assert_eq!(receipt["outcome"], "incomplete");
+    assert_eq!(
+        receipt["external_configuration"]["check"]["reasons"],
+        json!(["external_baseline_missing"])
+    );
+    fixture.write("receipt.json", &receipt);
+    let stored = fixture.path_text("receipt.json");
+    let verified = json_output(&fixture.receipt("verify-receipt", &["--input", &stored]), 1);
+    assert_eq!(
+        verified["external_configuration"],
+        receipt["external_configuration"]
+    );
+
+    fs::remove_dir(&candidate).expect("candidate is a directory");
+    fs::write(&candidate, b"{").expect("candidate is readable but malformed");
+    let invalid = json_output(&fixture.receipt("receipt", &[]), 1);
+    assert_eq!(invalid["outcome"], "invalid");
+    assert_eq!(
+        invalid["external_configuration"]["check"]["reasons"],
+        json!(["external_baseline_invalid"])
+    );
+    assert_exit(&fixture.receipt("verify-receipt", &["--input", &stored]), 2);
+
+    fs::File::create(&candidate)
+        .expect("candidate exists")
+        .set_len(u64::try_from(MAX_EXTERNAL_BASELINE_BYTES + 1).expect("bound fits"))
+        .expect("candidate is readable but over the limit");
+    let oversized = fixture.receipt("receipt", &[]);
+    assert_exit(&oversized, 2);
+    assert!(oversized.stdout.is_empty());
+    for invalid_path in ["", "-"] {
+        let invalid = fixture.receipt_with("receipt", "proof-1=att-1", invalid_path, &[]);
+        assert_exit(&invalid, 2);
+        assert!(invalid.stdout.is_empty());
+    }
 }
 
 fn git(fixture: &Fixture, args: &[&str]) {

@@ -29,7 +29,9 @@ use quoin_change_assurance::record_digest;
 use quoin_change_assurance::verify::input::{
     AuditReport, RetainedAttestation, RetainedAudit, Selection, VerificationInput,
 };
-use quoin_change_assurance::{ChangeAssuranceError, ProofAttestation, VerificationReceipt};
+use quoin_change_assurance::{
+    ChangeAssuranceError, ProofAttestation, RetainedChangeRecord, VerificationReceipt,
+};
 use quoin_store::{JsonValue, canonical_bytes, parse_strict_json_str};
 
 /// SHA-256 of `bytes` in the stored spelling.
@@ -324,13 +326,17 @@ pub(crate) fn digest_of(record: &JsonValue) -> String {
     record_digest(&quoin_change_assurance::records::record_bytes(&prepared).unwrap())
 }
 
+/// Pair a fixture document with the digest of its serialized bytes.
+pub(crate) fn retained_record(record: &JsonValue) -> RetainedChangeRecord {
+    RetainedChangeRecord::from_bytes(&canonical_bytes(record).unwrap()).unwrap()
+}
+
 /// The scenario in which everything agrees.
 pub(crate) fn base_input() -> VerificationInput {
     VerificationInput {
         record_id: RecordId::parse("change-1", Subject::Record, "record_id").unwrap(),
         record_revision: Revision::new(1, Subject::Record, "revision").unwrap(),
-        record: json(&record_text()),
-        record_digest: digest_of(&json(&record_text())),
+        record: retained_record(&json(&record_text())),
         external_baselines: Default::default(),
         parents: Vec::new(),
         candidate_revision: "candidate-1".to_owned(),

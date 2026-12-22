@@ -76,18 +76,18 @@ impl Observation {
     }
 }
 
-/// Examine the retained bytes only after the ordinary proof has verified.
+/// Check the committed observation against the sealed item and available scope.
 #[implements("FR-273-AC-3", "FR-273-AC-4")]
 pub(crate) fn judge(
     output: &[u8],
     item: &ItemChange,
     candidate: &BaselineReference,
     record_digest: &str,
-    scope: &str,
+    scope: Option<&str>,
 ) -> Result<(), Reason> {
     let value = parse_strict_json(output).map_err(|_| Reason::ExternalObservationInvalid)?;
     let observation = Observation::read(&value).map_err(|_| Reason::ExternalObservationInvalid)?;
-    if observation.coverage_scope_id != scope {
+    if scope.is_some_and(|scope| observation.coverage_scope_id != scope) {
         return Err(Reason::ExternalScopeMismatch);
     }
     if &observation.candidate != candidate

@@ -419,16 +419,28 @@ fn receipt_inputs(arguments: &ArgMatches) -> Result<serde_json::Value, String> {
     }))
 }
 
+#[implements("FR-068-AC-5", "FR-068-AC-6", "FR-273-AC-3")]
 fn baseline_hex(path: &str) -> Result<Option<String>, String> {
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot read {path}: {error}")),
+    if path.is_empty() || path == "-" {
+        return Err("an external baseline requires a file path".to_owned());
+    }
+    if !std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(None);
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return Ok(None);
     };
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(None);
+    }
     let mut bytes = Vec::new();
-    file.take(u64::try_from(MAX_EXTERNAL_BASELINE_BYTES + 1).unwrap_or(u64::MAX))
+    if file
+        .take(u64::try_from(MAX_EXTERNAL_BASELINE_BYTES + 1).unwrap_or(u64::MAX))
         .read_to_end(&mut bytes)
-        .map_err(|error| format!("cannot read {path}: {error}"))?;
+        .is_err()
+    {
+        return Ok(None);
+    }
     if bytes.len() > MAX_EXTERNAL_BASELINE_BYTES {
         return Err(format!(
             "external baseline {path} exceeds {MAX_EXTERNAL_BASELINE_BYTES} bytes"

@@ -111,7 +111,7 @@ fn two_proofs() -> VerificationInput {
         "proof_obligations",
         JsonValue::Array(obligations),
     );
-    input.record = replacing(&record, "definition", definition);
+    input.record = common::retained_record(&replacing(&record, "definition", definition));
 
     let attestation = sealed(
         &replacing(
@@ -215,7 +215,7 @@ fn tc_455_outcome_precedence_holds_over_every_reason_pair() {
     assert_eq!((valid.outcome, valid.reasons.len()), (Outcome::Valid, 0));
 
     let mut truncated = base_input();
-    truncated.record = replacing(
+    truncated.record = common::retained_record(&replacing(
         &json(&record_text()),
         "impact_snapshot",
         replacing(
@@ -223,7 +223,7 @@ fn tc_455_outcome_precedence_holds_over_every_reason_pair() {
             "truncated",
             JsonValue::Bool(true),
         ),
-    );
+    ));
     let incomplete = verify(&truncated);
     assert_eq!(incomplete.outcome, Outcome::Incomplete);
 
@@ -644,11 +644,11 @@ fn tc_455_impact_gaps_and_open_unknowns_are_named_and_force_incomplete() {
     );
 
     let mut input = base_input();
-    input.record = replacing(
+    input.record = common::retained_record(&replacing(
         &replacing(&record, "impact_snapshot", snapshot),
         "definition",
         definition,
-    );
+    ));
     let receipt = verify(&input);
     assert_eq!(receipt.checks.impact.outcome, Outcome::Incomplete);
     assert_eq!(

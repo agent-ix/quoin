@@ -2,14 +2,15 @@
 // Copyright (C) 2026 Agent-IX
 //! Preparing, reading and chaining change-assurance records (FR-063).
 //!
-//! A record is addressed by `(record_id, revision)` and carries no digest;
+//! A record is addressed by `(record_id, revision)` and carries no self digest;
 //! [`record_digest`] hashes the stored bytes for the reader that needs it.
 //! Preparing normalizes the input's collections into identity order, validates
 //! the result against the v2 schema, and returns the typed record - the bytes
 //! written are those of [`record_bytes`], so two runs over the same input write
 //! the same bytes.
 
-use quoin_store::{JsonValue, canonical_bytes};
+use ix_trace_rs::implements;
+use quoin_store::{JsonValue, canonical_bytes, parse_strict_json};
 
 use crate::error::{ChangeAssuranceError, LineageFailure};
 use crate::model::decision::{DecisionHistory, ReviewDecision, read_review_event};
@@ -64,6 +65,44 @@ pub fn record_digest(stored_bytes: &[u8]) -> String {
         "sha256:{}",
         quoin_store::attachment::sha256_hex(stored_bytes)
     )
+}
+
+/// One retained change record document and the digest of its exact bytes.
+///
+/// Both values come from one read. Callers can inspect them but can only
+/// replace them together by supplying another byte buffer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RetainedChangeRecord {
+    document: JsonValue,
+    digest: String,
+}
+
+impl RetainedChangeRecord {
+    /// Parse the retained bytes and compute their digest without normalizing them.
+    ///
+    /// # Errors
+    ///
+    /// Refuses input that is not strict JSON. The verifier checks the record
+    /// schema after reading the document.
+    #[implements("FR-273-AC-5")]
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ChangeAssuranceError> {
+        Ok(Self {
+            document: parse_strict_json(bytes)?,
+            digest: record_digest(bytes),
+        })
+    }
+
+    /// The parsed document from the retained bytes.
+    #[must_use]
+    pub const fn document(&self) -> &JsonValue {
+        &self.document
+    }
+
+    /// SHA-256 of the exact bytes the document was read from.
+    #[must_use]
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
 }
 
 /// Check a record's parent chain.

@@ -29,7 +29,6 @@ use ix_trace_rs::implements;
 use quoin_store::{JsonValue, canonical_bytes};
 
 use crate::error::ChangeAssuranceError;
-use crate::model::attestation::is_sha256_digest;
 use crate::model::json::compare_utf16;
 use crate::model::outcome::{Check, Outcome, Reason, normalize_reasons, outcome_for_reasons};
 use crate::model::receipt::{ReceiptChecks, ReceiptUnknown, VerificationReceipt};
@@ -43,7 +42,9 @@ use crate::verify::approval::policy_weakened;
 use crate::verify::external::ExternalChecks;
 use crate::verify::input::VerificationInput;
 use crate::verify::lineage::lineage_reason;
-use crate::verify::proofs::{ProofContext, judge, ordered_obligations, retained_under};
+use crate::verify::proofs::{
+    ProofContext, judge_with_external, ordered_obligations, retained_under,
+};
 
 pub use crate::verify::audit::{AdaptedAudit, AuditState, adapt_audit, map_audit_finding};
 pub use crate::verify::input::{
@@ -67,12 +68,9 @@ pub fn verify_change_assurance(
     integrity: Option<&mut dyn ProofIntegritySource>,
 ) -> Result<VerificationReceipt, ChangeAssuranceError> {
     let mut record_reasons: Vec<Reason> = Vec::new();
-    let Ok(record) = read_change_record_json(&input.record) else {
+    let Ok(record) = read_change_record_json(input.record.document()) else {
         return schema_invalid_receipt(input);
     };
-    if record.external_configuration.is_some() && !is_sha256_digest(&input.record_digest) {
-        return schema_invalid_receipt(input);
-    }
     if record.record_id != input.record_id || record.revision != input.record_revision {
         record_reasons.push(Reason::RecordRevisionMismatch);
     }
@@ -91,7 +89,7 @@ pub fn verify_change_assurance(
 
     let decision = validate_decision_with_policy_check(
         &record,
-        &input.record_digest,
+        input.record.digest(),
         input.decision_history.as_ref(),
         policy_weakened,
     );
@@ -258,13 +256,10 @@ fn judge_proofs(
             retained,
             audits,
         };
-        let mut result = match &mut integrity {
-            Some(source) => judge(&context, Some(&mut **source)),
-            None => judge(&context, None),
+        let result = match &mut integrity {
+            Some(source) => judge_with_external(&context, Some(&mut **source), external),
+            None => judge_with_external(&context, None, external),
         };
-        if let Some(external) = external {
-            external.check_observation(&mut result, &context.retained);
-        }
         results.push(result);
     }
     results

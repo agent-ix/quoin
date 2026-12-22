@@ -29,7 +29,7 @@ use quoin_change_assurance::{
     prepare_change_record, read_change_record_json, read_change_record_with_digest, record_digest,
     write_change_record,
 };
-use quoin_store::JsonValue;
+use quoin_store::{JsonValue, canonical_bytes};
 
 use self::common::{
     base_input, digest_of, history, json, record_text, replacing, verify_change_assurance,
@@ -269,7 +269,12 @@ fn tc_1511_a_changed_stored_byte_breaks_a_claim_bound_to_the_old_digest() {
         verify_change_assurance(&input).unwrap().outcome,
         Outcome::Valid
     );
-    input.record_digest = record_digest(b"the record as a checkout rewrote it");
+    let mut altered = canonical_bytes(input.record.document()).unwrap();
+    altered.push(b'\n');
+    let changed = quoin_change_assurance::RetainedChangeRecord::from_bytes(&altered).unwrap();
+    assert_eq!(changed.document(), input.record.document());
+    assert_ne!(changed.digest(), input.record.digest());
+    input.record = changed;
     let receipt = verify_change_assurance(&input).unwrap();
     assert_eq!(receipt.outcome, Outcome::Invalid);
     assert_eq!(

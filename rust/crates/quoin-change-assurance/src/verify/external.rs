@@ -10,14 +10,14 @@ use crate::external::{
     BaselineManifest, BaselineReference, ExternalConfiguration, ItemChange, observation,
 };
 use crate::ids::ProofId;
-use crate::model::outcome::{Check, Outcome, Reason, normalize_reasons, outcome_for_reasons};
+use crate::model::outcome::{Check, Reason, outcome_for_reasons};
 use crate::model::receipt::{ExternalVerification, ProofResult};
-use crate::verify::input::{RetainedAttestation, VerificationInput};
+use crate::verify::input::VerificationInput;
 
 pub(super) struct ExternalChecks<'a> {
     configuration: &'a ExternalConfiguration,
     record_digest: &'a str,
-    candidate: Option<BaselineManifest>,
+    scope: Option<String>,
     by_proof: BTreeMap<&'a ProofId, &'a ItemChange>,
     reasons: Vec<Reason>,
 }
@@ -49,6 +49,10 @@ impl<'a> ExternalChecks<'a> {
         if let Some((prior, candidate)) = prior.as_ref().zip(candidate.as_ref()) {
             reasons.extend(configuration.check_delta(prior, candidate).err());
         }
+        let scope = candidate
+            .as_ref()
+            .or(prior.as_ref())
+            .map(|manifest| manifest.coverage_scope_id().to_owned());
         let by_proof = configuration
             .changes()
             .iter()
@@ -56,46 +60,24 @@ impl<'a> ExternalChecks<'a> {
             .collect();
         Self {
             configuration,
-            record_digest: &input.record_digest,
-            candidate,
+            record_digest: input.record.digest(),
+            scope,
             by_proof,
             reasons,
         }
     }
 
     #[implements("FR-273-AC-3", "FR-273-AC-4")]
-    pub(super) fn check_observation(
-        &self,
-        proof: &mut ProofResult,
-        retained: &[&RetainedAttestation],
-    ) {
-        let Some(item) = self.by_proof.get(&proof.proof_id) else {
-            return;
-        };
-        let Some(candidate) = &self.candidate else {
-            return;
-        };
-        if proof.outcome != Outcome::Valid {
-            return;
-        }
-        let observation = match retained {
-            [pair] => pair.output.as_deref(),
-            _ => None,
-        };
-        let verdict = observation.ok_or(Reason::OutputMissing).and_then(|output| {
-            observation::judge(
-                output,
-                item,
-                self.configuration.candidate(),
-                self.record_digest,
-                candidate.coverage_scope_id(),
-            )
-        });
-        if let Err(reason) = verdict {
-            proof.reasons.push(reason);
-            proof.reasons = normalize_reasons(&proof.reasons);
-            proof.outcome = outcome_for_reasons(&proof.reasons);
-        }
+    pub(super) fn check_observation(&self, proof_id: &ProofId, output: &[u8]) -> Option<Reason> {
+        let item = self.by_proof.get(proof_id)?;
+        observation::judge(
+            output,
+            item,
+            self.configuration.candidate(),
+            self.record_digest,
+            self.scope.as_deref(),
+        )
+        .err()
     }
 
     #[implements("FR-273-AC-6")]

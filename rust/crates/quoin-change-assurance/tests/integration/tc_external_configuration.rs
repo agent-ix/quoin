@@ -20,8 +20,8 @@ use quoin_change_assurance::external::BaselineManifest;
 use quoin_change_assurance::records::record_bytes;
 use quoin_change_assurance::schemas::{CHANGE_ASSURANCE_RECORD_V2, VERIFICATION_RECEIPT_V2};
 use quoin_change_assurance::{
-    Outcome, Reason, VerificationInput, VerificationReceipt, prepare_change_record, record_digest,
-    verify_change_assurance, verify_receipt,
+    Outcome, Reason, RetainedChangeRecord, VerificationInput, VerificationReceipt,
+    prepare_change_record, record_digest, verify_change_assurance, verify_receipt,
 };
 use quoin_jsonschema::SchemaValidator;
 use quoin_store::{JsonValue, canonical_bytes, parse_strict_json};
@@ -125,8 +125,7 @@ fn change(id: &str, kind: &str, before: Option<&[u8]>, after: Option<&[u8]>, pro
 fn set_record(input: &mut VerificationInput, record: &Value) {
     let prepared = prepare_change_record(&native(record)).unwrap();
     let bytes = record_bytes(&prepared).unwrap();
-    input.record_digest = record_digest(&bytes);
-    input.record = parse_strict_json(&bytes).unwrap();
+    input.record = RetainedChangeRecord::from_bytes(&bytes).unwrap();
 }
 
 fn set_observation(input: &mut VerificationInput, observation: &Value) {
@@ -172,7 +171,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     }
     let after = manifest_bytes(2, SCOPE, after_rows);
     let candidate = reference(2, &after);
-    let mut record = wire(&input.record);
+    let mut record = wire(input.record.document());
     record["review_workflow"]["signed_approval"] = json!({
         "required": true, "signature_kinds": ["ssh"], "approvers": [],
     });
@@ -185,7 +184,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
     input.external_baselines.prior = Some(before);
     input.external_baselines.candidate = Some(after);
     let mut observation = json!({
-        "schema_version": 1, "candidate": candidate, "record_digest": input.record_digest,
+        "schema_version": 1, "candidate": candidate, "record_digest": input.record.digest(),
         "coverage_scope_id": SCOPE, "item_id": DEVICE,
     });
     if removal {
@@ -197,7 +196,7 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
         observation["observed_digest"] = json!(record_digest(b"after"));
     }
     set_observation(&mut input, &observation);
-    let digest = input.record_digest.clone();
+    let digest = input.record.digest().to_owned();
     approve(&mut input, &digest);
     (input, observation)
 }
@@ -206,10 +205,10 @@ fn with_item(removal: bool) -> (VerificationInput, Value) {
 #[test]
 fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     let plain = common::base_input().record;
-    let plain_record = prepare_change_record(&plain).unwrap();
+    let plain_record = prepare_change_record(plain.document()).unwrap();
     assert_eq!(
         record_bytes(&plain_record).unwrap(),
-        canonical_bytes(&plain).unwrap()
+        canonical_bytes(plain.document()).unwrap()
     );
     let (mut input, _) = with_item(false);
     let before = manifest_bytes(
@@ -228,7 +227,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
             item("operator:firmware", "firmware", b"add"),
         ],
     );
-    let mut record = wire(&input.record);
+    let mut record = wire(input.record.document());
     let mut proof = record["definition"]["proof_obligations"][0].clone();
     for proof_id in ["proof-2", "proof-3"] {
         proof["proof_id"] = json!(proof_id);
@@ -247,7 +246,7 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     });
     set_record(&mut input, &record);
     let mut observation = json!({
-        "schema_version": 1, "candidate": reference(2, &after), "record_digest": input.record_digest,
+        "schema_version": 1, "candidate": reference(2, &after), "record_digest": input.record.digest(),
         "coverage_scope_id": SCOPE, "item_id": DEVICE, "presence": "present", "observed_digest": record_digest(b"after"),
     });
     set_observation(&mut input, &observation);
@@ -271,11 +270,11 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     }
     input.external_baselines.prior = Some(before);
     input.external_baselines.candidate = Some(after.clone());
-    let digest = input.record_digest.clone();
+    let digest = input.record.digest().to_owned();
     approve(&mut input, &digest);
     assert_eq!(check(&input).outcome, Outcome::Valid);
-    validate_asset(CHANGE_ASSURANCE_RECORD_V2, &wire(&input.record));
-    let mut unsigned = wire(&input.record);
+    validate_asset(CHANGE_ASSURANCE_RECORD_V2, &wire(input.record.document()));
+    let mut unsigned = wire(input.record.document());
     unsigned["review_workflow"]["signed_approval"] =
         json!({"required": false, "signature_kinds": [], "approvers": []});
     let schema = serde_json::from_str(CHANGE_ASSURANCE_RECORD_V2).unwrap();
@@ -297,7 +296,14 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
     );
 
     set_record(&mut input, &record);
-    let different = manifest_bytes(2, SCOPE, vec![item(DEVICE, "firmware", b"after")]);
+    let different = manifest_bytes(
+        2,
+        SCOPE,
+        vec![
+            item(DEVICE, "firmware", b"after"),
+            item("operator:firmware", "firmware", b"add"),
+        ],
+    );
     input.external_baselines.candidate = Some(different.clone());
     assert!(
         check(&input)
@@ -305,11 +311,23 @@ fn delta_lists_every_net_change_and_preserves_ordinary_records() {
             .contains(&Reason::ExternalBaselineMismatch)
     );
     record["external_configuration"]["candidate"] = reference(2, &different);
+    let device = record["external_configuration"]["changes"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["item_id"] == DEVICE)
+        .unwrap();
+    device["kind"] = json!("firmware");
     set_record(&mut input, &record);
     assert!(
         check(&input)
             .reasons
             .contains(&Reason::ExternalDeltaMismatch)
+    );
+    assert!(
+        !check(&input)
+            .reasons
+            .contains(&Reason::ExternalBaselineMismatch)
     );
     let wrong_scope = manifest_bytes(
         2,
@@ -362,7 +380,7 @@ fn selected_observation_is_bound_to_item_manifest_and_record_bytes() {
     assert_eq!(valid.outcome, Outcome::Valid);
     let stored = valid.to_json().unwrap();
     let typed = valid.external_configuration.unwrap();
-    assert_eq!(typed.record_digest, input.record_digest);
+    assert_eq!(typed.record_digest, input.record.digest());
     assert_eq!(
         typed.candidate.digest(),
         record_digest(input.external_baselines.candidate.as_ref().unwrap())
@@ -419,6 +437,52 @@ fn selected_observation_is_bound_to_item_manifest_and_record_bytes() {
         vec![Reason::OutputMissing]
     );
     assert_eq!(check(&absent_observation).outcome, Outcome::Incomplete);
+}
+
+#[trace("FR-273-AC-3")]
+#[test]
+fn committed_observation_conflicts_are_invalid_with_incomplete_inputs() {
+    let (input, mut observation) = with_item(false);
+    observation["record_digest"] = json!(record_digest(b"a different record"));
+    for (missing_manifests, missing_audit) in [(true, false), (false, true), (true, true)] {
+        let mut input = input.clone();
+        let mut incomplete = Vec::new();
+        if missing_manifests {
+            input.external_baselines.prior = None;
+            input.external_baselines.candidate = None;
+            incomplete.push(Reason::ExternalBaselineMissing);
+        }
+        if missing_audit {
+            input.audits.clear();
+            incomplete.push(Reason::AuditNotEvaluated);
+        }
+        let receipt = check(&input);
+        assert_eq!(receipt.outcome, Outcome::Incomplete);
+        assert!(
+            incomplete
+                .iter()
+                .all(|reason| receipt.reasons.contains(reason))
+        );
+
+        set_observation(&mut input, &observation);
+        let receipt = check(&input);
+        assert_eq!(receipt.outcome, Outcome::Invalid);
+        assert!(
+            incomplete
+                .iter()
+                .all(|reason| receipt.reasons.contains(reason))
+        );
+        assert!(
+            receipt
+                .reasons
+                .contains(&Reason::ExternalObservationMismatch)
+        );
+        assert_eq!(receipt.proofs[0].outcome, Outcome::Invalid);
+        assert_eq!(
+            receipt.external_configuration.unwrap().check.outcome,
+            Outcome::Invalid
+        );
+    }
 }
 
 #[trace("FR-273-AC-4")]
@@ -482,8 +546,8 @@ fn approval_of_exact_record_bytes_is_separate_from_observation() {
     );
     assert!(bare.decision_event.unwrap().claimed_approval.is_none());
 
-    let old_digest = input.record_digest.clone();
-    let mut swapped = wire(&input.record);
+    let old_digest = input.record.digest().to_owned();
+    let mut swapped = wire(input.record.document());
     let alternate = manifest_bytes(
         2,
         SCOPE,
@@ -493,12 +557,16 @@ fn approval_of_exact_record_bytes_is_separate_from_observation() {
     swapped["external_configuration"]["changes"][0]["after_digest"] =
         json!(record_digest(b"substitute"));
     set_record(&mut input, &swapped);
-    assert_ne!(input.record_digest, old_digest);
+    assert_ne!(input.record.digest(), old_digest);
     approve(&mut input, &old_digest);
     let rejected = check(&input);
     assert_eq!(
         rejected.checks.review.reasons,
         vec![Reason::ApprovalRecordMismatch]
+    );
+    assert_eq!(
+        rejected.external_configuration.unwrap().record_digest,
+        input.record.digest()
     );
     assert!(rejected.decision_event.unwrap().claimed_approval.is_none());
 }

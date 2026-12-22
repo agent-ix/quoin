@@ -39,7 +39,7 @@ use crate::error::{ChangeAssuranceError, Subject};
 use crate::ids::{AttestationId, RecordId, Revision};
 use crate::model::attestation::ProofAttestation;
 use crate::model::record::ChangeAssuranceRecord;
-use crate::records::{read_change_record_json, record_bytes, record_digest};
+use crate::records::{RetainedChangeRecord, read_change_record_json, record_bytes};
 
 /// Whether a publish added evidence or found it already retained.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -168,12 +168,27 @@ pub fn read_change_record_with_digest<S: EvidenceStore + ?Sized>(
     record_id: &RecordId,
     revision: Revision,
 ) -> Result<Option<(ChangeAssuranceRecord, String)>, ChangeAssuranceError> {
+    Ok(read_retained_change_record(store, record_id, revision)?
+        .map(|(record, retained)| (record, retained.digest().to_owned())))
+}
+
+/// Read a record from the store with its original document and bound digest.
+///
+/// # Errors
+///
+/// As [`read_change_record`].
+pub fn read_retained_change_record<S: EvidenceStore + ?Sized>(
+    store: &S,
+    record_id: &RecordId,
+    revision: Revision,
+) -> Result<Option<(ChangeAssuranceRecord, RetainedChangeRecord)>, ChangeAssuranceError> {
     let Some(bytes) = store.record(record_id, revision)? else {
         return Ok(None);
     };
-    let record = read_change_record_json(&parse_strict_json(&bytes)?)?;
+    let retained = RetainedChangeRecord::from_bytes(&bytes)?;
+    let record = read_change_record_json(retained.document())?;
     if &record.record_id == record_id && record.revision == revision {
-        Ok(Some((record, record_digest(&bytes))))
+        Ok(Some((record, retained)))
     } else {
         Err(ChangeAssuranceError::PathIdentityMismatch {
             what: Subject::Record,

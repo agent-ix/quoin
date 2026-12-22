@@ -128,7 +128,7 @@ fn tc_503_011_every_asset_declares_its_own_identity() {
 #[test]
 fn tc_503_012_written_documents_satisfy_their_schemas() {
     let input = base_input();
-    let record = prepare_change_record(&input.record).unwrap();
+    let record = prepare_change_record(input.record.document()).unwrap();
     assert_valid(
         &validator(ASSET_NAMES[0]),
         ASSET_NAMES[0],
@@ -150,7 +150,7 @@ fn tc_503_012_written_documents_satisfy_their_schemas() {
         &as_instance(&receipt.to_json().unwrap()),
     );
     let mut refusal = input;
-    refusal.record = JsonValue::Null;
+    refusal.record = common::retained_record(&JsonValue::Null);
     let receipt = verify_change_assurance(&refusal).unwrap();
     assert_valid(
         &validator(ASSET_NAMES[2]),
@@ -178,7 +178,7 @@ fn tc_503_015_the_named_constants_and_the_lookup_agree() {
 #[test]
 fn tc_503_the_record_schema_agrees_with_the_reader_on_source_paths() {
     let validator = validator(ASSET_NAMES[0]);
-    let record = base_input().record;
+    let record = base_input().record.document().clone();
     let instance = |path: &str| {
         let mut value = as_instance(&record);
         value["source_connections"][0]["path"] = serde_json::Value::String(path.to_owned());

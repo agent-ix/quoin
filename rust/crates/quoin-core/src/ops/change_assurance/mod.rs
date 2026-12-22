@@ -42,6 +42,7 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use quoin_change_assurance::schemas;
@@ -152,11 +153,11 @@ pub fn record_digest(
         .map_err(|e| map_error(&e, OP))?;
     let host = host(capabilities, OP)?;
     let store = host.store(Path::new(&request.repo));
-    let (_, digest) = stored_record(store.as_ref(), &record_id, revision, OP)?;
+    let (_, record) = stored_record(store.as_ref(), &record_id, revision, OP)?;
     ok(&RecordDigestPayload {
         record_id: request.record_id,
         revision: request.revision,
-        record_digest: digest,
+        record_digest: record.digest().to_owned(),
     })
 }
 
@@ -340,7 +341,7 @@ pub fn receipt(
 }
 
 /// Read the retained inputs a receipt request names.
-#[implements("FR-273-AC-6")]
+#[implements("FR-273-AC-3", "FR-273-AC-6")]
 fn receipt_input(
     request: &ReceiptRequest,
     capabilities: &Capabilities<'_>,
@@ -361,32 +362,41 @@ fn receipt_input(
     let record_id = record_id_of(&request.record_id, op)?;
     let revision = Revision::new(request.revision, Subject::Record, "revision")
         .map_err(|e| map_error(&e, op))?;
-    let (record, record_digest) = stored_record(store.as_ref(), &record_id, revision, op)?;
+    let (stored, record) = stored_record(store.as_ref(), &record_id, revision, op)?;
     let parents = stored_predecessors(store.as_ref(), &record_id, revision, op)?;
 
+    let external_proofs: BTreeSet<&str> = stored
+        .external_configuration
+        .iter()
+        .flat_map(|configuration| configuration.changes())
+        .map(|change| change.proof_id().as_str())
+        .collect();
     let mut selections = Vec::with_capacity(request.selections.len());
     let mut retained = Vec::with_capacity(request.selections.len());
     for selection in &request.selections {
-        let attestation_id =
-            attestation_id_of(&selection.attestation_id, "selections.attestation_id", op)?;
-        let found = read_attestation(store.as_ref(), &attestation_id)
-            .map_err(|e| map_error(&e, op))?
-            .ok_or_else(|| {
-                missing(
-                    op,
-                    "selections.attestation_id",
-                    &selection.attestation_id,
-                    &request.repo,
-                )
-            })?;
-        retained.push(RetainedAttestation {
-            filed_as: selection.attestation_id.clone(),
-            attestation: found.0.to_json().map_err(|e| map_error(&e, op))?,
-            output: Some(found.1),
-        });
         selections.push(Selection {
             proof_id: selection.proof_id.clone(),
             attestation_id: selection.attestation_id.clone(),
+        });
+        let attestation_id =
+            attestation_id_of(&selection.attestation_id, "selections.attestation_id", op)?;
+        let found =
+            read_attestation(store.as_ref(), &attestation_id).map_err(|e| map_error(&e, op))?;
+        let Some((attestation, output)) = found else {
+            if external_proofs.contains(selection.proof_id.as_str()) {
+                continue;
+            }
+            return Err(missing(
+                op,
+                "selections.attestation_id",
+                &selection.attestation_id,
+                &request.repo,
+            ));
+        };
+        retained.push(RetainedAttestation {
+            filed_as: selection.attestation_id.clone(),
+            attestation: attestation.to_json().map_err(|e| map_error(&e, op))?,
+            output: Some(output),
         });
     }
 
@@ -405,7 +415,6 @@ fn receipt_input(
         record_id,
         record_revision: revision,
         record,
-        record_digest,
         external_baselines: external_baselines(request, op)?,
         parents,
         candidate_revision: request.candidate_revision.clone(),
