@@ -33,7 +33,7 @@ pub struct PolicyAnalysisRecord {
 
 /// Whether a retained companion is a policy-analysis result.
 #[must_use]
-pub fn is_policy_analysis(companion: &Value) -> bool {
+pub(crate) fn is_policy_analysis(companion: &Value) -> bool {
     companion.get("schema").and_then(Value::as_str) == Some(RESULT_PROTOCOL)
 }
 
@@ -145,16 +145,6 @@ pub fn read_policy_analysis<S: EvidenceSource + ?Sized>(
     members.run?;
     members.companion?;
     Ok(None)
-}
-
-/// Whether the record file `earlier` names an instant before the one `later`
-/// names; `false` when a name spells none, because then nothing is known.
-#[must_use]
-pub fn is_earlier_record(earlier: &str, later: &str) -> bool {
-    let named = |file: &str| {
-        stem_timestamp(file.strip_suffix(".json")?).and_then(|timestamp| instant(&timestamp))
-    };
-    matches!((named(earlier), named(later)), (Some(earlier), Some(later)) if earlier < later)
 }
 
 /// The instant a timestamp names. A key whose pair is refused for its spelling

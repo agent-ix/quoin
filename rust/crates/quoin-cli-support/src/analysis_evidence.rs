@@ -3,7 +3,7 @@
 
 //! Host-side assembly for the read-only FR-153 analysis evidence bridge.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Output;
@@ -11,6 +11,7 @@ use std::process::Output;
 use clap::ArgMatches;
 use ix_trace_rs::implements;
 use quoin_core::protocol::Diagnostic;
+use quoin_evidence::EvidenceSource;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, TRUST_DIR, record_path, suite_dir};
 use quoin_evidence::qualify::manual::Signer;
 use quoin_evidence::qualify::{
@@ -19,12 +20,11 @@ use quoin_evidence::qualify::{
 };
 use quoin_evidence::source::DiskEvidence;
 use quoin_evidence::store::{
-    is_earlier_record, is_policy_analysis, is_policy_analysis_tool, list_recorded_suites,
-    list_runs, read_policy_analyses, validate_run_record,
+    is_policy_analysis_tool, list_recorded_suites, list_runs, read_policy_analyses,
+    validate_run_record,
 };
 use quoin_evidence::trust::validate_trust_decision;
 use quoin_evidence::types::{Binding, MockInjection, RunRecord, TrustDecision};
-use quoin_evidence::{EvidenceSource, SuiteId};
 use quoin_quire::coverage::Request as ScopeRequest;
 use quoin_quire::ids::{ModuleRoot, ScopeRoot};
 use quoin_quire::modules::ModuleSelection;
@@ -611,13 +611,14 @@ fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
         }
     };
     let mut snapshots = Vec::new();
-    let mut lost = BTreeSet::new();
     for suite in list_recorded_suites(&source).map_err(|error| error.to_string())? {
-        let suite_runs = readable_runs(&source, &suite, as_stored)?;
-        snapshots.extend(suite_runs.snapshots);
-        lost.extend(suite_runs.lost);
+        let directory = suite_dir(RUNS_DIR, &suite);
+        for name in list_runs(&source, &suite).map_err(|error| error.to_string())? {
+            let path = format!("{directory}/{name}");
+            snapshots.push(RunSnapshot::read(&source, path, as_stored)?);
+        }
     }
-    let diagnostics = damaged_policy_analyses(&source, &lost)?;
+    let diagnostics = damaged_policy_analyses(&source, &snapshots)?;
     for observation in &read.inputs.observations {
         if !snapshots
             .iter()
@@ -664,94 +665,41 @@ fn retained_runs(repo: &str, read: &HostRead<'_>) -> Result<Retained, String> {
     })
 }
 
-/// The runs of one suite that count.
-struct SuiteRuns {
-    snapshots: Vec<RunSnapshot>,
-    /// The paths of the policy-analysis runs that are missing or unreadable.
-    lost: Vec<String>,
-}
-
-/// Read the runs of one suite.
+/// One diagnostic for each damaged policy analysis whose run was read, with its
+/// suite, timestamp and refusal.
 ///
-/// A policy analysis whose run is lost could have failed, so no run before it
-/// may take its place: only the later ones count. Every other run that cannot
-/// be read is an error.
-#[implements("FR-276-AC-22")]
-fn readable_runs(
-    source: &DiskEvidence,
-    suite: &SuiteId,
-    as_stored: impl Fn(&str, Vec<u8>) -> Vec<u8> + Copy,
-) -> Result<SuiteRuns, String> {
-    let directory = suite_dir(RUNS_DIR, suite);
-    let names = list_runs(source, suite).map_err(|error| error.to_string())?;
-    let mut lost: Vec<String> = source
-        .list_files(&suite_dir(ANALYSIS_REPORTS_DIR, suite))
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|name| !names.contains(name) && cedar_by_companion(source, suite, name))
-        .collect();
-    let mut kept = Vec::new();
-    for name in names {
-        match RunSnapshot::read(source, format!("{directory}/{name}"), as_stored) {
-            Ok(snapshot) => kept.push((name, snapshot)),
-            Err(_) if cedar_by_companion(source, suite, &name) => lost.push(name),
-            Err(error) => return Err(error),
-        }
-    }
-    kept.retain(|(name, _)| lost.iter().all(|before| is_earlier_record(before, name)));
-    Ok(SuiteRuns {
-        snapshots: kept.into_iter().map(|(_, snapshot)| snapshot).collect(),
-        lost: lost
-            .into_iter()
-            .map(|name| format!("{directory}/{name}"))
-            .collect(),
-    })
-}
-
-/// Whether the companion of this key is a policy-analysis result and the run
-/// does not name another tool.
-fn cedar_by_companion(source: &DiskEvidence, suite: &SuiteId, name: &str) -> bool {
-    let member = |family| {
-        let bytes = source.read_bytes(&format!("{}/{name}", suite_dir(family, suite)));
-        serde_json::from_slice::<serde_json::Value>(&bytes.ok()??).ok()
-    };
-    member(ANALYSIS_REPORTS_DIR).is_some_and(|companion| is_policy_analysis(&companion))
-        && member(RUNS_DIR)
-            .as_ref()
-            .and_then(|run| run.get("tool")?.as_str())
-            .is_none_or(is_policy_analysis_tool)
-}
-
-/// One diagnostic for each damaged policy analysis, with its suite, timestamp
-/// and refusal.
-#[implements("FR-276-AC-24")]
+/// # Errors
+///
+/// An analysis without its run could have failed, and nothing else says so.
+#[implements("FR-276-AC-22", "FR-276-AC-24")]
 fn damaged_policy_analyses(
     source: &DiskEvidence,
-    lost: &BTreeSet<String>,
+    snapshots: &[RunSnapshot],
 ) -> Result<Vec<Diagnostic>, String> {
     let entries = read_policy_analyses(source).map_err(|error| error.to_string())?;
-    Ok(entries
-        .into_iter()
-        .filter_map(|entry| {
-            let refusal = entry.record.err()?.to_string();
-            let (suite, timestamp) = (entry.suite.to_string(), entry.timestamp);
-            let run = record_path(RUNS_DIR, &entry.suite, &timestamp);
-            let effect = if lost.contains(&run) {
-                ". This run and every earlier run of the suite are left out"
-            } else {
-                ""
-            };
-            Some(Diagnostic {
-                code: "damaged-policy-analysis".to_owned(),
-                message: format!("{suite} at {timestamp}: {refusal}{effect}"),
-                context: BTreeMap::from([
-                    ("refusal".to_owned(), refusal),
-                    ("suite".to_owned(), suite),
-                    ("timestamp".to_owned(), timestamp),
-                ]),
-            })
-        })
-        .collect())
+    let mut damaged = Vec::new();
+    for entry in entries {
+        let Err(refusal) = entry.record else {
+            continue;
+        };
+        let (suite, timestamp) = (entry.suite.to_string(), entry.timestamp);
+        let run = record_path(RUNS_DIR, &entry.suite, &timestamp);
+        if !snapshots.iter().any(|snapshot| snapshot.run.path == run) {
+            return Err(format!(
+                "{suite} at {timestamp}: the run {run} of a recorded analysis is missing: {refusal}"
+            ));
+        }
+        damaged.push(Diagnostic {
+            code: "damaged-policy-analysis".to_owned(),
+            message: format!("{suite} at {timestamp}: {refusal}"),
+            context: BTreeMap::from([
+                ("refusal".to_owned(), refusal.to_string()),
+                ("suite".to_owned(), suite),
+                ("timestamp".to_owned(), timestamp),
+            ]),
+        });
+    }
+    Ok(damaged)
 }
 
 type Collection = Result<Collected, NotAdmitted>;
@@ -1817,8 +1765,7 @@ mod tests {
             assert!(
                 messages
                     .iter()
-                    .all(|message| message.starts_with("SUITE-AUTHZ at 2026-12-2")
-                        && !message.contains("left out")),
+                    .all(|message| message.starts_with("SUITE-AUTHZ at 2026-12-2")),
                 "{messages:?}"
             );
         }
@@ -1836,46 +1783,33 @@ mod tests {
         assert!(error.contains(&file("analysis-reports", 22)), "{error}");
     }
 
-    /// A lost run could have failed, so nothing before it takes its place.
-    #[trace("FR-276-AC-22", "FR-276-AC-24")]
+    /// A lost run could have failed, so nothing is answered without it.
+    #[trace("FR-276-AC-22")]
     #[test]
-    fn a_lost_run_takes_the_earlier_runs_of_its_suite_with_it() {
+    fn a_missing_or_unreadable_run_stops_the_reading() {
         let store = analyses_on(&[21, 23]);
-        store.write(&file("analysis-reports", 22), CEDAR_RESULT);
-        for run in [
-            None,
-            Some("<<<<<<< HEAD"),
-            Some("{\"tool\":\"cedar 4.14.1\"}"),
-        ] {
-            if let Some(run) = run {
-                store.write(&file("runs", 22), run);
-            }
-            let (files, messages) = store.retained().expect("the other runs read");
-            assert_eq!(files, [file("runs", 23)], "{run:?}");
-            let named = "SUITE-AUTHZ at 2026-12-22T00:00:00Z: ";
+        let companion = file("analysis-reports", 22);
+        for text in [CEDAR_RESULT, "<<<<<<< HEAD"] {
+            store.write(&companion, text);
+            let error = store.retained().expect_err("the run is missing");
             assert!(
-                messages
-                    .iter()
-                    .any(|message| message.starts_with(named) && message.contains("left out")),
-                "{messages:?}"
+                error.starts_with("SUITE-AUTHZ at 2026-12-22T00:00:00Z: "),
+                "{error}"
             );
-        }
-
-        for run in [
-            r#"{"tool":"filament-analyze 0.3.0"}"#,
-            r#"{"schemaVersion":1,"suite":"SUITE-AUTHZ","tool":"other","timestamp":"x","entries":[]}"#,
-        ] {
-            store.write(&file("runs", 22), run);
-            let error = store.retained().expect_err("the run is another tool's");
             assert!(error.contains(&file("runs", 22)), "{error}");
         }
 
+        // The companion of another kind says nothing about a run.
+        store.write(&companion, "{}");
+        let (files, _) = store.retained().expect("the runs read");
+        assert_eq!(files, [file("runs", 21), file("runs", 23)]);
+
         store.write(&file("runs", 22), "<<<<<<< HEAD");
-        store.write(&file("analysis-reports", 22), "{}");
-        let error = store
-            .retained()
-            .expect_err("nothing says this is a policy analysis");
-        assert!(error.contains(&file("runs", 22)), "{error}");
+        for text in [CEDAR_RESULT, "<<<<<<< HEAD", "{}"] {
+            store.write(&companion, text);
+            let error = store.retained().expect_err("the run is unreadable");
+            assert!(error.contains(&file("runs", 22)), "{error}");
+        }
     }
 
     /// A committed pair in a checkout that converted its line endings.

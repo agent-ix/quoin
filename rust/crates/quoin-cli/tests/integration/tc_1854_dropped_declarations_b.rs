@@ -228,8 +228,8 @@ fn formal_rules_status_without_a_dropped_declaration_reports() {
 fn formal_rules_coverage_names_a_damaged_policy_analysis() {
     let formal = Formal::new();
     formal.scope.write(
-        "spec/evidence/analysis-reports/SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json",
-        r#"{"schema":"authorization-policy-analysis-result/v1"}"#,
+        "spec/evidence/runs/SUITE-AUTHZ/2026-12-22T00~3A00~3A00Z.json",
+        r#"{"schemaVersion":1,"suite":"SUITE-AUTHZ","tool":"cedar 4.14.1","timestamp":"2026-12-22T00:00:00Z","entries":[]}"#,
     );
     let coverage = formal.run("coverage");
     let stderr = text(&coverage.stderr);

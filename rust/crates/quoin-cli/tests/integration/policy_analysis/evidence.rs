@@ -283,27 +283,62 @@ fn stored(family: &str, day: u8) -> String {
     format!("spec/evidence/{}", below_store(family, day))
 }
 
-/// A clinic whose policy held on the first of these days, failed on the 22nd
-/// and held again on every other one.
+/// Record the analysis of one December day: the policy failed on the 22nd and
+/// held on every other day.
+fn analyse(clinic: &Clinic, day: u8) {
+    let mut result: Value = serde_json::from_str(SIX).expect("fixture JSON");
+    if day == 22 {
+        let billing = result["questions"][0]["traces"].take();
+        result["questions"][0]["traces"] = result["questions"][1]["traces"].take();
+        result["questions"][1]["traces"] = billing;
+    }
+    let results = clinic.path("result.json");
+    fs::write(&results, result.to_string()).expect("result file");
+    let timestamp = format!("2026-12-{day}T00:00:00Z");
+    let output = record_at(clinic, &timestamp, &results, &CEDAR);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+}
+
 fn with_analyses_on(days: &[u8]) -> Clinic {
     let clinic = with_analysis_criterion();
-    let mut failing: Value = serde_json::from_str(SIX).expect("fixture JSON");
-    let billing = failing["questions"][0]["traces"].take();
-    failing["questions"][0]["traces"] = failing["questions"][1]["traces"].take();
-    failing["questions"][1]["traces"] = billing;
-    let results = clinic.path("result.json");
     for day in days {
-        let text = if *day == 22 {
-            failing.to_string()
-        } else {
-            SIX.to_owned()
-        };
-        fs::write(&results, text).expect("result file");
-        let timestamp = format!("2026-12-{day}T00:00:00Z");
-        let output = record_at(&clinic, &timestamp, &results, &CEDAR);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        analyse(&clinic, *day);
     }
     clinic
+}
+
+fn coverage(clinic: &Clinic) -> Output {
+    let tool = clinic.home.path().join("engineering-assurance");
+    let stub = b"#!/bin/sh\necho 'engineering-assurance 0.0.0'\n";
+    quoin_test_support::write_script(&tool, stub).expect("tool stub");
+    let signers = clinic.home.path().join("allowed-signers");
+    fs::write(&signers, "").expect("allowed signers");
+    clinic
+        .quoin()
+        .args(["formal-rules", "coverage", "--repo", "."])
+        .args(["--module", "criteria", "--json"])
+        .arg("--engineering-assurance")
+        .arg(tool)
+        .arg("--allowed-signers")
+        .arg(signers)
+        .output()
+        .expect("quoin runs")
+}
+
+/// Both commands stop without an answer and name the run of the 22nd.
+fn assert_both_refuse(clinic: &Clinic, named: &str) {
+    let matrix = clinic
+        .quoin()
+        .args(["matrix", "--repo", ".", "--module", "criteria", "--json"])
+        .output()
+        .expect("quoin runs");
+    for output in [matrix, coverage(clinic)] {
+        let text = stderr(&output);
+        assert!(!output.status.success(), "{}", stdout(&output));
+        assert_eq!(stdout(&output), "", "{text}");
+        assert!(text.contains(named), "{text}");
+        assert!(text.contains(&below_store("runs", 22)), "{text}");
+    }
 }
 
 const DAMAGED: &str = "SUITE-AUTHZ at 2026-12-22T00:00:00Z: ";
@@ -347,20 +382,51 @@ fn a_damaged_companion_does_not_let_an_earlier_pass_decide() {
     assert!(notices.contains(DAMAGED), "{notices}");
 }
 
-/// A lost run could have failed, so only what came after it counts.
-#[trace("FR-276-AC-22", "FR-276-AC-24")]
+/// An analysis without its run could have failed, however little is left of it.
+#[trace("FR-276-AC-22")]
 #[test]
-fn an_unreadable_run_does_not_let_an_earlier_pass_decide() {
-    for (days, later) in [(&[21, 22][..], false), (&[21, 22, 23][..], true)] {
-        let clinic = with_analyses_on(days);
-        clinic.write(&stored("runs", 22), "<<<<<<< HEAD");
-        let (row, notices) = criterion(&clinic);
-        let text = row.to_string();
-        assert!(!text.contains("2026-12-21T"), "{row}");
-        assert_eq!(text.contains(&below_store("runs", 23)), later, "{row}");
-        assert_ne!(row["evidence_status"], "bound", "{row}");
-        assert_eq!(statuses(&row) == ["absent"], !later, "{row}");
-        assert!(notices.contains(DAMAGED), "{notices}");
-        assert!(notices.contains("left out"), "{notices}");
-    }
+fn a_lost_run_does_not_let_an_earlier_pass_decide() {
+    let clinic = with_analyses_on(&[21, 22, 23]);
+    assert_eq!(coverage(&clinic).status.code(), Some(0));
+    let run = stored("runs", 22);
+    let companion = stored("analysis-reports", 22);
+    let whole = fs::read_to_string(clinic.path(&companion)).expect("the companion");
+
+    fs::remove_file(clinic.path(&run)).expect("the run");
+    clinic.write(&companion, "<<<<<<< HEAD");
+    assert_both_refuse(&clinic, DAMAGED);
+    clinic.write(&companion, &whole);
+    assert_both_refuse(&clinic, DAMAGED);
+    clinic.write(&run, "<<<<<<< HEAD");
+    assert_both_refuse(&clinic, "is unreadable");
+}
+
+/// The recorded failure of one suite is not lost behind the pass of another.
+#[trace("FR-276-AC-22")]
+#[test]
+fn a_lost_run_does_not_let_another_suite_decide() {
+    let clinic = with_analyses_on(&[21]);
+    let own = stored("runs", 21);
+    let other = own.replace("SUITE-AUTHZ", "SUITE-OTHER");
+    let text = fs::read_to_string(clinic.path(&own))
+        .expect("the run")
+        .replace("SUITE-AUTHZ", "SUITE-OTHER")
+        .replace("cedar 4.14.1", "filament-analyze 0.3.0");
+    fs::create_dir_all(clinic.path("spec/evidence/runs/SUITE-OTHER")).expect("suite directory");
+    clinic.write(&other, &text);
+    fs::remove_file(clinic.path(&own)).expect("the run");
+    fs::remove_file(clinic.path(&stored("analysis-reports", 21))).expect("the companion");
+    clinic.edit("spec/evidence/bindings.json", "SUITE-AUTHZ", "SUITE-OTHER");
+    analyse(&clinic, 22);
+    let (row, notices) = criterion(&clinic);
+    assert!(statuses(&row).contains(&"failed"), "{row}");
+    assert!(row.to_string().contains(&below_store("runs", 22)), "{row}");
+    assert!(!notices.contains(DAMAGED), "{notices}");
+    assert_eq!(coverage(&clinic).status.code(), Some(0));
+
+    let run = stored("runs", 22);
+    clinic.write(&run, "<<<<<<< HEAD");
+    assert_both_refuse(&clinic, "is unreadable");
+    fs::remove_file(clinic.path(&run)).expect("the run");
+    assert_both_refuse(&clinic, DAMAGED);
 }
