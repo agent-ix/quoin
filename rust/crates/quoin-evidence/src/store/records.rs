@@ -22,6 +22,7 @@ use crate::paths::{
 };
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
+use crate::store::policy_analysis::{check_pair, is_policy_analysis};
 use crate::timestamp::{TimestampKey, parse_timestamp};
 use crate::types::{
     FindingRecord, MockInspectionRecord, RunRecord, STORE_SCHEMA_VERSION, SecurityTestEvidence,
@@ -542,8 +543,12 @@ where
     Ok(path)
 }
 
-/// Atomically retain a differential-report run with its immutable projection.
-/// Existing half-pairs and changed replays are refused without modifying either file.
+/// Atomically retain a run with the immutable document it came from: a
+/// differential-report projection, or a complete policy-analysis result.
+/// A changed replay is refused without modifying either file. The identical
+/// request completes a pair that was interrupted after its run was published
+/// and, for a policy analysis, after its document was.
+#[implements("FR-030-AC-45")]
 pub(crate) fn write_analysis_pair<S: EvidenceSource + ?Sized>(
     source: &mut S,
     record: &RunRecord,
@@ -553,6 +558,10 @@ pub(crate) fn write_analysis_pair<S: EvidenceSource + ?Sized>(
     let run_path = path_of(record);
     refuse_timestamp_alias::<S, RunRecord>(source, record, &run_path)?;
     let projection_path = record_path(ANALYSIS_REPORTS_DIR, &record.suite, &record.timestamp);
+    let is_policy_analysis = is_policy_analysis(projection);
+    if is_policy_analysis {
+        check_pair(&projection_path, record, projection)?;
+    }
     let mut run_value =
         serde_json::to_value(record).map_err(|error| EvidenceError::Canonicalization {
             what: "run record",
@@ -578,6 +587,15 @@ pub(crate) fn write_analysis_pair<S: EvidenceSource + ?Sized>(
         // projection was: the identical retry completes the pair (FR-030-AC-21).
         (Some(run), None) if run.as_bytes() == run_bytes => {
             return if source.publish(&projection_path, &projection_bytes)? {
+                Ok(run_path)
+            } else {
+                Err(pair_conflict(&run_path))
+            };
+        }
+        (None, Some(projected))
+            if is_policy_analysis && projected.as_bytes() == projection_bytes =>
+        {
+            return if source.publish(&run_path, &run_bytes)? {
                 Ok(run_path)
             } else {
                 Err(pair_conflict(&run_path))

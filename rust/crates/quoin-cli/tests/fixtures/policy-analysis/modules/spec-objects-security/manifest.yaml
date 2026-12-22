@@ -1,0 +1,66 @@
+# The Security record types that FR-275 reads, for tests that must not depend on
+# the modules installed on a host. The files under schemas/ are copies from
+# agent-ix/spec-objects-security 3738c45, the first revision that declares
+# question_trace_bindings. Sections that no question depends on are left out.
+manifest_version: 1.0.0
+name: spec-objects-security
+version: 0.2.0
+semantic:
+  contract_version: 1.0.0
+  package: agent-ix/spec-objects-security
+  exports: [authorization_policy, role, permission, asset, data_classification]
+  targets: [json-schema, markdown]
+  mappings: [relationships]
+edge_types:
+  acts_on: {description: A permission acts on an asset., category: governance}
+  grants: {description: A role grants a permission., category: governance}
+  governs: {description: A policy governs a record., category: governance}
+  references: {description: A record refers to another record., category: traceability}
+object_types:
+- name: authorization_policy
+  frontmatter_schema_ref: schemas/AuthorizationPolicyFrontmatter.json
+  data_schema: {type: object}
+  allowed_links:
+    governs: [role, permission, data_classification]
+    references: [authorization_policy]
+  body_extraction:
+    yield_pattern:
+      match:
+        id: &id {from: frontmatter_field, path: [id], required: true}
+        title: &title {from: frontmatter_field, path: [title], required: true}
+        type: &type {from: frontmatter_field, path: [type], required: true}
+        purpose:
+          from: section_body
+          after_heading: Purpose
+          required: true
+- name: role
+  data_schema: {type: object}
+  allowed_links:
+    grants: [permission]
+    references: [role]
+  body_extraction:
+    yield_pattern:
+      match: {id: *id, title: *title, type: *type}
+- name: permission
+  frontmatter_schema_ref: schemas/PermissionFrontmatter.json
+  data_schema: {type: object}
+  allowed_links:
+    acts_on: [asset]
+    references: [role]
+  body_extraction:
+    yield_pattern:
+      match: {id: *id, title: *title, type: *type}
+- name: asset
+  frontmatter_schema_ref: schemas/AssetFrontmatter.json
+  data_schema: {type: object}
+  allowed_links:
+    references: [data_classification]
+  body_extraction:
+    yield_pattern:
+      match: {id: *id, title: *title, type: *type}
+- name: data_classification
+  frontmatter_schema_ref: schemas/DataClassificationFrontmatter.json
+  data_schema: {type: object}
+  body_extraction:
+    yield_pattern:
+      match: {id: *id, title: *title, type: *type}

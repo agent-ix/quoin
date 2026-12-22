@@ -9,6 +9,7 @@ mod effective_access;
 mod entitlement_snapshots;
 mod field_lineage;
 mod lean_proof_observation;
+mod policy_analysis;
 mod tc_020_workflow_launcher;
 mod tc_063_record_attributes_help;
 mod tc_099_config_commands;

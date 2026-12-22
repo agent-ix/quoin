@@ -1,0 +1,546 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! Policy-analysis results as run evidence: the adapter, the stored pair and
+//! its reader (FR-276, FR-030).
+
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "in an integration test, a panic is the failure report"
+)]
+
+use ix_trace_rs::trace;
+use quoin_evidence::adapters::{
+    AdapterResult, AdapterSelection, CEDAR_ANALYSIS, HOLDS_MEANING, HOLDS_SCOPE,
+    check_cedar_selection, parse_cedar_analysis,
+};
+use quoin_evidence::record::{RecordOutcome, RecordRequest, record_run_with_analysis_projection};
+use quoin_evidence::store::read_policy_analysis;
+use quoin_evidence::{
+    EvidenceError, EvidenceErrorCode, EvidenceSource, MemoryEvidence, Outcome, SuiteId,
+};
+use quoin_quire_types::Obligation;
+use serde_json::{Value, json};
+
+const SIX: &str = include_str!(
+    "../../../../../tests/fixtures/evidence/policy-analysis-result-v1/six-verdicts.json"
+);
+const CHANGES: &str = include_str!(
+    "../../../../../tests/fixtures/evidence/policy-analysis-result-v1/change-impact.json"
+);
+const TOOL: &str = "cedar 4.14.1";
+const STAMP: &str = "2026-12-22T00:00:00Z";
+const RUN: &str = "runs/SUITE-AUTHZ/2026-12-22T00-00-00Z.json";
+const COMPANION: &str = "analysis-reports/SUITE-AUTHZ/2026-12-22T00-00-00Z.json";
+
+fn document(text: &str) -> Value {
+    serde_json::from_str(text).expect("fixture JSON")
+}
+
+fn read(document: &Value) -> Result<AdapterResult, EvidenceError> {
+    parse_cedar_analysis(&document.to_string())
+}
+
+fn obligation(id: &str) -> Obligation {
+    Obligation {
+        id: id.to_owned(),
+        identity: None,
+        document: None,
+        statement: "stated obligation".to_owned(),
+        target_ids: None,
+        method: Some("Test".to_owned()),
+        criticality: None,
+        parameters: None,
+    }
+}
+
+fn record(
+    source: &mut MemoryEvidence,
+    document: &Value,
+    tool: &str,
+) -> Result<RecordOutcome, EvidenceError> {
+    let result = read(document)?;
+    let projection = result.analysis_projection.expect("the complete result");
+    record_run_with_analysis_projection(
+        source,
+        &RecordRequest {
+            suite: SuiteId::new("SUITE-AUTHZ"),
+            tool: tool.to_owned(),
+            evidence_kind: None,
+            lineage: None,
+            timestamp: STAMP.to_owned(),
+            entries: result.entries,
+        },
+        &[
+            obligation("FR-001-AC-1"),
+            obligation("FR-001-AC-2"),
+            obligation("FR-001-AC-3"),
+        ],
+        &projection,
+    )
+}
+
+fn reopened(
+    source: &MemoryEvidence,
+) -> Result<Option<quoin_evidence::store::PolicyAnalysisRecord>, EvidenceError> {
+    read_policy_analysis(source, &SuiteId::new("SUITE-AUTHZ"), STAMP)
+}
+
+fn stored(source: &MemoryEvidence, path: &str) -> Option<String> {
+    source.read(path).expect("the store reads")
+}
+
+#[trace("FR-276-AC-1", "FR-276-AC-2", "FR-276-AC-3", "NFR-045")]
+#[test]
+fn each_verdict_becomes_the_documented_entry() {
+    let result = read(&document(SIX)).expect("the result reads");
+    let entries: Vec<_> = result
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.symbol.as_str(),
+                entry.outcome,
+                entry.trace_ids.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let id = |role: &str| format!("cedar:never-permits:ROLE-{role}:view:ASSET-patient-record");
+    assert_eq!(
+        entries,
+        [
+            (
+                id("billing").as_str(),
+                Outcome::Pass,
+                vec!["FR-001-AC-1".to_owned()]
+            ),
+            (
+                id("auditor").as_str(),
+                Outcome::Fail,
+                vec!["FR-001-AC-2".to_owned()]
+            ),
+            (
+                id("cleaner").as_str(),
+                Outcome::Error,
+                vec!["FR-001-AC-3".to_owned()]
+            ),
+            (id("courier").as_str(), Outcome::Error, Vec::new()),
+            (id("guard").as_str(), Outcome::Error, Vec::new()),
+            ("cedar:closed:delete", Outcome::Pass, Vec::new()),
+        ]
+    );
+    let unrepresented = result.unrepresented.expect("one unreadable verdict");
+    assert_eq!(unrepresented.len(), 1);
+    assert_eq!(unrepresented[0].symbol, id("porter"));
+    assert_eq!(unrepresented[0].state, "unrecognized_output");
+}
+
+#[trace("FR-276-AC-19")]
+#[test]
+fn only_an_entry_that_holds_states_its_limits() {
+    let result = read(&document(SIX)).expect("the result reads");
+    let config = |index: usize| result.entries[index].config.clone();
+    let holds = config(0).expect("the never-permits entry holds");
+    assert_eq!(holds.len(), 2);
+    assert_eq!(
+        holds[HOLDS_SCOPE],
+        "Covers only entities that fit the schema."
+    );
+    assert_eq!(
+        holds[HOLDS_MEANING],
+        "This role gives no access to a person who holds none of the granting roles separately."
+    );
+    assert!((1..5).all(|index| config(index).is_none()));
+    let closed = config(5).expect("the action-closed entry holds");
+    assert_eq!(closed.into_keys().collect::<Vec<_>>(), [HOLDS_SCOPE]);
+}
+
+/// Engineering Assurance FR-116-AC-5 and PLAT-1552 criterion 7 on Quoin's side:
+/// a widening fails on the requirement its exact binding names.
+#[trace("FR-276-AC-7", "FR-276-AC-18")]
+#[test]
+fn a_change_impact_question_is_one_entry_with_its_own_binding() {
+    let mut source = MemoryEvidence::new();
+    let changes = document(CHANGES);
+    let outcome = record(&mut source, &changes, TOOL).expect("the result is recorded");
+    let bound: Vec<_> = outcome.bound.iter().map(ToString::to_string).collect();
+    assert_eq!(bound, ["FR-001-AC-1"]);
+    let record = reopened(&source).expect("the pair agrees").expect("a pair");
+    let entries: Vec<_> = record
+        .run
+        .entries
+        .iter()
+        .map(|entry| (entry.outcome, entry.trace_ids.clone()))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (Outcome::Pass, None),
+            (Outcome::Fail, Some(vec!["FR-001-AC-2".to_owned()])),
+            (Outcome::Fail, None),
+            (Outcome::Pass, Some(vec!["FR-001-AC-1".to_owned()])),
+        ]
+    );
+    assert_eq!(
+        serde_json::to_value(&record.result).expect("the result serializes"),
+        changes
+    );
+}
+
+#[trace("FR-276-AC-9", "FR-276-AC-13", "NFR-045")]
+#[test]
+fn a_reopened_result_still_tells_all_six_verdicts_apart() {
+    let mut source = MemoryEvidence::new();
+    record(&mut source, &document(SIX), TOOL).expect("the result is recorded");
+    let record = reopened(&source).expect("the pair agrees").expect("a pair");
+    let result = serde_json::to_value(&record.result).expect("the result serializes");
+    assert_eq!(result, document(SIX));
+    let verdicts: std::collections::BTreeSet<_> = result["questions"]
+        .as_array()
+        .expect("questions")
+        .iter()
+        .filter_map(|question| question["verdict"].as_str())
+        .collect();
+    assert_eq!(verdicts.len(), 6);
+}
+
+#[trace("FR-276-AC-12")]
+#[test]
+fn only_the_bound_question_that_holds_can_discharge_a_criterion() {
+    let mut source = MemoryEvidence::new();
+    let mut six = document(SIX);
+    six["questions"][1]["traces"] = json!([]);
+    let outcome = record(&mut source, &six, TOOL).expect("the result is recorded");
+    let bound: Vec<_> = outcome.bound.iter().map(ToString::to_string).collect();
+    assert_eq!(bound, ["FR-001-AC-1"]);
+}
+
+/// Replaces the value at `pointer`; `Value::Null` for a member removes it.
+fn changed(text: &str, pointer: &str, value: Value) -> Value {
+    let mut document = document(text);
+    let (parent, member) = pointer.rsplit_once('/').expect("a member pointer");
+    let parent = document.pointer_mut(parent).expect("the parent exists");
+    match parent {
+        Value::Object(members) if value.is_null() => {
+            members.remove(member);
+        }
+        Value::Object(members) => {
+            members.insert(member.to_owned(), value);
+        }
+        other => other[member.parse::<usize>().expect("an index")] = value,
+    }
+    document
+}
+
+/// Duplicate ids are Quoin's half of Engineering Assurance FR-115-AC-11.
+#[trace(
+    "FR-276-AC-4",
+    "FR-276-AC-8",
+    "FR-276-AC-10",
+    "FR-276-AC-14",
+    "FR-276-AC-16",
+    "NFR-045"
+)]
+#[test]
+fn a_document_that_does_not_conform_is_refused_at_its_first_fault() {
+    let billing = "never-permits:ROLE-billing:view:ASSET-patient-record";
+    let other_env = json!({
+        "principal_type": "ClinicApp::User",
+        "action": "ClinicApp::Action::\"view\"",
+        "resource_type": "ClinicApp::Document",
+        "trace_ids": ["FR-001-AC-2"]
+    });
+    let shape = EvidenceErrorCode::AdapterInput;
+    let pair = EvidenceErrorCode::RecordIntegrity;
+    let duplicate_step = format!("{billing}:run");
+    for (text, pointer, value, code, expected) in [
+        (
+            SIX,
+            "/schema",
+            Value::Null,
+            shape,
+            vec!["/schema", "absent"],
+        ),
+        (
+            SIX,
+            "/schema",
+            json!("other/v1"),
+            shape,
+            vec!["/schema", "other/v1"],
+        ),
+        (SIX, "/questions", json!([]), shape, vec!["/questions"]),
+        (
+            SIX,
+            "/analysis_feature",
+            json!("symcc"),
+            shape,
+            vec!["/analysis_feature"],
+        ),
+        (
+            SIX,
+            "/cvc5_version",
+            Value::Null,
+            shape,
+            vec!["cvc5_version"],
+        ),
+        (SIX, "/note", json!("x"), shape, vec!["note"]),
+        (
+            SIX,
+            "/questions/0/kind",
+            json!("other"),
+            shape,
+            vec!["/questions/0/kind", billing, "other"],
+        ),
+        (
+            SIX,
+            "/questions/0/verdict",
+            json!("maybe"),
+            shape,
+            vec!["/questions/0/verdict", billing, "maybe"],
+        ),
+        (
+            SIX,
+            "/questions/0/traces",
+            Value::Null,
+            shape,
+            vec!["/questions/0", "traces"],
+        ),
+        (
+            SIX,
+            "/questions/0/note",
+            json!("x"),
+            shape,
+            vec!["/questions/0"],
+        ),
+        (
+            SIX,
+            "/questions/0/steps/0/id",
+            Value::Null,
+            shape,
+            vec!["/questions/0/steps/0/id"],
+        ),
+        (
+            SIX,
+            "/questions/0/steps/0/verdict",
+            json!("maybe"),
+            shape,
+            vec!["/questions/0/steps/0/verdict"],
+        ),
+        (
+            SIX,
+            "/questions/1/id",
+            json!(billing),
+            pair,
+            vec!["/questions/1", billing, "twice"],
+        ),
+        (
+            SIX,
+            "/questions/1/steps/0/id",
+            json!(duplicate_step),
+            pair,
+            vec!["/questions/1/steps/0/id", "twice"],
+        ),
+        (
+            SIX,
+            "/questions/1/verdict",
+            json!("holds"),
+            pair,
+            vec!["/questions/1", "contradicts"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/change_impact",
+            json!("narrowed"),
+            pair,
+            vec!["/questions/1", "contradicts"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/verdict",
+            json!("holds"),
+            pair,
+            vec!["/questions/1", "contradicts"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/trace_binding",
+            other_env,
+            pair,
+            vec!["/questions/1", "trace binding"],
+        ),
+        (
+            CHANGES,
+            "/questions/1/trace_binding/trace_ids",
+            json!(["FR-001-AC-1"]),
+            pair,
+            vec!["/questions/1"],
+        ),
+        (
+            CHANGES,
+            "/questions/0/traces",
+            json!(["FR-001-AC-1"]),
+            pair,
+            vec!["/questions/0"],
+        ),
+    ] {
+        let mut source = MemoryEvidence::new();
+        let error = record(&mut source, &changed(text, pointer, value), TOOL)
+            .expect_err("the document is refused");
+        let message = error.to_string();
+        assert_eq!(error.code(), code, "{pointer}: {message}");
+        for part in expected {
+            assert!(message.contains(part), "{pointer}: {message}");
+        }
+        assert!(!message.contains("principal: "), "{message}");
+        assert_eq!(stored(&source, RUN), None);
+        assert_eq!(stored(&source, COMPANION), None);
+        assert_eq!(stored(&source, "bindings.json"), None);
+    }
+    for text in [&SIX[..SIX.len() / 2], "", "{\"schema\":1,\"schema\":2}"] {
+        let error = parse_cedar_analysis(text).expect_err("not one document");
+        assert_eq!(error.code(), shape);
+    }
+}
+
+#[trace("FR-276-AC-6")]
+#[test]
+fn cedar_analysis_needs_both_its_name_and_the_exact_tool() {
+    let check = |adapter, tool| {
+        check_cedar_selection(AdapterSelection {
+            adapter,
+            tool: Some(tool),
+        })
+    };
+    check(Some(CEDAR_ANALYSIS), TOOL).expect("the one accepted selection");
+    for tool in [
+        "cedar",
+        "cedar ",
+        "cedar@4.14.1",
+        "cedar 4.14.1 analyze",
+        "cedar  4.14.1",
+        "Cedar 4.14.1",
+        "cedar-analysis 4.14.1",
+        "cedar-policy-cli 4.14.1",
+        "engineering-assurance 0.18.0",
+        "my-cedar 4.14.1",
+    ] {
+        check(Some(CEDAR_ANALYSIS), tool).expect_err(tool);
+    }
+    for adapter in [
+        None,
+        Some(""),
+        Some("entries"),
+        Some("junit"),
+        Some("sarif"),
+    ] {
+        for tool in [TOOL, "Cedar 4.14.1", "cedar@4.14.1", "cedar"] {
+            check(adapter, tool).expect_err(tool);
+        }
+        check(adapter, "cedar-policy-cli 4.14.1").expect("another tool");
+    }
+}
+
+#[trace("FR-276-AC-6", "FR-030-AC-45")]
+#[test]
+fn a_release_that_the_tool_does_not_name_is_refused_before_any_write() {
+    let mut source = MemoryEvidence::new();
+    let error = record(&mut source, &document(SIX), "cedar 4.14.0").expect_err("another release");
+    assert_eq!(error.code(), EvidenceErrorCode::RecordIntegrity);
+    assert!(error.to_string().contains("4.14.1"), "{error}");
+    assert_eq!(stored(&source, RUN), None);
+    assert_eq!(stored(&source, COMPANION), None);
+}
+
+#[trace("FR-276-AC-15", "FR-276-AC-17", "FR-276-AC-19")]
+#[test]
+fn a_stored_pair_that_was_changed_is_refused_on_reopening() {
+    let widened_holds = json!([]);
+    for (text, path, pointer, value) in [
+        (SIX, COMPANION, "/cedar_version", json!("4.14.2")),
+        (
+            SIX,
+            COMPANION,
+            "/questions/0/traces",
+            json!(["FR-001-AC-9"]),
+        ),
+        (SIX, COMPANION, "/questions/2/verdict", json!("timed_out")),
+        (SIX, COMPANION, "/questions/6", Value::Null),
+        (SIX, RUN, "/tool", json!("cedar 4.14.2")),
+        (SIX, RUN, "/entries/1/outcome", json!("pass")),
+        (SIX, RUN, "/entries/1/traceIds", json!(["FR-001-AC-1"])),
+        (SIX, RUN, "/entries/0/config", Value::Null),
+        (
+            CHANGES,
+            COMPANION,
+            "/questions/1/trace_binding/trace_ids",
+            json!(["FR-001-AC-1"]),
+        ),
+        (
+            CHANGES,
+            COMPANION,
+            "/questions/1/trace_binding/action",
+            json!("ClinicApp::Action::\"view\""),
+        ),
+        (CHANGES, COMPANION, "/questions/1/traces", widened_holds),
+    ] {
+        let mut source = MemoryEvidence::new();
+        record(&mut source, &document(text), TOOL).expect("the result is recorded");
+        let before = stored(&source, path).expect("the member is stored");
+        let tampered = changed(&before, pointer, value);
+        source
+            .write(path, tampered.to_string().as_bytes())
+            .expect("the member is changed");
+        let error = reopened(&source).expect_err("the pair disagrees");
+        assert_eq!(
+            error.code(),
+            EvidenceErrorCode::RecordIntegrity,
+            "{path} {pointer}: {error}"
+        );
+        assert!(error.to_string().contains("SUITE-AUTHZ"), "{error}");
+    }
+}
+
+#[trace("FR-030-AC-45")]
+#[test]
+fn the_identical_request_completes_an_interrupted_pair() {
+    let six = document(SIX);
+    let mut whole = MemoryEvidence::new();
+    record(&mut whole, &six, TOOL).expect("the result is recorded");
+    let paths = [RUN, COMPANION, "bindings.json"];
+    let complete = paths.map(|path| stored(&whole, path));
+    assert!(complete.iter().all(Option::is_some));
+    for missing in [RUN, COMPANION] {
+        let mut source = MemoryEvidence::new();
+        record(&mut source, &six, TOOL).expect("the result is recorded");
+        source.remove(missing).expect("the interruption");
+        source.remove("bindings.json").expect("the interruption");
+        let kept = if missing == RUN { COMPANION } else { RUN };
+        let error = reopened(&source).expect_err("half a pair");
+        assert!(error.to_string().contains("missing"), "{error}");
+
+        let mut other = six.clone();
+        other["questions"][0]["traces"] = json!(["FR-001-AC-2"]);
+        record(&mut source, &other, TOOL).expect_err("another request");
+        assert_eq!(stored(&source, missing), None);
+        assert_eq!(stored(&source, kept), stored(&whole, kept));
+
+        for _ in 0..2 {
+            record(&mut source, &six, TOOL).expect("the replay completes the pair");
+            assert_eq!(paths.map(|path| stored(&source, path)), complete);
+        }
+    }
+}
+
+#[test]
+fn a_key_that_holds_no_policy_analysis_reads_as_none() {
+    let mut source = MemoryEvidence::new();
+    assert_eq!(reopened(&source), Ok(None));
+    source
+        .write(
+            COMPANION,
+            b"{\"protocol\":\"quoin.analysis-report-projection/v1\"}",
+        )
+        .expect("another analysis");
+    assert_eq!(reopened(&source), Ok(None));
+}

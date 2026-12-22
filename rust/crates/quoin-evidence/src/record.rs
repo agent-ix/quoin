@@ -106,12 +106,15 @@ pub fn record_run_with_coverage_matrix<S: EvidenceSource + ?Sized>(
     record_run_inner(source, request, obligations, coverage_matrix, None)
 }
 
-/// Record a differential-report run and its immutable allowlisted projection.
+/// Record a run and the immutable document it came from: a differential
+/// report's allowlisted projection, or a complete policy-analysis result.
 ///
 /// # Errors
 ///
 /// Returns [`EvidenceError::RecordIntegrity`] when the paired key is occupied
-/// by different bytes or only one member, or a store/canonicalization error
+/// by different bytes or by one member that this request does not complete,
+/// [`EvidenceError::AnalysisPair`] when a policy-analysis result and the run
+/// disagree, or a store/canonicalization error
 /// when either member cannot be written.
 pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     source: &mut S,

@@ -1,0 +1,6 @@
+namespace ClinicApp {
+  entity Role;
+  entity User in [Role];
+  entity Document;
+  action "view" appliesTo { principal: [User], resource: [Document] };
+}

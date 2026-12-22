@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-ix.org/agent-ix/spec-objects-security/AuthorizationPolicyRelationship.json",
+  "type": "object",
+  "properties": {
+    "type": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "governs"
+        },
+        {
+          "type": "string",
+          "const": "references"
+        }
+      ]
+    },
+    "target": {
+      "$ref": "https://schemas.agent-ix.org/semantic-core/0.4.4/SemanticId.json"
+    }
+  },
+  "required": [
+    "type",
+    "target"
+  ],
+  "unevaluatedProperties": {
+    "not": {}
+  },
+  "description": "A link from an authorization policy to a governed or referenced object."
+}

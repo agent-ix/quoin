@@ -10,8 +10,8 @@
 
 use super::{
     AdapterResult, FindingResult, agent_eval, audit_script, cargo_deny, cargo_mutants,
-    contract_conformance, differential_report, entries, junit, licence_policy, osv_scanner, sarif,
-    sbom, security_testing,
+    cedar_analysis, contract_conformance, differential_report, entries, junit, licence_policy,
+    osv_scanner, sarif, sbom, security_testing,
 };
 use crate::error::EvidenceError;
 
@@ -182,6 +182,12 @@ pub static ADAPTERS: &[RunAdapter] = &[
         tools: &["differential-report", "filament-analyze"],
         parse: differential_report::parse_differential_report,
     },
+    RunAdapter {
+        name: cedar_analysis::CEDAR_ANALYSIS,
+        summary: "Cedar policy analysis (authorization-policy-analysis-result/v1) — one entry per question. Selected only by this name, with --tool 'cedar <semver>'.",
+        tools: &[],
+        parse: cedar_analysis::parse_cedar_analysis,
+    },
 ];
 
 /// Every finding-shaped adapter quoin ships.
@@ -328,7 +334,7 @@ pub fn matches_declared_tool(requested: &str, alias: &str) -> bool {
     valid_tool_version(version)
 }
 
-fn valid_tool_version(value: &str) -> bool {
+pub(super) fn valid_tool_version(value: &str) -> bool {
     if value.is_empty() || !value.is_ascii() || value.bytes().any(|byte| byte.is_ascii_whitespace())
     {
         return false;
@@ -434,6 +440,7 @@ mod tests {
                 "agent-eval",
                 "contract-conformance",
                 "differential-report",
+                "cedar-analysis",
                 "sarif",
                 "audit-script",
                 "cargo-audit",
