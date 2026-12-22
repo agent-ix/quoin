@@ -114,6 +114,8 @@ pub struct Stage {
     pub label: String,
     /// The versioned regulation pack that supplied the report data.
     pub pack_ref: String,
+    /// The exact source clause key from the reporting pack record.
+    pub clause_id: String,
     /// Where the rule states it.
     pub basis: String,
     /// The due instant, when it can be computed.
@@ -311,6 +313,7 @@ fn optional(field: &str, value: Option<&String>) -> Result<Option<PrimitiveDateT
 struct Plan {
     label: String,
     pack_ref: String,
+    clause_id: String,
     basis: String,
     recipient: String,
     contents: Vec<String>,
@@ -334,13 +337,13 @@ fn plans(
     let handled = optional("handled_at", case.handled_at.as_ref())?;
     let mut stages = Vec::new();
     for record in records.iter().filter(|record| record.regime == case.regime) {
-        if let Some(clause_id) = &record.clause_id {
+        if record.pack_ref.starts_with("eu/cra-") {
             if record.pack_ref != "eu/cra-2024-2847@2024-11-20" {
                 return Err(ClockError::PackUnavailable {
                     detail: format!("unsupported CRA reporting pack `{}`", record.pack_ref),
                 });
             }
-            packs::validate_cra_clause(clause_id, modules_root)
+            packs::validate_cra_clause(&record.clause_id, modules_root)
                 .map_err(|detail| ClockError::PackUnavailable { detail })?;
         }
         let deadline = record.deadline;
@@ -377,6 +380,7 @@ fn plans(
         stages.push(Plan {
             label: record.stage.clone(),
             pack_ref: record.pack_ref.clone(),
+            clause_id: record.clause_id.clone(),
             basis: record.clause.clone(),
             recipient: record.recipient.clone(),
             contents: record.contents.clone(),
@@ -454,6 +458,7 @@ pub fn read_with_pack_files(
                         Plan {
                             label: pack.stage.clone(),
                             pack_ref: pack.pack_ref.clone(),
+                            clause_id: pack.clause_id.clone(),
                             basis: pack.clause.clone(),
                             recipient: pack.recipient.clone(),
                             contents: pack.contents.clone(),
@@ -539,14 +544,7 @@ pub fn read_record_with_pack_files(
         unresolved.push("Reporting clock schema quoin.reporting-clock/v1".to_owned());
     }
     let regime_value = fields.get("regime").filter(|value| !value.is_empty());
-    let available_regimes =
-        packs::records(pack_data).map_err(|detail| ClockError::PackUnavailable { detail })?;
-    let regime = regime_value.filter(|value| {
-        available_regimes
-            .iter()
-            .any(|item| item.regime.as_str() == value.as_str())
-    });
-    if regime.is_none() {
+    if regime_value.is_none() {
         unresolved.push("Regime applicability decision".to_owned());
     }
     let aware_at = fields.get("aware at").filter(|value| !value.is_empty());
@@ -569,11 +567,26 @@ pub fn read_record_with_pack_files(
             clock: None,
         });
     }
+    let available_regimes =
+        packs::records(pack_data).map_err(|detail| ClockError::PackUnavailable { detail })?;
+    let Some(regime) = regime_value.filter(|value| {
+        available_regimes
+            .iter()
+            .any(|item| item.regime.as_str() == value.as_str())
+    }) else {
+        return Ok(RecordClock {
+            schema: SCHEMA,
+            incident,
+            applicability_decided_by: decided_by,
+            as_of: now,
+            status: RecordStatus::Unresolved,
+            unresolved: vec!["Regime applicability decision".to_owned()],
+            clock: None,
+        });
+    };
     let case = Case {
         case: incident.clone(),
-        regime: regime.cloned().ok_or_else(|| ClockError::PackUnavailable {
-            detail: "regime was unresolved after the unresolved result check".to_owned(),
-        })?,
+        regime: regime.clone(),
         aware_at: aware_at
             .cloned()
             .ok_or_else(|| ClockError::PackUnavailable {
@@ -726,6 +739,7 @@ fn stage(plan: Plan, notices: &[NoticeRow], now: PrimitiveDateTime) -> Stage {
     Stage {
         label: plan.label,
         pack_ref: plan.pack_ref,
+        clause_id: plan.clause_id,
         basis: plan.basis,
         due: due.map(format_instant),
         waits_on,
@@ -748,6 +762,7 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
     let mut in_section = false;
     let mut in_fence = false;
     let mut header: Option<Vec<String>> = None;
+    let mut separator_seen = false;
     let mut rows = Vec::new();
     for line in record.lines() {
         let trimmed = line.trim();
@@ -780,6 +795,14 @@ pub fn notice_rows(record: &str) -> Vec<NoticeRow> {
             {
                 header = Some(cells);
             }
+            continue;
+        }
+        if !separator_seen {
+            separator_seen = cells.len() == header.as_ref().map_or(0, |columns| columns.len())
+                && cells.iter().all(|cell| {
+                    let divider = cell.trim().trim_matches(':');
+                    divider.len() >= 3 && divider.chars().all(|character| character == '-')
+                });
             continue;
         }
         if cells
@@ -830,8 +853,11 @@ pub fn render_markdown(clock: &Clock) -> String {
     for note in &clock.notes {
         let _ = writeln!(out, "Note: {}\n", escape(note));
     }
-    let _ = writeln!(out, "| Report | Pack | Basis | Due | Status | Sent |");
-    let _ = writeln!(out, "|---|---|---|---|---|---|");
+    let _ = writeln!(
+        out,
+        "| Report | Pack | Clause | Basis | Due | Status | Sent |"
+    );
+    let _ = writeln!(out, "|---|---|---|---|---|---|---|");
     for stage in &clock.stages {
         let due = stage
             .due
@@ -848,9 +874,10 @@ pub fn render_markdown(clock: &Clock) -> String {
         };
         let _ = writeln!(
             out,
-            "| {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} |",
             escape(&stage.label),
             escape(&stage.pack_ref),
+            escape(&stage.clause_id),
             escape(&stage.basis),
             escape(&due),
             escape(&status),
@@ -982,6 +1009,8 @@ mod tests {
         assert_eq!(rows[0].sent, "2026-12-01T20:00Z");
         let prose_and_unbordered = "## Notices\n\nRecorded after filing:\n\nStage | Recipient | Kind | Due | Sent | Reference\n--- | --- | --- | --- | --- | ---\nCRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1\n\n## Recovery\n";
         assert_eq!(notice_rows(prose_and_unbordered).len(), 1);
+        let no_delimiter = "## Notices\n\nStage | Recipient | Kind | Due | Sent | Reference\nCRA early warning | ENISA | regulator | 2026-12-02T09:00Z | 2026-12-01T20:00Z | SRP-1\n";
+        assert!(notice_rows(no_delimiter).is_empty());
         assert!(notice_rows("# INC\n").is_empty());
     }
 }

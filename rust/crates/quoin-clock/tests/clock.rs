@@ -143,6 +143,10 @@ fn clock_record_fields_resolve_and_same_recipient_notices_use_stage() {
         "eu/cra-2024-2847@2024-11-20"
     );
     assert_eq!(
+        stage(&clock.stages, "CRA early warning").clause_id,
+        "Art14(4)(a)"
+    );
+    assert_eq!(
         stage(&clock.stages, "CRA early warning").status,
         Status::SentOnTime
     );
@@ -155,9 +159,11 @@ fn clock_record_fields_resolve_and_same_recipient_notices_use_stage() {
 #[test]
 #[trace("FR-262-AC-7")]
 fn clock_missing_applicability_or_awareness_is_unresolved() {
-    let result = read_record(
+    let result = read_record_with_pack_files(
         "---\nid: INC-7\ntype: incident\n---\n# INC-7\n",
         "2026-12-01T00:00Z",
+        None,
+        Path::new("/missing-reporting-rules.json"),
     )
     .unwrap();
     assert_eq!(result.status, RecordStatus::Unresolved);
@@ -395,7 +401,7 @@ fn clock_rejects_malformed_instant_and_renders_deterministically() {
     .unwrap();
     let markdown = render_markdown(&clock);
     assert_eq!(markdown, render_markdown(&clock));
-    assert!(markdown.contains("| CRA early warning | eu/cra-2024-2847@2024-11-20 | CRA Art 14\\(2\\)\\(a\\) | 2026-12-02T09:00:00Z | overdue by 1 h 0 min | - |"));
+    assert!(markdown.contains("| CRA early warning | eu/cra-2024-2847@2024-11-20 | Art14\\(2\\)\\(a\\) | CRA Art 14\\(2\\)\\(a\\) | 2026-12-02T09:00:00Z | overdue by 1 h 0 min | - |"));
     assert!(markdown.contains("| Stage | Recipient | Kind | Due | Sent | Reference |"));
     assert!(markdown.contains("| CRA notification | The coordinator CSIRT and ENISA at the same time, through ENISA's single reporting platform \\(CRA Art 14\\(1\\), \\(3\\), \\(7\\), Art 16\\) | regulator | 2026-12-04T09:00:00Z |  |  |"));
 }

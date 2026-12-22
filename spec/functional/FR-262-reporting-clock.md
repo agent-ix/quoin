@@ -63,7 +63,8 @@ Instants are `YYYY-MM-DDTHH:MM[:SS[.fff]]Z`, the form incident records use.
 
 ## Outputs
 
-- Markdown by default: a table of the reports with pack reference, basis, due,
+- Markdown by default: a table of the reports with pack reference, exact clause
+  key, basis, due,
   status and sent time; per report the recipient and contents; and, for reports
   due or overdue, the Notices rows to add to the incident record.
 - With `--json`, one canonical JSON `RecordClock` with `schema`
@@ -156,17 +157,18 @@ does not yet define a reporting-clock section. This feature proposes a
 frontmatter extension, with regime, decision maker, awareness and subsequent
 timestamps in `## Reporting clock`. The fixture in
 `rust/crates/quoin-clock/tests/fixtures/incident-v1.md` demonstrates this
-proposal; it is not claimed to be the current FR-007 contract. PLAT-2400 has
-the requested contract alignment comment.
+proposal; it is not claimed to be the current FR-007 contract. PLAT-2497 is
+an open contract alignment issue for the producer-owned change. No acceptance
+by the current FR-007 producer is claimed.
 
 ## Dependencies
 
 - **Upstream**: spec-objects-security FR-040 / CRA clause set
   `eu/cra-2024-2847@2024-11-20`; its current `clause-set-v1` schema supplies
   clause IDs and titles only, so recipient/content field support remains an
-  upstream schema gap recorded on PLAT-2376. spec-objects-operational FR-007
+  upstream schema gap recorded on PLAT-2498. spec-objects-operational FR-007
   has the merged five-column Notices table; Stage/reporting metadata proposal
-  and integration gap are recorded on PLAT-2400.
+  and integration gap are recorded on PLAT-2497.
 - **Downstream**: PLAT-2425 (move the reporting clock into Dossier).
 
 FR-261 is related context only; it is not a prerequisite for FR-262.

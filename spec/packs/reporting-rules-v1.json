@@ -106,7 +106,7 @@
       "pack_ref": "eu/nis2-2022-2555@2022-12-27",
       "stage": "NIS2 early warning",
       "clause": "NIS2 Art 23(4)(a)",
-      "clause_id": null,
+      "clause_id": "Art23(4)(a)",
       "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
       "contents": ["Whether the incident is suspected to be caused by unlawful or malicious acts", "Whether it could have a cross-border impact"],
       "deadline": {"kind": "aware_hours", "hours": 24}
@@ -116,7 +116,7 @@
       "pack_ref": "eu/nis2-2022-2555@2022-12-27",
       "stage": "NIS2 notification",
       "clause": "NIS2 Art 23(4)(b)",
-      "clause_id": null,
+      "clause_id": "Art23(4)(b)",
       "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
       "contents": ["An update of the early warning", "An initial assessment, with severity and impact", "Indicators of compromise, where available"],
       "deadline": {"kind": "trust_aware_hours", "ordinary_hours": 72, "trust_hours": 24}
@@ -126,7 +126,7 @@
       "pack_ref": "eu/nis2-2022-2555@2022-12-27",
       "stage": "NIS2 intermediate report",
       "clause": "NIS2 Art 23(4)(c)",
-      "clause_id": null,
+      "clause_id": "Art23(4)(c)",
       "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
       "contents": ["Relevant status updates, when the CSIRT or authority asks"],
       "deadline": {"kind": "on_request"}
@@ -136,7 +136,7 @@
       "pack_ref": "eu/nis2-2022-2555@2022-12-27",
       "stage": "NIS2 final report",
       "clause": "NIS2 Art 23(4)(d)",
-      "clause_id": null,
+      "clause_id": "Art23(4)(d)",
       "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
       "contents": ["A detailed description of the incident, with severity and impact", "The type of threat or root cause likely to have triggered it", "Applied and ongoing mitigation measures", "Where applicable, the cross-border impact"],
       "deadline": {"kind": "after_notification_month"}
@@ -146,7 +146,7 @@
       "pack_ref": "eu/nis2-2022-2555@2022-12-27",
       "stage": "NIS2 final report after handling",
       "clause": "NIS2 Art 23(4)(e)",
-      "clause_id": null,
+      "clause_id": "Art23(4)(e)",
       "recipient": "The national CSIRT or, where applicable, the competent authority (NIS2 Art 23(1))",
       "contents": ["The final report, when the incident was still ongoing when it first fell due; a progress report is due at that first date"],
       "deadline": {"kind": "handled_month"}
@@ -156,7 +156,7 @@
       "pack_ref": "nerc/cip-008-6",
       "stage": "CIP-008 initial notification",
       "clause": "CIP-008-6 R4 Part 4.2",
-      "clause_id": null,
+      "clause_id": "R4 Part 4.2",
       "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
       "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
       "deadline": {"kind": "aware_hours", "hours": 1}
@@ -166,7 +166,7 @@
       "pack_ref": "nerc/cip-008-6",
       "stage": "CIP-008 initial notification",
       "clause": "CIP-008-6 R4 Part 4.2",
-      "clause_id": null,
+      "clause_id": "R4 Part 4.2",
       "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
       "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
       "deadline": {"kind": "cip_attempt_next_day"},
@@ -177,7 +177,7 @@
       "pack_ref": "nerc/cip-008-6",
       "stage": "CIP-008 update",
       "clause": "CIP-008-6 R4 Part 4.3",
-      "clause_id": null,
+      "clause_id": "R4 Part 4.3",
       "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
       "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
       "deadline": {"kind": "information_days", "days": 7}
@@ -187,7 +187,7 @@
       "pack_ref": "nerc/cip-008-6",
       "stage": "CIP-008 update",
       "clause": "CIP-008-6 R4 Part 4.3",
-      "clause_id": null,
+      "clause_id": "R4 Part 4.3",
       "recipient": "E-ISAC and, for entities under US jurisdiction, CISA (named NCCIC in the standard) (CIP-008-6 R4)",
       "contents": ["Functional impact, to the extent known", "Attack vector used, to the extent known", "Level of intrusion achieved or attempted, to the extent known"],
       "deadline": {"kind": "information_days", "days": 7}

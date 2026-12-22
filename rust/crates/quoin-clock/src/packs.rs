@@ -25,7 +25,7 @@ pub(super) struct PackRecord {
     pub pack_ref: String,
     pub stage: String,
     pub clause: String,
-    pub clause_id: Option<String>,
+    pub clause_id: String,
     pub recipient: String,
     pub contents: Vec<String>,
     pub deadline: Deadline,
