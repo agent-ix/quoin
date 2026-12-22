@@ -6,11 +6,15 @@
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
-use quoin_core::protocol::Response;
+use quoin_core::ops::auditor::MAX_AUDITOR_REQUEST_BYTES;
+use quoin_core::ops::request_size;
+use quoin_core::protocol::{Diagnostic, Response};
 use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
-use quoin_evidence::types::{Binding, IndependencePolicy, RunRecord};
+use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
 use quoin_finding_types::RecordedFailure;
+use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{json_arg, repo_arg, required};
@@ -228,18 +232,19 @@ fn assemble_with_operation(
     let independence = independence_assessments(&policy, &bindings)?;
     store.payload["bindings"] = bindings.clone();
     store.payload["independence"] = independence.clone();
+    let history = resolved_history(
+        &mut store.payload,
+        &coverage.payload,
+        &untagged,
+        &source_symbols,
+        &current_binders,
+    )?;
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
         "runs": runs,
-        "runHistory": current_history(
-            &store.payload,
-            &untagged,
-            &source_symbols,
-            &current_binders,
-        )?,
-        "coverageMatrix": coverage.payload.get("coverage_matrix"),
+        "runHistory": history,
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -253,16 +258,17 @@ fn assemble_with_operation(
     if let Some(path) = options.class_policy.as_deref() {
         add_class_inputs(&mut input, path, &coverage.payload)?;
     }
-    let audit_input = input.clone();
-    let request = serde_json::json!({ "input": input });
-    let audited = operation("auditor.audit", &request)?;
+    let mut request = serde_json::json!({ "input": input });
+    let left_out = drop_oversized_history(&mut request)?;
+    let mut audited = operation("auditor.audit", &request)?;
+    audited.diagnostics.extend(left_out);
     if !audited.outcome.carries_payload() {
         return Ok(Assembly::Declined(audited));
     }
     Ok(Assembly::Audited(Box::new(Audited {
         coverage: coverage.payload,
         bindings,
-        audit_input,
+        audit_input: field(&request, "input")?,
         response: audited,
         store_inputs: store.payload,
     })))
@@ -343,28 +349,67 @@ fn is_withdrawn(
             .is_some_and(|symbols| current_binder_matches(symbols, symbol, path))
 }
 
-/// The store's run history without the trace ids FR-030-AC-46 withdraws, or
-/// `null` when the store served none.
+/// Take the store's run history and name, in each failing entry's trace ids,
+/// the obligations a passing one would bind; `null` when the store served none.
+///
+/// The FR-030-AC-46 withdrawal is decided per obligation and entry, after the
+/// join, so it holds however the entry named the criterion.
 #[implements("FR-032-AC-29")]
-fn current_history(
-    store: &serde_json::Value,
+fn resolved_history(
+    store: &mut serde_json::Value,
+    coverage: &serde_json::Value,
     untagged: &BTreeSet<String>,
     source_symbols: &BTreeSet<(String, String)>,
     current_binders: &BTreeMap<String, BTreeSet<(String, String)>>,
 ) -> Result<serde_json::Value, String> {
-    let Some(history) = store.get("run_history") else {
+    let Some(history) = store
+        .as_object_mut()
+        .and_then(|store| store.remove("run_history"))
+    else {
         return Ok(serde_json::Value::Null);
     };
-    let mut history: Vec<RunRecord> = serde_json::from_value(history.clone())
-        .map_err(|error| format!("evidence.audit_inputs run_history is malformed: {error}"))?;
+    let malformed = |error| format!("the audit's run history inputs are malformed: {error}");
+    let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
+    let obligations: Vec<Obligation> =
+        serde_json::from_value(field(coverage, "obligations")?).map_err(malformed)?;
+    let matrix = coverage.get("coverage_matrix").cloned().unwrap_or_default();
+    let matrix: Option<Vec<CoverageMatrixRequirement>> =
+        serde_json::from_value(matrix).map_err(malformed)?;
+    let matrix = matrix.unwrap_or_default();
+    let join = ObligationJoin::new(&obligations, &matrix);
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
-        let test = (entry.symbol.as_str(), entry.path.as_deref());
-        if let Some(ids) = entry.trace_ids.as_mut() {
-            ids.retain(|id| !is_withdrawn(id, test, untagged, source_symbols, current_binders));
+        if entry.outcome != RunOutcome::Pass {
+            let test = (entry.symbol.as_str(), entry.path.as_deref());
+            let mut named = join.obligations_of(entry);
+            named.retain(|id| !is_withdrawn(id, test, untagged, source_symbols, current_binders));
+            entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
         }
     }
-    serde_json::to_value(history)
-        .map_err(|error| format!("cannot serialize the run history: {error}"))
+    serde_json::to_value(history).map_err(malformed)
+}
+
+/// Empty the run history of a request it would push over the auditor's limit,
+/// and say so. The history only adds information, so it never costs the audit.
+#[implements("FR-032-AC-31")]
+fn drop_oversized_history(request: &mut serde_json::Value) -> Result<Option<Diagnostic>, String> {
+    if request_size(request).map_err(|error| error.to_string())? <= MAX_AUDITOR_REQUEST_BYTES {
+        return Ok(None);
+    }
+    let history = request.pointer_mut("/input/runHistory");
+    let Some(history) = history.filter(|history| !history.is_null()) else {
+        return Ok(None);
+    };
+    *history = serde_json::json!([]);
+    Ok(Some(Diagnostic {
+        code: "run-history-left-out".to_owned(),
+        message: "the run history does not fit the audit request, so this audit names no \
+                  recorded failure; its findings are otherwise complete"
+            .to_owned(),
+        context: BTreeMap::from([(
+            "limit_bytes".to_owned(),
+            MAX_AUDITOR_REQUEST_BYTES.to_string(),
+        )]),
+    }))
 }
 
 fn untagged_criteria(coverage: &serde_json::Value) -> BTreeSet<String> {
@@ -765,8 +810,8 @@ fn policy(
     field(&parsed.payload, "policy")
 }
 
-/// Hand the auditor the class policy and the vocabulary it is validated against
-/// (FR-160). The file is read as written: validating it against the report's
+/// Hand the auditor the class policy and the three coverage facts it joins it
+/// to (FR-160). The file is read as written: validating it against the report's
 /// vocabulary and the catalog is the auditor's refusal to make, not this
 /// adapter's.
 fn add_class_inputs(
@@ -778,6 +823,7 @@ fn add_class_inputs(
     let members = [
         ("classPolicy", Some(&policy)),
         ("carriedVocabulary", coverage.get("carried_vocabulary")),
+        ("coverageMatrix", coverage.get("coverage_matrix")),
     ];
     if let Some(object) = input.as_object_mut() {
         for (name, value) in members {
@@ -896,7 +942,9 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
                     .unwrap_or("")
             ));
         }
-        lines.push(String::new());
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
         lines.push(format!(
             "{} finding(s), {} check(s) not evaluated, {} healthy",
             findings.len(),
@@ -909,7 +957,7 @@ fn render_text(report: &serde_json::Value, reported: &serde_json::Value) -> Resu
     }
     if !failures.is_empty() {
         lines.push(String::new());
-        lines.push("Recorded failures:".to_owned());
+        lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
         lines.extend(
             failures
                 .iter()
@@ -1027,6 +1075,62 @@ mod tests {
                 .iter()
                 .all(|(name, _)| name != "quire.document_snapshot")
         );
+    }
+
+    /// A history that alone takes the request over the limit is left out and
+    /// named; one that fits is sent.
+    #[trace("FR-032-AC-31")]
+    #[test]
+    fn a_history_over_the_request_limit_is_left_out_and_reported() {
+        for (length, sent, codes) in [
+            (10, 1, vec![]),
+            (
+                quoin_core::ops::auditor::MAX_AUDITOR_REQUEST_BYTES,
+                0,
+                vec!["run-history-left-out"],
+            ),
+        ] {
+            let mut runs_sent = None;
+            let assembly = assemble_with_operation(
+                &AuditOptions::default(),
+                "/caller",
+                "quire.coverage",
+                |name, request| {
+                    let payload = match name {
+                        "quire.coverage" => serde_json::json!({"obligations": []}),
+                        "evidence.audit_inputs" => serde_json::json!({
+                            "bindings": [], "runs": [], "scans": [], "injections": [],
+                            "mock_inspection_suites": [], "vacuous_scan_suites": [],
+                            "run_history": [{
+                                "schemaVersion": 1, "suite": "SUITE-1", "tool": "t 1.0.0",
+                                "timestamp": "2026-12-22T00:00:00Z",
+                                "entries": [{"symbol": "s".repeat(length), "outcome": "fail"}]
+                            }]
+                        }),
+                        "catalog.methods" => serde_json::json!({"methods": []}),
+                        _ => {
+                            runs_sent = request["input"]["runHistory"].as_array().map(Vec::len);
+                            serde_json::json!({"report": {}})
+                        }
+                    };
+                    Ok(Response {
+                        payload,
+                        diagnostics: Vec::new(),
+                        outcome: Outcome::Ok,
+                    })
+                },
+            )
+            .expect("audit assembly");
+            let audited = match assembly {
+                Assembly::Audited(audited) => Some(audited),
+                Assembly::Declined(_) => None,
+            }
+            .expect("an audited assembly");
+            assert_eq!(runs_sent, Some(sent));
+            let diagnostics = audited.response.diagnostics.iter();
+            assert_eq!(diagnostics.map(|d| &*d.code).collect::<Vec<_>>(), codes);
+            assert!(audited.store_inputs.get("run_history").is_none());
+        }
     }
 
     /// Repeatable `--module` arguments reach the producer one by one and in the

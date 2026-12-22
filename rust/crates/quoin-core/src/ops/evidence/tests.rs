@@ -897,8 +897,9 @@ fn tc_fr277_monitor_recording_requires_its_exact_tool_and_log() {
     assert_eq!(stored_paths(&host), [] as [std::string::String; 0]);
 }
 
-/// The history keeps every run of a symbol that failed, drops the symbols that
-/// never did, and answers nothing for a suite with an unreadable run.
+/// The history keeps the latest failure and pass of a symbol that failed, drops
+/// the symbols that never did, and answers nothing for a suite with an
+/// unreadable run.
 #[trace("FR-032-AC-28")]
 #[test]
 fn audit_inputs_serve_the_history_of_failed_symbols() {
@@ -914,6 +915,7 @@ fn audit_inputs_serve_the_history_of_failed_symbols() {
     };
     let first = "2026-01-01T00:00:00Z";
     let second = "2026-02-01T00:00:00Z";
+    let third = "2026-03-01T00:00:00Z";
     let store = MemoryEvidence::new()
         .with_file(
             "runs/alpha/2026-01-01T00~3A00~3A00Z.json",
@@ -922,6 +924,10 @@ fn audit_inputs_serve_the_history_of_failed_symbols() {
         .with_file(
             "runs/alpha/2026-02-01T00~3A00~3A00Z.json",
             run("alpha", second, "pass"),
+        )
+        .with_file(
+            "runs/alpha/2026-03-01T00~3A00~3A00Z.json",
+            run("alpha", third, "pass"),
         )
         .with_file(
             "runs/beta/2026-01-01T00~3A00~3A00Z.json",
@@ -945,14 +951,20 @@ fn audit_inputs_serve_the_history_of_failed_symbols() {
         .map(|run| run["suite"].as_str().unwrap())
         .collect();
     assert_eq!(newest, ["alpha", "gamma"]);
-    let kept = |timestamp: &str, outcome: &str| {
+    let kept = |timestamp: &str, entry: serde_json::Value| {
         json!({
             "schemaVersion": 1, "suite": "alpha", "tool": "runner 1", "timestamp": timestamp,
-            "entries": [{"symbol": "t::a", "outcome": outcome, "traceIds": ["FR-001-AC-1"]}]
+            "entries": [entry]
         })
     };
     assert_eq!(
         payload["run_history"],
-        json!([kept(first, "fail"), kept(second, "pass")])
+        json!([
+            kept(
+                first,
+                json!({"symbol": "t::a", "outcome": "fail", "traceIds": ["FR-001-AC-1"]})
+            ),
+            kept(third, json!({"symbol": "t::a", "outcome": "pass"})),
+        ])
     );
 }

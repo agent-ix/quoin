@@ -32,8 +32,9 @@ pub struct AuditInput {
     /// Every run record the store holds, newest per suite.
     #[serde(default)]
     pub runs: Vec<RunRecord>,
-    /// What the symbols that have failed did in every run, for the
-    /// standing-failure rule only (FR-032-AC-28). Absent, `runs` is the history.
+    /// The failures and passes the standing-failure rule reads, and nothing
+    /// else does (FR-032-AC-28). Each failing entry's trace ids name its
+    /// obligations. Absent, `runs` is the history.
     #[serde(default)]
     pub run_history: Option<Vec<RunRecord>>,
     /// What each suite's tests INJECT in place of real behaviour (#204).
@@ -95,8 +96,7 @@ pub struct AuditInput {
     #[serde(default)]
     pub carried_vocabulary: Option<BTreeMap<String, Vec<String>>>,
     /// quire's `coverage_matrix`: where each requirement's stated class is read
-    /// from (`carried`), joined to its obligations by criterion id, and which
-    /// test symbols bind each criterion, for the standing-failure rule.
+    /// from (`carried`), joined to its obligations by criterion id.
     #[serde(default)]
     pub coverage_matrix: Option<Vec<CoverageMatrixRequirement>>,
 }

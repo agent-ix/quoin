@@ -72,10 +72,18 @@ audit tells the two apart without changing what counts as evidence:
   code.
 
 A failure **stands** until a later run of the same suite passes the same symbol.
-The rule reads outcomes, suites, symbols and run times only, so it is the same
-for every adapter. A failing entry speaks to a criterion through the join that
+Two tests with one name in two files are two tests: when both entries carry a
+path, only a pass at the same path counts. The rule reads outcomes, suites,
+symbols, paths and run times only, so it is the same for every adapter. A failing
+entry speaks to a criterion through the join that
 recording uses for a passing one: a trace id naming the criterion or a test case
-its row names, or the coverage matrix's symbol for that criterion.
+its row names, or the coverage matrix's symbol for that criterion. An entry whose
+pass FR-030-AC-46 would not count for a criterion does not speak to it when it
+fails either.
+
+The rule needs only the latest failure and the latest pass of each test that has
+failed, so that is all of the run history the audit reads. Its size follows the
+tests that have failed, not the number of runs.
 
 What the store cannot tell, the audit cannot either:
 
@@ -101,7 +109,7 @@ What the store cannot tell, the audit cannot either:
 
 - Obligations from a validated `quire coverage --json` payload
 - The binding graph and the newest run per suite from the store
-- Optionally, the run history of the symbols that have failed, and quire's coverage matrix. Without the history, the newest runs are the history
+- Optionally, the run history of the tests that have failed. Without it, the newest runs are the history
 - The merged verification-method catalog
 
 ## Outputs
@@ -132,20 +140,22 @@ What the store cannot tell, the audit cannot either:
   the first stale suite in bytewise suite-name order, and within it the first
   failing symbol in bytewise order, determines the finding and its `cause`.
 - The auditor SHALL treat a `fail` or `error` entry as standing until a run of
-  the same suite with a strictly later timestamp passes the same symbol. A pass
-  in the same run, at the same instant or in another suite does not supersede it.
+  the same suite with a strictly later timestamp passes the same symbol, at the
+  same path when both entries carry one. A pass in the same run, at the same
+  instant or in another suite does not supersede it.
 - The auditor SHALL list each standing failure once per obligation, suite and
   symbol in `recordedFailures`, with the timestamp and outcome of its latest
-  failing run, ordered by obligation, suite and symbol. At one instant `error`
+  standing failure, ordered by obligation, suite and symbol. At one instant `error`
   is listed rather than `fail`.
 - WHEN an obligation has no binding and has a standing failure, the summary of
   its `undischarged` finding SHALL say that it ran and failed and name each
   standing failure's suite, symbol and run.
-- `recordedFailures`, the run history and the coverage matrix SHALL change no
-  finding's kind or severity, no `healthy` or `unevaluated` entry and no exit
-  code.
-- The audit's assembly SHALL withhold from the run history a trace id whose
-  binding FR-030-AC-46 does not count.
+- `recordedFailures` and the run history SHALL change no finding's kind or
+  severity, no `healthy` or `unevaluated` entry and no exit code.
+- The audit's assembly SHALL decide per obligation and entry, after joining them,
+  whether FR-030-AC-46 withdraws a failing entry.
+- IF the run history would take the auditor's request over its size limit, THEN
+  the audit's assembly SHALL leave the history out and say so in a diagnostic.
 - The auditor SHALL NOT execute any suite, spawn any test runner, or modify the
   store.
 
@@ -180,15 +190,16 @@ What the store cannot tell, the audit cannot either:
 | FR-032-AC-19 | A binding whose suite's newest recorded run reports `fail` or `error` for a bound symbol yields a `stale-evidence` finding with `cause` `failed-run`. | Test |
 | FR-032-AC-20 | An obligation bound to one suite with no run and another whose newest run failed yields exactly one `stale-evidence` finding, whose suite, symbol and `cause` are those of the first stale suite in bytewise suite-name order. | Test |
 | FR-032-AC-21 | A finding of any kind other than `stale-evidence` serializes with no `cause` key, and `cause` changes no `summary` text, severity, finding order or healthy set. | Test |
-| FR-032-AC-22 | An obligation with no binding and no recorded failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key. | Test |
+| FR-032-AC-22 | An obligation with no binding and no standing failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key. | Test |
 | FR-032-AC-23 | An obligation whose recorded runs all failed yields one `undischarged` finding at medium severity whose summary says it ran and failed and names each standing failure's suite, symbol and run timestamp; it is not healthy, and `--strict` still exits non-zero. | Test |
-| FR-032-AC-24 | A standing failure beside a passing symbol, in the same run, in an earlier run of the same suite or in another suite, is listed in `recordedFailures` with its obligation, suite, symbol, outcome and run timestamp, while the findings, the healthy set, the unevaluated checks and the `--strict` exit code are those of the same store without the failure. | Test |
-| FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol or in another suite leaves it listed. | Test |
-| FR-032-AC-26 | A symbol that failed in several runs is listed once per obligation and suite, with its latest failing run; `error` is listed rather than `fail` at one instant; and the list is in obligation, suite and symbol order whatever order the runs are supplied in. | Test |
-| FR-032-AC-27 | `quoin evidence audit` prints standing failures in their own `Recorded failures:` section, and `--json` carries them as `recordedFailures`; both omit it when there is none. | Test |
-| FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite, the runs' entries for every symbol that has failed in it; a suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
-| FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. With no class policy, supplying the coverage matrix changes only `recordedFailures` and the summary of an `undischarged` finding. A trace id whose binding FR-030-AC-46 does not count names no failure. | Test |
+| FR-032-AC-24 | A standing failure of a symbol the obligation is not bound to, beside a passing symbol it is bound to, in the same run, in an earlier run of the same suite or in another suite, is listed in `recordedFailures` with its obligation, suite, symbol, outcome and run timestamp, while the findings, the healthy set, the unevaluated checks and the `--strict` exit code are those of the same store without the failure. A failure of a bound symbol in its suite's newest run is listed too and stays the `stale-evidence` finding of AC-19. | Test |
+| FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol, in another suite or, when both entries carry a path, at another path leaves it listed. When either entry carries no path, the symbol decides. | Test |
+| FR-032-AC-26 | A symbol with several standing failures is listed once per obligation and suite, with the latest of them; `error` is listed rather than `fail` at one instant; and the list is in obligation, suite and symbol order whatever order the runs are supplied in. | Test |
+| FR-032-AC-27 | `quoin evidence audit` prints standing failures in their own section, headed `Recorded failures (no effect on findings or exit code):`, and `--json` carries them as `recordedFailures`; both omit it when there is none. | Test |
+| FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, so the history does not grow with the number of runs; it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
+| FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. An obligation for which FR-030-AC-46 would not count the entry is not named, whether the entry carries the criterion id or a test case its row names. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
+| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure, give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. | Test |
 
 ## Dependencies
 
@@ -197,7 +208,7 @@ What the store cannot tell, the audit cannot either:
 
 > **CR note (PLAT-2512, 2026-12-22):** The audit said "no evidence is bound" both
 > for a criterion that never ran and for one that ran and failed, and said
-> nothing of a failure beside a pass. AC-22..30 add the standing-failure rule,
+> nothing of a failure beside a pass. AC-22..31 add the standing-failure rule,
 > the summary that names the failures and the optional `recordedFailures`
 > member. No status, severity, healthy set or exit code changes.
 >

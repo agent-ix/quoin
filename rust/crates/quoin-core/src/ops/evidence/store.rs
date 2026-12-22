@@ -171,7 +171,7 @@ pub fn audit_inputs(
         value(&AuditInputsPayload {
             bindings: bindings.clone(),
             runs: runs.newest,
-            run_history: runs.failed_symbols,
+            run_history: runs.failure_history,
             scans,
             injections,
             mock_inspection_suites,

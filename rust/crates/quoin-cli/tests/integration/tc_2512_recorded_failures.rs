@@ -187,7 +187,7 @@ fn never_run_only_failing_and_fixed_read_differently() {
     let (text, strict) = fixture.text();
     assert_eq!(
         text,
-        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures:\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
+        "[medium] undischarged: FR-001-AC-1 ran and failed, and no passing run is bound: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n\n1 finding(s), 0 check(s) not evaluated, 0 healthy\n\nRecorded failures (no effect on findings or exit code):\n- FR-001-AC-1: SUITE-1:fsl-monitor:A failed in the run of 2026-12-22T00:00:01Z\n"
     );
     assert_eq!(strict, Some(1));
 
@@ -229,7 +229,7 @@ fn a_failure_beside_a_pass_is_printed_and_strict_still_passes() {
         assert_eq!(
             text,
             format!(
-                "\n0 finding(s), 0 check(s) not evaluated, 1 healthy\n\nRecorded failures:\n- FR-001-AC-1: {failure} failed in the run of 2026-12-22T00:00:01Z\n"
+                "0 finding(s), 0 check(s) not evaluated, 1 healthy\n\nRecorded failures (no effect on findings or exit code):\n- FR-001-AC-1: {failure} failed in the run of 2026-12-22T00:00:01Z\n"
             )
         );
         assert_eq!(strict, Some(0));
@@ -365,4 +365,49 @@ fn a_source_tag_joins_an_untraced_failure_and_its_removal_withdraws_it() {
             "no evidence is bound to FR-001-AC-1"
         );
     }
+}
+
+/// A test-case id is withdrawn like a criterion id: a pass through it would not
+/// count while the source test exists untagged, so its failure is not named.
+#[trace("FR-032-AC-29", "FR-030-AC-46")]
+#[test]
+fn a_failure_named_through_a_test_case_is_withdrawn_like_its_pass() {
+    let fixture = Fixture::new();
+    let spec = SPEC.replace("| It works. |  |", "| It works. | Test (TC-001) |");
+    fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
+    let results = r#"{"entries":[{"symbol":"unit_case","outcome":"fail","traceIds":["TC-001"]}]}"#;
+    fixture.record("SUITE-1", 1, ["entries", "runner 1.0.0"], results, &[]);
+    assert_eq!(listed(&fixture.json()), ["SUITE-1:unit_case"]);
+
+    let source = fixture.repo.path().join("tests/a.rs");
+    fs::write(source, "#[test]\nfn unit_case() {}\n").unwrap();
+    let report = fixture.json();
+    assert_eq!(listed(&report), Vec::<String>::new());
+    assert_eq!(
+        report["findings"][0]["summary"],
+        "no evidence is bound to FR-001-AC-1"
+    );
+}
+
+/// `works` in two files: the passing one, run alone later, does not end the
+/// other's failure.
+#[trace("FR-032-AC-25")]
+#[test]
+fn a_pass_of_the_same_name_in_another_file_leaves_the_failure() {
+    let fixture = Fixture::new();
+    let spec = format!("{SPEC}| FR-001-AC-2 | It also works. |  |\n");
+    fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
+    for (file, id) in [("a.rs", "FR-001-AC-2"), ("b.rs", "FR-001-AC-1")] {
+        let source = format!("#[trace(\"{id}\")]\n#[test]\nfn works() {{}}\n");
+        fs::write(fixture.repo.path().join("tests").join(file), source).unwrap();
+    }
+    let passed = r#"{"symbol":"works","outcome":"pass","path":"tests/a.rs"}"#;
+    let failed = r#"{"symbol":"works","outcome":"fail","path":"tests/b.rs"}"#;
+    let runner = ["entries", "runner 1.0.0"];
+    let both = format!(r#"{{"entries":[{passed},{failed}]}}"#);
+    fixture.record("SUITE-1", 1, runner, &both, &[]);
+    assert_eq!(listed(&fixture.json()), ["SUITE-1:works"]);
+    let alone = format!(r#"{{"entries":[{passed}]}}"#);
+    fixture.record("SUITE-1", 2, runner, &alone, &[]);
+    assert_eq!(listed(&fixture.json()), ["SUITE-1:works"]);
 }

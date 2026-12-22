@@ -593,8 +593,8 @@ pub struct AuditInputsPayload {
     pub bindings: Vec<Binding>,
     /// The newest run per recorded suite, by timestamp.
     pub runs: Vec<RunRecord>,
-    /// Every run, reduced to the entries of symbols that have failed in its
-    /// suite (FR-032-AC-28).
+    /// The latest failure of each test that has failed, and its latest pass
+    /// (FR-032-AC-28).
     pub run_history: Vec<RunRecord>,
     /// The newest finding-shaped scan per recorded suite, by timestamp.
     pub scans: Vec<FindingRecord>,

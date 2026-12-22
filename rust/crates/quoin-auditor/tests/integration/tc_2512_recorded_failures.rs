@@ -13,13 +13,13 @@
 )]
 
 use ix_trace_rs::trace;
+use proptest::prelude::*;
 use quoin_auditor::audit::{AuditInput, audit};
+use quoin_evidence::store::failure_history;
 use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
 use quoin_finding_types::{AuditReport, Severity};
-use quoin_quire_types::{
-    CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement, Obligation,
-};
+use quoin_quire_types::Obligation;
 
 const ID: &str = "FR-9-AC-1";
 const T1: &str = "2026-12-22T00:00:01Z";
@@ -236,6 +236,34 @@ fn only_a_strictly_later_pass_of_the_symbol_in_its_suite_ends_a_failure() {
     }
 }
 
+/// Two tests of one name in two files are told apart when both paths are known.
+#[trace("FR-032-AC-25")]
+#[test]
+fn a_pass_at_another_path_does_not_end_a_failure() {
+    let at = |path: Option<&str>, outcome| RunEntry {
+        path: path.map(str::to_owned),
+        ..traced("works", outcome, ID)
+    };
+    let (a, b) = (Some("tests/a.rs"), Some("tests/b.rs"));
+    for (failed, passed, stands) in [
+        (b, a, true),
+        (b, b, false),
+        (b, None, false),
+        (None, a, false),
+        (None, None, false),
+    ] {
+        let history = vec![
+            raw_run("unit", T1, vec![at(failed, Outcome::Fail)]),
+            raw_run("unit", T2, vec![at(passed, Outcome::Pass)]),
+        ];
+        assert_eq!(
+            listed(&report(&input(vec![], history))).len(),
+            usize::from(stands),
+            "failed at {failed:?}, passed at {passed:?}"
+        );
+    }
+}
+
 #[trace("FR-032-AC-26")]
 #[test]
 fn each_symbol_is_listed_once_per_suite_in_one_order() {
@@ -284,76 +312,10 @@ fn without_a_history_the_newest_runs_are_the_history() {
     );
 }
 
-fn matrix(id: &str, binders: &[(&str, &str)]) -> CoverageMatrixRequirement {
-    CoverageMatrixRequirement {
-        document: "spec/FR-9.md".to_owned(),
-        carried: None,
-        criteria: vec![CoverageMatrixCriterion {
-            id: id.to_owned(),
-            method: None,
-            binders: binders
-                .iter()
-                .map(|(path, name)| CoverageMatrixBinder {
-                    path: (*path).to_owned(),
-                    line: 1,
-                    column: 1,
-                    qualified_name: (*name).to_owned(),
-                    kind: "test_function".to_owned(),
-                    ignored: false,
-                })
-                .collect(),
-            identity: None,
-            unbacked_claims: Vec::new(),
-            status: "tagged".to_owned(),
-        }],
-    }
-}
-
-/// The join a passing entry binds through: a named test case, and the matrix's
-/// symbol unless its file is unknown and more than one file has it.
+/// Supplying the history moves the list and the unbound summary, nothing else.
 #[trace("FR-032-AC-29")]
 #[test]
-fn a_failure_is_joined_the_way_a_pass_is() {
-    let mut audited = input(
-        vec![],
-        vec![raw_run(
-            "unit",
-            T1,
-            vec![
-                traced("scenario", Outcome::Fail, "TC-EV-1"),
-                traced("elsewhere", Outcome::Fail, "FR-404-AC-1"),
-                RunEntry::new("once", Outcome::Fail),
-                RunEntry::new("twice", Outcome::Fail),
-                RunEntry {
-                    path: Some("b.rs".to_owned()),
-                    ..RunEntry::new("placed", Outcome::Fail)
-                },
-            ],
-        )],
-    );
-    audited.obligations = vec![ob(ID, &["TC-EV-1"])];
-    audited.coverage_matrix = Some(vec![matrix(
-        ID,
-        &[
-            ("a.rs", "once"),
-            ("a.rs", "twice"),
-            ("b.rs", "twice"),
-            ("a.rs", "placed"),
-            ("b.rs", "placed"),
-        ],
-    )]);
-    let symbols: Vec<String> = report(&audited)
-        .recorded_failures
-        .into_iter()
-        .map(|failure| failure.symbol)
-        .collect();
-    assert_eq!(symbols, ["once", "placed", "scenario"]);
-}
-
-/// One store with a healthy, a stale and an unbound criterion.
-#[trace("FR-032-AC-29")]
-#[test]
-fn the_coverage_matrix_changes_only_the_failures_and_the_unbound_summary() {
+fn the_history_changes_only_the_failures_and_the_unbound_summary() {
     let ids = ["FR-9-AC-1", "FR-9-AC-2", "FR-9-AC-3"];
     let on = |id: &str, symbol| Binding {
         obligation: ObligationId::new(id),
@@ -366,29 +328,96 @@ fn the_coverage_matrix_changes_only_the_failures_and_the_unbound_summary() {
             T1,
             vec![
                 traced("healthy", Outcome::Pass, ids[0]),
-                RunEntry::new("stale", Outcome::Fail),
-                RunEntry::new("untraced", Outcome::Fail),
+                traced("stale", Outcome::Fail, ids[1]),
+                traced("beside", Outcome::Fail, ids[0]),
+                traced("unbound", Outcome::Fail, "TC-3"),
             ],
         )],
     );
-    audited.obligations = ids.iter().map(|id| ob(id, &[])).collect();
-    let mut without = report(&audited);
-    audited.coverage_matrix = Some(vec![
-        matrix(ids[0], &[("a.rs", "healthy"), ("a.rs", "untraced")]),
-        matrix(ids[1], &[("a.rs", "stale")]),
-        matrix(ids[2], &[("a.rs", "untraced")]),
-    ]);
+    audited.obligations = vec![ob(ids[0], &[]), ob(ids[1], &[]), ob(ids[2], &["TC-3"])];
     let mut with = report(&audited);
+    audited.run_history = Some(vec![]);
+    let without = report(&audited);
 
     assert_eq!(without.healthy, [ids[0]]);
     let kinds: Vec<&str> = without.findings.iter().map(|f| f.kind.as_str()).collect();
     assert_eq!(kinds, ["stale-evidence", "undischarged"]);
     assert_eq!(without.recorded_failures.len(), 0);
-    assert_eq!(with.recorded_failures.len(), 3);
+    let symbols: Vec<&str> = with.recorded_failures.iter().map(|f| &*f.symbol).collect();
+    assert_eq!(symbols, ["beside", "stale", "unbound"]);
     assert_ne!(with.findings[1].summary, without.findings[1].summary);
 
     with.recorded_failures.clear();
-    with.findings[1].summary = String::new();
-    without.findings[1].summary = String::new();
+    with.findings[1]
+        .summary
+        .clone_from(&without.findings[1].summary);
     assert_eq!(with, without);
+}
+
+const SECOND: &str = "FR-9-AC-2";
+
+/// Few symbols, paths, ids and instants, so ties, re-tagging and repeated
+/// symbols in one run are common. Two of the timestamps are one instant.
+fn entries() -> impl Strategy<Value = Vec<RunEntry>> {
+    let outcome = prop::sample::select(vec![
+        Outcome::Pass,
+        Outcome::Pass,
+        Outcome::Fail,
+        Outcome::Error,
+        Outcome::Skip,
+    ]);
+    let path = prop::sample::select(vec![None, Some("a.rs"), Some("b.rs")]);
+    let ids = prop::sample::subsequence(vec![ID, SECOND, "TC-1", "FR-404-AC-1"], 0..=2);
+    let symbol = prop::sample::select(vec!["t::a", "t::b"]);
+    let entry = (symbol, outcome, path, ids).prop_map(|(symbol, outcome, path, ids)| RunEntry {
+        path: path.map(str::to_owned),
+        trace_ids: Some(ids.into_iter().map(str::to_owned).collect()),
+        ..RunEntry::new(symbol, outcome)
+    });
+    prop::collection::vec(entry, 0..5)
+}
+
+fn suite_runs(suite: &'static str) -> impl Strategy<Value = Vec<RunRecord>> {
+    let at = prop::sample::select(vec![T1, "2026-12-22T00:00:01.000Z", T2, T3]);
+    let run = (at, entries()).prop_map(move |(at, entries)| raw_run(suite, at, entries));
+    prop::collection::vec(run, 0..7)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
+    /// The reduced history names exactly what every run would.
+    #[trace("FR-032-AC-28")]
+    #[test]
+    fn the_reduced_history_names_what_the_full_one_does(
+        smoke in suite_runs("smoke"),
+        unit in suite_runs("unit"),
+    ) {
+        let mut audited = input(vec![], [smoke.clone(), unit.clone()].concat());
+        audited.obligations = vec![ob(ID, &[]), ob(SECOND, &["TC-1"])];
+        let full = report(&audited);
+        audited.run_history = Some([failure_history(&smoke), failure_history(&unit)].concat());
+        prop_assert_eq!(report(&audited), full);
+    }
+}
+
+/// Many green runs after one bad one add nothing to what the audit reads.
+#[trace("FR-032-AC-28")]
+#[test]
+fn the_reduced_history_does_not_grow_with_the_number_of_runs() {
+    let size = |green: usize| {
+        let mut runs = vec![run("unit", T1, &[("t::a", Outcome::Error)])];
+        runs.extend((0..green).map(|n| {
+            let at = format!("2026-12-23T{:02}:{:02}:00Z", n / 60, n % 60);
+            run(
+                "unit",
+                &at,
+                &[("t::a", Outcome::Pass), ("t::b", Outcome::Pass)],
+            )
+        }));
+        let reduced = failure_history(&runs);
+        assert_eq!(listed(&report(&input(vec![], reduced.clone()))).len(), 0);
+        serde_json::to_string(&reduced).unwrap().len()
+    };
+    assert_eq!(size(1), size(1000));
 }
