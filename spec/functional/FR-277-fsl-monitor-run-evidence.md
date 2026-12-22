@@ -5,21 +5,29 @@ type: FR
 relationships:
   - target: "ix://agent-ix/quoin/FR-033"
     type: extends
+  - target: "ix://agent-ix/quoin/FR-041"
+    type: depends_on
   - target: "ix://agent-ix/filament-spec-language/FR-644"
+    type: depends_on
+  - target: "ix://agent-ix/filament-spec-language/FR-285"
+    type: depends_on
+  - target: "ix://agent-ix/filament-driver/FR-025"
+    type: depends_on
+  - target: "ix://agent-ix/spec-objects-security/FR-055"
     type: depends_on
 ---
 # FR-277: Record FSL monitor outcomes as Quoin run evidence
 
 ## Description
 
-When a person records an offline FSL monitor run, Quoin SHALL validate the supplied observation log and the monitor summary before recording one run entry per clause.
+When a person records an offline FSL monitor run, Quoin SHALL validate the supplied observation log and monitor output before recording one result per clause. A represented result is a `RunEntry`; a `pending` clause is an `UnrepresentedResult` and has no `RunEntry`.
 
 ## Inputs
 
 - The newline-delimited observation log supplied to `fsl monitor`.
-- The JSON output produced by `fsl monitor <request> --input <log> --format json`.
+- The JSON output produced by `fsl monitor <request> --input <log> --format json`, including its process exit status captured by the caller.
 - The Quoin suite, tool identity `fsl monitor`, and explicit adapter `fsl-monitor`.
-- Recording arguments `--log <log>` and `--results <summary.json>` identify the two input files without making the adapter execute FSL.
+- Recording arguments `--log <log>` and `--results <summary.json>` identify the two input files. The command reads both files and passes their text to the pure adapter; the adapter does not access the filesystem or execute FSL.
 
 ## Outputs
 
@@ -28,32 +36,33 @@ When a person records an offline FSL monitor run, Quoin SHALL validate the suppl
 
 ## Behavior
 
-- The `fsl-monitor` adapter reads the log and monitor output; it does not run FSL or infer a verdict from the log.
+- The `fsl-monitor` adapter receives the log and monitor output as text; it does not access files, run FSL, or infer a verdict from the log.
 - When the offline monitor workflow is about to invoke `fsl monitor`, it SHALL apply the FR-055 reader check first. If the log contains any line other than observation lines followed by exactly one final `{"end":true}` line, the workflow SHALL refuse without invoking FSL or writing monitor output. The end marker is not an observation.
 - When the adapter reads the log, it SHALL refuse any line other than observation lines followed by exactly one final `{"end":true}` line.
 - The adapter SHALL take the final non-empty output line as exactly one `filament.monitor-summary/1` object, as specified by FSL FR-644.
 - The adapter SHALL refuse when the summary line is absent, `refused` is not `0`, or `records` differs from the total number of log lines, including the end line.
-- The offline monitor workflow SHALL capture the process exit status and record evidence only when the status agrees with the summary category under FR-285. The workflow SHALL reject a mismatch without writing a run.
-- The adapter SHALL map each clause category independently: `success` to `Pass`, `violation` to `Fail`, and `pending` to one `UnrepresentedResult` with state `pending`. Every other category, including `incomplete`, maps to `Error`.
+- The offline monitor workflow SHALL capture the process exit status. Under FR-285 it SHALL derive the aggregate exit code from the final category of every clause and reject a status mismatch without invoking `quoin evidence record` or writing a run.
+- The workflow SHALL count a whole log as passing only when the preflight required by FR-055 accepted the log, the process status is 0, every final clause category is `success`, `refused` is 0, and `records` equals the total log line count including the final end line. A passing clause entry alone does not mean the whole log passed.
+- The adapter SHALL map each clause category independently: `success` to one `Pass` `RunEntry`, `violation` to one `Fail` `RunEntry`, and `pending` to one `UnrepresentedResult` with state `pending` and no `RunEntry`. Every other category, including `incomplete`, maps to one `Error` `RunEntry`.
+- Each result symbol SHALL be `fsl-monitor:<clause>`. The adapter SHALL refuse duplicate clause names because they would produce duplicate symbols.
 - A refusal or malformed input SHALL produce no run entry.
 - A refusal or malformed input SHALL write no run record.
 - The recording command is `quoin evidence record --suite <suite> --tool "fsl monitor" --adapter fsl-monitor --log <log> --results <summary.json>`.
-- The adapter SHALL retain the trace as supplied. It SHALL NOT select a requirement to discharge or add trace ids to a run entry.
+- When `--discharges <AC id>` is supplied, the command SHALL add that id to each represented clause entry as a trace id. It SHALL NOT infer a requirement or criterion from the monitor output.
 
 ## Acceptance Criteria
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-277-AC-1 | A valid `filament.monitor-summary/1` with one `success` clause yields exactly one `Pass` entry for that clause. | Test |
-| FR-277-AC-2 | A valid summary with one `violation` clause yields exactly one `Fail` entry for that clause. | Test |
-| FR-277-AC-3 | A valid summary with one `pending` clause yields one `UnrepresentedResult` with state `pending`; it yields no `Pass`. | Test |
-| FR-277-AC-4 | A summary with `incomplete` or any category other than `success`, `violation`, or `pending` yields `Error` for that clause. | Test |
+| FR-277-AC-1 | A valid `filament.monitor-summary/1` with one `success` clause yields exactly one `Pass` entry with symbol `fsl-monitor:<clause>`. | Test |
+| FR-277-AC-2 | A valid summary with one `violation` clause yields exactly one `Fail` entry with symbol `fsl-monitor:<clause>`; the failed entry is retained and does not bind the criterion. | Test |
+| FR-277-AC-3 | A valid summary with one `pending` clause yields exactly one `UnrepresentedResult` with symbol `fsl-monitor:<clause>` and state `pending`, and zero `RunEntry` values. | Test |
+| FR-277-AC-4 | A summary with `incomplete` or any category other than `success`, `violation`, or `pending` yields `Error` for that clause. The summary fixtures hand-built for this case are limited to categories the request traces cannot produce. | Test |
 | FR-277-AC-5 | A non-summary document, truncated summary, log with a non-observation line or missing/duplicate/followed end marker, absent final summary line, nonzero `refused`, or mismatched `records` count is refused with a typed `EvidenceError` and writes no run. | Test |
-| FR-277-AC-6 | Recording accepted summaries containing `success` and `violation` clauses yields one passing and one failing `RunEntry` in the stored run, without adding trace ids or discharging a requirement. | Integration |
-| FR-277-AC-7 | The integration workflow checks an invalid log before invoking FSL and confirms the monitor is not run. For valid logs it captures the command exit status and checks it against FR-285 before recording; a status/category mismatch writes no run. | Test |
-| FR-277-AC-8 | `quoin evidence record --suite <suite> --tool "fsl monitor" --adapter fsl-monitor --log <log> --results <summary.json> --discharges <AC id>` is refused under FR-041-AC-9 and writes no run. | Test |
+| FR-277-AC-6 | Recording the FR-055 case 1 outcome with `--discharges <AC id>` and then the case 2 outcome with the same id retains both clause results with that trace id; `quoin assurance --json` shows the case 2 failure on the criterion without satisfying it and the case 1 result as passing evidence. | Integration |
+| FR-277-AC-7 | The integration check invokes `fsl monitor <request> --input <log> --format json` through `FSL_BIN`; it fails naming `FSL_BIN` when unset. It refuses FR-055 case 15 before invoking FSL. For cases 1, 2 and 5, it captures the process status and records only when the status agrees with the FR-285 aggregate exit derived from all final clause categories; case 1 with status 0 and every clause `success` is a whole-log pass, case 2 is a failure, and case 5 with `pending` and status 0 is not a pass. A producer-generated two-clause result with one `success` and one `violation` has aggregate exit 10 and is not a whole-log pass. Only malformed-category cases that the request fixtures cannot produce use hand-built summaries. | Integration |
+| FR-277-AC-8 | A summary with two distinct clauses yields two entries with their distinct `fsl-monitor:<clause>` symbols; a summary with duplicate clause names is refused with no run. | Test |
 
 ## Dependencies
 
-- **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) defines run adapter registration and entry mapping; FSL FR-644 defines `filament.monitor-summary/1`; FSL FR-285 defines category exit statuses.
-- **Downstream**: `ix://agent-ix/spec-objects-security/FR-055` defines the monitor rule and fictional fixture traces consumed by the integration check.
+- **Upstream**: [FR-033](./FR-033-evidence-format-adapters.md) defines run adapter registration and pure text-input mapping; [FR-041](./FR-041-sbom-inventory-evidence.md) defines the `--discharges` adapter allowlist; FSL FR-644 defines `filament.monitor-summary/1`; FSL FR-285 defines category and aggregate exit statuses; filament-driver FR-025 defines the command and process status; spec-objects-security FR-055 defines the log and preflight check.
