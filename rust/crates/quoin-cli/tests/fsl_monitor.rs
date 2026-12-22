@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! The offline monitor workflow of FR-277 with the real programs: check the
+//! log, run `fsl monitor`, compare its exit status, run `quoin evidence
+//! record`, and read the store with `dossier assurance`.
+//!
+//! Needs `--features fsl-monitor-integration` and three variables: `FSL_BIN`,
+//! `DOSSIER_BIN`, and `ACCESS_MONITOR_DIR`, the shipped directory that holds the
+//! FR-055 `access_logging.fsl` and `request.json`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "in a test, a panic IS the failure report"
+)]
+
+mod installed_binary;
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use ix_trace_rs::trace;
+use quoin_evidence::adapters::{is_canonical_semver, validate_monitor_log};
+use serde_json::{Value, json};
+
+const MODULE: &str = r"name: quoin-cli-fsl-monitor-fixture
+version: 0.1.0
+description: Synthetic module for monitor evidence tests
+artifact_types:
+  - name: FR
+    grammar_ref: iso-spec-core
+    defaults:
+      id_pattern: FR-{next:03d}
+traceability:
+  trace_targets:
+    - name: acceptance-criterion
+      archetype: FR
+      section: Acceptance Criteria
+      id_column: ID
+  obligations:
+    - name: acceptance-criterion
+      target: acceptance-criterion
+      statement_column: Criteria
+      method_column: Verification
+";
+const SPEC: &str = "---\nid: FR-001\ntype: FR\ntitle: Audit controls\n---\n\n## Acceptance Criteria\n\n| ID | Criteria | Verification |\n|----|----------|--------------|\n| FR-001-AC-1 | Every watched access is audited. |  |\n";
+const CRITERION: &str = "FR-001-AC-1";
+
+/// Quoin's own second clause. Every watched access violates it, so one log can
+/// satisfy the shipped clause and violate this one.
+const MIXED_CLAUSE: &str = r#"
+temporal NoWatchedAccess using t over (o: AccessObservation) clock "observations"
+  on each (a: AccessObservation) when (a.kind = 0) {
+  holds(not Watched(o.classification))
+}
+"#;
+
+fn required(name: &str) -> PathBuf {
+    std::env::var_os(name).map_or_else(|| panic!("{name} must be set to run this test"), Into::into)
+}
+
+/// A log of FR-055 observations and its end line. `A`, `U` and `C` are an
+/// access by a new actor to a watched item, the audit of the latest access, and
+/// a window close.
+fn log(kinds: &str) -> String {
+    let mut text = String::new();
+    let mut accesses = 0;
+    for (position, kind) in kinds.chars().enumerate() {
+        accesses += u32::from(kind == 'A');
+        let latest = format!("u{accesses}");
+        let (kind, who, class) = match kind {
+            'A' => ("0", latest.as_str(), "health"),
+            'U' => ("1", latest.as_str(), ""),
+            _ => ("2", "", ""),
+        };
+        let string = |text: &str| json!({ "kind": "string", "text": text });
+        let line = json!({
+            "observation": { "sample": {
+                "kind": { "integer": kind }, "actor": string(who), "item": string(who),
+                "action": string("read"), "classification": string(class),
+            }},
+            "stamp": position.to_string(),
+        });
+        writeln!(text, "{line}").unwrap();
+    }
+    text + "{\"end\":true}\n"
+}
+
+/// One finished monitor process.
+struct Run {
+    log: String,
+    stdout: String,
+    status: i32,
+}
+
+impl Run {
+    fn summary(&self) -> Value {
+        let last = self.stdout.lines().last().expect("monitor output");
+        serde_json::from_str(last).expect("summary line")
+    }
+
+    fn categories(&self) -> Vec<String> {
+        let summary = self.summary();
+        let clauses = summary["clauses"].as_array().expect("clauses");
+        clauses
+            .iter()
+            .map(|clause| clause["category"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// The exit status FSL FR-285 derives from every final clause category.
+    fn expected_status(&self) -> i32 {
+        const MOST_SEVERE_FIRST: [i32; 7] = [30, 20, 21, 22, 10, 11, 0];
+        let codes: Vec<i32> = self
+            .categories()
+            .iter()
+            .map(|category| match category.as_str() {
+                "success" | "pending" => 0,
+                "violation" | "undefined" => 10,
+                "indeterminate" => 11,
+                "refusal" => 20,
+                "unsupported" => 21,
+                "incomplete" | "inconclusive" => 22,
+                _ => 30,
+            })
+            .collect();
+        MOST_SEVERE_FIRST
+            .into_iter()
+            .find(|code| codes.contains(code))
+            .expect("at least one clause")
+    }
+
+    fn whole_log_passed(&self) -> bool {
+        let summary = self.summary();
+        self.status == 0
+            && summary["refused"] == 0
+            && summary["records"] == self.log.lines().count()
+            && self
+                .categories()
+                .iter()
+                .all(|category| category == "success")
+    }
+}
+
+/// A repository with one criterion, and a scratch directory outside it.
+struct Workflow {
+    repo: tempfile::TempDir,
+    scratch: tempfile::TempDir,
+}
+
+impl Workflow {
+    fn new() -> Self {
+        let repo = tempfile::tempdir().unwrap();
+        fs::write(repo.path().join("manifest.yaml"), MODULE).unwrap();
+        fs::create_dir(repo.path().join("spec")).unwrap();
+        fs::write(repo.path().join("spec/FR-001.md"), SPEC).unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        Self { repo, scratch }
+    }
+
+    fn command(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.repo.path())
+            .env("IX_HOME", self.scratch.path())
+            .env(
+                "GIT_CEILING_DIRECTORIES",
+                self.repo.path().parent().unwrap(),
+            );
+        command
+    }
+
+    /// Check the log, and only then run the monitor on it.
+    fn monitor(&self, request: &Path, log: &str) -> Result<Run, String> {
+        validate_monitor_log(log).map_err(|error| error.to_string())?;
+        let input = self.scratch.path().join("records.jsonl");
+        fs::write(&input, log).unwrap();
+        let output = self
+            .command(&required("FSL_BIN"))
+            .arg("monitor")
+            .arg(request)
+            .arg("--input")
+            .arg(input)
+            .args(["--format", "json"])
+            .output()
+            .expect("fsl monitor starts");
+        Ok(Run {
+            log: log.to_owned(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            status: output.status.code().expect("fsl monitor exits"),
+        })
+    }
+
+    /// Record a run whose exit status agrees with its categories, under the
+    /// version the executable prints; return the response and the stored run.
+    fn record(&self, run: &Run, timestamp: &str) -> Result<(Value, Value), String> {
+        let expected = run.expected_status();
+        if run.status != expected {
+            return Err(format!("exit status {} is not {expected}", run.status));
+        }
+        let log = self.scratch.path().join("records.jsonl");
+        let results = self.scratch.path().join("summary.json");
+        fs::write(&log, &run.log).unwrap();
+        fs::write(&results, &run.stdout).unwrap();
+        let recorded = self
+            .command(&installed_binary::quoin_binary())
+            .args(["evidence", "record", "--module", ".", "--json"])
+            .args(["--suite", "access-log", "--adapter", "fsl-monitor"])
+            .args(["--tool", &tool(), "--discharges", CRITERION])
+            .args(["--timestamp", timestamp, "--log"])
+            .arg(log)
+            .arg("--results")
+            .arg(results)
+            .output()
+            .expect("quoin evidence record starts");
+        let response = json_output(&recorded);
+        let path = self
+            .repo
+            .path()
+            .join(response["run_path"].as_str().unwrap());
+        let stored = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        Ok((response, stored))
+    }
+
+    /// What `dossier assurance --json` says about the one criterion.
+    fn assurance(&self) -> Value {
+        let output = self
+            .command(&required("DOSSIER_BIN"))
+            .args(["assurance", "--module", ".", "--claim-type", "FR"])
+            .args(["--json", "--no-project-config"])
+            .output()
+            .expect("dossier assurance starts");
+        let criterion = json_output(&output)["claims"][0]["children"][0].clone();
+        assert_eq!(criterion["id"], CRITERION);
+        criterion
+    }
+
+    fn evidence(&self) -> PathBuf {
+        self.repo.path().join("spec/evidence")
+    }
+}
+
+fn json_output(output: &Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// The exact tool identity: `fsl monitor` and the version `fsl` prints.
+fn tool() -> String {
+    let output = Command::new(required("FSL_BIN"))
+        .arg("--version")
+        .output()
+        .expect("fsl --version starts");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let version = text.lines().next().unwrap_or_default();
+    assert!(is_canonical_semver(version), "{text}");
+    format!("fsl monitor {version}")
+}
+
+fn shipped_request() -> PathBuf {
+    required("ACCESS_MONITOR_DIR").join("request.json")
+}
+
+fn entry(clause: &str, outcome: &str) -> Value {
+    json!({
+        "symbol": format!("fsl-monitor:{clause}"), "outcome": outcome, "traceIds": [CRITERION]
+    })
+}
+
+/// FR-055 cases 2 and 1, in that order, in a fresh store. `dossier` counts the
+/// failure as no evidence; it does not name the failed entry.
+#[trace("FR-277-AC-1", "FR-277-AC-2", "FR-277-AC-7")]
+#[test]
+fn a_violation_is_kept_unbound_and_a_later_success_supports_the_criterion() {
+    let workflow = Workflow::new();
+    let failing = workflow.monitor(&shipped_request(), &log("AC")).unwrap();
+    assert_eq!(failing.status, 10);
+    assert!(!failing.whole_log_passed());
+    let (response, failed) = workflow.record(&failing, "2026-12-22T00:00:00Z").unwrap();
+    assert_eq!(response["bound"], json!([]));
+    assert_eq!(failed["tool"], tool());
+    assert_eq!(failed["entries"], json!([entry("AccessIsAudited", "fail")]));
+
+    // An empty mock inspection leaves the run itself as the only open question.
+    let inspected = workflow
+        .command(&installed_binary::quoin_binary())
+        .args(["evidence", "inspect-mocks", "--suite", "access-log"])
+        .args(["--timestamp", "2026-12-22T00:00:30Z", "--json"])
+        .output()
+        .expect("quoin evidence inspect-mocks starts");
+    json_output(&inspected);
+    let criterion = workflow.assurance();
+    assert_eq!(criterion["status"], "open");
+    assert_eq!(criterion["evidence"], Value::Null);
+
+    let passing = workflow.monitor(&shipped_request(), &log("AUC")).unwrap();
+    assert!(passing.whole_log_passed());
+    let (response, passed) = workflow.record(&passing, "2026-12-22T00:01:00Z").unwrap();
+    assert_eq!(response["bound"], json!([CRITERION]));
+    assert_eq!(passed["entries"], json!([entry("AccessIsAudited", "pass")]));
+    let criterion = workflow.assurance();
+    assert_eq!(criterion["status"], "supported");
+    assert_eq!(
+        criterion["evidence"]["suites"],
+        json!([{ "suite": "access-log", "at": "2026-12-22T00:01:00Z" }])
+    );
+
+    let runs = workflow.evidence().join("runs/access-log");
+    let kept: Vec<Value> = fs::read_dir(runs)
+        .unwrap()
+        .map(|file| serde_json::from_slice(&fs::read(file.unwrap().path()).unwrap()).unwrap())
+        .collect();
+    assert_eq!(kept.len(), 2);
+    assert!(kept.contains(&failed), "the earlier failure is retained");
+}
+
+/// FR-055 case 5 exits 0 and is no pass; case 16 reaches a monitor limit.
+#[trace("FR-277-AC-3", "FR-277-AC-4", "FR-277-AC-7")]
+#[test]
+fn pending_and_incomplete_runs_are_recorded_and_are_no_pass() {
+    let workflow = Workflow::new();
+    let pending = workflow.monitor(&shipped_request(), &log("A")).unwrap();
+    assert_eq!(pending.status, 0);
+    assert!(!pending.whole_log_passed());
+    let (response, stored) = workflow.record(&pending, "2026-12-22T00:00:00Z").unwrap();
+    assert_eq!(stored["entries"], json!([]));
+    assert_eq!(response["bound"], json!([]));
+    let unrepresented = &response["unrepresented"];
+    assert_eq!(unrepresented.as_array().map(Vec::len), Some(1));
+    assert_eq!(unrepresented[0]["symbol"], "fsl-monitor:AccessIsAudited");
+    assert_eq!(unrepresented[0]["state"], "pending");
+
+    let long = log(&format!("{}C", "AU".repeat(50)).repeat(2));
+    let incomplete = workflow.monitor(&shipped_request(), &long).unwrap();
+    assert_eq!(incomplete.status, 22);
+    assert!(!incomplete.whole_log_passed());
+    let (response, stored) = workflow
+        .record(&incomplete, "2026-12-22T00:01:00Z")
+        .unwrap();
+    assert_eq!(
+        stored["entries"],
+        json!([entry("AccessIsAudited", "error")])
+    );
+    assert_eq!(response["bound"], json!([]));
+}
+
+/// A run whose status disagrees with its categories never reaches `quoin`.
+#[trace("FR-277-AC-7")]
+#[test]
+fn a_status_that_disagrees_with_the_categories_records_nothing() {
+    let workflow = Workflow::new();
+    let mut run = workflow.monitor(&shipped_request(), &log("AC")).unwrap();
+    run.status = 0;
+    let refusal = workflow.record(&run, "2026-12-22T00:00:00Z").unwrap_err();
+    assert_eq!(refusal, "exit status 0 is not 10");
+    assert!(!workflow.evidence().exists());
+
+    run.status = 10;
+    workflow.record(&run, "2026-12-22T00:00:00Z").unwrap();
+    assert!(workflow.evidence().exists());
+}
+
+/// FR-055 case 15: the monitor would write the checkpoint file if it ran.
+#[trace("FR-277-AC-7")]
+#[test]
+fn a_control_line_is_refused_before_the_monitor_runs() {
+    let workflow = Workflow::new();
+    let checkpoint = log("AUC").replace(
+        "{\"end\":true}",
+        "{\"checkpoint\":\"rel.json\"}\n{\"end\":true}",
+    );
+    let refusal = workflow
+        .monitor(&shipped_request(), &checkpoint)
+        .err()
+        .expect("case 15 is refused");
+    assert!(refusal.contains("\"checkpoint\""), "{refusal}");
+    assert!(!workflow.repo.path().join("rel.json").exists());
+    assert!(!workflow.evidence().exists());
+}
+
+/// The shipped rule and one more clause over one log: a pass and a failure.
+#[trace("FR-277-AC-7", "FR-277-AC-8")]
+#[test]
+fn a_mixed_run_keeps_both_clauses_and_is_no_whole_log_pass() {
+    let workflow = Workflow::new();
+    let shipped = required("ACCESS_MONITOR_DIR");
+    let rule = fs::read_to_string(shipped.join("access_logging.fsl")).unwrap();
+    let mut request: Value = serde_json::from_slice(&fs::read(shipped_request()).unwrap()).unwrap();
+    request["request"]["clauses"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "name": "NoWatchedAccess" }));
+    let mixed = workflow.scratch.path().join("request.json");
+    fs::write(&mixed, request.to_string()).unwrap();
+    fs::write(
+        workflow.scratch.path().join("access_logging.fsl"),
+        rule + MIXED_CLAUSE,
+    )
+    .unwrap();
+
+    let run = workflow.monitor(&mixed, &log("AUC")).unwrap();
+    assert_eq!(run.categories(), ["success", "violation"]);
+    assert_eq!(run.status, 10);
+    assert!(!run.whole_log_passed());
+    let (_, stored) = workflow.record(&run, "2026-12-22T00:00:00Z").unwrap();
+    assert_eq!(
+        stored["entries"],
+        json!([
+            entry("AccessIsAudited", "pass"),
+            entry("NoWatchedAccess", "fail")
+        ])
+    );
+}

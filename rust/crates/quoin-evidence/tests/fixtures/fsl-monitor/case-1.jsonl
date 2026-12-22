@@ -1,4 +1,0 @@
-{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":"u1"},"item":{"kind":"string","text":"r1"},"action":{"kind":"string","text":"read"},"classification":{"kind":"string","text":"health"}}},"stamp":"0"}
-{"observation":{"sample":{"kind":{"integer":"1"},"actor":{"kind":"string","text":"u1"},"item":{"kind":"string","text":"r1"},"action":{"kind":"string","text":"read"},"classification":{"kind":"string","text":""}}},"stamp":"1"}
-{"observation":{"sample":{"kind":{"integer":"2"},"actor":{"kind":"string","text":""},"item":{"kind":"string","text":""},"action":{"kind":"string","text":""},"classification":{"kind":"string","text":""}}},"stamp":"2"}
-{"end":true}

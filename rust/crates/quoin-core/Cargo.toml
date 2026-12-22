@@ -116,7 +116,6 @@ schema = [
     "quoin-semantic/schema",
     "quoin-validators/schema",
 ]
-fsl-monitor-integration = []
 
 [dev-dependencies]
 quoin-test-support = { path = "../quoin-test-support" }
@@ -129,8 +128,3 @@ engineering-assurance = { workspace = true, features = ["source-audit"] }
 # manifest changed on DISK after it was installed. Same pin as `quoin-modules`
 # and `quoin-config` use for the same reason.
 tempfile = "=3.27.0"
-
-[[test]]
-name = "fsl_monitor_dossier"
-path = "tests/fsl_monitor_dossier.rs"
-required-features = ["fsl-monitor-integration"]

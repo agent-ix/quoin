@@ -678,45 +678,192 @@ fn tc_1671_032_policy_on_any_other_adapter_is_refused() {
     assert_eq!(stored_paths(&host), [] as [std::string::String; 0]);
 }
 
-/// A malformed monitor summary is refused before a store record is written.
-#[trace("FR-277-AC-5")]
-#[test]
-fn tc_fr277_malformed_monitor_summary_writes_no_run() {
-    let host = TestHost::empty();
-    let capabilities = Capabilities::with_evidence(&host);
-    let request = json!({
+const FSL_LOG: &str = concat!(
+    r#"{"observation":{"sample":{"kind":{"integer":"0"},"actor":{"kind":"string","text":"u1"},"item":{"kind":"string","text":"r1"},"action":{"kind":"string","text":"read"},"classification":{"kind":"string","text":"health"}}},"stamp":"0"}"#,
+    "\n{\"end\":true}\n"
+);
+const FSL_SUMMARY: &str = r#"{"clauses":[{"basis":"closed-scope","category":"success","clause":"Audited","disposition":{"category":"success","stage":"evaluate","temporal":{"kind":"holds"},"truth":true},"settled":true,"settlement":{"basis":"closed-scope","horizon":"0","position":"0","step":"1","trigger":"decided"}}],"format":"filament.monitor-summary/1","records":2,"refused":0}"#;
+
+fn fsl_request(tool: &str, results: &str, log: &str) -> serde_json::Value {
+    json!({
         "repo": "/somewhere",
-        "suite": "fsl-monitor",
-        "tool": "fsl monitor 1.2.3",
+        "suite": "access-log",
+        "tool": tool,
         "timestamp": "2026-12-22T00:00:00Z",
         "adapter": "fsl-monitor",
-        "results": "{\"format\":\"filament.monitor-summary/1\",\"clauses\":[],\"records\":3,\"refused\":0}",
-        "log": include_str!("../../../../quoin-evidence/tests/fixtures/fsl-monitor/case-1.jsonl"),
-    });
-    let error = record(&request, &capabilities).expect_err("line count mismatch is refused");
-    assert!(error.message.contains("line count"));
-    assert!(stored_paths(&host).is_empty());
+        "results": results,
+        "log": log,
+    })
 }
 
-/// FSL monitor records require a canonical semantic version in the tool name.
-#[trace("FR-277-AC-7")]
+/// Each row spoils one member of an accepted recording. The refusal carries the
+/// adapter's error code and leaves the earlier run and its bindings as they were.
+#[trace("FR-277-AC-5", "FR-277-AC-8")]
 #[test]
-fn tc_fr277_fsl_monitor_tool_identity_requires_exact_semver() {
+fn tc_fr277_a_refused_monitor_recording_leaves_the_store_unchanged() {
     let host = TestHost::empty();
     let capabilities = Capabilities::with_evidence(&host);
-    for tool in ["fsl monitor", "fsl monitor v1.2.3", "fsl monitor latest"] {
-        let request = json!({
-            "repo": "/somewhere",
-            "suite": "fsl-monitor",
-            "tool": tool,
-            "timestamp": "2026-12-22T00:00:00Z",
-            "adapter": "fsl-monitor",
-            "results": "not parsed",
-            "log": "not parsed"
-        });
-        let error = record(&request, &capabilities).expect_err("mutable identity is refused");
+    let tool = "fsl monitor 0.3.1";
+    record(&fsl_request(tool, FSL_SUMMARY, FSL_LOG), &capabilities).unwrap();
+    let before = host.store.borrow().clone();
+
+    let summary = |from: &str, to: &str| {
+        assert!(FSL_SUMMARY.contains(from), "{from}");
+        (FSL_SUMMARY.replacen(from, to, 1), FSL_LOG.to_owned())
+    };
+    let log = |from: &str, to: &str| {
+        assert!(FSL_LOG.contains(from), "{from}");
+        (FSL_SUMMARY.to_owned(), FSL_LOG.replacen(from, to, 1))
+    };
+    let output = |text: &str| (text.to_owned(), FSL_LOG.to_owned());
+    let settlement = r#""settlement":{"basis":"closed-scope","horizon":"0","position":"0","step":"1","trigger":"decided"}"#;
+    let clause = FSL_SUMMARY
+        .strip_prefix(r#"{"clauses":["#)
+        .and_then(|rest| rest.split_once(r#"],"format""#))
+        .unwrap()
+        .0;
+    let end = "{\"end\":true}\n";
+    let rows = [
+        (output(""), "final output line is not"),
+        (
+            output(r#"{"format":"filament.monitor-event/1","record":0}"#),
+            "final output line is not",
+        ),
+        (
+            output(r#"{"category":"refusal","format":"filament-outcome/1","items":[]}"#),
+            "final output line is not",
+        ),
+        (
+            output(&format!("{{}}\n{FSL_SUMMARY}")),
+            "before the final output line",
+        ),
+        (summary(r#""refused":0}"#, r#""refused":0"#), "is not JSON"),
+        (
+            summary(r#""refused":0"#, r#""refused":0,"items":[]"#),
+            "unknown member \"items\"",
+        ),
+        (
+            summary(r#""refused":0"#, r#""refused":0,"registry":[]"#),
+            "unknown member \"registry\"",
+        ),
+        (
+            summary(r#""refused":0"#, r#""refused":1"#),
+            "refused is not 0",
+        ),
+        (summary(r#""records":2"#, r#""records":3"#), "line count 2"),
+        (
+            summary(r#""records":2"#, r#""records":2,"records":2"#),
+            "duplicate",
+        ),
+        (
+            summary(clause, &format!("{clause},{clause}")),
+            "repeats clause name \"Audited\"",
+        ),
+        (summary(r#""stage":"evaluate","#, ""), "has no stage"),
+        (
+            summary(
+                r#""disposition":{"category":"success""#,
+                r#""disposition":{"category":"violation""#,
+            ),
+            "differs from its disposition",
+        ),
+        (
+            summary(r#""position":"0""#, r#""position":"first""#),
+            "not decimal",
+        ),
+        (
+            summary(r#""trigger":"decided""#, r#""trigger":"finish""#),
+            "settlement has unknown member",
+        ),
+        (
+            summary(
+                settlement,
+                r#""settlement":{"step":"1","trigger":"finish"}"#,
+            ),
+            "settled flag disagrees",
+        ),
+        (log(end, ""), "must end with one"),
+        (
+            log(end, "{\"end\":true}\n{\"end\":true}\n"),
+            "line 2 has unknown member \"end\"",
+        ),
+        (
+            log(end, "{\"end\":true}\n{\"checkpoint\":\"rel.json\"}\n"),
+            "must end with one",
+        ),
+        (
+            log(end, "{\"checkpoint\":\"rel.json\"}\n{\"end\":true}\n"),
+            "line 2 has unknown member \"checkpoint\"",
+        ),
+        (log(r#","stamp":"0"}"#, ""), "line 1 is not JSON"),
+        (
+            log(r#""stamp":"0""#, r#""stamp":"0","stamp":"0""#),
+            "duplicate",
+        ),
+        (
+            log(r#""text":"u1""#, r#""text":"u1","text":"u2""#),
+            "duplicate",
+        ),
+        (log(r#""stamp":"0""#, r#""stamp":"1""#), "stamp is not 0"),
+        (
+            log(r#"{"integer":"0"}"#, r#"{"integer":"3"}"#),
+            "kind other than",
+        ),
+        (
+            log(r#""action":{"kind":"string","text":"read"},"#, ""),
+            "lacks one of kind, actor, item, action",
+        ),
+    ];
+    for ((results, log), diagnostic) in rows {
+        let error = record(&fsl_request(tool, &results, &log), &capabilities).unwrap_err();
+        assert!(
+            error.message.contains(diagnostic),
+            "{diagnostic}: {}",
+            error.message
+        );
+        assert_eq!(
+            error.context.get("evidence_code").map(String::as_str),
+            Some("QE-E001"),
+            "{diagnostic}"
+        );
+        assert_eq!(*host.store.borrow(), before, "{diagnostic}");
+    }
+}
+
+/// A monitor run is recorded under the exact version FSL prints, and only with
+/// the log it read; no other adapter takes a log.
+#[trace("FR-277-AC-7")]
+#[test]
+fn tc_fr277_monitor_recording_requires_its_exact_tool_and_log() {
+    let host = TestHost::empty();
+    let capabilities = Capabilities::with_evidence(&host);
+    for tool in [
+        "fsl monitor",
+        "fsl monitor v0.3.1",
+        "fsl monitor latest",
+        "fsl 0.3.1",
+    ] {
+        let error = record(&fsl_request(tool, FSL_SUMMARY, FSL_LOG), &capabilities).unwrap_err();
         assert_eq!(error.code, CoreErrorCode::Refused, "{tool}");
         assert!(error.message.contains("exact semantic version"), "{tool}");
     }
-    assert!(stored_paths(&host).is_empty());
+    let mut without_log = fsl_request("fsl monitor 0.3.1", FSL_SUMMARY, FSL_LOG);
+    without_log["log"] = json!(null);
+    let error = record(&without_log, &capabilities).unwrap_err();
+    assert!(
+        error.message.contains("--log is required"),
+        "{}",
+        error.message
+    );
+    for adapter in ["sbom", "sarif"] {
+        let mut request = fsl_request("other 1.0.0", "{}", FSL_LOG);
+        request["adapter"] = json!(adapter);
+        let error = record(&request, &capabilities).unwrap_err();
+        assert!(
+            error.message.contains("--log applies only to"),
+            "{adapter}: {}",
+            error.message
+        );
+    }
+    assert_eq!(stored_paths(&host), [] as [std::string::String; 0]);
 }

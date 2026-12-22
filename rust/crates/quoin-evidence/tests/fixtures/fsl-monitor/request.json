@@ -1,1 +1,0 @@
-{"format":"native-monitor/1","request":{"models":[],"program":{"source":{"file":"access_logging.fsl","authority":"agent-ix","identity":"access-logging","document":"AccessLogging","formal_revision":1}},"clocks":{"observations":{"kind":"timed","unit":"position"}},"clauses":[{"name":"AccessIsAudited"}],"trace":{"kind":"timed"}}}

@@ -49,12 +49,6 @@ schemars = { workspace = true, optional = true }
 # Off by default on purpose: a feature that is on by default is a
 # feature nobody ever proves works when it is off.
 schema = ["dep:schemars", "quoin-quire-types/schema"]
-fsl-monitor-integration = []
-
-[[test]]
-name = "fsl_monitor"
-path = "tests/fsl_monitor.rs"
-required-features = ["fsl-monitor-integration"]
 
 [dev-dependencies]
 tempfile = "=3.27.0"

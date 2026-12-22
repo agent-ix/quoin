@@ -595,7 +595,7 @@ fn render(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, run, validate_tool_identity};
+    use super::{DESCRIPTION, canonical_timestamp, command, run};
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
 
@@ -663,33 +663,6 @@ mod tests {
                 ])
                 .is_ok()
         );
-    }
-
-    #[trace("FR-277-AC-7")]
-    #[test]
-    fn fsl_monitor_record_accepts_log_and_requires_exact_tool_semver() {
-        assert!(
-            command()
-                .try_get_matches_from([
-                    "evidence",
-                    "record",
-                    "--suite",
-                    "suite",
-                    "--tool",
-                    "fsl monitor 1.2.3",
-                    "--adapter",
-                    "fsl-monitor",
-                    "--log",
-                    "observations.jsonl",
-                    "--results",
-                    "summary.json",
-                ])
-                .is_ok()
-        );
-        assert!(validate_tool_identity("fsl monitor 1.2.3").is_ok());
-        for invalid in ["fsl monitor", "fsl monitor v1.2.3", "fsl monitor latest"] {
-            assert!(validate_tool_identity(invalid).is_err(), "{invalid}");
-        }
     }
 
     #[trace("FR-030-AC-28")]

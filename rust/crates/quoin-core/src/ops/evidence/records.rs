@@ -311,7 +311,7 @@ fn refuse_finding_inputs(
     Ok(())
 }
 
-/// Run adapters that accept `--discharges` (FR-041, FR-152).
+/// Run adapters that accept `--discharges` (FR-041, FR-152, FR-277).
 const DISCHARGING_ADAPTERS: [&str; 3] = ["sbom", "differential-report", "fsl-monitor"];
 
 /// The run-shaped half of [`record`]: transcribe the entries and let
@@ -325,10 +325,14 @@ fn record_entries(
 ) -> Result<serde_json::Value, CoreError> {
     refuse_finding_inputs(request, adapter.name, op)?;
     let result = if adapter.name == "fsl-monitor" {
-        if !valid_fsl_tool_identity(&request.tool) {
+        if !request
+            .tool
+            .strip_prefix("fsl monitor ")
+            .is_some_and(quoin_evidence::adapters::is_canonical_semver)
+        {
             return Err(CoreError::new(
                 CoreErrorCode::Refused,
-                "fsl-monitor requires a --tool identity beginning with fsl monitor and an exact semantic version",
+                "fsl-monitor requires --tool \"fsl monitor <semver>\" with an exact semantic version",
             )
             .with_context("op", op));
         }
@@ -379,8 +383,8 @@ fn record_entries(
     // states goes onto every entry as a trace id, which is the one join
     // `record_run` already makes, so only a passing entry binds. An id no
     // obligation states is reported `unmatched` here, so an inventory with no
-    // entries cannot swallow it. Only the sbom and differential-report adapters
-    // (FR-152, FR-277) take `--discharges`: on a test run it would let a red suite
+    // entries cannot swallow it. Only the adapters in
+    // `DISCHARGING_ADAPTERS` take `--discharges`: on a test run it would let a red suite
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
     if !stated.is_empty() && !DISCHARGING_ADAPTERS.contains(&adapter.name) {
@@ -457,14 +461,6 @@ fn record_entries(
             unrepresented: unrepresented.clone(),
         })
     })
-}
-
-/// FR-277 binds a monitor run to the exact semantic version printed by FSL.
-fn valid_fsl_tool_identity(tool: &str) -> bool {
-    let Some(version) = tool.strip_prefix("fsl monitor ") else {
-        return false;
-    };
-    quoin_evidence::adapters::is_canonical_semver(version)
 }
 
 /// Answer an `evidence.trust_decision`.
