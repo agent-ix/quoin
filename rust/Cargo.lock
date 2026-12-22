@@ -3054,7 +3054,7 @@ dependencies = [
  "quote",
  "regex-automata",
  "regex-syntax",
- "syn 3.0.5",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3615,7 +3615,7 @@ dependencies = [
  "logos",
  "miette",
  "prost-types",
- "thiserror",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -4168,7 +4168,7 @@ dependencies = [
 
 [[package]]
 name = "quoin-records-mcp"
-version = "0.47.0"
+version = "0.47.1"
 dependencies = [
  "axum",
  "ix-trace-rs",
