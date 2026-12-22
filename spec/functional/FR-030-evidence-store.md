@@ -37,11 +37,12 @@ disagree with is the requirement itself.
 ### Authored → markdown; machine-transcribed → JSON
 
 `suites.md` and `inspections.md` are validated corpus documents
-(`spec-artifacts-process` FR-006). `bindings.json`, `runs/**` and the
-differential-report projection family are machine-written, typeless and
-corpus-invisible; their shapes are quoin's. A minimal allowlisted projection of
-a differential report is retained as a separate companion file rather than as
-a `RunRecord` field; its path is derived from the paired run's suite and
+(`spec-artifacts-process` FR-006). `bindings.json`, `runs/**` and analysis
+companion documents are machine-written, typeless and corpus-invisible; their
+shapes are the protocol owners'. A differential report is retained as an
+allowlisted projection, and an authorization-policy result as its original
+closed result document, each in a separate companion file rather than as a
+`RunRecord` field. Companion paths are derived from the paired run's suite and
 timestamp.
 
 No SQLite anywhere. quoin writes files; parsing, loading and indexing for an
@@ -86,7 +87,9 @@ people to click through it.
 - `spec/evidence/runs/<SUITE-N>/<timestamp>.json` — one run of one suite
 - `spec/evidence/analysis-reports/<SUITE-N>/<timestamp>.json` — the canonical
   `quoin.analysis-report-projection/v1` allowlisted projection paired with a
-  differential-report run at the same suite and timestamp
+  differential-report run, or the canonical
+  `authorization-policy-analysis-result/v1` source result paired with a
+  Cedar-analysis run, at the same suite and timestamp
 - `spec/evidence/bindings.json` — obligation → evidence
 - `spec/evidence/customer-artifacts/<artifact-id>.json` — one customer-supplied
   record or document, retained as a description and a locator, never as content
@@ -106,24 +109,38 @@ people to click through it.
   at
   `analysis-reports/<SUITE-N>/<timestamp>.json` and write its run at
   `runs/<SUITE-N>/<timestamp>.json`.
+- When the Cedar-analysis adapter accepts a policy-analysis result, then
+  `quoin evidence record` SHALL retain the complete canonical
+  `authorization-policy-analysis-result/v1` document at
+  `analysis-reports/<SUITE-N>/<timestamp>.json` beside its run. The complete
+  source result preserves all six exact question verdicts and child-step
+  results, including `unrecognized_output`, which has no `RunEntry` outcome.
+  Reopening the paired key SHALL read and validate this document, not depend on
+  the immediate adapter response or reconstruct the verdict from `RunRecord`.
 - The store SHALL pair the two files only by this exact canonical key; neither
   file may identify a different suite or timestamp.
-- A retained differential-report projection/run pair SHALL be immutable while
-  retained. Repeating a record operation for the same key and byte-identical
-  projection and run is idempotent. The projection's optional `selection` member (FR-151) is part of the projection bytes: a changed `selection` at an occupied key is a changed projection. If either member already exists and the operation would
-  change either member, the operation SHALL refuse without changing either
-  file. A reader SHALL refuse positive qualification if exactly one member
-  exists, the projection is invalid, or it does not match the stored run's
-  suite, timestamp, disposition, entry cardinality and mapped outcome
-  (including the zero-entry requirement for disagreement). A report-backed
-  run contains exactly one entry for agreement, inconclusive or unavailable;
-  the projection has no entry identity and cannot select among run entries.
-  Existing run records without
-  a companion projection remain readable by legacy audit views but cannot qualify
-  as analysis results.
-- `gc` SHALL delete a differential-report companion only with its exact paired
-  run; it SHALL NOT leave an unpaired report or delete a report while retaining
-  its run.
+- A retained analysis-companion/run pair SHALL be immutable while retained.
+  Repeating a record operation for the same key and byte-identical companion
+  and run is idempotent. If either member already exists and the operation
+  would change either member, the operation SHALL refuse without changing
+  either file. A reader SHALL refuse analysis qualification if exactly one
+  member exists, the companion is invalid, or it does not match the stored
+  run's suite, timestamp and question/entry cardinality and mapped outcomes.
+  Existing runs without companions remain readable by legacy audit views but
+  cannot qualify as analysis results.
+- For a differential-report pair, the projection's optional `selection`
+  member (FR-151) is part of the projection bytes. The reader also checks its
+  disposition and mapped outcome, including zero entries for disagreement; its
+  projection has no entry identity and cannot select among run entries.
+- For an authorization-policy pair, each question in the retained result is
+  matched by `cedar:<question id>` to the corresponding run entry, with the
+  `unrecognized_output` question intentionally having no entry. Readers reopen
+  the canonical result document to preserve all six exact verdicts; they do
+  not infer `analysis_failed`, `unavailable` or `timed_out` from the shared
+  `Error` outcome.
+- When `gc` removes an analysis companion, the store SHALL remove its exact
+  paired run in the same operation; when it retains that run, it SHALL retain
+  the companion too.
 - The `record` verb SHALL report a trace id matching no derived obligation
   rather than dropping it. That is the quire-rs#72 class arriving from the other
   direction: a test claiming to verify something the spec does not state.
@@ -278,9 +295,9 @@ undischarged with the evidence sitting right there.
 
 | ID | Criteria | Verification |
 |----|----------|--------------|
-| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. A differential-report projection, when retained, is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key; it contains no run-entry symbol or request digest, and the run's entry cardinality and outcome must match its disposition. Neither file adds a commit, derived content digest, CI association, signer principal or report field to `RunRecord`. | Test |
+| FR-030-AC-1 | The store root is `spec/evidence/`, and a run path is `runs/<SUITE-N>/<timestamp>.json`, the timestamp reduced to ASCII letters, digits and `-`. No run record carries a commit. An analysis companion is at `analysis-reports/<SUITE-N>/<timestamp>.json` under the same key: either an allowlisted differential-report projection or the canonical authorization-policy result. Neither companion adds a commit, derived content digest, CI association, signer principal or result/report field to `RunRecord`. | Test |
 | FR-030-AC-2 | Writes are canonical and byte-identical across repeated serialization of the same record. | Test |
-| FR-030-AC-3 | Two suites at one timestamp produce separate records. A re-run at the same timestamp is idempotent when the record is identical and refused, with the stored record unchanged, when it differs (see FR-030-AC-22). For a differential-report projection/run pair, identical replay is idempotent and any changed projection or run at the occupied key is refused with both files unchanged. | Test |
+| FR-030-AC-3 | Two suites at one timestamp produce separate records. A re-run at the same timestamp is idempotent when the record is identical and refused, with the stored record unchanged, when it differs (see FR-030-AC-22). For an analysis companion/run pair, identical replay is idempotent and any changed companion or run at the occupied key is refused with both files unchanged. | Test |
 | FR-030-AC-4 | A passing symbol binds its obligation; a failing or skipped symbol binds nothing while its run is still recorded. | Test |
 | FR-030-AC-5 | Withdrawn (CR note, 2026-10-29): required a reworded statement to make a binding suspect by comparing a hash stamped at binding. The store keeps no statement hash, so nothing remains to compare. | Withdrawn |
 | FR-030-AC-6 | Withdrawn (CR note, 2026-10-29): required `evidence affirm` to move the stamped hash forward and record who affirmed. With no stamped hash there is nothing to re-affirm, and the verb is removed. | Withdrawn |

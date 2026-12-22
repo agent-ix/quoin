@@ -11,35 +11,46 @@ relationships:
 
 ## Description
 
-Quoin SHALL provide a `cedar-analysis` run adapter that validates the
-versioned policy-analysis result document and maps each aggregate question
+Quoin SHALL provide an explicitly selected `cedar-analysis` run adapter that
+validates the versioned result document and maps each aggregate question
 verdict to existing run evidence without re-running or re-interpreting Cedar.
 
 ## Inputs
 
 - One `authorization-policy-analysis-result/v1` JSON document emitted by
   Engineering Assurance FR-115.
-- Existing Quoin recording inputs: suite, tool, adapter, result file, and
-  optional discharges.
+- Existing Quoin recording inputs: suite, exact versioned tool identity
+  `cedar@<semver>`, explicit adapter name `cedar-analysis`, result
+  file, and timestamp.
 
 ## Outputs
 
-- At most one `RunEntry` per represented aggregate question and any
-  unrepresented result, using existing `Outcome`, `AdapterResult`, and evidence
-  store types.
+- At most one `RunEntry` per represented aggregate question, using existing
+  `Outcome`, `AdapterResult`, and evidence store types.
+- The complete canonical `authorization-policy-analysis-result/v1` document
+  retained beside the `RunRecord` at
+  `spec/evidence/analysis-reports/<SUITE-N>/<timestamp>.json` under FR-030.
+  This durable source preserves all six exact verdict distinctions;
+  `RunRecord` alone cannot distinguish its three `Error` outcomes.
 - A typed refusal for malformed JSON, unsupported schema, unknown verdict or
   kind, empty question array, or invalid field shape.
 
 ## Behavior
 
-- The Quoin adapter SHALL accept exact tool names `cedar`, `cedar-analysis`,
-  and `engineering-assurance`, and SHALL reject any other tool name without
-  invoking another adapter.
+- The recorder requires explicit `--adapter cedar-analysis` and
+  `--tool cedar@<semver>`, with the semantic version exactly matching
+  `cedar_version` and `analysis_feature` exactly `analyze`. The command layer validates the adapter and exact parsed
+  tool id before registry dispatch because `RunAdapter.parse` receives result
+  bytes only. The tool id is exactly `cedar`; case variants, prefix/suffix
+  matches and aliases such as `cedar-analysis` or `engineering-assurance` are
+  refused. Explicit adapter selection does not bypass the exact tool check.
+  Bare `--tool cedar` is refused under FR-030.
 - The adapter accepts only schema
   `authorization-policy-analysis-result/v1`, with its closed shape validated
-  against the generated semantic-core TypeSpec schema. It reads the published
-  schema as data and does not copy schema JSON into Quoin.
-- The adapter validates every child step and request id but emits at most one
+  against the JSON Schema generated from semantic-core TypeSpec and embedded
+  in the released binary. Recording validates input bytes only; it reads no
+  schema file or network resource and remains offline.
+- The adapter validates every child step and stable caller step id but emits at most one
   `RunEntry` for each aggregate question. It maps only the top-level `verdict`
   to an outcome; it does not emit separate entries for the primitive steps or
   independently recompute a `change_impact` classification.
@@ -53,11 +64,35 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
   authored `traces` as `traceIds`. Counterexamples remain only in the retained
   result document. A question with no trace ids stays untraced and does not
   satisfy or discharge any requirement.
+- Question traces come only from the exact question-specific binding emitted
+  by FR-275. The adapter never adds policy-wide traces, and one question's
+  trace list cannot be copied to another question.
 - An empty `questions` array is refused; missing questions SHALL not be
   treated as an empty passing run.
+- Duplicate aggregate question ids or child step ids are refused before any
+  run or companion document is written. Duplicate detection is a semantic
+  reader check, not a claim made by JSON Schema `uniqueItems`.
+- A missing or wrong `schema` value is a typed refusal whose diagnostic names
+  the schema field and supplied value. An unknown per-question verdict is a
+  typed refusal naming that question id and supplied verdict. Diagnostics name
+  the first invalid JSON pointer and no run, companion or binding is written.
+- If `--discharges` is supplied, the command returns typed refusal
+  `discharges_not_supported` naming `cedar-analysis`; it adds no trace id and
+  writes no run or companion.
+- On acceptance, the command records the run and complete canonical source
+  result as one FR-030 immutable companion/run pair. Reopening the exact
+  suite/timestamp key validates the companion and recovers each original
+  verdict, including `unrecognized_output`; it does not reconstruct the
+  distinction from the RunRecord or immediate `unrepresented` response.
+- The current consumer handoff is `dossier assurance`. It reads the retained
+  Quoin run and analysis companion through the existing evidence-store path;
+  no removed `quoin assurance` command is part of this contract.
 - The recording command is
-  `quoin evidence record --suite <suite> --tool cedar --adapter cedar-analysis
-  --results <file> [--discharges <criterion id>]`.
+  `quoin evidence record --suite <suite> --tool cedar@4.14.1 --adapter
+  cedar-analysis --results <file> [--timestamp <timestamp>]` for the measured
+  profile. A different selected Cedar release is recorded exactly in both
+  `--tool` and `cedar_version`; `analysis_feature` remains `analyze`, and the
+  tool id and adapter id stay fixed.
 
 ## Acceptance Criteria
 
@@ -67,10 +102,15 @@ verdict to existing run evidence without re-running or re-interpreting Cedar.
 | FR-276-AC-2 | `analysis_failed`, `unavailable`, and `timed_out` each map to `Error`; none may map to `Pass`. | Test |
 | FR-276-AC-3 | `unrecognized_output` is preserved verbatim in `unrepresented` and emits no run entry. | Test |
 | FR-276-AC-4 | Missing/wrong schema, truncated JSON, empty questions, unknown kind/verdict, missing field, or unknown property returns typed refusal and writes no evidence. | Test |
-| FR-276-AC-5 | Recording a mixed result makes `quoin assurance` show a failing entry for `does_not_hold` and passing entry for `holds` on the authored trace ids. | Test |
-| FR-276-AC-6 | `quoin evidence record --help` lists `cedar-analysis` with its summary. | Test |
+| FR-276-AC-5 | Recording a mixed result makes the current `dossier assurance` handoff show a failing entry for `does_not_hold` and passing entry for `holds` on exact authored question traces. | Integration |
+| FR-276-AC-6 | `quoin evidence record --help` lists `cedar-analysis` with its summary; omitting `--adapter`, using bare `--tool cedar`, a mismatched semantic version, a tool id other than exact `cedar`, or explicit selection with another adapter refuses before dispatch. Prefix/suffix tool names never select Cedar analysis. | Test |
 | FR-276-AC-7 | A valid change-impact aggregate with multiple child steps creates one entry for the aggregate `cedar:<question id>` only; `holds` classifications `unchanged`/`narrowed` pass and `does_not_hold` classifications `widened`/`widened_and_narrowed` fail. | Test |
-| FR-276-AC-8 | A child step with malformed shape or missing request id causes typed refusal and writes no evidence; child verdicts are never recorded as independent requirements. | Test |
+| FR-276-AC-8 | A child step with malformed shape or missing stable caller step id causes typed refusal and writes no evidence; child verdicts are never recorded as independent requirements. | Test |
+| FR-276-AC-9 | The six verdicts `holds`, `does_not_hold`, `analysis_failed`, `unavailable`, `timed_out`, and `unrecognized_output` are recorded, the store is reopened, and the retained source result still distinguishes all six while RunEntry outcomes map only as specified. | Test |
+| FR-276-AC-10 | Duplicate question ids with mixed `holds`/`does_not_hold` verdicts, duplicate child ids, wrong/missing schema, and unknown verdicts each produce a located typed refusal before any run, companion or binding is written. | Test |
+| FR-276-AC-11 | `--discharges FR-001-AC-1` returns `discharges_not_supported`, names `cedar-analysis`, and writes no evidence. | Test |
+| FR-276-AC-12 | A same-policy pair has one question-specific binding to a criterion and mixed `holds`/`does_not_hold` results; only the explicitly bound question has that trace id and only its passing entry can bind it. | Test |
+| FR-276-AC-13 | After a mixed result is recorded and reopened, the current `dossier assurance` handoff reads the passing and failing entries and durable source result; no `quoin assurance` command is invoked. | Integration |
 
 ## Dependencies
 
