@@ -71,7 +71,7 @@ pub fn normalize_record(value: &JsonValue) -> JsonValue {
 
 /// Sort `change_requests` by issue, tracker, then workspace or site. Leave
 /// the member alone if any entry lacks a sorting field or has an unknown tracker.
-#[implements("FR-063-AC-19")]
+#[implements("FR-063-AC-19", "FR-063-AC-22")]
 fn sort_change_requests(owner: &mut quoin_store::JsonObject) {
     let Some(JsonValue::Array(entries)) = owner.get("change_requests") else {
         return;

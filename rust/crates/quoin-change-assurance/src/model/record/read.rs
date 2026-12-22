@@ -85,7 +85,7 @@ pub(super) fn read_record(
     })
 }
 
-#[implements("FR-063-AC-19", "FR-063-AC-20")]
+#[implements("FR-063-AC-19", "FR-063-AC-20", "FR-063-AC-22")]
 fn read_change_requests(root: Fields<'_>) -> Result<Vec<ChangeRequest>, ChangeAssuranceError> {
     let entries = root.array("change_requests", true)?;
     let mut requests = Vec::with_capacity(entries.len());

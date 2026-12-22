@@ -20,7 +20,7 @@ use crate::model::record::{
 };
 
 /// Build the JSON form of a record.
-#[implements("FR-063-AC-19", "FR-063-AC-21", "FR-273-AC-2")]
+#[implements("FR-063-AC-19", "FR-063-AC-21", "FR-063-AC-22", "FR-273-AC-2")]
 #[allow(
     clippy::too_many_arguments,
     reason = "one argument per top-level member of the closed schema; grouping them \

@@ -275,7 +275,7 @@ pub enum ChangeRequest {
 
 impl ChangeRequest {
     /// Derive the issue's address from its tracker coordinates.
-    #[implements("FR-063-AC-19")]
+    #[implements("FR-063-AC-23")]
     #[must_use]
     pub fn url(&self) -> String {
         match self {
@@ -287,7 +287,7 @@ impl ChangeRequest {
     }
 
     /// The sort key: issue, then tracker, then workspace or site.
-    #[implements("FR-063-AC-19", "FR-063-AC-20")]
+    #[implements("FR-063-AC-19", "FR-063-AC-20", "FR-063-AC-22")]
     pub(crate) fn order_key(&self) -> (&str, &str, &str) {
         match self {
             Self::Linear { workspace, issue } => (issue, LINEAR_TRACKER, workspace),

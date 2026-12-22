@@ -72,7 +72,7 @@ fn as_instance(value: &JsonValue) -> serde_json::Value {
 /// Two Linear issues given out of order are written sorted by issue then
 /// workspace, re-read unchanged and satisfy the published schema; a record
 /// without the member is written without one.
-#[trace("FR-063-AC-19")]
+#[trace("FR-063-AC-19", "FR-063-AC-23")]
 #[test]
 fn tc_change_requests_are_sorted_retained_and_optional() {
     let record = with_requests(vec![
@@ -139,7 +139,7 @@ fn tc_change_requests_are_sorted_retained_and_optional() {
 
 /// Mixed tracker links round-trip in canonical order, even when their issue
 /// and workspace or site happen to match. URLs are derived from stored coordinates.
-#[trace("FR-063-AC-19")]
+#[trace("FR-063-AC-22", "FR-063-AC-23")]
 #[test]
 fn tc_change_requests_mixed_trackers_round_trip() {
     let links = vec![
