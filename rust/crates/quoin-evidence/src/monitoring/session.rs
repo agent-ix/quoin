@@ -1,0 +1,643 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! The FR-061 rules over a stream, one line at a time.
+//!
+//! Memory is bounded by [`Limits`]: of the events themselves only the newest
+//! `window_events` are kept, and of every event a number and a digest.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use ix_trace_rs::implements;
+use serde_json::{Value, json};
+
+use super::contracts::Contracts;
+use super::document::{Counts, GapRange, Gaps, Violation, Violations};
+use super::event::{self, Event, Kind, Refusal, Stated};
+use super::moment::{Moment, Period};
+use super::{LARGEST, LISTED, Reason, SessionOutcome};
+
+/// The limits of FR-280 that the session itself applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The most bytes of one line, without its line break.
+    pub line_bytes: usize,
+    /// The most events of a window that is run, without its close.
+    pub window_events: usize,
+    /// The most lines of a session.
+    pub session_lines: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            line_bytes: 64 * 1024,
+            window_events: 1_000,
+            session_lines: 1_000_000,
+        }
+    }
+}
+
+/// A limit that kept something from being judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Limit {
+    /// The length of a line.
+    LineLength,
+    /// The number of events in a window.
+    WindowEvents,
+    /// The time of one monitor run.
+    RunTime,
+    /// The output of one monitor run.
+    RunOutput,
+    /// A limit of `fsl` itself.
+    Monitor,
+    /// The number of lines in a session.
+    SessionLines,
+}
+
+/// How often a limit was reached, and where first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LimitNote {
+    /// The limit.
+    pub limit: Limit,
+    /// How often it was reached.
+    pub times: u64,
+    /// The first line that reached it for the two limits on lines, otherwise the
+    /// number of the first window close.
+    pub first: u64,
+}
+
+/// What a session is to read and to cover.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    /// The one source whose events are read.
+    pub source: String,
+    /// The period asked for.
+    pub asked: Option<Period>,
+    /// Whether the stream was already running, so that the session begins after
+    /// the next window close.
+    pub join: bool,
+    /// The limits.
+    pub limits: Limits,
+}
+
+/// One line as the reader delivers it.
+#[derive(Debug, Clone, Copy)]
+pub enum Line<'a> {
+    /// The bytes of the line without its line break.
+    Bytes(&'a [u8]),
+    /// A line that the reader skipped because of its length.
+    TooLong,
+}
+
+/// A window that the rule has to be run on.
+#[derive(Debug)]
+pub struct Window<'a> {
+    sequence: u64,
+    observations: Vec<&'a Value>,
+}
+
+impl Window<'_> {
+    /// The number of its close.
+    #[must_use]
+    pub const fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    /// The FR-055 log: each observation, the close last, then the end line.
+    #[must_use]
+    pub fn log(&self) -> String {
+        let mut log = String::new();
+        for (stamp, observation) in self.observations.iter().enumerate() {
+            let line = json!({ "observation": observation, "stamp": stamp.to_string() });
+            log.push_str(&line.to_string());
+            log.push('\n');
+        }
+        log.push_str("{\"end\":true}\n");
+        log
+    }
+
+    /// The number of lines of [`Self::log`].
+    #[must_use]
+    pub fn log_lines(&self) -> usize {
+        self.observations.len() + 1
+    }
+}
+
+/// What the monitor said about one window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Judgement {
+    /// The rule holds.
+    Holds,
+    /// The rule does not hold.
+    Violated {
+        /// The stamp in the window's log at which it was decided, if it names one.
+        position: Option<u64>,
+    },
+    /// Decided neither way, and the limit that caused it, if one did.
+    Undecided(Option<Limit>),
+    /// The monitor failed.
+    Failed,
+    /// The rule file or the request is not the one the session began with.
+    RuleChanged,
+}
+
+/// A line that was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused {
+    /// The number of the line, from 1.
+    pub line: u64,
+    /// Why.
+    pub refusal: Refusal,
+}
+
+/// Why no further line belongs to the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// A window close reached the end of the period asked for.
+    PeriodReached,
+    /// The limit of lines was reached before this line.
+    LineLimit,
+}
+
+/// What one line led to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Step {
+    /// The line was refused.
+    pub refused: Option<Refused>,
+    /// The line closed a window in which the rule does not hold.
+    pub violation: Option<Violation>,
+    /// The session ended with this line.
+    pub end: Option<End>,
+}
+
+/// What a session has to report, apart from the names of the source, the rule
+/// and the monitor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Findings {
+    /// The outcome.
+    pub outcome: SessionOutcome,
+    /// The reasons, in the order of [`Reason`].
+    pub reasons: BTreeSet<Reason>,
+    /// The period.
+    pub period: Period,
+    /// The end of the coverage that is complete from the start of the period.
+    pub covered_until: Moment,
+    /// The window closes received.
+    pub windows: u64,
+    /// The events of the windows.
+    pub events: Counts,
+    /// The subject events of the windows.
+    pub subjects: Counts,
+    /// The missing numbers.
+    pub gaps: Gaps,
+    /// The violations.
+    pub violations: Violations,
+    /// The limits that were reached.
+    pub limits: Vec<LimitNote>,
+}
+
+/// The close of a window that has been received.
+#[derive(Debug)]
+struct Closed {
+    number: u64,
+    time: Moment,
+}
+
+/// A session that is running.
+#[derive(Debug)]
+pub struct Session<'c> {
+    contracts: &'c Contracts,
+    plan: Plan,
+    lines: u64,
+    waiting: bool,
+    ended: bool,
+    rule_changed: bool,
+    reasons: BTreeSet<Reason>,
+    limits: BTreeMap<Limit, LimitNote>,
+    /// Every event received, by number, with its identity.
+    received: Vec<(u64, String)>,
+    /// The time of the last event received, and whether it is a window close.
+    last: Option<(Moment, bool)>,
+    /// The events received since the last window close.
+    open: Vec<(u64, Kind)>,
+    /// Their newest observations.
+    observations: VecDeque<Value>,
+    /// Numbers of conflicting events above the last window close.
+    conflicts: Vec<u64>,
+    first_opened: Option<Moment>,
+    previous: Option<Closed>,
+    windows: u64,
+    events: Counts,
+    subjects: Counts,
+    gaps: Gaps,
+    violations: Violations,
+    /// Whether every window so far is covered, and until when.
+    unbroken: bool,
+    covered: Option<Moment>,
+}
+
+impl<'c> Session<'c> {
+    /// A session over no line yet.
+    #[must_use]
+    pub fn new(contracts: &'c Contracts, plan: Plan) -> Self {
+        Self {
+            contracts,
+            waiting: plan.join,
+            plan,
+            lines: 0,
+            ended: false,
+            rule_changed: false,
+            reasons: BTreeSet::new(),
+            limits: BTreeMap::new(),
+            received: Vec::new(),
+            last: None,
+            open: Vec::new(),
+            observations: VecDeque::new(),
+            conflicts: Vec::new(),
+            first_opened: None,
+            previous: None,
+            windows: 0,
+            events: Counts::default(),
+            subjects: Counts::default(),
+            gaps: Gaps::default(),
+            violations: Violations::default(),
+            unbroken: true,
+            covered: None,
+        }
+    }
+
+    /// Take the next line. `judge` is asked for each window that FR-061 lets the
+    /// rule run on, when its close arrives, and for no other. A line after the
+    /// end of the session changes nothing.
+    #[implements("FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-15")]
+    pub fn line(
+        &mut self,
+        line: Line<'_>,
+        judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
+    ) -> Step {
+        let mut step = Step::default();
+        if self.ended {
+            return step;
+        }
+        if self.lines >= self.plan.limits.session_lines {
+            self.ended = true;
+            self.undecided(Some(Limit::SessionLines), self.lines.saturating_add(1));
+            step.end = Some(End::LineLimit);
+            return step;
+        }
+        self.lines += 1;
+        let read = match line {
+            Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
+                event::read(self.contracts, &self.plan.source, bytes)
+            }
+            Line::Bytes(_) | Line::TooLong => Err(Refusal::TooLong),
+        };
+        if self.waiting {
+            self.waiting = !matches!(&read, Ok(event) if event.kind == Kind::Close);
+            return step;
+        }
+        match read {
+            Ok(event) => self.take(event, judge, &mut step),
+            Err(refusal) => {
+                self.reasons.insert(Reason::EventRefused);
+                if refusal == Refusal::TooLong {
+                    self.note(Limit::LineLength, self.lines);
+                }
+                step.refused = Some(Refused {
+                    line: self.lines,
+                    refusal,
+                });
+            }
+        }
+        step
+    }
+
+    /// Say that the rule file or the request changed after the last verdict.
+    #[implements("FR-280-AC-7")]
+    pub fn rule_changed(&mut self) {
+        self.rule_changed = true;
+        self.reasons.insert(Reason::RuleChanged);
+    }
+
+    /// Whether the rule file or the request changed, so that no window is run.
+    #[must_use]
+    pub const fn has_changed_rule(&self) -> bool {
+        self.rule_changed
+    }
+
+    /// End the session at `ended`, which is reported only when the events and
+    /// the period asked for give no time.
+    #[must_use]
+    #[implements("FR-280-AC-2", "FR-280-AC-4", "FR-280-AC-6", "FR-280-AC-9")]
+    pub fn finish(mut self, ended: &Moment) -> Findings {
+        if self.previous.is_none() {
+            self.reasons.insert(Reason::NoWindow);
+        }
+        if matches!(self.last, Some((_, false))) {
+            self.reasons.insert(Reason::StreamCut);
+        }
+        let period = self.period(ended);
+        let mut covered_until = period.start.clone();
+        if let (Some(opened), Some(last)) = (&self.first_opened, &self.previous) {
+            if *opened > period.start || last.time < period.end {
+                self.reasons.insert(Reason::StreamCut);
+            }
+            if let Some(covered) = &self.covered
+                && *opened <= period.start
+                && *covered >= period.start
+            {
+                covered_until = covered.clone();
+            }
+        }
+        if self.gaps.count > 0 {
+            self.reasons.insert(Reason::SequenceGap);
+        }
+        let outcome = if self.violations.count > 0 {
+            self.reasons.insert(Reason::RuleViolated);
+            SessionOutcome::Violation
+        } else if !self.reasons.is_empty() {
+            SessionOutcome::Incomplete
+        } else if self.subjects == Counts::default() {
+            self.reasons.insert(Reason::NoSubjectEvent);
+            SessionOutcome::NothingObserved
+        } else {
+            SessionOutcome::Pass
+        };
+        Findings {
+            outcome,
+            reasons: self.reasons,
+            period,
+            covered_until,
+            windows: self.windows,
+            events: self.events,
+            subjects: self.subjects,
+            gaps: self.gaps,
+            violations: self.violations,
+            limits: self.limits.into_values().collect(),
+        }
+    }
+
+    fn period(&self, ended: &Moment) -> Period {
+        if let Some(asked) = &self.plan.asked {
+            return asked.clone();
+        }
+        let Some(start) = &self.first_opened else {
+            return Period {
+                start: ended.clone(),
+                end: ended.clone(),
+            };
+        };
+        let closed = self.previous.iter().map(|close| &close.time);
+        let received = self.last.iter().map(|(time, _)| time);
+        let end = closed
+            .chain(received)
+            .fold(start.clone(), |end, time| end.later(time.clone()));
+        Period {
+            start: start.clone(),
+            end,
+        }
+    }
+
+    /// Receive an event, or drop it as a duplicate or a conflict.
+    fn take(
+        &mut self,
+        event: Event,
+        judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
+        step: &mut Step,
+    ) {
+        let newest = self.received.last().map(|(number, _)| *number);
+        if newest.is_some_and(|newest| event.number <= newest) {
+            self.repeated(&event);
+            return;
+        }
+        if let Some(newest) = newest
+            && event.number - newest > 1
+        {
+            self.gaps.push(GapRange {
+                first: newest + 1,
+                last: event.number - 1,
+            });
+        }
+        self.received.push((event.number, event.identity));
+        self.last = Some((event.time.clone(), event.stated.is_some()));
+        self.observations.push_back(event.observation);
+        // One more than a window may have, for its close.
+        if self.observations.len() > self.plan.limits.window_events.saturating_add(1) {
+            self.observations.pop_front();
+        }
+        let Some(stated) = event.stated else {
+            self.open.push((event.number, event.kind));
+            return;
+        };
+        step.violation = self.close(event.number, &event.time, &stated, judge);
+        if let Some(asked) = &self.plan.asked
+            && event.time >= asked.end
+        {
+            self.ended = true;
+            step.end = Some(End::PeriodReached);
+        }
+        self.previous = Some(Closed {
+            number: event.number,
+            time: event.time,
+        });
+        self.open.clear();
+        self.observations.clear();
+        self.conflicts.clear();
+    }
+
+    /// An event whose number is not above the newest one: the same event again,
+    /// or a conflict.
+    fn repeated(&mut self, event: &Event) {
+        let stands = self
+            .received
+            .binary_search_by_key(&event.number, |(number, _)| *number)
+            .ok()
+            .and_then(|index| self.received.get(index));
+        if stands.is_some_and(|(_, identity)| *identity == event.identity) {
+            return;
+        }
+        self.reasons.insert(Reason::SequenceConflict);
+        let closed = self.previous.as_ref().map_or(0, |close| close.number);
+        if event.number > closed {
+            self.conflicts.push(event.number);
+        }
+    }
+
+    /// Judge the window that a close ends.
+    #[implements("FR-280-AC-5", "FR-280-AC-9")]
+    fn close(
+        &mut self,
+        number: u64,
+        time: &Moment,
+        stated: &Stated,
+        judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
+    ) -> Option<Violation> {
+        self.windows += 1;
+        let before = self.previous.as_ref().map_or(0, |close| close.number);
+        // The first number of the range, where the window has one.
+        let start = number
+            .checked_sub(stated.events)
+            .filter(|start| *start > before);
+        if self.first_opened.is_none() {
+            self.first_opened = Some(stated.opened.clone());
+            let first = self.received.first().map_or(number, |(number, _)| *number);
+            if let Some(start) = start.filter(|start| *start < first) {
+                self.gaps.put_first(GapRange {
+                    first: start,
+                    last: first - 1,
+                });
+            }
+        }
+        let follows = self.previous.as_ref().is_none_or(|previous| {
+            start == Some(previous.number + 1) && stated.opened == previous.time
+        });
+        let mut sound = start.is_some() && follows && stated.opened <= *time;
+        let mut decided = false;
+        let mut violation = None;
+        if let Some(start) = start {
+            let outside = self.open.partition_point(|(number, _)| *number < start);
+            let (earlier, range) = self.open.split_at_checked(outside).unwrap_or_default();
+            let subjects = range.iter().filter(|(_, kind)| *kind == Kind::Subject);
+            let seen = Counts::length(range.len());
+            let subjects = Counts::length(subjects.count());
+            self.events.add(stated.events, seen);
+            self.subjects.add(stated.subjects, subjects);
+            let whole = seen == stated.events;
+            let agrees = subjects == stated.subjects;
+            let began_earlier = earlier
+                .last()
+                .is_some_and(|(number, _)| number + 1 == start);
+            let doubtful = self.conflicts.iter().any(|conflict| *conflict >= start);
+            sound &= earlier.is_empty() && (!whole || agrees);
+            if whole && agrees && !began_earlier && !doubtful {
+                (decided, violation) = self.judge(number, start, judge);
+            }
+        }
+        if !sound {
+            self.reasons.insert(Reason::WindowMismatch);
+        }
+        self.unbroken &= sound && decided;
+        if self.unbroken {
+            self.covered = Some(time.clone());
+        }
+        violation
+    }
+
+    /// Have the rule run on the window from `start` to its close `sequence`, of
+    /// which every event was received. Returns whether the rule was decided.
+    fn judge(
+        &mut self,
+        sequence: u64,
+        start: u64,
+        judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
+    ) -> (bool, Option<Violation>) {
+        if self.rule_changed {
+            return (false, None);
+        }
+        let events = usize::try_from(sequence - start).unwrap_or(usize::MAX);
+        if events > self.plan.limits.window_events {
+            self.undecided(Some(Limit::WindowEvents), sequence);
+            return (false, None);
+        }
+        let held = self.observations.len();
+        let judgement = judge(&Window {
+            sequence,
+            // The newest are those of the window and then its close.
+            observations: self
+                .observations
+                .iter()
+                .skip(held.saturating_sub(events.saturating_add(1)))
+                .collect(),
+        });
+        match judgement {
+            Judgement::Holds => (true, None),
+            Judgement::Violated { position } => {
+                let event = position.map_or(Some(sequence), |position| {
+                    start
+                        .checked_add(position)
+                        .filter(|event| *event <= sequence)
+                });
+                let Some(event_sequence) = event else {
+                    self.reasons.insert(Reason::MonitorFailed);
+                    return (false, None);
+                };
+                let violation = Violation {
+                    window_sequence: sequence,
+                    event_sequence,
+                };
+                self.violations.push(violation);
+                (true, Some(violation))
+            }
+            Judgement::Undecided(limit) => {
+                self.undecided(limit, sequence);
+                (false, None)
+            }
+            Judgement::Failed => {
+                self.reasons.insert(Reason::MonitorFailed);
+                (false, None)
+            }
+            Judgement::RuleChanged => {
+                self.rule_changed();
+                (false, None)
+            }
+        }
+    }
+
+    fn undecided(&mut self, limit: Option<Limit>, at: u64) {
+        self.reasons.insert(Reason::VerdictUndecided);
+        if let Some(limit) = limit {
+            self.note(limit, at);
+        }
+    }
+
+    fn note(&mut self, limit: Limit, at: u64) {
+        self.limits
+            .entry(limit)
+            .and_modify(|note| note.times += 1)
+            .or_insert(LimitNote {
+                limit,
+                times: 1,
+                first: at,
+            });
+    }
+}
+
+impl Counts {
+    /// The number of events of a window. A session has fewer lines than 2^64.
+    fn length(length: usize) -> u64 {
+        u64::try_from(length).unwrap_or(LARGEST)
+    }
+
+    /// Add one window. A source can state any number of subject events, so the
+    /// sum stops at the largest number the result can hold.
+    fn add(&mut self, expected: u64, seen: u64) {
+        self.expected = self.expected.saturating_add(expected).min(LARGEST);
+        self.seen = self.seen.saturating_add(seen).min(LARGEST);
+    }
+}
+
+impl Gaps {
+    fn push(&mut self, range: GapRange) {
+        self.count += 1;
+        if self.ranges.len() < LISTED {
+            self.ranges.push(range);
+        }
+    }
+
+    /// The gap before the first event is known only at the first window close.
+    fn put_first(&mut self, range: GapRange) {
+        self.count += 1;
+        self.ranges.insert(0, range);
+        self.ranges.truncate(LISTED);
+    }
+}
+
+impl Violations {
+    fn push(&mut self, violation: Violation) {
+        self.count += 1;
+        if self.positions.len() < LISTED {
+            self.positions.push(violation);
+        }
+    }
+}
