@@ -92,6 +92,7 @@ quoin-store = { workspace = true }
 quoin-validators = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+semver = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 # Optional, and enabled by `quoin-schemas` rather than by this crate: the

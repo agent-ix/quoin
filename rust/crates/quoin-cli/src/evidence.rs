@@ -118,7 +118,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("tool").long("tool").required(true).help("Tool name followed by its exact semantic version."))
                 .arg(Arg::new("kind").long("kind").help("Evidence kind this run produced (Unit, Property, Static, Manual, ...)."))
                 .arg(Arg::new("lineage").long("lineage").help("JSON file naming profile-relevant evidence lineage."))
-                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom and differential-report recordings."))
+                .arg(Arg::new("discharges").long("discharges").help("Obligation ids this recording discharges, comma-separated, for finding-shaped, sbom, differential-report and fsl-monitor recordings."))
                 .arg(Arg::new("adapter").long("adapter").help(adapter_help()))
                 .arg(
                     Arg::new("run-kind")
@@ -129,6 +129,7 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("formal-rule-selection").long("formal-rule-selection").help("Selection written by formal-rules status --select-out."))
                 .arg(Arg::new("policy").long("policy").help("licence-policy-v1 file; required by the licence-policy adapter and refused by every other."))
                 .arg(Arg::new("results").long("results").required(true).help("Run results; - reads stdin. For osv-scanner, the engineering-assurance producer-execute result line."))
+                .arg(Arg::new("log").long("log").help("Observation log paired with the fsl-monitor summary; refused by every other adapter."))
                 .arg(Arg::new("capability-root").long("capability-root").value_name("DIR").help("capabilityRoot of the producer request, where the advisory-report artifact is read; required by the osv-scanner adapter and refused by every other."))
                 .arg(repo_arg().help("Repository root."))
                 .arg(Arg::new("module").long("module").help("Module directory supplying the traceability model."))
@@ -183,7 +184,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
     }
 }
 
-#[implements("FR-030-AC-28")]
+#[implements("FR-030-AC-28", "FR-277-AC-6", "FR-277-AC-7")]
 #[implements("FR-030-AC-18")]
 fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
     validate_tool_identity(&required(arguments, "tool")?)?;
@@ -203,6 +204,13 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         MAX_RECORD_RESULTS_BYTES,
     )?)
     .map_err(|error| format!("results are not UTF-8: {error}"))?;
+    let log = arguments
+        .get_one::<String>("log")
+        .map(|path| {
+            String::from_utf8(bounded_input(path, MAX_RECORD_RESULTS_BYTES)?)
+                .map_err(|error| format!("observation log is not UTF-8: {error}"))
+        })
+        .transpose()?;
     let formal_rule_selection = read_formal_rule_selection(arguments)?;
     let policy = read_policy(arguments)?;
     let artifact = read_producer_artifact(arguments, &results)?;
@@ -229,7 +237,7 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         &serde_json::json!({
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
             "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact,
-            "results": results, "discharges": discharges, "obligations": coverage.payload.get("obligations").cloned().unwrap_or_else(|| serde_json::json!([])),
+            "results": results, "log": log, "discharges": discharges, "obligations": coverage.payload.get("obligations").cloned().unwrap_or_else(|| serde_json::json!([])),
             "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": coverage.payload.get("coverage_matrix").cloned().unwrap_or_else(|| serde_json::json!([])),
         }),
@@ -590,7 +598,7 @@ fn render(
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{DESCRIPTION, canonical_timestamp, command, run};
+    use super::{DESCRIPTION, canonical_timestamp, command, run, validate_tool_identity};
     use ix_trace_rs::trace;
     use time::OffsetDateTime;
 
@@ -658,6 +666,33 @@ mod tests {
                 ])
                 .is_ok()
         );
+    }
+
+    #[trace("FR-277-AC-7")]
+    #[test]
+    fn fsl_monitor_record_accepts_log_and_requires_exact_tool_semver() {
+        assert!(
+            command()
+                .try_get_matches_from([
+                    "evidence",
+                    "record",
+                    "--suite",
+                    "suite",
+                    "--tool",
+                    "fsl monitor 1.2.3",
+                    "--adapter",
+                    "fsl-monitor",
+                    "--log",
+                    "observations.jsonl",
+                    "--results",
+                    "summary.json",
+                ])
+                .is_ok()
+        );
+        assert!(validate_tool_identity("fsl monitor 1.2.3").is_ok());
+        for invalid in ["fsl monitor", "fsl monitor v1.2.3", "fsl monitor latest"] {
+            assert!(validate_tool_identity(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[trace("FR-030-AC-28")]

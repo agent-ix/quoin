@@ -677,3 +677,46 @@ fn tc_1671_032_policy_on_any_other_adapter_is_refused() {
     }
     assert_eq!(stored_paths(&host), [] as [std::string::String; 0]);
 }
+
+/// A malformed monitor summary is refused before a store record is written.
+#[trace("FR-277-AC-5")]
+#[test]
+fn tc_fr277_malformed_monitor_summary_writes_no_run() {
+    let host = TestHost::empty();
+    let capabilities = Capabilities::with_evidence(&host);
+    let request = json!({
+        "repo": "/somewhere",
+        "suite": "fsl-monitor",
+        "tool": "fsl monitor 1.2.3",
+        "timestamp": "2026-12-22T00:00:00Z",
+        "adapter": "fsl-monitor",
+        "results": "{\"format\":\"filament.monitor-summary/1\",\"clauses\":[],\"records\":3,\"refused\":0}",
+        "log": "{\"observation\":{\"sample\":{}},\"stamp\":\"0\"}\n{\"end\":true}\n",
+    });
+    let error = record(&request, &capabilities).expect_err("line count mismatch is refused");
+    assert!(error.message.contains("line count"));
+    assert!(stored_paths(&host).is_empty());
+}
+
+/// FSL monitor records require a canonical semantic version in the tool name.
+#[trace("FR-277-AC-7")]
+#[test]
+fn tc_fr277_fsl_monitor_tool_identity_requires_exact_semver() {
+    let host = TestHost::empty();
+    let capabilities = Capabilities::with_evidence(&host);
+    for tool in ["fsl monitor", "fsl monitor v1.2.3", "fsl monitor latest"] {
+        let request = json!({
+            "repo": "/somewhere",
+            "suite": "fsl-monitor",
+            "tool": tool,
+            "timestamp": "2026-12-22T00:00:00Z",
+            "adapter": "fsl-monitor",
+            "results": "not parsed",
+            "log": "not parsed"
+        });
+        let error = record(&request, &capabilities).expect_err("mutable identity is refused");
+        assert_eq!(error.code, CoreErrorCode::Refused, "{tool}");
+        assert!(error.message.contains("exact semantic version"), "{tool}");
+    }
+    assert!(stored_paths(&host).is_empty());
+}

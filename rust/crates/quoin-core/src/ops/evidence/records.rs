@@ -169,6 +169,13 @@ fn record_scan(
     host: &dyn EvidenceHost,
     op: &'static str,
 ) -> Result<serde_json::Value, CoreError> {
+    if request.log.is_some() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            "--log applies only to the fsl-monitor adapter",
+        )
+        .with_context("op", op));
+    }
     let result = adapter
         .run_with_artifact(
             &request.results,
@@ -305,11 +312,11 @@ fn refuse_finding_inputs(
 }
 
 /// Run adapters that accept `--discharges` (FR-041, FR-152).
-const DISCHARGING_ADAPTERS: [&str; 2] = ["sbom", "differential-report"];
+const DISCHARGING_ADAPTERS: [&str; 3] = ["sbom", "differential-report", "fsl-monitor"];
 
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
-#[implements("FR-030-AC-18")]
+#[implements("FR-030-AC-18", "FR-277-AC-5", "FR-277-AC-6", "FR-277-AC-7")]
 fn record_entries(
     request: &RecordRequest,
     adapter: quoin_evidence::adapters::RunAdapter,
@@ -317,7 +324,33 @@ fn record_entries(
     op: &'static str,
 ) -> Result<serde_json::Value, CoreError> {
     refuse_finding_inputs(request, adapter.name, op)?;
-    let result = if adapter.name == "differential-report" {
+    let result = if adapter.name == "fsl-monitor" {
+        if !valid_fsl_tool_identity(&request.tool) {
+            return Err(CoreError::new(
+                CoreErrorCode::Refused,
+                "fsl-monitor requires a --tool identity beginning with fsl monitor and an exact semantic version",
+            )
+            .with_context("op", op));
+        }
+        let log = request.log.as_deref().ok_or_else(|| {
+            CoreError::new(
+                CoreErrorCode::BadRequest,
+                "--log is required for fsl-monitor",
+            )
+            .with_context("op", op)
+        })?;
+        quoin_evidence::adapters::parse_fsl_monitor(&request.results, log)
+            .map_err(|error| map_error(&error, op))?
+    } else if request.log.is_some() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!(
+                "--log applies only to fsl-monitor; the {} adapter refuses it",
+                adapter.name
+            ),
+        )
+        .with_context("op", op));
+    } else if adapter.name == "differential-report" {
         let run_kind = request.run_kind.as_deref().ok_or_else(|| {
             CoreError::new(
                 CoreErrorCode::BadRequest,
@@ -347,7 +380,7 @@ fn record_entries(
     // `record_run` already makes, so only a passing entry binds. An id no
     // obligation states is reported `unmatched` here, so an inventory with no
     // entries cannot swallow it. Only the sbom and differential-report adapters
-    // (FR-152) take `--discharges`: on a test run it would let a red suite
+    // (FR-152, FR-277) take `--discharges`: on a test run it would let a red suite
     // discharge a stated obligation.
     let stated = stated_obligations(&request.discharges);
     if !stated.is_empty() && !DISCHARGING_ADAPTERS.contains(&adapter.name) {
@@ -424,6 +457,15 @@ fn record_entries(
             unrepresented: unrepresented.clone(),
         })
     })
+}
+
+/// FR-277 binds a monitor run to the exact semantic version printed by FSL.
+fn valid_fsl_tool_identity(tool: &str) -> bool {
+    let Some(version) = tool.strip_prefix("fsl monitor ") else {
+        return false;
+    };
+    !version.is_empty()
+        && semver::Version::parse(version).is_ok_and(|parsed| parsed.to_string() == version)
 }
 
 /// Answer an `evidence.trust_decision`.
