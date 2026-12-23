@@ -231,10 +231,12 @@ fn spoil(lines: &mut Vec<Line>, fault: Fault) {
     match fault {
         Fault::Repeat(at, by) => again(lines, at, by, |_| {}),
         Fault::OtherOffset(at, by) => again(lines, at, by, |event| event.offset += 1),
-        // The content of an event that is no close; of a close, its time.
+        // The content of an event that is no close; of a close, only its time.
         Fault::Conflict(at, by) => again(lines, at, by, |event| {
             event.time += 1;
-            event.body += 1;
+            if !matches!(event.kind, Kind::Close { .. }) {
+                event.body += 1;
+            }
         }),
         Fault::Lose(at) => {
             lines.remove(at % length);

@@ -83,13 +83,16 @@ fn event_line(event: &Event) -> String {
             opened,
             events,
             accesses,
-        } => (
-            observation(2, "", ""),
-            format!(
-                r#","window":{{"opened":"{}","events":{events},"accesses":{accesses}}}"#,
-                stamp(opened)
-            ),
-        ),
+        } => {
+            assert_eq!(event.body, 0, "the line of a close cannot show a body");
+            (
+                observation(2, "", ""),
+                format!(
+                    r#","window":{{"opened":"{}","events":{events},"accesses":{accesses}}}"#,
+                    stamp(opened)
+                ),
+            )
+        }
     };
     format!(
         r#"{{"schema":"numbered-monitor-event/v1","source":"{SOURCE}","sequence":{},"time":"{}","observation":{observation}{window}}}"#,
