@@ -25,7 +25,7 @@ use ix_trace_rs::implements;
 pub use quire_rs::symbols::lean_bindings::{
     LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
 };
-use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
+use quoin_quire_types::{CoverageMatrixBinder, Recognition, UnreadableSource};
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub struct Outcome {
     pub test_claims: Vec<(String, CoverageMatrixBinder)>,
     /// The source files the walk could not read.
     pub unread: Vec<UnreadableSource>,
+    /// The loaded modules, and the criteria that they do not recognize.
+    pub recognition: Recognition,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -101,7 +103,9 @@ pub(crate) fn compute_with_spec_loader(
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
-    let unread = unreadable_sources(&request.scope, &notices, &report.obligations);
+    let rows = &report.obligations;
+    let unread = unreadable_sources(&request.scope, &notices, rows, &source_symbols);
+    let recognition = crate::recognition::of(request, &registry, &spec, rows);
     let documents = if include_documents {
         snapshot_from_spec(&spec)
     } else {
@@ -113,6 +117,7 @@ pub(crate) fn compute_with_spec_loader(
         source_symbols,
         test_claims,
         unread,
+        recognition,
         documents,
     })
 }

@@ -21,9 +21,11 @@
 )]
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ix_trace_rs::trace;
+use quoin_evidence::types::{NotKnownReason, RunSource};
 use quoin_evidence::{EvidenceSource, MemoryEvidence};
 use serde_json::json;
 
@@ -66,6 +68,12 @@ impl EvidenceHost for TestHost {
     fn store_root(&self, _repo: &Path) -> PathBuf {
         self.root.clone()
     }
+
+    fn read_source(&self, _: &Path, _: &BTreeSet<String>, _: u64) -> RunSource {
+        RunSource::NotKnown {
+            reason: NotKnownReason::NotAGitRepository,
+        }
+    }
 }
 
 /// A host that is never consulted. Handing one of these to an operation and
@@ -83,6 +91,10 @@ impl EvidenceHost for RefusingHost {
     }
 
     fn store_root(&self, _repo: &Path) -> PathBuf {
+        panic!("the host was consulted; the bound did not refuse first");
+    }
+
+    fn read_source(&self, _: &Path, _: &BTreeSet<String>, _: u64) -> RunSource {
         panic!("the host was consulted; the bound did not refuse first");
     }
 }

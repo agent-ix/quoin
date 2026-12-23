@@ -564,20 +564,88 @@ fn tc_1555_024_a_session_that_joins_begins_after_the_next_close() {
     assert_eq!(reasons(&ran), ["event_refused"]);
 }
 
-#[trace("FR-280-AC-2")]
+#[trace("FR-280-AC-2", "FR-280-AC-68")]
 #[test]
-fn tc_1555_025_an_event_repeated_with_another_spelling_of_its_time_is_a_duplicate() {
+fn tc_1555_025_only_an_event_with_the_same_members_is_a_duplicate() {
     let complete = example("complete");
     let lines: Vec<&str> = complete.stream.lines().collect();
-    let respelled = lines[0].replace("08:01:12.250+01:00", "07:01:12.25Z");
-    let changed = lines[0].replace("08:01:12.250+01:00", "08:01:12.251+01:00");
-    assert_ne!(respelled, lines[0]);
-    for (copy, reason) in [(respelled, vec![]), (changed, vec!["sequence_conflict"])] {
+    let same = lines[0].to_owned();
+    let respelled = same.replace("08:01:12.250+01:00", "07:01:12.25Z");
+    let changed = same.replace("08:01:12.250+01:00", "08:01:12.251+01:00");
+    assert!(respelled != same && changed != same);
+    let conflict = vec!["sequence_conflict"];
+    for (copy, reason) in [
+        (same, vec![]),
+        // The same instant, and not the same event.
+        (respelled, conflict.clone()),
+        (changed, conflict),
+    ] {
         let text = format!("{}\n{copy}\n{}", lines[0], lines[1..].join("\n"));
         let ran = run(plan(complete), &text, &mut holds);
-        assert_eq!(reasons(&ran), reason);
+        assert_eq!(reasons(&ran), reason, "{copy}");
         assert_eq!(ran.findings.events.seen, 4);
     }
+}
+
+/// The event 1 is in no window: the first close states two events, 3 and 4.
+#[trace("FR-280-AC-68")]
+#[test]
+fn tc_2566_011_an_event_in_no_range_leaves_the_window_after_it_uncovered() {
+    let with_event = |has_event: bool| {
+        let mut stream = Stream::new();
+        stream.access().access().close();
+        let mut lines: Vec<Value> = stream
+            .text()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        lines[4]["window"]["events"] = json!(2);
+        lines[4]["window"]["accesses"] = json!(1);
+        // 2 is lost, so nothing shows that the window began earlier.
+        lines.remove(1);
+        if !has_event {
+            lines.remove(0);
+        }
+        lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let plan = || Plan {
+        asked: None,
+        ..Stream::plan()
+    };
+    let control = run(plan(), &with_event(false), &mut holds);
+    assert_eq!(control.findings.outcome, SessionOutcome::Pass);
+    let ran = run(plan(), &with_event(true), &mut holds);
+    assert_eq!(ran.judged, [5], "the window itself is whole");
+    assert_eq!(reasons(&ran), ["sequence_gap", "window_mismatch"]);
+    assert_eq!(ran.findings.covered_until, ran.findings.period.start);
+}
+
+/// The window is not run for the first reason, and too large all the same.
+#[trace("FR-280-AC-68")]
+#[test]
+fn tc_2566_012_a_window_over_the_limit_says_so_beside_every_other_reason() {
+    let mut plan = Stream::plan();
+    plan.limits.window_events = 3;
+    let mut lost = Stream::new();
+    lost.access().access().lose().close();
+    let ran = run(plan.clone(), &lost.text(), &mut holds);
+    assert_eq!(reasons(&ran), ["sequence_gap", "verdict_undecided"]);
+    let noted = [LimitNote {
+        limit: Limit::WindowEvents,
+        times: 1,
+        first: 6,
+    }];
+    assert_eq!(ran.findings.limits, noted);
+
+    let mut changed = Stream::new();
+    changed.access().close().access().access().close();
+    let ran = run(plan, &changed.text(), &mut |_| Judgement::RuleChanged);
+    assert_eq!(ran.judged, [3]);
+    assert_eq!(reasons(&ran), ["verdict_undecided", "rule_changed"]);
 }
 
 #[trace("FR-280-AC-8")]

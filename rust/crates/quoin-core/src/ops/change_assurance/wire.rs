@@ -71,6 +71,15 @@ pub const MAX_RECEIPT_BYTES: usize = 32 * 1024 * 1024;
 /// The ceiling for each retained external manifest, before wire encoding.
 pub const MAX_EXTERNAL_BASELINE_BYTES: usize = 4 * 1024 * 1024;
 
+/// The largest export file that `change_assurance.import_baseline` reads.
+pub const MAX_EXPORT_BYTES: usize = 14 * 1024 * 1024;
+
+/// The largest `change_assurance.import_baseline` request this domain will
+/// decide over, in bytes.
+///
+/// It carries the export, hex-encoded, and leaves room for the mapping.
+pub const MAX_IMPORT_BASELINE_BYTES: usize = 32 * 1024 * 1024;
+
 /// The largest `change_assurance.verify_receipt` request this domain will
 /// decide over, in bytes.
 ///
@@ -212,6 +221,49 @@ pub struct IntakePayload {
     /// Whether this call retained the pair, or found the same pair already
     /// there.
     pub retained: bool,
+}
+
+/// The request accepted by `change_assurance.import_baseline`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ImportBaselineRequest {
+    /// The mapping document's exact bytes, as hex.
+    pub mapping_hex: String,
+    /// The export file's exact bytes, as hex.
+    pub export_hex: String,
+    /// The revision of the manifest to form.
+    pub revision: u64,
+    /// When the export was taken.
+    pub captured_at: String,
+    /// The first instant at which the export no longer counts as fresh.
+    #[serde(default)]
+    pub fresh_until: Option<String>,
+    /// `complete` or `partial`, as the person states it.
+    #[serde(default)]
+    pub completeness: Option<String>,
+}
+
+/// The payload `change_assurance.import_baseline` writes to stdout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ImportBaselinePayload {
+    /// The manifest's exact canonical text. Emitted, not retained.
+    pub manifest: String,
+    /// The identity of the baseline.
+    pub baseline_id: String,
+    /// The revision of the manifest.
+    pub revision: u64,
+    /// `sha256:` and the SHA-256 of the manifest's bytes.
+    pub digest: String,
+    /// How many settings the manifest holds.
+    pub items: u64,
+    /// `complete` or `partial`, as written into the manifest.
+    pub completeness: String,
+    /// The request members whose absence makes the source partial.
+    pub not_stated: Vec<String>,
+    /// The export's columns that the mapping does not name.
+    pub unread_columns: Vec<String>,
 }
 
 /// The request accepted by `change_assurance.recover`.

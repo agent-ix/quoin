@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
-//! The three normative schema assets this crate now owns (quoin#503).
+//! The four normative schema assets this crate now owns (quoin#503).
 //!
 //! Two things are asserted, and the second is the point. First, that the
 //! vocabulary in [`quoin_change_assurance::schemas`] is closed and each asset
@@ -26,7 +26,8 @@ use std::path::Path;
 use quoin_change_assurance::attestations::read_attestation_json;
 use quoin_change_assurance::records::prepare_change_record;
 use quoin_change_assurance::schemas::{
-    ASSET_NAMES, CHANGE_ASSURANCE_RECORD_V2, PROOF_ATTESTATION_V2, VERIFICATION_RECEIPT_V2, asset,
+    ASSET_NAMES, CHANGE_ASSURANCE_RECORD_V2, EXTERNAL_BASELINE_MAPPING_V1, PROOF_ATTESTATION_V2,
+    VERIFICATION_RECEIPT_V2, asset,
 };
 use quoin_jsonschema::SchemaValidator;
 use quoin_store::{JsonValue, canonical_bytes};
@@ -35,7 +36,7 @@ use self::common::{base_input, verify_change_assurance};
 
 /// One asset, compiled.
 ///
-/// Every `$ref` in all three assets is a local `#/$defs` pointer, so no
+/// Every `$ref` in every asset is a local `#/$defs` pointer, so no
 /// resource registry is needed and nothing is fetched.
 fn validator(name: &str) -> SchemaValidator {
     let text = asset(name).unwrap_or_else(|| panic!("{name} is not an asset"));
@@ -76,12 +77,12 @@ fn assert_valid(
 
 /// Provenance: quoin#503
 ///
-/// The asset vocabulary is closed: three names, each resolving, and nothing
+/// The asset vocabulary is closed: four names, each resolving, and nothing
 /// else resolving to anything.
 #[trace("FR-068-AC-8")]
 #[test]
 fn tc_503_010_the_asset_vocabulary_is_closed() {
-    assert_eq!(ASSET_NAMES.len(), 3);
+    assert_eq!(ASSET_NAMES.len(), 4);
     for name in ASSET_NAMES {
         assert!(asset(name).is_some(), "{name} does not resolve");
     }
@@ -169,6 +170,7 @@ fn tc_503_015_the_named_constants_and_the_lookup_agree() {
     assert_eq!(asset(ASSET_NAMES[0]), Some(CHANGE_ASSURANCE_RECORD_V2));
     assert_eq!(asset(ASSET_NAMES[1]), Some(PROOF_ATTESTATION_V2));
     assert_eq!(asset(ASSET_NAMES[2]), Some(VERIFICATION_RECEIPT_V2));
+    assert_eq!(asset(ASSET_NAMES[3]), Some(EXTERNAL_BASELINE_MAPPING_V1));
 }
 
 /// The published record schema refuses the same malformed source paths the

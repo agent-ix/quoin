@@ -75,6 +75,7 @@ fn entry(symbol: &str, outcome: Outcome, traces: &[&str]) -> RunEntry {
         trace_ids: Some(traces.iter().map(|id| (*id).to_owned()).collect()),
         config: None,
         survivors: None,
+        found_in_source: None,
     }
 }
 
@@ -86,6 +87,7 @@ fn run(suite_name: &str, timestamp: &str, entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: timestamp.to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -97,6 +99,7 @@ fn request(suite_name: &str, entries: Vec<RunEntry>) -> RecordRequest {
         lineage: None,
         timestamp: "2026-08-17T00:00:00Z".to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -792,6 +795,7 @@ fn tc_plat_1794_record_intake_refuses_dirty_ids_and_writes_healthy_run_scan_and_
         rules_evaluated: Some(1),
         findings: vec![Finding::new("")],
         evaluated: None,
+        notes: Vec::new(),
         security_test: None,
     };
     let mut store = MemoryEvidence::new();

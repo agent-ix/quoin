@@ -85,6 +85,42 @@ any `#if`. Anything else that looks like such a macro test gives an `uncounted-t
 - If no test asserts the criterion, write one. If the criterion cannot fail, fix the
   criterion (`spec-criterion-strength-analysis`) rather than tagging something.
 
+### Mark the code of a requirement
+
+A mark on production code names the criterion that the code implements. It is no evidence and
+changes no status. `quoin matrix` lists the marked code under the requirement, as `Code:` in the
+text and as `implements` in the JSON. In Rust the mark is `#[implements("FR-012-AC-3")]`. In C and
+C++ it is the test comment with the word `implements`:
+
+```c
+// implements: FR-012-AC-3
+int pump_stop(void) { … }
+```
+
+```cpp
+class Pump {
+ public:
+  // implements: FR-012-AC-3
+  void stop() { … }
+  void start();
+};
+
+// implements: FR-012-AC-4, FR-012-AC-5
+void Pump::start() { … }
+```
+
+- The default `spec-artifacts-process` declares the C and C++ form; its v0.45.0 does not.
+- Put the mark directly above the definition. A mark above a declaration without a body, such as
+  `void start();` or a prototype in a header, names no code.
+- The comment holds the mark and nothing else, and the word is lowercase. An ordinary comment that
+  mentions the id does not count.
+- After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that is
+  not in this form gives no warning.
+- A definition without a name, such as `typedef struct { int on; } pump_t;`, cannot be marked.
+  Give the struct, union or enum a name: `typedef struct pump { int on; } pump_t;`.
+- A `//` line that holds a mark and nothing else counts even between `//` lines of prose, so do
+  not start a line of prose with `implements:`.
+
 ## 3. Re-run and confirm
 
 ```bash
