@@ -147,13 +147,36 @@ pub fn build(
     )
 }
 
-#[implements(
-    "FR-027-AC-10",
-    "FR-165-AC-21",
-    "FR-165-AC-22",
-    "FR-115-AC-27",
-    "FR-115-AC-33"
-)]
+/// Takes the lists of sessions out of the report of the audit and leaves what was lost.
+/// The matrix reads findings only, and the lists would count toward its request.
+#[implements("FR-115-AC-33")]
+fn shorten_for_matrix(report: &mut serde_json::Value) -> Result<(), String> {
+    let Some(report) = report.as_object_mut() else {
+        return Ok(());
+    };
+    report.remove("recordedFailures");
+    report.remove("monitoringSessions");
+    let series: Vec<SeriesReport> = match report.remove("monitoringSeries") {
+        Some(series) => serde_json::from_value(series)
+            .map_err(|error| format!("auditor.audit monitoringSeries is malformed: {error}"))?,
+        None => Vec::new(),
+    };
+    let lost: Vec<MonitoringLost> = series
+        .into_iter()
+        .filter(|series| !series.lost.is_empty())
+        .map(|series| MonitoringLost {
+            obligation: series.obligation,
+            suite: series.suite,
+            lost: series.lost,
+        })
+        .collect();
+    if !lost.is_empty() {
+        report.insert("monitoringLost".to_owned(), serde_json::json!(lost));
+    }
+    Ok(())
+}
+
+#[implements("FR-027-AC-10", "FR-165-AC-21", "FR-165-AC-22", "FR-115-AC-27")]
 fn build_with_limit(
     options: &AuditOptions,
     repo: &str,
@@ -171,28 +194,7 @@ fn build_with_limit(
         .get("report")
         .cloned()
         .ok_or_else(|| "auditor.audit did not return report".to_owned())?;
-    // The matrix reads findings only; the lists would count toward its request.
-    if let Some(report) = report.as_object_mut() {
-        report.remove("recordedFailures");
-        report.remove("monitoringSessions");
-        let series: Vec<SeriesReport> = match report.remove("monitoringSeries") {
-            Some(series) => serde_json::from_value(series)
-                .map_err(|error| format!("auditor.audit monitoringSeries is malformed: {error}"))?,
-            None => Vec::new(),
-        };
-        let lost: Vec<MonitoringLost> = series
-            .into_iter()
-            .filter(|series| !series.lost.is_empty())
-            .map(|series| MonitoringLost {
-                obligation: series.obligation,
-                suite: series.suite,
-                lost: series.lost,
-            })
-            .collect();
-        if !lost.is_empty() {
-            report.insert("monitoringLost".to_owned(), serde_json::json!(lost));
-        }
-    }
+    shorten_for_matrix(&mut report)?;
     let obligations: Vec<quoin_quire_types::Obligation> = serde_json::from_value(
         audited
             .coverage

@@ -651,9 +651,9 @@ fn record(
                     "warning": format!(
                         "nothing was recorded: {error}\nThe session is the document on stdout. Record it with:\n  {}{}",
                         prepared.repair(timestamp, events)?,
-                        keeper.stored().map(|stored| format!(
+                        keeper.stored().map_or_default(|stored| format!(
                             "\nThe store has the record {stored}, which this session made before its end."
-                        )).unwrap_or_default()
+                        ))
                     ),
                 }),
                 diagnostics: Vec::new(),

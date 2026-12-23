@@ -9,7 +9,6 @@
     clippy::expect_used,
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    clippy::too_many_lines,
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
@@ -178,6 +177,7 @@ fn faults(sessions: &[Standing]) -> Vec<(usize, Fault)> {
     "FR-280-AC-52",
     "FR-280-AC-53"
 )]
+#[allow(clippy::too_many_lines, reason = "a table of sequences")]
 #[test]
 fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
     use Fault::{
@@ -606,6 +606,7 @@ fn over(kind: Kind, numbers: (u64, u64), from: u64, to: u64) -> Standing {
 
 /// Each store with a period in minutes, the claim, and a part of what it lacks.
 #[trace("FR-280-AC-57")]
+#[allow(clippy::too_many_lines, reason = "a table of sequences")]
 #[test]
 fn tc_2610_011_each_period_gives_the_claim_that_was_worked_out_by_hand() {
     use Claim::{CoveredOnly, NotComplete};

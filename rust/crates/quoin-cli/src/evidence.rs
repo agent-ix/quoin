@@ -193,6 +193,17 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<Response, String> {
     }
 }
 
+/// What an adapter that reads no events is told about them, as JSON.
+fn session_events(arguments: &ArgMatches) -> Result<Option<serde_json::Value>, String> {
+    arguments
+        .get_one::<String>("session-events")
+        .map(|text| {
+            serde_json::from_str(text)
+                .map_err(|error| format!("--session-events is no JSON: {error}"))
+        })
+        .transpose()
+}
+
 #[implements("FR-030-AC-28", "FR-277-AC-6", "FR-277-AC-7")]
 #[implements("FR-030-AC-18", "FR-030-AC-49")]
 fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
@@ -241,20 +252,12 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
                 .map(str::to_owned)
                 .collect()
         });
-    let session_events = arguments
-        .get_one::<String>("session-events")
-        .map(|text| {
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("--session-events is no JSON: {error}"))
-        })
-        .transpose()?;
     let mut response = invoke(
         "evidence.record",
         &serde_json::json!({
-            "session_events": session_events,
             "repo": repo, "suite": required(arguments, "suite")?, "tool": required(arguments, "tool")?,
             "kind": arguments.get_one::<String>("kind"), "lineage": lineage, "timestamp": timestamp, "adapter": arguments.get_one::<String>("adapter"), "policy": policy, "artifact": artifact, "results": results, "log": log, "discharges": discharges, "obligations": audit::list::<serde_json::Value>(&coverage.payload, "obligations")?,
-            "run_kind": arguments.get_one::<String>("run-kind"), "formal_rule_selection": formal_rule_selection,
+            "run_kind": arguments.get_one::<String>("run-kind"), "session_events": session_events(arguments)?, "formal_rule_selection": formal_rule_selection,
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
     )?;
