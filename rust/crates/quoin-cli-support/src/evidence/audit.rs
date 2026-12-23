@@ -9,12 +9,14 @@ use ix_trace_rs::implements;
 use quoin_core::ops::auditor::MAX_AUDITOR_REQUEST_BYTES;
 use quoin_core::ops::request_size;
 use quoin_core::protocol::{Diagnostic, Response};
-use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::{SeriesReport, SessionReport, is_session_run};
-use quoin_evidence::origin::{SourceState, count};
-use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
+use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::types::{
+    Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunEntry, RunRecord,
+};
+use quoin_evidence::{ObligationId, SuiteId, SymbolId, parse_timestamp};
 use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{
     CRITERIA_MODULE, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition,
@@ -22,6 +24,7 @@ use quoin_quire_types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::path::Path;
 
 use super::{json_arg, repo_arg, required};
 use crate::analysis_evidence::HostInputs;
@@ -248,14 +251,22 @@ fn assemble_with_operation(
     }
     // It judges the sessions on the bindings that count, so it comes after them.
     let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
-    let history = resolved_history(&mut store.payload, &coverage.payload, repo)?;
+    let (history, listed, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
+    let skipped: Vec<String> = list(&store.payload, "skipped")?;
+    let unreadable: Vec<String> = skipped
+        .into_iter()
+        .filter(|path| path.starts_with("runs/"))
+        .collect();
     let mut input = serde_json::json!({
         "obligations": obligations,
         "bindings": bindings,
         "unbackedTests": field(&store.payload, "unbacked_tests")?,
         "runs": runs,
         "runHistory": history,
+        "listedHistory": listed,
+        "goneTests": gone,
+        "unreadableRuns": unreadable,
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -282,6 +293,9 @@ fn assemble_with_operation(
         report.insert("recordedFailuresOmitted".to_owned(), code);
     }
     audited.diagnostics.extend(left_out);
+    audited
+        .diagnostics
+        .extend(unreadable_run_records(&unreadable));
     audited.diagnostics.extend(source_diagnostics(&coverage));
     audited.diagnostics.extend(sight.unchecked);
     audited.diagnostics.extend(sight.note.clone());
@@ -598,17 +612,18 @@ fn open_tests(
 
 /// Take the store's run history and name, in each failing entry's trace ids,
 /// the obligations a passing one would bind; `null` when the store served none.
-#[implements("FR-032-AC-29")]
+/// With it, the tests of those failures that the source held and holds no more.
+#[implements("FR-032-AC-29", "FR-032-AC-61")]
 fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     repo: &str,
-) -> Result<serde_json::Value, String> {
+) -> Result<(serde_json::Value, Vec<RunRecord>, BTreeSet<GoneTest>), String> {
     let Some(history) = store
         .as_object_mut()
         .and_then(|store| store.remove("run_history"))
     else {
-        return Ok(serde_json::Value::Null);
+        return Ok((serde_json::Value::Null, Vec::new(), BTreeSet::new()));
     };
     let malformed = |error| format!("the audit's run history inputs are malformed: {error}");
     let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
@@ -617,14 +632,177 @@ fn resolved_history(
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let source = source_state(coverage, repo)?;
     let join = ObligationJoin::new(&obligations, &matrix, &source);
-    for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
-        entry.path = source.path_of(entry);
-        if entry.outcome != RunOutcome::Pass {
-            let named = join.obligations_of(entry);
-            entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
+    let mut gone = BTreeSet::new();
+    // The files that a failed test has left, as its suite and name.
+    let mut left = BTreeSet::new();
+    for run in &mut history {
+        for entry in &mut run.entries {
+            entry.path = source.path_of(entry);
+            let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
+            if !is_failure || entry.found_in_source.is_none() {
+                continue;
+            }
+            match source.failed_test(entry.symbol.as_str(), entry.path.as_deref()) {
+                FailedTest::Gone => {
+                    gone.insert(GoneTest {
+                        suite: run.suite.clone(),
+                        symbol: entry.symbol.clone(),
+                    });
+                }
+                FailedTest::Left => {
+                    let file = entry.path.clone();
+                    left.insert((run.suite.clone(), entry.symbol.clone(), file));
+                }
+                FailedTest::Held => {}
+            }
         }
     }
-    serde_json::to_value(history).map_err(malformed)
+    let mut listed = ended_without_a_file(&history);
+    let file_names = end_left_failures(&mut history, &left, Path::new(repo));
+    let runs = history.iter_mut().chain(&mut listed);
+    for entry in runs.flat_map(|run| &mut run.entries) {
+        if entry.outcome != RunOutcome::Pass {
+            let named = join.obligations_of(entry).into_iter().map(str::to_owned);
+            let mut named: BTreeSet<String> = named.collect();
+            // The criteria that the test carried then: removing the tag or the test
+            // since ends no failure without a word.
+            named.extend(entry.found_in_source.iter().flatten().cloned());
+            entry.trace_ids = Some(named.into_iter().collect());
+        }
+    }
+    // Added last, so that they are given no criterion and are never listed.
+    for (run, entry) in file_names {
+        if let Some(run) = history.get_mut(run) {
+            run.entries.push(entry);
+        }
+    }
+    let history = serde_json::to_value(history).map_err(malformed)?;
+    Ok((history, listed, gone))
+}
+
+/// The failures that a later pass naming no file does not end while the history names
+/// several files for the test, as their runs. Where such a failure ends because the
+/// test has left a file, the records cannot tell a removed test from a moved one, so
+/// the failure has no effect and stays listed.
+#[implements("FR-032-AC-25")]
+fn ended_without_a_file(history: &[RunRecord]) -> Vec<RunRecord> {
+    let mut files = BTreeMap::<_, BTreeSet<&String>>::new();
+    let mut passed = BTreeMap::new();
+    for run in history {
+        let at = parse_timestamp(&run.timestamp);
+        for entry in &run.entries {
+            let test = (&run.suite, &entry.symbol);
+            if entry.outcome != RunOutcome::Skip {
+                files.entry(test).or_default().extend(&entry.path);
+            }
+            if entry.outcome == RunOutcome::Pass {
+                let last = passed.entry((test, entry.path.as_ref())).or_insert(at);
+                *last = (*last).max(at);
+            }
+        }
+    }
+    let runs = history.iter().filter_map(|run| {
+        let at = parse_timestamp(&run.timestamp);
+        let is_listed = |entry: &&RunEntry| {
+            let test = (&run.suite, &entry.symbol);
+            let is_later = |path| passed.get(&(test, path)).is_some_and(|pass| *pass > at);
+            let own = entry.path.as_ref();
+            matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error)
+                && files.get(&test).is_some_and(|files| files.len() > 1)
+                && is_later(None)
+                && !(own.is_some() && is_later(own))
+        };
+        let entries: Vec<RunEntry> = run.entries.iter().filter(is_listed).cloned().collect();
+        (!entries.is_empty()).then(|| RunRecord {
+            entries,
+            ..run.clone()
+        })
+    });
+    runs.collect()
+}
+
+/// A file that a failed test has left no longer tells it from a namesake: a later
+/// pass of the name ends its failure, however many files hold the name, and a
+/// failure of that file that no pass has ended is read as naming none. A pass
+/// keeps its file, so it does not end the failure of a namesake in another one.
+///
+/// The history still names a left file that had a result beside another file of the
+/// name in one run, or that is deleted from the repository at `root`: of each of its
+/// failures, the result is an entry with that file and no criterion, with the
+/// position of its run. Without it a pass that names no file could end the failure
+/// in the other file. A file that is kept and never shared a run is where the test
+/// moved from.
+#[implements("FR-032-AC-25", "FR-032-AC-61")]
+fn end_left_failures(
+    history: &mut [RunRecord],
+    left: &BTreeSet<(SuiteId, SymbolId, Option<String>)>,
+    root: &Path,
+) -> Vec<(usize, RunEntry)> {
+    let mut passed = BTreeMap::new();
+    for run in history.iter() {
+        let at = parse_timestamp(&run.timestamp);
+        let entries = run.entries.iter();
+        for entry in entries.filter(|entry| entry.outcome == RunOutcome::Pass) {
+            let last = passed
+                .entry((run.suite.clone(), entry.symbol.clone()))
+                .or_insert(at);
+            *last = (*last).max(at);
+        }
+    }
+    let mut beside = BTreeSet::new();
+    for run in history.iter() {
+        let mut files = BTreeMap::<&SymbolId, BTreeSet<&String>>::new();
+        for entry in &run.entries {
+            if entry.outcome != RunOutcome::Skip {
+                files.entry(&entry.symbol).or_default().extend(&entry.path);
+            }
+        }
+        for (symbol, files) in files.into_iter().filter(|(_, files)| files.len() > 1) {
+            let keys = files.into_iter().cloned();
+            beside.extend(keys.map(|file| (run.suite.clone(), symbol.clone(), Some(file))));
+        }
+    }
+    let mut file_names = Vec::new();
+    for (index, run) in history.iter_mut().enumerate() {
+        let at = parse_timestamp(&run.timestamp);
+        let suite = run.suite.clone();
+        run.entries.retain_mut(|entry| {
+            let key = (suite.clone(), entry.symbol.clone(), entry.path.clone());
+            if !left.contains(&key) {
+                return true;
+            }
+            let is_failure = matches!(entry.outcome, RunOutcome::Fail | RunOutcome::Error);
+            let is_beside = beside.contains(&key);
+            let ended = passed.get(&(key.0, key.1)).is_some_and(|pass| *pass > at);
+            if is_failure {
+                let file = entry.path.take();
+                let is_named = |file: &String| is_beside || !root.join(file).is_file();
+                if file.as_ref().is_some_and(is_named) {
+                    let name = RunEntry {
+                        path: file,
+                        trace_ids: Some(Vec::new()),
+                        ..RunEntry::new(entry.symbol.as_str(), entry.outcome)
+                    };
+                    file_names.push((index, name));
+                }
+            }
+            !(is_failure && ended)
+        });
+    }
+    file_names
+}
+
+/// Name the run records that cannot be read (FR-032-AC-62).
+#[implements("FR-032-AC-62")]
+fn unreadable_run_records(records: &[String]) -> Option<Diagnostic> {
+    (!records.is_empty()).then(|| Diagnostic {
+        code: "run-record-unreadable".to_owned(),
+        message: format!(
+            "a run record cannot be read, so this audit calls no criterion healthy: {}",
+            records.join(", ")
+        ),
+        context: BTreeMap::from([("records".to_owned(), records.join(", "))]),
+    })
 }
 
 /// Empty the run history of a request it would push over the auditor's limit,
@@ -643,10 +821,19 @@ fn drop_oversized_history(
         return Ok(None);
     };
     *history = serde_json::json!([]);
+    if let Some(listed) = request.pointer_mut("/input/listedHistory") {
+        *listed = serde_json::json!([]);
+    }
+    if let Some(input) = request
+        .get_mut("input")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        input.insert("historyLeftOut".to_owned(), true.into());
+    }
     Ok(Some(Diagnostic {
         code: "run-history-left-out".to_owned(),
         message: "the run history does not fit the audit request, so this audit names no \
-                  recorded failure; its findings are otherwise complete"
+                  recorded failure and calls no criterion healthy"
             .to_owned(),
         context: BTreeMap::from([("limit_bytes".to_owned(), limit.to_string())]),
     }))
@@ -659,7 +846,7 @@ fn source_state(coverage: &serde_json::Value, repo: &str) -> Result<SourceState,
     let tests: Vec<CoverageMatrixBinder> = list(coverage, "source_symbols")?;
     let unread: Vec<UnreadableSource> = list(coverage, "unreadable_sources")?;
     let mut state = SourceState::scanned(&matrix, &tests, &unread);
-    state.set_root(std::path::Path::new(repo));
+    state.set_root(Path::new(repo));
     for obligation in list::<serde_json::Value>(coverage, "obligations")? {
         let cases = obligation.get("target_ids").and_then(|ids| ids.as_array());
         let cases = cases.into_iter().flatten().filter_map(|id| id.as_str());
@@ -1055,8 +1242,8 @@ pub fn list<T: serde::de::DeserializeOwned>(
         .map_err(|error| format!("core response {name} is malformed: {error}"))
 }
 
-/// The recorded failures that have no effect. An open violation of a monitoring
-/// session has one, so it is not among them (FR-032-AC-52).
+/// The rows of the recorded failures. An open violation of a monitoring session is
+/// listed with the sessions, so it is not among them (FR-032-AC-52).
 #[implements("FR-032-AC-27", "FR-032-AC-52")]
 fn failure_rows(
     report: &serde_json::Value,
@@ -1184,7 +1371,7 @@ fn render_text(
     }
     if !listed.is_empty() {
         lines.push(String::new());
-        lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
+        lines.push("Recorded failures:".to_owned());
         lines.append(&mut listed);
     }
     if !unbacked.is_empty() {
@@ -1381,7 +1568,7 @@ mod tests {
         assert_eq!(codes, ["run-history-left-out"]);
         assert_eq!(json["recordedFailuresOmitted"], "run-history-left-out");
         assert!(json.get("recordedFailures").is_none());
-        let audit_note = "\n\nRecorded failures (no effect on findings or exit code):\n\
+        let audit_note = "\n\nRecorded failures:\n\
              - not listed: the run history does not fit the audit request (run-history-left-out)";
         assert!(text.ends_with(audit_note), "{text}");
         assert_eq!(matrix["recorded_failures_omitted"], "run-history-left-out");

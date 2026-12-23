@@ -25,7 +25,7 @@ use super::AuditInput;
 /// entry without a path matches every other one while the history names one file at most
 /// for the name. Failures are ordered by instant and then outcome, so neither the order
 /// of the input nor two spellings of one instant changes the answer.
-#[implements("FR-032-AC-24", "FR-032-AC-25", "FR-032-AC-26")]
+#[implements("FR-032-AC-24", "FR-032-AC-25", "FR-032-AC-26", "FR-032-AC-61")]
 pub(super) fn standing(input: &AuditInput) -> Vec<RecordedFailure> {
     let join = ObligationJoin::new(&input.obligations, &[], &SourceState::default());
     let history = input.run_history.as_ref().unwrap_or(&input.runs);
@@ -69,19 +69,41 @@ pub(super) fn standing(input: &AuditInput) -> Vec<RecordedFailure> {
         }
         let failure = (at, entry.outcome, run.timestamp.as_str());
         for obligation in join.obligations_of(entry) {
-            let last = standing.entry((obligation, symbol)).or_insert(failure);
+            let (last, _) = standing
+                .entry((obligation, symbol))
+                .or_insert((failure, false));
             *last = (*last).max(failure);
+        }
+    }
+    // A failure that stands keeps its effect, whatever is only listed beside it.
+    for run in &input.listed_history {
+        let at = parse_timestamp(&run.timestamp);
+        for entry in &run.entries {
+            let failure = (at, entry.outcome, run.timestamp.as_str());
+            for obligation in join.obligations_of(entry) {
+                let (last, _) = standing
+                    .entry((obligation, (&run.suite, &entry.symbol)))
+                    .or_insert((failure, true));
+                *last = (*last).max(failure);
+            }
         }
     }
     standing
         .into_iter()
         .map(
-            |((obligation, (suite, symbol)), (_, outcome, timestamp))| RecordedFailure {
-                obligation: obligation.to_owned(),
-                suite: suite.as_str().to_owned(),
-                symbol: symbol.as_str().to_owned(),
-                outcome: outcome.as_str().to_owned(),
-                timestamp: timestamp.to_owned(),
+            |((obligation, (suite, symbol)), ((_, outcome, timestamp), is_listed_only))| {
+                RecordedFailure {
+                    obligation: obligation.to_owned(),
+                    suite: suite.as_str().to_owned(),
+                    symbol: symbol.as_str().to_owned(),
+                    outcome: outcome.as_str().to_owned(),
+                    timestamp: timestamp.to_owned(),
+                    no_longer_in_source: input
+                        .gone_tests
+                        .iter()
+                        .any(|test| test.suite == *suite && test.symbol == *symbol),
+                    is_listed_only,
+                }
             },
         )
         .collect()

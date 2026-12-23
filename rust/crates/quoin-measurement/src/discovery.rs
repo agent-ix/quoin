@@ -72,7 +72,8 @@ where
         let Some(block) = frontmatter(&text) else {
             continue;
         };
-        let value = quoin_yaml::from_str(block)?;
+        let value = quoin_yaml::from_frontmatter(block)
+            .map_err(|error| MeasurementError::yaml(&path, &error))?;
         if value.get("type").and_then(Value::as_str) != Some(kind) {
             continue;
         }
@@ -98,7 +99,29 @@ pub(crate) fn required<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
 )]
 #[cfg(test)]
 mod tests {
-    use super::frontmatter;
+    use super::{documents, frontmatter};
+    use crate::error::MeasurementErrorCode;
+    use crate::source::MemoryMeasurement;
+    use ix_trace_rs::trace;
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-7")]
+    #[test]
+    fn a_repeated_key_names_the_document_and_its_line() {
+        // The document is of another kind, and nobody reads the key.
+        let source = MemoryMeasurement::new().with_document(
+            "spec/assurance/a.md",
+            "---\r\ntype: Other\r\nx:\r\n  y: 1\r\n  y: 2\r\n---\r\n",
+        );
+        let error = documents(&source, "MeasurementPlan", |_, _, _| Ok(()))
+            .expect_err("a repeated key is refused");
+        assert_eq!(error.code(), MeasurementErrorCode::Yaml);
+        assert_eq!(
+            error.to_string(),
+            "QM-YAML: spec/assurance/a.md: the key \"y\" is given twice in one mapping, \
+             on line 4 and again on line 5"
+        );
+    }
 
     #[test]
     fn a_block_must_open_on_the_first_line() {

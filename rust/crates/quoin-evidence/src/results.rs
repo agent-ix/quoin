@@ -102,6 +102,17 @@ impl Own<'_> {
     }
 }
 
+/// Where the test of a recorded failure is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedTest {
+    /// Still where the result named it, or nobody can tell.
+    Held,
+    /// Not in the file that the result named; a test of the name is in another one.
+    Left,
+    /// No file holds a test of the name.
+    Gone,
+}
+
 impl SourceState {
     /// The file of the repository that a result of `test` means by `path`, or `path`.
     #[implements("FR-030-AC-59", "FR-030-AC-65")]
@@ -176,6 +187,44 @@ impl SourceState {
     pub fn path_of(&self, entry: &RunEntry) -> Option<String> {
         let path = entry.path.as_deref()?;
         Some(self.file_of(entry.symbol.as_str(), path).into_owned())
+    }
+
+    /// State on each result whose test this source holds, in the file that it names,
+    /// the criteria whose tag the test carries.
+    #[implements("FR-030-AC-68")]
+    pub(crate) fn mark_found(&self, entries: &mut [RunEntry]) {
+        for entry in entries {
+            let test = entry.symbol.as_str();
+            let path = self.path_of(entry);
+            let holds = |files: &Files| {
+                path.as_ref()
+                    .is_none_or(|path| files.contains_key(path.as_str()))
+            };
+            if !self.is_walked || !self.tests.get(test).is_some_and(holds) {
+                continue;
+            }
+            let tagged = self
+                .carriers
+                .iter()
+                .filter(|(_, carriers)| carriers.get(test).is_some_and(holds));
+            entry.found_in_source = Some(tagged.map(|(id, _)| id.clone()).collect());
+        }
+    }
+
+    /// Where the test of a failure is now, `path` being its file in the repository.
+    /// While a file cannot be read, the test counts as held.
+    #[implements("FR-032-AC-61")]
+    #[must_use]
+    pub fn failed_test(&self, test: &str, path: Option<&str>) -> FailedTest {
+        if !self.unread.is_empty() {
+            return FailedTest::Held;
+        }
+        let files = self.tests.get(test);
+        match path {
+            _ if files.is_none() => FailedTest::Gone,
+            Some(path) if !files.is_some_and(|files| files.contains_key(path)) => FailedTest::Left,
+            _ => FailedTest::Held,
+        }
     }
 
     /// Whether the result names the criterion or a test case of its row.
