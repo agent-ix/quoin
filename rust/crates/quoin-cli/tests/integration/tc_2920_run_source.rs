@@ -627,9 +627,11 @@ fn a_folder_above_the_repository_option_that_was_replaced_is_noticed() {
     let run = repo.path("mono/pkg/spec/evidence/runs/SUITE-1/2026-12-22T00~3A00~3A01Z.json");
     let run: Value = serde_json::from_slice(&fs::read(run).unwrap()).unwrap();
     let source = &run["source"];
-    let expected = json!({ "src/core": "changed-after-results" });
+    // Everything that was covered is below the folder.
+    let changed = "changed-after-results";
+    let expected = json!({ "spec/FR-001.md": changed, "src/core": changed, "tests/a.rs": changed });
     assert_eq!(source["unstated"], expected, "{source}");
-    assert!(source["objects"]["src/core"].is_null(), "{source}");
+    assert_eq!(source["objects"], json!({}), "{source}");
 }
 
 #[trace("FR-296-AC-7")]
