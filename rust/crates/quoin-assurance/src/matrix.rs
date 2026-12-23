@@ -86,6 +86,9 @@ pub struct MatrixRunEntry {
     pub symbol: String,
     /// What the producer said.
     pub outcome: Outcome,
+    /// The file that the producer named, when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl From<&RetainedRun> for MatrixRun {
@@ -103,6 +106,7 @@ impl From<&RetainedRun> for MatrixRun {
                 .map(|entry| MatrixRunEntry {
                     symbol: entry.symbol.as_str().to_owned(),
                     outcome: entry.outcome,
+                    path: entry.path.clone(),
                 })
                 .collect(),
         }
@@ -114,8 +118,9 @@ impl From<&RetainedRun> for MatrixRun {
 /// The store is append-only, so sending every run with every entry would grow
 /// without bound against the 16 MiB request ceiling. FR-196 reads, per binding,
 /// the newest run holding a bound entry and the bound entries of that run, so
-/// this keeps exactly those runs, and in each only the entries whose symbol a
-/// binding of its suite names.
+/// this keeps exactly those runs, and in each only the results that belong to a
+/// binding of its suite (FR-030-AC-55).
+#[implements("FR-115-AC-33")]
 #[must_use]
 pub fn bounded_runs(bindings: &[Binding], retained: &[RetainedRun]) -> Vec<MatrixRun> {
     let runs: Vec<MatrixRun> = retained.iter().map(MatrixRun::from).collect();
@@ -123,23 +128,17 @@ pub fn bounded_runs(bindings: &[Binding], retained: &[RetainedRun]) -> Vec<Matri
         .iter()
         .filter_map(|binding| newest_bound_run(binding, &runs))
         .collect();
-    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for binding in bindings {
-        named
-            .entry(binding.suite.as_str())
-            .or_default()
-            .extend(binding.symbols.iter().map(quoin_evidence::SymbolId::as_str));
-    }
     runs.iter()
         .enumerate()
         .filter(|(index, _)| selected.contains(index))
         .map(|(_, run)| {
-            let symbols = named.get(run.suite.as_str());
+            let of_suite = bindings.iter().filter(|it| it.suite.as_str() == run.suite);
+            let of_suite: Vec<&Binding> = of_suite.collect();
             MatrixRun {
                 entries: run
                     .entries
                     .iter()
-                    .filter(|entry| symbols.is_some_and(|set| set.contains(entry.symbol.as_str())))
+                    .filter(|entry| of_suite.iter().any(|binding| is_bound(binding, entry)))
                     .cloned()
                     .collect(),
                 ..run.clone()
@@ -945,10 +944,7 @@ fn selected_run(binding: &Binding, runs: &[MatrixRun]) -> Option<RunIdentity> {
 }
 
 fn is_bound(binding: &Binding, entry: &MatrixRunEntry) -> bool {
-    binding
-        .symbols
-        .iter()
-        .any(|symbol| symbol.as_str() == entry.symbol)
+    binding.holds(&entry.symbol, entry.path.as_deref(), entry.outcome)
 }
 
 /// The index of the newest run of the binding's suite that holds an entry the

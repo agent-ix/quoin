@@ -396,12 +396,7 @@ impl SymbolTally {
     /// skipped or never reported counts for nothing.
     fn add(&mut self, binding: &Binding, run: &RunRecord) {
         for symbol in &binding.symbols {
-            let outcome = run
-                .entries
-                .iter()
-                .find(|entry| entry.symbol.as_str() == symbol.as_str())
-                .map(|entry| entry.outcome);
-            match outcome {
+            match binding.outcome(symbol, run) {
                 Some(Outcome::Pass) => self.passed = true,
                 Some(Outcome::Fail | Outcome::Error) => self.failed = true,
                 Some(Outcome::Skip) | None => {}

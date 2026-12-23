@@ -1136,6 +1136,7 @@ fn unbacked(symbol: &str, reason: UnbackedReason) -> UnbackedTest {
         failed: false,
         skipped: false,
         unread: String::new(),
+        candidates: String::new(),
     }
 }
 

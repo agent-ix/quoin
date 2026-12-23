@@ -14,7 +14,9 @@ use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_evidence::SymbolId;
 pub use quoin_evidence::mock_inspection::same_test_symbol;
-use quoin_evidence::types::{Binding, MockInjection, RunRecord, SuiteUninspected, UninspectedTest};
+use quoin_evidence::types::{
+    Binding, MockInjection, RunEntry, RunRecord, SuiteUninspected, UninspectedTest,
+};
 use quoin_finding_types::UnevaluatedCheck;
 use quoin_quire_types::Obligation;
 
@@ -194,13 +196,19 @@ pub fn mocked_bindings<'a>(
         return Vec::new();
     }
 
-    let is_of = |symbol: &SymbolId, injection: &MockInjection| {
-        let is_result = || {
-            let run = runs.get(injection.suite.as_str());
-            let mut results = run.iter().flat_map(|run| &run.entries);
-            results.any(|entry| entry.symbol == injection.symbol)
+    let is_of = |binding: &Binding, symbol: &SymbolId, injection: &MockInjection| {
+        let run = runs.get(injection.suite.as_str());
+        let results = || {
+            let results = run.iter().flat_map(|run| &run.entries);
+            results.filter(|entry| entry.symbol == injection.symbol)
         };
-        *symbol == injection.symbol
+        let is_result = || results().next().is_some();
+        // A stand-in in the file of a result that is another test's is that test's.
+        let path = injection.path.as_deref();
+        let mut in_file = results().filter(|it| path.is_some() && it.path.as_deref() == path);
+        let is_held = |it: &RunEntry| binding.holds(symbol.as_str(), path, it.outcome);
+        let is_other = in_file.clone().next().is_some() && !in_file.any(is_held);
+        (*symbol == injection.symbol && !is_other)
             || (same_test_symbol(symbol.as_str(), injection.symbol.as_str()) && !is_result())
     };
     let mut found = Vec::new();
@@ -212,7 +220,7 @@ pub fn mocked_bindings<'a>(
                     && binding
                         .symbols
                         .iter()
-                        .any(|symbol| is_of(symbol, injection))
+                        .any(|symbol| is_of(binding, symbol, injection))
             })
             .find(|injection| {
                 injection

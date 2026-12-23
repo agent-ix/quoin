@@ -94,7 +94,7 @@ pub fn record_run<S: EvidenceSource + ?Sized>(
 
 /// Record one suite run and use Quire's coverage binders to resolve source symbols.
 ///
-/// An unpathed qualified name that appears in multiple files is reported as
+/// An entry that does not say which of several tests of its name ran is reported as
 /// ambiguous and does not bind through the symbol join. Explicit trace ids are
 /// processed independently and continue to bind.
 /// Each bound test gets its origin from `state`, and the suite's bindings lose
@@ -134,6 +134,29 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
     record_run_inner(source, request, obligations, &[], state, Some(projection))
 }
 
+/// `entries` with the repository path of each file that they name, for a run of `suite`
+/// at `timestamp`. A run that the store holds as it was written keeps its paths, so
+/// recording it again is no change.
+///
+/// # Errors
+///
+/// [`EvidenceError::StoreIo`] when the store cannot be read.
+#[implements("FR-030-AC-57", "FR-033-AC-18")]
+pub fn entries_with_files<S: EvidenceSource + ?Sized>(
+    source: &S,
+    (suite, timestamp): (&SuiteId, &str),
+    entries: Vec<RunEntry>,
+    modules: &BTreeMap<usize, String>,
+    state: &SourceState,
+) -> Result<Vec<RunEntry>, EvidenceError> {
+    let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
+    let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(&text).ok());
+    if stored.is_some_and(|run| run.entries == entries) {
+        return Ok(entries);
+    }
+    Ok(state.with_files(entries, modules))
+}
+
 #[implements("FR-030-AC-46")]
 fn record_run_inner<S: EvidenceSource + ?Sized>(
     source: &mut S,
@@ -166,12 +189,12 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         mut discharged,
         unmatched,
         ambiguous,
-    } = discharge_entries(&request.entries, obligations, coverage_matrix);
+    } = discharge_entries(&request.entries, obligations, coverage_matrix, state);
     // A policy analysis asks several questions about one criterion, and one
     // that is not answered leaves the criterion open (FR-276-AC-20).
     if let Some(projection) = projection {
         let open = open_questions(projection)?;
-        let left_open = discharge_entries(&open, obligations, coverage_matrix).discharged;
+        let left_open = discharge_entries(&open, obligations, coverage_matrix, state).discharged;
         discharged.retain(|id, _| !left_open.contains_key(id));
     }
 
@@ -194,10 +217,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // whose own file is unread stays too.
     if !is_replay && latest_run(source, &run.suite, &mut Vec::new())?.as_ref() == Some(&run) {
         let is_undecided = |test: &UnbackedTest| {
-            test.reason == UnbackedReason::SourceUnreadable || !state.is_complete(&test.obligation)
+            matches!(
+                test.reason,
+                UnbackedReason::SourceUnreadable | UnbackedReason::SeveralTests
+            ) || !state.is_complete(&test.obligation)
         };
         let run = std::slice::from_ref(&run);
-        bindings = count_keeping(bindings, run, state, is_undecided).bindings;
+        bindings = count_keeping(bindings, run, state, is_undecided);
     }
     let mut bound = Vec::new();
 
@@ -256,7 +282,7 @@ struct Discharge<'a> {
     discharged: BTreeMap<&'a str, Vec<SymbolId>>,
     /// Trace ids no obligation answers to.
     unmatched: BTreeSet<String>,
-    /// Unpathed symbols the coverage matrix places in more than one file.
+    /// Symbols whose result does not say which of several tests of the name ran.
     ambiguous: BTreeSet<String>,
 }
 
@@ -266,19 +292,20 @@ fn discharge_entries<'a>(
     entries: &[RunEntry],
     obligations: &'a [Obligation],
     coverage_matrix: &'a [CoverageMatrixRequirement],
+    state: &SourceState,
 ) -> Discharge<'a> {
-    let join = ObligationJoin::new(obligations, coverage_matrix);
+    let join = ObligationJoin::new(obligations, coverage_matrix, state);
     let mut discharged: BTreeMap<&str, Vec<SymbolId>> = BTreeMap::new();
     let mut unmatched: BTreeSet<String> = BTreeSet::new();
     let mut ambiguous: BTreeSet<String> = BTreeSet::new();
 
     for entry in entries {
         if entry.outcome == Outcome::Pass {
-            if let Some(ids) = join.by_symbol(entry) {
-                for id in ids {
-                    discharged.entry(id).or_default().push(entry.symbol.clone());
-                }
-            } else {
+            let named = join.by_symbol(entry);
+            for id in named.own {
+                discharged.entry(id).or_default().push(entry.symbol.clone());
+            }
+            if !named.open.is_empty() {
                 ambiguous.insert(entry.symbol.as_str().to_owned());
             }
         }

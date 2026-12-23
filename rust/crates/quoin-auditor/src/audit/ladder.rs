@@ -344,13 +344,9 @@ fn vacuous_run(obligation: &Obligation, paired: &[Paired<'_>]) -> Option<Finding
     for (binding, run) in paired {
         bound_symbols += binding.symbols.len();
         for symbol in &binding.symbols {
-            let entry = run
-                .entries
-                .iter()
-                .find(|entry| entry.symbol.as_str() == symbol.as_str());
             // A symbol the run never reported is vacuous in the strongest
             // sense: the binding names evidence the suite did not produce.
-            if entry.is_none_or(|entry| entry.outcome == Outcome::Skip) {
+            if matches!(binding.outcome(symbol, run), None | Some(Outcome::Skip)) {
                 vacuous.push(format!("{suite}:{symbol}", suite = binding.suite));
             }
         }

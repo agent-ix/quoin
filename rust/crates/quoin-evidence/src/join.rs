@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::implements;
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
 
+use crate::origin::SourceState;
+use crate::results::Claim;
 use crate::types::RunEntry;
 
 /// Today's obligations, indexed by the three things an entry can name.
@@ -26,16 +28,31 @@ pub struct ObligationJoin<'a> {
     /// obligation, so this resolves it rather than re-parsing the table
     /// (agent-ix/quoin#144).
     targets: BTreeMap<&'a str, Vec<&'a str>>,
-    /// Qualified test name → the file and criterion of each current binder.
-    symbols: BTreeMap<&'a str, Vec<(&'a str, &'a str)>>,
+    /// Qualified test name → the criteria whose own tag a test of that name carries.
+    symbols: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    /// The same for tests that carry the id of a test case in the criterion's row.
+    cases: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    /// Every test of the source, tagged or not.
+    source: SourceState,
+}
+
+/// The obligations that an entry speaks to by its test's name and file.
+#[derive(Debug, Default)]
+pub(crate) struct Named<'a> {
+    /// Those whose tag the test carries.
+    pub(crate) own: Vec<&'a str>,
+    /// Those for which the entry does not say which test of the name ran.
+    pub(crate) open: Vec<&'a str>,
 }
 
 impl<'a> ObligationJoin<'a> {
-    /// Index `obligations` and the coverage matrix's binders.
+    /// Index `obligations` and the coverage matrix's binders. `source` holds the tests
+    /// that the same coverage run found.
     #[must_use]
     pub fn new(
         obligations: &'a [Obligation],
         coverage_matrix: &'a [CoverageMatrixRequirement],
+        source: &SourceState,
     ) -> Self {
         let ids: BTreeSet<&str> = obligations.iter().map(|o| o.id.as_str()).collect();
         let mut targets: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -50,19 +67,27 @@ impl<'a> ObligationJoin<'a> {
                 }
             }
         }
-        let mut symbols: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+        let mut source = source.clone();
+        let mut symbols: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let mut cases: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for criterion in coverage_matrix.iter().flat_map(|entry| &entry.criteria) {
             for binder in &criterion.binders {
-                symbols
-                    .entry(&binder.qualified_name)
-                    .or_default()
-                    .push((&binder.path, &criterion.id));
+                let at = (binder.line, binder.column);
+                source.know_carrier(&criterion.id, &binder.path, &binder.qualified_name, at);
+                let named = symbols.entry(&binder.qualified_name).or_default();
+                named.insert(&criterion.id);
+            }
+            for binder in criterion.test_case_binders.iter().flatten() {
+                let named = cases.entry(&binder.qualified_name).or_default();
+                named.insert(&criterion.id);
             }
         }
         Self {
             ids,
             targets,
             symbols,
+            cases,
+            source,
         }
     }
 
@@ -75,34 +100,49 @@ impl<'a> ObligationJoin<'a> {
         )
     }
 
-    /// The obligations whose binder is the entry's symbol, or `None` when the
-    /// entry has no path and the symbol exists in more than one file.
-    pub(crate) fn by_symbol(&self, entry: &RunEntry) -> Option<Vec<&'a str>> {
-        let binders = self
-            .symbols
-            .get(entry.symbol.as_str())
-            .map_or(&[][..], Vec::as_slice);
-        let files: BTreeSet<&str> = binders.iter().map(|(path, _)| *path).collect();
-        if entry.path.is_none() && files.len() > 1 {
-            return None;
+    fn stated(&self, entry: &RunEntry) -> BTreeSet<&'a str> {
+        let named = entry.trace_ids.iter().flatten();
+        named.flat_map(|id| self.by_trace_id(id)).collect()
+    }
+
+    /// The obligations whose tag the entry's test carries, by its name and its file.
+    #[implements("FR-030-AC-18")]
+    pub(crate) fn by_symbol(&self, entry: &RunEntry) -> Named<'a> {
+        let mut named = Named::default();
+        let Some(criteria) = self.symbols.get(entry.symbol.as_str()) else {
+            return named;
+        };
+        let stated = self.stated(entry);
+        for id in criteria.iter().filter_map(|id| self.ids.get(id).copied()) {
+            match self.source.claim(id, entry) {
+                Claim::Own => named.own.push(id),
+                Claim::Open if !stated.contains(id) => named.open.push(id),
+                Claim::Open | Claim::None => {}
+            }
         }
-        Some(
-            binders
-                .iter()
-                .filter(|(path, _)| entry.path.as_deref().is_none_or(|own| own == *path))
-                .filter_map(|(_, id)| self.ids.get(id).copied())
-                .collect(),
-        )
+        named
+    }
+
+    /// The obligations of which the entry's test carries only the id of a test case,
+    /// when the entry states no id. Such an entry binds nothing.
+    #[implements("FR-030-AC-58")]
+    #[must_use]
+    pub fn by_case_tag(&self, entry: &RunEntry) -> Vec<&'a str> {
+        let test = entry.symbol.as_str();
+        let own = self.symbols.get(test);
+        let is_own = |id: &str| own.is_some_and(|own| own.contains(id));
+        let states = entry.trace_ids.iter().flatten().next().is_some();
+        let cases = self.cases.get(test).filter(|_| !states);
+        let cases = cases.into_iter().flatten().filter(|id| !is_own(id));
+        cases.filter_map(|id| self.ids.get(id).copied()).collect()
     }
 
     /// Every obligation the entry speaks to.
     #[implements("FR-032-AC-29")]
     #[must_use]
     pub fn obligations_of(&self, entry: &RunEntry) -> BTreeSet<&'a str> {
-        let named = entry.trace_ids.iter().flatten();
+        let mut named = self.stated(entry);
+        named.extend(self.by_symbol(entry).own);
         named
-            .flat_map(|id| self.by_trace_id(id))
-            .chain(self.by_symbol(entry).unwrap_or_default())
-            .collect()
     }
 }

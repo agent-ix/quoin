@@ -5,9 +5,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
+use super::{Outcome, RunEntry, RunRecord};
 use crate::ids::{ObligationId, SuiteId, SymbolId};
+use crate::results::NO_FILE;
 
 /// Separation facts carried by one evidence relationship.
 ///
@@ -88,12 +91,73 @@ pub struct Binding {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub origins: BTreeMap<SymbolId, SymbolOrigin>,
     /// The source files, relative to the project root, in which the last recording
-    /// found each symbol.
+    /// found each symbol. In a counted binding they are the files whose results are the
+    /// symbol's, and [`Binding::holds`] reads them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<SymbolId, BTreeSet<String>>,
     /// Separation facts, for profile-selected independence checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<EvidenceLineage>,
+}
+
+impl Binding {
+    /// Whether a result of `symbol` with this path belongs to the binding.
+    ///
+    /// The one question every reader of a counted binding asks. A test of the same
+    /// name in another file is another test.
+    #[implements("FR-030-AC-55")]
+    #[must_use]
+    pub fn holds(&self, symbol: &str, path: Option<&str>, outcome: Outcome) -> bool {
+        let Some(symbol) = self.symbols.iter().find(|own| own.as_str() == symbol) else {
+            return false;
+        };
+        let Some(files) = self.files.get(symbol) else {
+            return true;
+        };
+        let is_failure = matches!(outcome, Outcome::Fail | Outcome::Error);
+        path.map_or_else(
+            || is_failure || !files.contains(NO_FILE),
+            |path| files.contains(path),
+        )
+    }
+
+    /// The results of `symbol` in `run` that belong to the binding.
+    ///
+    /// When a result without a path states the obligation, one that does not is another
+    /// test's, and only its failure is kept.
+    pub fn results<'r>(
+        &self,
+        symbol: &SymbolId,
+        run: &'r RunRecord,
+    ) -> impl Iterator<Item = &'r RunEntry> {
+        let named = run.entries.iter().filter(move |it| it.symbol == *symbol);
+        let states = |it: &RunEntry| {
+            let mut ids = it.trace_ids.iter().flatten();
+            ids.any(|id| id == self.obligation.as_str())
+        };
+        let is_stated = named.clone().any(|it| it.path.is_none() && states(it));
+        named.filter(move |it| {
+            let is_failure = matches!(it.outcome, Outcome::Fail | Outcome::Error);
+            let is_other = is_stated && it.path.is_none() && !is_failure && !states(it);
+            !is_other && self.holds(it.symbol.as_str(), it.path.as_deref(), it.outcome)
+        })
+    }
+
+    /// What `symbol` did in `run`, whatever the order of its results: an error before a
+    /// failure, before a pass, before a skip. `None` when it has no result.
+    ///
+    /// A binding without files does not tell namesakes apart, so a pass does not hide
+    /// that a result of another file was skipped.
+    #[must_use]
+    pub fn outcome(&self, symbol: &SymbolId, run: &RunRecord) -> Option<Outcome> {
+        let results: Vec<&RunEntry> = self.results(symbol, run).collect();
+        let has = |outcome| results.iter().any(|entry| entry.outcome == outcome);
+        let paths: BTreeSet<Option<&str>> = results.iter().map(|it| it.path.as_deref()).collect();
+        let is_unclear = !self.files.contains_key(symbol) && paths.len() > 1 && has(Outcome::Skip);
+        let order = [Outcome::Error, Outcome::Fail, Outcome::Pass, Outcome::Skip];
+        let mut order = order.into_iter();
+        order.find(|outcome| has(*outcome) && !(is_unclear && *outcome == Outcome::Pass))
+    }
 }
 
 /// The unified binding graph.

@@ -481,14 +481,18 @@ of its row. The files of the bound test are those of the first line that names o
    test moved;
 3. the files that a result names and that hold no test of the name, or are unread;
 4. the stored files that still hold the test: the run has no result of it;
-5. every file that a result names.
+5. every file that a result names, unless the store holds files for a test that once
+   carried the tag. None of them holds the test any more then, and the tag did not move:
+   the bound test is no longer in the source, and the results are another test's.
 
-A path in a result is relative to the repository. An absolute path below the repository
+A path in a result is relative to the repository. One that matches a file as written
+means that file; otherwise `\` counts as `/`, and `.` and `..` are resolved first. A path
+with `..` that still matches no file that holds the name is no former file of the test. An absolute path below the repository
 root counts as the path below it. Any other absolute path, from another checkout or a CI
 machine, counts as the one file that holds a test of the name and whose full repository
 path it ends with, at a folder boundary; it names no file of the repository when several
-fit. `quoin evidence record` stores the file so found. A relative path is taken as
-written, so one that starts in a subfolder names another file.
+fit. `quoin evidence record` stores the file so found. A relative path from a subfolder
+is no path of the repository, so it names no file.
 
 A result with a path that is none of these files is another test's, with one exception:
 a **failure** counts against the bound test in every file that is stored with it and in
@@ -623,10 +627,12 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-59 | A failure of a test of the name in a file stored with the binding, or in a file that holds the tagged test today, gives `stale-evidence` although another test of the criterion passes: after the test moved with its tag, after its tag was removed, and beside an untagged test of the name in the same file. | Test |
 | FR-030-AC-60 | A result without a path is ambiguous while an unread file contains the name of its test, or cannot be read at all, although only one test of the name was found. An unread file without the name changes nothing. | Test |
 | FR-030-AC-61 | A pass of the bound test's own file counts beside an ambiguous pass or skip, and does not hide an ambiguous failure. A result without a path that states the criterion by a trace id belongs to it. For a name that the source does not hold, only results without a trace id of the criterion are ambiguous when some passed and some were skipped. A binding stored without files takes the result of the file that holds the tagged test today. | Test |
+| FR-030-AC-62 | When no stored file of a test that carried the tag holds it any more, and only an untagged test of the name in another file has a result, the bound test is withdrawn as `test-removed`: it is not healthy, and a failure of the other test is not blamed on it. | Test |
+| FR-030-AC-63 | `./tests/b.rs`, `tests\b.rs` and `tests/x/../b.rs` name `tests/b.rs`. No spelling of the path of a namesake makes its result one of the tagged test; a path with `..` that matches no file is ambiguous when several tests have the name. | Test |
 
 > **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a
 > passing test in another file stood in for a skipped, failed or missing bound test.
-> "Which result belongs to a bound test" and FR-030-AC-55 to FR-030-AC-61 are new.
+> "Which result belongs to a bound test" and FR-030-AC-55 to FR-030-AC-63 are new.
 > FR-030-AC-18 counts untagged tests too: a passing result without a path was joined to
 > the only tagged test of its name although another test had passed.
 

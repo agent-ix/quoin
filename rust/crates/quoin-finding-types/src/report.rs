@@ -67,6 +67,9 @@ pub enum UnbackedReason {
     AbsentWhenRecorded,
     /// The test may be in a source file that could not be read.
     SourceUnreadable,
+    /// Several tests have, or may have, the name, and the results do not say which one
+    /// ran.
+    SeveralTests,
 }
 
 impl UnbackedReason {
@@ -86,6 +89,7 @@ impl UnbackedReason {
             Self::SourceUnreadable => {
                 "the test was not found and an unread file may hold it or the criterion's tag"
             }
+            Self::SeveralTests => "the results do not say which test of this name ran",
         }
     }
 }
@@ -112,6 +116,10 @@ pub struct UnbackedTest {
     /// [`UnbackedReason::SourceUnreadable`]: at most ten, then the number left.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unread: String,
+    /// The files that hold, or may hold, a test of the name, for
+    /// [`UnbackedReason::SeveralTests`]: at most ten, then the number left.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub candidates: String,
 }
 
 impl UnbackedTest {
@@ -135,6 +143,11 @@ impl std::fmt::Display for UnbackedTest {
             " ({}); make each file readable, or exclude one that holds neither",
             self.unread
         );
+        let candidates = format!(
+            " ({}); record the run again with the file of each result, relative to the \
+             repository, or give each test the criterion's tag or a name of its own",
+            self.candidates
+        );
         // A new pass settles what the store does not know. It says nothing about a
         // test that is withdrawn.
         let remedy = match self.reason {
@@ -150,6 +163,7 @@ impl std::fmt::Display for UnbackedTest {
                 "; record a run without it, or give it the tag and a name that is in the source"
             }
             UnbackedReason::SourceUnreadable => &unread,
+            UnbackedReason::SeveralTests => &candidates,
             _ => "",
         };
         let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());
