@@ -139,6 +139,8 @@ the same content. A path is relative to `--repo` and has no `/` at its end.
 - A result file that was copied from another checkout looks like one of this checkout.
   The caller has to say `--imported`.
 - A test that a tool reports under a name that is not in the source has no file here.
+- The end of the run is the time of the file that is recorded. When a step converts the
+  results of the tool, an edit between the run and that step is not seen.
 - An ignored file can influence a test and is not in any id.
 
 ## Acceptance Criteria
