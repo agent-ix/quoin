@@ -373,8 +373,9 @@ fn wrong_time(record: &OperationalEvidenceRecord) -> Option<String> {
     .find(|time| instant(time).is_some_and(|at| at > latest))?;
     Some(format!(
         "its time \"{time}\" is more than 5 minutes after \"{pulled_at}\", when it was pulled \
-         from its source system; what to do: check both times, and import the evidence again from \
-         its source system"
+         from its source system; what to do: check both times, import the evidence from its source \
+         system as a new record with another id, and then remove this record from \
+         spec/evidence/operational"
     ))
 }
 

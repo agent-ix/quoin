@@ -382,8 +382,8 @@ the same control said `unavailable`. `observation.rs` compares the records of on
 service, environment and subject, and every line about the state of a control names all
 four and the time (FR-060-AC-18 to AC-28). A record that says it was observed after it was
 pulled has a wrong time, so it makes no claim and replaces no other record (FR-060-AC-32).
-Only a newer record with confirmed raw evidence replaces an outage, an unknown state or a
-failed exercise (FR-060-AC-34).
+Only a newer record with confirmed raw evidence replaces an outage, an unknown state or
+an exercise that did not succeed within its clock (FR-060-AC-34).
 
 `operational.ts:174-230` let an exercise discharge an obligation that was completed after the
 record was pulled. `discharge.rs` refuses it with a reason, after all retained checks
