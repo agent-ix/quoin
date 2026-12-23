@@ -52,6 +52,20 @@ pub struct Table {
     pub rows: Vec<Vec<String>>,
 }
 
+/// One entry of the frontmatter `relationships`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Link {
+    /// The target exactly as written: a bare id, or
+    /// `ix://<owner>/<repository>/<id>`. The owner and the repository are to be
+    /// compared without regard to ASCII case.
+    pub target: String,
+    /// The last `/`-segment of the target. It alone does not identify a record:
+    /// another repository can hold the same id.
+    pub id: String,
+    /// The edge type, `references` where the entry states none.
+    pub kind: String,
+}
+
 /// One document below the scope.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
@@ -64,8 +78,12 @@ pub struct Document {
     /// The whole frontmatter mapping.
     pub frontmatter: Map<String, Value>,
     /// The edges the frontmatter `relationships` declare, as the engine reads
-    /// them: target id and edge type, sorted and distinct. Links in the body
-    /// are not edges here.
+    /// them: the last part of the target and the edge type, sorted and
+    /// distinct. Links in the body are not edges here.
+    ///
+    /// That last part does not identify a record: a link to another repository
+    /// has the same one as a link to the local record with this id.
+    /// [`Document::links`] gives the whole target.
     pub edges: Vec<(String, String)>,
     /// The first table of each level-2 section, by section heading.
     pub tables: BTreeMap<String, Table>,
@@ -79,6 +97,15 @@ pub struct Document {
 }
 
 impl Document {
+    /// The links the frontmatter `relationships` declare, sorted and distinct
+    /// by the target as written. An entry without a text target is left out, as
+    /// in [`Document::edges`].
+    #[must_use]
+    #[implements("FR-029-AC-27")]
+    pub fn links(&self) -> Vec<Link> {
+        links(&self.frontmatter)
+    }
+
     /// The software safety class this document records, exactly as written, in
     /// its frontmatter field `software_safety_class` (the field the engine maps
     /// to the record key `softwareSafetyClass`, spec-artifacts-iso FR-009).
@@ -372,25 +399,40 @@ fn opens_a_fence(path: &Path) -> bool {
     })
 }
 
-/// The `(target id, edge type)` pairs of the frontmatter `relationships`, read
-/// as the engine reads them: the target is the last `/`-segment of an `ix://`
-/// URI or a bare id, and an entry with no `type` is a `references` edge.
-fn relationships(frontmatter: &Map<String, Value>) -> Vec<(String, String)> {
-    let mut edges: Vec<(String, String)> = frontmatter
+/// The entries of the frontmatter `relationships`, read as the engine reads
+/// them: the id is the last `/`-segment of an `ix://` URI or a bare id, and an
+/// entry with no `type` is a `references` edge.
+fn links(frontmatter: &Map<String, Value>) -> Vec<Link> {
+    let mut links: Vec<Link> = frontmatter
         .get("relationships")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|entry| {
             let target = entry.get("target")?.as_str()?;
-            let target = target.strip_prefix("ix://").unwrap_or(target);
-            let id = target.rsplit('/').next().unwrap_or(target);
+            let path = target.strip_prefix("ix://").unwrap_or(target);
+            let id = path.rsplit('/').next().unwrap_or(path);
             let kind = entry
                 .get("type")
                 .and_then(Value::as_str)
                 .unwrap_or("references");
-            Some((id.to_owned(), kind.to_owned()))
+            Some(Link {
+                target: target.to_owned(),
+                id: id.to_owned(),
+                kind: kind.to_owned(),
+            })
         })
+        .collect();
+    links.sort();
+    links.dedup();
+    links
+}
+
+/// The `(target id, edge type)` pairs of [`links`].
+fn relationships(frontmatter: &Map<String, Value>) -> Vec<(String, String)> {
+    let mut edges: Vec<(String, String)> = links(frontmatter)
+        .into_iter()
+        .map(|link| (link.id, link.kind))
         .collect();
     edges.sort();
     edges.dedup();

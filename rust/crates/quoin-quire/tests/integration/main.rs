@@ -24,4 +24,5 @@ mod tc_fr116_select_targets;
 mod tc_fr122_architecture_record_sections;
 mod tc_fr123_business_record_sections;
 mod tc_nfr012_skew_diagnostic;
+mod tc_record_links;
 mod volume;
