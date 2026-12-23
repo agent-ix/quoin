@@ -92,18 +92,28 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 - If the record would make a claim with confirmed raw evidence, a gap SHALL say that no claim
   is made about the control. A record that makes no claim in any case, such as one with the
   status `unknown` or `unavailable`, SHALL NOT get this gap.
-- For each file without that digest, a gap SHALL name the record, the file, the digest in
-  the record and the digest of the file. It SHALL say `none` for a digest that does not
-  exist, SHALL give the reason in plain words, and SHALL say in a few words what the user can
-  do. A file that the record names twice counts as one file. The reasons are:
-  - The file has another digest.
+- For each file without that digest, a gap SHALL name the record, the file and the digest in
+  the record, or `none` if the record holds none. It SHALL give the reason in plain words,
+  and SHALL say in a few words what the user can do. A file that the record names twice
+  counts as one file. The reasons are:
+  - The file has another digest. If it is the only file of the record, the gap SHALL also
+    state the digest of the file.
   - The file is absent, the path is no file, the file cannot be read, or its path or link
-    leaves the evidence store. Evidence that is kept elsewhere is absent. The gap SHALL NOT
-    contain the path of the repository on the host.
+    leaves the evidence store. Evidence that is kept elsewhere is absent. The gap SHALL
+    state `none` as the digest of the file, and SHALL NOT contain the path of the repository
+    on the host.
   - The record holds no digest, so the evidence cannot be compared. This is every
     version-1 record, and a version-2 record without `source`.
-  - The record names several files, and one digest cannot cover files that differ. The gap
-    SHALL NOT read as if the file were damaged.
+  - The record names several files, and one digest cannot cover files that differ. Each file
+    without the digest gets its own gap, which SHALL give this reason, so that it does not
+    read as if the file were damaged.
+- No gap SHALL advise the user to record the digest of a file that is already kept, or to
+  write a new record for such a file. That would turn a changed file into confirmed evidence.
+  If the record holds no digest, or names several files, the gap SHALL give only the advice
+  to import the evidence again from its source system, as a version-2 record with one
+  raw-evidence file, and SHALL NOT state the digest that the kept file has now.
+- A claim shows that the file has the digest in the record. Quoin cannot tell whether the
+  file was changed before its digest was recorded.
 - If a record names no raw evidence, a gap SHALL say so.
 - These gaps SHALL appear for every record, also for one that makes no claim. They SHALL
   NOT remove counterevidence, a declared gap or an unknown state, and SHALL NOT refuse the
@@ -124,15 +134,16 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
-| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-16 state when the raw evidence allows a claim. | Test |
+| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim. | Test |
 | FR-060-AC-9 | The shared operational evidence projection and its library views contain no aggregate trust, confidence, or quality score. | Test |
 | FR-060-AC-10 | The shared operational evidence projection is deterministic across equivalent inputs. Its library Markdown and JSON views carry the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
 | FR-060-AC-12 | A version-2 record whose only raw-evidence file has the record's `source.digest`, sha256 or sha512, keeps its claim, and the report adds no gap. | Test |
-| FR-060-AC-13 | After a change of the raw-evidence file, its deletion, or a record digest of 64 zeros, the report makes no claim from the record. A gap names the record, the file, the digest in the record and the digest of the file, or `none` for an absent file. This holds for the repository report and the portfolio, and in Markdown and JSON where they show operational entries. | Test |
+| FR-060-AC-13 | After a change of the only raw-evidence file of a record, its deletion, or a record digest of 64 zeros, the report makes no claim from the record. A gap names the record, the file, the digest in the record and the digest of the file, or `none` for an absent file. This holds for the repository report and the portfolio, and in Markdown and JSON where they show operational entries. | Test |
 | FR-060-AC-14 | A record without a digest, a record with several raw-evidence files of which one lacks the digest, a file outside the evidence store, a file that exists and cannot be read, a directory at the path of the file, and a record that names no raw evidence give no claim, and a gap states the reason. The report is still built, and no gap contains the path of the repository on the host. | Test |
 | FR-060-AC-15 | Unconfirmed raw evidence removes no counterevidence, declared gap or unknown state, and the other records of the report keep their claims. | Test |
 | FR-060-AC-16 | A record that names several raw-evidence files keeps its claim when every file has the record's digest: the same path twice, or a file and its exact copy. If one file differs, the record gives no claim, and only that file gets a gap. | Test |
+| FR-060-AC-17 | For a record without a digest, and for a file that differs in a record with several files, the gap advises only to import the evidence again from its source system, as a version-2 record with one raw-evidence file. The operational entry does not contain the digest that the kept file has now. | Test |
 
 ## Constraints
 
