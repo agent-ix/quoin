@@ -392,6 +392,28 @@ mod tests {
         assert_eq!(split_frontmatter("---\n\n---\nbody"), Some(("", "body")));
     }
 
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-7")]
+    #[test]
+    fn a_repeated_key_names_the_document_and_its_line() {
+        let source = DocumentSource {
+            path: "spec/FR-001.md".to_owned(),
+            raw: "---\nid: FR-001\nquality: security\nquality: speed\n---\nbody\n".to_owned(),
+        };
+        let read = frontmatter_from_sources(&[source], &[]);
+        assert!(read.documents.is_empty(), "{:?}", read.documents);
+        assert_eq!(
+            read.unreadable
+                .iter()
+                .map(|entry| (entry.path.as_str(), entry.reason.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(
+                "spec/FR-001.md",
+                "the key \"quality\" is given twice in one mapping, on line 3 and again on line 4"
+            )]
+        );
+    }
+
     #[trace("FR-037")]
     #[test]
     fn tc_378_234_scalar_and_list_claim_forms_both_read() {

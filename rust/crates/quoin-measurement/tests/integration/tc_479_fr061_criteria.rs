@@ -34,7 +34,7 @@ use crate::release_evidence;
 
 use census::rust_files;
 use ix_trace_rs::trace;
-use release_evidence::{JOBS, PAIR, PREFIX, RUN, WORKFLOW, write_repository};
+use release_evidence::{JOBS, PAIR, PREFIX, RUN, WORKFLOW, workflow_text, write_repository};
 
 use std::path::{Path, PathBuf};
 
@@ -284,6 +284,15 @@ fn export_refusal_cases() -> Vec<RefusalCase> {
                 .unwrap();
             }),
             "workflow.jobs must be an object",
+        ),
+        (
+            "a workflow that gives a key twice",
+            Box::new(|root| {
+                let mut workflow = workflow_text();
+                workflow.push_str("jobs: {}\n");
+                std::fs::write(github_actions(root).join(WORKFLOW), workflow).unwrap();
+            }),
+            "github-actions/synthetic-release-workflow.yml: the key \"jobs\" is given twice in one mapping, on line 4 and again on line 14",
         ),
         (
             "a workflow that does not declare the accepted event",

@@ -205,7 +205,7 @@ fn scalar_to_value(scalar: &Scalar<'_>) -> Value {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::{YamlError, from_str, from_str_without_aliases};
+    use super::{YamlError, from_str, from_str_bounded, from_str_without_aliases};
     use ix_trace_rs::trace;
     use serde_json::json;
 
@@ -253,6 +253,139 @@ mod tests {
             from_str("1: v\ntrue: w\nnull: x\n").expect("well-formed"),
             json!({"1": "v", "true": "w", "null": "x"})
         );
+    }
+
+    fn refusal(yaml: &str) -> String {
+        match from_str(yaml) {
+            Ok(value) => panic!("{yaml:?} was read as {value}"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    fn repeated(key: &str, first: usize, again: usize) -> String {
+        format!(
+            "the key {key:?} is given twice in one mapping, on line {first} and again on line {again}"
+        )
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-1")]
+    #[test]
+    fn tc_2808_001_a_repeated_key_is_refused_at_every_depth() {
+        for (yaml, key, first, again) in [
+            ("a: 1\nb: 2\na: 3\n", "a", 1, 3),
+            // The same value twice is a repeated key too.
+            ("a: 1\na: 1\n", "a", 1, 2),
+            ("top:\n  a: 1\n  b: {c: 1}\n  a: 3\n", "a", 2, 4),
+            (
+                "list:\n  - a: 1\n  - b: 1\n    c: [x, y]\n    b: 2\n",
+                "b",
+                3,
+                5,
+            ),
+            ("- - a: 1\n    a: 2\n", "a", 1, 2),
+            ("top: {a: 1, b: 2,\n  a: 3}\n", "a", 1, 2),
+            ("top: {a: 1, a: 2}\n", "a", 1, 1),
+            ("base: &b\n  a: 1\n  a: 2\nuse: *b\n", "a", 2, 3),
+            // After a nested mapping the outer keys are still known.
+            ("a:\n  x: 1\nb:\n  x: 2\na: 3\n", "a", 1, 5),
+            ("a: []\nb: [{x: 1}]\na: 3\n", "a", 1, 3),
+            // In a mapping that is itself a key.
+            ("? {a: 1, a: 2}\n: v\n", "a", 1, 1),
+        ] {
+            assert_eq!(refusal(yaml), repeated(key, first, again), "{yaml:?}");
+        }
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-2")]
+    #[test]
+    fn tc_2808_002_keys_that_give_one_json_key_are_the_same_key() {
+        for (yaml, key) in [
+            ("1: a\n\"1\": b\n", "1"),
+            ("0x1: a\n1: b\n", "1"),
+            ("true: a\n\"true\": b\n", "true"),
+            ("~: a\nnull: b\n", "null"),
+            ("a: 1\n'a': 2\n", "a"),
+            ("&k a: 1\n*k : 2\n", "a"),
+            ("!mine a: 1\na: 2\n", "a"),
+        ] {
+            assert_eq!(refusal(yaml), repeated(key, 1, 2), "{yaml:?}");
+        }
+        // The anchor is on a value, and its alias is the key.
+        assert_eq!(refusal("x: &k a\na: 1\n*k : 2\n"), repeated("a", 2, 3));
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-3")]
+    #[test]
+    fn tc_2808_003_the_merge_key_is_an_ordinary_key() {
+        assert_eq!(
+            from_str("base: &b {a: 1}\nuse:\n  <<: *b\n  a: 2\n").expect("one merge key"),
+            json!({"base": {"a": 1}, "use": {"<<": {"a": 1}, "a": 2}})
+        );
+        assert_eq!(
+            refusal("b: &b {a: 1}\nc: &c {d: 1}\nuse:\n  <<: *b\n  <<: *c\n"),
+            repeated("<<", 4, 5)
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-4")]
+    #[test]
+    fn tc_2808_004_one_key_in_different_mappings_is_not_repeated() {
+        assert_eq!(
+            from_str(
+                "a:\n  a: a\n  b: [a, a]\nb:\n  - a: 1\n  - a: 2\nc: &m {a: 3}\nd: *m\ne: *m\n"
+            )
+            .expect("every key once"),
+            json!({
+                "a": {"a": "a", "b": ["a", "a"]},
+                "b": [{"a": 1}, {"a": 2}],
+                "c": {"a": 3},
+                "d": {"a": 3},
+                "e": {"a": 3},
+            })
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-5")]
+    #[test]
+    fn tc_2808_005_the_bounded_readers_refuse_a_repeated_key_too() {
+        let read = |result: Result<serde_json::Value, YamlError>| match result {
+            Ok(value) => format!("read as {value}"),
+            Err(error) => error.to_string(),
+        };
+        assert_eq!(
+            read(from_str_without_aliases("a: 1\na: 2\n")),
+            repeated("a", 1, 2)
+        );
+        assert_eq!(
+            read(from_str_bounded("a: {b: 1, b: 2}\n", 2)),
+            repeated("b", 1, 1)
+        );
+        assert_eq!(
+            read(from_str_without_aliases("a: &x 1\na: 2\nb: *x\n")),
+            "YAML aliases are not accepted in this file"
+        );
+        assert_eq!(
+            read(from_str_bounded("a: 1\na: [[1]]\n", 2)),
+            "YAML nesting exceeds 2"
+        );
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-6")]
+    #[test]
+    fn tc_2808_006_a_key_that_does_not_fit_its_tag_is_refused() {
+        for yaml in ["!!int x: 1\nb: 2\n", "a: {!!int x: 1}\n"] {
+            assert_eq!(
+                refusal(yaml),
+                "an unresolvable scalar used as a mapping key",
+                "{yaml:?}"
+            );
+        }
     }
 
     /// Provenance: PLAT-1536
