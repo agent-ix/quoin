@@ -509,7 +509,7 @@ fn ensure_defaults_repairs_an_incomparable_installed_ref() {
 }
 
 /// The install may be a person's choice, so only removing it moves it to the commit.
-#[trace("FR-212-AC-13")]
+#[trace("FR-212-AC-15")]
 #[test]
 fn ensure_defaults_leaves_an_install_that_a_commit_pin_cannot_be_compared_with() {
     let h = home();

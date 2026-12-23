@@ -377,8 +377,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-30 | The text of `quoin matrix` shows `bound by <suite> (run <timestamp>)` with the timestamp of the newest run that holds a counted test, without a verdict on its age and without a revision; a binding without such a run shows the suite only. | Test |
 | FR-115-AC-31 | The detail text of a criterion names suite, test and reason of every stored test that is withdrawn, not evaluated or kept only because it failed, also when the criterion is `bound`. The JSON output has no member for them: the summary of an `undischarged` finding names a withdrawn test, and `unevaluated` holds `test-origin`. | Test |
 | FR-115-AC-32 | Each criterion of `quoin matrix --json` has the member `test_case_binders`: the tests that carry the id of a test case which the criterion's row names (FR-030-AC-50), in the shape of `binders`, and an empty list when there is none. `matrix.build` copies the member verbatim and omits it when its input does not have it. `binders` and `static_status` do not depend on it. | Test |
-| FR-115-AC-33 | `matrix.build` puts each mark of its `implements` input under the requirement whose id, or one of whose criteria, the mark names, in the order the Outputs section states, and leaves out a mark that names neither. The text lists one line for each id and file with the symbols of that file. Without a mark, the JSON has no `implements` member and the text has no `Code:` list. The criteria are the same with and without marks. | Test |
-| FR-115-AC-34 | Over a module that declares the C and C++ `implements` comment forms of `spec-artifacts-process`, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
+| FR-115-AC-36 | `matrix.build` puts each mark of its `implements` input under the requirement whose id, or one of whose criteria, the mark names, in the order the Outputs section states, and leaves out a mark that names neither. The text lists one line for each id and file with the symbols of that file. Without a mark, the JSON has no `implements` member and the text has no `Code:` list. The criteria are the same with and without marks. | Test |
+| FR-115-AC-37 | Over a module that declares the C and C++ `implements` comment forms of `spec-artifacts-process`, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
 
 ## Dependencies
 
@@ -396,7 +396,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   [FR-167](ix://agent-ix/dossier/FR-167), which projects
   `evidence_detail.findings`, `cause` included, into `open_findings`.
 
-> **CR note (PLAT-2832, 2026-12-22):** FR-115-AC-33 and FR-115-AC-34 are new: the
+> **CR note (PLAT-2832, 2026-12-22):** FR-115-AC-36 and FR-115-AC-37 are new: the
 > matrix names the code of a requirement. Before, it named tests only, in every
 > language.
 

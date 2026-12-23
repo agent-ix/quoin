@@ -499,7 +499,7 @@ fn matrix_binder(source: &quoin_quire::model::CoverageMatrixBinder) -> CoverageM
     }
 }
 
-#[implements("FR-115-AC-33")]
+#[implements("FR-115-AC-36")]
 fn implements_record(source: &quoin_quire::model::ImplementsRecord) -> ImplementsRecord {
     ImplementsRecord {
         path: source.path.clone(),

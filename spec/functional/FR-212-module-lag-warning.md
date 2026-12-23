@@ -81,7 +81,7 @@ newer than, the release the running CLI pins.
 | FR-212-AC-6 | `quoin catalog validate` prints the warnings and exits zero when the catalog is valid                                                                        | Test         |
 | FR-212-AC-7 | When the lag check fails after the catalog loads, the check yields a warning diagnostic in place of the lag warnings and does not change the exit status of `quoin catalog validate` | Test         |
 | FR-212-AC-8 | `quoin module ensure-defaults` updates an installed default module whose ref is older than or incomparable with its pin, leaves an at-pin or newer semantic release untouched, and a second call performs no further resolution. | Test |
-| FR-212-AC-13 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module remove <name> && quoin module ensure-defaults`. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
+| FR-212-AC-15 | When the pin is a commit id and the installed module has another ref or none, `quoin module ensure-defaults` resolves nothing for it, leaves it installed, exits zero and prints one warning. The warning names the module, the installed ref, the pinned commit and `quoin module remove <name> && quoin module ensure-defaults`. `quoin module doctor` prints the same warning. After that command the module is at the pinned commit and there is no warning. | Test |
 
 ## Dependencies
 

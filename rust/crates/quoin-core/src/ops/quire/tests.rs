@@ -362,7 +362,7 @@ fn design_matrix_preserves_errors_alongside_valid_sibling_entries() {
 
 /// The marks on production code cross in the engine's own spelling, and no mark
 /// leaves no member.
-#[trace("FR-115-AC-33")]
+#[trace("FR-115-AC-36")]
 #[test]
 fn design_matrix_carries_the_marks_on_production_code() {
     let marks = vec![quoin_quire::model::ImplementsRecord {

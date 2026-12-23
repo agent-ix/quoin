@@ -114,7 +114,7 @@ pub(crate) fn lag_diagnostics_or_warning(
     })
 }
 
-#[implements("FR-212-AC-1", "FR-212-AC-13")]
+#[implements("FR-212-AC-1", "FR-212-AC-15")]
 fn lag_warnings(
     manifest: &quoin_modules::MarketplaceManifest,
     registry: &quoin_modules::ModuleRegistry,
@@ -356,7 +356,7 @@ fn remove(arguments: &ArgMatches) -> Result<Response, String> {
     render(response, |_| Ok(format!("removed {name}")))
 }
 
-#[implements("FR-212-AC-8", "FR-212-AC-13")]
+#[implements("FR-212-AC-8", "FR-212-AC-15")]
 fn ensure_defaults() -> Result<Response, String> {
     let mut ensured = invoke(
         "modules.ensure_defaults",
@@ -593,7 +593,7 @@ mod tests {
         }
     }
 
-    #[trace("FR-212-AC-13")]
+    #[trace("FR-212-AC-15")]
     #[test]
     fn a_module_at_another_ref_than_its_commit_pin_gets_the_command_that_moves_it() {
         let commit = "a".repeat(40);

@@ -51,7 +51,7 @@ fn release(tag: &str) -> Option<Version> {
 /// A module that is not installed, or whose pin is neither a semantic version nor
 /// a commit id, is not reported.
 #[must_use]
-#[implements("FR-212-AC-13")]
+#[implements("FR-212-AC-15")]
 pub fn lagging_modules(
     manifest: &MarketplaceManifest,
     registry: &ModuleRegistry,
@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    #[trace("FR-212-AC-13")]
+    #[trace("FR-212-AC-15")]
     fn a_commit_pin_reports_every_other_installed_ref() {
         let pin = "a".repeat(40);
         let other = "b".repeat(40);

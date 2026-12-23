@@ -695,7 +695,7 @@ fn mark(trace_id: &str, path: &str, symbol: &str) -> Value {
 
 /// Marks in no order, one of them for a criterion that does not exist and one for
 /// another requirement.
-#[trace("FR-115-AC-33")]
+#[trace("FR-115-AC-36")]
 #[test]
 fn marks_name_the_code_of_a_requirement_and_of_its_criteria() {
     let ids = ["FR-001-AC-2", "FR-001-AC-1", "FR-002-AC-1"];

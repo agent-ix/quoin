@@ -108,7 +108,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
 }
 
 /// One line for each id and file, with the marked symbols of that file.
-#[implements("FR-115-AC-33")]
+#[implements("FR-115-AC-36")]
 fn code_list(marks: &[ImplementsRecord]) -> String {
     if marks.is_empty() {
         return String::new();

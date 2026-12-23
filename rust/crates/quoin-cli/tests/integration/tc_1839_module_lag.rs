@@ -114,7 +114,7 @@ fn doctor_warns_for_an_older_module_summarises_and_exits_zero() {
 
 /// Covers each default module whose pin is a commit now.
 #[test]
-#[trace("FR-212-AC-13")]
+#[trace("FR-212-AC-15")]
 fn an_install_that_a_commit_pin_left_behind_is_named_with_the_command_to_move_it() {
     let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
     for entry in manifest.enabled_entries() {

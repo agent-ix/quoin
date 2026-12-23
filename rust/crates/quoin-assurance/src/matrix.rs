@@ -762,7 +762,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
 
 /// The marks that name the requirement `id`, then those that name each of its
 /// criteria, taken out of `marks` so that a repeated criterion id lists them once.
-#[implements("FR-115-AC-33")]
+#[implements("FR-115-AC-36")]
 fn code_of(
     id: &str,
     criteria: &[MatrixCriterion],

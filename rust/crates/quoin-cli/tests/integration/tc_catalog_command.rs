@@ -260,7 +260,7 @@ fn tc_1822_clean_home_default_modules_pass_catalog_validation() {
 
 /// What the guide shows works on a default install: a marked C function and C++
 /// method are the code of the requirement, a comment that mentions the id is not.
-#[trace("FR-115-AC-34")]
+#[trace("FR-115-AC-37")]
 #[test]
 fn the_default_modules_name_marked_c_and_cpp_code() {
     let scratch = tempfile::tempdir().expect("clean-home fixture is created");
