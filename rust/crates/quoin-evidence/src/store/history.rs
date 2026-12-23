@@ -20,14 +20,14 @@ use crate::types::{Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
 /// (FR-032-AC-25) on the paths as the runs store them.
 pub(super) struct Endings<'a, At> {
     /// The latest pass per path of each symbol, with the position of its run.
-    pub passes: BTreeMap<&'a SymbolId, BTreeMap<Option<&'a str>, (At, usize)>>,
+    pub(super) passes: BTreeMap<&'a SymbolId, BTreeMap<Option<&'a str>, (At, usize)>>,
     /// The latest run that names each file of a symbol.
-    pub files: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
+    pub(super) files: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
 }
 
 impl<'a, At: Ord + Copy> Endings<'a, At> {
     /// Over `runs`, each with its instant, the oldest first.
-    pub fn of(runs: impl Iterator<Item = (At, &'a RunRecord)>) -> Self {
+    pub(super) fn of(runs: impl Iterator<Item = (At, &'a RunRecord)>) -> Self {
         let mut found = Self {
             passes: BTreeMap::new(),
             files: BTreeMap::new(),
@@ -51,7 +51,7 @@ impl<'a, At: Ord + Copy> Endings<'a, At> {
     /// The position of the run of the latest pass that ends `failure` of the instant
     /// `at`: a strictly later pass of the symbol, at the same path when both entries
     /// carry one, and without a path while the runs name at most one file for it.
-    pub fn ending(&self, at: At, failure: &RunEntry) -> Option<usize> {
+    pub(super) fn ending(&self, at: At, failure: &RunEntry) -> Option<usize> {
         let own = failure.path.as_deref();
         let is_one_file = self
             .files
@@ -69,7 +69,7 @@ impl<'a, At: Ord + Copy> Endings<'a, At> {
     }
 
     /// The runs of the latest passes of `symbol` after the instant `at`, one per path.
-    pub fn passes_after(&self, at: At, symbol: &SymbolId) -> impl Iterator<Item = usize> {
+    pub(super) fn passes_after(&self, at: At, symbol: &SymbolId) -> impl Iterator<Item = usize> {
         let paths = self.passes.get(symbol).into_iter().flatten();
         paths
             .filter(move |(_, (pass, _))| *pass > at)

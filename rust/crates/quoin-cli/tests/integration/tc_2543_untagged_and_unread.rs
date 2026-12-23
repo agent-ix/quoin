@@ -25,12 +25,29 @@ const WORKS_PASSED: (&str, &str, Option<&str>) = ("works", "pass", None);
 
 /// Record `SUITE-1` at `second`, no result naming a criterion.
 fn run(fixture: &Fixture, second: u32, results: &[(&str, &str, Option<&str>)]) {
+    run_naming(fixture, second, results, &[]);
+}
+
+/// The same with every result naming the criterion.
+fn run_with_id(fixture: &Fixture, second: u32, results: &[(&str, &str, Option<&str>)]) {
+    run_naming(fixture, second, results, &["FR-001-AC-1"]);
+}
+
+fn run_naming(
+    fixture: &Fixture,
+    second: u32,
+    results: &[(&str, &str, Option<&str>)],
+    ids: &[&str],
+) {
     let entries: Vec<Value> = results
         .iter()
         .map(|(symbol, outcome, path)| {
             let mut entry = json!({"symbol": symbol, "outcome": outcome});
             if let Some(path) = path {
                 entry["path"] = json!(path);
+            }
+            if !ids.is_empty() {
+                entry["traceIds"] = json!(ids);
             }
             entry
         })
@@ -145,14 +162,14 @@ fn a_later_pass_ends_the_failure_of_a_test_that_left_its_file() {
         let fixture = Fixture::new();
         source(&fixture, &format!("{WORKS}{OTHER}"));
         let works = ("works", "pass", a);
-        run(&fixture, 1, &[works, ("other", "fail", a)]);
+        run_with_id(&fixture, 1, &[works, ("other", "fail", a)]);
         if passed_before_it_left {
-            run(&fixture, 2, &[works, ("other", "pass", a)]);
+            run_with_id(&fixture, 2, &[works, ("other", "pass", a)]);
         }
         source(&fixture, WORKS);
         write(&fixture, "tests/b.rs", OTHER);
         write(&fixture, "tests/c.rs", OTHER);
-        run(
+        run_with_id(
             &fixture,
             3,
             &[works, ("other", "pass", b), ("other", "pass", c)],

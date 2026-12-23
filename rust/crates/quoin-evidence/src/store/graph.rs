@@ -51,6 +51,13 @@ fn refuse_unknown_form(path: &str, text: &str) -> Result<(), EvidenceError> {
         "commit",
         "affirmations",
     ];
+    const LINEAGE: [&str; 5] = [
+        "actor",
+        "implementationToolchain",
+        "technique",
+        "dataSource",
+        "reviewPath",
+    ];
     // A file that is no object is refused by the reader that follows.
     let Ok(file) = serde_json::from_str::<serde_json::Value>(text) else {
         return Ok(());
@@ -77,13 +84,6 @@ fn refuse_unknown_form(path: &str, text: &str) -> Result<(), EvidenceError> {
         .into_iter()
         .flatten()
         .filter_map(serde_json::Value::as_object);
-    const LINEAGE: [&str; 5] = [
-        "actor",
-        "implementationToolchain",
-        "technique",
-        "dataSource",
-        "reviewPath",
-    ];
     let inside = bindings
         .clone()
         .flat_map(serde_json::Map::keys)
