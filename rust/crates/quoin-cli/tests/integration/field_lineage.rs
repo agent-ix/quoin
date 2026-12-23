@@ -1546,10 +1546,7 @@ fn field_lineage_names_a_control_whose_protects_cannot_be_read() {
     let trace_of = |source| lineage(&corpus_with(source, true), &bound_request()).expect("trace");
     let whole = trace_of(access_fixture(Coverage::Complete));
     assert_eq!(whole.status, ReportStatus::Complete);
-    assert_eq!(
-        whole.controls[&addr("MODEL-LINK")],
-        [addr("MODEL-CONTROL")]
-    );
+    assert_eq!(whole.controls[&addr("MODEL-LINK")], [addr("MODEL-CONTROL")]);
 
     for (before, after, place) in [
         (
