@@ -61,6 +61,7 @@ dropped part can be the one that would have failed a check.
 | FR-291-AC-6 | A key that does not fit its tag is refused, and the keys after it are not read as values. A sequence or mapping as a key is refused, written in place and through an alias. | Test |
 | FR-291-AC-7 | A repeated key in the frontmatter of a bundle document, of a measurement plan in the repository, of an earlier revision of a plan and in the workflow file of a release record gives an error with the path of the file and the line in the file. | Test |
 | FR-291-AC-8 | `quoin catalog list` exits non-zero for a module whose manifest repeats a key, prints no catalog and names the manifest. | Test |
+| FR-291-AC-9 | `quoin evidence record` exits non-zero for a licence policy that repeats a key, records nothing and names the policy file, the key and both lines. | Test |
 
 ## Dependencies
 
