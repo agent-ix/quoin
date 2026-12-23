@@ -51,6 +51,39 @@ fn facts(report: &Value, step: &str, pointer: &str) -> Vec<Value> {
         .collect()
 }
 
+/// Whether the stand-in is queried once, and only after the last approval.
+fn uses_stand_in_once_after_approvals(report: &Value) -> bool {
+    let steps: Vec<_> = report["observations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["step"].as_str().unwrap())
+        .collect();
+    let first_use = steps.iter().position(|step| *step == "stand_in_trace");
+    let last_approval = steps.iter().rposition(|step| *step == "receipt_decision");
+    let uses = steps.iter().filter(|step| **step == "stand_in_trace");
+    uses.count() == 1 && last_approval.is_some() && last_approval < first_use
+}
+
+#[trace("IT-007-SC-01")]
+#[test]
+fn a_use_of_the_stand_in_before_the_last_approval_is_found() {
+    let (approval, used) = ("receipt_decision", "stand_in_trace");
+    for (steps, expected) in [
+        (vec![approval, approval, used], true),
+        (vec![used, approval, used], false),
+        (vec![approval, used, approval], false),
+        (vec![approval, used, used], false),
+        (vec![approval], false),
+        (vec![used], false),
+    ] {
+        let observations: Vec<_> = steps.iter().map(|step| json!({"step": step})).collect();
+        let report = json!({"observations": observations});
+        let result = uses_stand_in_once_after_approvals(&report);
+        assert_eq!(result, expected, "{steps:?}");
+    }
+}
+
 fn assert_case(report: &Value, id: &str) {
     assert_eq!(report["case_id"], id);
     assert_eq!(report["actual_result"], "passed", "{}", report["failure"]);
@@ -70,6 +103,7 @@ pub(in crate::customer_journey) fn assert_first_value(report: &Value) {
         "own_sample",
         "own_sample",
         "no_client_review",
+        "other_report",
         "reviewer_not_named",
         "review_not_dated",
         "review_not_dated",
@@ -91,15 +125,13 @@ pub(in crate::customer_journey) fn assert_first_value(report: &Value) {
     assert_eq!(recorded["criterion"], "FR-001-AC-1");
     assert_eq!(recorded["report_sha256"].as_str().unwrap().len(), 64);
 
-    // The stand-in is used only after the approvals.
-    let observations = report["observations"].as_array().unwrap();
-    let position = |step: &str| observations.iter().rposition(|item| item["step"] == step);
-    assert!(position("receipt_decision").unwrap() < position("stand_in_trace").unwrap());
+    assert!(uses_stand_in_once_after_approvals(report));
 }
 
 /// Assert the retained report of `REG11-CLOSEOUT-01`.
 pub(in crate::customer_journey) fn assert_closeout(report: &Value) {
     assert_case(report, "REG11-CLOSEOUT-01");
+    assert!(uses_stand_in_once_after_approvals(report));
     let decisions = facts(report, "evaluation_decision", "/input/decision");
     let refusals = facts(report, "evaluation_decision", "/refusal");
     for decision in Decision::ALL {

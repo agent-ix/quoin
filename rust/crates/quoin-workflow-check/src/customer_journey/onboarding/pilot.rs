@@ -192,14 +192,15 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
     try_first_value(case, criterion, basis, None, refusal)?;
     try_first_value(case, criterion, basis, Some(&review), refusal)?;
 
-    let made = produce(case, tools, Repository::Sample)?;
+    let sample = produce(case, tools, Repository::Sample)?;
+    let sample_review = pilot.review(&sample);
     let basis = Basis::Report {
         repository: Repository::Sample,
-        sha256: &made,
+        sha256: &sample,
     };
     let refusal = Some(Refusal::OwnSample);
     try_first_value(case, criterion, basis, None, refusal)?;
-    try_first_value(case, criterion, basis, Some(&pilot.review(&made)), refusal)?;
+    try_first_value(case, criterion, basis, Some(&sample_review), refusal)?;
 
     let made = produce_after_approvals(case, tools)?;
     let basis = Basis::Report {
@@ -207,6 +208,14 @@ fn establish(case: &mut Case<'_>, tools: &Tools, pilot: &Pilot) -> CaseResult<Fi
         sha256: &made,
     };
     try_first_value(case, criterion, basis, None, Some(Refusal::NoClientReview))?;
+    case.check(
+        Product::Suite,
+        "sample_differs",
+        "a review of our sample names other files than one of the stand-in",
+        sample != made,
+    )?;
+    let refusal = Some(Refusal::OtherReport);
+    try_first_value(case, criterion, basis, Some(&sample_review), refusal)?;
     let incomplete: [(Change, Refusal); 7] = [
         (|it| it.reviewer.clear(), Refusal::ReviewerNotNamed),
         (|it| it.date.clear(), Refusal::ReviewNotDated),
