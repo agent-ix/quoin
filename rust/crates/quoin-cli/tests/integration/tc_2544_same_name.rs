@@ -521,15 +521,15 @@ fn the_matrix_counts_no_outcome_of_a_namesake() {
 #[trace("FR-030-AC-57")]
 #[test]
 fn a_recording_without_a_result_of_the_bound_test_removes_nothing() {
-    for between in [&[("pass", B, false)][..], NO_FILE] {
+    for (between, files) in [
+        (&[("pass", B, false)][..], json!(["tests/a.rs"])),
+        (NO_FILE, json!(["?", "tests/a.rs"])),
+    ] {
         let fixture = play(&case("", &[], "", ""), between);
         let path = fixture.repo.path().join("spec/evidence/bindings.json");
         let stored: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         assert_eq!(stored["bindings"][0]["symbols"], json!(["works"]));
-        assert_eq!(
-            stored["bindings"][0]["files"],
-            json!({"works": ["tests/a.rs"]})
-        );
+        assert_eq!(stored["bindings"][0]["files"], json!({"works": files}));
         record(&fixture, 3, BOTH);
         let (audit, strict, ..) = read(&fixture);
         assert_eq!((&audit["healthy"], strict), (&json!([ID]), Some(0)));
@@ -1034,6 +1034,8 @@ fn a_test_bound_by_a_trace_id_does_not_live_on_in_a_namesake() {
         Some(NO_FILE),
         Some(&[("pass", B, false), ("pass", None, false)]),
         Some(&[("fail", B, false)]),
+        // Its old result once more, recorded as a new run.
+        Some(first),
         None,
     ] {
         let fixture = Fixture::new();
@@ -1048,7 +1050,9 @@ fn a_test_bound_by_a_trace_id_does_not_live_on_in_a_namesake() {
         fs::remove_file(tests.join("a.rs")).unwrap();
         let (audit, strict, _, text) = read(&fixture);
         assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)), "{text}");
-        assert!(text.contains(GONE), "{second:?}: {text}");
+        if second != Some(first) {
+            assert!(text.contains(GONE), "{second:?}: {text}");
+        }
         if let Some(second) = second {
             record(&fixture, 3, second);
             let (audit, strict, _, text) = read(&fixture);
@@ -1056,26 +1060,27 @@ fn a_test_bound_by_a_trace_id_does_not_live_on_in_a_namesake() {
             assert_eq!(audit["findings"][0]["kind"], "undischarged", "{text}");
         }
     }
-    check_later(&[
-        Later {
-            name: "the test moved, and its result states the criterion",
-            before: [UNTAGGED, "", ""],
-            first: &[("pass", A, true)],
-            after: ["", "", UNTAGGED],
-            second: &[("pass", Some("tests/c.rs"), true)],
-            status: "bound",
-            detail: BOUND,
-        },
-        Later {
-            name: "the file moved after the last recording",
-            before: [UNTAGGED, "", ""],
-            first: &[("pass", A, true)],
-            after: ["", "", UNTAGGED],
-            second: &[("pass", A, true)],
-            status: "bound",
-            detail: BOUND,
-        },
-    ]);
+    check_later(&[Later {
+        name: "the test moved, and its result states the criterion",
+        before: [UNTAGGED, "", ""],
+        first: &[("pass", A, true)],
+        after: ["", "", UNTAGGED],
+        second: &[("pass", Some("tests/c.rs"), true)],
+        status: "bound",
+        detail: BOUND,
+    }]);
+    // The file moved after the last recording.
+    let fixture = Fixture::new();
+    let tests = fixture.repo.path().join("tests");
+    fs::write(tests.join("a.rs"), UNTAGGED).unwrap();
+    record(&fixture, 1, &[("pass", A, true)]);
+    fs::rename(tests.join("a.rs"), tests.join("c.rs")).unwrap();
+    let (audit, strict, _, text) = read(&fixture);
+    assert_eq!(
+        (&audit["healthy"], strict),
+        (&json!([ID]), Some(0)),
+        "{text}"
+    );
 }
 
 /// A file of the repository that a result names is that file, also when Quire lists no
@@ -1119,8 +1124,8 @@ fn a_named_file_of_the_repository_is_not_the_file_of_the_bound_test() {
             first: ONE,
             after: [TAGGED, "", ""],
             second: &[("pass", Some("generated/works.rs"), false)],
-            status: "bound",
-            detail: BOUND,
+            status: "undischarged",
+            detail: NOT_SAID_IN_A,
         },
     ]);
     // `svc/tests/a.rs` holds the unlisted test, and the path ends with both files.
@@ -1235,6 +1240,22 @@ fn a_module_that_two_folders_hold_needs_the_root_of_the_report() {
         let cases: Vec<_> = modules.iter().map(|module| (*module, "pass")).collect();
         junit(&cases)
     };
+    // The same report as `xunit1`, whose `file` counts from the same root.
+    let with_files = |report: &str| {
+        let modules = ["tests.test_api", "tests.test_svc", "tests.test_root"];
+        modules.iter().fold(report.to_owned(), |report, module| {
+            let path = module.replace('.', "/");
+            let report = report.replace(
+                &format!("classname=\"{module}\""),
+                &format!("classname=\"{module}\" file=\"{path}.py\""),
+            );
+            report.replace(
+                &format!("classname=\"svc.{module}\""),
+                &format!("classname=\"svc.{module}\" file=\"svc/{path}.py\""),
+            )
+        })
+    };
+    let contradicting = suite(&["tests.test_api", "tests.test_svc", "tests.test_root"]);
     let one = suite(&["tests.test_api"]);
     let in_svc = suite(&["tests.test_api", "tests.test_svc"]);
     let at_root = suite(&["tests.test_api", "svc.tests.test_api"]);
@@ -1250,8 +1271,14 @@ fn a_module_that_two_folders_hold_needs_the_root_of_the_report() {
         ("both folders", &at_root, [true, true], false),
         ("svc from the root", &below, [false, true], false),
         ("two runs in one file", &merged, [false, false], true),
+        ("no common root", &contradicting, [false, false], true),
     ] {
-        for (tagged, counts) in ["", "svc/"].iter().zip(counts) {
+        let reports = [report.clone(), with_files(report)];
+        assert_ne!(reports[0], reports[1]);
+        let tags = ["", "svc/"].iter().zip(counts);
+        for ((tagged, counts), report) in
+            tags.flat_map(|tag| reports.iter().map(move |report| (tag, report)))
+        {
             let fixture = Fixture::new();
             let repo = fixture.repo.path();
             let manifest = repo.join("manifest.yaml");
@@ -1271,7 +1298,7 @@ fn a_module_that_two_folders_hold_needs_the_root_of_the_report() {
             fixture.record("PY", 1, ["junit", "pytest 8.3.4"], report, &[]);
             fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
             let (audit, strict, criterion, _) = read(&fixture);
-            let label = format!("{name}, tag in '{tagged}': {criterion}");
+            let label = format!("{name}, tag in '{tagged}', {report}: {criterion}");
             assert_eq!(audit["healthy"] == json!([ID]), counts, "{label}");
             assert_eq!(strict == Some(0), counts, "{label}");
             if is_ambiguous {
@@ -1279,5 +1306,103 @@ fn a_module_that_two_folders_hold_needs_the_root_of_the_report() {
                 assert_eq!(check["check"], "test-origin", "{label}: {audit}");
             }
         }
+    }
+}
+
+/// A module that is there is that file, also when Quire lists no such test in it: here
+/// `svc/tests/test_api.py` takes the test over from another module.
+#[trace("FR-030-AC-66", "FR-033-AC-22")]
+#[test]
+fn a_module_in_which_quire_lists_no_test_is_not_the_module_of_a_namesake() {
+    const TEST: &str = "def test_limit():\n    assert True\n";
+    let from_root = |own, other| junit(&[("tests.test_api", own), ("svc.tests.test_api", other)]);
+    let in_svc = junit(&[("tests.test_api", "pass"), ("tests.test_svc", "pass")]);
+    for (name, report, is_healthy) in [
+        ("from the root, skipped", from_root("skip", "pass"), false),
+        ("from the root, passed", from_root("pass", "skip"), true),
+        ("in svc", in_svc, false),
+    ] {
+        let fixture = Fixture::new();
+        let repo = fixture.repo.path();
+        let manifest = repo.join("manifest.yaml");
+        let module = fs::read_to_string(&manifest).unwrap();
+        fs::write(manifest, module + PYTEST).unwrap();
+        fs::create_dir_all(repo.join("svc/tests")).unwrap();
+        let tagged = format!("import pytest\n\n@pytest.mark.trace(\"{ID}\")\n{TEST}");
+        fs::write(repo.join("tests/test_api.py"), tagged).unwrap();
+        fs::write(
+            repo.join("svc/tests/test_api.py"),
+            "from shared import test_limit\n",
+        )
+        .unwrap();
+        let other = "def test_other():\n    assert True\n";
+        fs::write(repo.join("svc/tests/test_svc.py"), other).unwrap();
+        fixture.record("PY", 1, ["junit", "pytest 8.3.4"], &report, &[]);
+        fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
+        let (audit, strict, criterion, _) = read(&fixture);
+        let label = format!("{name}: {criterion}");
+        assert_eq!(audit["healthy"] == json!([ID]), is_healthy, "{label}");
+        assert_eq!(strict == Some(0), is_healthy, "{label}");
+    }
+}
+
+/// Two crates write the same relative path. A result that states the criterion does not
+/// make this path a file of the test for the results that state nothing.
+#[trace("FR-030-AC-57")]
+#[test]
+fn a_path_that_only_a_stating_result_names_does_not_lend_its_test_to_others() {
+    for (second, is_healthy) in [
+        ([("skip", A, true), ("pass", A, false)], false),
+        ([("pass", A, false), ("skip", A, true)], false),
+        ([("pass", A, true), ("skip", A, false)], true),
+    ] {
+        let fixture = Fixture::new();
+        let repo = fixture.repo.path();
+        for (folder, text) in [("a", TAGGED), ("b", UNTAGGED)] {
+            let tests = repo.join("crates").join(folder).join("tests");
+            fs::create_dir_all(&tests).unwrap();
+            fs::write(tests.join("a.rs"), text).unwrap();
+        }
+        record(&fixture, 1, &[("pass", Some("crates/a/tests/a.rs"), false)]);
+        record(&fixture, 2, &second);
+        let (audit, strict, criterion, _) = read(&fixture);
+        let label = format!("{second:?}: {criterion}");
+        assert_eq!(audit["healthy"] == json!([ID]), is_healthy, "{label}");
+        assert_eq!(strict == Some(0), is_healthy, "{label}");
+    }
+}
+
+/// That the namesake is deleted after the run does not say whose pass the run holds.
+#[trace("FR-030-AC-57", "FR-030-AC-66")]
+#[test]
+fn deleting_the_namesake_later_does_not_give_its_pass_to_the_bound_test() {
+    let mixed: &[Said<'_>] = &[("pass", None, false), ("skip", None, false)];
+    for (sources, second, after, is_healthy) in [
+        ([TAGGED, UNTAGGED], &[("pass", B, false)][..], TAGGED, false),
+        ([TAGGED, UNTAGGED], NO_FILE, TAGGED, false),
+        ([TAGGED, UNTAGGED], mixed, TAGGED, false),
+        ([TWICE, ""], ONE, TAGGED, false),
+        ([TAGGED, UNTAGGED], ONE, TAGGED, true),
+        ([TAGGED, ""], NO_FILE, TAGGED, true),
+    ] {
+        let fixture = Fixture::new();
+        let tests = fixture.repo.path().join("tests");
+        for (file, text) in ["a.rs", "b.rs"].iter().zip(sources) {
+            fs::write(tests.join(file), text).unwrap();
+        }
+        record(&fixture, 1, &[("pass", A, true)]);
+        record(&fixture, 2, second);
+        fs::write(tests.join("a.rs"), after).unwrap();
+        fs::remove_file(tests.join("b.rs")).unwrap();
+        let (audit, strict, criterion, _) = read(&fixture);
+        let label = format!("{sources:?}, {second:?}: {criterion}");
+        assert_eq!(audit["healthy"] == json!([ID]), is_healthy, "{label}");
+        assert_eq!(strict == Some(0), is_healthy, "{label}");
+        // The next recording decides again.
+        fs::write(tests.join("a.rs"), TAGGED).unwrap();
+        record(&fixture, 3, NO_FILE);
+        let (audit, strict, criterion, _) = read(&fixture);
+        assert_eq!(audit["healthy"], json!([ID]), "{label}, {criterion}");
+        assert_eq!(strict, Some(0), "{label}");
     }
 }

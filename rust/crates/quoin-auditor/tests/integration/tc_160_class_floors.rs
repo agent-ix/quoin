@@ -382,6 +382,20 @@ fn class_independence_needs_two_lines_differing_on_every_listed_dimension() {
     );
 }
 
+/// A suite whose bound test was skipped is no second line, whatever its lineage says.
+#[trace("FR-160-AC-4")]
+#[test]
+fn a_skipped_suite_is_no_second_line_of_class_independence() {
+    let mut input = two_suites(lineage("ann", "fuzz"), lineage("bob", "review"));
+    assert!(of_kind(&report(&input), "insufficient-independence").is_empty());
+    for entry in &mut input.runs[1].entries {
+        entry.outcome = Outcome::Skip;
+    }
+    let out = report(&input);
+    let found = of_kind(&out, "insufficient-independence");
+    assert_eq!(found.len(), 1, "{:?}", out.findings);
+}
+
 /// A class independence record exists for each obligation of the class, even
 /// one the ladder stops before the independence check (here: nothing bound).
 #[trace("FR-160-AC-4")]

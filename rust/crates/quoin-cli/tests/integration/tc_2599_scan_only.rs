@@ -109,11 +109,16 @@ fn pen_test(retest: &str) -> Value {
 
 /// A passing test beside a clean scan decides. An open finding of the scan stays
 /// beside it, whatever its severity word, until a retest closes it.
-#[trace("FR-032-AC-57", "FR-032-AC-58")]
+#[trace("FR-032-AC-57", "FR-032-AC-58", "FR-034-AC-44")]
 #[test]
 fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
     let found = |level: &str| {
         sarif(&json!([{"ruleId": "S001", "level": level, "message": {"text": "sql injection"}}]))
+    };
+    let stated = |member: &str, value: &Value| {
+        let mut result = json!({"ruleId": "S001", "level": "error"});
+        result[member] = value.clone();
+        sarif(&json!([result]))
     };
     for (adapter, tool, results, open) in [
         ("sarif", "semgrep 1.2.3", sarif(&json!([])), None),
@@ -142,6 +147,40 @@ fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
             Some("1 open finding (high)"),
         ),
         ("pen-test", "pen-test 1.0.0", pen_test("closed"), None),
+        // What a SARIF result says about itself.
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            stated("kind", &json!("pass")),
+            None,
+        ),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            stated("kind", &json!("review")),
+            Some("1 open finding (error)"),
+        ),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            stated("suppressions", &json!([{"kind": "inSource"}])),
+            None,
+        ),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            stated(
+                "suppressions",
+                &json!([{"kind": "external", "status": "accepted"}, {"kind": "external", "status": "rejected"}]),
+            ),
+            Some("1 open finding (error)"),
+        ),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            stated("suppressions", &json!([])),
+            Some("1 open finding (error)"),
+        ),
     ] {
         let fixture = Fixture::new();
         record_scan(&fixture, adapter, tool, &results);
@@ -200,5 +239,45 @@ fn only_a_passing_test_without_a_stand_in_outweighs_a_mocked_one() {
         let label = format!("scan {has_scan}, other {other:?}: {text}");
         assert_eq!(status == Some(0), is_healthy, "{label}");
         assert_eq!(text.contains("mocked-confirmation"), !is_healthy, "{label}");
+    }
+}
+
+/// Two suites are two independent lines only when a bound test passed in each.
+#[trace("FR-094-AC-6")]
+#[test]
+fn a_skipped_suite_is_no_independent_line_of_evidence() {
+    for (outcome, is_healthy) in [("pass", true), ("skip", false)] {
+        let fixture = Fixture::new();
+        let home = fixture.repo.path();
+        let policy = json!({"schemaVersion": 1, "profile": "AP-1", "requirements": [{
+            "id": "IND-1", "obligation": ID, "dimensions": ["actor"], "rationale": "two actors"
+        }]});
+        let policy_path = home.join("policy.json");
+        fs::write(&policy_path, policy.to_string()).unwrap();
+        for (at, suite, actor, outcome) in [
+            (1, "UNIT", "ann", "pass"),
+            (2, "REAL", "bob", "pass"),
+            (3, "REAL", "bob", outcome),
+        ] {
+            let name = suite.to_lowercase();
+            let file = format!("tests/{name}.rs");
+            let test = format!("#[trace(\"{ID}\")]\n#[test]\nfn {name}_works() {{}}\n");
+            fs::write(home.join(&file), test).unwrap();
+            let lineage = home.join("lineage.json");
+            fs::write(&lineage, json!({ "actor": actor }).to_string()).unwrap();
+            let entry =
+                json!({"symbol": format!("{name}_works"), "outcome": outcome, "path": file});
+            let results = json!({ "entries": [entry] }).to_string();
+            let extra = ["--lineage", lineage.to_str().unwrap()];
+            fixture.record(suite, at, ["entries", "t 1.0.0"], &results, &extra);
+            fixture.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
+        }
+        let mut audit = vec!["evidence", "audit", "--module", ".", "--strict"];
+        audit.extend(["--independence-policy", policy_path.to_str().unwrap()]);
+        let output = fixture.quoin(&audit);
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.status.code() == Some(0), is_healthy, "{text}");
+        let is_found = text.contains("insufficient-independence");
+        assert_eq!(is_found, !is_healthy, "{text}");
     }
 }

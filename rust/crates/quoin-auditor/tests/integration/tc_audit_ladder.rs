@@ -519,6 +519,42 @@ fn two_independent_methods_means_two_suites_not_two_symbols() {
     );
 }
 
+/// A suite whose bound test was skipped, and a scan, are no second method.
+#[trace("FR-032-AC-8")]
+#[test]
+fn only_a_suite_with_a_passed_test_is_a_second_method() {
+    let bound = |suite: &str, test: &[&str]| {
+        vec![
+            bind("FR-9-AC-1", "unit", &["t::a"]),
+            bind("FR-9-AC-1", suite, test),
+        ]
+    };
+    for (bindings, expected) in [
+        (bound("passed", &["t::c"]), 0),
+        (bound("skipped", &["t::c"]), 1),
+        (bound("scanner", &[]), 1),
+    ] {
+        let mut audited = input(
+            vec![ob_with("FR-9-AC-1", None, Some("P0"))],
+            bindings,
+            vec![
+                run_of("unit", None, vec![pass("t::a")]),
+                run_of("passed", None, vec![pass("t::c")]),
+                run_of(
+                    "skipped",
+                    None,
+                    vec![RunEntry::new("t::c", Outcome::Skip), pass("t::other")],
+                ),
+            ],
+        );
+        audited.scans = Some(vec![scan_of("scanner", 3)]);
+        audited.multiplicity_requires = Some(vec!["P0".to_owned()]);
+        let out = report(&audited);
+        let found = of_kind(&out, "insufficient-multiplicity", "FR-9-AC-1");
+        assert_eq!(found.len(), expected, "{:?}", out.findings);
+    }
+}
+
 /// A run declaring no evidence kind is not judged: the question cannot be
 /// asked, which is different from the answer being yes.
 #[trace("FR-032-AC-9")]
