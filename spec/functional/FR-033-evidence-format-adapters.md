@@ -107,10 +107,18 @@ recognised, and their cases are recorded as module-level functions.
 The report names the module of each case in `classname`, relative to pytest's root
 directory. When a case has no `file` attribute, the adapter hands that module file over
 beside the entry (`tests.test_bolus` is `tests/test_bolus.py`), and `quoin evidence
-record` stores as `path` the one source file that holds a test of the symbol and whose
-path ends with it, or that it ends with. When several files fit, the entry gets no
-path. When the source holds the symbol and none fits, it gets the module file as
-reported, so it joins no test of another module.
+record` finds the source file that it means. The files that fit are those that hold a
+test of the symbol and whose path ends with the module file; one whose path is the
+module file is one of them and has no preference. A shorter file that the module file
+ends with fits when no other does, or when the folder of the repository has the name of
+the part in front: pytest then ran above the repository.
+
+One `<testsuite>` is one run of pytest, and it has one root directory. A root directory
+fits when every module of that run whose symbol the source holds in a fitting file has
+such a file below it. When exactly one root directory fits, it decides for every case of
+the run. Otherwise a case gets the one file that fits, and no path when several do, so
+it is ambiguous (FR-030-AC-18). When the source holds the symbol and no file fits, the
+case gets the module file as reported, so it joins no test of another module.
 
 A pytest case obtains trace ids from the `trace` property that the FR-120 emitter
 writes from the `trace` marker on the test. A case without the property has none.
@@ -152,7 +160,7 @@ record every run as bound to nothing.
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
 | FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool is stored by the `::` rule. | Test |
 | FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case whose id no obligation states is listed as unmatched under FR-030-AC-32. | Test |
-| FR-033-AC-22 | In a pytest report without `file` attributes, two tests of one name in two modules are recorded with the file of each, below the repository root and when pytest ran in a subdirectory. A skipped tagged test beside a passing untagged one of the same name does not bind the criterion, and a passing tagged one binds it, in both orders. | Test |
+| FR-033-AC-22 | In a pytest report without `file` attributes, two tests of one name in two modules are recorded with the file of each, below the repository root and when pytest ran in a subdirectory. A skipped tagged test beside a passing untagged one of the same name does not bind the criterion, and a passing tagged one binds it, in both orders. With `tests/test_api.py` and `svc/tests/test_api.py` that both hold the test, a report that names only `tests.test_api` binds neither and the recording names both files; one that also names a module that only `svc/` holds is a run in `svc/`, and its pass counts for the test there and never for the one at the root. Two `<testsuite>` elements are judged apart. | Test |
 
 ## Constraints
 

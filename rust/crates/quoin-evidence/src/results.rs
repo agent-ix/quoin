@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which result of a run belongs to a bound test (FR-030-AC-55).
+//! Which result of a run belongs to a bound test (FR-030-AC-57).
 //!
 //! A test is its name and its file. Two tests can have one name, so a result is
 //! compared with the files that hold the name now and with those stored for the
@@ -100,7 +100,7 @@ impl Own<'_> {
 
 impl SourceState {
     /// The file of the repository that a result of `test` means by `path`, or `path`.
-    #[implements("FR-030-AC-57", "FR-030-AC-63")]
+    #[implements("FR-030-AC-59", "FR-030-AC-65")]
     pub(crate) fn file_of<'a>(&'a self, test: &str, path: &'a str) -> Cow<'a, str> {
         let held = self.tests.get(test);
         if held.is_some_and(|held| held.contains_key(path)) {
@@ -212,7 +212,7 @@ impl SourceState {
 
     /// Whether `entry`, which states no criterion, is a result of a test with the tag of
     /// `criterion`.
-    #[implements("FR-030-AC-18", "FR-030-AC-60")]
+    #[implements("FR-030-AC-18", "FR-030-AC-62")]
     pub(crate) fn claim(&self, criterion: &str, entry: &RunEntry) -> Claim {
         let test = entry.symbol.as_str();
         let carriers = self.carriers.get(criterion).and_then(|it| it.get(test));
@@ -250,7 +250,7 @@ impl SourceState {
     /// The results in `named`, all of the test's name, that belong to the bound test.
     ///
     /// `stored` and `origin` are what the store holds for the test.
-    #[implements("FR-030-AC-55", "FR-030-AC-59", "FR-030-AC-61")]
+    #[implements("FR-030-AC-57", "FR-030-AC-61", "FR-030-AC-63")]
     pub(crate) fn own<'r>(
         &self,
         criterion: &str,

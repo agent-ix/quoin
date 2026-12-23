@@ -177,7 +177,7 @@ fn recording_warning(
 
 /// What to do about passing entries whose tests carry only the id of a test case: a
 /// result without a trace id binds by the criterion's own tag alone.
-#[implements("FR-030-AC-58")]
+#[implements("FR-030-AC-60")]
 fn untagged_cases(
     entries: &[quoin_evidence::types::RunEntry],
     join: &ObligationJoin<'_>,

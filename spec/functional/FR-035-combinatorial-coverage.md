@@ -46,7 +46,8 @@ space demands are counted, on both sides of the ratio.
 
 A skipped, failed or errored result ran nothing to its end, and a test that is not bound
 to the criterion says nothing about it. The result has to belong to a bound test by
-[FR-030](./FR-030-evidence-store.md), "Which result belongs to a bound test". A failure
+[FR-030](./FR-030-evidence-store.md), "Which result belongs to a bound test", which
+decides for each result by itself. A failure
 stays a finding of its own (FR-032).
 
 ### The advisor signal is structural, not prose
@@ -83,7 +84,7 @@ states.
 | FR-035-AC-10 | An obligation for which a bound test passed in every demanded combination is healthy. | Test |
 | FR-035-AC-11 | An obligation declaring no configuration space produces no combinatorial finding. | Test |
 | FR-035-AC-12 | A declared space advises the combinatorial method structurally; ordinary prose does not. | Test |
-| FR-035-AC-13 | A combination that a bound test only skipped, failed or errored in, or that only a test not bound to the obligation passed in, is not reached: `quoin evidence audit` reports `combinatorial-gap` that names it, and `--strict` fails. A test of the same name in another file is not bound. | Test |
+| FR-035-AC-13 | A combination that a bound test only skipped, failed or errored in, or that only a test not bound to the obligation passed in, is not reached: `quoin evidence audit` reports `combinatorial-gap` that names it, and `--strict` fails. A test of the same name in another file is not bound. A pass that does not say which of several tests of the name ran reaches nothing, also beside a clear pass of the bound test. | Test |
 
 ## Constraints
 

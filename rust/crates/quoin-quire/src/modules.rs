@@ -225,7 +225,7 @@ pub fn require_design_matrix_compatible_model(registry: &Registry) -> Result<()>
 ///
 /// A trace tag binds the exact id that it writes out, and a range binds none, so a
 /// file without the id holds no tag for it.
-#[implements("FR-030-AC-49", "FR-030-AC-60")]
+#[implements("FR-030-AC-49", "FR-030-AC-62")]
 pub(crate) fn unreadable_sources(
     scope: &ScopeRoot,
     notices: &[Notice],
@@ -433,7 +433,7 @@ mod tests {
 
     /// An unread file may hold a second test of each name that its bytes hold as a
     /// whole word, whatever the module or class before it.
-    #[trace("FR-030-AC-60")]
+    #[trace("FR-030-AC-62")]
     #[test]
     fn an_unread_file_holds_the_test_names_that_its_bytes_hold() {
         let root = tempdir();

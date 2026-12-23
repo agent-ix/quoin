@@ -414,7 +414,7 @@ fn trace_bindings(
 
 /// The tests that no binding holds because their passing result does not say which test
 /// of the name ran, so the criterion they may belong to is listed with the reason.
-#[implements("FR-030-AC-55")]
+#[implements("FR-030-AC-57")]
 fn open_tests(
     bindings: &[Binding],
     runs: &[RunRecord],

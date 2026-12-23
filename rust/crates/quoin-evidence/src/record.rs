@@ -141,7 +141,7 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the store cannot be read.
-#[implements("FR-030-AC-57", "FR-033-AC-22")]
+#[implements("FR-030-AC-59", "FR-033-AC-22")]
 pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),

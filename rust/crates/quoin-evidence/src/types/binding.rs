@@ -105,7 +105,7 @@ impl Binding {
     ///
     /// The one question every reader of a counted binding asks. A test of the same
     /// name in another file is another test.
-    #[implements("FR-030-AC-55")]
+    #[implements("FR-030-AC-57")]
     #[must_use]
     pub fn holds(&self, symbol: &str, path: Option<&str>, outcome: Outcome) -> bool {
         let Some(symbol) = self.symbols.iter().find(|own| own.as_str() == symbol) else {

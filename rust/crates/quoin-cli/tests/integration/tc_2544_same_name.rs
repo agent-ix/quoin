@@ -418,11 +418,11 @@ fn read(fixture: &Fixture) -> (Value, Option<i32>, Value, String) {
 #[trace(
     "FR-029-AC-25",
     "FR-030-AC-18",
-    "FR-030-AC-55",
     "FR-030-AC-57",
     "FR-030-AC-59",
-    "FR-030-AC-60",
     "FR-030-AC-61",
+    "FR-030-AC-62",
+    "FR-030-AC-63",
     "FR-032-AC-4",
     "FR-032-AC-54",
     "FR-032-AC-55",
@@ -460,7 +460,7 @@ fn the_bound_test_has_its_own_result_in_every_order() {
 
 /// A failure of a test that moved, or that lost its tag, is not lost behind another
 /// passing test of the criterion, with and without a tagged namesake elsewhere.
-#[trace("FR-030-AC-59", "FR-032-AC-34")]
+#[trace("FR-030-AC-61", "FR-032-AC-34")]
 #[test]
 fn a_failure_in_a_file_of_the_test_stays_beside_another_passing_test() {
     let entry = |symbol: &str, outcome: &str, path: &str| json!({"symbol": symbol, "outcome": outcome, "path": path});
@@ -518,7 +518,7 @@ fn the_matrix_counts_no_outcome_of_a_namesake() {
 
 /// A recording of the namesake alone, or one that leaves the bound test undecided,
 /// does not remove the bound test, so a later full run decides again.
-#[trace("FR-030-AC-55")]
+#[trace("FR-030-AC-57")]
 #[test]
 fn a_recording_without_a_result_of_the_bound_test_removes_nothing() {
     for between in [&[("pass", B, false)][..], NO_FILE] {
@@ -558,7 +558,7 @@ fn recorded(fixture: &Fixture) -> String {
 
 /// A result that does not say which test ran binds nothing, and the recording names
 /// the files that hold, or may hold, the name.
-#[trace("FR-030-AC-18", "FR-030-AC-60")]
+#[trace("FR-030-AC-18", "FR-030-AC-62")]
 #[test]
 fn a_recording_names_the_candidates_of_an_ambiguous_result() {
     for (twin, expected) in [
@@ -582,7 +582,7 @@ fn a_recording_names_the_candidates_of_an_ambiguous_result() {
 
 /// A test with only the id of a test case is not joined by its name, and the
 /// recording says what it needs.
-#[trace("FR-030-AC-58")]
+#[trace("FR-030-AC-60")]
 #[test]
 fn a_test_with_only_a_test_case_id_needs_the_tag_of_the_criterion() {
     let fixture = Fixture::new();
@@ -602,7 +602,7 @@ fn a_test_with_only_a_test_case_id_needs_the_tag_of_the_criterion() {
 
 /// An absolute path means the file below the repository root, or the one file whose
 /// full repository path it ends with.
-#[trace("FR-030-AC-57")]
+#[trace("FR-030-AC-59")]
 #[test]
 fn an_absolute_path_names_the_file_that_it_ends_with() {
     // The folder of each path, whether a third test lies in `app/tests/a.rs`, and
@@ -691,7 +691,7 @@ fn check_later(cases: &[Later<'_>]) {
 }
 
 /// What was not read is never taken for absent, whichever file a result names.
-#[trace("FR-030-AC-56")]
+#[trace("FR-030-AC-58")]
 #[test]
 fn an_unread_file_of_the_test_leaves_it_undecided() {
     const UNREAD_A: &str =
@@ -731,7 +731,7 @@ fn an_unread_file_of_the_test_leaves_it_undecided() {
 
 /// A tag that did not move with the test: the bound test is gone, and the namesake
 /// neither supports it nor is blamed on it. The next recording removes it.
-#[trace("FR-030-AC-62")]
+#[trace("FR-030-AC-64")]
 #[test]
 fn a_bound_test_that_is_gone_does_not_live_on_in_a_namesake() {
     const GONE: &str = "SUITE-1:works is withdrawn: the test is no longer in the source";
@@ -763,7 +763,7 @@ fn a_bound_test_that_is_gone_does_not_live_on_in_a_namesake() {
 
 /// Every way to write a path means the same file, and none turns the result of the
 /// namesake into one of the bound test.
-#[trace("FR-030-AC-63")]
+#[trace("FR-030-AC-65")]
 #[test]
 fn a_spelling_of_a_path_does_not_change_whose_result_it_is() {
     let sources = [TAGGED, UNTAGGED, ""];
@@ -817,7 +817,7 @@ fn a_spelling_of_a_path_does_not_change_whose_result_it_is() {
 
 /// The run of another suite that names no file carries the criterion for none of
 /// several tagged tests of the name.
-#[trace("FR-030-AC-55")]
+#[trace("FR-030-AC-57")]
 #[test]
 fn a_run_of_another_suite_without_files_carries_no_test_of_several() {
     for (path, is_healthy) in [(None, false), (A, true)] {
@@ -920,7 +920,7 @@ fn junit(cases: &[(&str, &str)]) -> String {
 
 /// The module in a pytest report tells two tests of one name apart, so an ordinary
 /// project keeps its evidence and a namesake gives none.
-#[trace("FR-030-AC-18", "FR-030-AC-55", "FR-033-AC-22")]
+#[trace("FR-030-AC-18", "FR-030-AC-57", "FR-033-AC-22")]
 #[test]
 fn the_module_of_a_pytest_case_tells_namesakes_apart() {
     const TEST: &str = "def test_limit():\n    assert True\n";

@@ -125,7 +125,7 @@ impl<'a> ObligationJoin<'a> {
 
     /// The obligations of which the entry's test carries only the id of a test case,
     /// when the entry states no id. Such an entry binds nothing.
-    #[implements("FR-030-AC-58")]
+    #[implements("FR-030-AC-60")]
     #[must_use]
     pub fn by_case_tag(&self, entry: &RunEntry) -> Vec<&'a str> {
         let test = entry.symbol.as_str();

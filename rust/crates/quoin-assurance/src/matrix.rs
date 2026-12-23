@@ -119,7 +119,7 @@ impl From<&RetainedRun> for MatrixRun {
 /// without bound against the 16 MiB request ceiling. FR-196 reads, per binding,
 /// the newest run holding a bound entry and the bound entries of that run, so
 /// this keeps exactly those runs, and in each only the results that belong to a
-/// binding of its suite (FR-030-AC-55).
+/// binding of its suite (FR-030-AC-57).
 #[implements("FR-115-AC-33")]
 #[must_use]
 pub fn bounded_runs(bindings: &[Binding], retained: &[RetainedRun]) -> Vec<MatrixRun> {
