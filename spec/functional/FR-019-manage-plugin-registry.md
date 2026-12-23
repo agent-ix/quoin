@@ -52,6 +52,8 @@ directory and drop its registry entry.
   the reference as the manifest writes it and name the module to install first.
 - `plugin install` SHALL refuse a reference that leaves the modules directory, also when
   it returns to it, and one that passes through a symbolic link of an installed module.
+- Only the install of the referring module checks such a reference. An update or a
+  removal of the other module can break it later, and no command warns about that.
 - The staging folder SHALL be `.quoin-install/<random>/<state>/<module>` in the modules
   directory, where the state is `new`, `previous` or `refused`. A reader of installed
   modules opens a folder of the modules directory and the folders directly below it, so
