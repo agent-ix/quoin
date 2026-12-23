@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::trace;
+use proptest::prelude::*;
 use quoin_auditor::audit::{AuditInput, audit};
 use quoin_auditor::catalog::{
     MemoryModuleCatalogSource, MethodCatalog, ModuleRoot, VerificationMethod,
@@ -1036,6 +1037,36 @@ fn an_obligation_with_no_declared_space_produces_no_combinatorial_finding() {
     assert_eq!(out.healthy, ["FR-9-AC-1"]);
 }
 
+/// A combination in which the bound test was skipped, or which another test ran, is
+/// named as missing.
+#[trace("FR-035-AC-13")]
+#[test]
+fn a_skipped_or_unbound_result_reaches_no_combination() {
+    let result = |symbol, outcome, a, b| RunEntry {
+        outcome,
+        ..configured(symbol, &[("a", a), ("b", b)])
+    };
+    for (symbol, outcome) in [("t::own", Outcome::Skip), ("t::other", Outcome::Pass)] {
+        let entries = vec![
+            result("t::own", Outcome::Pass, "1", "3"),
+            result(symbol, outcome, "1", "4"),
+            result(symbol, outcome, "2", "3"),
+            result(symbol, outcome, "2", "4"),
+        ];
+        let out = report(&input(
+            vec![ob("FR-9-AC-1", SPACE)],
+            vec![bind("FR-9-AC-1", "matrix", &["t::own"])],
+            vec![run_of("matrix", None, entries)],
+        ));
+        let found = of_kind(&out, "combinatorial-gap", "FR-9-AC-1");
+        assert_eq!(found.len(), 1, "{symbol}: {out:?}");
+        for gap in ["a=1 & b=4", "a=2 & b=3", "a=2 & b=4"] {
+            assert!(found[0].summary.contains(gap), "{}", found[0].summary);
+        }
+        assert!(out.healthy.is_empty());
+    }
+}
+
 // ── FR-039 surviving mutants ──────────────────────────────────────────────
 
 fn with_survivors(symbol: &str, score: f64, count: usize) -> RunEntry {
@@ -1278,5 +1309,81 @@ fn an_undecided_test_does_not_hide_a_monitoring_session() {
         let summary = &of_kind(&out, "undischarged", id)[0].summary;
         assert!(summary.contains(&unknown.to_string()), "{summary}");
         assert!(summary.contains(&named), "{summary}");
+    }
+}
+
+/// Any mix of evidence for one obligation over two suites: which suite is bound, what
+/// each run holds, which suite has a scan, and what was inspected.
+fn any_store() -> impl Strategy<Value = AuditInput> {
+    let symbol = || prop::sample::select(vec!["t::a", "t::b"]);
+    let outcome = prop::sample::select(vec![
+        Outcome::Pass,
+        Outcome::Fail,
+        Outcome::Error,
+        Outcome::Skip,
+    ]);
+    let entry = (symbol(), outcome).prop_map(|(symbol, outcome)| RunEntry::new(symbol, outcome));
+    let run = prop::option::of(prop::collection::vec(entry, 0..4));
+    let bound = prop::option::of(prop::collection::vec(symbol(), 0..3));
+    let scan = prop::option::of((0..2_u64, 0..3_usize));
+    let suite = (bound, run, scan, any::<bool>());
+    let statement = prop::sample::select(vec!["the system SHALL do the thing", SPACE]);
+    let method = prop::sample::select(vec![None, Some("unit-testing"), Some("Folklore")]);
+    let unbacked = any::<bool>();
+    (statement, method, [suite.clone(), suite], unbacked).prop_map(
+        |(statement, method, suites, unbacked)| {
+            let obligation = Obligation {
+                method: method.map(str::to_owned),
+                ..ob("FR-9-AC-1", statement)
+            };
+            let mut store = input(vec![obligation], vec![], vec![]);
+            store.catalog = Some(catalog());
+            let (mut inspected, mut scans, mut vacuous) = (vec![], vec![], vec![]);
+            for (name, (bound, run, scan, is_inspected)) in ["one", "two"].iter().zip(suites) {
+                let bound = bound.map(|symbols| bind("FR-9-AC-1", name, &symbols));
+                store.bindings.extend(bound);
+                store
+                    .runs
+                    .extend(run.map(|entries| run_of(name, Some("test-run"), entries)));
+                if let Some((rules, findings)) = scan {
+                    let mut scan = scan_of(name, rules);
+                    scan.findings = vec![ScanFinding::new("S001"); findings];
+                    scans.push(scan);
+                    vacuous.extend((rules == 0).then(|| (*name).to_owned()));
+                }
+                inspected.extend(is_inspected.then(|| (*name).to_owned()));
+            }
+            store.mock_inspection_suites = Some(inspected);
+            store.scans = Some(scans);
+            store.vacuous_scan_suites = Some(vacuous);
+            if unbacked {
+                store.unbacked_tests = vec![UnbackedTest {
+                    obligation: "FR-9-AC-1".to_owned(),
+                    suite: "one".to_owned(),
+                    symbol: "t::a".to_owned(),
+                    reason: UnbackedReason::SeveralTests,
+                    failed: false,
+                    skipped: false,
+                    unread: String::new(),
+                    candidates: "tests/a.rs, tests/b.rs".to_owned(),
+                }];
+            }
+            store
+        },
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
+    /// The report is never silent about an obligation: it is healthy, or a finding or a
+    /// check that is not evaluated names it, and never both.
+    #[trace("FR-032-AC-58")]
+    #[test]
+    fn every_obligation_is_in_exactly_one_audit_list(store in any_store()) {
+        let out = report(&store);
+        let is_healthy = out.healthy == ["FR-9-AC-1"];
+        let is_open = !out.findings.is_empty() || !out.unevaluated.is_empty();
+        prop_assert!(is_healthy != is_open, "{out:?}");
     }
 }

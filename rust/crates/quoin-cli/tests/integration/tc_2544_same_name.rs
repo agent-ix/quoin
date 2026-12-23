@@ -839,3 +839,61 @@ fn a_run_of_another_suite_without_files_carries_no_test_of_several() {
         assert_eq!(strict == Some(0), is_healthy, "{path:?}: {criterion}");
     }
 }
+
+/// Only a passed result of the bound test reaches a combination: a skip, a failure, a
+/// test without the tag and a namesake in another file leave it open.
+#[trace("FR-035-AC-6", "FR-035-AC-10", "FR-035-AC-13")]
+#[test]
+fn only_a_pass_of_the_bound_test_reaches_a_combination() {
+    const GAPS: [&str; 3] = [
+        "features=a & target=y",
+        "features=b & target=x",
+        "features=b & target=y",
+    ];
+    let entry = |symbol: &str, outcome: &str, path: &str, features: &str, target: &str| {
+        json!({
+            "symbol": symbol, "outcome": outcome, "path": path,
+            "config": {"features": features, "target": target}
+        })
+    };
+    // The test, its outcome and its file for the three combinations after the first.
+    for (symbol, outcome, path, kind) in [
+        ("works", "pass", "tests/a.rs", None),
+        ("works", "skip", "tests/a.rs", Some("combinatorial-gap")),
+        ("works", "fail", "tests/a.rs", Some("stale-evidence")),
+        ("other", "pass", "tests/a.rs", Some("combinatorial-gap")),
+        ("works", "pass", "tests/b.rs", Some("combinatorial-gap")),
+    ] {
+        let fixture = Fixture::new();
+        let repo = fixture.repo.path();
+        let spec = fs::read_to_string(repo.join("spec/FR-001.md")).unwrap();
+        let space = "2-way over features(a\\|b) target(x\\|y)";
+        fs::write(
+            repo.join("spec/FR-001.md"),
+            spec.replace("It works.", space),
+        )
+        .unwrap();
+        let other = UNTAGGED.replace("works", "other");
+        fs::write(repo.join("tests/a.rs"), format!("{TAGGED}{other}")).unwrap();
+        fs::write(repo.join("tests/b.rs"), UNTAGGED).unwrap();
+        let mut entries = vec![entry("works", "pass", "tests/a.rs", "a", "x")];
+        for (features, target) in [("a", "y"), ("b", "x"), ("b", "y")] {
+            entries.push(entry(symbol, outcome, path, features, target));
+        }
+        let reversed = entries.iter().rev().cloned().collect::<Vec<_>>();
+        for (second, entries) in [(1, entries), (2, reversed)] {
+            record_entries(&fixture, second, &entries);
+            let (audit, strict, ..) = read(&fixture);
+            let label = format!("{symbol} {outcome} {path}: {audit}");
+            assert_eq!(strict == Some(0), kind.is_none(), "{label}");
+            assert_eq!(audit["healthy"] == json!([ID]), kind.is_none(), "{label}");
+            let found = audit["findings"][0]["kind"].as_str();
+            assert_eq!(found, kind, "{label}");
+            if kind == Some("combinatorial-gap") {
+                let summary = audit["findings"][0]["summary"].as_str().unwrap();
+                assert!(GAPS.iter().all(|gap| summary.contains(gap)), "{label}");
+                assert!(!summary.contains("features=a & target=x"), "{label}");
+            }
+        }
+    }
+}
