@@ -3,6 +3,7 @@
 
 //! Evaluate operational access and delegated administration over Quire paths.
 
+mod approval;
 mod policy;
 mod types;
 mod walk;
@@ -13,6 +14,7 @@ use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Direction, PathWitness, Record, ReportStatus};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub use approval::{ApprovalFinding, ApprovalFindingKind, ReviewedAccess, review};
 pub(crate) use types::read_time;
 pub use types::{
     AccessDecision, AccessError, AccessQuery, AccessReport, AccessRequest, Action,

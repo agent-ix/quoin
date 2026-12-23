@@ -15,8 +15,8 @@ use std::{
 
 use ix_trace_rs::trace;
 use quoin_core::effective_access::{
-    AccessQuery, AccessReport, AccessRequest, Action, AdministrativeAction, CandidateOutcome,
-    ConditionInput, Decision, Reason, evaluate,
+    AccessQuery, AccessReport, AccessRequest, Action, AdministrativeAction, ApprovalFinding,
+    ApprovalFindingKind, CandidateOutcome, ConditionInput, Decision, Reason, evaluate, review,
 };
 use quoin_quire::paths::{
     Address, Corpus, Coverage, GapCode, Occurrence, QueryLimits, QueryMember, ReportStatus,
@@ -824,8 +824,11 @@ fn cli_uses_the_same_evaluator_on_named_local_roots() {
         String::from_utf8_lossy(&output.stderr)
     );
     let actual: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
-    let expected = evaluate(&corpus(Coverage::Complete, &Facts::default()), &evaluation)
-        .expect("library report");
+    let loaded = corpus(Coverage::Complete, &Facts::default());
+    let expected = review(
+        &loaded,
+        evaluate(&loaded, &evaluation).expect("library report"),
+    );
     assert_eq!(
         actual,
         serde_json::to_value(expected).expect("encode library report")
@@ -1579,4 +1582,66 @@ fn a_declared_key_and_a_fault_that_the_query_does_not_meet_are_no_gap() {
             assert!(is_complete(&report), "{after}: {:#?}", report.gaps);
         }
     }
+}
+
+#[test]
+#[trace("FR-268-AC-15")]
+fn a_grant_that_nobody_or_its_beneficiary_approved_is_named_beside_the_access() {
+    let findings = |approval, at| {
+        let loaded = corpus(
+            Coverage::Complete,
+            &Facts {
+                approval,
+                ..Facts::default()
+            },
+        );
+        let report = evaluate(&loaded, &vendor(at)).expect("access");
+        assert_eq!(decisions(&report).get("read"), Some(&Decision::Allow));
+        review(&loaded, report).approval_findings
+    };
+    let unapproved = |id| ApprovalFinding {
+        grant: addr(ID, id),
+        kind: ApprovalFindingKind::NoApprover,
+        approver: None,
+    };
+    assert_eq!(
+        findings(None, AT),
+        [
+            unapproved("COMMAND"),
+            unapproved("DIRECT"),
+            unapproved("NESTED")
+        ]
+    );
+    // The command grant is revoked by then, and the approver gets no access.
+    assert_eq!(
+        findings(Some("ix://example/identity/ADMIN"), "2026-12-21T10:30:00Z"),
+        [unapproved("DIRECT")]
+    );
+
+    let mut sources = fixture(
+        Coverage::Complete,
+        &Facts {
+            approval: Some("ix://example/identity/ADMIN"),
+            ..Facts::default()
+        },
+    );
+    edit(
+        &mut sources,
+        ID,
+        "VENDORS",
+        "relationships:",
+        "relationships:\n  - type: has_member\n    target: 'ADMIN'",
+    );
+    let loaded = load(sources);
+    let report = evaluate(&loaded, &vendor(AT)).expect("approver in a nested group");
+    assert_eq!(decisions(&report).get("read"), Some(&Decision::Allow));
+    assert!(
+        review(&loaded, report)
+            .approval_findings
+            .contains(&ApprovalFinding {
+                grant: addr(ID, "NESTED"),
+                kind: ApprovalFindingKind::ApprovedByBeneficiary,
+                approver: Some(addr(ID, "ADMIN")),
+            })
+    );
 }

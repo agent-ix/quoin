@@ -111,6 +111,20 @@ report's absence decision applies to unlisted combinations within the
 query's scope. It is unknown whenever the search is incomplete, including
 when source coverage is partial, stale or unavailable.
 
+### Approval findings
+
+A grant can give access that nobody approved, or that its approver receives. The
+declarations are valid, so the access decision stays as it is. Beside the report,
+Quoin SHALL name each `allow` grant that a listed decision rests on or can rest
+on, when
+
+- it names no approval participants: `no_approver`
+- its approver is the recipient, or a direct or nested member of a recipient
+  group: `approved_by_beneficiary`, with the approver
+
+A role assignment has no approval participants in the Governance vocabulary, so
+it has no such finding.
+
 ### Sources that were not read in full
 
 The coverage that a request states for a snapshot says what its producer
@@ -207,7 +221,8 @@ action, and candidate witnesses. Supporting scope, delegation-source and
 approval paths preserve exact Quire occurrence locations. Each participating
 record retains its qualified address, source revision, source file, and the
 fields used in evaluation. Quire gaps and truncation retain their typed
-details. The report distinguishes a computed declaration decision from any
+details. The command adds `approval_findings`, an array that is empty when there is
+none. The report distinguishes a computed declaration decision from any
 producer-supplied evidence carried by a witness.
 
 ## Acceptance Criteria
@@ -228,6 +243,7 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-12 | A record file cut off at any point before the end of its frontmatter, an empty one, and one that is unreadable or has no `id` give `absence` unknown and a `partial_source` gap that names the file. A grant that another record allows is then unknown and not allowed. A README without frontmatter changes nothing. | Test |
 | FR-268-AC-13 | A folder that cannot be listed, a link that leads out of the snapshot root, and a Markdown file with another extension than `.md` are `partial_source` gaps that name the path. A link inside the root is none. | Test |
 | FR-268-AC-14 | A grant with an undeclared key, without a recipient or without a tenant, and a group with an undeclared relation type, give `absence` unknown and an `invalid_declaration` gap that names the file and the key or relation. An `allow` of another record is then unknown. A declared optional key, a group without the owner that its type requires, and a fault of an expired grant give no gap. | Test |
+| FR-268-AC-15 | An allowed grant without approval participants yields `no_approver`, and one whose approver is a direct or nested member of the recipient group yields `approved_by_beneficiary` with the approver. The decision stays `allow`. An expired grant and one approved by somebody else yield none. | Test |
 
 ## Dependencies
 
@@ -243,4 +259,5 @@ producer-supplied evidence carried by a witness.
 > grant left `allow`. Quire leaves both to its caller. Its path query passes over
 > a reference to a member outside the request (FR-103), and its loader reports a
 > file without frontmatter without lowering the coverage. A record with a
-> misspelled key or without a required one was evaluated as if it were whole.
+> misspelled key or without a required one was evaluated as if it were whole. A
+> grant that nobody approved, or that its approver receives, was not marked.

@@ -3,7 +3,7 @@
 
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use ix_trace_rs::implements;
-use quoin_core::effective_access::{AccessRequest, evaluate};
+use quoin_core::effective_access::{AccessRequest, evaluate, review};
 use quoin_core::protocol::Response;
 use quoin_quire::paths::{Corpus, SnapshotRoot};
 use quoin_quire::{ModuleRoot, ModuleSelection, PayloadLimit, ScopeRoot, payload};
@@ -50,11 +50,13 @@ pub(crate) fn command() -> Command {
             "  Use qualified ix:// addresses and YYYY-MM-DDTHH:MM:SSZ for as_of.\n",
             "  Omit root for unavailable snapshots. Relative roots are resolved from the request file.\n",
             "  A repository that a declaration names and the members leave out is a gap, and so is a\n",
-            "  record file that cannot be read in full. The answer is then unknown, not denied.",
+            "  record file that cannot be read in full. The answer is then unknown, not denied.\n",
+            "RESULT\n",
+            "  approval_findings names each allow grant with no approver, or whose approver gets the access.",
         ))
 }
 
-#[implements("FR-268-AC-7")]
+#[implements("FR-268-AC-7", "FR-268-AC-15")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let path = arguments
         .get_one::<PathBuf>("request")
@@ -88,7 +90,8 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let corpus = Corpus::open(&ModuleSelection::Closed(modules), &scope, request.members)
         .map_err(|error| error.to_string())?;
     let report = evaluate(&corpus, &request.evaluation).map_err(|error| error.to_string())?;
-    let rendered = payload::encode("effective access report", &report, PayloadLimit::DEFAULT)
+    let reviewed = review(&corpus, report);
+    let rendered = payload::encode("effective access report", &reviewed, PayloadLimit::DEFAULT)
         .map_err(|error| error.to_string())?;
     Ok(Response::ok(serde_json::json!({ "rendered": rendered })))
 }
