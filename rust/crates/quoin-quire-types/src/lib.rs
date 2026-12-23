@@ -366,6 +366,22 @@ pub struct CoverageMatrixBinder {
     pub ignored: bool,
 }
 
+/// A mark on production code that names a requirement or criterion, field for
+/// field as quire emits it. It says what the code is about and is no evidence.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ImplementsRecord {
+    /// Repo-relative, `/`-separated.
+    pub path: String,
+    /// The marked symbol's qualified name.
+    pub symbol: String,
+    /// The requirement or criterion that the mark names.
+    pub trace_id: String,
+    /// The name of the declared form that the mark has.
+    pub form: String,
+}
+
 /// A source file that the symbol walk could not read or parse.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

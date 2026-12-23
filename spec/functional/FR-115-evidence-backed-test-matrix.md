@@ -196,6 +196,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   is absent on the legacy path. Each member retains the exact FR-078 target,
   locators, cause/status and provenance used by quire-rs; `matrix.build` does
   not reconstruct or reinterpret those values.
+- `implements`: optional list of the marks on production code that quire-rs found
+  ([FR-062](ix://agent-ix/quire-rs/FR-062)), each `{path, symbol, trace_id, form}`
+  as the engine reports it.
 
 ## Outputs
 
@@ -277,6 +280,11 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   does not compare two suites, so a reader sees here that one of them has another rule.
   The text shows the same below the table. It is absent without a session, and changes no
   `evidence_status`.
+- A requirement carries `implements`: the marks from the input whose id is the
+  requirement or one of its criteria. The marks of the requirement come first,
+  then those of each criterion in the order of `criteria`, and for one id by path
+  and symbol. The member is omitted when there is no mark. A mark is not evidence:
+  it changes no `static_status`, `binders` or `evidence_status`.
 - `reason`: present, and `requirements` empty, when the supplied `coverage`
   is absent or carries no criteria at all (mirrors `AssuranceCase.reason`,
   [FR-040](./FR-040-assurance-case-view.md)).
@@ -320,6 +328,11 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   with its detail.
 - The text table SHALL NOT collapse multiple analysis causes into one unnamed
   status.
+- `quoin matrix` SHALL give `matrix.build` every mark on production code that the
+  engine reports for the forms the loaded modules declare.
+- When a requirement has marks, the text of `quoin matrix` SHALL list them under
+  its heading, before the table, after the word `Code:`. Each line SHALL name the
+  id, the file and the marked symbols in that file.
 - `quoin matrix` SHALL assemble its `AuditReport` input through the same
   assembly path `quoin evidence audit` uses (mock-inspection,
   catalog, and independence inputs identical for the same working tree).
@@ -383,6 +396,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-33 | The outcome counts and the run that `quoin matrix` states for a binding are those of the results that belong to the bound tests (FR-030-AC-57). A result of a test of the same name in another file is not counted and selects no run, and neither does a pass or a skip that does not say which of several tests ran. When a result states the criterion and the recording did not bind its test, only the results that state the criterion count: with a skip that states it and a pass that does not, `quoin matrix` and `quoin evidence audit` both leave the criterion undischarged. | Test |
 | FR-115-AC-34 | For a criterion whose monitoring sessions lost events and are in a good state again, `quoin matrix` shows `bound`, names the hole with its numbers and times below the table, and has it in `monitoring_lost`. For a pause, and for a store without a loss, the member and its lines are absent. | Test |
 | FR-115-AC-35 | For a criterion with two suites of monitoring sessions under two rules, `quoin matrix` names the clause and both digests of each suite below the table, and has them in `monitoring_rules`, also while the criterion is not `bound`. After a stated change of the rule both versions are there. Without a session the member and the lines are absent and the output is as before. | Test |
+| FR-115-AC-36 | `matrix.build` puts each mark of its `implements` input under the requirement whose id, or one of whose criteria, the mark names, in the order the Outputs section states, and leaves out a mark that names neither. The text lists one line for each id and file with the symbols of that file. Without a mark, the JSON has no `implements` member and the text has no `Code:` list. The criteria are the same with and without marks. | Test |
+| FR-115-AC-37 | Over a module that declares the C and C++ `implements` comment forms of `spec-artifacts-process`, `quoin matrix` names, as text and as JSON, the file of a marked C function, of a C++ method marked in its class body and of one marked outside it as the code of the requirement. A file that names the same id only in an ordinary comment is not named, and no criterion counts as tagged. | Test |
 
 ## Dependencies
 
@@ -393,7 +408,8 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   [FR-040](./FR-040-assurance-case-view.md) (`requirement_of`, the grouping
   and `reason`-on-empty conventions this FR reuses), quire-rs
   [FR-050](ix://agent-ix/quire-rs/FR-050)-AC-47..51 (`coverage_matrix`, and
-  its own repin into quoin — see CR-001).
+  its own repin into quoin — see CR-001) and
+  [FR-062](ix://agent-ix/quire-rs/FR-062) (the marks on production code).
 - **Downstream**: [FR-021](./FR-021-launch-ix-flow-runs.md), narrowed by this
   FR to `review` and `to-plan` only (see its own CR note);
   [FR-167](ix://agent-ix/dossier/FR-167), which projects
@@ -402,6 +418,10 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 > **CR note (PLAT-2544, 2026-12-22):** The outcome counts of a binding included results
 > of a test of the same name in another file. FR-115-AC-33 is new.
 >
+> **CR note (PLAT-2832, 2026-12-22):** FR-115-AC-36 and FR-115-AC-37 are new: the
+> matrix names the code of a requirement. Before, it named tests only, in every
+> language.
+
 > **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-32 is new: the matrix also names the
 > tests that carry the id of a test case. FR-115-AC-3 and FR-115-AC-26 follow the
 > shared rule of FR-030-AC-46. FR-115-AC-30 and FR-115-AC-31 are new.

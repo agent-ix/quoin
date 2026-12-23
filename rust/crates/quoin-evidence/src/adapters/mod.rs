@@ -53,7 +53,7 @@ pub use entries::parse_entries;
 pub use fsl_monitor::{
     MonitorCategory, MonitorClause, monitor_exit_status, parse_fsl_monitor,
     parse_session_without_store, parse_summary_without_log, read_monitor_summary,
-    validate_monitor_log,
+    read_window_summary, validate_monitor_log,
 };
 pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
 pub use licence_policy::parse_licence_policy;

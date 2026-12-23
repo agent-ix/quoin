@@ -17,8 +17,8 @@ use super::contracts::Contracts;
 use super::document::{Counts, GapRange, Gaps, Violation, Violations};
 use super::event::{self, Event, Kind, Refusal, Stated};
 use super::moment::{Moment, Period};
-use super::subject::Record;
-use super::taken::{Followed, Span, Taken, Watched};
+use super::subject::{EventSchema, Record};
+use super::taken::{Cause, Followed, Span, Taken, Watched};
 use super::{LARGEST, LISTED, Reason, SessionOutcome};
 
 /// The limits of FR-280 that the session itself applies.
@@ -159,6 +159,11 @@ pub enum Judgement {
         /// The stamp in the window's log at which it was decided, if it names one.
         position: Option<u64>,
     },
+    /// The rule does not hold, and the monitor refused a reading of the window.
+    ViolatedBesideRefusal {
+        /// As in [`Judgement::Violated`].
+        position: Option<u64>,
+    },
     /// Decided neither way, and the limit that caused it, if one did.
     Undecided(Option<Limit>),
     /// The monitor failed.
@@ -181,6 +186,9 @@ pub struct Refused {
 pub enum End {
     /// A window close reached the end of the period asked for.
     PeriodReached,
+    /// This line is the first event after that period that is no fault, over
+    /// readings. It is no part of the session.
+    PeriodPassed,
     /// The limit of lines was reached before this line.
     LineLimit,
 }
@@ -252,6 +260,8 @@ enum Stage {
     /// Before the first window close of a stream that was already running.
     Joining,
     Running,
+    /// Over readings: the period is reached, and only faults still belong.
+    PeriodReached,
     /// No further line belongs to it.
     Ended,
 }
@@ -289,11 +299,16 @@ pub struct Session<'c> {
     events: Counts,
     subjects: Counts,
     watched: Watched,
+    /// The causes of the faults received.
+    faults: BTreeSet<Cause>,
     gaps: Gaps,
     violations: Violations,
     /// Whether every window so far is covered, and until when.
     unbroken: bool,
     covered: Option<Moment>,
+    /// Over readings, the last covered close until the next number is known: a
+    /// fault with that number is about a reading of its window.
+    pending: Option<Closed>,
 }
 
 impl<'c> Session<'c> {
@@ -327,10 +342,12 @@ impl<'c> Session<'c> {
             events: Counts::default(),
             subjects: Counts::default(),
             watched: Watched::default(),
+            faults: BTreeSet::new(),
             gaps: Gaps::default(),
             violations: Violations::default(),
             unbroken: true,
             covered: None,
+            pending: None,
         }
     }
 
@@ -355,6 +372,20 @@ impl<'c> Session<'c> {
         if self.stage == Stage::Ended {
             return step;
         }
+        let read = match line {
+            Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
+                event::read(self.contracts, &self.plan.record, &self.plan.source, bytes)
+            }
+            Line::Bytes(_) | Line::TooLong => Err(Refusal::TooLong),
+        };
+        // Before the limit of lines: this one is not of the session.
+        if self.stage == Stage::PeriodReached
+            && let Ok(event) = &read
+            && self.passes_the_period(event)
+        {
+            step.end = Some(End::PeriodPassed);
+            return step;
+        }
         if self.lines >= self.plan.limits.session_lines {
             self.stage = Stage::Ended;
             self.undecided(Some(Limit::SessionLines), self.lines.saturating_add(1));
@@ -362,12 +393,6 @@ impl<'c> Session<'c> {
             return step;
         }
         self.lines += 1;
-        let read = match line {
-            Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
-                event::read(self.contracts, &self.plan.record, &self.plan.source, bytes)
-            }
-            Line::Bytes(_) | Line::TooLong => Err(Refusal::TooLong),
-        };
         if self.stage == Stage::Joining {
             if matches!(&read, Ok(event) if event.kind == Kind::Close) {
                 self.stage = Stage::Running;
@@ -452,7 +477,8 @@ impl<'c> Session<'c> {
             if *opened > period.start || last.time < period.end {
                 reasons.insert(Reason::StreamCut);
             }
-            if let Some(covered) = &self.covered
+            let pending = self.pending.as_ref().map(|close| &close.time);
+            if let Some(covered) = pending.or(self.covered.as_ref())
                 && *opened <= period.start
                 && *covered >= period.start
             {
@@ -507,6 +533,7 @@ impl<'c> Session<'c> {
             span,
             watched: self.watched.clone(),
             lines: self.taken.lines(),
+            faults: self.faults.clone(),
             ended: !is_unfinished,
         }
     }
@@ -552,9 +579,16 @@ impl<'c> Session<'c> {
                 last: event.number - 1,
             });
         }
+        self.settle(event.number, event.kind);
         let open = self.opened(&event);
         self.received.push((event.number, event.identity));
         self.last = Some((event.time.clone(), event.stated.is_some()));
+        // The monitor gets no fault.
+        if let Some(cause) = event.cause {
+            self.faults.insert(cause);
+            self.open.push(open);
+            return;
+        }
         self.observations.push_back(event.observation);
         // One more than a window may have, for its close.
         if self.observations.len() > self.plan.limits.window_events.saturating_add(1) {
@@ -568,8 +602,13 @@ impl<'c> Session<'c> {
         if let Some(asked) = &self.plan.asked
             && event.time >= asked.end
         {
-            self.stage = Stage::Ended;
-            step.end = Some(End::PeriodReached);
+            // Over readings, the faults that directly follow still belong.
+            if self.plan.record.schema() == EventSchema::Reading {
+                self.stage = Stage::PeriodReached;
+            } else {
+                self.stage = Stage::Ended;
+                step.end = Some(End::PeriodReached);
+            }
         }
         self.previous = Some(Closed {
             number: event.number,
@@ -581,12 +620,49 @@ impl<'c> Session<'c> {
         self.conflicts.clear();
     }
 
+    /// Whether this event shows that no further fault follows the close that
+    /// ended the period: a newer one that is no fault. A number between it and
+    /// the last one received can have been a fault, so it is a gap.
+    #[implements("FR-292-AC-13")]
+    fn passes_the_period(&mut self, event: &Event) -> bool {
+        let newest = self.received.last().map_or(0, |(number, _)| *number);
+        if event.number <= newest || event.kind == Kind::Fault {
+            return false;
+        }
+        self.stage = Stage::Ended;
+        if event.number - newest > 1 {
+            self.gaps.push(GapRange {
+                first: newest + 1,
+                last: event.number - 1,
+            });
+            self.settle(event.number, event.kind);
+        }
+        true
+    }
+
+    /// Decide on the close that is held back, now that an event after it is known.
+    /// It stays covered only if the next number is here and is no fault.
+    #[implements("FR-292-AC-13")]
+    fn settle(&mut self, number: u64, kind: Kind) {
+        let Some(close) = self.pending.take() else {
+            return;
+        };
+        if close.number.checked_add(1) == Some(number) && kind != Kind::Fault {
+            self.covered = Some(close.time);
+        } else {
+            self.unbroken = false;
+        }
+    }
+
     /// What is kept of an event until its window is closed.
     fn opened(&self, event: &Event) -> Open {
         let is_subject = matches!(event.kind, Kind::Subject(_));
-        let stated = self.plan.record.categories(&event.observation);
-        let is_unclassified = is_subject && stated.is_none();
-        let is_watched = is_subject && self.plan.watches.is_watched(&stated.unwrap_or_default());
+        let (is_watched, is_unclassified) = if is_subject {
+            let record = &self.plan.record;
+            record.watched(&self.plan.watches, &event.observation)
+        } else {
+            (false, false)
+        };
         Open {
             number: event.number,
             kind: event.kind,
@@ -615,7 +691,14 @@ impl<'c> Session<'c> {
     }
 
     /// Judge the window that a close ends.
-    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34", "FR-280-AC-68")]
+    #[implements(
+        "FR-280-AC-5",
+        "FR-280-AC-9",
+        "FR-280-AC-34",
+        "FR-280-AC-68",
+        "FR-292-AC-3",
+        "FR-292-AC-5"
+    )]
     fn close(
         &mut self,
         number: u64,
@@ -632,9 +715,8 @@ impl<'c> Session<'c> {
         if self.first_opened.is_none() {
             self.first_opened = Some(stated.opened.clone());
             let first = self.received.first().map_or(number, |(number, _)| *number);
-            // An event before this window is of one whose close was lost. No window of
-            // this session has its number, so a session that ends before it is not
-            // followed: the loss is a hole, and no pause.
+            // The range says where the session begins. An event below it is of a
+            // window whose close was lost, or is a fault, which is in no window.
             self.first_number = Some(start.unwrap_or(first));
             if let Some(start) = start.filter(|start| *start < first) {
                 self.gaps.put_first(GapRange {
@@ -646,14 +728,16 @@ impl<'c> Session<'c> {
         let follows = self.previous.as_ref().is_none_or(|previous| {
             start == Some(previous.number + 1) && stated.opened == previous.time
         });
-        let mut sound = start.is_some() && follows && stated.opened <= *time;
+        let has_fault = self.open.iter().any(|open| open.kind == Kind::Fault);
+        let mut sound = start.is_some() && follows && stated.opened <= *time && !has_fault;
         let mut decided = false;
         let mut violation = None;
         let (mut has_earlier, mut may_hold_earlier) = (false, false);
         if let Some(start) = start {
             let outside = self.open.partition_point(|open| open.number < start);
             let (earlier, range) = self.open.split_at_checked(outside).unwrap_or_default();
-            let seen = Counts::length(range.len());
+            let in_window = range.iter().filter(|open| open.kind != Kind::Fault);
+            let seen = Counts::length(in_window.count());
             self.events.add(stated.events, seen);
             let whole = seen == stated.events;
             let unclassified = range.iter().filter(|open| open.is_unclassified);
@@ -688,7 +772,9 @@ impl<'c> Session<'c> {
                         });
                 }
             }
-            let began_earlier = earlier.last().is_some_and(|open| open.number + 1 == start);
+            let began_earlier = earlier
+                .last()
+                .is_some_and(|open| open.kind != Kind::Fault && open.number + 1 == start);
             has_earlier = !earlier.is_empty();
             // One from before the window opened is of an earlier window.
             may_hold_earlier = earlier.iter().any(|open| open.time >= stated.opened);
@@ -709,7 +795,12 @@ impl<'c> Session<'c> {
         }
         // One that may belong to this window leaves it uncovered.
         self.unbroken &= sound && decided && !may_hold_earlier;
-        if self.unbroken {
+        if self.unbroken && self.plan.record.schema() == EventSchema::Reading {
+            self.pending = Some(Closed {
+                number,
+                time: time.clone(),
+            });
+        } else if self.unbroken {
             self.covered = Some(time.clone());
         }
         violation
@@ -740,21 +831,14 @@ impl<'c> Session<'c> {
         match judgement {
             Judgement::Holds => (true, None),
             Judgement::Violated { position } => {
-                let event = position.map_or(Some(sequence), |position| {
-                    start
-                        .checked_add(position)
-                        .filter(|event| *event <= sequence)
-                });
-                let Some(event_sequence) = event else {
-                    self.reasons.insert(Reason::MonitorFailed);
-                    return (false, None);
-                };
-                let violation = Violation {
-                    window_sequence: sequence,
-                    event_sequence,
-                };
-                self.violations.push(violation);
-                (true, Some(violation))
+                let violation = self.violated(sequence, start, position);
+                (violation.is_some(), violation)
+            }
+            Judgement::ViolatedBesideRefusal { position } => {
+                let violation = self.violated(sequence, start, position);
+                self.reasons.insert(Reason::MonitorFailed);
+                // A refused reading leaves the window uncovered.
+                (false, violation)
             }
             Judgement::Undecided(limit) => {
                 self.undecided(limit, sequence);
@@ -769,6 +853,26 @@ impl<'c> Session<'c> {
                 (false, None)
             }
         }
+    }
+
+    /// Record the violation that the monitor found in the window from `start` to
+    /// its close `sequence`. A position outside the window is a failed monitor.
+    fn violated(&mut self, sequence: u64, start: u64, position: Option<u64>) -> Option<Violation> {
+        let event = position.map_or(Some(sequence), |position| {
+            start
+                .checked_add(position)
+                .filter(|event| *event <= sequence)
+        });
+        let Some(event_sequence) = event else {
+            self.reasons.insert(Reason::MonitorFailed);
+            return None;
+        };
+        let violation = Violation {
+            window_sequence: sequence,
+            event_sequence,
+        };
+        self.violations.push(violation);
+        Some(violation)
     }
 
     /// Whether a window with this number of events is too large to be run.

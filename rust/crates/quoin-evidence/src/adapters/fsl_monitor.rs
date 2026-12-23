@@ -199,15 +199,43 @@ pub fn read_monitor_summary(
     output: &str,
     lines: usize,
 ) -> Result<Vec<MonitorClause>, EvidenceError> {
-    let summary = read_summary(output)?;
+    let summary = read_window_summary(output, lines)?;
+    if summary.has_refused {
+        return Err(refuse("monitor summary refused is not 0"));
+    }
+    Ok(summary.clauses)
+}
+
+/// The final summary of one run over a window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowSummary {
+    /// Its clauses.
+    pub clauses: Vec<MonitorClause>,
+    /// Whether the monitor refused a line of the log.
+    pub has_refused: bool,
+}
+
+/// As [`read_monitor_summary`], but a summary that states refused records is read,
+/// so that a violation found beside them is kept.
+///
+/// `fsl` does not count a refused line in a position. The position of a clause is
+/// then the stamp of the line that the event at that position is about, and
+/// `None` when no event says which line that is.
+///
+/// # Errors
+///
+/// Refuses what [`read_monitor_summary`] refuses, apart from a `refused` count.
+#[implements("FR-292-AC-14")]
+pub fn read_window_summary(output: &str, lines: usize) -> Result<WindowSummary, EvidenceError> {
+    let (summary, events) = read_output(output)?;
     let [clauses, records, refused] = members(
         "monitor summary",
         &summary,
         ["clauses", "records", "refused"],
         &["format", "ledger", "cancelled"],
     )?;
-    if !is_count(refused, 0) {
-        return Err(refuse("monitor summary refused is not 0"));
+    if !matches!(refused, JsonValue::Number(_)) {
+        return Err(refuse("monitor summary refused is not a number"));
     }
     if !is_count(records, lines) {
         return Err(refuse(format!(
@@ -229,7 +257,18 @@ pub fn read_monitor_summary(
         }
         read.push(clause);
     }
-    Ok(read)
+    let has_refused = !is_count(refused, 0);
+    if has_refused {
+        for clause in &mut read {
+            clause.position = clause
+                .position
+                .and_then(|position| line_of(&events, &clause.name, position));
+        }
+    }
+    Ok(WindowSummary {
+        clauses: read,
+        has_refused,
+    })
 }
 
 /// Validate the FR-055 observation log before a caller invokes FSL.
@@ -300,26 +339,45 @@ fn string_field<'a>(what: &str, field: &'a JsonValue) -> Result<&'a str, Evidenc
     text(what, value)
 }
 
-/// The final output line, which must be the summary; every line before it is
-/// an event.
-fn read_summary(output: &str) -> Result<JsonValue, EvidenceError> {
-    let mut summary = None;
+/// The final output line, which must be the summary, and the lines before it,
+/// each of which is an event.
+fn read_output(output: &str) -> Result<(JsonValue, Vec<JsonValue>), EvidenceError> {
+    let mut lines = Vec::new();
     for line in output.lines().filter(|line| !line.trim().is_empty()) {
-        if let Some(earlier) = summary.replace(read("monitor output line", line)?)
-            && format_of(&earlier) != Some(EVENT_FORMAT)
-        {
-            return Err(refuse(format!(
-                "a line before the final output line is not a {EVENT_FORMAT} object"
-            )));
-        }
+        lines.push(read("monitor output line", line)?);
     }
-    summary
+    let summary = lines.pop();
+    if lines
+        .iter()
+        .any(|line| format_of(line) != Some(EVENT_FORMAT))
+    {
+        return Err(refuse(format!(
+            "a line before the final output line is not a {EVENT_FORMAT} object"
+        )));
+    }
+    let summary = summary
         .filter(|summary| format_of(summary) == Some(SUMMARY_FORMAT))
         .ok_or_else(|| {
             refuse(format!(
                 "the final output line is not a {SUMMARY_FORMAT} object"
             ))
-        })
+        })?;
+    Ok((summary, lines))
+}
+
+/// The line of the log, counted from 0, that the event of `clause` at `position`
+/// is about. The event of a refused line names no clause.
+fn line_of(events: &[JsonValue], clause: &str, position: u64) -> Option<u64> {
+    let number = |value: &JsonValue| match value {
+        JsonValue::Number(number) => number.to_string().parse::<u64>().ok(),
+        _ => None,
+    };
+    events.iter().find_map(|event| {
+        let event = event.as_object().ok()?;
+        let is_it = event.get("clause")?.as_str() == Some(clause)
+            && number(event.get("position")?) == Some(position);
+        number(event.get("record")?).filter(|_| is_it)
+    })
 }
 
 fn format_of(line: &JsonValue) -> Option<&str> {

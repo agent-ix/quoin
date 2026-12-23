@@ -96,6 +96,8 @@ mod tc_monitoring_series;
 #[cfg(unix)]
 mod tc_monitoring_states;
 #[cfg(unix)]
+mod tc_monitoring_unchanged;
+#[cfg(unix)]
 mod tc_monitoring_watches;
 mod tc_nfr044_selftest_offline;
 mod tc_observe_command;

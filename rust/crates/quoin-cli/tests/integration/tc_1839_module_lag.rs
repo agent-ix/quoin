@@ -29,11 +29,15 @@ fn pinned_ref() -> String {
         .to_owned()
 }
 
+fn home_with_lagging_module_at(lagging_ref: Option<&str>) -> tempfile::TempDir {
+    home_with_module_at(LAGGING_MODULE, lagging_ref)
+}
+
 /// An `IX_HOME` whose registry records every default module as installed at
-/// its pin, except `LAGGING_MODULE`, installed at `lagging_ref` (or with no
+/// its pin, except `lagging_module`, installed at `lagging_ref` (or with no
 /// ref). Each module directory is materialized so reconcile does no network
 /// work while the test checks lag reporting.
-fn home_with_lagging_module_at(lagging_ref: Option<&str>) -> tempfile::TempDir {
+fn home_with_module_at(lagging_module: &str, lagging_ref: Option<&str>) -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
     let modules = home.path().join("filament").join("modules");
@@ -62,7 +66,7 @@ fn home_with_lagging_module_at(lagging_ref: Option<&str>) -> tempfile::TempDir {
                 serde_json::json!("2026-01-01T00:00:00Z"),
             ),
         ]);
-        let reference = if entry.name.as_str() == LAGGING_MODULE {
+        let reference = if entry.name.as_str() == lagging_module {
             lagging_ref.map(str::to_owned)
         } else {
             entry.source.requested_ref().map(str::to_owned)
@@ -107,6 +111,42 @@ fn doctor_warns_for_an_older_module_summarises_and_exits_zero() {
         "the repair should not require removing a module first: {stderr}"
     );
     assert!(stderr.contains("quoin module ensure-defaults"), "{stderr}");
+}
+
+/// Covers each default module whose pin is a commit now.
+#[test]
+#[trace("FR-212-AC-15")]
+fn an_install_that_a_commit_pin_left_behind_is_named_with_the_command_to_move_it() {
+    let manifest = quoin_modules::MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
+    for entry in manifest.enabled_entries() {
+        let pin = entry.source.requested_ref().unwrap();
+        if quoin_modules::CommitSha::new(pin).is_err() {
+            continue;
+        }
+        let name = entry.name.as_str();
+        let home = home_with_module_at(name, Some("v0.0.1"));
+        let registry = home.path().join("filament/registry.json");
+        let before = std::fs::read(&registry).unwrap();
+        for subcommand in ["ensure-defaults", "doctor"] {
+            let output = quoin(&home, &["module", subcommand]);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(0), "{stderr}");
+            assert_eq!(
+                stderr.matches("QM032_MODULE_LAGS_PIN").count(),
+                1,
+                "{stderr}"
+            );
+            assert!(stderr.contains(&format!("{name} is at v0.0.1")), "{stderr}");
+            assert!(stderr.contains(pin), "{stderr}");
+            let root = home.path().display();
+            let repair = format!(
+                "`quoin module remove {name} --config-root {root} && \
+                 quoin module ensure-defaults --config-root {root}`"
+            );
+            assert!(stderr.contains(&repair), "{stderr}");
+        }
+        assert_eq!(std::fs::read(&registry).unwrap(), before);
+    }
 }
 
 #[test]

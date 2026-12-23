@@ -19,6 +19,8 @@ use super::series_report::SeriesReport;
 use super::stored::{
     SESSION_ADAPTER, StoredSession, StoredSessions, is_bound_by_session, session_tool,
 };
+use super::subject::EventSchema;
+use super::taken::{Cause, Followed};
 use crate::ids::SuiteId;
 use crate::types::Binding;
 
@@ -53,6 +55,35 @@ pub struct ViolationReport {
     pub notes: Option<Vec<String>>,
 }
 
+/// What the events of a session over readings were.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SessionEvents {
+    /// `reading`.
+    pub record: String,
+    /// The causes that the source states.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faults: Vec<Cause>,
+}
+
+impl SessionEvents {
+    /// `None` for a session over accesses or writes.
+    #[implements("FR-292-AC-8")]
+    fn of(result: &SessionResult) -> Option<Self> {
+        readings(result).map(|followed| Self {
+            record: "reading".to_owned(),
+            faults: followed.faults.iter().copied().collect(),
+        })
+    }
+}
+
+/// What the session followed, when it was over readings.
+fn readings(result: &SessionResult) -> Option<&Followed> {
+    result
+        .followed()
+        .filter(|followed| followed.record == EventSchema::Reading)
+}
+
 /// One session in the report.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -74,6 +105,9 @@ pub struct SessionReport {
     /// does not close it, one line for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// For a session over readings, what its events were. Absent for the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<SessionEvents>,
 }
 
 /// One session, or a suite without one, that keeps a criterion from being healthy.
@@ -453,11 +487,13 @@ impl<'a> Judged<'a> {
         fault: Fault,
     ) -> Option<SessionFault> {
         let (session, closed, refused) = self.at(counted.place(Some(index))?)?;
-        let found = outcome_text(session);
+        let found = outcome_text(session, closed);
         let mut text = match fault {
             Fault::OpenViolation => {
                 let mut text = format!("recorded a violation that is open ({found})");
-                if session.result.as_ref().is_some_and(is_unfinished) {
+                // The words of a session over readings say it themselves.
+                let result = session.result.as_ref();
+                if result.is_some_and(|it| is_unfinished(it) && readings(it).is_none()) {
                     let _ = write!(text, ", and {NOT_ENDED}");
                 }
                 for refused in refused {
@@ -535,11 +571,13 @@ impl<'a> Judged<'a> {
                     .map(String::as_str)
                     .collect::<Vec<_>>()
                     .join("\n");
+                let accepted = session.result.clone().filter(|_| session.error.is_none());
                 Some(SessionReport {
+                    events: accepted.as_ref().and_then(SessionEvents::of),
                     obligation: session.criterion.as_deref().unwrap_or(first).to_owned(),
                     suite: session.suite.as_str().to_owned(),
                     timestamp: session.timestamp.clone(),
-                    session: session.result.clone().filter(|_| session.error.is_none()),
+                    session: accepted,
                     violation: session.violation.then(|| violation_report(closed)),
                     error: (!error.is_empty()).then_some(error),
                 })
@@ -587,11 +625,20 @@ fn violation_report(closed: Option<&ClosedBy>) -> ViolationReport {
     }
 }
 
-/// The outcome of a session with its reasons, as the document spells them.
-fn outcome_text(session: &StoredSession) -> String {
+/// The outcome of a session with its reasons, as the document spells them. For
+/// readings, the words of FR-292.
+fn outcome_text(session: &StoredSession, closed: Option<&ClosedBy>) -> String {
     let Some(result) = &session.result else {
         return "its document cannot be read".to_owned();
     };
+    if readings(result).is_some() {
+        return if result.outcome == SessionOutcome::Violation {
+            let closed = closed.map(|closed| (closed.by.as_str(), closed.at.as_str()));
+            violation_words(Some(result), closed)
+        } else {
+            outcome_words(result)
+        };
+    }
     let reasons = reasons(result);
     if reasons.is_empty() {
         result.outcome.as_str().to_owned()
@@ -621,16 +668,10 @@ impl SessionReport {
     pub fn line(&self) -> String {
         let mut line = format!("{} {} {}: ", self.obligation, self.suite, self.timestamp);
         match (&self.violation, &self.session) {
-            (Some(violation), _) => {
-                if let (Some(by), Some(at)) = (&violation.closed_by, &violation.closed_at) {
-                    // Writing to a string cannot fail.
-                    let _ = write!(line, "violation, closed by {by} on {}", day(at));
-                } else {
-                    line.push_str("violation, open");
-                }
-                if self.session.as_ref().is_some_and(is_unfinished) {
-                    let _ = write!(line, ", {NOT_ENDED}");
-                }
+            (Some(violation), session) => {
+                let closed = violation.closed_by.as_deref();
+                let closed = closed.zip(violation.closed_at.as_deref());
+                line.push_str(&violation_words(session.as_ref(), closed));
             }
             (None, Some(session)) => line.push_str(&outcome_words(session)),
             (None, None) => line.push_str("not accepted"),
@@ -649,10 +690,61 @@ impl SessionReport {
     }
 }
 
+/// The words for a violation that is open, or closed by a signer at a time.
+#[implements("FR-280-AC-6", "FR-292-AC-8")]
+fn violation_words(result: Option<&SessionResult>, closed: Option<(&str, &str)>) -> String {
+    let mut words = closed.map_or_else(
+        || "violation, open".to_owned(),
+        |(by, at)| format!("violation, closed by {by} on {}", day(at)),
+    );
+    let Some(result) = result else {
+        return words;
+    };
+    let followed = readings(result);
+    if is_unfinished(result) {
+        words.push_str(", ");
+        words.push_str(if followed.is_some() {
+            "the session did not end, or is still running"
+        } else {
+            NOT_ENDED
+        });
+    }
+    if let Some(followed) = followed {
+        // Writing to a string cannot fail.
+        let _ = write!(words, "; reasons: {}{}", reasons(result), stated(followed));
+    }
+    words
+}
+
+/// What the source of the readings states, when it states something.
+fn stated(followed: &Followed) -> String {
+    if followed.faults.is_empty() {
+        return String::new();
+    }
+    let causes: Vec<&str> = followed.faults.iter().map(|cause| cause.as_str()).collect();
+    format!("; the source states: {}", causes.join(", "))
+}
+
 /// The wording of an outcome, which is the same for accesses and for writes.
-#[implements("FR-280-AC-6", "FR-280-AC-49")]
+/// FR-292 has the words for readings.
+#[implements("FR-280-AC-6", "FR-280-AC-49", "FR-292-AC-8")]
 #[must_use]
 pub fn outcome_words(result: &SessionResult) -> String {
+    let Some(followed) = readings(result) else {
+        return words_of_events(result);
+    };
+    let words = match result.outcome {
+        SessionOutcome::Violation => return violation_words(Some(result), None),
+        SessionOutcome::Pass if followed.watched.count == 0 => format!(
+            "complete, but the rule had nothing to check: 0 of {} readings meet the condition that it watches",
+            result.subjects.seen
+        ),
+        _ => words_of_events(result),
+    };
+    words + &stated(followed)
+}
+
+fn words_of_events(result: &SessionResult) -> String {
     match (result.outcome, result.followed()) {
         (SessionOutcome::Pass, Some(followed)) if followed.watched.count == 0 => format!(
             "complete, but the rule had nothing to check: 0 of {} subject events have a category that it watches",

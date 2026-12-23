@@ -23,7 +23,9 @@ use quoin_evidence::qualify::RetainedRun;
 use quoin_evidence::types::{Binding, BindingsFile, Outcome};
 pub use quoin_finding_types::StaleCause;
 use quoin_finding_types::{AuditReport, Finding, FindingKind};
-use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixUnbackedClaim, TargetLocus};
+use quoin_quire_types::{
+    CoverageMatrixBinder, CoverageMatrixUnbackedClaim, ImplementsRecord, TargetLocus,
+};
 use serde::{Deserialize, Serialize};
 
 mod render;
@@ -44,6 +46,9 @@ pub struct MatrixInput {
     /// obligation-only design coverage entries.
     #[serde(default)]
     pub parented_target_groups: Vec<serde_json::Value>,
+    /// The marks on production code, in any order.
+    #[serde(default)]
+    pub implements: Vec<ImplementsRecord>,
     /// The evidence store's binding graph, exactly as persisted.
     pub bindings: BindingsFile,
     /// The auditor's report over the same bindings and obligations.
@@ -281,6 +286,11 @@ pub struct MatrixRequirement {
     /// The source documents' design blocks, in repository and document order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Vec<serde_json::Value>>,
+    /// The marks on production code that name the requirement or one of its
+    /// criteria: those of the requirement first, then those of each criterion, by
+    /// path and symbol. Omitted when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub implements: Vec<ImplementsRecord>,
     /// The requirement's criteria, in `coverage_matrix`'s own relative order.
     pub criteria: Vec<MatrixCriterion>,
 }
@@ -753,6 +763,10 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
             .filter(|criterion| criterion.class.is_none())
             .count()
     });
+    let mut marks: BTreeMap<&str, BTreeSet<&ImplementsRecord>> = BTreeMap::new();
+    for mark in &input.implements {
+        marks.entry(&mark.trace_id).or_default().insert(mark);
+    }
     let requirements = grouped
         .into_iter()
         .map(|(id, criteria)| {
@@ -765,6 +779,7 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                 (!documents.is_empty()).then_some(blocks)
             });
             MatrixRequirement {
+                implements: code_of(&id, &criteria, &mut marks),
                 id,
                 design,
                 criteria,
@@ -786,6 +801,22 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
         monitoring_rules: rules.unwrap_or_default(),
         unclassified,
     })
+}
+
+/// The marks that name the requirement `id`, then those that name each of its
+/// criteria, taken out of `marks` so that a repeated criterion id lists them once.
+#[implements("FR-115-AC-36")]
+fn code_of(
+    id: &str,
+    criteria: &[MatrixCriterion],
+    marks: &mut BTreeMap<&str, BTreeSet<&ImplementsRecord>>,
+) -> Vec<ImplementsRecord> {
+    std::iter::once(id)
+        .chain(criteria.iter().map(|criterion| criterion.id.as_str()))
+        .filter_map(|named| marks.remove(named))
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 fn analysis_evidence_for(

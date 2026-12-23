@@ -22,7 +22,7 @@ mod stored;
 mod subject;
 mod taken;
 
-pub use agent_ix_flow_monitor::{Watches, watches, watches_line};
+pub use agent_ix_flow_monitor::{Watches, reading_watches_forms, watches, watches_line};
 pub(crate) use closing::STORE;
 pub use closing::{ClosedBy, Closing, Introduced, Listed, listed_sessions};
 pub use contracts::Contracts;
@@ -34,7 +34,7 @@ pub use document::{
 pub use event::Refusal;
 pub use moment::{Moment, Period};
 pub use report::{
-    MonitoringReport, MonitoringStop, SessionFault, SessionReport, ViolationReport,
+    MonitoringReport, MonitoringStop, SessionEvents, SessionFault, SessionReport, ViolationReport,
     ViolationStanding, coverage_words, judge_sessions, outcome_words, suite_series,
 };
 pub use series::{
@@ -54,7 +54,7 @@ pub(crate) use stored::{
     criterion_of, differing_member, document_says_violation, entry_says_violation, source_of,
 };
 pub use subject::{EventSchema, Record};
-pub use taken::{Followed, Lines, Span, Track, Watched};
+pub use taken::{Cause, Followed, Lines, Span, Track, Watched};
 
 use serde::{Deserialize, Serialize};
 

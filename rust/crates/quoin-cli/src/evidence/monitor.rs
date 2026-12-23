@@ -55,13 +55,14 @@ const LOOK: Duration = Duration::from_millis(50);
 
 const ACCESS: &str = "access";
 const SINK_WRITE: &str = "sink-write";
+const READING: &str = "reading";
 
 const ABOUT: &str = "Run fsl monitor on numbered events and record one monitoring session";
 const LONG_ABOUT: &str = "Run fsl monitor on numbered events and record one monitoring session.
 
 Reads numbered events from stdin or a file, one on each line, runs `fsl monitor` once on each window that a window close ends, and records one run with its monitoring-session-result/v2 document. The record says what the session covered, so that silence is not read as compliance.
 
-With --record access the events are numbered-monitor-event/v1. With --record sink-write they are numbered-sink-event/v1, and the rule is one that `quoin evidence monitor-rule` wrote: its clause name states the kinds of sink that it is about.
+With --record access the events are numbered-monitor-event/v1. With --record sink-write they are numbered-sink-event/v1, and the rule is one that `quoin evidence monitor-rule` wrote: its clause name states the kinds of sink that it is about. With --record reading they are numbered-reading-event/v1, and the `watches` lines of the rule are about readings.
 
 Exit code 0 is a recorded pass in which the rule had something to check. Exit code 1 is every other recorded session (violation, incomplete, nothing observed that the rule is about, nothing that it had to check) and a refusal, which records nothing. It speaks of this session alone: `quoin evidence audit` judges the sessions of the suite together.
 
@@ -81,8 +82,8 @@ pub(super) fn command() -> Command {
         .arg(argument("request", "FILE", "native-monitor/1 request with one clause. It names the rule file.").required(true))
         .arg(argument("discharges", "ID", "The one criterion that the rule checks.").required(true))
         .arg(
-            argument("record", "RECORD", "What the events state: accesses to records, or writes to data sinks.")
-                .value_parser([ACCESS, SINK_WRITE])
+            argument("record", "RECORD", "What the events state: accesses to records, writes to data sinks, or readings.")
+                .value_parser([ACCESS, SINK_WRITE, READING])
                 .default_value(ACCESS),
         )
         .arg(argument("input", "FILE", "File of numbered events. Without it, or with -, they come from stdin."))
@@ -427,8 +428,10 @@ fn replaced(arguments: &ArgMatches) -> Result<BTreeSet<String>, String> {
 /// The record that the session reads, for a rule with this clause.
 #[implements("FR-280-AC-35", "FR-280-AC-36")]
 fn record_of(stated: &str, clause: &str) -> Result<Record, String> {
-    if stated != SINK_WRITE {
-        return Ok(Record::access());
+    match stated {
+        READING => return Ok(Record::reading()),
+        SINK_WRITE => {}
+        _ => return Ok(Record::access()),
     }
     Record::sink_write(clause).ok_or_else(|| {
         format!(
@@ -452,8 +455,9 @@ pub(super) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         return Ok(coverage);
     }
     let files = RuleFiles::read(&required(arguments, "request")?)?;
-    let record_read = record_of(&required(arguments, "record")?, &files.rule.clause)?;
-    let watches = files.watches()?;
+    let stated = required(arguments, "record")?;
+    let record_read = record_of(&stated, &files.rule.clause)?;
+    let watches = files.watches(stated == READING)?;
     let fsl = find_fsl(arguments.get_one::<String>("fsl"))?;
     let source = required(arguments, "source")?;
     let prepared = Prepared {
@@ -530,7 +534,7 @@ struct Watch<'a, 'b> {
 }
 
 /// Give the session its lines until it ends.
-#[implements("FR-280-AC-1", "FR-280-AC-11", "FR-280-AC-12")]
+#[implements("FR-280-AC-1", "FR-280-AC-11", "FR-280-AC-12", "FR-292-AC-13")]
 fn read_events(
     asked: &Asked,
     deadline: Option<OffsetDateTime>,
@@ -579,7 +583,12 @@ fn read_events(
             notes.refuse(refused);
         }
         if let Some(end) = step.end {
-            notes.goes_on = end == End::PeriodReached && !asked.is_live() && reader.goes_on();
+            notes.goes_on = !asked.is_live()
+                && match end {
+                    End::PeriodPassed => true,
+                    End::PeriodReached => reader.goes_on(),
+                    End::LineLimit => false,
+                };
             reader.stop();
             return;
         }

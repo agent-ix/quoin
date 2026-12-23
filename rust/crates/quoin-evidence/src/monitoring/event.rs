@@ -5,11 +5,13 @@
 //! refused.
 
 use ix_trace_rs::implements;
+use serde::Deserialize as _;
 use serde_json::Value;
 
 use super::contracts::Contracts;
 use super::moment::Moment;
 use super::subject::{EventSchema, Record};
+use super::taken::Cause;
 
 /// Why a line is no event of the session. The list is closed and holds nothing
 /// of the line, because a line can hold a person or a record.
@@ -57,6 +59,8 @@ pub(super) enum Kind {
     Other,
     /// The end of a window.
     Close,
+    /// A fault of a source of readings. It is in no window.
+    Fault,
 }
 
 /// The source's own count of a window.
@@ -76,6 +80,8 @@ pub(super) struct Event {
     pub(super) kind: Kind,
     /// On a window close, what the source counted.
     pub(super) stated: Option<Stated>,
+    /// On a fault, why the source says it could not state all.
+    pub(super) cause: Option<Cause>,
     /// What the monitor gets. Nothing here reads it.
     pub(super) observation: Value,
     /// Equal for two events exactly when all their members are equal, times as they
@@ -115,7 +121,16 @@ pub(super) fn read(
                 .map(|count| whole(&event, count))
                 .collect::<Result<_, _>>()?,
         }),
-        Kind::Subject(_) | Kind::Other => None,
+        Kind::Subject(_) | Kind::Other | Kind::Fault => None,
+    };
+    let cause = match kind {
+        Kind::Fault => Some(
+            event
+                .pointer("/fault/cause")
+                .and_then(|cause| Cause::deserialize(cause).ok())
+                .ok_or(against_schema)?,
+        ),
+        Kind::Subject(_) | Kind::Other | Kind::Close => None,
     };
     if event.get("source").and_then(Value::as_str) != Some(source) {
         return Err(Refusal::OtherSource);
@@ -126,13 +141,14 @@ pub(super) fn read(
         .and_then(|event| event.get("observation"))
         .and_then(|observation| quoin_store::canonicalize_jcs(observation).ok())
         .ok_or(Refusal::Damaged)?;
-    let identity = identity(number, &time, stated.as_ref(), &observation);
+    let identity = identity(number, &time, stated.as_ref(), cause, &observation);
     let observation = event.get("observation").cloned().ok_or(against_schema)?;
     Ok(Event {
         number,
         time,
         kind,
         stated,
+        cause,
         observation,
         identity,
     })
@@ -140,9 +156,15 @@ pub(super) fn read(
 
 /// `schema` and `source` are the same in every event read, so they are left out.
 #[implements("FR-280-AC-68")]
-fn identity(number: u64, time: &Moment, stated: Option<&Stated>, observation: &str) -> String {
+fn identity(
+    number: u64,
+    time: &Moment,
+    stated: Option<&Stated>,
+    cause: Option<Cause>,
+    observation: &str,
+) -> String {
     let window = stated.map(|stated| (stated.opened.as_str(), stated.events, &stated.counts));
-    let members = format!("{number} {time} {window:?} {observation}");
+    let members = format!("{number} {time} {window:?} {cause:?} {observation}");
     quoin_store::attachment::sha256_hex(members.as_bytes())
 }
 

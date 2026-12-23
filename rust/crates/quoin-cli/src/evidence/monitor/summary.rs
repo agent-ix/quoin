@@ -6,8 +6,8 @@
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SeriesReport, SessionResult,
-    coverage_words, outcome_words,
+    Counts, DifferingKind, EventSchema, Limit, LimitNote, Refused, RuleVersion, SeriesReport,
+    SessionResult, coverage_words, outcome_words,
 };
 
 use super::run::Failure;
@@ -66,12 +66,23 @@ pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
         format!("  {}", coverage_words(result)),
         format!("  windows: {}", result.windows),
         format!("  events received: {}", counts(result.events)),
-        format!("  subject events received: {}", counts(result.subjects)),
     ]);
+    let is_of_readings = result
+        .followed()
+        .is_some_and(|followed| followed.record == EventSchema::Reading);
+    let (subjects, checked) = if is_of_readings {
+        ("readings", "readings")
+    } else {
+        ("subject events", "events")
+    };
+    lines.push(format!(
+        "  {subjects} received: {}",
+        counts(result.subjects)
+    ));
     if let Some(followed) = result.followed() {
         let watched = &followed.watched;
         lines.push(format!(
-            "  events that the rule had to check: {}",
+            "  {checked} that the rule had to check: {}",
             watched.count
         ));
         if watched.unclassified > 0 {

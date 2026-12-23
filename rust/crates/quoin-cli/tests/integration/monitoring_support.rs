@@ -22,7 +22,8 @@ use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use agent_ix_monitoring_contracts::{
-    EXAMPLES, Example, REQUEST, RULE, SINK_EXAMPLES, SinkExample, Verdict,
+    EXAMPLES, Example, READING_REQUEST, READING_RULE, REQUEST, RULE, SINK_EXAMPLES, SinkExample,
+    Verdict,
 };
 use quoin_test_support::write_script;
 use serde_json::Value;
@@ -93,6 +94,73 @@ pub(crate) fn sink_example(name: &str) -> &'static SinkExample {
 /// The arguments of a session over the example streams of sink events.
 pub(crate) const SINKS: [(&str, &str); 2] = [("--record", "sink-write"), ("--source", "ward-app")];
 
+/// The arguments of a session over streams of readings.
+pub(crate) const READINGS: [(&str, &str); 2] =
+    [("--record", "reading"), ("--source", "cold-store-2")];
+
+/// One thing that a source of readings sends, or loses.
+#[derive(Clone, Copy)]
+pub(crate) enum Sent {
+    /// A reading with this temperature and alarm.
+    Reading(i64, bool),
+    Close,
+    Fault(&'static str),
+    /// An event that uses its number and does not arrive.
+    Lost(&'static Sent),
+}
+
+/// A stream of readings whose numbers begin at `first`, one minute between events,
+/// from `first` minutes after 08:00 on.
+pub(crate) fn readings(first: u64, sent: &[Sent]) -> String {
+    let time = |minute: u64| format!("2026-03-02T{:02}:{:02}:00Z", 8 + minute / 60, minute % 60);
+    let (mut opened, mut events) = (time(first - 1), 0);
+    let mut lines = String::new();
+    for (number, sent) in (first..).zip(sent) {
+        let (sent, is_lost) = match sent {
+            Sent::Lost(sent) => (**sent, true),
+            sent => (*sent, false),
+        };
+        let mut event = serde_json::json!({
+            "schema": "numbered-reading-event/v1",
+            "source": "cold-store-2",
+            "sequence": number,
+            "time": time(number),
+        });
+        let sample = |kind: &str, temperature: i64, alarm: bool| {
+            serde_json::json!({ "sample": {
+                "kind": { "integer": kind },
+                "temperature_c": { "integer": temperature.to_string() },
+                "alarm": { "boolean": alarm },
+            }})
+        };
+        match sent {
+            Sent::Reading(temperature, alarm) => {
+                event["observation"] = sample("1", temperature, alarm);
+                events += 1;
+            }
+            Sent::Close => {
+                event["observation"] = sample("0", 0, false);
+                event["window"] = serde_json::json!({
+                    "opened": opened, "events": events, "readings": events,
+                });
+                opened = time(number);
+                events = 0;
+            }
+            Sent::Fault(cause) => {
+                event["observation"] =
+                    serde_json::json!({ "sample": { "kind": { "integer": "2" } } });
+                event["fault"] = serde_json::json!({ "cause": cause });
+            }
+            Sent::Lost(_) => unreachable!("one loss at a time"),
+        }
+        if !is_lost {
+            lines.push_str(&event.to_string());
+            lines.push('\n');
+        }
+    }
+    lines
+}
+
 /// The first `count` lines of a stream, and the rest.
 pub(crate) fn split(stream: &str, count: usize) -> (String, String) {
     let lines: Vec<&str> = stream.split_inclusive('\n').collect();
@@ -108,6 +176,8 @@ pub(crate) fn steps(example: &Example) -> Vec<String> {
         .map(|entry| match entry.verdict {
             Verdict::Holds => HOLDS.to_owned(),
             Verdict::Undecided => "say pending 0".to_owned(),
+            // A summary that states a refused line.
+            Verdict::Refused => r#"say success 0 | sed 's/"refused":0/"refused":1/'"#.to_owned(),
             Verdict::Violated {
                 event_sequence: None,
             } => "say violation 10".to_owned(),
@@ -142,6 +212,11 @@ pub(crate) struct Site {
 impl Site {
     pub(crate) fn new() -> Self {
         Self::under("access_logging.fsl", RULE, REQUEST)
+    }
+
+    /// A site for streams of readings, with the shipped rule about a cold store.
+    pub(crate) fn for_readings() -> Self {
+        Self::under("rule.fsl", READING_RULE, READING_REQUEST)
     }
 
     /// A site for the example streams of sink events, with the rule of one.
@@ -350,6 +425,7 @@ impl Session {
 
     /// It is complete, and the rule had nothing to check.
     #[track_caller]
+    #[cfg(feature = "fsl-monitor-integration")]
     pub(crate) fn assert_unwatched(&self) {
         assert_eq!(self.found(), ("pass".to_owned(), Vec::new()));
         assert_eq!(self.status, Some(1), "{}", self.stderr);

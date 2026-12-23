@@ -46,12 +46,14 @@ which windows are run, what is covered and which outcome applies. Quoin follows
 those rules as written. This requirement states only what FR-061 leaves to the
 tool.
 
-A session reads one of two records. An access session reads the events of FR-061
+A session reads one of three records. An access session reads the events of FR-061
 about access to records. A sink-write session reads the events of
 [FR-063](ix://agent-ix/spec-objects-security/FR-063) about writes to data sinks,
 under a rule that [FR-281](./FR-281-write-a-monitor-rule-from-a-flow-report.md)
 writes. Everything here holds for both, except where The record of a session says
-otherwise.
+otherwise. A reading session reads the events of
+[FR-067](ix://agent-ix/spec-objects-security/FR-067) and is stated in
+[FR-292](./FR-292-record-a-session-of-readings.md).
 
 ## Inputs
 
@@ -63,7 +65,7 @@ otherwise.
 | `--source <name>` | The source, from the configuration of the deployment. An event of another source is refused. |
 | `--request <file>` | The `fsl monitor` request. It names the rule file. |
 | `--discharges <id>` | The criterion the rule checks. Exactly one. |
-| `--record <record>` | What the events state: `access` (default) or `sink-write`. |
+| `--record <record>` | What the events state: `access` (default), `sink-write` or `reading`. |
 | `--input <file>` | A file of numbered events. Without it, or with `-`, events come from stdin. |
 | `--join` | The stream was already running: the session begins after the next window close received. Not allowed with a file. |
 | `--from <time>`, `--to <time>` | The period asked for. Both or neither; stdin requires both. |
@@ -115,10 +117,12 @@ and where a window close states their number. It is fixed before the first event
 | --- | --- | --- | --- | --- |
 | `access` | `numbered-monitor-event/v1` | An access, kind 0 | `window.accesses` | Kind 2 |
 | `sink-write` | `numbered-sink-event/v1` | A write of a kind that the clause name of the rule states | The count in `window.writes` for each of these kinds | Kind 0 |
+| `reading` | `numbered-reading-event/v1` | A reading, kind 1 | `window.readings` | Kind 0 |
 
-- The two records SHALL differ in this table and in nothing else. The rules for
-  what is received, for windows, gaps, coverage, limits, storing, closing and the
-  state of a suite are one implementation.
+- An access and a sink-write session SHALL differ in this table and in nothing else.
+  [FR-292](./FR-292-record-a-session-of-readings.md) states what differs for readings.
+  The rules for what is received, for windows, gaps, coverage, limits, storing,
+  closing and the state of a suite are one implementation.
 - For `sink-write` the kinds SHALL come from the clause name in the request,
   through the function of
   [FR-064](ix://agent-ix/spec-objects-security/FR-064) that reads them. Quoin
@@ -307,7 +311,7 @@ clean sessions later the criterion would look healthy.
 | Summary category | Verdict |
 | --- | --- |
 | `success` | The rule holds. |
-| `violation` | The rule does not hold. The event is the one at the position the summary names, or the window close when it names none. |
+| `violation` | The rule does not hold. The event is the one at the position the summary names, or the window close when it names none. `fsl` does not count a line that it refused in this position. |
 | `pending`, `incomplete`, `inconclusive`, `indeterminate`, `undefined` | Undecided (`verdict_undecided`). |
 | Any other category | The monitor failed (`monitor_failed`). |
 
@@ -315,6 +319,11 @@ clean sessions later the criterion would look healthy.
   that no limit caused, prints no single valid summary, has a
   `refused` count other than 0 or a wrong `records` count, or has an exit status
   that differs from the one FR-285 gives its category.
+- A `violation` that the monitor finds beside a refused line SHALL be kept, for
+  every record. The window is `monitor_failed` as well and is not covered. The
+  violation SHALL name the event at the position that the summary names, counted
+  without the refused lines, and the window close when
+  the output does not say which line that is.
 - After each run, and once more when the session ends, the command SHALL compare
   the rule file and the request with the digests read at the start. After a
   difference it SHALL give the reason `rule_changed`, SHALL NOT use the verdict
@@ -428,9 +437,8 @@ version 2 only, and SHALL read a stored document of version 1:
   next one that follows makes that good;
 - which criterion it counts for is stated under The state of a suite.
 
-**A session over readings.** Version 2 reserves `numbered-reading-event/v1` as a `record`.
-Until Quoin reads that event, a reader SHALL refuse a document with it. Its readings would
-count as events that the rule is about.
+**A session over readings.** [FR-292](./FR-292-record-a-session-of-readings.md) states it.
+Its document has `numbered-reading-event/v1` as its `record`.
 
 ### Storing and reading back
 
@@ -767,7 +775,7 @@ close it, and neither does time.
 | `incomplete` | `incomplete: <reasons>` |
 | `violation` | `violation, open` or `violation, closed by <signer> on <date>`, and for one that had not ended `the session did not end, is still running, or was recorded again at its end` |
 
-- The wording is the same for both records. The line of a session of version 1 also says
+- The wording is the same for access and sink-write sessions. FR-292 has the words for readings. The line of a session of version 1 also says
   that its document names no criterion.
 - When a suite of sessions keeps the criterion from being healthy and the
   criterion is bound by any suite, the first of these that applies over all its
@@ -888,7 +896,7 @@ so:
 | FR-280-AC-11 | With a period asked for, a session on stdin and one on a file each end at the first window close not before `--to`. A violation in a later window of the file is not in the result, and the summary says that the file goes on. When no such close arrives, a stdin session ends after the grace with `stream_cut`, also when the stream stays open and silent and when `--to` had already passed at the beginning. | Test |
 | FR-280-AC-12 | An interrupt between windows records the closed windows. An interrupt inside a window is recorded as `stream_cut`. Windows received before the first signal, before the end of the grace and before the limit of lines, and still waiting for a slow monitor, are judged before the session is recorded. The first signal does not stop a monitor that is running; the second does, which is recorded as `monitor_failed`. | Test |
 | FR-280-AC-13 | Each case under Before the first event is refused, starts no monitor run on a window, reads no event and leaves the store unchanged. The cases include an unreadable run that is not the newest of the suite, two criteria, `--to` alone, stdin without a period and an `fsl` of version `0.4.0-rc.1`. | Test |
-| FR-280-AC-14 | Each summary category maps to the verdict in the table. A nonzero `refused`, a wrong `records` count, an exit status that does not fit the category, a second summary and a monitor that cannot start are each `monitor_failed`, and no text of the monitor is shown. | Test |
+| FR-280-AC-14 | Each summary category maps to the verdict in the table. A nonzero `refused`, a wrong `records` count, an exit status that does not fit the category, a second summary and a monitor that cannot start are each `monitor_failed`, and no text of the monitor is shown. A violation beside a nonzero `refused` stays a violation. | Test |
 | FR-280-AC-15 | `--join` counts nothing before the first close received. Without it, the first event received begins the session. | Test |
 | FR-280-AC-16 | Of a pass, an incomplete session and a violation, each of these makes the criterion unhealthy and is named with suite, timestamp and error, also when another suite passes and when a later session is a `pass`: a document that is missing, changed in any one member, invalid, or repeats a member, or that breaks one FR-061 reader rule; a run that cannot be read; and an entry of which the outcome, the symbol or the digest was changed. An entry of a violation that was changed to `pass` or `skip` is still an open violation. An unreadable run beside a session document stops the audit when no other session is in the suite. | Test |
 | FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. The command that it prints writes the pair that it would have written, byte for byte. A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp, and that command completes the pair. | Test |
@@ -945,7 +953,7 @@ so:
 | FR-280-AC-68 | An event in no range leaves the window that closes after it uncovered, when its time is not before that window's `opened`. An earlier one is of an earlier window and gives `window_mismatch` alone. An event that is repeated with another spelling of its time is a `sequence_conflict`. A window over the limit of events gives `verdict_undecided` beside every other reason. | Test |
 | FR-280-AC-69 | A session whose run names another criterion than its document is not accepted. The error names both ids, and neither criterion is healthy. After a pass and a violation, a changed id of the violation in the run alone leaves the first criterion not healthy, also with two later passes. | Test |
 | FR-280-AC-70 | A violation, an incomplete session and a session that observed nothing count for every criterion of the suite when their document is of version 1, and any session does when its document is missing or not valid, or when its run cannot be read. A `pass` of version 1 counts for the criterion of its run alone and does not support it. In a suite with sessions of version 2 about two criteria, an open violation of the one does not hold back the other. | Test |
-| FR-280-AC-71 | A document whose `record` is `numbered-reading-event/v1` is not accepted and not recorded. `quoin evidence record` refuses a `--discharges` that differs from the criterion of the document, names both ids and leaves the store unchanged. | Test |
+| FR-280-AC-71 | `quoin evidence record` refuses a `--discharges` that differs from the criterion of the document, names both ids and leaves the store unchanged. | Test |
 | FR-280-AC-72 | A session with the access rule of spec-objects-security at the ref that `default-modules.yaml` pins is accepted, and a complete stream that holds it gives `pass`. | Test |
 | FR-280-AC-73 | After a session over the events 1 to 9, one that receives the events 10 and 11, loses the window close 12 and judges the window 13 to 15, and a later pass that follows it, the audit, the matrix and the in-toto export name the events 10 to 12 as lost between the close of 9 and the opening of the window 13 to 15, and no pause. When the second session is the first of its suite, the audit names the event 12 as lost, also when it loses the event 13 with the close 12, and still when the window of 13 to 15 is recorded again. | Test |
 

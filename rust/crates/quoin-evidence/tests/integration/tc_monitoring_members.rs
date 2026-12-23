@@ -443,13 +443,6 @@ fn broken_rules() -> Vec<Broken> {
             json!([digest("2"), digest("1")]),
             "/replaces_rule",
         ),
-        (
-            "pass",
-            "",
-            "record",
-            json!("numbered-reading-event/v1"),
-            "/record",
-        ),
     ]
 }
 
@@ -461,6 +454,8 @@ fn broken_forms() -> Vec<Broken> {
     });
     let digest = "1".repeat(64);
     vec![
+        // A cause is only that of a source of readings.
+        ("incomplete", "", "faults", json!(["late"]), "/faults"),
         ("pass", "", "span", Value::Null, "/"),
         ("incomplete", "", "span", Value::Null, "/"),
         ("violation", "", "span", Value::Null, "/"),

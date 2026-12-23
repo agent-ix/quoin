@@ -7,9 +7,10 @@
 //! installed by an older CLI keeps its old release. This compares the release
 //! each installed module was requested at with the release the manifest pins.
 
+use ix_trace_rs::implements;
 use semver::Version;
 
-use crate::ids::ModuleName;
+use crate::ids::{CommitSha, ModuleName};
 use crate::manifest::MarketplaceManifest;
 use crate::registry::ModuleRegistry;
 
@@ -21,6 +22,9 @@ pub enum LagKind {
     /// The installed ref is absent or not a semantic version, and differs from
     /// the pin, so the two cannot be ordered.
     Incomparable,
+    /// The pin is a commit id and the installed ref is another one or absent.
+    /// The install may be newer, or a person's choice, so reconcile leaves it.
+    CommitPin,
 }
 
 /// One installed module that is not at its pin.
@@ -44,9 +48,10 @@ fn release(tag: &str) -> Option<Version> {
 /// Every enabled manifest entry that is installed at a release other than, and
 /// not newer than, its pin.
 ///
-/// A module that is not installed, or whose pin is not a semantic version, is
-/// not reported.
+/// A module that is not installed, or whose pin is neither a semantic version nor
+/// a commit id, is not reported.
 #[must_use]
+#[implements("FR-212-AC-15")]
 pub fn lagging_modules(
     manifest: &MarketplaceManifest,
     registry: &ModuleRegistry,
@@ -55,12 +60,19 @@ pub fn lagging_modules(
         .enabled_entries()
         .filter_map(|entry| {
             let pinned_ref = entry.source.requested_ref()?;
-            let pinned = release(pinned_ref)?;
             let installed_ref = registry.find(&entry.name)?.r#ref.clone();
-            let kind = match installed_ref.as_deref().and_then(release) {
-                Some(installed) if installed >= pinned => return None,
-                Some(_) => LagKind::Older,
-                None => LagKind::Incomparable,
+            let kind = if CommitSha::new(pinned_ref).is_ok() {
+                if installed_ref.as_deref() == Some(pinned_ref) {
+                    return None;
+                }
+                LagKind::CommitPin
+            } else {
+                let pinned = release(pinned_ref)?;
+                match installed_ref.as_deref().and_then(release) {
+                    Some(installed) if installed >= pinned => return None,
+                    Some(_) => LagKind::Older,
+                    None => LagKind::Incomparable,
+                }
             };
             Some(ModuleLag {
                 name: entry.name.clone(),
@@ -136,6 +148,26 @@ mod tests {
             assert_eq!(lag.installed_ref.as_deref(), installed);
             assert_eq!(lag.pinned_ref, "v0.27.0");
         }
+    }
+
+    #[test]
+    #[trace("FR-212-AC-15")]
+    fn a_commit_pin_reports_every_other_installed_ref() {
+        let pin = "a".repeat(40);
+        let other = "b".repeat(40);
+        for installed in [Some("v9.0.0"), Some(other.as_str()), Some("main"), None] {
+            let lags = lagging_modules(&manifest(&pin), &registry(installed));
+            let [lag] = lags.as_slice() else {
+                panic!("expected exactly one lag for {installed:?}, got {lags:?}");
+            };
+            assert_eq!(lag.kind, LagKind::CommitPin);
+            assert_eq!(lag.installed_ref.as_deref(), installed);
+            assert_eq!(lag.pinned_ref, pin);
+        }
+        assert_eq!(
+            lagging_modules(&manifest(&pin), &registry(Some(&pin))),
+            [] as [crate::lag::ModuleLag; 0]
+        );
     }
 
     #[test]
