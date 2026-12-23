@@ -123,7 +123,8 @@ choose:
   criterion. It reports the test when they match.
 
 From v0.54.0, the audit also compares the words inside a name. `MockBrake::new()`
-and `mock_brake` both match a criterion about the brake. A plural is another word:
+and `mock_brake` both match a criterion about the brake, and so does
+`MockBrakeController::new()`. A plural is another word:
 `MockBrakes::new()` does not match "brake".
 
 Do not move the stand-in to a helper in another file. The message goes away, but
