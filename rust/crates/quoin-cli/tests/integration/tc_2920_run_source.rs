@@ -584,17 +584,25 @@ fn a_folder_above_that_was_replaced_is_not_taken_for_the_source_of_the_run() {
 #[trace("FR-296-AC-7")]
 #[test]
 fn an_untracked_file_deleted_from_its_own_folder_after_the_results_is_noticed() {
-    // An allow list ignores every name that it does not include again.
+    // An allow list ignores every name that it does not include again. The second
+    // one ignores the content of a folder, not the folder.
     let allow_list = "*\n!*/\n!*.rs\n!*.md\n!*.yaml\n!.gitignore\n";
-    for ignored in ["", allow_list] {
+    let content_only = "src/core/new/*\n!src/core/new/*.rs\n";
+    for (ignored, file) in [
+        ("", "src/core/new/c.rs"),
+        (allow_list, "src/core/new/c.rs"),
+        // The folder above the deleted file has tracked files.
+        (allow_list, "src/core/sub/new/c.rs"),
+        (content_only, "src/core/new/c.rs"),
+    ] {
         let repo = Repo::new(CORE);
         repo.write(".gitignore", ignored);
-        repo.write("src/core/new/c.rs", "not tracked\n");
+        repo.write(file, "not tracked\n");
         let source = run_after(&repo, |repo| {
-            fs::remove_file(repo.path("src/core/new/c.rs")).unwrap();
+            fs::remove_file(repo.path(file)).unwrap();
         });
         let expected = json!({ "src/core": "changed-after-results" });
-        assert_eq!(source["unstated"], expected, "{ignored:?}: {source}");
+        assert_eq!(source["unstated"], expected, "{ignored:?} {file}: {source}");
     }
 }
 
