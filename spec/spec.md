@@ -225,6 +225,12 @@ index; the files are authoritative.
 - [FR-279](./functional/FR-279-policy-questions-beside-configured-access.md) — report policy questions beside configured access.
 - [FR-300](./functional/FR-300-record-results-of-a-built-image.md) — record results of a built image and show the image in the matrix.
 - [FR-293](./functional/FR-293-compare-reported-actions-with-approved-access.md) — compare reported actions with approved access.
+
+**Migration reconciliation**
+
+- [FR-301](./functional/FR-301-reconcile-source-and-target-data.md) — reconcile source and target data of a stage; a difference without a recorded explanation fails it.
+- [FR-302](./functional/FR-302-replay-recorded-behaviour.md) — replay a behaviour corpus, or run old and new on the same inputs.
+- [FR-303](./functional/FR-303-report-lost-traces-between-matrices.md) — report code and test traces lost between two matrices.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

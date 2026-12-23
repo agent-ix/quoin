@@ -181,3 +181,6 @@ description: "Index of functional requirements (FR) for quoin."
 - [FR-297: Write a tool evidence kit for the installed release](./FR-297-tool-evidence-kit.md)
 - [FR-299: Report the role independence of a release from a project's records](./FR-299-role-independence-report-command.md)
 - [FR-300: Record results of a built image](./FR-300-record-results-of-a-built-image.md)
+- [FR-301: Reconcile source and target data of a stage](./FR-301-reconcile-source-and-target-data.md)
+- [FR-302: Replay a behaviour corpus against a new program](./FR-302-replay-recorded-behaviour.md)
+- [FR-303: Report traces lost between two matrices](./FR-303-report-lost-traces-between-matrices.md)
