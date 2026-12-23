@@ -531,6 +531,7 @@ fn record_entries(
     let result = transcribe(request, adapter, op)?;
     let unrepresented = result.unrepresented.as_deref().map(unrepresented_views);
     let analysis_projection = result.analysis_projection;
+    let modules = result.modules;
     // An inventory (SBOM) names no obligation, so the recorder states which
     // one it was produced to discharge (FR-041). A stated id an obligation
     // states goes onto every entry as a trace id, which is the one join
@@ -593,7 +594,7 @@ fn record_entries(
     host.with_store(Path::new(&request.repo), &mut |source| {
         let suite = SuiteId::new(&request.suite);
         let key = (&suite, request.timestamp.as_str());
-        let entries = entries_with_files(source, key, entries.clone(), &state)
+        let entries = entries_with_files(source, key, entries.clone(), &modules, &state)
             .map_err(|e| map_error(&e, op))?;
         let store_request = StoreRecordRequest {
             suite: suite.clone(),

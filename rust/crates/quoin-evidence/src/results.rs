@@ -135,11 +135,38 @@ impl SourceState {
         }
     }
 
-    /// `entries` with the repository path of each file that they name.
+    /// The file with a test of the name that `module`, a path below a root that the
+    /// report does not name, stands for. A module that no file fits stays as it is.
+    /// `None` when several fit, or when the source holds no test of the name.
+    #[implements("FR-033-AC-22")]
+    fn file_of_module(&self, test: &str, module: &str) -> Option<String> {
+        let held = self.tests.get(test)?;
+        if held.contains_key(module) {
+            return Some(module.to_owned());
+        }
+        let fits = |file: &&String| ends_with_path(file, module) || ends_with_path(module, file);
+        let mut fitting = held.keys().filter(fits);
+        match (fitting.next(), fitting.next()) {
+            (Some(_), Some(_)) => None,
+            (only, _) => Some(only.map_or_else(|| module.to_owned(), Clone::clone)),
+        }
+    }
+
+    /// `entries` with the repository path of each file that they name. `modules` holds
+    /// the module file of an entry that names none, by its index.
     #[must_use]
-    pub fn with_files(&self, mut entries: Vec<RunEntry>) -> Vec<RunEntry> {
-        for entry in &mut entries {
-            entry.path = self.path_of(entry);
+    pub fn with_files(
+        &self,
+        mut entries: Vec<RunEntry>,
+        modules: &BTreeMap<usize, String>,
+    ) -> Vec<RunEntry> {
+        for (index, entry) in entries.iter_mut().enumerate() {
+            let test = entry.symbol.as_str();
+            entry.path = match (&entry.path, modules.get(&index)) {
+                (Some(path), _) => Some(self.file_of(test, path).into_owned()),
+                (None, Some(module)) => self.file_of_module(test, module),
+                (None, None) => None,
+            };
         }
         entries
     }

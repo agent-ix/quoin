@@ -897,3 +897,71 @@ fn only_a_pass_of_the_bound_test_reaches_a_combination() {
         }
     }
 }
+
+const PYTEST: &str = "      - name: python-trace\n        language: python\n        pattern: '@pytest\\.mark\\.trace\\(([^)]*)\\)'\n        template: \"@pytest.mark.trace({ids})\"\n";
+
+/// A pytest report as it is written by default: no `file`, and the module of the test
+/// in `classname`. Each case is a module and the outcome of its `test_limit`.
+fn junit(cases: &[(&str, &str)]) -> String {
+    let cases: String = cases
+        .iter()
+        .map(|(module, outcome)| {
+            let body = match *outcome {
+                "skip" => "<skipped type=\"pytest.skip\" message=\"no device\">no device</skipped>",
+                "fail" => "<failure message=\"assert False\">test_limit</failure>",
+                _ => "",
+            };
+            format!("<testcase classname=\"{module}\" name=\"test_limit\">{body}</testcase>")
+        })
+        .collect();
+    format!("<testsuites><testsuite name=\"pytest\">{cases}</testsuite></testsuites>")
+}
+
+/// The module in a pytest report tells two tests of one name apart, so an ordinary
+/// project keeps its evidence and a namesake gives none.
+#[trace("FR-030-AC-18", "FR-030-AC-55", "FR-033-AC-22")]
+#[test]
+fn the_module_of_a_pytest_case_tells_namesakes_apart() {
+    const TEST: &str = "def test_limit():\n    assert True\n";
+    let tagged = format!("import pytest\n\n@pytest.mark.trace(\"{ID}\")\n{TEST}");
+    // pytest ran in the repository, in a folder of it, and in the folder above it.
+    for (folder, root) in [
+        ("tests", "tests"),
+        ("py/tests", "tests"),
+        ("tests", "repo.tests"),
+    ] {
+        let (plain, bound) = (format!("{root}.test_a"), format!("{root}.test_b"));
+        // The outcomes of the tagged test and of its namesake. `None` has no result.
+        for (own, other, is_healthy) in [
+            (Some("pass"), Some("pass"), true),
+            (Some("pass"), Some("skip"), true),
+            (Some("pass"), Some("fail"), true),
+            (Some("pass"), None, true),
+            (Some("skip"), Some("pass"), false),
+            (Some("fail"), Some("pass"), false),
+            (None, Some("pass"), false),
+        ] {
+            let own = own.map(|outcome| (bound.as_str(), outcome));
+            let other = other.map(|outcome| (plain.as_str(), outcome));
+            let cases: Vec<(&str, &str)> = own.into_iter().chain(other).collect();
+            let reversed = cases.iter().rev().copied().collect();
+            for cases in [cases, reversed] {
+                let fixture = Fixture::new();
+                let manifest = fixture.repo.path().join("manifest.yaml");
+                let module = fs::read_to_string(&manifest).unwrap();
+                fs::write(manifest, module + PYTEST).unwrap();
+                let tests = fixture.repo.path().join(folder);
+                fs::create_dir_all(&tests).unwrap();
+                fs::write(tests.join("test_a.py"), TEST).unwrap();
+                fs::write(tests.join("test_b.py"), &tagged).unwrap();
+                fixture.record("PY", 1, ["junit", "pytest 8.3.4"], &junit(&cases), &[]);
+                fixture.quoin(&["evidence", "inspect-mocks", "--suite", "PY"]);
+                let (audit, strict, criterion, _) = read(&fixture);
+                let label = format!("{folder}, {cases:?}: {criterion}");
+                let expected = if is_healthy { json!([ID]) } else { json!([]) };
+                assert_eq!(audit["healthy"], expected, "{label}");
+                assert_eq!(strict == Some(0), is_healthy, "{label}");
+            }
+        }
+    }
+}

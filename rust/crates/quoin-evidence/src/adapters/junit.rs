@@ -136,6 +136,17 @@ fn pytest_symbol(classname: &str, name: &str) -> String {
     classes.join(".")
 }
 
+/// The file of a pytest case's module, below the folder in which pytest ran:
+/// `tests/test_a.py` of `tests.test_a.TestPump`.
+fn pytest_module(classname: &str, name: &str) -> Option<String> {
+    let classname = classname.trim();
+    let segments = classname
+        .split('.')
+        .take_while(|it| !it.starts_with("Test"));
+    let path = segments.collect::<Vec<_>>().join("/");
+    (classname != name.trim() && !path.is_empty()).then(|| format!("{path}.py"))
+}
+
 /// Trace ids named in a `<testcase>`'s own properties, if any.
 fn trace_ids(body: &str) -> Option<Vec<String>> {
     let mut ids: Vec<String> = Vec::new();
@@ -194,10 +205,17 @@ pub fn parse_junit(raw: &str) -> Result<AdapterResult, EvidenceError> {
 /// # Errors
 ///
 /// Refuses input holding no `<testcase>` element with a non-empty symbol.
-#[implements("FR-030-AC-18", "FR-120-AC-3", "FR-120-AC-6", "NFR-029-M-1")]
+#[implements(
+    "FR-030-AC-18",
+    "FR-033-AC-22",
+    "FR-120-AC-3",
+    "FR-120-AC-6",
+    "NFR-029-M-1"
+)]
 pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, EvidenceError> {
     let pytest = is_pytest(tool);
     let mut entries: Vec<RunEntry> = Vec::new();
+    let mut modules = BTreeMap::new();
     for capture in TESTCASE.captures_iter(raw) {
         let attrs = capture
             .get(1)
@@ -217,6 +235,10 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
         let mut entry = RunEntry::new(symbol, outcome(body));
         entry.path = attrs.get("file").cloned();
         entry.trace_ids = trace_ids(body);
+        if pytest && entry.path.is_none() {
+            let module = pytest_module(classname, name);
+            modules.extend(module.map(|module| (entries.len(), module)));
+        }
         entries.push(entry);
     }
     if entries.is_empty() {
@@ -227,7 +249,10 @@ pub fn parse_junit_for_tool(raw: &str, tool: &str) -> Result<AdapterResult, Evid
     }
     // No evidenceKind: unit, integration and e2e suites all emit JUnit, so the
     // format does not say which this was. The suite registry does.
-    Ok(AdapterResult::from_entries(entries))
+    Ok(AdapterResult {
+        modules,
+        ..AdapterResult::from_entries(entries)
+    })
 }
 
 #[cfg(test)]
