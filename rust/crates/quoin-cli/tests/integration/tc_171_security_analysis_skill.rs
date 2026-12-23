@@ -18,8 +18,9 @@
 //! validates with `quire validate`, every mapping resolves to a clause of an
 //! installed clause set, and the review records the gaps as findings. The owning
 //! modules are read in place, with the other vocabulary providers from the
-//! installed registry. `SPEC_OBJECTS_SECURITY_DIR` names a security checkout or
-//! module directory, and `SPEC_ARTIFACTS_PROCESS_DIR` names the process checkout.
+//! installed registry. `SPEC_OBJECTS_SECURITY_DIR` names a security repository
+//! checkout that holds the commit `default-modules.yaml` pins (a module directory
+//! is not enough), and `SPEC_ARTIFACTS_PROCESS_DIR` names the process checkout.
 //! Validation needs the default modules installed and `quire` on `PATH`.
 //!
 //! FR-172-AC-3 and FR-172-AC-4 need a live skill run over a synthetic licensed
@@ -549,6 +550,13 @@ fn the_exclusion_names_a_bundle_artifact_and_a_clause_that_resolves() {
     );
 }
 
+/// The pinned module's `ScopeExclusion` schema.
+fn pinned_exclusion_schema() -> Value {
+    let cache = tempfile::tempdir().unwrap();
+    let schema = pinned_security_module(cache.path()).join("schemas/ScopeExclusion.json");
+    serde_json::from_str(&read(&schema)).unwrap()
+}
+
 /// The values the template's `Decision:` comment bullet lists: its first
 /// sentence, split at commas and `or`.
 fn template_decisions(template: &str) -> BTreeSet<String> {
@@ -566,9 +574,7 @@ fn template_decisions(template: &str) -> BTreeSet<String> {
 #[trace("FR-171-AC-16")]
 #[test]
 fn the_exclusion_template_lists_the_decisions_of_the_pinned_module() {
-    let cache = tempfile::tempdir().unwrap();
-    let schema = pinned_security_module(cache.path()).join("schemas/ScopeExclusion.json");
-    let schema: Value = serde_json::from_str(&read(&schema)).unwrap();
+    let schema = pinned_exclusion_schema();
     let pattern = schema["properties"]["decision"]["pattern"]
         .as_str()
         .expect("a decision pattern");
@@ -581,6 +587,43 @@ fn the_exclusion_template_lists_the_decisions_of_the_pinned_module() {
         .collect();
     let template = read(&skill_dir().join("assets/scope-exclusion-template.md"));
     assert_eq!(template_decisions(&template), accepted);
+}
+
+/// The heading the artifact uses for a schema property: `decision_owner` is
+/// `Decision owner`.
+fn heading(property: &str) -> String {
+    let (first, rest) = property.split_at(1);
+    format!("{}{}", first.to_uppercase(), rest.replace('_', " "))
+}
+
+#[trace("FR-171-AC-17")]
+#[test]
+fn skill_text_names_the_sections_of_a_scope_exclusion() {
+    let skill = skill();
+    let (_, rest) = skill
+        .split_once("\n## Scope Exclusion Artifact\n")
+        .expect("a Scope Exclusion Artifact section");
+    let section = rest.split_once("\n## ").map_or(rest, |(section, _)| section);
+    let named: BTreeSet<String> = section
+        .split("`## ")
+        .skip(1)
+        .map(|after| after.split_once('`').expect("a closed code span").0.to_owned())
+        .collect();
+    let mut expected: BTreeSet<String> = pinned_exclusion_schema()["required"]
+        .as_array()
+        .expect("the schema requires properties")
+        .iter()
+        .map(|property| heading(property.as_str().unwrap()))
+        .collect();
+    expected.insert(heading("expires_at"));
+    assert_eq!(named, expected);
+    assert!(
+        section
+            .lines()
+            .any(|line| line.contains("`## Expires at`") && line.contains("temporary_exception")),
+        "Expires at is for temporary_exception only"
+    );
+    assert!(section.contains("is not itself an approval"));
 }
 
 #[test]
