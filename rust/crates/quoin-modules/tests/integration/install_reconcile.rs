@@ -508,6 +508,41 @@ fn ensure_defaults_repairs_an_incomparable_installed_ref() {
     );
 }
 
+/// The install may be a person's choice, so only removing it moves it to the commit.
+#[trace("FR-212-AC-13")]
+#[test]
+fn ensure_defaults_leaves_an_install_that_a_commit_pin_cannot_be_compared_with() {
+    let h = home();
+    let commit = "a".repeat(40);
+    let release = write_module(&h.fixtures.join("release"), "mod", "release");
+    let pinned = write_module(&h.fixtures.join("pinned"), "mod", "pinned");
+    let resolver = CountingResolver::new()
+        .serving("https://github.com/agent-ix/fixture.git", "v1.0.0", release)
+        .serving("https://github.com/agent-ix/fixture.git", &commit, pinned);
+    let gate = PermissiveGate;
+    let installer = ModuleInstaller::new(h.paths.clone(), &resolver, &gate, &NoPacks);
+    let name = ModuleName::new("mod").expect("legal module name");
+    let marker = || fs::read_to_string(h.paths.target_root.join("mod/artifacts/marker.txt"));
+
+    ensure_defaults(&git_manifest("mod", "v1.0.0"), &installer).expect("install a release");
+    let kept = ensure_defaults(&git_manifest("mod", &commit), &installer)
+        .expect("a commit pin leaves the release");
+    assert_eq!(kept.unchanged, vec![name.clone()]);
+    assert_eq!(resolver.calls(), 1, "the commit is not resolved");
+    assert_eq!(marker().expect("module artifact is present"), "release");
+
+    installer.remove(&name).expect("the module is removed");
+    let moved = ensure_defaults(&git_manifest("mod", &commit), &installer)
+        .expect("a missing module is installed at the commit");
+    assert_eq!(moved.installed, vec![name]);
+    assert_eq!(marker().expect("module artifact is present"), "pinned");
+
+    let back = ensure_defaults(&git_manifest("mod", "v1.0.0"), &installer)
+        .expect("a release pin replaces the commit");
+    assert!(back.touched_network());
+    assert_eq!(marker().expect("module artifact is present"), "release");
+}
+
 #[trace("FR-099-AC-11")]
 #[test]
 fn tc_1915_lazy_reconcile_reinstalls_a_partial_materialized_module_root() {

@@ -139,6 +139,26 @@ mod tests {
     }
 
     #[test]
+    #[trace("FR-212-AC-13")]
+    fn a_commit_pin_reports_every_other_installed_ref() {
+        let pin = "a".repeat(40);
+        let other = "b".repeat(40);
+        for installed in [Some("v9.0.0"), Some(other.as_str()), Some("main"), None] {
+            let lags = lagging_modules(&manifest(&pin), &registry(installed));
+            let [lag] = lags.as_slice() else {
+                panic!("expected exactly one lag for {installed:?}, got {lags:?}");
+            };
+            assert_eq!(lag.kind, LagKind::CommitPin);
+            assert_eq!(lag.installed_ref.as_deref(), installed);
+            assert_eq!(lag.pinned_ref, pin);
+        }
+        assert_eq!(
+            lagging_modules(&manifest(&pin), &registry(Some(&pin))),
+            [] as [crate::lag::ModuleLag; 0]
+        );
+    }
+
+    #[test]
     #[trace("FR-212-AC-4")]
     fn a_missing_module_or_a_non_version_pin_is_not_reported() {
         assert_eq!(

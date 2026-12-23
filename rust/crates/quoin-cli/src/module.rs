@@ -580,6 +580,38 @@ mod tests {
         }
     }
 
+    #[trace("FR-212-AC-13")]
+    #[test]
+    fn a_module_at_another_ref_than_its_commit_pin_gets_the_command_that_moves_it() {
+        let commit = "a".repeat(40);
+        let manifest = quoin_modules::MarketplaceManifest::from_yaml(&format!(
+            "schemaVersion: 1\nentries:\n  - name: process\n    source: {{ type: github, repo: o/r, ref: {commit} }}\n"
+        ))
+        .unwrap();
+        let registry = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1,
+            "plugins": [{
+                "name": "process", "source": { "type": "github", "repo": "o/r", "ref": "v0.45.0" },
+                "ref": "v0.45.0", "resolvedPath": "/c", "targetPath": "/t",
+                "installedAt": "2026-01-01T00:00:00Z",
+            }],
+        }))
+        .unwrap();
+        let diagnostics = super::lag_warnings(&manifest, &registry);
+        let [diagnostic] = diagnostics.as_slice() else {
+            panic!("expected one diagnostic, got {diagnostics:?}");
+        };
+        assert_eq!(diagnostic.code, "QM032_MODULE_LAGS_PIN");
+        for part in [
+            "installed module process is at v0.45.0",
+            commit.as_str(),
+            "`quoin module remove process && quoin module ensure-defaults`",
+        ] {
+            assert!(diagnostic.message.contains(part), "{}", diagnostic.message);
+        }
+        assert!(!diagnostic.message.contains('\n'));
+    }
+
     #[trace("FR-212-AC-7")]
     #[test]
     fn a_failed_lag_check_becomes_one_warning_not_an_error() {
