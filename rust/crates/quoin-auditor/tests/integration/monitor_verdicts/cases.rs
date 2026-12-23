@@ -632,12 +632,16 @@ fn numbered(record: Record, first: u64) -> Record {
             .map(|(before, last)| (first, first + last - before));
     })
 }
+/// It received lines and no window close in the period that was asked for.
+fn asked_without_window(record: Record) -> Record {
+    track(record, |track| track.numbers = None)
+}
 /// It received lines and no window close, and nobody asked for a period.
 fn without_window(record: Record) -> Record {
     let ended = record.period.1;
     Record {
         period: (ended, ended),
-        ..track(record, |track| track.numbers = None)
+        ..asked_without_window(record)
     }
 }
 fn unwatched(record: Record) -> Record {
@@ -710,6 +714,46 @@ pub(crate) fn states() -> Vec<StateCase> {
     cases
 }
 
+/// Suites of one criterion, and which of their sessions are behind a hole. The last
+/// session of each follows one before it, so that the state is good and only the hole
+/// says that something was lost.
+pub(crate) fn healed() -> Vec<(&'static str, Vec<Record>, Vec<usize>)> {
+    use Outcome::{Incomplete, Pass};
+    let first = rec(100, 200, 200, Pass);
+    let last = rec(200, 300, 300, Pass);
+    vec![
+        ("two that follow", vec![first, last], vec![]),
+        (
+            "lines without a window close, recorded before the first",
+            vec![without_window(rec(0, 150, 150, Incomplete)), first, last],
+            vec![1],
+        ),
+        (
+            "lines without a window close, recorded after the first",
+            vec![first, without_window(rec(0, 250, 250, Incomplete)), last],
+            vec![0],
+        ),
+        (
+            "lines of a period that begins before the last close of the first",
+            vec![
+                first,
+                asked_without_window(rec(199, 250, 250, Incomplete)),
+                last,
+            ],
+            vec![0],
+        ),
+        (
+            "lines of a period that begins at the last close of the first",
+            vec![
+                first,
+                asked_without_window(rec(200, 250, 250, Incomplete)),
+                last,
+            ],
+            vec![],
+        ),
+    ]
+}
+
 /// "What was lost between two sessions", and what the rule had to check.
 fn losses() -> Vec<StateCase> {
     use Fault::{NewestIsNoPass, OpenViolation};
@@ -775,7 +819,7 @@ fn losses() -> Vec<StateCase> {
         ),
         one(
             "no window close, and a session with a window from before that one ended",
-            "it also comes before S when it was recorded before S",
+            "such a session comes before S when it was recorded before S",
             &[
                 without_window(rec(0, 150, 150, Incomplete)),
                 rec(100, 200, 200, Pass),

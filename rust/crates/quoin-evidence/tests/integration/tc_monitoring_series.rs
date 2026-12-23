@@ -363,6 +363,15 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
             vec![],
         ),
         (
+            "lines without a window close after a session that another one follows",
+            vec![
+                second(Held),
+                first(Incomplete).without_window(25),
+                third(Held),
+            ],
+            vec![],
+        ),
+        (
             "a hole after an incomplete one",
             vec![first(Incomplete), far(Held)],
             vec![(1, BehindHole)],
@@ -618,6 +627,24 @@ fn tc_2610_010_a_hole_is_named_with_its_numbers_and_times() {
     let unknown = named(vec![first.by_hand(), session(Held, (10, 19), (540, 600))]);
     assert_eq!(unknown.len(), 1);
     assert_eq!(unknown[0].0, HoleKind::Unknown);
+    // Nothing says when the lines of the second session were sent.
+    let unplaced = named(vec![
+        session(Held, (10, 19), (540, 600)),
+        session(Incomplete, (1, 9), (480, 540)).without_window(620),
+        session(Held, (20, 29), (600, 660)),
+    ]);
+    let before = "nothing says what came before 2026-12-01T09:00:00Z";
+    assert_eq!(unplaced, [(HoleKind::Unknown, before.to_owned())]);
+}
+
+/// A session that follows the first one, with one between them that received lines and
+/// no window close and ended twenty minutes after the last close of the first one.
+fn with_lines_between() -> Vec<Standing> {
+    vec![
+        over(Held, (10, 19), 9, 10),
+        over(Incomplete, (1, 9), 8, 9).without_window(620),
+        over(Held, (20, 29), 10, 11),
+    ]
 }
 
 /// Every change is listed with the session that states it.
@@ -739,6 +766,15 @@ fn tc_2610_011_each_period_gives_the_claim_that_was_worked_out_by_hand() {
             it.is_doubtful = true;
         }),
     ];
+    let unplaced = with_lines_between();
+    let asked_from = |start| {
+        let mut sessions = with_lines_between();
+        sessions[1].period = Some(period(start, 620));
+        sessions[1].covered_until = Some(at(start));
+        sessions
+    };
+    let (placed, overlapping) = (asked_from(600), asked_from(599));
+    let before = "nothing says what came before 2026-12-01T09:00:00Z";
     let mut damaged = healed.clone();
     damaged.push(over(Held, (511, 520), 12, 13).not_accepted());
 
@@ -868,6 +904,34 @@ fn tc_2610_011_each_period_gives_the_claim_that_was_worked_out_by_hand() {
             NotComplete,
             "is not accepted",
         ),
+        (
+            "lines that ended at a later time",
+            &unplaced,
+            None,
+            NotComplete,
+            before,
+        ),
+        (
+            "after the session that they can come before",
+            &unplaced,
+            Some((600, 660)),
+            Claim::Held,
+            "",
+        ),
+        (
+            "lines of a period that begins at the last close",
+            &placed,
+            None,
+            Claim::Held,
+            "",
+        ),
+        (
+            "lines of a period that begins before the last close",
+            &overlapping,
+            None,
+            NotComplete,
+            before,
+        ),
         ("no session", &vec![], None, NotComplete, "no session"),
     ] {
         let found = claim(sessions, asked);
@@ -912,6 +976,8 @@ fn tc_2610_012_only_events_that_no_session_judged_are_lost() {
     );
     let again = over(Held, (10, 19), 9, 10).change(|it| it.recorded = Some(at(700)));
     assert_eq!(words(&[first, gap, again]), none);
+    let before = "nothing says what came before 2026-12-01T09:00:00Z";
+    assert_eq!(words(&with_lines_between()), [before]);
 }
 
 /// Numbers that look random and are the same in every run.

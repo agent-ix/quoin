@@ -16,9 +16,9 @@ use std::collections::BTreeSet;
 use ix_trace_rs::trace;
 use quoin_evidence::ids::SuiteId;
 use quoin_evidence::monitoring::{
-    Closing, Fault, Introduced, MonitoringReport, MonitoringStop, Reason, SessionFault, SessionKey,
-    SessionReport, SessionResult, Span, StoredSessions, ViolationStanding, Watched, judge_sessions,
-    listed_sessions,
+    Claim, Closing, Fault, Introduced, MonitoringReport, MonitoringStop, Reason, SessionFault,
+    SessionKey, SessionReport, SessionResult, Span, StoredSessions, ViolationStanding, Watched,
+    judge_sessions, listed_sessions,
 };
 use quoin_evidence::observation::Tool;
 use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
@@ -959,6 +959,32 @@ fn tc_2566_065_lines_without_a_window_close_leave_a_hole() {
         assert_eq!(after(3, &refused, true), hole, "{is_asked}");
         assert_eq!(after(0, &[Reason::NoWindow], true), [], "{is_asked}");
     }
+}
+
+/// The second session received lines and no window close, and ended after the first one
+/// was recorded. The third one follows the first, so the criterion is healthy, and the
+/// lines that nobody judged stay named.
+#[trace("FR-280-AC-51", "FR-280-AC-57", "FR-280-AC-64")]
+#[test]
+fn tc_2566_066_lines_without_a_window_close_are_named_when_later_sessions_follow() {
+    let mut store = MemoryEvidence::new();
+    let (first, next) = numbered((2, 3), 11, 1);
+    write_session(&mut store, &key(WARD, 3), &first, None).unwrap();
+    let mut lines = document("incomplete-no-window", (3, 4));
+    let ended = moment("2026-03-04T12:00:00Z");
+    lines.period.start.clone_from(&ended);
+    lines.period.end.clone_from(&ended);
+    lines.covered_until = ended;
+    lines.track.as_mut().unwrap().followed.lines.count = 9;
+    write_session(&mut store, &key(WARD, 4), &lines, None).unwrap();
+    let (last, _) = numbered((3, 5), next, 1);
+    write_session(&mut store, &key(WARD, 5), &last, None).unwrap();
+    let report = judge(&store, &[]).unwrap();
+    assert_eq!(faults(&report), []);
+    let series = report.series_of(CRITERION).next().unwrap();
+    let before = "nothing says what came before 2026-03-02T00:00:00Z";
+    assert_eq!(series.lost, [before]);
+    assert_eq!(series.claim.claim, Claim::NotComplete);
 }
 
 /// The document of a session under another version of the rule.

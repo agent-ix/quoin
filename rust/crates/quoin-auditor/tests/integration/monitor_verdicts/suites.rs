@@ -429,6 +429,25 @@ fn agrees(world: &World) -> TestCaseResult {
         .collect();
     prop_assert_eq!(shown, violations);
 
+    // A hole that a later session healed is still named.
+    for (id, name) in (0..).zip(CRITERIA) {
+        for (index, suite) in suites.iter().enumerate() {
+            let Some(counted) = model::counting(id, suite) else {
+                continue;
+            };
+            // What a damaged file says of its numbers is no question here.
+            if counted.iter().any(|record| record.files != Files::Sound) {
+                continue;
+            }
+            let suite = suite_id(index);
+            let mut shown = monitoring.series_of(name);
+            let shown = shown.find(|series| series.suite == suite.as_str());
+            let has_hole = shown.is_some_and(|series| !series.holes.is_empty());
+            let expected = (0..counted.len()).any(|at| model::is_behind_hole(at, &counted));
+            prop_assert_eq!(has_hole, expected, "{} in {}", name, suite.as_str());
+        }
+    }
+
     let mut skipped = Vec::new();
     let runs = latest_runs(&store, &mut skipped).expect("a memory store");
     let inspected = (0..world.suites.len()).map(|index| suite_id(index).as_str().to_owned());
@@ -489,6 +508,8 @@ struct Placed {
     goes_on: bool,
     /// So many numbers are in no session.
     jump: u64,
+    /// Whether its period was asked for. That shows only without a window close.
+    is_asked: bool,
 }
 
 prop_compose! {
@@ -498,8 +519,9 @@ prop_compose! {
         after in prop::sample::select(vec![-2_500_i64, -301, -300, 0, 0, 0, 600, 5_000]),
         goes_on in prop::bool::weighted(0.6),
         jump in prop::sample::select(vec![0_u64, 0, 0, 0, 0, 0, 0, 0, 1, 30]),
+        is_asked in any::<bool>(),
     ) -> Placed {
-        Placed { start, length, after, goes_on, jump }
+        Placed { start, length, after, goes_on, jump, is_asked }
     }
 }
 
@@ -592,7 +614,7 @@ fn place(sessions: Vec<(Made, Placed)>) -> Vec<Made> {
         if let Some(track) = &mut made.record.track {
             if let Some(numbers) = &mut track.numbers {
                 *numbers = (first, last);
-            } else {
+            } else if !placed.is_asked {
                 made.record.period = (period.1, period.1);
             }
         }
@@ -689,6 +711,31 @@ fn a_criterion_has_the_state_worked_by_hand() {
         let fault = model::criterion(0, &world.stored(), &world.bound());
         assert_eq!(fault, case.fault, "{}", case.name);
         agrees(&world).unwrap_or_else(|error| panic!("{}: {error}", case.name));
+    }
+}
+
+/// What was lost is named, also when a later session made the state good.
+#[test]
+#[trace("FR-280-AC-51", "FR-280-AC-52", "FR-280-AC-64")]
+fn a_healed_hole_is_the_one_worked_by_hand() {
+    for (name, records, expected) in cases::healed() {
+        let behind = (0..records.len()).filter(|at| model::is_behind_hole(*at, &records));
+        assert_eq!(behind.collect::<Vec<_>>(), expected, "{name}");
+        assert_eq!(model::faults(&records), BTreeSet::new(), "{name}");
+        let made = |record: &Record| Made {
+            record: *record,
+            damage: Damage::DocumentChanged,
+            attested: Attested::No,
+        };
+        let world = World {
+            suites: vec![Suite {
+                sessions: records.iter().map(made).collect(),
+                removed: false,
+                bound_anyway: true,
+            }],
+            inspected: true,
+        };
+        agrees(&world).unwrap_or_else(|error| panic!("{name}: {error}"));
     }
 }
 

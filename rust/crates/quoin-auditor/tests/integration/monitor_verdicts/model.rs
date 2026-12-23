@@ -484,7 +484,8 @@ pub(crate) enum Files {
 pub(crate) struct Track {
     /// The first number and the last window close. The first window opened when the
     /// period began, and the last one closed when it ended. None when it received lines
-    /// and no window close. Its period is then the instant at which it ended.
+    /// and no window close. Its period is then the one that was asked for, or the instant
+    /// at which it ended.
     pub(crate) numbers: Option<(u64, u64)>,
     /// Whether the rule had something to check.
     pub(crate) watched: bool,
@@ -564,11 +565,13 @@ impl Record {
             let both = self.numbers().zip(later.numbers());
             both.is_some_and(|(own, other)| own.0 < other.0)
         };
+        let (start, end) = self.period;
         let has_no_window = self.track.is_some_and(|track| track.numbers.is_none());
+        let is_after = self.recorded > later.recorded && start < end && start >= later.period.1;
         !self.has_document()
-            || self.period.0 < later.period.0
+            || start < later.period.0
             || has_lower_number()
-            || has_no_window && self.recorded < later.recorded
+            || has_no_window && !is_after
     }
 
     /// "A statement covers an earlier session"
