@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use quoin_evidence::monitoring::StoredSessions;
+use quoin_evidence::monitoring::{SessionEvents, StoredSessions};
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
     InspectedTests, MockInjection, RunEntry, RunRecord, SuiteUninspected, TrustAssessment,
@@ -390,6 +390,10 @@ pub struct RecordRequest {
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
+    /// Which events a monitoring session judged, from the caller that read them.
+    /// Only for a session document.
+    #[serde(default)]
+    pub session_events: Option<SessionEvents>,
 }
 
 /// The payload `evidence.record` writes to stdout.
