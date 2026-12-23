@@ -240,9 +240,8 @@ static CLAUSE_END: LazyLock<Regex> =
     LazyLock::new(|| literal_regex(r"(?i)(?:^|\s)(?:and|but|so|because|then|while|yet)(?:\s|$)"));
 
 /// `none of` directly before a number, the only denial of a count above zero.
-static NONE_OF: LazyLock<Regex> = LazyLock::new(|| {
-    literal_regex(r"(?i)(?:^|[^\w.\-])none\s+(?:out\s+)?of\s+(?:the\s+)?$")
-});
+static NONE_OF: LazyLock<Regex> =
+    LazyLock::new(|| literal_regex(r"(?i)(?:^|[^\w.\-])none\s+(?:out\s+)?of\s+(?:the\s+)?$"));
 
 /// Whether the clause of the verdict that starts at `start` denies it.
 fn is_denied(line: &str, start: usize) -> bool {
