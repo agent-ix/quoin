@@ -20,6 +20,8 @@ use crate::types::{Outcome, RunEntry};
 const SUMMARY_FORMAT: &str = "filament.monitor-summary/1";
 const EVENT_FORMAT: &str = "filament.monitor-event/1";
 const END_LINE: &str = r#"{"end":true}"#;
+/// The FR-055 kind of an access. The others are its audit and a window close.
+const ACCESS_KIND: &str = "0";
 /// The spec-objects-security FR-023 categories, which FR-055 matches exactly.
 const CATEGORIES: [&str; 4] = ["health", "personal", "financial", "physical_operation"];
 
@@ -135,6 +137,9 @@ pub fn parse_session_without_store(_document: &str) -> Result<AdapterResult, Evi
 
 /// Transcribe FSL monitor output against the exact log supplied to it.
 ///
+/// `fsl` answers `success` for a log in which its rule had nothing to check, so a
+/// clause over a log that holds no access is a skip and not a pass.
+///
 /// # Errors
 ///
 /// Refuses a malformed or non-observation log, an absent or invalid monitor
@@ -146,16 +151,21 @@ pub fn parse_session_without_store(_document: &str) -> Result<AdapterResult, Evi
     "FR-277-AC-3",
     "FR-277-AC-4",
     "FR-277-AC-5",
-    "FR-277-AC-8"
+    "FR-277-AC-8",
+    "FR-277-AC-9"
 )]
 pub fn parse_fsl_monitor(output: &str, log: &str) -> Result<AdapterResult, EvidenceError> {
-    validate_monitor_log(log)?;
+    let holds = if count_accesses(log)? == 0 {
+        Outcome::Skip
+    } else {
+        Outcome::Pass
+    };
     let mut entries = Vec::new();
     let mut unrepresented = Vec::new();
     for clause in read_monitor_summary(output, log.lines().count())? {
         let symbol = format!("fsl-monitor:{}", clause.name);
         match clause.category {
-            MonitorCategory::Success => entries.push(RunEntry::new(symbol, Outcome::Pass)),
+            MonitorCategory::Success => entries.push(RunEntry::new(symbol, holds)),
             MonitorCategory::Violation => entries.push(RunEntry::new(symbol, Outcome::Fail)),
             MonitorCategory::Pending => unrepresented.push(UnrepresentedResult {
                 symbol,
@@ -230,20 +240,27 @@ pub fn read_monitor_summary(
 /// an FR-023 category, or a missing or misplaced end marker.
 #[implements("FR-277-AC-5", "FR-277-AC-7")]
 pub fn validate_monitor_log(log: &str) -> Result<(), EvidenceError> {
+    count_accesses(log).map(|_| ())
+}
+
+/// Validate the log and count its observations of an access.
+fn count_accesses(log: &str) -> Result<usize, EvidenceError> {
     let mut lines: Vec<&str> = log.lines().collect();
     if lines.pop() != Some(END_LINE) {
         return Err(refuse(format!(
             "observation log must end with one {END_LINE} line"
         )));
     }
+    let mut accesses = 0;
     for (position, line) in lines.into_iter().enumerate() {
-        validate_observation(position, line)?;
+        accesses += usize::from(is_access(position, line)?);
     }
-    Ok(())
+    Ok(accesses)
 }
 
-/// One FR-055 observation, stamped with its zero-based line position.
-fn validate_observation(position: usize, line: &str) -> Result<(), EvidenceError> {
+/// Validate one FR-055 observation, stamped with its zero-based line position,
+/// and say whether it is an access.
+fn is_access(position: usize, line: &str) -> Result<bool, EvidenceError> {
     let what = &format!("observation log line {}", position + 1);
     let line = read(what, line)?;
     let [observation, stamp] = members(what, &line, ["observation", "stamp"], &[])?;
@@ -256,7 +273,7 @@ fn validate_observation(position: usize, line: &str) -> Result<(), EvidenceError
     )?;
     // A kind outside FR-055's range is the monitor's to refuse.
     let [kind] = members(what, kind, ["integer"], &[])?;
-    text(what, kind)?;
+    let kind = text(what, kind)?;
     for field in [actor, item, action] {
         string_field(what, field)?;
     }
@@ -271,7 +288,7 @@ fn validate_observation(position: usize, line: &str) -> Result<(), EvidenceError
     if text(what, stamp)? != position.to_string() {
         return Err(refuse(format!("{what} stamp is not {position}")));
     }
-    Ok(())
+    Ok(kind == ACCESS_KIND)
 }
 
 /// The text of one `{"kind":"string","text":…}` observation field.

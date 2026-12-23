@@ -85,7 +85,8 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::NpmArchive
         | ModulesErrorCode::ModuleLagsPin
         | ModulesErrorCode::StoreBusy
-        | ModulesErrorCode::InstallLeftover => CoreErrorCode::Refused,
+        | ModulesErrorCode::InstallLeftover
+        | ModulesErrorCode::ModuleMissing => CoreErrorCode::Refused,
 
         ModulesErrorCode::RegistryUnreadable
         | ModulesErrorCode::RegistryUnwritable
@@ -156,6 +157,7 @@ mod tests {
             ModulesErrorCode::ModuleLagsPin,
             ModulesErrorCode::StoreBusy,
             ModulesErrorCode::InstallLeftover,
+            ModulesErrorCode::ModuleMissing,
         ];
         let internal = [
             ModulesErrorCode::RegistryUnreadable,

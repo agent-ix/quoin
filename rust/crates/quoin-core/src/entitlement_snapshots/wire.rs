@@ -3,6 +3,8 @@
 
 //! The customer export types for FR-270.
 
+use std::fmt;
+
 use quoin_quire::paths::{Address, UtcTime};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +45,19 @@ pub enum SourceKind {
     Repository,
 }
 
+impl SourceKind {
+    /// The kind as an export and a request spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Directory => "directory",
+            Self::CloudIam => "cloud_iam",
+            Self::Database => "database",
+            Self::Repository => "repository",
+        }
+    }
+}
+
 /// An expected evidence source, within one requested tenant.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +66,13 @@ pub struct Source {
     pub source_authority: String,
     /// The population the authority exports.
     pub source_kind: SourceKind,
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = self.source_kind.as_str();
+        write!(formatter, "{} ({kind})", self.source_authority)
+    }
 }
 
 /// Dated customer export, validated during import into the entitlement history.

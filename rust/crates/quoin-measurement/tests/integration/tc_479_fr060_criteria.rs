@@ -140,7 +140,7 @@ fn remove(base: &Value, pointer: &str, key: &str) -> Value {
 
 /// The evidence line of the source that [`confirmed`] gives each record.
 const SOURCE_LINE: &str = "pulled from example release system item run-7 at \
-     2026-08-29T23:12:00Z; sha256 \
+     2026-08-29T23:40:00Z; sha256 \
      44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 
 /// The record of `document` as version 2, with one raw-evidence file that has
@@ -153,7 +153,7 @@ fn confirmed(document: &Value) -> CheckedOperationalRecord {
     document["source"] = json!({
         "system": "example release system",
         "item_id": "run-7",
-        "pulled_at": "2026-08-29T23:12:00Z",
+        "pulled_at": "2026-08-29T23:40:00Z",
         "digest": {
             "algorithm": "sha256",
             "value": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"

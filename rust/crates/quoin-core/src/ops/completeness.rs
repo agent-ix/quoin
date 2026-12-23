@@ -62,7 +62,7 @@ pub struct SchemaRefsPayload {
 /// A manifest that declares no vocabulary coverage, or does not parse at all,
 /// yields an empty list rather than an error: this crate's whole posture is
 /// that a bad input is **reported, not raised**, and the assessment that
-/// follows reports it as an unresolved declaration.
+/// follows names the module in `unreadableModules` (FR-037-AC-14).
 ///
 /// # Errors
 ///

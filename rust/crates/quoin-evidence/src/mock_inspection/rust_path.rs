@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ix_trace_rs::implements;
 
-use super::files::normal;
 use super::lexer::Lexed;
 use super::markers::{pattern, rust_modules};
+use crate::source::normal;
 
 /// The most modules that a declared path holds, and the most places that one
 /// file has. They end files that declare each other.

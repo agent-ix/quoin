@@ -1,0 +1,14 @@
+Feature: Panel
+
+  Scenario: stops
+    Given the panel works
+
+  Scenario: speed > 3
+    Given the panel fails
+
+  @skip
+  Scenario: rig
+    Given the panel works
+
+  Scenario: horn
+    Given no such step

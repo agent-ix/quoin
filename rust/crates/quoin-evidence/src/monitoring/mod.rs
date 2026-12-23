@@ -19,6 +19,7 @@ mod session;
 mod state;
 mod stored;
 mod subject;
+mod taken;
 
 pub(crate) use closing::STORE;
 pub use closing::{ClosedBy, Closing, Introduced, Listed, listed_sessions};
@@ -40,10 +41,12 @@ pub use session::{
 pub use state::{Fault, Standing, SuiteState, collectable, suite_state};
 pub use stored::{
     OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions,
-    is_bound_by_session, is_session_run, session_run, session_symbol, session_tool,
+    is_bound_by_session, is_session_run, session_run, session_run_with_events, session_symbol,
+    session_tool,
 };
 pub(crate) use stored::{differing_member, document_says_violation, entry_says_violation};
 pub use subject::{EventSchema, Record};
+pub use taken::SessionEvents;
 
 use serde::{Deserialize, Serialize};
 

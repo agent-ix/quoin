@@ -266,8 +266,13 @@ pub fn assurance_declarations(repo: &Path, module_paths: &[String]) -> Result<Ve
         .map_err(|error| error.to_string())?;
     // Before the model is read and before the absent-model answer below: a
     // model that lost every declaration reads as absent (FR-029).
-    quoin_quire::modules::require_complete_model(&registry)
-        .map_err(|error| Failure::from_quire(&error, "formal_rules.assurance_declarations"))?;
+    quoin_quire::modules::require_complete_model(&registry).map_err(|error| {
+        Failure::from_quire(
+            &error,
+            "formal_rules.assurance_declarations",
+            selection.is_ambient(&scope),
+        )
+    })?;
     let model = registry
         .traceability()
         .ok_or_else(|| "no active module declares a traceability model".to_owned())?;
@@ -391,8 +396,8 @@ fn status_failure(stop: StatusStop) -> Failure {
 
 /// The stop for an engine error raised while asking whether the model is
 /// complete: the `QQ-1022` refusal, or a failure to report.
-fn model_incomplete(error: &quoin_quire::Error) -> StatusStop {
-    match Failure::from_quire(error, "formal_rules.status") {
+fn model_incomplete(error: &quoin_quire::Error, is_ambient: bool) -> StatusStop {
+    match Failure::from_quire(error, "formal_rules.status", is_ambient) {
         Failure::Refused(response) => StatusStop::Refused(response),
         Failure::Message(message) => StatusStop::from(message),
     }
@@ -453,7 +458,8 @@ fn status(args: &ArgMatches, module_paths: &[String]) -> Result<Value, StatusSto
         .resolve(&scope, &mut Vec::new())
         .map_err(|error| error.to_string())?;
     // Before the absent-model answer: an all-dropped model reads as absent.
-    quoin_quire::modules::require_complete_model(&registry).map_err(|e| model_incomplete(&e))?;
+    quoin_quire::modules::require_complete_model(&registry)
+        .map_err(|error| model_incomplete(&error, selection.is_ambient(&scope)))?;
     let model = registry
         .traceability()
         .ok_or_else(|| "no active module declares a traceability model".to_owned())?;

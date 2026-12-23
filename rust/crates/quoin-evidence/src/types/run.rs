@@ -140,17 +140,20 @@ pub struct RunEntry {
 impl RunEntry {
     /// Enforce the survivor bounds on whatever a producer wrote: at most
     /// [`MAX_SURVIVORS_PER_ENTRY`] survivors, each through [`Survivor::new`]. An
-    /// empty list becomes absent.
-    pub fn bound_survivors(&mut self) {
+    /// empty list becomes absent. Returns how many survivors were left out.
+    #[must_use]
+    pub fn bound_survivors(&mut self) -> usize {
         let Some(kept) = self.survivors.take() else {
-            return;
+            return 0;
         };
         let bounded: Vec<Survivor> = kept
             .iter()
             .take(MAX_SURVIVORS_PER_ENTRY)
             .map(|survivor| Survivor::new(survivor.line, &survivor.mutation))
             .collect();
+        let left_out = kept.len().saturating_sub(bounded.len());
         self.survivors = (!bounded.is_empty()).then_some(bounded);
+        left_out
     }
 
     /// A minimal entry: the two fields every adapter fills.

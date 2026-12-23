@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use super::document::SessionResult;
 use super::moment::Moment;
 use super::state::Standing;
+use super::taken::SessionEvents;
 use super::{Reason, SessionOutcome};
 use crate::ids::{SuiteId, SymbolId};
 use crate::types::{Binding, Outcome, RunEntry, RunRecord, SESSION_RUN_VERSION};
@@ -75,11 +76,24 @@ pub struct SessionKey {
     pub criterion: String,
 }
 
-/// The run of a session. A reader makes it again from the document, so nothing
-/// in it can be changed without being found.
-#[implements("FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-28")]
+/// The run of a session whose events are not at hand. See
+/// [`session_run_with_events`].
 #[must_use]
 pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> RunRecord {
+    session_run_with_events(key, result, digest, None)
+}
+
+/// The run of a session. A reader makes it again from the document and from what
+/// the run says about the events, so nothing else in it can be changed without
+/// being found.
+#[implements("FR-280-AC-5", "FR-280-AC-6", "FR-280-AC-28", "FR-280-AC-43")]
+#[must_use]
+pub fn session_run_with_events(
+    key: &SessionKey,
+    result: &SessionResult,
+    digest: &str,
+    events: Option<&SessionEvents>,
+) -> RunRecord {
     let symbol = session_symbol(&result.source, &result.rule.clause);
     let (symbol, outcome) = match result.outcome {
         SessionOutcome::Pass => (symbol, Outcome::Pass),
@@ -87,6 +101,11 @@ pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> Ru
         // Its own symbol, so that no later session passes it.
         SessionOutcome::Violation => (format!("{symbol}@{}", key.timestamp), Outcome::Fail),
     };
+    let mut config = BTreeMap::from([
+        (OUTCOME.to_owned(), result.outcome.as_str().to_owned()),
+        (DIGEST.to_owned(), digest.to_owned()),
+    ]);
+    config.extend(events.into_iter().flat_map(SessionEvents::members));
     RunRecord {
         schema_version: SESSION_RUN_VERSION,
         suite: key.suite.clone(),
@@ -95,10 +114,7 @@ pub fn session_run(key: &SessionKey, result: &SessionResult, digest: &str) -> Ru
         timestamp: key.timestamp.clone(),
         entries: vec![RunEntry {
             trace_ids: Some(vec![key.criterion.clone()]),
-            config: Some(BTreeMap::from([
-                (OUTCOME.to_owned(), result.outcome.as_str().to_owned()),
-                (DIGEST.to_owned(), digest.to_owned()),
-            ])),
+            config: Some(config),
             ..RunEntry::new(symbol, outcome)
         }],
     }
@@ -198,6 +214,9 @@ pub struct StoredSession {
     /// The document, when it is valid. It can still disagree with the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<SessionResult>,
+    /// Which events it judged, when it is accepted and its run says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<SessionEvents>,
     /// Why run and document are not accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
