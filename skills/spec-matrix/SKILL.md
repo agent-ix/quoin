@@ -59,6 +59,17 @@ The pytest marker is registered by the `ix_trace_py` plugin (or a `markers = tra
 entry); the TypeScript form is `trace("FR-012-AC-3")` from `@agent-ix/ix-trace-ts/vitest`, called
 inside the `it(...)` callback (vitest only).
 
+```c
+// trace: FR-012-AC-3
+void test_rejects_an_unpinned_import(void) { … }
+```
+
+In C and C++ the tag is a whole comment directly above the test. Ids in one comment are separated by
+commas, without quotes. The form binds only when the installed `spec-artifacts-process` declares it, which v0.45.0 does not.
+Quoin reads these as tests: a function that `RUN_TEST` registers in `main` of the same file (Unity), and the
+`TEST` macros of GoogleTest and CppUTest in a file that itself includes the framework's header, outside
+any `#if`. Anything else that looks like such a macro test gives an `uncounted-test` warning on stderr.
+
 - A `Trace: FR-012-AC-3` comment line (`/// Trace:` in Rust) no longer binds (quire engine
   0.55): ids bind only from the marker attribute, and `quire coverage` reports a comment id as
   `trace-id-outside-marker` naming the replacement form. A production item that implements a

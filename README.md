@@ -32,7 +32,8 @@ For GitHub Copilot, install `quoin@quoin` with `copilot plugin install`.
 1. Use the `specify` skill to author requirements and acceptance criteria
    with the installed catalog. Use `spec-review` to check the specification
    and `spec-to-plan` to turn it into an implementation plan.
-2. Tag tests with the acceptance criteria they exercise. Record their outcomes
+2. Tag tests with the acceptance criteria they exercise. Quoin reads tests
+   written in Rust, Python, TypeScript, C, C++ and shell. Record their outcomes
    in the evidence store. The [suite registry](spec/evidence/suites.md)
    describes how Quoin records its own Rust suite.
 3. Inspect the test matrix and audit its evidence in the repository you
