@@ -65,8 +65,14 @@ the tool that produced it.
   exact actor role, equipment and action. A configured path exists only
   through active membership and grant rows in the selected access snapshot.
   Approval and configured paths are evaluated separately. An access closure
-  needs a fresh full snapshot after the relevant removal showing no active
-  path, with the old grant and its administrator still traceable. Attempts,
+  ends the access of its case. It needs a fresh full snapshot after the
+  relevant removal showing no active path for the persons of the case, with the
+  old grant and its administrator still traceable. The persons of the case are
+  the actors with a role of a cited approval and the actors of the cited
+  memberships. A grant may remain as standing access when it began before the
+  first cited approval, a membership of its group is in a current full export,
+  and no person of the case is a member or the administrator of that group.
+  Attempts,
   recorded denials and executions come from their own events. The replay
   keeps potential destinations and observed recipients separate. For each
   case `audit_requests` entry, join the expected decision ID and equipment
