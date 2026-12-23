@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use super::cases;
 use super::drive::{CONTRACTS, SOURCE, moment, stamp};
-use super::model::{self, Fault, Files, Outcome, Record, Track};
+use super::model::{self, Fault, Files, LostClose, Outcome, Record, Track};
 
 const CASES: u32 = 2_048;
 const CLAUSE: &str = "AccessIsAudited";
@@ -145,7 +145,17 @@ pub(crate) fn document(record: &Record) -> Value {
         }
         Outcome::Incomplete if windows == 0 => (0, 0, none, calm, json!(["no_window"]), period.0),
         Outcome::Incomplete => {
-            let gaps = json!({ "count": 1, "ranges": [{ "first": first + 1, "last": first + 1 }] });
+            let lost = record.track.and_then(|track| track.lost);
+            let range = |first: u64, last: u64| json!({ "first": first, "last": last });
+            let ranges = match lost {
+                None => vec![range(first + 1, first + 1)],
+                Some(lost) if lost.goes_on => vec![range(first - lost.below, first)],
+                Some(lost) => vec![
+                    range(first - lost.below, first - 1),
+                    range(first + 1, first + 1),
+                ],
+            };
+            let gaps = json!({ "count": ranges.len(), "ranges": ranges });
             let reasons = json!(["sequence_gap"]);
             (events - 1, windows, gaps, calm, reasons, period.0)
         }
@@ -633,6 +643,12 @@ prop_compose! {
         watched in prop::bool::weighted(0.9),
         has_window in prop::bool::weighted(0.7),
         replaces in prop::sample::select(vec![None, Some(0), Some(0), Some(1), Some(3)]),
+        lost in prop::sample::select(vec![
+            None,
+            Some(LostClose { below: 1, goes_on: false }),
+            Some(LostClose { below: 1, goes_on: true }),
+            Some(LostClose { below: 2, goes_on: true }),
+        ]),
     ) -> Made {
         let odd = |of: Mix| u8::from(is_odd && mix == of);
         // Version 1 names no criterion, so the run cannot name another one, and nothing
@@ -658,6 +674,7 @@ prop_compose! {
                     numbers: (has_window || outcome != Outcome::Incomplete).then_some((0, 0)),
                     watched,
                     replaces: replaces.filter(|_| mix == Mix::Rule),
+                    lost: lost.filter(|_| outcome == Outcome::Incomplete && has_window),
                 }),
             },
             damage,
@@ -671,7 +688,8 @@ prop_compose! {
 fn place(sessions: Vec<(Made, Placed)>) -> Vec<Made> {
     let mut before: Option<((i64, i64), u64)> = None;
     let place = |(mut made, placed): (Made, Placed)| {
-        let sent = u64::try_from(placed.start).expect("a time after the first") * 3;
+        // Numbers were sent before the first session here, so one of them can be lost.
+        let sent = u64::try_from(placed.start).expect("a time after the first") * 3 + 3;
         let (start, sent) = before
             .filter(|_| placed.goes_on)
             .map_or((placed.start * 1_000, sent), |((_, end), last)| (end, last));
@@ -706,6 +724,7 @@ fn end_well(sessions: &mut Vec<(Made, Placed)>) {
                 numbers: Some((0, 0)),
                 watched: true,
                 replaces: made.record.track.and_then(|track| track.replaces),
+                lost: None,
             }),
             ..made.record
         },

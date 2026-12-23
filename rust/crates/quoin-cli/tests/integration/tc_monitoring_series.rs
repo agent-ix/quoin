@@ -348,3 +348,42 @@ fn tc_2610_020_a_lost_first_close_is_a_loss_and_no_pause() {
     assert_eq!(named[0]["lost"], json!([lost]), "{json}");
     assert!(text.contains(&lost), "{text}");
 }
+
+/// Events 12, a window close, and 13 are lost together in the first session of a suite:
+/// 12 is in no session, also when the window from 13 on is recorded again.
+fn a_close_and_the_event_after_it_are_lost(is_recorded_again: bool) {
+    let ward = Ward::new();
+    let whole = Stream::new(10, 2, 15).text();
+    let lines = whole.lines().enumerate();
+    let cut: Vec<&str> = lines
+        .filter(|(at, _)| !matches!(at, 2 | 3))
+        .map(|(_, line)| line)
+        .collect();
+    ward.site.tell(&[HOLDS]);
+    ward.site.session(&format!("{}\n", cut.join("\n")), &[]);
+    if is_recorded_again {
+        ward.watch(Stream::new(13, 1, 20), &[])
+            .assert_found("pass", &[]);
+    }
+    ward.watch(Stream::new(16, 1, 25), &[])
+        .assert_found("pass", &[]);
+    let audit = ward.audit();
+    let series = &audit["monitoringSeries"][0];
+    let lost = series["lost"].to_string();
+    assert!(
+        lost.contains("events 12 to 12 are in no session"),
+        "{series}"
+    );
+}
+
+#[trace("FR-280-AC-73")]
+#[test]
+fn tc_2610_023_a_close_lost_with_the_next_event_is_named() {
+    a_close_and_the_event_after_it_are_lost(false);
+}
+
+#[trace("FR-280-AC-73")]
+#[test]
+fn tc_2610_024_that_loss_stays_when_the_next_window_is_recorded_again() {
+    a_close_and_the_event_after_it_are_lost(true);
+}

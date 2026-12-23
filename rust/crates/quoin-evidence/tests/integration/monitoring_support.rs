@@ -154,6 +154,8 @@ pub(crate) fn assert_expected(example: &Example, found: &Findings) {
         moment(expected.covered_until),
         "{name}"
     );
+    let first_sequence = found.followed.span.as_ref().map(|span| span.first);
+    assert_eq!(first_sequence, expected.first_sequence, "{name}");
     assert_eq!(found.windows, expected.windows, "{name}");
     let counts = |counts: Counts| (counts.expected, counts.seen);
     assert_eq!(

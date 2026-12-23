@@ -494,6 +494,17 @@ pub(crate) struct Track {
     pub(crate) watched: bool,
     /// The rule file that this one replaces, as a person said.
     pub(crate) replaces: Option<u8>,
+    /// The close of its first window was lost.
+    pub(crate) lost: Option<LostClose>,
+}
+
+/// Missing numbers below the first number of a session, as its document states them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LostClose {
+    /// How many are below the first number.
+    pub(crate) below: u64,
+    /// The gap goes on into the window, as when the event after the close is lost too.
+    pub(crate) goes_on: bool,
 }
 
 /// One recorded session of a suite.
@@ -547,6 +558,14 @@ impl Record {
     fn numbers(&self) -> Option<(u64, u64)> {
         let track = self.track.filter(|_| self.files == Files::Sound);
         track.and_then(|track| track.numbers)
+    }
+
+    /// "A beginning whose document states a missing number below its first number":
+    /// the numbers from the first missing one to the one before its first number.
+    fn lost_before(&self) -> Option<(u64, u64)> {
+        let first = self.numbers()?.0;
+        let lost = self.track?.lost?;
+        Some((first - lost.below, first - 1))
     }
 
     /// "S follows P"
@@ -625,11 +644,14 @@ fn others(at: usize, suite: &[Record]) -> impl Iterator<Item = &Record> {
         .map(|(_, other)| other)
 }
 
-/// "S is behind a hole when it is no beginning and follows no session"
+/// "S is behind a hole when it is no beginning and follows no session", and "A
+/// beginning whose document states a missing number below its first number is behind a
+/// hole too"
 pub(crate) fn is_behind_hole(at: usize, suite: &[Record]) -> bool {
     let session = &suite[at];
     session.numbers().is_some()
-        && others(at, suite).any(|other| other.is_before(session))
+        && (session.lost_before().is_some()
+            || others(at, suite).any(|other| other.is_before(session)))
         && !others(at, suite).any(|other| session.follows(other))
 }
 
@@ -651,6 +673,13 @@ fn hole(at: usize, suite: &[Record]) -> Hole {
     let session = &suite[at];
     let opened = session.period.0;
     let before = || others(at, suite).filter(|other| other.is_before(session));
+    if before().next().is_none() {
+        return Hole {
+            between: (opened, opened),
+            missing: session.lost_before(),
+            sessions: Vec::new(),
+        };
+    }
     let numbered = before().filter_map(|other| Some((other.period, other.numbers()?.1)));
     let known: Vec<_> = numbered.filter(|((from, _), _)| *from <= opened).collect();
     let ends = known.iter().map(|((_, closed), last)| (*closed, *last));

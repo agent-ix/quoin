@@ -278,7 +278,9 @@ impl StoredSession {
         let span = followed.and_then(|followed| followed.span.as_ref());
         let gaps = result.map_or(&[][..], |result| result.gaps.ranges.as_slice());
         let lost_before = span.zip(gaps.first()).and_then(|(span, gap)| {
-            (gap.last < span.first).then(|| GapRange {
+            // The gap can go on into the first window, as when the event after the lost
+            // close is lost too.
+            (gap.first < span.first).then(|| GapRange {
                 first: gap.first,
                 last: span.first.saturating_sub(1),
             })

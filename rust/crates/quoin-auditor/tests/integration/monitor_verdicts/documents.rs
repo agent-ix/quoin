@@ -155,6 +155,7 @@ fn text(stated: &Stated) -> String {
             numbers: Some((1, 3)),
             watched: false,
             replaces: None,
+            lost: None,
         }),
     });
     let reasons: Vec<&str> = stated.reasons.iter().map(|r| r.as_str()).collect();

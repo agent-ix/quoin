@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 
 use super::model::{
-    Bad, Binding, Change, EVENT_LIMIT, Event, Fault, Files, Hole, Input, Kind, Line, Outcome,
-    Reason, Record, Track, Verdict,
+    Bad, Binding, Change, EVENT_LIMIT, Event, Fault, Files, Hole, Input, Kind, Line, LostClose,
+    Outcome, Reason, Record, Track, Verdict,
 };
 
 /// The time at which every session here ended.
@@ -613,6 +613,7 @@ fn rec(start: i64, end: i64, recorded: i64, outcome: Outcome) -> Record {
             numbers: Some((first, sent(end).max(first + 2))),
             watched: true,
             replaces: None,
+            lost: None,
         }),
     }
 }
@@ -630,6 +631,12 @@ fn numbered(record: Record, first: u64) -> Record {
         track.numbers = track
             .numbers
             .map(|(before, last)| (first, first + last - before));
+    })
+}
+/// The close of its first window was lost, the number before its first one.
+fn lost_first_close(record: Record, goes_on: bool) -> Record {
+    track(record, |track| {
+        track.lost = Some(LostClose { below: 1, goes_on });
     })
 }
 /// It received lines and no window close in the period that was asked for.
@@ -753,8 +760,15 @@ pub(crate) fn healed() -> Vec<Healed> {
         rec(300, 400, 400, Pass),
         sent(200) + 10 + sent(300) - sent(100),
     );
+    let torn = lost_first_close(rec(100, 200, 200, Incomplete), true);
     vec![
         case("two that follow", vec![first, last], &[], vec![]),
+        case(
+            "a lost close of the first window of the first session",
+            vec![torn, last],
+            &[0],
+            vec![numbers((100, 100), sent(100), sent(100))],
+        ),
         case(
             "events that no session has",
             vec![rec(-100, 0, 0, Pass), first, last],

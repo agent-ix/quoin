@@ -90,9 +90,9 @@ agent-ix-semantic-schema = { version = "=0.3.1", git = "https://github.com/agent
 agent-ix-semantic-schema-legacy = { package = "agent-ix-semantic-schema", version = "=0.3.0", git = "https://github.com/agent-ix/filament-core-data", rev = "ebd2d68a0d7016080be615cf3cfaf8d73feefe71" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.3" }
 # The schemas of a monitoring session, from the module that owns them (FR-280).
-agent-ix-monitoring-contracts = { version = "=0.3.0", git = "https://github.com/agent-ix/spec-objects-security", rev = "369836ce11c8efc705a4ca2583e73b78de3a5295" }
+agent-ix-monitoring-contracts = { version = "=0.3.0", git = "https://github.com/agent-ix/spec-objects-security", rev = "7c63f0e7756890448d33210356bdb426e7ee10b7" }
 # The rules of a session over sink writes, and the kinds in their names (FR-281).
-agent-ix-flow-monitor = { version = "=0.2.0", git = "https://github.com/agent-ix/spec-objects-security", rev = "369836ce11c8efc705a4ca2583e73b78de3a5295" }
+agent-ix-flow-monitor = { version = "=0.2.0", git = "https://github.com/agent-ix/spec-objects-security", rev = "7c63f0e7756890448d33210356bdb426e7ee10b7" }
 filament-analyze = { git = "https://github.com/agent-ix/filament-analyze", tag = "v0.3.1", version = "=0.3.1" }
 filament-contract-model = { git = "https://github.com/agent-ix/filament-contract-ir", rev = "dc3eb79dcab8d34aa39f837b847b804634a6f053", version = "=0.1.3" }
 quire-canonical = { package = "filament-canonical", git = "https://github.com/agent-ix/filament-canonical", tag = "filament-canonical-v0.3.3", features = ["serde_json"] }
