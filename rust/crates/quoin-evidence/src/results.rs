@@ -102,6 +102,17 @@ impl Own<'_> {
     }
 }
 
+/// Where the test of a recorded failure is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedTest {
+    /// Still where the result named it, or nobody can tell.
+    Held,
+    /// Not in the file that the result named; a test of the name is in another one.
+    Left,
+    /// No file holds a test of the name.
+    Gone,
+}
+
 impl SourceState {
     /// The file of the repository that a result of `test` means by `path`, or `path`.
     #[implements("FR-030-AC-59", "FR-030-AC-65")]
@@ -176,6 +187,37 @@ impl SourceState {
     pub fn path_of(&self, entry: &RunEntry) -> Option<String> {
         let path = entry.path.as_deref()?;
         Some(self.file_of(entry.symbol.as_str(), path).into_owned())
+    }
+
+    /// State on each failing result whether this source holds its test, in the file that
+    /// it names.
+    #[implements("FR-032-AC-61")]
+    pub(crate) fn mark_found(&self, entries: &mut [RunEntry]) {
+        let failing = entries
+            .iter_mut()
+            .filter(|entry| matches!(entry.outcome, Outcome::Fail | Outcome::Error));
+        for entry in failing {
+            let place = self.failed_test(entry.symbol.as_str(), self.path_of(entry).as_deref());
+            entry.found_in_source = self.is_walked && place == FailedTest::Held;
+        }
+    }
+
+    /// Where the test of a failure is now, `path` being its file in the repository.
+    /// A test that may be in an unread file counts as held.
+    #[implements("FR-032-AC-61")]
+    #[must_use]
+    pub fn failed_test(&self, test: &str, path: Option<&str>) -> FailedTest {
+        if self.unread_with(test).next().is_some()
+            || path.is_some_and(|path| self.unread.contains(path))
+        {
+            return FailedTest::Held;
+        }
+        let files = self.tests.get(test);
+        match path {
+            _ if files.is_none() => FailedTest::Gone,
+            Some(path) if !files.is_some_and(|files| files.contains_key(path)) => FailedTest::Left,
+            _ => FailedTest::Held,
+        }
     }
 
     /// Whether the result names the criterion or a test case of its row.

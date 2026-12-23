@@ -25,11 +25,12 @@ use crate::paths::{RUNS_DIR, record_path};
 use crate::report_modules::is_same_result;
 use crate::source::EvidenceSource;
 use crate::store::{
-    bind, latest_run, open_questions, read_bindings, write_analysis_pair, write_bindings, write_run,
+    bind, latest_run, open_questions, read_bindings, read_runs, write_analysis_pair,
+    write_bindings, write_run,
 };
 use crate::types::{
     Binding, EvidenceLineage, Outcome, RunEntry, RunRecord, RunSource, SOURCE_RUN_VERSION,
-    STORE_SCHEMA_VERSION, is_source_path,
+    STORE_SCHEMA_VERSION, SymbolOrigin, is_source_path,
 };
 
 /// What a caller supplies to record one run.
@@ -178,6 +179,7 @@ pub fn entries_with_files<S: EvidenceSource + ?Sized>(
 fn run_to_store<S: EvidenceSource + ?Sized>(
     source: &S,
     request: &RecordRequest,
+    state: &SourceState,
 ) -> Result<(RunRecord, bool), EvidenceError> {
     let mut run = RunRecord {
         schema_version: if request.source.is_some() {
@@ -192,6 +194,9 @@ fn run_to_store<S: EvidenceSource + ?Sized>(
         entries: request.entries.clone(),
         source: request.source.clone(),
     };
+    if run.source.is_some() {
+        state.mark_found(&mut run.entries);
+    }
     let record = record_path(RUNS_DIR, &run.suite, &run.timestamp);
     let stored = source.read(&record)?;
     keep_stored_source(&mut run, stored.as_deref());
@@ -211,7 +216,7 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     // and rewritten whole, so a second recorder that read before this one wrote
     // would drop this recorder's bindings (PLAT-1791, FR-030-AC-20).
     let _lock = source.lock_store()?;
-    let (run, is_replay) = run_to_store(source, request)?;
+    let (run, is_replay) = run_to_store(source, request, state)?;
     let run_path = match projection {
         Some(projection) => write_analysis_pair(source, &run, projection)?,
         None => write_run(source, &run)?,
@@ -239,12 +244,13 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
         clear_open(&mut bindings, &run.suite);
     }
     // A run that is recorded again changes nothing, so no other suite is asked.
-    let before: Vec<Binding> = bindings
+    let mut before: Vec<Binding> = bindings
         .iter()
         .filter(|binding| discharged.contains_key(binding.obligation.as_str()))
         .filter(|binding| !is_replay || binding.suite == run.suite)
         .cloned()
         .collect();
+    restore_origins(source, &mut before, &run.timestamp)?;
     let suites: BTreeSet<&SuiteId> = before.iter().map(|binding| &binding.suite).collect();
     let newest = suites
         .into_iter()
@@ -319,17 +325,56 @@ fn record_run_inner<S: EvidenceSource + ?Sized>(
     })
 }
 
+/// A test that a run with a stated source passed, and whose binding says nothing about
+/// its origin, lost that to an older version, which rewrites `bindings.json` without
+/// the members it does not know. It is taken for one that carried the tag: that tag
+/// may have been removed since.
+#[implements("FR-030-AC-69")]
+fn restore_origins<S: EvidenceSource + ?Sized>(
+    source: &S,
+    bindings: &mut [Binding],
+    timestamp: &str,
+) -> Result<(), EvidenceError> {
+    for binding in bindings {
+        let unknown: Vec<SymbolId> = binding
+            .symbols
+            .iter()
+            .filter(|symbol| !binding.origins.contains_key(symbol))
+            .cloned()
+            .collect();
+        if unknown.is_empty() {
+            continue;
+        }
+        let runs = read_runs(source, &binding.suite, &mut Vec::new())?;
+        let stated = runs
+            .iter()
+            .filter(|run| run.schema_version == SOURCE_RUN_VERSION && run.timestamp != timestamp);
+        for entry in stated.flat_map(|run| &run.entries) {
+            if entry.outcome == Outcome::Pass && unknown.contains(&entry.symbol) {
+                binding
+                    .origins
+                    .insert(entry.symbol.clone(), SymbolOrigin::Tagged);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Take over what the stored record of the same run says about its source. The run
 /// is over, so the files on disk now say nothing new about it.
 #[implements("FR-296-AC-12")]
 fn keep_stored_source(run: &mut RunRecord, stored: Option<&str>) {
     let stored = stored.and_then(|text| serde_json::from_str::<RunRecord>(text).ok());
     let Some(stored) = stored else { return };
-    let as_stored = RunRecord {
+    let mut as_stored = RunRecord {
         schema_version: stored.schema_version,
         source: stored.source.clone(),
         ..run.clone()
     };
+    // Nor do they say anything new about which tests the run found there.
+    for (entry, was) in as_stored.entries.iter_mut().zip(&stored.entries) {
+        entry.found_in_source = was.found_in_source;
+    }
     if as_stored == stored {
         *run = stored;
     }

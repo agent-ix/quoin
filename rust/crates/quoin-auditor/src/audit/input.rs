@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 
 use quoin_evidence::monitoring::MonitoringReport;
 use quoin_evidence::types::{
-    Binding, FindingRecord, IndependenceAssessment, IndependencePolicy, MockInjection, RunRecord,
-    SuiteUninspected,
+    Binding, FindingRecord, GoneTest, IndependenceAssessment, IndependencePolicy, MockInjection,
+    RunRecord, SuiteUninspected,
 };
 use quoin_finding_types::UnbackedTest;
 use quoin_quire_types::{CoverageMatrixRequirement, Obligation};
@@ -44,6 +44,14 @@ pub struct AuditInput {
     /// obligations. Absent, `runs` is the history.
     #[serde(default)]
     pub run_history: Option<Vec<RunRecord>>,
+    /// The tests of recorded failures that the source that was read does not hold
+    /// any more (FR-032-AC-61).
+    #[serde(default)]
+    pub gone_tests: Vec<GoneTest>,
+    /// Whether the run history was left out, so no failure that stands in an older
+    /// run can be seen (FR-032-AC-31).
+    #[serde(default)]
+    pub history_left_out: bool,
     /// What each suite's tests INJECT in place of real behaviour (#204).
     ///
     /// Supplied by the caller because the auditor reads the store, not source.

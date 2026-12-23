@@ -136,6 +136,11 @@ pub struct RunEntry {
     /// [`RunEntry::bound_survivors`], which every adapter result passes through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub survivors: Option<Vec<Survivor>>,
+    /// In the run of a source that was read: whether that source held a test of this
+    /// failing result, in the file that it names. Only such a test can later be seen to
+    /// be gone (FR-032-AC-61).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found_in_source: bool,
 }
 
 impl RunEntry {
@@ -169,8 +174,21 @@ impl RunEntry {
             trace_ids: None,
             config: None,
             survivors: None,
+            found_in_source: false,
         }
     }
+}
+
+/// A test that recorded a failure when the source held it, and that no file of the
+/// source holds now.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GoneTest {
+    /// The suite that recorded the failure.
+    pub suite: SuiteId,
+    /// The test.
+    pub symbol: SymbolId,
 }
 
 /// One run of ONE suite.

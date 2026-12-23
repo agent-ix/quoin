@@ -13,8 +13,10 @@ use quoin_evidence::ObligationId;
 use quoin_evidence::independence::assess_independence;
 use quoin_evidence::join::ObligationJoin;
 use quoin_evidence::monitoring::{SessionReport, is_session_run};
-use quoin_evidence::origin::{SourceState, count};
-use quoin_evidence::types::{Binding, IndependencePolicy, Outcome as RunOutcome, RunRecord};
+use quoin_evidence::origin::{FailedTest, SourceState, count};
+use quoin_evidence::types::{
+    Binding, GoneTest, IndependencePolicy, Outcome as RunOutcome, RunRecord,
+};
 use quoin_finding_types::{RecordedFailure, UnbackedReason, UnbackedTest, first_files};
 use quoin_quire_types::{
     CRITERIA_MODULE, CoverageMatrixBinder, CoverageMatrixRequirement, Obligation, Recognition,
@@ -248,7 +250,7 @@ fn assemble_with_operation(
     }
     // It judges the sessions on the bindings that count, so it comes after them.
     let monitoring = monitoring_report(repo, &store.payload, host, &obligations)?;
-    let history = resolved_history(&mut store.payload, &coverage.payload, repo)?;
+    let (history, gone) = resolved_history(&mut store.payload, &coverage.payload, repo)?;
     let scans = field(&store.payload, "scans")?;
     let mut input = serde_json::json!({
         "obligations": obligations,
@@ -256,6 +258,7 @@ fn assemble_with_operation(
         "unbackedTests": field(&store.payload, "unbacked_tests")?,
         "runs": runs,
         "runHistory": history,
+        "goneTests": gone,
         "scans": scans,
         "injections": field(&store.payload, "injections")?,
         "mockInspectionSuites": field(&store.payload, "mock_inspection_suites")?,
@@ -598,17 +601,18 @@ fn open_tests(
 
 /// Take the store's run history and name, in each failing entry's trace ids,
 /// the obligations a passing one would bind; `null` when the store served none.
-#[implements("FR-032-AC-29")]
+/// With it, the tests of those failures that the source held and holds no more.
+#[implements("FR-032-AC-29", "FR-032-AC-61")]
 fn resolved_history(
     store: &mut serde_json::Value,
     coverage: &serde_json::Value,
     repo: &str,
-) -> Result<serde_json::Value, String> {
+) -> Result<(serde_json::Value, BTreeSet<GoneTest>), String> {
     let Some(history) = store
         .as_object_mut()
         .and_then(|store| store.remove("run_history"))
     else {
-        return Ok(serde_json::Value::Null);
+        return Ok((serde_json::Value::Null, BTreeSet::new()));
     };
     let malformed = |error| format!("the audit's run history inputs are malformed: {error}");
     let mut history: Vec<RunRecord> = serde_json::from_value(history).map_err(malformed)?;
@@ -617,14 +621,48 @@ fn resolved_history(
     let matrix: Vec<CoverageMatrixRequirement> = list(coverage, "coverage_matrix")?;
     let source = source_state(coverage, repo)?;
     let join = ObligationJoin::new(&obligations, &matrix, &source);
+    let mut gone = BTreeSet::new();
+    // The files that a failed test has left, as its suite and name.
+    let mut left = BTreeSet::new();
+    for run in &mut history {
+        for entry in &mut run.entries {
+            entry.path = source.path_of(entry);
+            if !entry.found_in_source {
+                continue;
+            }
+            match source.failed_test(entry.symbol.as_str(), entry.path.as_deref()) {
+                FailedTest::Gone => {
+                    gone.insert(GoneTest {
+                        suite: run.suite.clone(),
+                        symbol: entry.symbol.clone(),
+                    });
+                }
+                FailedTest::Left => {
+                    let file = entry.path.clone();
+                    left.insert((run.suite.clone(), entry.symbol.clone(), file));
+                }
+                FailedTest::Held => {}
+            }
+        }
+    }
+    for run in &mut history {
+        for entry in &mut run.entries {
+            // A file that the test has left no longer tells it from a namesake, so a
+            // later pass of the name ends its failure.
+            let key = (run.suite.clone(), entry.symbol.clone(), entry.path.clone());
+            if left.contains(&key) {
+                entry.path = None;
+            }
+        }
+    }
     for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
-        entry.path = source.path_of(entry);
         if entry.outcome != RunOutcome::Pass {
             let named = join.obligations_of(entry);
             entry.trace_ids = Some(named.into_iter().map(str::to_owned).collect());
         }
     }
-    serde_json::to_value(history).map_err(malformed)
+    let history = serde_json::to_value(history).map_err(malformed)?;
+    Ok((history, gone))
 }
 
 /// Empty the run history of a request it would push over the auditor's limit,
@@ -643,10 +681,16 @@ fn drop_oversized_history(
         return Ok(None);
     };
     *history = serde_json::json!([]);
+    if let Some(input) = request
+        .get_mut("input")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        input.insert("historyLeftOut".to_owned(), true.into());
+    }
     Ok(Some(Diagnostic {
         code: "run-history-left-out".to_owned(),
         message: "the run history does not fit the audit request, so this audit names no \
-                  recorded failure; its findings are otherwise complete"
+                  recorded failure and calls no criterion healthy"
             .to_owned(),
         context: BTreeMap::from([("limit_bytes".to_owned(), limit.to_string())]),
     }))
@@ -1159,7 +1203,7 @@ fn render_text(
     }
     if !listed.is_empty() {
         lines.push(String::new());
-        lines.push("Recorded failures (no effect on findings or exit code):".to_owned());
+        lines.push("Recorded failures:".to_owned());
         lines.append(&mut listed);
     }
     if !unbacked.is_empty() {
@@ -1353,7 +1397,7 @@ mod tests {
         assert_eq!(codes, ["run-history-left-out"]);
         assert_eq!(json["recordedFailuresOmitted"], "run-history-left-out");
         assert!(json.get("recordedFailures").is_none());
-        let audit_note = "\n\nRecorded failures (no effect on findings or exit code):\n\
+        let audit_note = "\n\nRecorded failures:\n\
              - not listed: the run history does not fit the audit request (run-history-left-out)";
         assert!(text.ends_with(audit_note), "{text}");
         assert_eq!(matrix["recorded_failures_omitted"], "run-history-left-out");

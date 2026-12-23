@@ -18,6 +18,7 @@ use quoin_quire_types::{CoverageMatrixBinder, CoverageMatrixRequirement, Unreada
 use crate::ids::{SuiteId, SymbolId};
 use crate::marks::is_open_mark;
 use crate::monitoring::{is_bound_by_session, is_session_run};
+pub use crate::results::FailedTest;
 use crate::results::Own;
 use crate::types::{Binding, RunEntry, RunRecord, SymbolOrigin};
 

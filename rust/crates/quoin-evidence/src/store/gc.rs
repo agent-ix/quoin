@@ -85,7 +85,10 @@ impl Retire for RunRecord {
     ///
     /// A failure ends by the rule of the audit (FR-032-AC-25): a strictly later
     /// run of the suite passes the same symbol, at the same path when both
-    /// entries carry one. A failure without a trace id is kept as well, because
+    /// entries carry one, and without a path while the runs name at most one file
+    /// for it. A symbol with several files and a standing failure keeps the latest
+    /// run of each file, or it would read as a symbol with one.
+    /// A failure without a trace id is kept as well, because
     /// only the source can say which criterion it belongs to.
     #[implements("FR-030-AC-53", "FR-030-AC-54")]
     fn keep_needed(records: &[Readable<Self>], bindings: &[&Binding], kept: &mut BTreeSet<usize>) {
@@ -97,12 +100,25 @@ impl Retire for RunRecord {
                 paths.insert(entry.path.as_deref(), (run.at, index));
             }
         }
+        // The latest run that names each file of a symbol.
+        let mut files: BTreeMap<_, BTreeMap<_, usize>> = BTreeMap::new();
+        for (index, run) in records.iter().enumerate() {
+            let entries = run.record.entries.iter();
+            for entry in entries.filter(|entry| entry.outcome != Outcome::Skip) {
+                let named = files.entry(&entry.symbol).or_default();
+                if let Some(path) = entry.path.as_deref() {
+                    named.insert(path, index);
+                }
+            }
+        }
         let ending = |at: TimestampKey, failure: &RunEntry| {
             let own = failure.path.as_deref();
+            let is_one_file = files.get(&failure.symbol).is_none_or(|it| it.len() < 2);
             let paths = passes.get(&failure.symbol).into_iter().flatten();
             paths
                 .filter(|(path, (pass, _))| {
-                    *pass > at && (path.is_none() || own.is_none() || **path == own)
+                    let is_nameless = path.is_none() || own.is_none();
+                    *pass > at && ((is_nameless && is_one_file) || **path == own && !is_nameless)
                 })
                 .map(|(_, pass)| *pass)
                 .max()
@@ -121,6 +137,12 @@ impl Retire for RunRecord {
                 *last = (*last).max(failure);
             }
         }
+        let failed = standing.keys().filter_map(|(symbol, ..)| files.get(symbol));
+        kept.extend(
+            failed
+                .filter(|named| named.len() > 1)
+                .flat_map(|named| named.values().copied()),
+        );
         kept.extend(standing.into_values().map(|(.., index)| index));
         kept.extend(named_by_the_matrix(records));
         kept.extend(

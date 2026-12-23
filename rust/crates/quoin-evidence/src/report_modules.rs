@@ -161,6 +161,7 @@ pub(crate) fn is_same_result(
     };
     let given = RunEntry {
         path: stored.path.clone(),
+        found_in_source: stored.found_in_source,
         ..given.clone()
     };
     is_same_file && given == *stored
