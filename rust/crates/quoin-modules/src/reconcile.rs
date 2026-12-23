@@ -10,7 +10,7 @@
 use crate::error::ModulesError;
 use crate::ids::ModuleName;
 use crate::install::{MATERIALIZED_MARKER, ModuleInstaller};
-use crate::lag::lagging_modules;
+use crate::lag::{LagKind, lagging_modules};
 use crate::manifest::MarketplaceManifest;
 use crate::registry::ModuleRegistry;
 use ix_trace_rs::implements;
@@ -23,7 +23,8 @@ pub enum ReconcileMode {
     Lazy,
     /// Re-resolve every entry, so the default branch picks up new commits.
     Sync,
-    /// Re-resolve installed entries older than or incomparable with their pins.
+    /// Re-resolve installed entries older than or incomparable with the releases
+    /// that pin them.
     Pinned,
 }
 
@@ -55,6 +56,7 @@ impl ReconcileReport {
 /// already processed keep their effect, matching the oracle's fail-fast loop.
 #[implements("FR-099-AC-11")]
 #[implements("FR-212-AC-8")]
+#[implements("FR-212-AC-13")]
 #[implements("NFR-001-M-2")]
 pub fn reconcile(
     manifest: &MarketplaceManifest,
@@ -67,6 +69,7 @@ pub fn reconcile(
     let lagging: std::collections::HashSet<_> = if mode == ReconcileMode::Pinned {
         lagging_modules(manifest, &registry)
             .into_iter()
+            .filter(|lag| lag.kind != LagKind::CommitPin)
             .map(|lag| lag.name)
             .collect()
     } else {
@@ -111,7 +114,7 @@ pub fn reconcile(
 ///
 /// Idempotent and, once installed at the pins, does no git. Installed modules
 /// whose refs are older than or incomparable with their semantic-version pins
-/// are updated.
+/// are updated. A module at another ref than its commit pin stays as it is.
 ///
 /// # Errors
 /// As [`reconcile`].

@@ -114,7 +114,7 @@ pub(crate) fn lag_diagnostics_or_warning(
     })
 }
 
-#[implements("FR-212-AC-1")]
+#[implements("FR-212-AC-1", "FR-212-AC-13")]
 fn lag_warnings(
     manifest: &quoin_modules::MarketplaceManifest,
     registry: &quoin_modules::ModuleRegistry,
@@ -134,15 +134,25 @@ fn lag_warnings(
                     "is at {installed}, not at the pinned release {}",
                     lag.pinned_ref
                 ),
+                quoin_modules::LagKind::CommitPin => format!(
+                    "is at {installed}, and this CLI's default is the unreleased commit {}",
+                    lag.pinned_ref
+                ),
+            };
+            let repair = match lag.kind {
+                quoin_modules::LagKind::Older | quoin_modules::LagKind::Incomparable => {
+                    "run `quoin module ensure-defaults` to install the pinned release".to_owned()
+                }
+                quoin_modules::LagKind::CommitPin => format!(
+                    "Quoin cannot tell whether you chose this install, so it stays; run `quoin module remove {0} && quoin module ensure-defaults` to move it to the default",
+                    lag.name
+                ),
             };
             quoin_core::protocol::Diagnostic {
                 code: quoin_modules::ModulesErrorCode::ModuleLagsPin
                     .as_str()
                     .to_owned(),
-                message: format!(
-                    "installed module {} {state}; run `quoin module ensure-defaults` to install the pinned release",
-                    lag.name
-                ),
+                message: format!("installed module {} {state}; {repair}", lag.name),
                 context: std::collections::BTreeMap::from([
                     ("module".to_owned(), lag.name.to_string()),
                     ("installed".to_owned(), installed),
@@ -346,7 +356,7 @@ fn remove(arguments: &ArgMatches) -> Result<Response, String> {
     render(response, |_| Ok(format!("removed {name}")))
 }
 
-#[implements("FR-212-AC-8")]
+#[implements("FR-212-AC-8", "FR-212-AC-13")]
 fn ensure_defaults() -> Result<Response, String> {
     let mut ensured = invoke(
         "modules.ensure_defaults",
@@ -370,6 +380,9 @@ fn ensure_defaults() -> Result<Response, String> {
         Outcome::Ok
     };
     ensured.diagnostics.extend(listed.diagnostics);
+    ensured
+        .diagnostics
+        .extend(lag_diagnostics_or_warning(lag_diagnostics()));
     Ok(Response {
         payload: serde_json::json!({ "rendered": rendered }),
         diagnostics: ensured.diagnostics,
