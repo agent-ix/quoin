@@ -9,7 +9,7 @@
 //! integration test - because a swapped match arm leaves the source-scanning
 //! drift guard and the unit tests green and breaks only for a user. Route
 //! coverage is not handler coverage (quoin#443, quoin#447), and this file is the
-//! route coverage for all seven change-assurance operations. Each test asserts
+//! route coverage for every change-assurance operation. Each test asserts
 //! a payload member only its own handler writes.
 //!
 //! The 0/1/2 exit grammar lives in `quoin-cli`'s
@@ -664,7 +664,7 @@ fn tc_1511_615_record_digest_hashes_the_stored_bytes_and_binds_a_claim() {
     );
 }
 
-/// `change_assurance.schema` emits the three normative assets from the binary
+/// `change_assurance.schema` emits the four normative assets from the binary
 /// itself, and refuses a name this build does not ship.
 ///
 /// The assets are compiled into `quoin-change-assurance` (quoin#503), so what
@@ -682,7 +682,8 @@ fn tc_503_610_schema_emits_the_shipped_assets_and_refuses_any_other_name() {
         json!([
             "change-assurance-record-v2.schema.json",
             "proof-attestation-v2.schema.json",
-            "verification-receipt-v2.schema.json"
+            "verification-receipt-v2.schema.json",
+            "external-baseline-mapping-v1.schema.json"
         ])
     );
     assert_eq!(listed["schema"], Value::Null);
@@ -691,6 +692,7 @@ fn tc_503_610_schema_emits_the_shipped_assets_and_refuses_any_other_name() {
         "change-assurance-record-v2.schema.json",
         "proof-attestation-v2.schema.json",
         "verification-receipt-v2.schema.json",
+        "external-baseline-mapping-v1.schema.json",
     ] {
         let payload = ok(&run("change_assurance.schema", &json!({ "name": name })));
         let text = payload["schema"].as_str().expect("the asset is a string");
@@ -707,6 +709,48 @@ fn tc_503_610_schema_emits_the_shipped_assets_and_refuses_any_other_name() {
         &json!({ "name": "verification-receipt-v1.schema.json" }),
     );
     failed(&refused, 3);
+}
+
+/// `change_assurance.import_baseline` returns the manifest's exact canonical
+/// text with its digest, and refuses a request over a named field's ceiling.
+#[trace("FR-294-AC-3", "FR-294-AC-8")]
+#[test]
+fn import_baseline_returns_the_canonical_manifest_and_its_digest() {
+    let request = json!({
+        "mapping_hex": hex_json(&json!({
+            "schema_version": 1, "format": "json", "rows": ["value"],
+            "baseline_id": "client:crm", "coverage_scope_id": "client:crm-live",
+            "system": "crm", "environment": "live",
+            "columns": {"setting": ["name"], "value": "value"},
+        })),
+        "export_hex": hex(br#"{"value": [{"name": "retention.days", "value": 30, "id": 7}]}"#),
+        "revision": 3,
+        "captured_at": "2026-03-01T10:00:00Z",
+        "completeness": "complete",
+    });
+    let formed = ok(&run("change_assurance.import_baseline", &request));
+    let manifest = formed["manifest"].as_str().unwrap();
+    assert_eq!(
+        formed["digest"],
+        json!(format!(
+            "sha256:{}",
+            quoin_store::attachment::sha256_hex(manifest.as_bytes())
+        ))
+    );
+    let document: Value = serde_json::from_str(manifest).unwrap();
+    assert_eq!(canonical_json(&document).unwrap(), manifest);
+    assert_eq!(
+        document["items"][0]["state"],
+        json!({"value": "30", "value_format": "json"})
+    );
+    assert_eq!(document["source"]["completeness"], "partial");
+    assert_eq!(formed["not_stated"], json!(["fresh_until"]));
+    assert_eq!(formed["unread_columns"], json!(["id"]));
+
+    let mut undated = request;
+    undated["captured_at"] = json!("2026-03-01");
+    let refused = failed(&run("change_assurance.import_baseline", &undated), 3);
+    assert_eq!(refused[0]["context"]["field"], json!("captured_at"));
 }
 
 /// Write a minimal `MeasurementPlan` document protecting `entries`, under

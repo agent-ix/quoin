@@ -48,7 +48,10 @@ pub(crate) fn command() -> Command {
             "  direction: \"downstream\" or \"upstream\"\n",
             "  limits: { max_depth, max_paths, max_work }\n",
             "  destinations: [{ destination, asset, action }]\n",
-            "  members: [{ snapshot: { repo, revision, coverage }, root? }]\n",
+            "  members: [{ snapshot: { repo, revision, coverage }, observation?, root? }]\n",
+            "  An observation is { observed_at, fresh_until }: when the source was in this state, and the\n",
+            "  end of the time for which its records count. Without one, or for a time outside it, every\n",
+            "  destination is unknown.\n",
             "  Use qualified ix:// addresses and YYYY-MM-DDTHH:MM:SSZ for as_of.\n",
             "  Omit root for unavailable snapshots. Relative roots are resolved from the request file.",
         ))

@@ -1,0 +1,157 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://agent-ix.github.io/quoin/schemas/external-baseline-mapping-v1.schema.json",
+    "type": "object",
+    "properties": {
+        "schema_version": {
+            "type": "number",
+            "const": 1
+        },
+        "format": {
+            "$ref": "#/$defs/ExportFormat"
+        },
+        "delimiter": {
+            "$ref": "#/$defs/FieldDelimiter"
+        },
+        "rows": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/NonEmptyText"
+            },
+            "minItems": 1
+        },
+        "baseline_id": {
+            "$ref": "#/$defs/QualifiedItemId"
+        },
+        "coverage_scope_id": {
+            "$ref": "#/$defs/QualifiedItemId"
+        },
+        "system": {
+            "$ref": "#/$defs/SystemName"
+        },
+        "environment": {
+            "$ref": "#/$defs/NonEmptyText"
+        },
+        "columns": {
+            "$ref": "#/$defs/MappedColumns"
+        }
+    },
+    "required": [
+        "schema_version",
+        "format",
+        "baseline_id",
+        "coverage_scope_id",
+        "system",
+        "environment",
+        "columns"
+    ],
+    "unevaluatedProperties": {
+        "not": {}
+    },
+    "allOf": [
+        {
+            "if": {
+                "properties": {
+                    "format": {
+                        "const": "csv"
+                    }
+                }
+            },
+            "then": {
+                "not": {
+                    "required": [
+                        "rows"
+                    ]
+                }
+            },
+            "else": {
+                "not": {
+                    "required": [
+                        "delimiter"
+                    ]
+                }
+            }
+        }
+    ],
+    "$comment": "Generated from typespec/main.tsp. Regenerate with make change-assurance-schemas.",
+    "title": "ExternalBaselineMappingV1",
+    "$defs": {
+        "ExportFormat": {
+            "type": "string",
+            "enum": [
+                "csv",
+                "json"
+            ]
+        },
+        "FieldDelimiter": {
+            "type": "string",
+            "enum": [
+                "comma",
+                "semicolon",
+                "tab"
+            ]
+        },
+        "NonEmptyText": {
+            "type": "string",
+            "minLength": 1
+        },
+        "QualifiedItemId": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "SystemName": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,222}$"
+        },
+        "MappedColumns": {
+            "type": "object",
+            "properties": {
+                "setting": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/NonEmptyText"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "value": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "export_digest": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "version": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "changed_by": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "approved_by": {
+                    "$ref": "#/$defs/NonEmptyText"
+                },
+                "changed_at": {
+                    "$ref": "#/$defs/NonEmptyText"
+                }
+            },
+            "required": [
+                "setting"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            },
+            "anyOf": [
+                {
+                    "required": [
+                        "value"
+                    ]
+                },
+                {
+                    "required": [
+                        "export_digest"
+                    ]
+                }
+            ]
+        }
+    }
+}

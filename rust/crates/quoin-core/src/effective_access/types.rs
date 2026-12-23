@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use quoin_quire::paths::{
-    Address, PathGap, PathQueryError, PathWitness, PolicyIdentity, QueryLimits, QueryMember,
-    ReportStatus, Truncation, UtcTime,
+    Address, Observation, PathGap, PathQueryError, PathWitness, PolicyIdentity, QueryLimits,
+    QueryMember, ReportStatus, Truncation, UtcTime, read_time,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,11 +29,6 @@ pub struct AccessRequest {
     /// Optional request-scoped evaluations of opaque grant conditions.
     #[serde(default)]
     pub conditions: Vec<ConditionInput>,
-}
-
-pub(crate) fn read_time<'de, D: serde::Deserializer<'de>>(input: D) -> Result<UtcTime, D::Error> {
-    let text = String::deserialize(input)?;
-    UtcTime::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid Quire UTC time"))
 }
 
 /// Read a qualified address of a request.
@@ -128,7 +123,7 @@ impl AdministrativeAction {
 }
 
 /// An external condition decision scoped to an exact grant and condition text.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConditionInput {
     /// The exact grant whose condition was evaluated.
@@ -268,6 +263,8 @@ pub struct AccessReport {
     pub policy: PolicyIdentity,
     /// Snapshot premises with effective coverage.
     pub members: Vec<QueryMember>,
+    /// The stated observation of each snapshot, by repository.
+    pub observations: BTreeMap<String, Observation>,
     /// Explicit scoped decisions for located candidates.
     pub decisions: Vec<AccessDecision>,
     /// Decision for unlisted combinations within this query.

@@ -19,7 +19,15 @@ The quoin CLI SHALL read the committed default module set from the
 module SHALL declare a typed source named by repository. The quoin CLI SHALL
 use a module's release tag as `source.ref` when its repository provides one.
 The quoin CLI SHALL use the repository's default branch as `source.ref` when
-its repository provides no release tag for that module. This document defines
+its repository provides no release tag for that module.
+
+When Quoin needs a change of a module that is on the module's default branch and in
+no release, `source.ref` SHALL be the full id of a commit on that branch. The next
+release of the module that contains the commit replaces it, at the latest in the
+Quoin release that ships it. [FR-212](./FR-212-module-lag-warning.md) states what
+happens to a module that is already installed.
+
+This document defines
 the structural schema of that file; its
 behavioral installation is specified by
 [FR-017](./FR-017-reconcile-default-modules.md).
@@ -97,6 +105,9 @@ schema below, which is the full contract. `schemaVersion` is the constant `1`.
 > manifest and from `MarketplaceEntry`, and its test, `tc_1032_pin_agreement.rs`,
 > is deleted. The `version` property is removed from the schema above.
 > TC-1929 is withdrawn with it. The id is not reused.
+
+> **CR note (PLAT-2832, 2026-12-22):** a default module can be a commit between two
+> releases of the module.
 
 > **CR note (2026-11-23, PLAT-1839):** FR-016-AC-2 and FR-016-AC-4 are
 > withdrawn. They stated which modules and which release refs the committed file

@@ -24,7 +24,12 @@ You also need:
 
 - a requirement whose criterion the rule checks, here `FR-001-AC-1`;
 - the rule and its request, here `monitors/access_logging.fsl` and
-  `monitors/request.json` from the security module. The request has one clause;
+  `monitors/request.json` from the security module. The request has one clause, and
+  a comment in the rule says which categories the clause checks:
+  `// watches AccessIsAudited: categories health`. A rule of your own needs such a
+  line too, or `any category` in its place. So does a copy of the published rule from
+  0.30.0 or older that you adapted: add the line with your categories, and do not
+  replace the file;
 - a source that writes one `numbered-monitor-event/v1` object on each line, with
   a number that rises by one and regular window closes that state how many events
   the window had.
@@ -33,8 +38,10 @@ Follow these steps:
 
 1. Run a session.
 2. Read the result.
-3. Close a violation.
-4. Take a source out that was switched off.
+3. Keep the sessions together.
+4. Change the rule.
+5. Close a violation.
+6. Take a source out that was switched off.
 
 ## Run a session
 
@@ -62,18 +69,34 @@ quoin evidence monitor --input events.jsonl \
 Give each source, rule and criterion its own suite. A suite with sessions takes no
 other run.
 
-Each violation is a line on stderr as soon as its window is judged. The exit code
-is 0 for a recorded pass and 1 for everything else.
+Each violation is stored and then named in a line on stderr, as soon as its window
+is judged. When the store does not take it, the line says `not stored`, and the
+session tries again after the next window. The exit code is 0 for a recorded pass in
+which the rule had something to check, and 1 for everything else.
+
+A violation that says `not stored` is only in that line. When the disk is full and the
+session is then killed, the violation is lost: later the store shows at most that
+events are missing. So keep stderr in a log on another disk, and look for `not stored`
+in it.
 
 To stop a live session, interrupt it once. It judges the windows it has received
 and records them. A second interrupt also stops the monitor. In a service manager,
-allow time for this before the process is killed: a killed session records nothing.
+allow time for this before the process is killed. A killed session keeps the
+violations that it stored, and records nothing else.
+
+A running session has at most one record in the store, and replaces it when it finds
+another violation. If it cannot remove the earlier one, it names both timestamps: on
+stdout, or with `--json` on stderr. If the store refuses the last record, stderr names both
+and the command that records it. These two records are one session, and the later one
+has everything. The audit shows a violation for each. To close them, list the files of
+both in one inspection.
 
 ## Read the result
 
 | Outcome | Meaning |
 | --- | --- |
-| `held in every window` | Every event arrived and the rule held. Only this supports the criterion. |
+| `held in every window of this session` | Every event arrived and the rule held. Only this supports the criterion. |
+| `complete, but the rule had nothing to check` | Every event arrived, and none was about a category that the rule checks. |
 | `nothing observed that the rule is about` | The source confirmed that there was no access. |
 | `incomplete` | Something is missing or was not decided. The reasons say what. |
 | `violation` | The rule was broken in at least one window. |
@@ -99,9 +122,78 @@ quoin evidence audit --engineering-assurance "$(command -v engineering-assurance
 ```
 
 The record holds counts, times and event numbers. It holds no person, no item and
-no other content of an event.
+no other content of an event. The document also has the SHA-256 digest of the lines
+that were judged, `lines.digest`, and their number. If you keep the events, you can
+show with it that they are the ones that were judged. `span` has the first and the last
+number, so you find the lines of a session that joined a running stream too.
+
+Quoin notices when somebody changes the document, its digest in the run, or the
+criterion in one of the two files. It does not notice when all of them are changed
+together. The history of the repository shows that, so protect the branch and review
+changes under `spec/evidence/`.
+
+## Keep the sessions together
+
+The audit answers two questions about a suite.
+
+**Is it good now?** The newest session has to pass, and nothing may be missing
+before it. Event numbers show this: when one session ends with event 9 and the next
+begins with 10, nothing was lost. When it begins with 500, the criterion is not
+healthy, and the finding names the events 10 to 499. It becomes healthy again
+
+- when you record the missing events from a file, with `--input`; or
+- after the next session that follows and passes. The loss then stays in the report.
+
+So begin the next session where the last one ended, or a little earlier. Sessions
+may overlap.
+
+Name the period with `--from` and `--to` for a file too. When a session received lines
+and no window close, only that period says which time they can be about. Without it, Quoin
+reports for the first session of the suite that nothing says what came before it, and
+names the timestamp of each session that can have received those events.
+
+To clear such a loss, find the record with that timestamp. In its document, `reasons` has
+`no_window`, and its period begins and ends at the same time.
+
+1. Record the same file again, with `--from` and `--to`.
+2. Remove both files of the first record, the run and the document, in a commit that
+   somebody reviews.
+
+Step 1 alone does not help, because the first record stays in the suite.
+
+**What can you claim for a period?** A criterion that is healthy now can have lost
+events last month. After the sessions, the audit lists for each suite what was lost,
+when the source paused, and when the rule changed. `quoin matrix` names the losses
+too. In a pause no event number is missing, so nothing was lost, but nobody can say
+that the system was watched in that time.
+
+Nobody can see that events before the first session are missing.
+
+## Change the rule
+
+Sessions name the rule file and the request by their digests. After a change of
+either, go on in the same suite and say once that the new one replaces the old one:
+
+```sh
+event-source | quoin evidence monitor --replaces-rule <SHA-256 of the old file> …
+```
+
+Without the option the session is recorded, the command prints the option to give,
+and the criterion is not healthy until a session has it. While a monitor under the
+old rule still runs, keep the option on the sessions after it: each of its records
+has to be covered by a later one. A rule that comes back needs its own statement.
+
+A rule with another name, and another source, need another suite. Quoin does not compare
+two suites. The audit, `quoin matrix` and `quoin evidence export-test-result` name the
+clause and the digests of each, so look there whether a second suite has a weaker rule.
+
+Keep the id of a criterion that has sessions. Each session names it in its document, and
+the audit stops at an id that no requirement states.
 
 ## Close a violation
+
+Wait until the monitor has ended: a running session replaces its record at each
+violation, and a closing counts only for the files that it lists.
 
 A later session that passes does not close a violation. A person does, with a
 signed inspection that lists both files of the session and nothing else. Take the
@@ -192,3 +284,17 @@ monitors it.
 The audit names a session whose files are missing or changed. Take both files back
 from the history of the repository. When only the run is missing, the audit prints
 the `quoin evidence record` command that completes the pair.
+
+A damaged session counts for every criterion of its suite, because nothing confirms which
+one it is about. So does a violation in a document of version 1, which a build of Quoin
+before 0.54.0 wrote: that version does not name the criterion. A pass of version 1 is
+shown and supports nothing. Record it again from the events with `--input` if you keep
+them.
+
+A merge of two branches can put sessions about two criteria into one suite. Record the
+documents of one of them in a suite of their own with `quoin evidence record`. Then remove
+the copies in the first suite and the binding of that criterion to it in one commit. A
+violation among them is open in its new suite.
+
+When a session could not be stored at its end, it prints the document and a command
+that records it.

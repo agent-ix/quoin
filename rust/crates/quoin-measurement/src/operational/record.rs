@@ -62,6 +62,8 @@ wire_enum! {
         ThreatIntelligence => "threat_intelligence",
         /// Holding systems to an approved configuration (FR-252, schema version 2).
         ConfigurationBaseline => "configuration_baseline",
+        /// Holding a document at its approved revision (FR-295, schema version 2).
+        DocumentControl => "document_control",
     }
 }
 
@@ -169,6 +171,42 @@ pub struct EvidenceDigest {
     pub value: String,
 }
 
+wire_enum! {
+    /// How much of an item the reading of its source saw (FR-295).
+    pub enum SourceCoverage {
+        /// Every revision that the source holds.
+        Complete => "complete",
+        /// Not every revision.
+        Partial => "partial",
+    }
+}
+
+wire_enum! {
+    /// The state that a source gives a revision (FR-295).
+    pub enum ApprovalState {
+        /// Approved and not replaced.
+        Approved => "approved",
+        /// Approved, and replaced by a later revision.
+        Superseded => "superseded",
+        /// Never approved.
+        NotApproved => "not_approved",
+    }
+}
+
+/// What the system of record says about the approval of a revision (FR-295).
+/// It says what was pulled, never that the revision is correct.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceApproval {
+    /// The state.
+    pub state: ApprovalState,
+    /// The source's own text for the state.
+    pub stated_value: String,
+    /// The day or instant from which the revision is in force. A day starts at
+    /// 00:00 UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_on: Option<String>,
+}
+
 /// Where a record's evidence was pulled from: the client's system of record
 /// and the item in it (FR-252). It says what was pulled, never that the item
 /// is correct or that a control works.
@@ -181,6 +219,12 @@ pub struct EvidenceSource {
     /// The item's revision in that system, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_revision: Option<String>,
+    /// Whether the reading saw every revision of the item (FR-295).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<SourceCoverage>,
+    /// The state that the source gives the revision (FR-295).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<SourceApproval>,
     /// When the item was pulled.
     pub pulled_at: WireInstant,
     /// The digest of the raw-evidence file that holds the pulled item. The

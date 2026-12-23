@@ -62,9 +62,10 @@ use std::path::{Path, PathBuf};
 use ix_trace_rs::implements;
 use quoin_auditor::advise::PropertyShape;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::origin::SourceState;
 use quoin_quire_types::{
     CoverageDiagnostic, CoverageMatrixBinder, CoverageMatrixCriterion, CoverageMatrixRequirement,
-    CoverageMatrixUnbackedClaim, Obligation,
+    CoverageMatrixUnbackedClaim, ImplementsRecord, Obligation,
 };
 use serde::{Deserialize, Serialize};
 
@@ -195,6 +196,7 @@ fn coverage_payload(
             .collect(),
         source_symbols: outcome.source_symbols.clone(),
         unreadable_sources: outcome.unread.clone(),
+        recognition: outcome.recognition.clone(),
         carried_vocabulary: report.carried_vocabulary.clone(),
         formalization_identities: include_formalization_identities.then(|| {
             report
@@ -231,7 +233,7 @@ fn test_case_binders(
     obligations: &[Obligation],
     claims: &[(String, CoverageMatrixBinder)],
 ) -> TestCaseBinders {
-    let join = ObligationJoin::new(obligations, &[]);
+    let join = ObligationJoin::new(obligations, &[], &SourceState::default());
     let mut named = TestCaseBinders::new();
     for (id, test) in claims {
         for criterion in join.by_trace_id(id).into_iter().filter(|own| own != id) {
@@ -304,8 +306,15 @@ pub fn design_matrix(
             obligations,
             diagnostics: outcome.report.diagnostics.iter().map(diagnostic).collect(),
             coverage_matrix,
+            implements: outcome
+                .report
+                .implements
+                .iter()
+                .map(implements_record)
+                .collect(),
             source_symbols: outcome.source_symbols,
             unreadable_sources: outcome.unread,
+            recognition: outcome.recognition,
             design_matrix_errors,
             parented_target_groups,
             carried_vocabulary: outcome.report.carried_vocabulary,
@@ -490,6 +499,16 @@ fn matrix_binder(source: &quoin_quire::model::CoverageMatrixBinder) -> CoverageM
         qualified_name: source.qualified_name.clone(),
         kind: source.kind.clone(),
         ignored: source.ignored,
+    }
+}
+
+#[implements("FR-115-AC-36")]
+fn implements_record(source: &quoin_quire::model::ImplementsRecord) -> ImplementsRecord {
+    ImplementsRecord {
+        path: source.path.clone(),
+        symbol: source.symbol.clone(),
+        trace_id: source.trace_id.clone(),
+        form: source.form.clone(),
     }
 }
 

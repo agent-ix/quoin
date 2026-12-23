@@ -11,11 +11,11 @@ mod walk;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+pub(crate) use quoin_quire::paths::read_time;
 use quoin_quire::paths::{Address, Corpus, Direction, PathWitness, Record, ReportStatus};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub use approval::{ApprovalFinding, ApprovalFindingKind, ReviewedAccess, review};
-pub(crate) use types::read_time;
 pub use types::{
     AccessDecision, AccessError, AccessQuery, AccessReport, AccessRequest, Action,
     AdministrativeAction, Candidate, CandidateOutcome, ConditionInput, Decision, DecisionInput,
@@ -322,8 +322,16 @@ fn decision(candidates: &[Candidate], incomplete: bool) -> Decision {
     }
 }
 
-#[implements("FR-268-AC-1", "FR-268-AC-5", "FR-268-AC-8")]
+#[implements(
+    "FR-268-AC-1",
+    "FR-268-AC-5",
+    "FR-268-AC-8",
+    "FR-268-AC-22",
+    "FR-268-AC-23"
+)]
 fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
+    // Even an explicit deny can have been lifted since old records were read.
+    let is_covered = walk.corpus.covers(&walk.request.as_of);
     let truncated = !walk.gaps.is_empty() || !walk.truncation.is_empty();
     let unbound = candidates.iter().any(|((_, _, action), candidates)| {
         *action == Action::Unspecified
@@ -338,7 +346,11 @@ fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
             principal,
             target,
             action,
-            decision: decision(&candidates, incomplete),
+            decision: if is_covered {
+                decision(&candidates, incomplete)
+            } else {
+                Decision::Unknown
+            },
             candidates,
         })
         .collect();
@@ -362,6 +374,7 @@ fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
         request: walk.request.clone(),
         policy: walk.policy,
         members: walk.members,
+        observations: walk.corpus.observations(),
         decisions,
         absence: decision(&[], incomplete),
         supporting_paths: walk.supports,
