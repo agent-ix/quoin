@@ -1157,7 +1157,12 @@ fn recording_a_run_again_after_the_test_moved_changes_nothing() {
     for (adapter, results, from, text) in [
         (rust, &ci, "a.rs", TAGGED),
         (rust, &entries("tests/a.rs"), "a.rs", TAGGED),
-        (["junit", "pytest 8.3.4"], &report, "test_a.py", &python),
+        (
+            ["junit", "pytest 8.3.4"],
+            &report,
+            "test_a.py",
+            python.as_str(),
+        ),
     ] {
         let fixture = Fixture::new();
         let repo = fixture.repo.path();
