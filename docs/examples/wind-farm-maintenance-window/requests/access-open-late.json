@@ -1,0 +1,13 @@
+{
+  "evaluation": {
+    "scope": "cedar",
+    "as_of": "2026-02-10T11:05:00Z",
+    "query": {"kind": "from_principal", "principal": "ix://example/wind-identity/VENDOR"},
+    "limits": {"max_depth": 12, "max_paths": 100, "max_work": 10000}
+  },
+  "members": [
+    {"snapshot": {"repo": "example/wind-identity", "revision": "wind-v1", "coverage": "complete"}, "observation": {"observed_at": "2026-02-10T08:00:00Z", "fresh_until": "2026-02-10T12:00:00Z"}, "root": "../inputs/identity"},
+    {"snapshot": {"repo": "example/wind-facility", "revision": "wind-v1", "coverage": "complete"}, "observation": {"observed_at": "2026-02-10T08:00:00Z", "fresh_until": "2026-02-10T12:00:00Z"}, "root": "../inputs/facility"},
+    {"snapshot": {"repo": "example/wind-access", "revision": "ACCESS-T7-OPEN", "coverage": "complete"}, "observation": {"observed_at": "2026-02-10T09:00:00Z", "fresh_until": "2026-02-10T11:00:00Z"}, "root": "../inputs/access-open"}
+  ]
+}

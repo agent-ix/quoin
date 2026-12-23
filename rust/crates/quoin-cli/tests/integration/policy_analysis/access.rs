@@ -100,6 +100,9 @@ fn request() -> Value {
                 "repo": format!("example/wind-{name}"),
                 "revision": "release-1", "coverage": "complete"
             },
+            "observation": {
+                "observed_at": "2026-12-21T09:00:00Z", "fresh_until": "2026-12-22T00:00:00Z"
+            },
             "root": name
         })
     };
@@ -1078,5 +1081,55 @@ fn role_holders_are_incomplete_when_an_approved_source_was_not_read() {
         let gaps = names(&report["rows"][0]["gaps"]);
         assert!(gaps.contains("role_holders_incomplete"), "{name}: {gaps:?}");
         assert!(!gaps.contains("no_role_holder"), "{name}: {gaps:?}");
+    }
+}
+
+/// An approval that can have changed since its records were read decides nothing.
+#[trace("FR-268-AC-26")]
+#[test]
+fn approved_records_of_unknown_or_past_age_leave_the_holders_undecided() {
+    let changes: [(&str, Change, &str); 2] = [
+        (
+            "no observation",
+            Box::new(|wind| {
+                for member in [0, 1] {
+                    wind.request["approved_members"][member]
+                        .as_object_mut()
+                        .expect("an approved member")
+                        .remove("observation");
+                }
+            }),
+            "unknown",
+        ),
+        (
+            "an observation that ended",
+            Box::new(|wind| {
+                for member in [0, 1] {
+                    wind.request["approved_members"][member]["observation"]["fresh_until"] =
+                        json!(NOW);
+                }
+            }),
+            "deny",
+        ),
+    ];
+    for (name, change, earlier) in changes {
+        let mut wind = Wind::new();
+        change(&mut wind);
+        let report = wind.report();
+        let row = &report["rows"][0];
+        assert_eq!(
+            names(&row["gaps"]),
+            BTreeSet::from(["decision_unknown", "role_holders_incomplete"]),
+            "{name}"
+        );
+        assert_eq!(
+            *holder(row, VENDOR),
+            json!({
+                "principal": VENDOR,
+                "current": state(true, "unknown", "deny"),
+                "previous": state(true, earlier, "deny")
+            }),
+            "{name}"
+        );
     }
 }

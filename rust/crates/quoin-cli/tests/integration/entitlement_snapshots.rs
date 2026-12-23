@@ -26,7 +26,8 @@ use quoin_core::entitlement_snapshots::{
 };
 use quoin_jsonschema::SchemaValidator;
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, QueryLimits, QueryMember, SnapshotDocuments, UtcTime,
+    Address, Corpus, Coverage, Dating, GapCode, Observation, QueryLimits, QueryMember,
+    ReportStatus, SnapshotDocuments, UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
@@ -150,6 +151,10 @@ fn member(repo: &str) -> SnapshotDocuments {
             revision: "approved-release".to_owned(),
             coverage: Coverage::Complete,
         },
+        dating: Dating::Observed(Observation {
+            observed_at: at("2026-12-21T09:00:00Z"),
+            fresh_until: at("2026-12-22T00:00:00Z"),
+        }),
         documents: Vec::new(),
     }
 }
@@ -879,6 +884,73 @@ fn omission_cannot_hide_directory_paths_or_prove_removal() {
     ));
 }
 
+#[test]
+#[trace("FR-268-AC-26")]
+fn approved_records_decide_only_the_points_that_their_observation_covers() {
+    let history = history();
+    let configured = |report: &DriftReport<'_>| {
+        serde_json::to_value(&report.current.configured).expect("configured report")
+    };
+    let setup = Setup::new();
+    let covered = setup
+        .vendor(&history, MID, BEFORE, &sources())
+        .expect("covered points");
+    assert_eq!(covered.current.approved.status, ReportStatus::Complete);
+    let access = &covered.current.configured;
+    assert_eq!(access.status, ReportStatus::Complete, "{:#?}", access.gaps);
+    assert!(
+        access
+            .observations
+            .contains_key("quoin-entitlements/source-0")
+    );
+
+    let ended = Dating::Observed(Observation {
+        observed_at: at("2026-12-21T09:00:00Z"),
+        fresh_until: at(MID),
+    });
+    for (dating, code, is_earlier_known) in [
+        (Dating::NotStated, GapCode::MissingField, false),
+        (ended, GapCode::StaleSource, true),
+    ] {
+        let mut documents = approved_documents();
+        for member in &mut documents {
+            member.dating = dating.clone();
+        }
+        let setup = Setup::with_documents(documents);
+        let report = setup
+            .vendor(&history, MID, BEFORE, &sources())
+            .expect("uncovered approvals");
+        let approved = &report.current.approved;
+        assert_eq!(approved.absence, Decision::Unknown, "{code:?}");
+        assert_eq!(approved.status, ReportStatus::Partial, "{code:?}");
+        assert!(
+            approved
+                .decisions
+                .iter()
+                .all(|entry| entry.decision == Decision::Unknown),
+            "{code:?}"
+        );
+        for repo in [DIRECTORY, CLOUD, DATABASE, REPOSITORY] {
+            assert!(
+                approved
+                    .gaps
+                    .iter()
+                    .any(|gap| gap.code == code && gap.repo.as_deref() == Some(repo)),
+                "{code:?}: {:#?}",
+                approved.gaps
+            );
+        }
+        let earlier = &report.previous.as_ref().expect("earlier point").approved;
+        assert_eq!(
+            earlier.status == ReportStatus::Complete,
+            is_earlier_known,
+            "{code:?}: {:#?}",
+            earlier.gaps
+        );
+        assert_eq!(configured(&report), configured(&covered), "{code:?}");
+    }
+}
+
 struct CliFixture {
     scratch: tempfile::TempDir,
     modules: Vec<PathBuf>,
@@ -897,7 +969,11 @@ impl CliFixture {
                 fs::create_dir_all(path.parent().expect("parent")).expect("member directory");
                 fs::write(path, document).expect("approved fixture");
             }
-            members.push(json!({ "snapshot": member.snapshot, "root": root }));
+            members.push(json!({
+                "snapshot": member.snapshot,
+                "observation": member.dating.observation(),
+                "root": root,
+            }));
         }
         for (name, content) in FIXTURES {
             fs::write(scratch.path().join(name), content).expect("local customer export");
