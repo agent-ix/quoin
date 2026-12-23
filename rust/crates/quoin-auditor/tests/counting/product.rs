@@ -116,13 +116,14 @@ impl Product {
 
     fn record(&mut self, run: &Run) -> Recorded {
         let request = request(run);
+        let (obligations, matrix, state) = (self.obligations(), self.matrix(), self.state());
         let before = self.store.clone();
         let recorded = record_run_with_coverage_matrix(
             &mut self.store,
             &request,
-            &self.obligations(),
-            &self.matrix(),
-            &self.state(),
+            &obligations,
+            &matrix,
+            &state,
         );
         if let Ok(recorded) = recorded {
             let unmatched = recorded.unmatched.into_iter().collect();
