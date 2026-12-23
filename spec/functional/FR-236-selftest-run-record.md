@@ -23,6 +23,7 @@ self-test runner does not invoke external tools.
 - Run timestamp and suite name
 - Per-case outcome, traced acceptance criteria, and detail
 - The producing binary's embedded anomaly-record set
+- The list of tests that the producing binary ships
 
 ## Outputs
 
@@ -71,6 +72,14 @@ self-test runner does not invoke external tools.
   array when the producing binary embeds an empty anomaly set.
 - The self-test recorder SHALL set provided to false and documents to an empty
   array when the producing binary embeds no anomaly set.
+- The self-test recorder SHALL write the top-level member `expectedTests`: an
+  array of test ids, each written exactly as `results[].id` names that test.
+- `expectedTests` SHALL be the complete list of tests that the producing binary
+  ships, the list that `quoin selftest --list` prints, in the same order. It
+  SHALL NOT be derived from the results, so a run with `--case` states the same
+  list as a full run.
+- The self-test recorder SHALL keep `schemaVersion` 1. A record without
+  `expectedTests` stays readable and does not say which tests were expected.
 - A serialized run record shall not store a source commit digest, a source
   revision pin, or a report-content digest.
 
@@ -85,6 +94,9 @@ self-test runner does not invoke external tools.
 | FR-236-AC-6 | Given nested ancestors with `spec/evidence/`, the recorder writes under the nearest one without invoking Git and creates its `runs/<suite>/` directories; when no ancestor has `spec/evidence/`, it uses required `--out`. | Test |
 | FR-236-AC-7 | Given two case runs with identical exit code, stdout, and expected files but different stderr bytes, both case statuses are identical and each run record contains its actual stderr as a JSON-safe UTF-8 string, replacing invalid byte sequences with U+FFFD. | Test |
 | FR-236-AC-8 | Given a self-test run, the retained record preserves the producing binary's anomaly-set provided state, producer version, and authored anomaly documents; the producer version equals toolVersion, and provided-empty differs from absent. | Test |
+| FR-236-AC-9 | Given a full run or a run with `--case`, the record has a top-level `expectedTests` array with at least one string, equal to the ids that `quoin selftest --list` prints, in that order, and `schemaVersion` 1. | Test |
+| FR-236-AC-10 | Given any self-test run record, no id occurs twice in `expectedTests` and every `results[].id` is one of them. | Test |
+| FR-236-AC-11 | Given results that lack a configured test, or no results at all, `expectedTests` still names every configured test. | Test |
 
 ## Dependencies
 
