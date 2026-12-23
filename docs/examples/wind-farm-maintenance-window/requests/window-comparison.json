@@ -1,0 +1,49 @@
+{
+  "scope": "cedar",
+  "window": {"start": "2026-02-10T09:00:00Z", "end": "2026-02-10T11:00:00Z"},
+  "limits": {"max_depth": 12, "max_paths": 100, "max_work": 10000},
+  "approved": [
+    {
+      "in_force": {"start": "2026-02-10T09:00:00Z", "end": "2026-02-10T11:00:00Z"},
+      "members": [
+        {"snapshot": {"repo": "example/wind-identity", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/identity"},
+        {"snapshot": {"repo": "example/wind-facility", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/facility"},
+        {"snapshot": {"repo": "example/wind-access", "revision": "ACCESS-T7-OPEN", "coverage": "complete"}, "root": "../inputs/access-open"},
+        {"snapshot": {"repo": "example/wind-flow", "revision": "wind-v1", "coverage": "complete"}, "root": "../inputs/flow"}
+      ]
+    }
+  ],
+  "names": {
+    "actors": {"VENDOR": "ix://example/wind-identity/VENDOR"},
+    "actions": {
+      "read_vibration": {"verb": "read_vibration", "sends_data": true},
+      "change_settings": {"verb": "change_settings", "sends_data": false},
+      "dispatch": {"verb": "dispatch", "sends_data": false}
+    },
+    "items": {
+      "T7": "ix://example/wind-facility/T7",
+      "T8": "ix://example/wind-facility/T8"
+    },
+    "destinations": {
+      "HISTORIAN": "ix://example/wind-flow/HISTORIAN",
+      "SUPPLIER-ANALYTICS": "ix://example/wind-flow/SUPPLIER-ANALYTICS"
+    }
+  },
+  "flows": [
+    {"asset": "ix://example/wind-facility/T7", "verb": "read_vibration", "field": "ix://example/wind-flow/T7-VIBRATION"}
+  ],
+  "sources": [
+    {
+      "name": "AUDIT",
+      "items": ["T7"],
+      "clock_tolerance_seconds": 0,
+      "logs": ["../replay/audit-t7-open.jsonl", "../replay/audit-t7-expired.jsonl"]
+    },
+    {
+      "name": "SYNTHETIC-LOCAL-AUDIT",
+      "items": ["T7", "T8"],
+      "clock_tolerance_seconds": 0,
+      "logs": ["../replay/synthetic-local-audit.jsonl"]
+    }
+  ]
+}

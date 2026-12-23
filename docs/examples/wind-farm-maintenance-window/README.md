@@ -139,6 +139,14 @@ attempt in `WIND-T7-OPEN`. Those audit rows contain event metadata and
 destinations, not vibration values or operational payloads; their expected
 object has `tools: []` and is not a live monitor verdict.
 
+## Compare what was done with what was allowed
+
+`quoin access-comparison` reads the approved access and the exported logs of the
+window and lists each reported action: allowed and done, done without permission, sent
+to an unexpected place, or denied but done. It also names the time for which nobody
+supplied log data. [`replay/README.md`](replay/README.md) has the command and its
+output for this window.
+
 ## Keep fixture expectations separate
 
 The normative source fixture's authored outputs are still useful as a
@@ -167,5 +175,6 @@ wind fixture remains immutable.
 The normative contracts are [`FR-266`](../../../spec/functional/FR-266-wind-reference-scenario.md),
 [`FR-267`](../../../spec/functional/FR-267-wind-reference-replay.md),
 [`FR-268`](../../../spec/functional/FR-268-effective-access.md),
-[`FR-269`](../../../spec/functional/FR-269-field-lineage.md), and
+[`FR-269`](../../../spec/functional/FR-269-field-lineage.md),
+[`FR-293`](../../../spec/functional/FR-293-compare-reported-actions-with-approved-access.md), and
 [`IT-006`](../../../spec/integration/IT-006-wind-reference-offline-replay.md).
