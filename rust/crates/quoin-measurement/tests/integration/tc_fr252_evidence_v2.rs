@@ -436,6 +436,7 @@ fn a_document_record_keeps_its_coverage_and_approval() {
     assert_eq!(kept, record["source"]);
 
     let workspace = tempfile::tempdir().expect("a writable workspace");
+    write_repository(workspace.path());
     let written = write_operational_record(workspace.path(), &SystemClock, &record)
         .expect("intake writes the record");
     let bytes = std::fs::read(&written).expect("the record is readable");
