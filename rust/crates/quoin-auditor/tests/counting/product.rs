@@ -74,6 +74,7 @@ pub(crate) fn request(run: &Run) -> RecordRequest {
         lineage: None,
         timestamp: stamp(run.at, run.millis),
         entries: entries.collect(),
+        source: None,
     }
 }
 
@@ -199,6 +200,7 @@ impl Product {
     fn state(&self) -> SourceState {
         let tests: Vec<_> = self.found().map(|(binder, _)| binder).collect();
         let unread = self.source.iter().filter(|file| file.bytes != Bytes::Read);
+        let found: BTreeSet<&str> = tests.iter().map(|it| it.qualified_name.as_str()).collect();
         let unread: Vec<_> = unread
             .map(|file| {
                 let held: BTreeSet<_> = file
@@ -215,6 +217,13 @@ impl Product {
                 UnreadableSource {
                     path: file.path.clone(),
                     criteria: (file.bytes == Bytes::Unread).then_some(criteria),
+                    names: (file.bytes == Bytes::Unread)
+                        .then(|| {
+                            let names = file.tests.keys();
+                            let names = names.filter(|name| found.contains(name.as_str()));
+                            names.cloned().collect()
+                        })
+                        .unwrap_or_default(),
                 }
             })
             .collect();
@@ -260,7 +269,7 @@ impl Product {
 
         let (obligations, matrix) = (self.obligations(), self.matrix());
         let mut history = runs.failure_history;
-        let join = ObligationJoin::new(&obligations, &matrix);
+        let join = ObligationJoin::new(&obligations, &matrix, &source);
         for entry in history.iter_mut().flat_map(|run| &mut run.entries) {
             if entry.outcome != quoin_evidence::Outcome::Pass {
                 let named = join.obligations_of(entry);
@@ -364,5 +373,6 @@ fn reason(reason: UnbackedReason) -> Reason {
         UnbackedReason::CriterionUntagged => Reason::CriterionUntagged,
         UnbackedReason::AbsentWhenRecorded => Reason::AbsentWhenRecorded,
         UnbackedReason::OriginNotRecorded => Reason::OriginNotRecorded,
+        UnbackedReason::SeveralTests => Reason::SeveralTests,
     }
 }
