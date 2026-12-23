@@ -28,7 +28,7 @@ use crate::types::{Outcome, RunEntry};
 ///
 /// Refuses input that is not JSON, a document with no `results` array or an
 /// empty one, and a result without an `id`.
-#[implements("FR-033-AC-18")]
+#[implements("FR-033-AC-23")]
 pub fn parse_agent_eval(raw: &str) -> Result<AdapterResult, EvidenceError> {
     let report: Value = serde_json::from_str(raw)
         .map_err(|error| EvidenceError::adapter("agent-eval", format!("not JSON: {error}")))?;

@@ -399,7 +399,7 @@ fn audit_output_that_breaks_off_inside_a_verdict_is_refused() {
     }
 }
 
-#[trace("FR-033-AC-18")]
+#[trace("FR-033-AC-23")]
 #[test]
 fn an_agent_eval_result_without_an_id_is_refused() {
     let raw = |second: &Value| json!({"results":[{"id":"TC-EV-1","ok":true}, second]}).to_string();
@@ -415,7 +415,7 @@ fn an_agent_eval_result_without_an_id_is_refused() {
 }
 
 /// Derived from a captured report, one change each.
-#[trace("FR-033-AC-18")]
+#[trace("FR-033-AC-23")]
 #[test]
 fn a_cargo_mutants_report_that_was_cut_or_not_read_whole_is_refused() {
     let real: Value = serde_json::from_str(include_str!(
