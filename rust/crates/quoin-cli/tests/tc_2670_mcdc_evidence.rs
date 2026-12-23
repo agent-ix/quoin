@@ -33,6 +33,14 @@ const COMMENTED: &str = include_str!("fixtures/mcdc/commented.json");
 const ALIASED: &str = include_str!("fixtures/mcdc/aliased.json");
 const GATE_C: &str = include_str!("fixtures/mcdc/src/gate.c");
 const GATE: &str = include_str!("fixtures/mcdc/gate.json");
+const MACROS_C: &str = include_str!("fixtures/mcdc/src/macros.c");
+const HALFMACRO_C: &str = include_str!("fixtures/mcdc/src/halfmacro.c");
+const MACROS: &str = include_str!("fixtures/mcdc/macros.json");
+const HALFMACRO: &str = include_str!("fixtures/mcdc/halfmacro.json");
+const OPERANDS_C: &str = include_str!("fixtures/mcdc/src/operands.c");
+const OPERANDS: &str = include_str!("fixtures/mcdc/operands.json");
+const OPERANDS_LLVM19: &str = include_str!("fixtures/mcdc/operands-llvm19.json");
+const SINGLE: &str = include_str!("fixtures/mcdc/single.json");
 const MACRO_C: &str = include_str!("fixtures/mcdc/src/macro.c");
 const MACRO: &str = include_str!("fixtures/mcdc/macro.json");
 const MACRO_LLVM19: &str = include_str!("fixtures/mcdc/macro-llvm19.json");
@@ -318,9 +326,23 @@ fn tc_2670_an_export_without_whole_mcdc_data_is_refused() {
     tree.write("src/main2.c", MAIN2_C);
     tree.write("src/commented.c", COMMENTED_C);
     tree.write("src/aliased.c", ALIASED_C);
+    tree.write("src/macros.c", MACROS_C);
+    tree.write("src/halfmacro.c", HALFMACRO_C);
     tree.record_tests(RUN_AT);
     for (export, reason) in [
         (NO_MCDC, "holds no MC/DC record"),
+        (
+            SINGLE,
+            "a program with only such decisions cannot be told from one built without -fcoverage-mcdc",
+        ),
+        (
+            MACROS,
+            "src/macros.c:4 holds a compound condition without MC/DC data",
+        ),
+        (
+            HALFMACRO,
+            "src/halfmacro.c:3 holds a compound condition without MC/DC data",
+        ),
         (SUMMARY_ONLY, "partial export"),
         (
             MIXED,
@@ -639,5 +661,23 @@ fn tc_2670_a_decision_that_a_macro_writes_is_read_in_both_formats() {
         assert_eq!(decisions[0]["path"], "src/macro.c");
         assert_eq!(states(&decisions[0]), ["covered", "covered"]);
         assert_eq!(states(&decisions[1]), ["uncovered"]);
+    }
+}
+
+#[trace("FR-298-AC-8")]
+#[test]
+fn tc_2670_a_decision_of_macro_operands_is_read_in_both_formats() {
+    for export in [OPERANDS, OPERANDS_LLVM19] {
+        let tree = Tree::measuring("src/operands.c", OPERANDS_C);
+        let output = tree.record(export, "2026-12-02T00:00:00Z");
+        assert!(output.status.success(), "{output:?}");
+        let (status, report) = tree.report();
+        assert_eq!(status, Some(0), "{report}");
+        assert_eq!(statuses(&report), [("FR-001-AC-1", "covered")]);
+        let decisions = report["decisions"].as_array().unwrap();
+        assert_eq!(decisions.len(), 1, "{report}");
+        assert_eq!(decisions[0]["path"], "src/operands.c");
+        assert_eq!(decisions[0]["line"], 9);
+        assert_eq!(states(&decisions[0]), ["covered", "covered"]);
     }
 }

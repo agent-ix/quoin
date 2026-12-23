@@ -1,7 +1,7 @@
 # MC/DC fixtures
 
 The JSON files are unedited output of `llvm-cov export --format=text` over the C files in `src/`.
-`dose-llvm18.json`, `dose-llvm19.json`, `dose-llvm20.json` and `macro-llvm19.json` are from upstream clang and
+`dose-llvm18.json`, `dose-llvm19.json`, `dose-llvm20.json`, `macro-llvm19.json` and `operands-llvm19.json` are from upstream clang and
 llvm-cov 18, 19 and 20 as Debian packages them (export format 2.0.1). The others are from Apple clang and
 llvm-cov 21.0.0 (export format 3.0.1).
 
@@ -14,14 +14,14 @@ export_to() { # program, json, options
   xcrun llvm-profdata merge -sparse "$1.profraw" -o "$1.profdata"
   xcrun llvm-cov export --format=text $3 "./$1" -instr-profile="$1.profdata" > "$2"
 }
-for n in dose gate macro; do
+for n in dose gate macro operands single; do
   clang -O0 $B -fcoverage-mcdc "src/$n.c" -o "$n" && export_to "$n" "$n.json"
 done
 export_to dose summary-only.json --summary-only
 clang -O0 $B src/dose.c -o nomc && export_to nomc no-mcdc.json
 
 # One file of a program built without MC/DC, and main2.c with it.
-for pair in plain:mixed commented:commented aliased:aliased; do
+for pair in plain:mixed commented:commented aliased:aliased macros:macros halfmacro:halfmacro; do
   n=${pair%:*}
   clang $B -c "src/$n.c" -o "$n.o"
   clang $B -fcoverage-mcdc -c src/main2.c -o main2.o
