@@ -100,7 +100,7 @@ struct Declared {
     errors: Count,
     skipped: Count,
     disabled: Count,
-    /// Where PHPUnit counts a case with a `<warning>`.
+    /// Where `PHPUnit` counts a case with a `<warning>`.
     warnings: Count,
 }
 
