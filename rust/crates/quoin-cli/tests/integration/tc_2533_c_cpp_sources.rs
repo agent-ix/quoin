@@ -444,6 +444,55 @@ fn the_matrix_names_marked_c_and_cpp_code() {
     assert_eq!(tree.matrix(), untagged);
 }
 
+/// A marked `typedef` of an unnamed struct, union and enum.
+fn unnamed_typedefs(prefix: &str) -> String {
+    format!(
+        "// implements: FR-001-AC-1
+typedef struct {{ int on; }} {prefix}_pump_t;
+
+// implements: FR-001-AC-2
+typedef union {{ int raw; float scaled; }} {prefix}_cell_t;
+
+// implements: FR-001-AC-3
+typedef enum {{ {prefix}_OFF, {prefix}_ON }} {prefix}_mode_t;
+"
+    )
+}
+
+#[trace("FR-115-AC-38")]
+#[test]
+fn the_matrix_names_marked_unnamed_typedefs_in_c_and_cpp() {
+    let tree = Tree::new(&with_code_forms(), &untagged(C_TEST), &untagged(CPP_TEST));
+    tree.write("src/types.c", &unnamed_typedefs("c"));
+    tree.write("src/types.cpp", &unnamed_typedefs("cpp"));
+
+    let json = tree.quoin(&["matrix", "--module", ".", "--json"]);
+    assert_eq!(json.status.code(), Some(0), "{}", stderr(&json));
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let marks = [
+        ("FR-001-AC-1", "pump_t"),
+        ("FR-001-AC-2", "cell_t"),
+        ("FR-001-AC-3", "mode_t"),
+    ];
+    let expected: Vec<Value> = marks
+        .iter()
+        .flat_map(|(id, name)| {
+            ["c", "cpp"].map(|language| {
+                json!({
+                    "trace_id": id,
+                    "path": format!("src/types.{language}"),
+                    "symbol": format!("{language}_{name}"),
+                    "form": format!("{language}-implements-comment"),
+                })
+            })
+        })
+        .collect();
+    assert_eq!(
+        json["requirements"][0]["implements"],
+        Value::Array(expected)
+    );
+}
+
 #[trace("FR-029-AC-24")]
 #[test]
 fn a_c_and_cpp_tree_without_tags_or_tag_forms_is_computed() {

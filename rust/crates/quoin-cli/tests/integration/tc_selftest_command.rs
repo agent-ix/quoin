@@ -350,3 +350,50 @@ fn the_record_states_every_shipped_test_however_many_ran() {
     assert_eq!(result_ids(&partial), [SECOND]);
     assert!(listed.contains(&FIRST));
 }
+
+/// An existing kit holds an assessor's entries: it is refused before any case
+/// starts, and a new path is written even when the case fails.
+#[trace("FR-297-AC-7")]
+#[test]
+fn an_existing_kit_is_refused_before_any_case_starts() {
+    let marker_directory = tempfile::tempdir().expect("marker directory");
+    let marker = marker_directory.path().join("started");
+    let installation = Installation::new(
+        &format!("touch '{}'", marker.display()),
+        "echo \"test $2 ... FAILED\"; exit 101",
+    );
+    let kit = installation.path("kit.md");
+    std::fs::write(&kit, "assessor: T2\n").expect("an existing kit");
+    let out = installation.path("record.json");
+    let arguments = [
+        "--case",
+        FIRST,
+        "--out",
+        out.to_str().expect("UTF-8 path"),
+        "--kit",
+    ];
+
+    let output = installation
+        .command(&arguments)
+        .arg(&kit)
+        .output()
+        .expect("quoin starts");
+    assert_ne!(output.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("already exists"));
+    assert_eq!(
+        std::fs::read_to_string(&kit).expect("the kit"),
+        "assessor: T2\n"
+    );
+    assert!(!marker.exists(), "the runner was started");
+    assert!(!out.exists(), "a record was written");
+
+    let new_kit = installation.path("new/kit.md");
+    let output = installation
+        .command(&arguments)
+        .arg(&new_kit)
+        .output()
+        .expect("quoin starts");
+    assert_ne!(output.status.code(), Some(0));
+    let written = std::fs::read_to_string(&new_kit).expect("the kit of a failed run");
+    assert!(written.contains("| Self-test | fail |"), "{written}");
+}
