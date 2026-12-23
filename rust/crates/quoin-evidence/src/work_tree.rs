@@ -83,6 +83,36 @@ struct WorkTree {
     private: BTreeSet<String>,
 }
 
+/// A file name that the ignore rule `rule` includes again. `None` for a rule that
+/// includes no file name.
+fn included_name(rule: &str) -> Option<String> {
+    let pattern = rule.strip_prefix('!')?.trim_end();
+    // A rule that ends in `/` names folders.
+    if pattern.ends_with('/') {
+        return None;
+    }
+    let mut left = pattern.rsplit('/').next()?.chars();
+    let mut name = String::new();
+    while let Some(next) = left.next() {
+        match next {
+            '*' | '?' => name.push('q'),
+            '\\' => name.extend(left.next()),
+            // The first of a set of characters; `q` for a set of the others.
+            '[' => {
+                let first = left.next()?;
+                name.push(if matches!(first, '!' | '^') {
+                    'q'
+                } else {
+                    first
+                });
+                left.by_ref().find(|it| *it == ']');
+            }
+            _ => name.push(next),
+        }
+    }
+    (!matches!(name.as_str(), "" | "." | ".." | ".git")).then_some(name)
+}
+
 fn is_at_or_below(path: &str, folder: &str) -> bool {
     let rest = path.strip_prefix(folder);
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -545,22 +575,31 @@ impl WorkTree {
         Ok(found)
     }
 
-    /// The folders among `folders` in which the repository ignores a new file. A
-    /// folder that a `!` rule includes again is not one of them: an allow list
-    /// ignores most names in it, and not all.
+    /// The folders among `folders` in which the repository ignores every new file. A
+    /// folder that a `!` rule includes again is not one of them, and neither is one
+    /// in which a `!` rule includes some file names: an allow list ignores most names
+    /// there, and not all.
     fn ignored_folders(&self, folders: &[String]) -> Result<BTreeSet<String>, UnstatedReason> {
-        const PROBE: &str = "/quoin-probe";
+        const PROBE: &str = "quoin-probe";
         if folders.is_empty() {
             return Ok(BTreeSet::new());
         }
+        // A name that no rule includes, and one for each rule that includes names.
+        let included = self.included_names(folders)?;
+        let mut probes = vec![PROBE];
+        probes.extend(included.iter().map(String::as_str));
         let mut input = Vec::new();
         for folder in folders {
-            for asked in ["", PROBE] {
-                input.extend_from_slice(format!("{}{folder}{asked}\0", self.prefix).as_bytes());
+            let asked = format!("{}{folder}", self.prefix);
+            input.extend_from_slice(format!("{asked}\0").as_bytes());
+            for probe in &probes {
+                input.extend_from_slice(format!("{asked}/{probe}\0").as_bytes());
             }
         }
+        // Without `--no-index`, Git names no rule for a folder with tracked files.
+        let arguments = ["check-ignore", "--no-index", "-v", "-n", "-z", "--stdin"];
         let output = self
-            .with_input(&["check-ignore", "-v", "-n", "-z", "--stdin"], &input)
+            .with_input(&arguments, &input)
             .filter(|output| matches!(output.status.code(), Some(0 | 1)))
             .ok_or(UnstatedReason::Unreadable)?;
         // Source, line, pattern and name of each, in the order of the input.
@@ -571,18 +610,55 @@ impl WorkTree {
             .iter()
             .map(|[_, _, pattern, _]| *pattern)
             .collect();
-        if patterns.len() != folders.len() * 2 {
+        let per_folder = probes.len() + 1;
+        if patterns.len() != folders.len() * per_folder {
             return Err(UnstatedReason::Unreadable);
         }
         let is_included = |pattern: &[u8]| pattern.starts_with(b"!");
+        let is_ignored = |pattern: &&[u8]| !pattern.is_empty() && !is_included(pattern);
         Ok(folders
             .iter()
-            .zip(patterns.as_chunks::<2>().0)
-            .filter(|(_, [own, probe])| {
-                !is_included(own) && !probe.is_empty() && !is_included(probe)
+            .zip(patterns.chunks(per_folder))
+            .filter(|(_, patterns)| {
+                patterns
+                    .split_first()
+                    .is_some_and(|(own, probes)| !is_included(own) && probes.iter().all(is_ignored))
             })
             .map(|(folder, _)| folder.clone())
             .collect())
+    }
+
+    /// A file name for each `!` rule of the repository that can include a file in
+    /// one of `folders`.
+    fn included_names(&self, folders: &[String]) -> Result<BTreeSet<String>, UnstatedReason> {
+        let exclude = self
+            .git(&["rev-parse", "--git-path", "info/exclude"])
+            .and_then(|path| String::from_utf8(path).ok())
+            .ok_or(UnstatedReason::Unreadable)?;
+        let mut files = BTreeSet::from([self.base.join(exclude.trim_end_matches('\n'))]);
+        for folder in folders {
+            let folder = format!("{}{folder}", self.prefix);
+            let mut name = folder.as_str();
+            loop {
+                files.insert(self.root.join(name).join(".gitignore"));
+                let Some((above, _)) = name.rsplit_once('/') else {
+                    break;
+                };
+                name = above;
+            }
+        }
+        files.insert(self.root.join(".gitignore"));
+        let mut names = BTreeSet::new();
+        for file in files {
+            // Git reads no rule from anything else.
+            if !file.metadata().is_ok_and(|it| it.is_file()) {
+                continue;
+            }
+            let rules = std::fs::read(file).map_err(|_| UnstatedReason::Unreadable)?;
+            let rules = String::from_utf8_lossy(&rules);
+            names.extend(rules.lines().filter_map(included_name));
+        }
+        Ok(names)
     }
 
     /// The covered paths with their objects. `None` when Git fails.
