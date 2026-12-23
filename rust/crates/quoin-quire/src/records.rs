@@ -4,9 +4,9 @@
 //! The documents below a scope, read with the engine's own walker and parser.
 //!
 //! [`read`] loads every document with the engine's repository walker and
-//! returns, per document, the identity and edges the engine harvests and the
-//! first table of each level-2 section as the engine's parser reads it. For the
-//! types a caller names it also validates the document against its type as
+//! returns, per document, the identity and edges the engine harvests and its
+//! tables as the engine's parser reads them. For the types a caller names it also
+//! validates the document against its type as
 //! `quire validate` does, so a document that breaks its own type's contract (a
 //! header that is not the declared one, a value outside the declared choices,
 //! an unfilled placeholder) is reported as [`Contract::Violated`] with the
@@ -18,8 +18,8 @@ use std::sync::OnceLock;
 
 use ix_trace_rs::implements;
 use quire_rs::{
-    Diagnostic, Registry, WalkOptions, load_repo_with, parse_table, sections,
-    validate_document_in_registry,
+    Diagnostic, QuireDocument, QuireSection, Registry, WalkOptions, diagrams_from_content,
+    load_repo_with, parse_table, parse_tables, sections, validate_document_in_registry,
 };
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
@@ -50,6 +50,46 @@ pub struct Table {
     pub headers: Vec<String>,
     /// The data rows, one cell per header.
     pub rows: Vec<Vec<String>>,
+}
+
+/// A heading above a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    /// 1 for the document title, 2 for a section, 3 to 6 below it.
+    pub level: u8,
+    /// The heading text, as in the keys of [`Document::tables`].
+    pub text: String,
+}
+
+/// A table with the place where it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedTable {
+    /// The headings above the table, outermost first. Empty for a table before
+    /// the first heading.
+    pub headings: Vec<Heading>,
+    /// The table.
+    pub table: Table,
+}
+
+impl PlacedTable {
+    /// The heading of the level-2 section that holds the table, at any depth.
+    /// `None` for a table outside every such section.
+    #[must_use]
+    pub fn section(&self) -> Option<&str> {
+        self.headings
+            .iter()
+            .find(|heading| heading.level == 2)
+            .map(|heading| heading.text.as_str())
+    }
+}
+
+impl From<quire_rs::TableResult> for Table {
+    fn from(table: quire_rs::TableResult) -> Self {
+        Self {
+            headers: table.headers,
+            rows: table.rows,
+        }
+    }
 }
 
 /// One entry of the frontmatter `relationships`.
@@ -85,8 +125,14 @@ pub struct Document {
     /// has the same one as a link to the local record with this id.
     /// [`Document::links`] gives the whole target.
     pub edges: Vec<(String, String)>,
-    /// The first table of each level-2 section, by section heading.
+    /// The first table of each level-2 section, by section heading. It leaves
+    /// out the other tables of a section, a table under a deeper heading and,
+    /// of two sections with the same heading, the first.
+    /// [`Document::all_tables`] has them.
     pub tables: BTreeMap<String, Table>,
+    /// Every table of the document, in document order. A table in a fenced code
+    /// block is an example and not data, and is not here.
+    pub all_tables: Vec<PlacedTable>,
     /// The text of each level-2 section, by section heading, as the engine's
     /// parser reads it.
     pub sections: BTreeMap<String, String>,
@@ -97,6 +143,17 @@ pub struct Document {
 }
 
 impl Document {
+    /// Every table of the sections with this level-2 heading, in document
+    /// order: also those under a deeper heading, and those of a second section
+    /// with the same heading.
+    #[implements("FR-029-AC-28")]
+    pub fn tables_of<'a>(&'a self, heading: &'a str) -> impl Iterator<Item = &'a Table> {
+        self.all_tables
+            .iter()
+            .filter(move |placed| placed.section() == Some(heading))
+            .map(|placed| &placed.table)
+    }
+
     /// The links the frontmatter `relationships` declare, sorted and distinct
     /// by the target as written. An entry without a text target is left out, as
     /// in [`Document::edges`].
@@ -318,13 +375,7 @@ fn read_document(
         .into_iter()
         .filter_map(|section| {
             let table = parse_table(&section.content)?;
-            Some((
-                section.heading.clone(),
-                Table {
-                    headers: table.headers,
-                    rows: table.rows,
-                },
-            ))
+            Some((section.heading.clone(), Table::from(table)))
         })
         .collect();
     Ok(Some(Document {
@@ -334,10 +385,68 @@ fn read_document(
         frontmatter: frontmatter.clone(),
         edges: relationships(frontmatter),
         tables,
+        all_tables: all_tables(found.body()),
         sections: section_text,
         raw: found.raw().to_owned(),
         contract,
     }))
+}
+
+/// Every table of the document with the headings above it, in document order.
+#[implements("FR-029-AC-28")]
+fn all_tables(body: &QuireDocument) -> Vec<PlacedTable> {
+    let mut found = Vec::new();
+    place_tables(
+        body.preamble.as_deref().unwrap_or_default(),
+        &[],
+        &mut found,
+    );
+    collect_tables(&body.sections, &mut Vec::new(), &mut found);
+    found
+}
+
+/// Headings have six levels, so this recursion is at most six deep.
+fn collect_tables(
+    sections: &[QuireSection],
+    above: &mut Vec<Heading>,
+    found: &mut Vec<PlacedTable>,
+) {
+    for section in sections {
+        above.push(Heading {
+            level: section.level,
+            text: section.heading.clone(),
+        });
+        place_tables(&section.content, above, found);
+        collect_tables(&section.children, above, found);
+        above.pop();
+    }
+}
+
+/// Add the tables of `content`, the text below the last of `headings`.
+fn place_tables(content: &str, headings: &[Heading], found: &mut Vec<PlacedTable>) {
+    if !content.contains('|') {
+        return;
+    }
+    let mut lines: Vec<&str> = content.split('\n').collect();
+    for block in diagrams_from_content(content, None) {
+        // The opening fence and the lines of the block, which hold the example.
+        let length = block.source.split('\n').count().saturating_add(1);
+        for line in lines
+            .iter_mut()
+            .skip(block.line.saturating_sub(1))
+            .take(length)
+        {
+            *line = "";
+        }
+    }
+    found.extend(
+        parse_tables(&lines.join("\n"))
+            .into_iter()
+            .map(|table| PlacedTable {
+                headings: headings.to_vec(),
+                table: table.into(),
+            }),
+    );
 }
 
 /// Find parsed records with no usable type, or whose checked type's contract
