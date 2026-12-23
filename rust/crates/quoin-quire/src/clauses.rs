@@ -387,9 +387,7 @@ fn refuse_repeated_clause_sets(module: &quire_rs::loader::LoadedModule) -> Resul
     Err(Error::ClauseSetRepeated {
         module: module.name.clone(),
         root: module.root.clone(),
-        authority: key.authority,
-        id: key.id,
-        version: key.version,
+        key: format!("{}/{}@{}", key.authority, key.id, key.version),
         files: positions
             .into_iter()
             .filter_map(|position| listed.get(position).cloned())
@@ -822,9 +820,7 @@ mod tests {
         Error::ClauseSetRepeated {
             module: name.to_owned(),
             root: module.as_path().to_path_buf(),
-            authority: "example.invalid".to_owned(),
-            id: "alpha".to_owned(),
-            version: "2".to_owned(),
+            key: "example.invalid/alpha@2".to_owned(),
             files: files.iter().map(|file| (*file).to_owned()).collect(),
         }
     }

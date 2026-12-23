@@ -328,8 +328,8 @@ pub enum Error {
     /// The set then has no single content: the first or the last file would
     /// decide the clauses, their roles and their outputs.
     #[error(
-        "module `{module}` at '{}' declares clause set {authority}/{id}@{version} more than once: \
-         in {}; keep one declaration",
+        "module `{module}` at '{}' declares clause set {key} more than once: in {}; \
+         keep one declaration",
         root.display(),
         files.join(" and in ")
     )]
@@ -338,12 +338,8 @@ pub enum Error {
         module: String,
         /// The module root.
         root: PathBuf,
-        /// The set's authority.
-        authority: String,
-        /// The set id.
-        id: String,
-        /// The set's exact version.
-        version: String,
+        /// The exact key of the set, `authority/id@version`.
+        key: String,
         /// The declaring files as the manifest lists them, in its order.
         files: Vec<String>,
     },
@@ -727,6 +723,12 @@ mod tests {
             },
             Error::ClauseSetNotComparable {
                 reason: "differing ids".into(),
+            },
+            Error::ClauseSetRepeated {
+                module: "m".into(),
+                root: "m".into(),
+                key: "a/i@1".into(),
+                files: vec!["one.yaml".into(), "two.yaml".into()],
             },
             Error::ContextEntryMalformed {
                 entry: "nope".into(),
