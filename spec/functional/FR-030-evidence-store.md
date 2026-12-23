@@ -175,6 +175,13 @@ people to click through it.
 - `gc` SHALL retain the **newest** run per suite — by `timestamp`, never by
   filename. Dir-per-suite keeps the policy local, so an expensive suite's
   retention or `.gitignore` decision touches one directory.
+- `gc` SHALL also retain, for each standing failure, the latest run that holds
+  it, and the latest pass that ended a failure of a retained run
+  (FR-030-AC-53, FR-030-AC-54). [Which failures stand](#a-run-that-holds-a-standing-failure-stays)
+  is the rule of FR-032.
+- `gc` SHALL also retain each run and scan whose path, or the path of its companion
+  document, [another record of the store names](#a-record-that-another-record-names-stays)
+  (FR-030-AC-55).
 - An absent store SHALL read as empty rather than as an error.
 - Every newly recorded run or scan SHALL carry an immutable tool version. A
   bare name or mutable label is refused before evidence intake, and a
@@ -233,6 +240,53 @@ people to click through it.
 - The FR-151 differential-report reader SHALL preserve an empty report-backed
   disagreement as a disagreement that cannot qualify positively
   (FR-030-AC-30).
+
+### A run that holds a standing failure stays
+
+A failure stands until a strictly later run of its suite passes the same test
+(FR-032-AC-25). That pass is the only thing that ends it. `gc` ends none: a run
+that holds the last word on a failing test is kept, however many newer runs of
+other tests the suite has. For the same reason `gc` keeps the pass that ended a
+failure when the run of that failure stays for another one. Without the pass the
+ended failure would stand again.
+
+`gc` reads no source and no requirement. So it keeps the failure of a test that
+names no criterion too: the source can still join it to one. The one exception is
+an entry of a mutation score without a trace id, because a surviving mutant is no
+failure of a criterion (FR-032-AC-30).
+
+A test that was renamed or removed never passes again, so its failure and that run
+stay. Evidence never becomes better because a test is gone.
+
+The store does not grow with the number of runs. For one test at one path that
+names one set of trace ids, at most one failing run stays, and for one test at one
+path at most one passing run.
+
+A run that Quoin v0.53.0 or older collected is gone. Its retirement log gives the
+number of failed and errored results, not the tests. Only the history of the
+repository still has the run. When the file is put back, the audit names its
+failures again.
+
+### A record that another record names stays
+
+An Inspection attestation lists the files that a person examined. When one of them
+is gone, the attestation no longer qualifies its criterion. A release provenance
+file lists the runs of a release by path and digest, and the export refuses when one
+is missing. So `gc` keeps every run and scan that another file of the store names by
+its path, whatever kind of record that file is.
+
+`gc` checks no signature, so an unsigned attestation keeps its files too. When a file
+that could name a record cannot be read, nobody can say what it names: `gc` names the
+file as skipped and deletes nothing. A suite of monitoring sessions keeps its own rule
+(FR-030-AC-51).
+
+These references keep nothing:
+
+- A binding names a suite, and the newest run of the suite speaks for it.
+- A mock inspection names its run by timestamp and speaks for that run only while it
+  is the newest one (FR-032-AC-40).
+- A retirement log names what is gone.
+- A file outside the store, such as a run observation, is not read.
 
 ### Customer artifacts
 
@@ -494,7 +548,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-5 | Withdrawn (CR note, 2026-10-29): required a reworded statement to make a binding suspect by comparing a hash stamped at binding. The store keeps no statement hash, so nothing remains to compare. | Withdrawn |
 | FR-030-AC-6 | Withdrawn (CR note, 2026-10-29): required `evidence affirm` to move the stamped hash forward and record who affirmed. With no stamped hash there is nothing to re-affirm, and the verb is removed. | Withdrawn |
 | FR-030-AC-7 | A trace id no obligation states is reported as unmatched rather than silently dropped. | Test |
-| FR-030-AC-8 | `gc` deletes only runs that are not the latest for their suite, and `--dry-run` deletes nothing. The command declares no `--module` — gc never invokes quire and never loads a catalog — and its help says why. | Test |
+| FR-030-AC-8 | `gc` deletes only runs and scans that are not the latest for their suite and that neither a standing failure (FR-030-AC-53, FR-030-AC-54) nor another record of the store (FR-030-AC-51, FR-030-AC-55) needs, and `--dry-run` deletes nothing. The command declares no `--module` — gc never invokes quire and never loads a catalog — and its help says why. | Test |
 | FR-030-AC-9 | An absent store reads as an empty binding graph, an empty run list and an empty collection. | Test |
 | FR-030-AC-10 | No obligation statement, document or method appears anywhere in the written store — only the id (CON-2). | Test |
 | FR-030-AC-11 | A binding is keyed on `(obligation, suite)`: a second suite discharging the same obligation **appends** a binding rather than replacing the first, and re-discharging the same suite merges into its own binding. `bindings.json` contains both suite bindings for the obligation. | Test |
@@ -539,7 +593,17 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
 | FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists. The retirement log names none of them, and `--dry-run` lists none. | Test |
 | FR-030-AC-52 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it, whatever the source says of its tests. | Test |
+| FR-030-AC-53 | `gc` changes nothing in the standing failures that `quoin evidence audit` lists (FR-032-AC-25, FR-032-AC-28), for every combination of failing, passing and absent results of two tests, one of them with and without a path, over three runs and a newest run of neither test. For each symbol, path and set of trace ids with a standing failure it keeps the latest failing run, also when the failure carries no trace id, and with it the companion document. It keeps no run for a skipped result, nor for a failing entry that carries a mutation score and no trace id. | Test |
+| FR-030-AC-54 | A failure that a later run of its suite passed keeps no run, and does not stand again after `gc`: while a retained run still holds it, `gc` also keeps the run of the latest pass that ends it. A second `gc` deletes nothing. | Test |
+| FR-030-AC-55 | `gc` keeps a superseded run or scan while any other JSON record of the store, or `inspections.md`, holds its path or that of its companion document, whatever stands before the path in that text. An Inspection attestation, a release provenance file and an experiment record are examples. Once nothing names it, the next `gc` deletes it. A retirement log keeps nothing. When one of those records cannot be read, `gc` reports it as skipped and deletes no run and no scan. A signed attestation that qualifies its criterion before `gc` qualifies it after `gc`. | Test |
 
+> **CR note (PLAT-2543, 2026-12-22):** `gc` kept the newest run of a suite only.
+> A run of other tests then ended a failure that no run had passed: the audit
+> stopped naming it, and the retirement log kept its count without its test. That
+> broke FR-032-AC-24, AC-25 and AC-28. It also deleted a run that an Inspection
+> attestation or a release provenance file names. FR-030-AC-8 is restated, and
+> FR-030-AC-53 to FR-030-AC-55 are new.
+>
 > **CR note (PLAT-2525, 2026-12-22):** The store records the origin of each bound
 > test, and one rule decides for every reader which tests still count. FR-030-AC-46
 > is restated: a renamed or deleted test no longer counts, a failing test stays,
