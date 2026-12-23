@@ -1232,8 +1232,8 @@ fn approved_records_of_unknown_or_past_age_leave_the_holders_undecided() {
             *holder(row, VENDOR),
             json!({
                 "principal": VENDOR,
-                "current": state(true, "unknown", "deny"),
-                "previous": state(true, earlier, "deny")
+                "current": state(true, "unknown", "unknown"),
+                "previous": state(true, earlier, earlier)
             }),
             "{name}"
         );
