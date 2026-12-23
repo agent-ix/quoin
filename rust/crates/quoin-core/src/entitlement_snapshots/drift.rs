@@ -404,10 +404,7 @@ fn withdrawal_unjudged(
 /// another tenant in the `approved` declarations, which are the current ones. A path does
 /// not count if a denial applied whenever these groups were of the evaluated tenant.
 #[implements("FR-270-AC-14")]
-fn earlier_unjudged(
-    previous: &PointReport<'_>,
-    approved: &Corpus,
-) -> BTreeSet<AccessKey> {
+fn earlier_unjudged(previous: &PointReport<'_>, approved: &Corpus) -> BTreeSet<AccessKey> {
     let report = &previous.configured;
     let scope = report.request.scope.as_str();
     let is_denial = |node: &Address| {

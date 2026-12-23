@@ -436,10 +436,11 @@ fn a_document_record_keeps_its_coverage_and_approval() {
     assert_eq!(kept, record["source"]);
 
     let workspace = tempfile::tempdir().expect("a writable workspace");
-    let written =
-        write_operational_record(workspace.path(), &record).expect("intake writes the record");
+    let written = write_operational_record(workspace.path(), &SystemClock, &record)
+        .expect("intake writes the record");
     let bytes = std::fs::read(&written).expect("the record is readable");
-    let again = write_operational_record(workspace.path(), &record).expect("a repeat");
+    let again =
+        write_operational_record(workspace.path(), &SystemClock, &record).expect("a repeat");
     assert_eq!(written, again);
     assert_eq!(std::fs::read(&again).unwrap(), bytes);
     let read = read_operational_records(workspace.path()).expect("the store reads");
