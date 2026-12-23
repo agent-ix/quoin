@@ -171,6 +171,7 @@ pub(crate) struct Walked {
     pub(crate) notices: Vec<Notice>,
     pub(crate) source_symbols: Vec<CoverageMatrixBinder>,
     pub(crate) test_claims: Vec<(String, CoverageMatrixBinder)>,
+    marked: Vec<MarkedCode>,
     lean_source_paths: std::collections::BTreeSet<String>,
 }
 
@@ -243,6 +244,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
     crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
 
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
+    let marked = marked_code(&extraction, &graph);
     let source_symbols = extraction
         .symbols
         .iter()
@@ -277,9 +279,59 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
         graph,
         notices,
         source_symbols,
+        marked,
         test_claims,
         lean_source_paths: extraction.lean_source_paths,
     })
+}
+
+/// Code that an `implements` mark names a requirement or criterion on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkedCode {
+    /// The id that the mark names.
+    pub requirement: String,
+    /// Repo-relative, `/`-separated.
+    pub path: String,
+    /// The marked symbol's qualified name.
+    pub symbol: String,
+    /// Its first line, counted from 1.
+    pub line: u64,
+    /// Its last line.
+    pub end_line: u64,
+}
+
+/// Each marked piece of code of the scope with its lines.
+///
+/// # Errors
+/// As [`compute`].
+#[implements("FR-298-AC-5")]
+pub fn marked(request: &Request) -> Result<Vec<MarkedCode>> {
+    Ok(walk(request)?.marked)
+}
+
+fn marked_code(
+    extraction: &quire_rs::symbols::SymbolExtraction,
+    graph: &quire_rs::symbols::trace::SymbolGraph,
+) -> Vec<MarkedCode> {
+    let line = |line: usize| u64::try_from(line).unwrap_or(u64::MAX);
+    graph
+        .implements
+        .iter()
+        .filter_map(|relation| {
+            let symbol = extraction.symbols.iter().find(|symbol| {
+                symbol.id == relation.symbol_id
+                    && symbol.line == relation.line
+                    && symbol.column == relation.column
+            })?;
+            Some(MarkedCode {
+                requirement: relation.trace_id.clone(),
+                path: symbol.path.clone(),
+                symbol: symbol.qualified_name.clone(),
+                line: line(symbol.line),
+                end_line: line(symbol.end_line),
+            })
+        })
+        .collect()
 }
 
 /// The engine's coverage errors, each mapped onto this crate's variant rather

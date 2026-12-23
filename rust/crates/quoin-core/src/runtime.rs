@@ -627,6 +627,10 @@ impl EvidenceHost for HostEvidence {
     ) -> RunSource {
         quoin_evidence::work_tree::read_source(repo, covered, results_written)
     }
+
+    fn read_file(&self, repo: &Path, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(repo.join(path)).ok()
+    }
 }
 
 /// The production [`ApprovalHost`]: one `engineering-assurance approval-verify`

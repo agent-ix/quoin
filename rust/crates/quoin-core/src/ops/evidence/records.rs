@@ -22,6 +22,7 @@ use quoin_evidence::assurance_records::{
 use quoin_evidence::customer_artifact::write_customer_artifact;
 use quoin_evidence::footprints::declared_paths;
 use quoin_evidence::join::ObligationJoin;
+use quoin_evidence::mcdc::{MCDC_ADAPTER, McdcEvidence};
 use quoin_evidence::mock_inspection::{MockInspection, inspect_mocks as inspect_suite};
 use quoin_evidence::monitoring::{
     Contracts, SESSION_ADAPTER, SessionKey, read_result, session_tool,
@@ -116,10 +117,20 @@ pub fn record(
     if is_session {
         return Ok(Response::ok(record_session(&request, host, op)?));
     }
+    let is_mcdc = request.adapter.as_deref() == Some(MCDC_ADAPTER);
+    if !is_mcdc && request.test_run.is_some() {
+        return Err(CoreError::new(
+            CoreErrorCode::BadRequest,
+            format!("--test-run applies only to the {MCDC_ADAPTER} adapter"),
+        )
+        .with_context("op", op));
+    }
     // Finding-shaped first, and that ORDER is the rule: `select_adapter` has a
     // default, so a scan that fell through here would be parsed as entries and
     // written into `runs/`, losing the clean-versus-unrun distinction at intake.
-    let payload = if let Some(adapter) = select_finding_adapter(selection) {
+    let payload = if is_mcdc {
+        super::mcdc::record(&request, host, op)?
+    } else if let Some(adapter) = select_finding_adapter(selection) {
         if request.run_kind.is_some() || request.formal_rule_selection.is_some() {
             return Err(CoreError::new(
                 CoreErrorCode::BadRequest,
@@ -317,6 +328,17 @@ fn record_scan(
         )
         .map_err(|e| map_error(&e, op))?;
     require_tool_identity(request, adapter, result.tool.as_deref(), op)?;
+    write_scan_record(request, &result, None, host, op)
+}
+
+/// Write the scan of `result` and bind what `--discharges` names.
+pub(super) fn write_scan_record(
+    request: &RecordRequest,
+    result: &quoin_evidence::adapters::FindingResult,
+    structural_coverage: Option<&McdcEvidence>,
+    host: &dyn EvidenceHost,
+    op: &'static str,
+) -> Result<serde_json::Value, CoreError> {
     let vacuous = result.rules_evaluated == Some(0);
     let ids = stated_obligations(&request.discharges);
 
@@ -339,6 +361,7 @@ fn record_scan(
                 evaluated: result.evaluated.clone(),
                 notes: result.notes.clone(),
                 security_test: result.security_test.clone(),
+                structural_coverage: structural_coverage.cloned(),
             },
         )
         .map_err(|e| map_error(&e, op))?;

@@ -411,6 +411,10 @@ pub struct RecordRequest {
     /// Whether the results come from another checkout than `repo`.
     #[serde(default)]
     pub imported: bool,
+    /// The run of the tests that produced an MC/DC export, `<SUITE>@<timestamp>`
+    /// (FR-298). Required by that adapter and refused by every other.
+    #[serde(default)]
+    pub test_run: Option<String>,
 }
 
 /// The payload `evidence.record` writes to stdout.
