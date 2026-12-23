@@ -1099,17 +1099,69 @@ fn assert_unstated(cases: Vec<(&str, Project, &str, &str)>) {
 /// A release that meets the policy, whose verifier is written surname first,
 /// with `after` at the end of the document.
 fn surname_first(after: &str) -> Project {
+    verifier_named("Smith, Ada", after)
+}
+
+/// A release that meets the policy, whose verifier has the name `name`.
+fn verifier_named(name: &str, after: &str) -> Project {
     let project = placed("", "", after);
     for (from, to) in [
-        (
-            "| ver | ver@example.org |",
-            "| Smith, Ada | ver@example.org |",
-        ),
-        ("| verifier | ver |", "| verifier | Smith, Ada |"),
+        ("| ver | ver@example.org |", "| {} | ver@example.org |"),
+        ("| verifier | ver |", "| verifier | {} |"),
     ] {
-        rewrite(&project, ROLES_FILE, from, to);
+        rewrite(&project, ROLES_FILE, from, &to.replace("{}", name));
     }
     project
+}
+
+#[trace("FR-299-AC-10")]
+#[test]
+fn tc_2993_024_a_value_is_recognised_whatever_divides_it() {
+    let mut cases: Vec<_> = [
+        ("a comma in the record only", "Smith, Ada", "Smith Ada"),
+        ("a comma in the table only", "Smith Ada", "Smith, Ada"),
+    ]
+    .into_iter()
+    .map(|(case, recorded, written)| {
+        let team = roster(
+            "## Team",
+            "| Name | Role |",
+            &format!("| {written} | implementer |"),
+        );
+        let project = verifier_named(recorded, &team);
+        (case, project, recorded, "implementer")
+    })
+    .collect();
+    let team = roster(
+        "## Team",
+        "| Part | Name | Role |",
+        "| doors-brakes | des | implementer |",
+    );
+    let project = placed("", "", &team);
+    rewrite(
+        &project,
+        ROLES_FILE,
+        "| brake | SIL 4 |\n",
+        "| brake | SIL 4 |\n| doors/brakes | SIL 4 |\n",
+    );
+    cases.push(("an item with a slash", project, "des", "implementer"));
+    let team = roster(
+        "## Team",
+        "| Name | Role |",
+        "| des | test-integration engineer |",
+    );
+    let project = placed(
+        "",
+        "| brake | test/integration engineer | ver | none |\n",
+        &team,
+    );
+    cases.push((
+        "a role with a slash",
+        project,
+        "des",
+        "test/integration engineer",
+    ));
+    assert_unstated(cases);
 }
 
 #[trace("FR-299-AC-10")]
