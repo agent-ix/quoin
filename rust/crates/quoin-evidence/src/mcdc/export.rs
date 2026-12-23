@@ -606,6 +606,8 @@ struct Item {
     end: usize,
     line: u64,
     is_plain: bool,
+    /// A macro use, not a branch.
+    is_use: bool,
 }
 
 impl Item {
@@ -653,6 +655,7 @@ impl Written<'_> {
                     end,
                     line: branch.start.0,
                     is_plain: branch.is_plain,
+                    is_use: false,
                 });
             }
         }
@@ -687,6 +690,7 @@ impl Written<'_> {
                     },
                     line: used.start.0,
                     is_plain: written.iter().any(|it| it.is_plain),
+                    is_use: true,
                 });
             }
         }
@@ -704,16 +708,25 @@ impl Written<'_> {
         found: &mut Option<(String, u64)>,
     ) -> (Vec<Item>, Option<&str>) {
         let (mut items, file) = self.items(file_id, depth, found);
-        // An outer condition before what it holds; one span once.
+        // An outer condition before what it holds.
         items.sort_by_key(|it| (it.start, std::cmp::Reverse(it.end)));
-        items.dedup_by(|next, kept| {
-            let same = (next.start, next.end) == (kept.start, kept.end);
-            kept.is_plain |= same && next.is_plain;
-            same
-        });
         let Some((file, source)) = file.and_then(|file| self.sources.get_key_value(file)) else {
             return (items, file);
         };
+        // Branches that share a span are so many conditions, with nothing
+        // between them; a macro use and what shares its span are one.
+        let items = items
+            .chunk_by(|left, right| (left.start, left.end) == (right.start, right.end))
+            .filter_map(|same| {
+                let mut one = *same.first()?;
+                one.is_plain = same.iter().any(|it| it.is_plain);
+                let branches = same.iter().filter(|it| !it.is_use).count();
+                if branches > 1 && one.is_plain && found.is_none() {
+                    *found = Some(((*file).to_owned(), one.line));
+                }
+                Some(one)
+            })
+            .collect::<Vec<_>>();
         // The conditions that hold the one at hand, and the last one inside each.
         let mut holders: Vec<Item> = Vec::new();
         let mut last: Vec<Option<Item>> = vec![None];
