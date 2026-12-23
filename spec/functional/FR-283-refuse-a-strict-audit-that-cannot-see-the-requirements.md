@@ -24,7 +24,7 @@ the project's documents. When a module that defines criteria is missing, the aud
 does not see those criteria, and "0 findings" says nothing about them.
 `quoin evidence audit` looks at every criterion that the documents state and that
 no loaded module recognizes. It says which ones they are, and with `--strict` it
-fails when a missing module can be the reason.
+fails when a missing default module can be the reason.
 
 A project without criteria keeps its answer. So does a project whose criteria the
 loaded modules recognize, without some of the default modules. A person with a
@@ -45,35 +45,57 @@ what was not audited.
   `requirementsNotSeen` holds the sentences of the conditions that fail a strict
   audit.
 - The JSON member `criteriaNotAudited`, with the `id` and the `document` of every
-  criterion that no loaded module recognizes.
+  criterion that no loaded module recognizes. For a row without an id, `id` is the
+  section and the number of the row.
 - Each member is absent when it has nothing to say.
 
 ## Behavior
 
 ### Which criteria the documents state
 
-- A table row states a criterion when its first cell starts with the `id` of the
-  document, followed by `-AC-` or `-CON-` and a number: an acceptance criterion or a
-  constraint. The type of the document does not matter.
-- Each row that states a metric in the section "Measurement and Evaluation" of a
-  document of the type `NFR` states a criterion, with the id `<document>-M-<row>`. The
-  table in the section "Configuration Dimensions" of a document of the type `FR` states
-  one, `<document>-CFG-1`. `spec-artifacts-process` gives them the same ids.
+- `spec-artifacts-process` is the one default module that reads criteria. It reads these
+  sections, and each row of their tables states a criterion:
+
+  | Document type | Section | Columns | Id of the criterion |
+  |---|---|---|---|
+  | `FR`, `NFR`, `interface` | Acceptance Criteria | `ID`, `Criteria` | the cell `ID` |
+  | `FR` | Constraints | `ID`, `Constraint` | the cell `ID` |
+  | `NFR` | Measurement and Evaluation | `Metric` | `<document>-M-<row>` |
+  | `FR` | Configuration Dimensions | `Dimension`, `Values` | `<document>-CFG-1`, one for the table |
+
+  The id in the cell `ID` does not need to begin with the `id` of the document: a
+  document `interface_001` has the criterion `interface-001-AC-1`.
+- A table in one of these sections that lacks such a column states its criteria too. When
+  another table of the section has all the columns, the table without them is a legend
+  and states nothing.
+- A row of these sections without an id is named by its section and its number, for
+  example "Acceptance Criteria row 2". A table of configuration dimensions without one of
+  its columns is named "Configuration Dimensions table".
+- In any other section, and in a document of any other type, a table row states a
+  criterion when its first cell or its cell `ID` starts with the `id` of the document,
+  followed by `-AC-` or `-CON-` and a number.
+- A cell can hold several ids, one after the other. Each is a criterion, and the
+  character between two ids belongs to none of them. Of a range, the two ends count.
 - A row in a fenced code block is an example and states nothing.
-- A loaded module recognizes a criterion when the run derived an obligation for its
-  id, or when the module reads that section of that document type. The second case
-  covers a row or a document that the module leaves out by its own declaration.
-- A document that a loaded module excludes from its whole model states nothing. An
-  exclusion for one section or document type does not hide another one.
+- A loaded module recognizes a criterion when the run derived an obligation for it. When
+  a module gives the rows of a section ids of its own form, the section is recognized
+  when the run derived as many obligations as it has rows.
+- A document that a loaded module excludes, from its whole model or from the rows of that
+  section, is the decision of that module, and those rows are not reported. An exclusion
+  for one section or document type does not hide another one. A row that a module reads
+  and gives no obligation, because a column has another name or a cell is empty, is
+  reported.
 
 ### What the audit says
 
 | Situation | The audit | With `--strict` |
 |---|---|---|
-| Unrecognized criteria, and a default module is not loaded | names the number of criteria, the first ids with their documents, the default modules that are not loaded, and the repair | exits 1 |
+| Unrecognized criteria in documents of the types `FR`, `NFR` and `interface`, and `spec-artifacts-process` is not loaded | names the number of criteria, the first ids with their documents, the default modules that are not loaded, and the repair | exits 1 |
 | A binding to a criterion that no loaded module recognizes | names the criterion and the repair | exits 1 |
-| Unrecognized criteria, every default module loaded, no binding to them | names the number, the first ids and documents: "read by no installed module, not audited" | does not fail for this reason |
+| Any other unrecognized criteria, no binding to them | names the number, the first ids and documents: "read by no installed module, not audited", or "read by no loaded module" when `--module` or the repository selects the modules. It says to check the headings and the columns of the tables, or to load a module that defines the criteria | does not fail for this reason |
 
+- No default module reads the criteria of another document type, so loading one is no
+  repair for them, and they do not fail the audit.
 - A default module is not loaded when it was removed or never installed, when its
   files are gone, when it cannot be read, or when `--module` or a repository that is
   itself a module leaves it out. In the last case the repair is to name the module
@@ -112,7 +134,7 @@ what was not audited.
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-283-AC-1 | With the folder of the installed module that defines the criteria gone and other modules still loaded, `quoin evidence audit --strict` exits 1, and stderr names the module, its folder and `quoin module ensure-defaults`. | Test |
-| FR-283-AC-2 | With a criterion that no loaded module recognizes and a default module not loaded, `quoin evidence audit --strict` exits 1, and stderr names the number of criteria, their ids and documents, each default module that is not loaded and the repair command. This holds for a module that was removed or never installed, and also when another module recognizes other criteria of the project. | Test |
+| FR-283-AC-2 | With a criterion in a document of the type `FR`, `NFR` or `interface` that no loaded module recognizes and `spec-artifacts-process` not loaded, `quoin evidence audit --strict` exits 1, and stderr names the number of criteria, their ids and documents, each default module that is not loaded and the repair command. This holds for a module that was removed or never installed, and also when another module recognizes other criteria of the project. | Test |
 | FR-283-AC-3 | With a binding to a criterion that no loaded module recognizes, `quoin evidence audit --strict` exits 1 and stderr names the criterion, also when every default module is loaded and other criteria are recognized. | Test |
 | FR-283-AC-4 | A repository with no document that states a criterion and no binding passes `quoin evidence audit --strict` without a diagnostic, whichever default modules are not installed. | Test |
 | FR-283-AC-5 | A repository whose criteria are all recognized by a module of its own gets the same answer from `quoin evidence audit --strict` whether the default modules were removed or never installed, and with `--module` also when the folder of an installed module is gone. With healthy evidence that answer is exit status 0. | Test |
@@ -120,11 +142,15 @@ what was not audited.
 | FR-283-AC-7 | `quoin matrix` prints the diagnostic of AC-1 and keeps its exit status. | Test |
 | FR-283-AC-8 | With the folder of an installed module gone, `quoin completeness --strict` exits 1 and names the module, also when another module declares a vocabulary and every value is owned. | Test |
 | FR-283-AC-9 | A document that a loaded module excludes from its model, or from the rows of that section, does not count as one that states a criterion. An exclusion for the rows of another section does not hide it. | Test |
-| FR-283-AC-10 | With every default module loaded and a criterion that none of them reads and that has no binding, `quoin evidence audit --strict` exits 0. Stderr, the text report and the JSON member `criteriaNotAudited` name the criterion and its document, and the text report does not say "nothing to report". | Test |
+| FR-283-AC-10 | With every default module loaded and a criterion that none of them recognizes and that has no binding, `quoin evidence audit --strict` exits 0. Stderr, the text report and the JSON member `criteriaNotAudited` name the criterion and its document, and the text report does not say "nothing to report". | Test |
 | FR-283-AC-11 | An acceptance criterion, a constraint, a measurement row and a table of configuration dimensions each count as a criterion that a document states, and a table in a fenced code block does not. | Test |
 | FR-283-AC-12 | With the default modules at their pinned releases, `quoin evidence audit --strict` does not exit 0, and stderr names the module, after each of these: `quoin module remove spec-objects-security`, `quoin module remove spec-objects-architecture`, and deleting the files of `spec-artifacts-process` with its record kept. `quoin matrix` names the module when it stops. | Test |
 | FR-283-AC-13 | A module that is installed only below the root that `--config-root` or `IX_CONFIG_ROOT` selects is used by `quoin evidence audit`, `quoin completeness` and `quoin module doctor`. When it is missing there, the printed repair command names that root. | Test |
 | FR-283-AC-14 | A recorded module whose `manifest.yaml` cannot be read fails `quoin evidence audit --strict` and `quoin module doctor`, and the diagnostic names `quoin module remove` as the first step of the repair. | Test |
+| FR-283-AC-15 | With every default module loaded, each of these is named as not audited: a table of acceptance criteria whose column `Criteria` has another name, a measurement table without the column `Metric`, a table of configuration dimensions without the column `Values`, and a row without an id. A legend beside a complete table is not named. | Test |
+| FR-283-AC-16 | With `spec-artifacts-process` not loaded, `quoin evidence audit --strict` exits 1 and names the criterion when its id is spelled differently from the `id` of its document, and when the column `ID` is not the first one. | Test |
+| FR-283-AC-17 | From a cell with several ids, each id is read without the character that follows it. With such a cell and every criterion recognized, the audit prints no diagnostic about criteria. | Test |
+| FR-283-AC-18 | With `--module` for a module that reads none of them, and in a repository that is itself a module, criteria in a document of a type of the project's own do not fail `quoin evidence audit --strict`, and are named as not audited. A criterion in a document of the type `FR` still fails it. | Test |
 
 ## Dependencies
 
