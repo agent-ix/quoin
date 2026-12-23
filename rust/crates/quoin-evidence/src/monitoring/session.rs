@@ -239,8 +239,9 @@ struct Closed {
 struct Open {
     number: u64,
     kind: Kind,
-    /// Its time, when the rule has to check it.
-    watched: Option<Moment>,
+    time: Moment,
+    /// Whether the rule has to check it.
+    is_watched: bool,
     /// Whether it states no category where it has to state one.
     is_unclassified: bool,
 }
@@ -588,7 +589,8 @@ impl<'c> Session<'c> {
         Open {
             number: event.number,
             kind: event.kind,
-            watched: is_watched.then(|| event.time.clone()),
+            time: event.time.clone(),
+            is_watched,
             is_unclassified,
         }
     }
@@ -643,6 +645,7 @@ impl<'c> Session<'c> {
         let mut sound = start.is_some() && follows && stated.opened <= *time;
         let mut decided = false;
         let mut violation = None;
+        let (mut has_earlier, mut may_hold_earlier) = (false, false);
         if let Some(start) = start {
             let outside = self.open.partition_point(|open| open.number < start);
             let (earlier, range) = self.open.split_at_checked(outside).unwrap_or_default();
@@ -651,8 +654,8 @@ impl<'c> Session<'c> {
             let whole = seen == stated.events;
             let unclassified = range.iter().filter(|open| open.is_unclassified);
             self.watched.unclassified += Counts::length(unclassified.count());
-            for time in range.iter().filter_map(|open| open.watched.as_ref()) {
-                self.watched.add(time);
+            for open in range.iter().filter(|open| open.is_watched) {
+                self.watched.add(&open.time);
             }
             // Each kind by itself: the totals can be equal when two kinds differ.
             let mut agrees = true;
@@ -682,23 +685,26 @@ impl<'c> Session<'c> {
                 }
             }
             let began_earlier = earlier.last().is_some_and(|open| open.number + 1 == start);
-            let has_earlier = !earlier.is_empty();
+            has_earlier = !earlier.is_empty();
+            // One from before the window opened is of an earlier window.
+            may_hold_earlier = earlier.iter().any(|open| open.time >= stated.opened);
             let doubtful = self.conflicts.iter().any(|conflict| *conflict >= start);
             // Also when the window is not run for another reason: each is named.
             let is_too_large = self.is_over_limit(stated.events);
             if is_too_large {
                 self.undecided(Some(Limit::WindowEvents), number);
             }
-            // An event that is in no range may belong to this window.
-            sound &= !has_earlier && (!whole || agrees);
+            sound &= !whole || agrees;
             if whole && agrees && !began_earlier && !doubtful && !is_too_large {
                 (decided, violation) = self.judge(number, start, judge);
             }
         }
-        if !sound {
+        // An event in no range is a mismatch whichever window it is of.
+        if !sound || has_earlier {
             self.reasons.insert(Reason::WindowMismatch);
         }
-        self.unbroken &= sound && decided;
+        // One that may belong to this window leaves it uncovered.
+        self.unbroken &= sound && decided && !may_hold_earlier;
         if self.unbroken {
             self.covered = Some(time.clone());
         }

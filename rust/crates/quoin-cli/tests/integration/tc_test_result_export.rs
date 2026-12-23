@@ -1195,9 +1195,12 @@ fn tc_2567_050_the_export_names_the_rule_of_every_suite_that_a_pass_rests_on() {
     let sessions = [("WARD", ward), ("LAB", lab)];
     let (lists, stderr) = exported_with(&sessions);
     assert_eq!(lists, [json!(["FR-1-AC-1"]), json!([]), json!([])]);
-    let named: Vec<&str> = stderr
-        .lines()
-        .filter(|line| line.contains("rests on the monitoring sessions of"))
+    // The diagnostics are one JSON array on one line.
+    let diagnostics: Vec<Value> = serde_json::from_str(stderr.trim()).expect("diagnostics");
+    let named: Vec<&str> = diagnostics
+        .iter()
+        .filter_map(|it| it["message"].as_str())
+        .filter(|message| message.contains("rests on the monitoring sessions of"))
         .collect();
     assert_eq!(named.len(), 2, "{stderr}");
     for (suite, session) in sessions {

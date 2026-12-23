@@ -327,7 +327,8 @@ pub(crate) fn document(name: &str, days: (u8, u8)) -> SessionResult {
         start: at(days.0),
         end: at(days.1),
     };
-    result.covered_until = at(days.1);
+    // No session covers anything without a window.
+    result.covered_until = at(if result.windows > 0 { days.1 } else { days.0 });
     let result = placed(result);
     let bytes = result.bytes().expect("a document");
     read_result(&CONTRACTS, &bytes).unwrap_or_else(|refusal| panic!("{name}: {refusal}"))

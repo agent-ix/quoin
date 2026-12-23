@@ -651,15 +651,15 @@ fn changes(sessions: &[Standing], in_force: Option<usize>) -> Vec<RuleChange> {
     changed
         .map(|((session, before, _), (_, after, at))| {
             // A session with the same version again states nothing.
-            let states = stated
+            let statement = stated
                 .iter()
                 .find(|(later, version, _)| version != before && later.covers(session));
             RuleChange {
                 from: (*before).clone(),
                 to: (*after).clone(),
                 at: (*at).clone(),
-                stated_by: states.map(|(_, _, recorded)| (*recorded).clone()),
-                is_taken_back: states.is_none() && in_force == Some(*before),
+                stated_by: statement.map(|(_, _, recorded)| (*recorded).clone()),
+                is_taken_back: statement.is_none() && in_force == Some(*before),
             }
         })
         .collect()

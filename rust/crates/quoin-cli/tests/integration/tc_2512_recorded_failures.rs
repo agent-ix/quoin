@@ -279,6 +279,8 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
     let analysis = VERDICTS.replace("FR-001-AC-2", "FR-001-AC-1");
     let violation = RESULTS_VALID.iter().find(|(name, _)| *name == "violation");
     let (_, violation) = violation.unwrap();
+    // The document names the criterion that its run is recorded for (FR-280-AC-69).
+    let violation = violation.replace("FR-7-AC-1", "FR-001-AC-1");
     let cases: [AdapterCase<'_>; 11] = [
         (
             "entries",
@@ -341,7 +343,7 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
         (
             "fsl-monitor-session",
             "fsl monitor 0.3.1",
-            violation,
+            &violation,
             discharges,
             Ok(()),
         ),

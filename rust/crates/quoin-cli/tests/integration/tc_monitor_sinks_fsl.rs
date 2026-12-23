@@ -211,6 +211,19 @@ fn tc_1564_054_a_request_that_names_other_kinds_than_the_rule_never_passes() {
         let request = sink.request.replace("_kinds_56", "_kinds_1");
         assert_ne!(request, sink.request);
         fs::write(site.tool("request.json"), request).unwrap();
+        // The rule file says what the named clause has to check, and has no clause
+        // of that name. Without the line it is refused before fsl runs (FR-280-AC-50).
+        let rule: Vec<String> = sink
+            .rule
+            .lines()
+            .map(|line| match line.strip_prefix("// watches ") {
+                Some(_) => line.replace("_kinds_56:", "_kinds_1:"),
+                None => line.to_owned(),
+            })
+            .collect();
+        let rule = rule.join("\n") + "\n";
+        assert_ne!(rule.trim_end(), sink.rule.trim_end());
+        fs::write(site.tool("rule.fsl"), rule).unwrap();
         let session = site.session(sink.example.stream, &with_fsl(&fsl, &[]));
         session.assert_found("incomplete", &["monitor_failed"]);
         assert!(!site.evidence().join("bindings.json").exists());

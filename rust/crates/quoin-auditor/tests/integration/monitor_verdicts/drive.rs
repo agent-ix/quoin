@@ -82,7 +82,7 @@ fn event_line(event: &Event) -> String {
             let category = match event.category() {
                 Category::Health => "health",
                 Category::None => "",
-                Category::Other => "billing",
+                Category::Other => "financial",
             };
             (observation(0, &who, category), String::new())
         }

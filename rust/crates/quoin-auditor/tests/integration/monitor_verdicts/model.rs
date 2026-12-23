@@ -323,16 +323,20 @@ pub(crate) fn session(input: &Input) -> Session {
         let follows = previous.is_none_or(|previous| {
             close.from == Some(previous.seq + 1) && close.opened == previous.time
         });
-        // An event since the close before, and before the range, is in no range.
+        // An event since the close before, and before the range, is in no range. It
+        // may belong to this window when it is not from before the window opened.
         let before = previous.map_or(0, |previous| previous.seq);
-        let stray = close.from.is_some_and(|from| {
-            received
+        if let Some(from) = close.from {
+            let stray: Vec<_> = received
                 .range(before + 1..from)
-                .any(|(_, event)| is_plain(event))
-        });
-        if stray {
-            reasons.insert(Reason::WindowMismatch);
-            strayed.insert(close.seq);
+                .filter(|(_, event)| is_plain(event))
+                .collect();
+            if !stray.is_empty() {
+                reasons.insert(Reason::WindowMismatch);
+            }
+            if stray.iter().any(|(_, event)| event.time >= close.opened) {
+                strayed.insert(close.seq);
+            }
         }
         if close.from.is_none()
             || (whole && accesses != close.accesses)
