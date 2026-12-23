@@ -28,6 +28,20 @@ const MAX_WARNINGS: usize = 10;
 const MAX_QUOTED: usize = 80;
 /// The symbol of a case that names neither `classname` nor `name`.
 const UNNAMED_CASE: &str = "(unnamed test case)";
+/// Attributes of a case that hold names, so a word such as `error` in one of
+/// them is no result.
+const NAME_ATTRIBUTES: [&str; 10] = [
+    "name",
+    "classname",
+    "class",
+    "file",
+    "group",
+    "type_param",
+    "value_param",
+    "displayname",
+    "parameters",
+    "uniqueid",
+];
 
 /// `classname` and `name` of a case → the symbol its entry is stored under.
 pub(super) type SymbolOf = fn(&str, &str) -> String;
@@ -132,8 +146,8 @@ struct Elements {
     errors: u64,
     failures: u64,
     skips: u64,
-    /// Failures and errors of an earlier or a repeated attempt.
-    attempts: u64,
+    /// Failed attempts of a test that passed in the end.
+    flaky: u64,
 }
 
 impl Elements {
@@ -142,14 +156,25 @@ impl Elements {
     }
 }
 
-/// What the `status` and `result` attributes of a case say.
+/// What the attributes of a case say.
 #[derive(Default)]
 struct Words {
     error: bool,
     failure: bool,
     skipped: bool,
-    /// The attribute and the word that is not in the table of FR-033.
+    /// The `status` or `result` word that is not in the table of FR-033.
     unknown: Option<(&'static str, String)>,
+}
+
+impl Words {
+    const fn state(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Error => self.error = true,
+            Outcome::Fail => self.failure = true,
+            Outcome::Skip => self.skipped = true,
+            Outcome::Pass => {}
+        }
+    }
 }
 
 /// The outcome a `status` or `result` word stands for: the table of FR-033.
@@ -169,6 +194,34 @@ fn outcome_of_word(word: &str) -> Option<Outcome> {
     })
 }
 
+/// What an attribute other than `status` and `result` says of its case.
+enum Mark {
+    Nothing,
+    States(Outcome),
+    /// It may state that the case did not pass.
+    Unclear,
+}
+
+/// Writers put free attributes on a case, so only a name or a value that is a
+/// word of the table counts.
+#[implements("FR-033-AC-20")]
+fn mark(name: &str, value: &str) -> Mark {
+    let value = value.trim().to_ascii_lowercase();
+    let denied = matches!(value.as_str(), "false" | "no");
+    match outcome_of_word(name) {
+        _ if NAME_ATTRIBUTES.contains(&name) => Mark::Nothing,
+        Some(Outcome::Pass) if denied => Mark::Unclear,
+        None if denied && name.eq_ignore_ascii_case("executed") => Mark::Unclear,
+        Some(outcome) if value == "true" => Mark::States(outcome),
+        _ if denied || value.is_empty() || value.parse::<f64>().is_ok() => Mark::Nothing,
+        Some(Outcome::Error | Outcome::Fail | Outcome::Skip) => Mark::Unclear,
+        Some(Outcome::Pass) | None => match outcome_of_word(&value) {
+            Some(Outcome::Error | Outcome::Fail | Outcome::Skip) => Mark::Unclear,
+            Some(Outcome::Pass) | None => Mark::Nothing,
+        },
+    }
+}
+
 struct OpenCase {
     classname: String,
     name: String,
@@ -177,6 +230,8 @@ struct OpenCase {
     offset: usize,
     elements: Elements,
     words: Words,
+    /// The first element or attribute that may state a result but is unknown.
+    unclear: Option<String>,
 }
 
 impl OpenCase {
@@ -186,11 +241,21 @@ impl OpenCase {
         for attribute in ["status", "result"] {
             let word = attributes.get(attribute).unwrap_or_default();
             match outcome_of_word(word) {
-                Some(Outcome::Error) => words.error = true,
-                Some(Outcome::Fail) => words.failure = true,
-                Some(Outcome::Skip) => words.skipped = true,
-                Some(Outcome::Pass) => {}
+                Some(outcome) => words.state(outcome),
                 None => words.unknown = Some((attribute, word.to_owned())),
+            }
+        }
+        let mut unclear = None;
+        for (name, value) in &attributes.0 {
+            if matches!(*name, "status" | "result") {
+                continue;
+            }
+            match mark(name, value) {
+                Mark::Nothing => {}
+                Mark::States(outcome) => words.state(outcome),
+                Mark::Unclear => {
+                    unclear.get_or_insert_with(|| format!("{name}={}", quoted(value)));
+                }
             }
         }
         let owned = |key: &str| attributes.get(key).unwrap_or_default().to_owned();
@@ -202,6 +267,7 @@ impl OpenCase {
             offset,
             elements: Elements::default(),
             words,
+            unclear,
         }
     }
 
@@ -462,27 +528,26 @@ impl State {
                 self.case = Some(OpenCase::new(&attributes, offset));
                 Frame::Case
             }
-            element @ ("error" | "failure" | "skipped") => {
-                let Some(open) = self.case.as_mut() else {
-                    return refuse(
-                        offset,
-                        format!(
-                            "a <{element}> outside every <testcase>: no entry would carry what it \
-                             reports"
-                        ),
-                    );
-                };
-                let count = match element {
-                    "error" => &mut open.elements.errors,
-                    "failure" => &mut open.elements.failures,
-                    _ => &mut open.elements.skips,
-                };
-                *count = count.saturating_add(1);
-                Frame::Other(offset)
+            element @ ("error" | "failure" | "skipped") if self.case.is_none() => {
+                return refuse(
+                    offset,
+                    format!(
+                        "a <{element}> outside every <testcase>: no entry would carry what it \
+                         reports"
+                    ),
+                );
             }
-            "flakyFailure" | "flakyError" | "rerunFailure" | "rerunError" => {
+            element @ ("error" | "failure" | "skipped" | "aborted" | "warning" | "flakyFailure"
+            | "flakyError" | "rerunFailure" | "rerunError") => {
                 if let Some(open) = self.case.as_mut() {
-                    open.elements.attempts = open.elements.attempts.saturating_add(1);
+                    let count = match element {
+                        // A rerun that failed: the test never passed.
+                        "error" | "rerunError" => &mut open.elements.errors,
+                        "failure" | "rerunFailure" => &mut open.elements.failures,
+                        "flakyFailure" | "flakyError" => &mut open.elements.flaky,
+                        _ => &mut open.elements.skips,
+                    };
+                    *count = count.saturating_add(1);
                 }
                 Frame::Other(offset)
             }
@@ -512,7 +577,15 @@ impl State {
                     text: String::new(),
                 }
             }
-            _ => Frame::Other(offset),
+            element => {
+                if let (Some(Frame::Case), Some(open)) = (self.stack.last(), self.case.as_mut())
+                    && !matches!(element, "system-out" | "system-err")
+                {
+                    open.unclear
+                        .get_or_insert_with(|| format!("<{}>", start.name().0));
+                }
+                Frame::Other(offset)
+            }
         };
         self.stack.push(frame);
         Ok(())
@@ -551,6 +624,7 @@ impl State {
             offset,
             elements,
             words,
+            unclear,
         } = open;
 
         if let (Some((attribute, word)), false) = (&words.unknown, elements.decide()) {
@@ -592,14 +666,24 @@ impl State {
             );
         }
 
+        if let (Outcome::Pass, Some(unclear)) = (outcome, unclear) {
+            self.warn(
+                raw,
+                offset,
+                &format!(
+                    "the case {} is recorded as passed, but Quoin does not know what {unclear} in \
+                     it means",
+                    quoted(&symbol)
+                ),
+            );
+        }
+
         let shown = elements.errors.saturating_add(elements.failures);
         let skipped = u64::from(elements.skips > 0 || words.skipped);
         let tally = Tally {
             cases: 1,
             failed: u64::from(failed),
-            failures: shown
-                .max(u64::from(failed))
-                .saturating_add(elements.attempts),
+            failures: shown.max(u64::from(failed)).saturating_add(elements.flaky),
             skipped,
             skips: elements.skips.max(skipped),
         };
@@ -868,7 +952,7 @@ pub(super) fn read(raw: &str, symbol_of: SymbolOf) -> Result<Report, String> {
     let mut warnings = state.warnings;
     if state.unlisted_warnings > 0 {
         warnings.push(format!(
-            "junit: {} more warnings about counts or names are not listed",
+            "junit: {} more warnings are not listed",
             state.unlisted_warnings
         ));
     }
