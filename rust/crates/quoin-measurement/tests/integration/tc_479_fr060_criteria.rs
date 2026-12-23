@@ -792,22 +792,24 @@ fn non_discharge_cases(
     ]
 }
 
-/// A capability record of one status, under its own identity.
-fn capability_with(base: &Value, id: &str, status: &str) -> Value {
+/// `base` under its own identity, about a subject of its own: records of one
+/// subject would decide about the claims of each other.
+fn separate(base: &Value, id: &str) -> Value {
     patch(
         &patch(base, "/record_id", json!(id)),
-        "/capability/status",
-        json!(status),
+        "/subject/id",
+        json!(id),
     )
+}
+
+/// A capability record of one status, under its own identity.
+fn capability_with(base: &Value, id: &str, status: &str) -> Value {
+    patch(&separate(base, id), "/capability/status", json!(status))
 }
 
 /// An exercise record of one outcome and clock, under its own identity.
 fn exercise_with(base: &Value, id: &str, outcome: &str, clock: Value) -> Value {
-    let record = patch(
-        &patch(base, "/record_id", json!(id)),
-        "/exercise/clock",
-        clock,
-    );
+    let record = patch(&separate(base, id), "/exercise/clock", clock);
     patch(&record, "/exercise/outcome", json!(outcome))
 }
 
@@ -833,7 +835,11 @@ fn capability_report_cases() -> Vec<ReportCase> {
             "available",
             capability_with(&capability, "capability-available", "available"),
             lines([
-                &["release control quoin-npm-release is available for agent-ix/quoin"],
+                &[
+                    "release control quoin-npm-release was observed available at 2026-08-29T23:11:38Z for \
+                     subject capability-available (service agent-ix/quoin, environment \
+                     npm-production)",
+                ],
                 &[
                     "surface .github/workflows/release.yml; coverage manual npm publication of \
                      the exact tagged @agent-ix/quoin version",
@@ -849,7 +855,11 @@ fn capability_report_cases() -> Vec<ReportCase> {
                 &[],
                 &[],
                 &[],
-                &["capability state is unknown for quoin-npm-release"],
+                &[
+                    "the state of release control quoin-npm-release was unknown at 2026-08-29T23:11:38Z for \
+                     subject capability-unknown (service agent-ix/quoin, environment \
+                     npm-production)",
+                ],
             ]),
         ),
         (
@@ -858,7 +868,11 @@ fn capability_report_cases() -> Vec<ReportCase> {
             lines([
                 &[],
                 &[],
-                &["quoin-npm-release capability is unavailable"],
+                &[
+                    "release control quoin-npm-release was observed unavailable at 2026-08-29T23:11:38Z for \
+                     subject capability-unavailable (service agent-ix/quoin, environment \
+                     npm-production)",
+                ],
                 &[],
             ]),
         ),
@@ -868,7 +882,11 @@ fn capability_report_cases() -> Vec<ReportCase> {
             lines([
                 &[],
                 &[],
-                &["quoin-npm-release capability is not_applicable"],
+                &[
+                    "release control quoin-npm-release was observed not_applicable at 2026-08-29T23:11:38Z \
+                     for subject capability-not-applicable (service agent-ix/quoin, environment \
+                     npm-production)",
+                ],
                 &[],
             ]),
         ),
@@ -902,7 +920,11 @@ fn exercise_report_cases() -> Vec<ReportCase> {
             "succeeded and met",
             exercise_with(&exercise, "exercise-succeeded", "succeeded", met.clone()),
             lines([
-                &["release control quoin-npm-release was exercised successfully"],
+                &[
+                    "release control quoin-npm-release was exercised successfully at \
+                     2026-08-29T23:11:37Z for subject exercise-succeeded (service \
+                     agent-ix/quoin, environment npm-production)",
+                ],
                 &["actual exercise completed 2026-08-29T23:11:37Z; clock met"],
                 &[],
                 &[],
@@ -914,7 +936,11 @@ fn exercise_report_cases() -> Vec<ReportCase> {
             lines([
                 &[],
                 &[],
-                &["quoin-npm-release exercise is failed; clock met"],
+                &[
+                    "release control quoin-npm-release was exercised at 2026-08-29T23:11:37Z for \
+                     subject exercise-failed (service agent-ix/quoin, environment \
+                     npm-production): outcome failed; clock met",
+                ],
                 &[],
             ]),
         ),
@@ -925,7 +951,11 @@ fn exercise_report_cases() -> Vec<ReportCase> {
                 &[],
                 &[],
                 &[],
-                &["quoin-npm-release exercise is partial; clock open"],
+                &[
+                    "release control quoin-npm-release was exercised at 2026-08-29T23:11:37Z for \
+                     subject exercise-partial (service agent-ix/quoin, environment \
+                     npm-production): outcome partial; clock open",
+                ],
             ]),
         ),
         (
@@ -934,7 +964,11 @@ fn exercise_report_cases() -> Vec<ReportCase> {
             lines([
                 &[],
                 &[],
-                &["quoin-npm-release exercise is aborted; clock missed"],
+                &[
+                    "release control quoin-npm-release was exercised at 2026-08-29T23:31:00Z for \
+                     subject exercise-aborted (service agent-ix/quoin, environment \
+                     npm-production): outcome aborted; clock missed",
+                ],
                 &[],
             ]),
         ),

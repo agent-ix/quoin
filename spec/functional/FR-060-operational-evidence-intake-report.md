@@ -89,9 +89,85 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 - Quoin SHALL make an affirmative claim from a record only when every raw-evidence file
   that the record names has that digest. In every other case the entry SHALL carry no claim
   and no evidence line that states the control's availability or its completed exercise.
+- A claim SHALL be a dated observation of one subject. It SHALL name the control, the
+  time, the subject, the service and the environment of the record. The time is the
+  `observed_at` of a standing capability, and the `completed_at` of an exercise.
+- No line that Quoin derives from the state of a record SHALL say that a control is available,
+  unavailable or unknown now. Counterevidence and gaps about that state SHALL name the time,
+  the subject, the service and the environment too.
+- Quoin SHALL compare the records that have the same control kind, control id, service,
+  environment and subject id, each spelled exactly the same. The population SHALL NOT separate
+  records. A record of another control, service, environment or subject SHALL have no effect on
+  a claim: an observation in a staging environment says nothing about production, and a kill
+  switch is another control than a rollback with the same id.
+- Quoin SHALL order these records by the instant that the claim names: `observed_at` of a
+  capability and `completed_at` of an exercise, also between an exercise and a capability. An
+  exercise can be recorded long after it was completed, so its `observed_at` SHALL NOT decide,
+  except as the next rule says.
+- An exercise can be recorded while its clock is `open`, and again after the clock has ended.
+  Both records have the same `completed_at`. The open record SHALL count as older than a record
+  that was observed later only if that record says the same with more knowledge. In every other
+  case both records stay current and neither makes a claim. For an open record and a record of
+  the same `completed_at` in one comparison that was observed later:
+
+  | Outcomes | Clock of the later record | Its start and deadline | Current | Claim | Attention items |
+  | --- | --- | --- | --- | --- | --- |
+  | Both `succeeded` | `met` | Same | Later | Later | None |
+  | Both `succeeded` | `missed` | Same | Later | None | Later |
+  | Both `failed`, both `partial` or both `aborted` | `met` or `missed` | Same | Later | None | Later |
+  | Different | `met` or `missed` | Same | Both | None | Both |
+  | Same or different | `met` or `missed` | Another start or deadline | Both | None | Both |
+  | Same or different | `open` | Same or another | Both | None | Both |
+  | Same or different | `not_applicable` | It has none | Both | None | Both |
+
+  The table is for two records with confirmed raw evidence and without a newer exercise. Starts
+  and deadlines are compared as instants. The column for the attention items leaves out the gaps
+  that a record has for another reason, such as a declared one. A record that was observed at the
+  same time as the open one, or earlier, does not end its clock.
+- Among records of one shape, only the newest record SHALL make a claim.
+  Standing capabilities and exercises are separate claims, so an available capability does not
+  replace a successful exercise, and an exercise does not replace a capability.
+- An older record that would make a claim stays in the report as history. If the newest record
+  of its shape makes a claim, an evidence line of the older one SHALL give its observation
+  with the time, and name the newer record.
+- The newest record stops the claim of an older one, also when it makes no claim itself:
+  - A newest capability with another status than `available`, or a newest exercise that did not
+    succeed within its clock, stops the older claims of its shape. Its raw evidence need not be
+    confirmed for this, and the gap SHALL say so if it is not confirmed.
+  - A newest record whose raw evidence is not confirmed stops them too.
+  - A newest capability with another status than `available` also stops the claim of an
+    exercise that was completed at the same time or earlier.
+- If two records of one shape have the same time, neither counts as older, and one of them
+  states that the control was not available or that the exercise did not succeed within its
+  clock, neither SHALL make a claim.
+- For each claim that another record stops, a gap SHALL name both records, both times and what
+  the other record states.
+- A record is current if no record of its shape in the same comparison is newer or makes it
+  count as older.
+- Quoin cannot know whether two spellings mean the same place. If a current record differs from
+  the record of a claim only in letter case, or in spaces at the ends, of the control id, the
+  service, the environment or the subject id, the entry of the claim SHALL get a gap. The gap
+  SHALL name that record and both spellings, and SHALL say to spell the name the same way in
+  every record. The claim stays.
+- The summary of the Markdown report SHALL NOT give an all-clear that the operational evidence
+  does not support. For each current record whose entry has counterevidence or a gap, a declared
+  gap included, the attention items SHALL have one line. It names the control, the subject, the
+  service, the environment and the record, gives the number of each, and points to the
+  operational section. The items of records with counterevidence SHALL come before those of
+  records with gaps only. This does not depend on the renderer of that section.
+- For each readable repository, the Markdown portfolio SHALL state the number of operational
+  records, of claims, and of current records with counterevidence or a gap, or that there is no
+  operational record. It SHALL NOT add these numbers up over repositories.
+- If the subject of a record is empty, or its time cannot be read, the record SHALL make no
+  claim and have no effect on another record, and a gap SHALL name the record. Intake and the
+  reader of the store refuse such a record, so only a caller of the library can pass one.
+- The report has no period and no evaluation time, so Quoin SHALL NOT check the age of an
+  observation or whether its time is in the future. An old observation keeps its dated claim,
+  and the reader sees the date.
 - If the record would make a claim with confirmed raw evidence, a gap SHALL say that no claim
-  is made about the control. A record that makes no claim in any case, such as one with the
-  status `unknown` or `unavailable`, SHALL NOT get this gap.
+  is made about the control, with the time, the subject, the service and the environment. A
+  record that makes no claim in any case, such as one with the status `unknown` or
+  `unavailable`, SHALL NOT get this gap.
 - For each file without that digest, a gap SHALL name the record, the file and the digest in
   the record, or `none` if the record holds none. It SHALL give the reason in plain words,
   and SHALL say in a few words what the user can do. A file that the record names twice
@@ -134,16 +210,30 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
-| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim. | Test |
+| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim, and AC-18 to AC-28 and AC-31 which record makes it and how it is dated. | Test |
 | FR-060-AC-9 | The shared operational evidence projection and its library views contain no aggregate trust, confidence, or quality score. | Test |
 | FR-060-AC-10 | The shared operational evidence projection is deterministic across equivalent inputs. Its library Markdown and JSON views carry the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
-| FR-060-AC-12 | A version-2 record whose only raw-evidence file has the record's `source.digest`, sha256 or sha512, keeps its claim, and the report adds no gap. | Test |
+| FR-060-AC-12 | A version-2 record whose only raw-evidence file has the record's `source.digest`, sha256 or sha512, keeps its claim if there is no later record of the same control, and the report adds no gap. | Test |
 | FR-060-AC-13 | After a change of the only raw-evidence file of a record, its deletion, or a record digest of 64 zeros, the report makes no claim from the record. A gap names the record, the file, the digest in the record and the digest of the file, or `none` for an absent file. This holds for the repository report and the portfolio, and in Markdown and JSON where they show operational entries. | Test |
 | FR-060-AC-14 | A record without a digest, a record with several raw-evidence files of which one lacks the digest, a file outside the evidence store, a file that exists and cannot be read, a directory at the path of the file, and a record that names no raw evidence give no claim, and a gap states the reason. The report is still built, and no gap contains the path of the repository on the host. | Test |
-| FR-060-AC-15 | Unconfirmed raw evidence removes no counterevidence, declared gap or unknown state, and the other records of the report keep their claims. | Test |
+| FR-060-AC-15 | Unconfirmed raw evidence removes no counterevidence, declared gap or unknown state, and the records of other subjects keep their claims. | Test |
 | FR-060-AC-16 | A record that names several raw-evidence files keeps its claim when every file has the record's digest: the same path twice, or a file and its exact copy. If one file differs, the record gives no claim, and only that file gets a gap. | Test |
 | FR-060-AC-17 | For a readable file of a record without a digest, and for a file that differs in a record with several files, the gap advises only to import the evidence again from its source system, as a version-2 record with one raw-evidence file. The operational entry does not contain the digest that the kept file has now. | Test |
+| FR-060-AC-18 | A claim names the control, the time, the subject, the service and the environment. An observation of 2021 that no later record follows keeps its claim with that date. No claim, evidence, counterevidence or gap that Quoin derives says that a control is available, unavailable or unknown now. | Test |
+| FR-060-AC-19 | Of two sensors that share the control and the service, one stopped: the other keeps its claim, and the claim and the counterevidence name their sensor. A record of another service has no effect either. | Test |
+| FR-060-AC-20 | A capability that was observed available makes no claim after a later record says `unavailable`, `unknown` or `not_applicable`, also if the raw evidence of the later record is changed or deleted, and after a later `available` record whose raw evidence is not confirmed. A gap names both records and both times, and says so if the raw evidence of the later record is not confirmed. | Test |
+| FR-060-AC-21 | After available, stopped and available again, only the newest record makes a claim. The oldest one gives its observation with the time as history and names the newest one. Times are compared as instants, also with different offsets. | Test |
+| FR-060-AC-22 | Two capability records of the same time, `available` and `unavailable`, make no claim, and a gap names both. Two records of the same time that agree keep their claims. | Test |
+| FR-060-AC-23 | A successful exercise keeps its claim beside a later available capability. A later failed exercise, or a capability of the same or a later time that is not available, stops it. A failed exercise does not stop the claim of a capability. | Test |
+| FR-060-AC-24 | A record with an empty subject or a time that cannot be read makes no claim, and a gap names the record. | Test |
+| FR-060-AC-25 | After production was observed unavailable, a later available record of staging makes a claim for staging only. Production has no claim and keeps its counterevidence. A later unavailable record of staging does not stop the claim of production. | Test |
+| FR-060-AC-26 | Exercises are ordered by `completed_at`. An `unavailable` capability that was observed after the exercise was completed stops its claim, also if the exercise was recorded later. A newer failed exercise stops the claim of an older successful one that was recorded later, and an old failed exercise that was recorded late does not stop a newer success. Two exercises that were completed at the same time and disagree make no claim. AC-31 says when a record with an `open` clock gives way to another one of the same `completed_at`. | Test |
+| FR-060-AC-27 | A rollback and a kill switch with the same control id, service, environment and subject have no effect on each other. | Test |
+| FR-060-AC-28 | If a current record spells the environment `Production`, or `production` with a space at the end, the claim about `production` stays, and its entry gets a gap that names that record and both spellings. | Test |
+| FR-060-AC-29 | The Markdown report has one attention item for each current record with counterevidence or a gap: changed or deleted raw evidence, an outage, an unknown state, a failed exercise. It says "No factual attention items." when each current record makes its claim without a gap, also if an older record of the same control was unavailable. The items with counterevidence come first. A caller-supplied operational renderer gets the same items. | Test |
+| FR-060-AC-30 | The Markdown portfolio states for each readable repository the number of operational records, claims, and current records with counterevidence or a gap. For a repository without operational records it says that there is none. | Test |
+| FR-060-AC-31 | For an exercise with an `open` clock and a later observed record of the same `completed_at`, each combination of the two outcomes, the clock of the later record, and the same or another start or deadline gives the current records, the claim and the attention items of the table above. A failed, partial or aborted exercise never gives way to a success. A record that was not observed later does not end the clock. | Test |
 
 ## Constraints
 

@@ -16,7 +16,8 @@
 //! | `github-release-operational.ts` | [`github_release`] |
 //!
 //! [`integrity`] has no retained counterpart: it compares a record with its raw
-//! evidence before the report makes a claim (FR-060).
+//! evidence before the report makes a claim (FR-060). `observation` has none
+//! either: it compares a record with the other records of the same control.
 //!
 //! # One file, nine modules
 //!
@@ -33,6 +34,7 @@ pub mod github_release;
 pub mod intake;
 pub mod integrity;
 pub mod lock;
+mod observation;
 pub mod paths;
 pub mod read;
 pub mod record;
