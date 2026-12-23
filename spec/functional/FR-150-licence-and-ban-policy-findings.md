@@ -87,9 +87,14 @@ the entry states one. The severity word is the adapter's own and is not mapped t
 (FR-034-CON-2). The finding path is the component purl; for a component with no purl it is `<name>@<version>` (or
 `<name>`), which the join lists as unmatched with the reason `no purl` and which no ban entry can match.
 
+A component with neither purl nor name has no identity, so no ban entry can match it and nobody can say what it is.
+It receives one `component-unidentified` finding (severity word `unknown`, message
+`the component has neither a purl nor a name`) whatever licence it declares, and its licence finding as any other
+component. The path of both is its place in the document, such as `components[2].components[0]`.
+
 ### What the scan records, so coverage is known
 
-`rulesEvaluated` is the number of components evaluated, so an SBOM listing nothing is vacuous under FR-034-AC-10.
+`rulesEvaluated` is the number of components evaluated, at every depth and with those without identity, so an SBOM listing nothing is vacuous under FR-034-AC-10.
 The scan also records an `evaluated` list: the FR-041 symbol (the purl, else `name@version`) of every component
 evaluated. This is an added optional field of the FR-034 `FindingRecord` (FR-034-AC-27). Without it a scan stores
 only counts, and the join could not tell a record the scan evaluated from one added after the scan or promoted
@@ -139,9 +144,11 @@ traceable to the policy that produced it.
 | FR-150-AC-12 | The fixtures for AC-1 are Syft output captured from the engineering-assurance FR-039 licence fixture (FR-039-AC-8: five entries, four with a licence) and checked in unedited, the test policy allowing one permissive id, denying the copyleft id, listing neither of the others and banning one purl; a case Syft cannot produce from it uses a minimal hand-written CycloneDX document, clearly marked as hand-written in its file. | Inspection |
 | FR-150-AC-13 | `--policy` given with `--adapter sbom`, `osv-scanner` or `cargo-deny` is refused with an error naming the adapter and records nothing. | Test |
 | FR-150-AC-14 | A component with one id in `allow` and one free-text name not in `allow` is `licence-unknown`; with one id in `allow` and one id in neither list, `licence-not-allowed`; with one id in `deny` and any other licence, `licence-denied`; each component has at most one licence finding. | Test |
-| FR-150-AC-15 | The recorded scan lists, in `evaluated`, the symbol of every component of the SBOM, and its ruleset holds the policy's entries. | Test |
+| FR-150-AC-15 | The recorded scan lists, in `evaluated`, the symbol of every component of the SBOM that has one, nested components included, and its ruleset holds the policy's entries. | Test |
 | FR-150-AC-16 | The message of a `licence-unknown` finding for an unlicensed component is `no licence declared`; of a `package-banned` finding is `banned by <entry purl>` with the entry's reason where it states one; of a licence finding the joined offending texts. | Test |
 | FR-150-AC-17 | A CycloneDX component whose only licence entry is unreadable is recorded `licence-unknown` with message `unreadable licence entry`, even where `allow` holds every other text; a component with an allowed id plus an unreadable entry is `licence-unknown` with the same message; a component with an unreadable entry plus an unlisted name `Foo` is `licence-unknown` with message `Foo, unreadable licence entry`. | Test |
+| FR-150-AC-18 | A denied and banned library nested in an allowed component, at any depth, yields the same `licence-denied` and `package-banned` findings as at top level. | Test |
+| FR-150-AC-19 | A component with neither purl nor name yields `component-unidentified` at its place, also when its licence is allowed, and `licence-denied` there when its licence is denied. It is counted in `rulesEvaluated` and not listed in `evaluated`. | Test |
 
 ## Constraints
 
