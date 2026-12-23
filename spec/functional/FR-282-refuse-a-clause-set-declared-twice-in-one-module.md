@@ -32,7 +32,7 @@ reads clause sets through it gives the same refusal.
 - The refusal SHALL apply to each function of `quoin-quire` that evaluates a clause set, lists the declared keys, reads the clause policies, compares two versions or returns the restricted sets.
 - When a function reads the complete installed module set, a repeated key in any module of that set SHALL refuse the call.
 - When two different modules declare one key, `quoin-quire` SHALL load both. The caller owns that refusal, because only the caller knows whether the key is used.
-- `quoin module install` SHALL refuse the module and leave the registry and the modules directory unchanged ([FR-137](./FR-137-detect-and-place-licensed-packs.md)).
+- `quoin module install` SHALL refuse the module and leave the registry and the modules directory unchanged, also when a version of the module is already installed ([FR-019](./FR-019-manage-plugin-registry.md), [FR-137](./FR-137-detect-and-place-licensed-packs.md)).
 - `quoin module list` SHALL show `"pack": null` and the refusal on the row of an installed module with a repeated key.
 - `quoin module list` SHALL list every other module as before.
 
@@ -43,10 +43,10 @@ reads clause sets through it gives the same refusal.
 | FR-282-AC-1 | For a module with two files of one key and different clauses, in either order of the manifest, each function named above returns `ClauseSetRepeated` with the module, the key and both files in the order of the manifest. | Test |
 | FR-282-AC-2 | Two files with equal content, and one file listed twice, return the same error. The message contains no clause text and no title. | Test |
 | FR-282-AC-3 | A repeated key in one module refuses the functions over an installed module set when another module is asked for. One key declared by two modules does not. | Test |
-| FR-282-AC-4 | `quoin module install` of such a module exits non-zero, names the key and both files, and changes neither the registry nor the modules directory. | Test |
+| FR-282-AC-4 | `quoin module install` of such a module exits non-zero, names the key and both files, and changes neither the registry nor the modules directory. This holds for a first install, for an installed module whose own source folder got the second file, and for one whose source folder is gone. | Test |
 | FR-282-AC-5 | When an installed module gets a second file with the same key, `quoin module list` exits zero, shows `"pack": null` with the refusal on that row, and lists the other modules with their verdict. | Test |
 
 ## Dependencies
 
-- **Upstream**: [FR-137](./FR-137-detect-and-place-licensed-packs.md); quire-rs FR-067 (clause sets).
+- **Upstream**: [FR-019](./FR-019-manage-plugin-registry.md) (a refused install changes nothing); [FR-137](./FR-137-detect-and-place-licensed-packs.md); quire-rs FR-067 (clause sets).
 - **Downstream**: the profile evaluation, clause discharge and crosswalks of Dossier read clause sets through `quoin-quire`.
