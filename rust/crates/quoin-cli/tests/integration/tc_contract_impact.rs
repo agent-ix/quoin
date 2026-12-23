@@ -1098,6 +1098,28 @@ fn deleted_symbol_trace_gap_keeps_its_base_site() {
     );
 }
 
+#[trace("FR-272-AC-11")]
+#[test]
+fn a_changed_test_is_no_trace_gap() {
+    let repo = repository();
+    let path = repo.path();
+    write(
+        path,
+        "tests/orders.rs",
+        "#[test]\nfn reads_an_order() { assert_eq!(1, 1); }\n",
+    );
+    let base = commit(path);
+    write(
+        path,
+        "tests/orders.rs",
+        "#[test]\nfn reads_an_order() { assert_eq!(2, 2); }\n",
+    );
+    let head = commit(path);
+    let args = ["--base", base.as_str(), "--head", head.as_str()];
+    let data = report(&run(path, "impact", &args), 0);
+    assert_eq!(data["gaps"].as_array().map(Vec::len), Some(0), "{data}");
+}
+
 /// `0` and `-0` are one JSON number, so rewriting a bound from one to the other
 /// changes no definition; a real change beside it is still reported.
 #[trace("FR-272-AC-1")]
