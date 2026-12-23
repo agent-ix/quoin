@@ -84,8 +84,7 @@ fn starts_word(name: &[u8], at: usize) -> bool {
     };
     before.is_ascii_digit() != here.is_ascii_digit()
         || here.is_ascii_uppercase()
-            && (before.is_ascii_lowercase()
-                || name.get(at + 1).is_some_and(u8::is_ascii_lowercase))
+            && (before.is_ascii_lowercase() || name.get(at + 1).is_some_and(u8::is_ascii_lowercase))
 }
 
 /// The uninspected tests of each suite, by symbol.

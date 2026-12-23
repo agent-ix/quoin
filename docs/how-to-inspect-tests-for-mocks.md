@@ -122,6 +122,10 @@ choose:
   it for that test, and the audit compares its name with the words of the
   criterion. It reports the test when they match.
 
+From v0.54.0, the audit also compares the words inside a name. `MockBrake::new()`
+and `mock_brake` both match a criterion about the brake. A plural is another word:
+`MockBrakes::new()` does not match "brake".
+
 Do not move the stand-in to a helper in another file. The message goes away, but
 the tests still depend on the stand-in, and Quoin no longer sees it.
 
@@ -155,7 +159,8 @@ to look for these:
 
 - **Other forms of a mock.** The search knows a call on a type whose name starts
   with `Mock`, `Fake`, `Stub` or `Spy`, such as `MockClock::new()`, and a call such
-  as `Policy.allow()` or `Check::success()`. It does not know `MagicMock()`,
+  as `Policy.allow()` or `Check::success()`. It does not know `BrakeMock::new()`,
+  whose type name does not start with one of these words, nor `MagicMock()`,
   `patch("press.stop")`, `MockPress(1)`, `jest.fn()`, `jest.mock("./press")` or
   `vi.mock("./press")`.
 - **Code in other files.** Set-up code, fixtures and helpers that a test uses from
