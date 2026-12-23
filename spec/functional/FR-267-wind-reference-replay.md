@@ -71,8 +71,8 @@ the tool that produced it.
   the actors with a role of a cited approval and the actors of the cited
   memberships. A grant may remain as standing access when it began before the
   first cited approval, a membership of its group is in a current full export,
-  and no person of the case is a member or the administrator of that group.
-  Attempts,
+  and the register shows each member and the administrator of that group to be
+  of the operator of the site and no person of the case. Attempts,
   recorded denials and executions come from their own events. The replay
   keeps potential destinations and observed recipients separate. For each
   case `audit_requests` entry, join the expected decision ID and equipment
