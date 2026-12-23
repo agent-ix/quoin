@@ -494,6 +494,7 @@ fn scan(evaluated: Option<Vec<String>>) -> FindingRecord {
         rules_evaluated: Some(1),
         findings: vec![Finding::new("licence-unknown")],
         evaluated,
+        notes: Vec::new(),
         security_test: None,
     }
 }

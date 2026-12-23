@@ -33,6 +33,7 @@ mod tc_nfr025_round_trip;
 mod tc_nfr029_self_contained_result;
 mod tc_osv_scanner;
 mod tc_plat_1791_lost_bindings;
+mod tc_scan_coverage;
 mod tc_scan_rows;
 mod tc_spdx_fixtures;
 mod tc_syft_cyclonedx;

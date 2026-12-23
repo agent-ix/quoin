@@ -49,6 +49,7 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 time = { workspace = true }
+toml = { workspace = true }
 uuid = { workspace = true }
 # Optional, and enabled by `quoin-schemas` through `quoin-core` rather than by
 # this crate: the derives are what let the schema generator read the boundary's TypeScript

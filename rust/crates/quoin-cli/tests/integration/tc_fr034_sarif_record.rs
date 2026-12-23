@@ -371,3 +371,43 @@ fn what_a_scan_report_says_beside_its_results_is_named_in_the_answer() {
     let quiet = Fixture::new().attempt("sarif", "semgrep 1.2.3", CLEAN_SARIF, &["--json"]);
     assert!(payload(&quiet).get("unrepresented").is_none());
 }
+
+/// The answer and the stored record say what the scan covered and what the
+/// report leaves open.
+#[trace("FR-034-AC-35", "FR-034-AC-36", "FR-034-AC-37")]
+#[test]
+fn a_recorded_scan_says_what_it_covered_and_what_stays_open() {
+    let fixture = Fixture::new();
+    let bare = r#"{"runs":[{"tool":{"driver":{"name":"semgrep"}},"results":[]}]}"#;
+    let answer = payload(&fixture.attempt("sarif", "semgrep 1.2.3", bare, &["--json"]));
+    let note = answer["notes"][0].as_str().unwrap();
+    assert!(note.contains("does not say what was checked"), "{note}");
+    assert_eq!(fixture.read_scan(&answer)["notes"], answer["notes"]);
+
+    let fixture = Fixture::new();
+    let shown = fixture.attempt("sarif", "semgrep 1.2.3", bare, &[]);
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert!(shown.contains(&format!("  note — {note}")), "{shown}");
+
+    let fixture = Fixture::new();
+    let lockfile = fixture.repo.path().join("Cargo.lock");
+    std::fs::write(
+        &lockfile,
+        "version = 4\n\n[[package]]\nname = \"itoa\"\nversion = \"1.0.19\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+    )
+    .unwrap();
+    let mut audit: Value = serde_json::from_str(AUDIT_REAL).unwrap();
+    audit["lockfile"]["dependency-count"] = json!(1);
+    let extra = ["--lockfile", lockfile.to_str().unwrap(), "--json"];
+    let tool = "cargo-audit 0.21.0";
+    let answer = payload(&fixture.attempt("cargo-audit", tool, &audit.to_string(), &extra));
+    let stored = fixture.read_scan(&answer);
+    assert_eq!(stored["evaluated"], json!(["itoa@1.0.19"]));
+    assert_eq!(stored.get("notes"), None);
+
+    let fixture = Fixture::new();
+    let output = fixture.attempt("sarif", "semgrep 1.2.3", bare, &extra);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--lockfile applies only"), "{stderr}");
+}

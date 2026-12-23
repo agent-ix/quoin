@@ -709,7 +709,10 @@ fn tc_fr278_a_failed_libfuzzer_run_is_a_crash_or_is_refused() {
         (log!("leak"), "ERROR: LeakSanitizer"),
     ] {
         let error = refused_log(log);
-        assert!(error.contains("do not match anomalyRefs"), "{said}: {error}");
+        assert!(
+            error.contains("do not match anomalyRefs"),
+            "{said}: {error}"
+        );
         let error = refused_log(&without(log, "Test unit written to"));
         assert!(error.contains(said), "{said}: {error}");
 
@@ -729,11 +732,24 @@ fn tc_fr278_a_failed_libfuzzer_run_is_a_crash_or_is_refused() {
     // Hand-written after the format of the sanitizers, on a run that ends
     // regularly.
     let row = "#8 INITED cov: 3 ft: 7 corp: 2/9b exec/s: 0 rss: 31Mb\n";
-    let end = "#90 DONE cov: 3 ft: 7 corp: 2/9b exec/s: 45 rss: 31Mb\nDone 90 runs in 2 second(s)\n";
+    let end =
+        "#90 DONE cov: 3 ft: 7 corp: 2/9b exec/s: 45 rss: 31Mb\nDone 90 runs in 2 second(s)\n";
     for (before, after, said) in [
-        ("parse.c:7:12: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'\n", "", "signed integer overflow"),
-        ("WARNING: ThreadSanitizer: data race (pid=7)\nSUMMARY: ThreadSanitizer: data race parse.c:7 in parse\n", "", "data race"),
-        ("", "==7==ERROR: LeakSanitizer: detected memory leaks\nSUMMARY: AddressSanitizer: 8 byte(s) leaked in 1 allocation(s).\n", "detected memory leaks"),
+        (
+            "parse.c:7:12: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'\n",
+            "",
+            "signed integer overflow",
+        ),
+        (
+            "WARNING: ThreadSanitizer: data race (pid=7)\nSUMMARY: ThreadSanitizer: data race parse.c:7 in parse\n",
+            "",
+            "data race",
+        ),
+        (
+            "",
+            "==7==ERROR: LeakSanitizer: detected memory leaks\nSUMMARY: AddressSanitizer: 8 byte(s) leaked in 1 allocation(s).\n",
+            "detected memory leaks",
+        ),
     ] {
         let error = refused_log(&format!("{row}{before}{end}{after}"));
         assert!(error.contains(said), "{said}: {error}");
@@ -818,4 +834,27 @@ fn tc_fr278_afl_hangs_are_a_finding() {
         );
         assert!(error.contains(said), "{said}: {error}");
     }
+}
+
+/// Hand-written after the format of libFuzzer.
+#[trace("FR-278-AC-11")]
+#[test]
+fn tc_fr278_a_libfuzzer_run_without_an_execution_is_refused() {
+    let run = |count: u32| {
+        format!(
+            "INFO: Seed: 7\n#{count} INITED cov: 1 ft: 1\n#{count} DONE cov: 1 ft: 1\nDone {count} runs in 0 second(s)\n"
+        )
+    };
+    let error = refused_log(&run(0));
+    assert!(error.contains("run 1 states 0 executions"), "{error}");
+    let error = refused_log(&format!("{}{}", run(1), run(0)));
+    assert!(error.contains("run 2 states 0 executions"), "{error}");
+    let response = request(
+        &repo(),
+        "SUITE-FUZZ",
+        "libfuzzer",
+        "libFuzzer 1.0.0",
+        &campaign("libfuzzer", &run(1), &[]).to_string(),
+    );
+    assert_eq!(response["findings"], json!([]));
 }
