@@ -78,8 +78,8 @@ pub(super) struct Event {
     pub(super) stated: Option<Stated>,
     /// What the monitor gets. Nothing here reads it.
     pub(super) observation: Value,
-    /// Equal for two events exactly when all their members are equal, times
-    /// compared as instants.
+    /// Equal for two events exactly when all their members are equal, times as they
+    /// are written.
     pub(super) identity: String,
 }
 
@@ -139,10 +139,10 @@ pub(super) fn read(
 }
 
 /// `schema` and `source` are the same in every event read, so they are left out.
+#[implements("FR-280-AC-68")]
 fn identity(number: u64, time: &Moment, stated: Option<&Stated>, observation: &str) -> String {
-    let instant = |moment: &Moment| moment.instant().unix_timestamp_nanos();
-    let window = stated.map(|stated| (instant(&stated.opened), stated.events, &stated.counts));
-    let members = format!("{number} {} {window:?} {observation}", instant(time));
+    let window = stated.map(|stated| (stated.opened.as_str(), stated.events, &stated.counts));
+    let members = format!("{number} {time} {window:?} {observation}");
     quoin_store::attachment::sha256_hex(members.as_bytes())
 }
 

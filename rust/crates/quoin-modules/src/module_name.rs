@@ -45,28 +45,7 @@ pub fn locate_manifest(module_root: &Path) -> Result<PathBuf, ModulesError> {
 /// empty.
 pub fn read_module_name(module_root: &Path) -> Result<ModuleName, ModulesError> {
     let path = locate_manifest(module_root)?;
-    let meta = fs::metadata(&path).map_err(|e| ModulesError::ManifestUnreadable {
-        path: path.clone(),
-        detail: e.to_string(),
-    })?;
-    if meta.len() > MAX_MODULE_MANIFEST_BYTES {
-        return Err(ModulesError::ManifestUnreadable {
-            path,
-            detail: format!(
-                "manifest is {} bytes, over the {MAX_MODULE_MANIFEST_BYTES}-byte limit",
-                meta.len()
-            ),
-        });
-    }
-    let text = fs::read_to_string(&path).map_err(|e| ModulesError::ManifestUnreadable {
-        path: path.clone(),
-        detail: e.to_string(),
-    })?;
-    let document: serde_yaml_ng::Value =
-        serde_yaml_ng::from_str(&text).map_err(|e| ModulesError::ManifestUnreadable {
-            path: path.clone(),
-            detail: e.to_string(),
-        })?;
+    let document = read_manifest(&path)?;
     let name = document
         .get("name")
         .and_then(serde_yaml_ng::Value::as_str)
@@ -75,4 +54,25 @@ pub fn read_module_name(module_root: &Path) -> Result<ModuleName, ModulesError> 
     // A manifest naming `../elsewhere` would otherwise pick the directory a
     // module is materialized into. `ModuleName` is where that is refused.
     ModuleName::new(name).map_err(|_| ModulesError::ManifestHasNoName { path })
+}
+
+/// The parsed manifest at `path`, within [`MAX_MODULE_MANIFEST_BYTES`].
+///
+/// # Errors
+/// [`ModulesError::ManifestUnreadable`] when it is too large or cannot be read
+/// or parsed.
+pub(crate) fn read_manifest(path: &Path) -> Result<serde_yaml_ng::Value, ModulesError> {
+    let unreadable = |detail: String| ModulesError::ManifestUnreadable {
+        path: path.to_path_buf(),
+        detail,
+    };
+    let meta = fs::metadata(path).map_err(|e| unreadable(e.to_string()))?;
+    if meta.len() > MAX_MODULE_MANIFEST_BYTES {
+        return Err(unreadable(format!(
+            "manifest is {} bytes, over the {MAX_MODULE_MANIFEST_BYTES}-byte limit",
+            meta.len()
+        )));
+    }
+    let text = fs::read_to_string(path).map_err(|e| unreadable(e.to_string()))?;
+    serde_yaml_ng::from_str(&text).map_err(|e| unreadable(e.to_string()))
 }

@@ -177,12 +177,12 @@ fn tc_452_660_a_second_module_claiming_an_installed_package_is_refused_naming_bo
     assert_eq!(installed(&home), vec!["alpha-module".to_owned()]);
 }
 
-/// A re-install refused by the contract restores the version that was there.
+/// A re-install refused by the contract leaves the version that was there.
 ///
 /// Provenance: agent-ix/quoin#452
 #[trace("FR-070-AC-3")]
 #[test]
-fn tc_452_661_a_rejected_reinstall_restores_the_installed_version() {
+fn tc_452_661_a_rejected_reinstall_keeps_the_installed_version() {
     let (dir, home) = scratch();
     let good = module_copy(dir.path(), "stable", "");
     install(&home, &good).ok();

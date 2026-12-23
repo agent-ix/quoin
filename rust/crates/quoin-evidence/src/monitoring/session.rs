@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use agent_ix_flow_monitor::Watches;
 use ix_trace_rs::implements;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,6 +18,7 @@ use super::document::{Counts, GapRange, Gaps, Violation, Violations};
 use super::event::{self, Event, Kind, Refusal, Stated};
 use super::moment::{Moment, Period};
 use super::subject::Record;
+use super::taken::{Followed, Span, Taken, Watched};
 use super::{LARGEST, LISTED, Reason, SessionOutcome};
 
 /// The limits of FR-280 that the session itself applies.
@@ -91,6 +93,8 @@ pub struct DifferingKind {
 pub struct Plan {
     /// What the events state, and which of them the rule is about.
     pub record: Record,
+    /// Which of the subject events the rule has to check.
+    pub watches: Watches,
     /// The one source whose events are read.
     pub source: String,
     /// The period asked for.
@@ -218,6 +222,9 @@ pub struct Findings {
     pub limits: Vec<LimitNote>,
     /// The kinds that a window close counts otherwise, in the order of the record.
     pub differing: Vec<DifferingKind>,
+    /// Which lines the session took, where it stands among others and what its rule
+    /// had to check.
+    pub followed: Followed,
 }
 
 /// The close of a window that has been received.
@@ -225,6 +232,18 @@ pub struct Findings {
 struct Closed {
     number: u64,
     time: Moment,
+}
+
+/// An event received since the last window close.
+#[derive(Debug)]
+struct Open {
+    number: u64,
+    kind: Kind,
+    time: Moment,
+    /// Whether the rule has to check it.
+    is_watched: bool,
+    /// Whether it states no category where it has to state one.
+    is_unclassified: bool,
 }
 
 /// Where a session is in its stream.
@@ -243,6 +262,7 @@ pub struct Session<'c> {
     contracts: &'c Contracts,
     plan: Plan,
     lines: u64,
+    taken: Taken,
     stage: Stage,
     rule_changed: bool,
     reasons: BTreeSet<Reason>,
@@ -254,16 +274,21 @@ pub struct Session<'c> {
     /// The time of the last event received, and whether it is a window close.
     last: Option<(Moment, bool)>,
     /// The events received since the last window close.
-    open: Vec<(u64, Kind)>,
+    open: Vec<Open>,
     /// Their newest observations.
     observations: VecDeque<Value>,
     /// Numbers of conflicting events above the last window close.
     conflicts: Vec<u64>,
     first_opened: Option<Moment>,
+    /// The first number of the session, from its first window close on.
+    first_number: Option<u64>,
     previous: Option<Closed>,
+    /// Whether the last line was a window close that was received.
+    is_at_close: bool,
     windows: u64,
     events: Counts,
     subjects: Counts,
+    watched: Watched,
     gaps: Gaps,
     violations: Violations,
     /// Whether every window so far is covered, and until when.
@@ -284,6 +309,7 @@ impl<'c> Session<'c> {
             },
             plan,
             lines: 0,
+            taken: Taken::default(),
             rule_changed: false,
             reasons: BTreeSet::new(),
             limits: BTreeMap::new(),
@@ -294,10 +320,13 @@ impl<'c> Session<'c> {
             observations: VecDeque::new(),
             conflicts: Vec::new(),
             first_opened: None,
+            first_number: None,
             previous: None,
+            is_at_close: false,
             windows: 0,
             events: Counts::default(),
             subjects: Counts::default(),
+            watched: Watched::default(),
             gaps: Gaps::default(),
             violations: Violations::default(),
             unbroken: true,
@@ -308,13 +337,21 @@ impl<'c> Session<'c> {
     /// Take the next line. `judge` is asked for each window that FR-061 lets the
     /// rule run on, when its close arrives, and for no other. A line after the
     /// end of the session changes nothing.
-    #[implements("FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-15")]
+    #[implements(
+        "FR-280-AC-10",
+        "FR-280-AC-11",
+        "FR-280-AC-15",
+        "FR-280-AC-41",
+        "FR-280-AC-42"
+    )]
     pub fn line(
         &mut self,
         line: Line<'_>,
         judge: &mut dyn FnMut(&Window<'_>) -> Judgement,
     ) -> Step {
         let mut step = Step::default();
+        // A line after the end is not the close that ended the session.
+        self.is_at_close = false;
         if self.stage == Stage::Ended {
             return step;
         }
@@ -336,6 +373,12 @@ impl<'c> Session<'c> {
                 self.stage = Stage::Running;
             }
             return step;
+        }
+        match line {
+            Line::Bytes(bytes) if bytes.len() <= self.plan.limits.line_bytes => {
+                self.taken.line(bytes);
+            }
+            Line::Bytes(_) | Line::TooLong => self.taken.too_long(self.plan.limits.line_bytes),
         }
         match read {
             Ok(event) => self.take(event, judge, &mut step),
@@ -376,52 +419,95 @@ impl<'c> Session<'c> {
         "FR-280-AC-9",
         "FR-280-AC-32"
     )]
-    pub fn finish(mut self, ended: &Moment) -> Findings {
+    pub fn finish(self, ended: &Moment) -> Findings {
+        self.findings(self.period(ended), false)
+    }
+
+    /// The session as if it had been asked to end at the window close that was
+    /// just received, when it has found a violation by then. `None` after any other
+    /// line. The session goes on.
+    #[must_use]
+    #[implements("FR-280-AC-60")]
+    pub fn unfinished(&self) -> Option<Findings> {
+        let close = self.previous.as_ref().filter(|_| self.is_at_close)?;
+        if self.violations.count == 0 {
+            return None;
+        }
+        let asked = self.plan.asked.as_ref().map(|asked| &asked.start);
+        let start = asked.or(self.first_opened.as_ref())?.clone();
+        let end = start.clone().later(close.time.clone());
+        Some(self.findings(Period { start, end }, true))
+    }
+
+    fn findings(&self, period: Period, is_unfinished: bool) -> Findings {
+        let mut reasons = self.reasons.clone();
         if self.previous.is_none() {
-            self.reasons.insert(Reason::NoWindow);
+            reasons.insert(Reason::NoWindow);
         }
         if matches!(self.last, Some((_, false))) {
-            self.reasons.insert(Reason::StreamCut);
+            reasons.insert(Reason::StreamCut);
         }
-        let period = self.period(ended);
         let mut covered_until = period.start.clone();
         if let (Some(opened), Some(last)) = (&self.first_opened, &self.previous) {
             if *opened > period.start || last.time < period.end {
-                self.reasons.insert(Reason::StreamCut);
+                reasons.insert(Reason::StreamCut);
             }
             if let Some(covered) = &self.covered
                 && *opened <= period.start
                 && *covered >= period.start
             {
-                covered_until = covered.clone();
+                covered_until.clone_from(covered);
             }
         }
         if self.gaps.count > 0 {
-            self.reasons.insert(Reason::SequenceGap);
+            reasons.insert(Reason::SequenceGap);
         }
         let outcome = if self.violations.count > 0 {
-            self.reasons.insert(Reason::RuleViolated);
+            reasons.insert(Reason::RuleViolated);
             SessionOutcome::Violation
-        } else if !self.reasons.is_empty() {
+        } else if !reasons.is_empty() {
             SessionOutcome::Incomplete
         } else if self.subjects == Counts::default() {
-            self.reasons.insert(Reason::NoSubjectEvent);
+            reasons.insert(Reason::NoSubjectEvent);
             SessionOutcome::NothingObserved
         } else {
             SessionOutcome::Pass
         };
         Findings {
             outcome,
-            reasons: self.reasons,
+            reasons,
             period,
             covered_until,
             windows: self.windows,
             events: self.events,
             subjects: self.subjects,
-            gaps: self.gaps,
-            violations: self.violations,
-            limits: self.limits.into_values().collect(),
-            differing: self.differing.into_values().collect(),
+            gaps: self.gaps.clone(),
+            violations: self.violations.clone(),
+            limits: self.limits.values().copied().collect(),
+            differing: self.differing.values().copied().collect(),
+            followed: self.followed(is_unfinished),
+        }
+    }
+
+    /// Where the session stands among others, and what its rule had to check.
+    #[implements("FR-280-AC-46", "FR-280-AC-48")]
+    fn followed(&self, is_unfinished: bool) -> Followed {
+        let span = self
+            .first_number
+            .zip(self.first_opened.as_ref())
+            .zip(self.previous.as_ref())
+            .map(|((first, opened), last)| Span {
+                first,
+                last: last.number,
+                opened: opened.clone(),
+                closed: last.time.clone(),
+            });
+        Followed {
+            record: self.plan.record.schema(),
+            span,
+            watched: self.watched.clone(),
+            lines: self.taken.lines(),
+            ended: !is_unfinished,
         }
     }
 
@@ -466,6 +552,7 @@ impl<'c> Session<'c> {
                 last: event.number - 1,
             });
         }
+        let open = self.opened(&event);
         self.received.push((event.number, event.identity));
         self.last = Some((event.time.clone(), event.stated.is_some()));
         self.observations.push_back(event.observation);
@@ -474,7 +561,7 @@ impl<'c> Session<'c> {
             self.observations.pop_front();
         }
         let Some(stated) = event.stated else {
-            self.open.push((event.number, event.kind));
+            self.open.push(open);
             return;
         };
         step.violation = self.close(event.number, &event.time, &stated, judge);
@@ -488,9 +575,25 @@ impl<'c> Session<'c> {
             number: event.number,
             time: event.time,
         });
+        self.is_at_close = true;
         self.open.clear();
         self.observations.clear();
         self.conflicts.clear();
+    }
+
+    /// What is kept of an event until its window is closed.
+    fn opened(&self, event: &Event) -> Open {
+        let is_subject = matches!(event.kind, Kind::Subject(_));
+        let stated = self.plan.record.categories(&event.observation);
+        let is_unclassified = is_subject && stated.is_none();
+        let is_watched = is_subject && self.plan.watches.is_watched(&stated.unwrap_or_default());
+        Open {
+            number: event.number,
+            kind: event.kind,
+            time: event.time.clone(),
+            is_watched,
+            is_unclassified,
+        }
     }
 
     /// An event whose number is not above the newest one: the same event again,
@@ -512,7 +615,7 @@ impl<'c> Session<'c> {
     }
 
     /// Judge the window that a close ends.
-    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34")]
+    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34", "FR-280-AC-68")]
     fn close(
         &mut self,
         number: u64,
@@ -529,6 +632,10 @@ impl<'c> Session<'c> {
         if self.first_opened.is_none() {
             self.first_opened = Some(stated.opened.clone());
             let first = self.received.first().map_or(number, |(number, _)| *number);
+            // An event before this window is of one whose close was lost. No window of
+            // this session has its number, so a session that ends before it is not
+            // followed: the loss is a hole, and no pause.
+            self.first_number = Some(start.unwrap_or(first));
             if let Some(start) = start.filter(|start| *start < first) {
                 self.gaps.put_first(GapRange {
                     first: start,
@@ -542,18 +649,24 @@ impl<'c> Session<'c> {
         let mut sound = start.is_some() && follows && stated.opened <= *time;
         let mut decided = false;
         let mut violation = None;
+        let (mut has_earlier, mut may_hold_earlier) = (false, false);
         if let Some(start) = start {
-            let outside = self.open.partition_point(|(number, _)| *number < start);
+            let outside = self.open.partition_point(|open| open.number < start);
             let (earlier, range) = self.open.split_at_checked(outside).unwrap_or_default();
             let seen = Counts::length(range.len());
             self.events.add(stated.events, seen);
             let whole = seen == stated.events;
+            let unclassified = range.iter().filter(|open| open.is_unclassified);
+            self.watched.unclassified += Counts::length(unclassified.count());
+            for open in range.iter().filter(|open| open.is_watched) {
+                self.watched.add(&open.time);
+            }
             // Each kind by itself: the totals can be equal when two kinds differ.
             let mut agrees = true;
             for (index, name) in self.plan.record.subjects() {
                 let of_kind = range
                     .iter()
-                    .filter(|(_, kind)| *kind == Kind::Subject(index));
+                    .filter(|open| open.kind == Kind::Subject(index));
                 let received = Counts::length(of_kind.count());
                 let stated = stated.counts.get(index).copied().unwrap_or_default();
                 self.subjects.add(stated, received);
@@ -575,24 +688,27 @@ impl<'c> Session<'c> {
                         });
                 }
             }
-            let began_earlier = earlier
-                .last()
-                .is_some_and(|(number, _)| number + 1 == start);
+            let began_earlier = earlier.last().is_some_and(|open| open.number + 1 == start);
+            has_earlier = !earlier.is_empty();
+            // One from before the window opened is of an earlier window.
+            may_hold_earlier = earlier.iter().any(|open| open.time >= stated.opened);
             let doubtful = self.conflicts.iter().any(|conflict| *conflict >= start);
-            // They are in no window. That is a mismatch of the stream, and no
-            // window is uncovered by it.
-            if !earlier.is_empty() {
-                self.reasons.insert(Reason::WindowMismatch);
+            // Also when the window is not run for another reason: each is named.
+            let is_too_large = self.is_over_limit(stated.events);
+            if is_too_large {
+                self.undecided(Some(Limit::WindowEvents), number);
             }
             sound &= !whole || agrees;
-            if whole && agrees && !began_earlier && !doubtful {
+            if whole && agrees && !began_earlier && !doubtful && !is_too_large {
                 (decided, violation) = self.judge(number, start, judge);
             }
         }
-        if !sound {
+        // An event in no range is a mismatch whichever window it is of.
+        if !sound || has_earlier {
             self.reasons.insert(Reason::WindowMismatch);
         }
-        self.unbroken &= sound && decided;
+        // One that may belong to this window leaves it uncovered.
+        self.unbroken &= sound && decided && !may_hold_earlier;
         if self.unbroken {
             self.covered = Some(time.clone());
         }
@@ -600,7 +716,7 @@ impl<'c> Session<'c> {
     }
 
     /// Have the rule run on the window from `start` to its close `sequence`, of
-    /// which every event was received. Returns whether the rule was decided.
+    /// which every event was received and is still held. Returns whether the rule was decided.
     fn judge(
         &mut self,
         sequence: u64,
@@ -611,10 +727,6 @@ impl<'c> Session<'c> {
             return (false, None);
         }
         let events = usize::try_from(sequence - start).unwrap_or(usize::MAX);
-        if events > self.plan.limits.window_events {
-            self.undecided(Some(Limit::WindowEvents), sequence);
-            return (false, None);
-        }
         let held = self.observations.len();
         let judgement = judge(&Window {
             sequence,
@@ -657,6 +769,11 @@ impl<'c> Session<'c> {
                 (false, None)
             }
         }
+    }
+
+    /// Whether a window with this number of events is too large to be run.
+    fn is_over_limit(&self, events: u64) -> bool {
+        usize::try_from(events).map_or(true, |events| events > self.plan.limits.window_events)
     }
 
     fn undecided(&mut self, limit: Option<Limit>, at: u64) {

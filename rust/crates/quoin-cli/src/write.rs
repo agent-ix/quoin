@@ -7,12 +7,11 @@ use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
+use quoin_cli_support::installed_modules::DEFAULT_MODULES;
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
 use crate::invocation;
-
-const DEFAULT_MODULES: &str = include_str!("../../../../default-modules.yaml");
 
 pub(crate) fn command() -> Command {
     Command::new("write")

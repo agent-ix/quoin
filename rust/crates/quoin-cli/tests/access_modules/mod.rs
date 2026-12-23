@@ -208,6 +208,212 @@ pub(super) fn staged(scratch: &Path, extra: &[Family]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Give the record types the closed contracts that the published modules have,
+/// and the permission an open frontmatter schema, which most published types
+/// have. The published modules themselves are left alone.
+pub(super) fn strict(roots: &[PathBuf]) {
+    if std::env::var_os("QUOIN_ACCESS_TEST_MODULE_ROOT").is_some() {
+        return;
+    }
+    for root in roots {
+        let path = root.join("manifest.yaml");
+        let text = fs::read_to_string(&path).expect("fixture manifest");
+        let mut manifest: Value = serde_json::from_str(&text).expect("fixture manifest JSON");
+        for object in manifest["object_types"]
+            .as_array_mut()
+            .expect("object types")
+        {
+            let kind = object["name"].as_str().expect("type name").to_owned();
+            // The published control type lists its one relation.
+            if kind == "control" {
+                object["allowed_links"] = json!({ "protects": ["*"] });
+            }
+            let Some((members, rules)) = contract(&kind) else {
+                continue;
+            };
+            let mut properties = json!({ "links": { "type": "array" }, "relations": {} });
+            let mut locators = json!({ "links": field("relationships") });
+            for member in members {
+                properties[*member] = json!({});
+                locators[*member] = field(member);
+            }
+            object["data_schema"] = json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": properties,
+                "allOf": rules,
+                "unevaluatedProperties": false,
+            });
+            object["body_extraction"] = json!({ "yield_pattern": { "match": locators } });
+            if matches!(kind.as_str(), "permission" | "role") {
+                object["allowed_links"] = json!({ "references": ["role"] });
+            }
+            if kind == "permission" {
+                object["frontmatter_schema_ref"] = json!("permission.json");
+                fs::write(root.join("permission.json"), open_permission().to_string())
+                    .expect("open frontmatter schema");
+            }
+        }
+        if !manifest["edge_types"]["grants"].is_null() {
+            for relation in ["references", "satisfies"] {
+                manifest["edge_types"][relation] =
+                    json!({ "description": relation, "category": "traceability" });
+            }
+        }
+        fs::write(path, manifest.to_string()).expect("closed fixture manifest");
+    }
+}
+
+/// The frontmatter keys of a published type, and what its data schema asks for.
+fn contract(kind: &str) -> Option<(&'static [&'static str], Value)> {
+    Some(match kind {
+        "grant" => (
+            &[
+                "tenant",
+                "decision",
+                "condition",
+                "validity_interval",
+                "revoked_at",
+            ],
+            json!([
+                in_body_or(&["links", "tenant", "decision", "validity_interval"]),
+                links(&json!([
+                    one("granted_to"),
+                    one("confers_permission"),
+                    some("applies_to_scope")
+                ])),
+            ]),
+        ),
+        "access_group" => (
+            &["tenant"],
+            json!([
+                { "required": ["links", "tenant"] },
+                links(&json!([one("owned_by_principal")])),
+            ]),
+        ),
+        "role_assignment" => (
+            &["validity_interval"],
+            json!([
+                { "required": ["validity_interval"] },
+                in_body_or(&["links"]),
+                links(&json!([one("assigned_principal"), one("assigned_role"), some("applies_to_scope")])),
+            ]),
+        ),
+        "delegation" => (
+            &[
+                "tenant",
+                "administrative_action",
+                "validity_interval",
+                "revoked_at",
+            ],
+            json!([
+                in_body_or(&[
+                    "links",
+                    "administrative_action",
+                    "tenant",
+                    "validity_interval"
+                ]),
+                links(&json!([
+                    one("delegated_from"),
+                    one("delegated_to"),
+                    some("applies_to_scope")
+                ])),
+            ]),
+        ),
+        "permission" => (&["tenant", "verb", "resource"], json!([{}])),
+        "principal" => (&["principal_kind", "affiliation"], json!([{}])),
+        "data_field" => (&["field_path"], json!([{ "required": ["field_path"] }])),
+        "field_mapping" => (&["kind", "operation"], json!([{ "required": ["kind"] }])),
+        "data_sink" => (
+            &[
+                "kind",
+                "processor",
+                "processor_agreement",
+                "region",
+                "purpose",
+                "audience_roles",
+            ],
+            json!([{ "required": ["kind", "processor_agreement"] }]),
+        ),
+        "class_reclassification" => (
+            &["status", "owner", "rationale", "evidence"],
+            json!([{ "required": ["status"] }]),
+        ),
+        "role" | "connection" | "part" => (&[], json!([{}])),
+        _ => return None,
+    })
+}
+
+/// The relations stand in a body table, or the frontmatter has these members.
+fn in_body_or(members: &[&str]) -> Value {
+    json!({ "oneOf": [{ "required": ["relations"] }, { "required": members }] })
+}
+
+fn links(rules: &Value) -> Value {
+    json!({ "properties": { "links": { "allOf": rules } } })
+}
+
+fn one(verb: &str) -> Value {
+    json!({ "contains": related(verb), "maxContains": 1 })
+}
+
+fn some(verb: &str) -> Value {
+    json!({ "contains": related(verb) })
+}
+
+fn related(verb: &str) -> Value {
+    json!({ "properties": { "type": { "const": verb } } })
+}
+
+fn open_permission() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": { "tenant": {}, "verb": {}, "resource": {}, "relationships": {} },
+        "required": ["verb"],
+        "unevaluatedProperties": {},
+        "anyOf": [
+            { "required": ["resource"] },
+            {
+                "required": ["relationships"],
+                "properties": { "relationships": { "contains": {
+                    "required": ["type"],
+                    "properties": { "type": { "const": "acts_on" } },
+                }}},
+            },
+        ],
+    })
+}
+
+/// Stage the module of a project that gives grants a key of its own.
+pub(super) fn own_key(scratch: &Path, key: &str) -> PathBuf {
+    let root = scratch.join("own-keys");
+    let manifest = json!({
+        "name": "own-keys",
+        "version": "1.0.0",
+        "traceability": {
+            "carried_fields": [{ "name": key, "key": key, "from": ["grant"] }],
+        },
+    });
+    fs::create_dir_all(&root).expect("project module root");
+    fs::write(root.join("manifest.yaml"), manifest.to_string()).expect("project manifest");
+    root
+}
+
+/// Stage the module of a project that defines a record type and a relation.
+pub(super) fn own_type(scratch: &Path, kind: &str, relation: &str) -> PathBuf {
+    let mut manifest = manifest("example/own-types", &[], &[kind], &Map::new());
+    manifest["edge_types"][relation] = json!({ "description": relation, "category": "structural" });
+    let root = scratch.join("own-types");
+    fs::create_dir_all(&root).expect("project module root");
+    fs::write(root.join("manifest.yaml"), manifest.to_string()).expect("project manifest");
+    root
+}
+
+fn field(key: &str) -> Value {
+    json!({ "from": "frontmatter_field", "path": [key], "required": false })
+}
+
 fn qualified(family: &Family) -> String {
     format!("{}:{}", family.package, family.name)
 }

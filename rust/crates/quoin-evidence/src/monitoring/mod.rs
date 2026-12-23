@@ -15,35 +15,46 @@ mod document;
 mod event;
 mod moment;
 mod report;
+mod series;
+mod series_report;
 mod session;
-mod state;
 mod stored;
 mod subject;
+mod taken;
 
+pub use agent_ix_flow_monitor::{Watches, watches, watches_line};
 pub(crate) use closing::STORE;
 pub use closing::{ClosedBy, Closing, Introduced, Listed, listed_sessions};
 pub use contracts::Contracts;
+pub(crate) use document::check_rules;
 pub use document::{
-    Counts, GapRange, Gaps, ResultRefusal, ResultSchema, Rule, SessionIdentity, SessionResult,
-    Violation, Violations, read_result,
+    Counts, GapRange, Gaps, ResultRefusal, Rule, SessionIdentity, SessionResult, Violation,
+    Violations, read_result,
 };
 pub use event::Refusal;
 pub use moment::{Moment, Period};
 pub use report::{
     MonitoringReport, MonitoringStop, SessionFault, SessionReport, ViolationReport,
-    ViolationStanding, coverage_words, judge_sessions, outcome_words,
+    ViolationStanding, coverage_words, judge_sessions, outcome_words, suite_series,
 };
+pub use series::{
+    Claim, Fault, Hole, HoleKind, Lack, NoPeriod, PeriodClaim, Received, RuleChange, RuleVersion,
+    Series, Standing, Stretch, Subject, WatchedBetween, lost, period_claim, series,
+};
+pub use series_report::{ClaimReport, RuleSince, SeriesReport};
 pub use session::{
     DifferingKind, End, Findings, Judgement, Limit, LimitNote, Limits, Line, Plan, Refused,
     Session, Step, Window,
 };
-pub use state::{Fault, Standing, SuiteState, collectable, suite_state};
 pub use stored::{
     OrphanDocument, SESSION_ADAPTER, SessionKey, StoredSession, StoredSessions,
-    is_bound_by_session, is_session_run, session_run, session_symbol, session_tool,
+    is_bound_by_session, is_session_run, is_support, session_run, session_symbol, session_tool,
 };
-pub(crate) use stored::{differing_member, document_says_violation, entry_says_violation};
+pub(crate) use stored::{
+    criterion_of, differing_member, document_says_violation, entry_says_violation, source_of,
+};
 pub use subject::{EventSchema, Record};
+pub use taken::{Followed, Lines, Span, Track, Watched};
 
 use serde::{Deserialize, Serialize};
 

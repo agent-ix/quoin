@@ -31,29 +31,32 @@ use serde_json::{Value, json};
 use crate::release_evidence;
 
 /// The raw evidence, and its digests as `sha256sum` and `sha512sum` print them.
-const RAW: &str = "{\"status\":\"running\"}\n";
-const RAW_SHA256: &str = "04a76f293f2f3f50ea77e3089903fefe616c084fb087c0d9b58b7e50f266ff18";
+pub(crate) const RAW: &str = "{\"status\":\"running\"}\n";
+pub(crate) const RAW_SHA256: &str =
+    "04a76f293f2f3f50ea77e3089903fefe616c084fb087c0d9b58b7e50f266ff18";
 const RAW_SHA512: &str = "2581439c7e24c9d09272865044077f4abafc3146f5ec4e47f49e4de77ee77ca6b2db9175f98f9e7871fe441f1a00f10fb310dfa6791c203a2bb287879019c0b7";
 /// The same file with one more line.
-const CHANGED: &str = "{\"status\":\"running\"}\n{\"status\":\"stopped\"}\n";
+pub(crate) const CHANGED: &str = "{\"status\":\"running\"}\n{\"status\":\"stopped\"}\n";
 const CHANGED_SHA256: &str = "2e83377f33df119873f291eca8d094acb09a6845d3f50e0da79f442bc36b5ba7";
 const ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-const PATH: &str = "raw_evidence/monitoring.json";
-const CLAIM: &str = "monitoring control sensor-watch is available for plant-service";
+pub(crate) const PATH: &str = "raw_evidence/monitoring.json";
+const CLAIM: &str = "monitoring control sensor-watch was observed available at \
+     2026-12-20T12:00:00Z for subject sensor-1 (service plant-service, environment production)";
 const SUPPORT: &str = "surface sensor console; coverage one sensor";
-const WITHHELD: &str =
-    "no claim is made about monitoring control sensor-watch: its raw evidence is not confirmed";
-const DECLARED_GAP: &str = "one sensor only";
+const EXERCISE_CLAIM: &str = "monitoring control sensor-watch was exercised successfully at \
+     2026-12-20T11:10:00Z for subject sensor-1 (service plant-service, environment production)";
+pub(crate) const DECLARED_GAP: &str = "one sensor only";
 /// What each gap tells the user to do.
-const TO_DO_CHANGED: &str = "restore the recorded file, or import the evidence again";
-const TO_DO_FILE: &str =
-    "make the recorded file readable under spec/evidence, or import the evidence again";
+const TO_DO_CHANGED: &str =
+    "restore the recorded file, or import the evidence again from its source system";
+const TO_DO_FILE: &str = "make the recorded file readable under spec/evidence, or import \
+     the evidence again from its source system";
 const TO_DO_IMPORT: &str = "import the evidence again from its source system, as a version 2 \
      record with one raw evidence file";
 
 /// A version-2 monitoring capability that names `paths` as raw evidence.
-fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
+pub(crate) fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
     json!({
         "schema_version": 2,
         "record_type": "operational_evidence",
@@ -102,7 +105,7 @@ fn monitoring(id: &str, status: &str, paths: &[&str], digest: &str) -> Value {
 }
 
 /// Turn `record` into a successful exercise of the same control.
-fn exercised(mut record: Value) -> Value {
+pub(crate) fn exercised(mut record: Value) -> Value {
     let object = record.as_object_mut().unwrap();
     object.remove("capability");
     object.insert("record_shape".to_owned(), json!("exercise"));
@@ -125,13 +128,13 @@ fn exercised(mut record: Value) -> Value {
     record
 }
 
-fn write(root: &Path, path: &str, text: &str) {
+pub(crate) fn write(root: &Path, path: &str, text: &str) {
     let target = root.join("spec/evidence").join(path);
     std::fs::create_dir_all(target.parent().unwrap()).expect("a writable store");
     std::fs::write(target, text).expect("a writable file");
 }
 
-fn store(root: &Path, record: &Value) {
+pub(crate) fn store(root: &Path, record: &Value) {
     let id = record["record_id"].as_str().expect("an identity");
     write(root, &format!("operational/{id}.json"), &record.to_string());
 }
@@ -188,6 +191,11 @@ fn entry(root: &Path) -> OperationalReportEntry {
     entry
 }
 
+/// The gap that stands in for `claim` of record `id`.
+pub(crate) fn withheld(id: &str, claim: &str) -> String {
+    format!("record {id} makes no claim that {claim}: its raw evidence is not confirmed")
+}
+
 /// Assert that the entry makes no claim and gives exactly these reasons.
 fn assert_withheld(entry: &OperationalReportEntry, reasons: &[String]) {
     assert_eq!(entry.claims, Vec::<String>::new());
@@ -196,7 +204,10 @@ fn assert_withheld(entry: &OperationalReportEntry, reasons: &[String]) {
         "the evidence still supports the claim: {:?}",
         entry.evidence
     );
-    let mut expected = vec![DECLARED_GAP.to_owned(), WITHHELD.to_owned()];
+    let mut expected = vec![
+        DECLARED_GAP.to_owned(),
+        withheld(entry.record_id.as_str(), CLAIM),
+    ];
     expected.extend(reasons.iter().cloned());
     assert_eq!(entry.gaps, expected);
 }
@@ -284,18 +295,15 @@ fn a_successful_exercise_needs_its_raw_evidence_too() {
     let record = exercised(monitoring("drill", "available", &[PATH], RAW_SHA256));
     let workspace = store_with(&record);
     let kept = entry(workspace.path());
-    assert_eq!(
-        kept.claims,
-        ["monitoring control sensor-watch was exercised successfully"]
-    );
+    assert_eq!(kept.claims, [EXERCISE_CLAIM]);
     let completed = "drill exercise completed 2026-12-20T11:10:00Z; clock not_applicable";
     assert_eq!(kept.evidence[0], completed);
 
     write(workspace.path(), PATH, CHANGED);
-    let withheld = entry(workspace.path());
-    assert_eq!(withheld.claims, Vec::<String>::new());
-    assert!(!withheld.evidence.iter().any(|line| line == completed));
-    assert_eq!(withheld.gaps[1], WITHHELD);
+    let changed = entry(workspace.path());
+    assert_eq!(changed.claims, Vec::<String>::new());
+    assert!(!changed.evidence.iter().any(|line| line == completed));
+    assert_eq!(changed.gaps[1], withheld("drill", EXERCISE_CLAIM));
 }
 
 /// The GitHub release producer writes version-1 records, which hold no digest.
@@ -316,10 +324,11 @@ fn the_records_of_the_github_release_producer_make_no_claim() {
         let id = entry.record_id.as_str();
         assert_eq!(entry.claims, Vec::<String>::new(), "{id}");
         assert_eq!(entry.evidence, Vec::<String>::new(), "{id}");
-        assert_eq!(
-            entry.gaps[1],
-            "no claim is made about release control quoin-npm-release: \
-             its raw evidence is not confirmed"
+        assert!(
+            entry.gaps[1].starts_with(&format!(
+                "record {id} makes no claim that release control quoin-npm-release was "
+            )) && entry.gaps[1].ends_with(": its raw evidence is not confirmed"),
+            "{entry:?}"
         );
         assert_eq!(entry.gaps.len(), 5, "one gap for each file: {entry:?}");
         for (gap, raw) in entry.gaps[2..].iter().zip(&entry.raw_evidence) {
@@ -525,7 +534,10 @@ fn unconfirmed_raw_evidence_leaves_the_rest_of_the_report() {
     let root = workspace.path();
     let gone = "raw_evidence/gone.json";
     for (id, status) in [("b-unknown", "unknown"), ("c-unavailable", "unavailable")] {
-        store(root, &monitoring(id, status, &[gone], RAW_SHA256));
+        // Another subject: a record of the same sensor would stop the claim.
+        let mut other = monitoring(id, status, &[gone], RAW_SHA256);
+        other["subject"]["id"] = json!(format!("sensor-{id}"));
+        store(root, &other);
     }
     let entries = entries(root);
     let [kept, unknown, unavailable] = entries.as_slice() else {
@@ -545,13 +557,18 @@ fn unconfirmed_raw_evidence_leaves_the_rest_of_the_report() {
         unknown.gaps,
         [
             DECLARED_GAP.to_owned(),
-            "capability state is unknown for sensor-watch".to_owned(),
+            "the state of monitoring control sensor-watch was unknown at 2026-12-20T12:00:00Z for \
+             subject sensor-b-unknown (service plant-service, environment production)"
+                .to_owned(),
             missing("b-unknown"),
         ]
     );
     assert_eq!(
         unavailable.counterevidence,
-        ["sensor-watch capability is unavailable"]
+        [
+            "monitoring control sensor-watch was observed unavailable at 2026-12-20T12:00:00Z for \
+             subject sensor-c-unavailable (service plant-service, environment production)"
+        ]
     );
     assert_eq!(
         unavailable.gaps,

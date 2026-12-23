@@ -26,7 +26,8 @@ pub(crate) enum Kind {
     },
 }
 
-/// One numbered event. `body` stands for every member that no session rule reads.
+/// One numbered event. `body` stands for its actor and item, and for the category of
+/// an access: see [`Event::category`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Event {
     pub(crate) seq: u64,
@@ -35,6 +36,25 @@ pub(crate) struct Event {
     pub(crate) body: u8,
     /// The offset, in hours, with which `time` is written. The instant is `time`.
     pub(crate) offset: u8,
+}
+
+/// What an access is about. The rule here watches health data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Category {
+    Health,
+    /// Nobody can tell.
+    None,
+    Other,
+}
+
+impl Event {
+    pub(crate) fn category(&self) -> Category {
+        match self.body % 3 {
+            0 => Category::Health,
+            1 => Category::None,
+            _ => Category::Other,
+        }
+    }
 }
 
 /// Why a consumer refuses a line. The rules treat all of them alike.
@@ -116,7 +136,7 @@ pub(crate) enum Reason {
 }
 
 /// A decision on the text of FR-280 that the owner of the rule took after this
-/// model was first written, and that the implementation does not follow yet.
+/// model was first written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Decided {
     /// An event in no range uncovers the window that closes after it.
@@ -143,6 +163,14 @@ pub(crate) struct Session {
     pub(crate) violations: Vec<(u64, u64)>,
     /// The closes of the windows on which the rule was run.
     pub(crate) runs: Vec<u64>,
+    /// The first number and the last close, with the first opening and the last time.
+    pub(crate) span: Option<((u64, u64), (i64, i64))>,
+    /// The accesses that the rule had to check, and those without a category.
+    pub(crate) watched: (u64, u64),
+    /// The earliest and the latest time of one that it had to check.
+    pub(crate) watched_between: Option<(i64, i64)>,
+    /// The lines that the session took.
+    pub(crate) lines: u64,
     /// The decisions that this session depends on.
     pub(crate) decided: BTreeSet<Decided>,
 }
@@ -167,6 +195,7 @@ pub(crate) fn session(input: &Input) -> Session {
 
     // "What the consumer counts as received"
     let mut joining = input.join;
+    let mut lines = 0;
     for line in &input.lines {
         if joining {
             joining = !matches!(
@@ -178,6 +207,7 @@ pub(crate) fn session(input: &Input) -> Session {
             );
             continue;
         }
+        lines += 1;
         let Line::Event(event) = line else {
             reasons.insert(Reason::EventRefused);
             continue;
@@ -234,13 +264,14 @@ pub(crate) fn session(input: &Input) -> Session {
         |close: &Close, seq: u64| close.from.is_some_and(|f| f <= seq && seq < close.seq);
 
     let mut gaps: Vec<(u64, u64)> = Vec::new();
+    let mut begins = None;
     if let (Some((&first, _)), Some((&last, _))) =
         (received.first_key_value(), received.last_key_value())
     {
-        let first = closes
-            .first()
-            .and_then(|close| close.from)
-            .map_or(first, |from| from.min(first));
+        let from = closes.first().and_then(|close| close.from);
+        // "The first number is that of the range of the first window"
+        begins = Some(from.unwrap_or(first));
+        let first = from.map_or(first, |from| from.min(first));
         let mut next = first;
         for &seq in received.keys() {
             if seq > next {
@@ -261,6 +292,8 @@ pub(crate) fn session(input: &Input) -> Session {
     let mut strayed: BTreeSet<u64> = BTreeSet::new();
     let mut events = (0, 0);
     let mut subjects = (0, 0);
+    let mut watched = (0, 0);
+    let mut watched_at: Vec<i64> = Vec::new();
     let mut changed = false;
     for (index, close) in closes.iter().enumerate() {
         let inside: Vec<&Event> = received
@@ -274,21 +307,35 @@ pub(crate) fn session(input: &Input) -> Session {
             events.1 += inside.len() as u64;
             subjects.0 += close.accesses;
             subjects.1 += accesses;
+            for access in inside.iter().filter(|e| e.kind == Kind::Access) {
+                match access.category() {
+                    Category::Health => {
+                        watched.0 += 1;
+                        watched_at.push(access.time);
+                    }
+                    Category::None => watched.1 += 1,
+                    Category::Other => {}
+                }
+            }
         }
         let previous = index.checked_sub(1).and_then(|at| closes.get(at));
         let follows = previous.is_none_or(|previous| {
             close.from == Some(previous.seq + 1) && close.opened == previous.time
         });
-        // An event since the close before, and before the range, is in no range.
+        // An event since the close before, and before the range, is in no range. It
+        // may belong to this window when it is not from before the window opened.
         let before = previous.map_or(0, |previous| previous.seq);
-        let stray = close.from.is_some_and(|from| {
-            received
+        if let Some(from) = close.from {
+            let stray: Vec<_> = received
                 .range(before + 1..from)
-                .any(|(_, event)| is_plain(event))
-        });
-        if stray {
-            reasons.insert(Reason::WindowMismatch);
-            strayed.insert(close.seq);
+                .filter(|(_, event)| is_plain(event))
+                .collect();
+            if !stray.is_empty() {
+                reasons.insert(Reason::WindowMismatch);
+            }
+            if stray.iter().any(|(_, event)| event.time >= close.opened) {
+                strayed.insert(close.seq);
+            }
         }
         if close.from.is_none()
             || (whole && accesses != close.accesses)
@@ -402,6 +449,18 @@ pub(crate) fn session(input: &Input) -> Session {
         gaps,
         violations,
         runs,
+        span: closes
+            .first()
+            .zip(closes.last())
+            .zip(begins)
+            .map(|((first, last), begins)| ((begins, last.seq), (first.opened, last.time))),
+        watched,
+        watched_between: watched_at
+            .iter()
+            .min()
+            .copied()
+            .zip(watched_at.iter().max().copied()),
+        lines,
         decided,
     }
 }
@@ -415,10 +474,37 @@ pub(crate) enum Files {
     NoDocument,
     /// Both are there and at least one breaks a rule.
     Damaged,
-    /// The run cannot be read, so nothing in it says which criterion it is about.
+    /// The run names another criterion than the document.
+    OtherCriterion,
+    /// The run cannot be read.
     RunUnreadable,
     /// The document is there and the run is not.
     NoRun,
+}
+
+/// What only version 2 of the document says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Track {
+    /// The first number and the last window close. The first window opened when the
+    /// period began, and the last one closed when it ended. None when it received lines
+    /// and no window close. Its period is then the one that was asked for, or the instant
+    /// at which it ended.
+    pub(crate) numbers: Option<(u64, u64)>,
+    /// Whether the rule had something to check.
+    pub(crate) watched: bool,
+    /// The rule file that this one replaces, as a person said.
+    pub(crate) replaces: Option<u8>,
+    /// The close of its first window was lost.
+    pub(crate) lost: Option<LostClose>,
+}
+
+/// Missing numbers below the first number of a session, as its document states them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LostClose {
+    /// How many are below the first number.
+    pub(crate) below: u64,
+    /// The gap goes on into the window, as when the event after the close is lost too.
+    pub(crate) goes_on: bool,
 }
 
 /// One recorded session of a suite.
@@ -434,6 +520,94 @@ pub(crate) struct Record {
     pub(crate) source: u8,
     /// Which rule file it was judged with: its digest. Only the document says it.
     pub(crate) rule: u8,
+    /// None for a document of version 1.
+    pub(crate) track: Option<Track>,
+}
+
+impl Record {
+    fn is_violation(&self) -> bool {
+        self.outcome == Outcome::Violation
+    }
+
+    fn has_document(&self) -> bool {
+        self.files != Files::NoDocument
+    }
+
+    /// "A session supports its criterion"
+    pub(crate) fn supports(&self) -> bool {
+        self.outcome == Outcome::Pass && self.track.is_some_and(|track| track.watched)
+    }
+
+    /// The criteria that its run and its document name. Version 1 names none.
+    fn names(&self) -> Vec<u8> {
+        match (self.files, self.track) {
+            (Files::RunUnreadable, None) => vec![],
+            (Files::OtherCriterion, _) => vec![self.criterion, 1 - self.criterion],
+            _ => vec![self.criterion],
+        }
+    }
+
+    /// Whether nothing leaves open which criterion it is about. In version 1 only the
+    /// run says it, and only a pass hides nothing when that is wrong.
+    fn is_confirmed(&self) -> bool {
+        self.files == Files::Sound && (self.track.is_some() || self.outcome == Outcome::Pass)
+    }
+
+    /// The first number and the last window close, when it says them. "A session that is
+    /// not accepted does not say its numbers either"
+    fn numbers(&self) -> Option<(u64, u64)> {
+        let track = self.track.filter(|_| self.files == Files::Sound);
+        track.and_then(|track| track.numbers)
+    }
+
+    /// "A beginning whose document states a missing number below its first number":
+    /// the numbers from the first missing one to the one before its first number.
+    fn lost_before(&self) -> Option<(u64, u64)> {
+        let first = self.numbers()?.0;
+        let lost = self.track?.lost?;
+        Some((first - lost.below, first - 1))
+    }
+
+    /// "S follows P"
+    fn follows(&self, before: &Self) -> bool {
+        let (Some(own), Some(other)) = (self.numbers(), before.numbers()) else {
+            return false;
+        };
+        let number = own.0 - 1;
+        let (opened, closed) = before.period;
+        if number == other.1 {
+            self.period.0 >= closed
+        } else {
+            let has_it = other.0 <= number && number < other.1;
+            has_it && opened <= self.period.0 && self.period.0 < closed
+        }
+    }
+
+    /// Whether it comes before `later`, which says its numbers, or can have received
+    /// events from before it.
+    fn is_before(&self, later: &Self) -> bool {
+        let has_lower_number = || {
+            let both = self.numbers().zip(later.numbers());
+            both.is_some_and(|(own, other)| own.0 < other.0)
+        };
+        let (start, end) = self.period;
+        let has_no_window = self.track.is_some_and(|track| track.numbers.is_none());
+        let is_after = start < end && start >= later.period.1;
+        !self.has_document()
+            || start < later.period.0
+            || has_lower_number()
+            || has_no_window && !is_after
+    }
+
+    /// "A statement covers an earlier session"
+    fn covers(&self, earlier: &Self) -> bool {
+        let states = self
+            .track
+            .is_some_and(|track| track.replaces == Some(earlier.rule));
+        self.has_document()
+            && self.recorded > earlier.recorded
+            && (self.rule == earlier.rule || states)
+    }
 }
 
 /// How a suite comes to be named in the bindings of a criterion.
@@ -449,62 +623,201 @@ pub(crate) enum Fault {
     OpenViolation,
     NotAccepted,
     BindingDoesNotCount,
+    OtherSubject,
+    RuleNotStated,
+    /// The last four of the table: they have one finding.
     NewestIsNoPass,
-    /// Its sessions have more than one source or rule. The text gives this no
-    /// place in the order.
-    Mixed,
 }
 
 /// Whether the audit stops, because a violation could be missed.
 pub(crate) fn stops(suites: &[Vec<Record>]) -> bool {
-    let legible = |record: &Record| record.files != Files::RunUnreadable;
     suites.iter().any(|suite| {
         suite.iter().any(|record| record.files == Files::NoRun)
-            || (!suite.is_empty() && !suite.iter().any(legible))
+            || (!suite.is_empty() && suite.iter().all(|record| record.names().is_empty()))
     })
+}
+
+/// The other sessions of a suite.
+fn others(at: usize, suite: &[Record]) -> impl Iterator<Item = &Record> {
+    let all = suite.iter().enumerate();
+    all.filter(move |(index, _)| *index != at)
+        .map(|(_, other)| other)
+}
+
+/// "S is behind a hole when it is no beginning and follows no session", and "A
+/// beginning whose document states a missing number below its first number is behind a
+/// hole too"
+pub(crate) fn is_behind_hole(at: usize, suite: &[Record]) -> bool {
+    let session = &suite[at];
+    session.numbers().is_some()
+        && (session.lost_before().is_some()
+            || others(at, suite).any(|other| other.is_before(session)))
+        && !others(at, suite).any(|other| session.follows(other))
+}
+
+/// What was lost before a session.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Hole {
+    /// From when to when.
+    pub(crate) between: (i64, i64),
+    /// The first and the last number that no session has.
+    pub(crate) missing: Option<(u64, u64)>,
+    /// When the sessions were recorded that can have received what came before, if
+    /// nothing else is known of it.
+    pub(crate) sessions: Vec<i64>,
+}
+
+/// The hole that the session is behind. "The hole reaches from the last close before S
+/// opened to that opening, and holds the numbers between them"
+fn hole(at: usize, suite: &[Record]) -> Hole {
+    let session = &suite[at];
+    let opened = session.period.0;
+    let before = || others(at, suite).filter(|other| other.is_before(session));
+    if before().next().is_none() {
+        return Hole {
+            between: (opened, opened),
+            missing: session.lost_before(),
+            sessions: Vec::new(),
+        };
+    }
+    let numbered = before().filter_map(|other| Some((other.period, other.numbers()?.1)));
+    let known: Vec<_> = numbered.filter(|((from, _), _)| *from <= opened).collect();
+    let ends = known.iter().map(|((_, closed), last)| (*closed, *last));
+    let last_before = ends.clone().filter(|(closed, _)| *closed <= opened).max();
+    // "When each of them was still running"
+    let Some((closed, last)) = last_before.or_else(|| ends.min()) else {
+        let mut sessions: Vec<i64> = before().map(|other| other.recorded).collect();
+        sessions.sort_unstable();
+        return Hole {
+            between: (opened, opened),
+            missing: None,
+            sessions,
+        };
+    };
+    let next = session.numbers().expect("a session that says them").0;
+    Hole {
+        between: (closed.min(opened), closed.max(opened)),
+        missing: (last + 1 < next).then(|| (last + 1, next - 1)),
+        sessions: Vec::new(),
+    }
+}
+
+/// Every hole of a suite, also those that a later session healed.
+pub(crate) fn holes(suite: &[Record]) -> BTreeSet<Hole> {
+    let behind = (0..suite.len()).filter(|at| is_behind_hole(*at, suite));
+    behind.map(|at| hole(at, suite)).collect()
+}
+
+/// "When that number is the last of P, the first window of S opened when the last one of P
+/// closed, or later. A later opening is a pause": the time from the latest of those closes.
+pub(crate) fn pauses(suite: &[Record]) -> BTreeSet<(i64, i64)> {
+    let pause = |(at, session): (usize, &Record)| {
+        let followed = others(at, suite).filter(|other| session.follows(other));
+        let closed = followed.map(|other| other.period.1).max()?;
+        (closed < session.period.0).then_some((closed, session.period.0))
+    };
+    suite.iter().enumerate().filter_map(pause).collect()
+}
+
+/// The parts of `times` that lie outside `part`.
+fn outside(times: Vec<(i64, i64)>, part: (i64, i64)) -> Vec<(i64, i64)> {
+    let split = |(from, to): (i64, i64)| [(from, to.min(part.0)), (from.max(part.1), to)];
+    let parts = times.into_iter().flat_map(split);
+    parts.filter(|(from, to)| from < to).collect()
+}
+
+/// "What is lost is a hole, and the part of an incomplete session that no other session
+/// covers. A pause is not a loss." The holes are [`holes`]; this is the second part, for
+/// a suite whose files are all sound.
+pub(crate) fn unjudged(suite: &[Record]) -> BTreeSet<(i64, i64)> {
+    let from = suite.iter().map(|record| record.period.0).min();
+    let to = suite.iter().map(|record| record.period.1).max();
+    let mut open: Vec<(i64, i64)> = from
+        .zip(to)
+        .filter(|(from, to)| from < to)
+        .into_iter()
+        .collect();
+    for record in suite {
+        let covers = record.numbers().is_some()
+            && record.outcome != Outcome::Incomplete
+            && record.period.0 < record.period.1
+            && record.period.1 <= record.recorded + CLOCK_TOLERANCE;
+        if covers {
+            open = outside(open, record.period);
+        }
+    }
+    for hole in holes(suite) {
+        if hole.between.0 < hole.between.1 {
+            open = outside(open, hole.between);
+        }
+    }
+    for pause in pauses(suite) {
+        open = outside(open, pause);
+    }
+    let incomplete = suite
+        .iter()
+        .filter(|record| record.outcome == Outcome::Incomplete);
+    let within = |record: &Record| {
+        let period = record.period;
+        let parts = open
+            .iter()
+            .map(move |time| (time.0.max(period.0), time.1.min(period.1)));
+        parts.filter(|(from, to)| from < to)
+    };
+    incomplete.flat_map(within).collect()
 }
 
 /// "The state of a suite", over the sessions that count for one criterion: every
 /// fault of it. A suite without one is good.
 pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
     let mut found = BTreeSet::new();
-    let violation = |r: &Record| r.outcome == Outcome::Violation;
+    let documents = suite.iter().filter(|record| record.has_document());
+    let in_force = documents.max_by_key(|record| record.recorded);
     for record in suite {
-        if violation(record) && !record.closed {
+        if record.is_violation() && !record.closed {
             found.insert(Fault::OpenViolation);
         }
-        let excused = violation(record) && record.closed && record.files == Files::NoDocument;
+        let excused = record.is_violation() && record.closed && !record.has_document();
         if record.files != Files::Sound && !excused {
             found.insert(Fault::NotAccepted);
         }
+        let Some(in_force) = in_force else { continue };
+        if record.source != in_force.source {
+            found.insert(Fault::OtherSubject);
+        }
+        // Nobody can read the rule of a session without its document.
+        if record.has_document()
+            && record.rule != in_force.rule
+            && !suite.iter().any(|later| later.covers(record))
+        {
+            found.insert(Fault::RuleNotStated);
+        }
     }
-    let sources: BTreeSet<u8> = suite.iter().map(|r| r.source).collect();
-    // Nobody can read the rule of a session without its document.
-    let with_document = suite.iter().filter(|r| r.files != Files::NoDocument);
-    let rules: BTreeSet<u8> = with_document.map(|r| r.rule).collect();
-    if sources.len() > 1 || rules.len() > 1 {
-        found.insert(Fault::Mixed);
-    }
-    let counts = |r: &Record| {
-        r.files == Files::Sound
-            && r.outcome == Outcome::Pass
-            && r.period.1 <= r.recorded + CLOCK_TOLERANCE
+    let counts = |at: usize| {
+        let record = &suite[at];
+        record.files == Files::Sound
+            && record.supports()
+            && record.period.1 <= record.recorded + CLOCK_TOLERANCE
+            && !is_behind_hole(at, suite)
     };
     // A document that cannot be read has no period, so its record's time stands in.
-    let end = |r: &Record| match r.files {
-        Files::NoDocument => r.recorded,
-        _ => r.period.1,
+    let end = |record: &Record| {
+        if record.has_document() {
+            record.period.1
+        } else {
+            record.recorded
+        }
     };
-    let by_period = suite
-        .iter()
-        .filter(|r| r.files != Files::NoDocument)
-        .max_by_key(|r| (r.period.1, r.period.0, r.recorded));
-    let by_time = suite.iter().max_by_key(|r| r.recorded);
+    let by_period = (0..suite.len())
+        .filter(|at| suite[*at].has_document())
+        .max_by_key(|at| {
+            let record = &suite[*at];
+            (record.period.1, record.period.0, record.recorded)
+        });
+    let by_time = (0..suite.len()).max_by_key(|at| suite[*at].recorded);
     let later = by_period.is_some_and(|newest| {
-        suite
-            .iter()
-            .filter(|r| violation(r))
-            .all(|r| newest.period.1 > end(r))
+        let mut violations = suite.iter().filter(|record| record.is_violation());
+        violations.all(|record| suite[newest].period.1 > end(record))
     });
     let good = by_period.is_some_and(counts) && by_time.is_some_and(counts) && later;
     if !suite.is_empty() && !good {
@@ -513,18 +826,14 @@ pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
     found
 }
 
-/// The sessions of a suite that count for a criterion: those that name it, and
-/// those of which nobody can read what they name. None when no session names it.
-fn counting(id: u8, suite: &[Record]) -> Option<Vec<Record>> {
-    let legible = |record: &&Record| record.files != Files::RunUnreadable;
-    let named = suite
-        .iter()
-        .filter(legible)
-        .any(|record| record.criterion == id);
-    named.then(|| {
+/// The sessions of a suite that count for a criterion: those that are about it, and
+/// those of which nothing confirms what they are about. None when no session names it.
+pub(crate) fn counting(id: u8, suite: &[Record]) -> Option<Vec<Record>> {
+    let is_named = |record: &Record| record.names().contains(&id);
+    suite.iter().any(is_named).then(|| {
         suite
             .iter()
-            .filter(|record| !legible(record) || record.criterion == id)
+            .filter(|record| !record.is_confirmed() || is_named(record))
             .copied()
             .collect()
     })

@@ -83,7 +83,10 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::PackLoadFailed
         | ModulesErrorCode::NpmMetadata
         | ModulesErrorCode::NpmArchive
-        | ModulesErrorCode::ModuleLagsPin => CoreErrorCode::Refused,
+        | ModulesErrorCode::ModuleLagsPin
+        | ModulesErrorCode::StoreBusy
+        | ModulesErrorCode::InstallLeftover
+        | ModulesErrorCode::ModuleMissing => CoreErrorCode::Refused,
 
         ModulesErrorCode::RegistryUnreadable
         | ModulesErrorCode::RegistryUnwritable
@@ -93,7 +96,8 @@ const fn core_code(code: ModulesErrorCode) -> Option<CoreErrorCode> {
         | ModulesErrorCode::FetchDeadlineUnavailable
         | ModulesErrorCode::NpmTimeout
         | ModulesErrorCode::NpmTransport
-        | ModulesErrorCode::MaterializeFailed => CoreErrorCode::Io,
+        | ModulesErrorCode::MaterializeFailed
+        | ModulesErrorCode::StoreLockUnavailable => CoreErrorCode::Io,
 
         // Required by `#[non_exhaustive]`. A code this build has never seen is
         // reported as unmapped and exits Internal — the safest answer, since an
@@ -151,6 +155,9 @@ mod tests {
             ModulesErrorCode::NpmMetadata,
             ModulesErrorCode::NpmArchive,
             ModulesErrorCode::ModuleLagsPin,
+            ModulesErrorCode::StoreBusy,
+            ModulesErrorCode::InstallLeftover,
+            ModulesErrorCode::ModuleMissing,
         ];
         let internal = [
             ModulesErrorCode::RegistryUnreadable,
@@ -160,6 +167,7 @@ mod tests {
             ModulesErrorCode::GitTimeout,
             ModulesErrorCode::FetchDeadlineUnavailable,
             ModulesErrorCode::MaterializeFailed,
+            ModulesErrorCode::StoreLockUnavailable,
             ModulesErrorCode::NpmTimeout,
             ModulesErrorCode::NpmTransport,
         ];

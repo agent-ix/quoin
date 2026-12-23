@@ -9,6 +9,7 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{SuiteId, SymbolId};
+use crate::types::RunSource;
 
 /// The metric name `cargo-mutants` scores are recorded under.
 ///
@@ -140,17 +141,20 @@ pub struct RunEntry {
 impl RunEntry {
     /// Enforce the survivor bounds on whatever a producer wrote: at most
     /// [`MAX_SURVIVORS_PER_ENTRY`] survivors, each through [`Survivor::new`]. An
-    /// empty list becomes absent.
-    pub fn bound_survivors(&mut self) {
+    /// empty list becomes absent. Returns how many survivors were left out.
+    #[must_use]
+    pub fn bound_survivors(&mut self) -> usize {
         let Some(kept) = self.survivors.take() else {
-            return;
+            return 0;
         };
         let bounded: Vec<Survivor> = kept
             .iter()
             .take(MAX_SURVIVORS_PER_ENTRY)
             .map(|survivor| Survivor::new(survivor.line, &survivor.mutation))
             .collect();
+        let left_out = kept.len().saturating_sub(bounded.len());
         self.survivors = (!bounded.is_empty()).then_some(bounded);
+        left_out
     }
 
     /// A minimal entry: the two fields every adapter fills.
@@ -179,7 +183,9 @@ impl RunEntry {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[implements("FR-100-CON-1")]
 pub struct RunRecord {
-    /// Always [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
+    /// [`SOURCE_RUN_VERSION`](super::SOURCE_RUN_VERSION) with a `source`,
+    /// [`SESSION_RUN_VERSION`](super::SESSION_RUN_VERSION) for a monitoring session,
+    /// else [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
     pub schema_version: u32,
     /// The suite this run covered.
     pub suite: SuiteId,
@@ -196,6 +202,9 @@ pub struct RunRecord {
     pub timestamp: String,
     /// One entry per symbol the producer reported.
     pub entries: Vec<RunEntry>,
+    /// The source that the run covered. Without it nobody knows (FR-296).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<RunSource>,
 }
 
 #[cfg(test)]

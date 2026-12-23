@@ -26,7 +26,7 @@ use crate::intervention::intake::read_intervention_records;
 use crate::intervention::record::InterventionExperimentRecord;
 use crate::intervention::report::{InterventionReportEntry, build_intervention_report};
 use crate::operational::integrity::{CheckedOperationalRecord, read_checked_operational_records};
-use crate::operational::report::{OperationalReportEntry, build_operational_report};
+use crate::operational::report::{OperationalReportEntry, project_operational_records};
 use crate::paired::PairedRunObservation;
 use crate::plans::{PlanLoadOptions, load_measurement_plans};
 use crate::report::vanished::{VanishedSlice, vanished_slices};
@@ -118,6 +118,10 @@ pub struct MeasurementReport {
     pub interventions: Vec<InterventionReportEntry>,
     /// The operational evidence, projected.
     pub operational: Vec<OperationalReportEntry>,
+    /// What the summary says about the operational evidence: one item for each
+    /// current record with counterevidence or a gap (FR-060). The JSON has the
+    /// entries and not these lines.
+    pub operational_attention: Vec<String>,
 }
 
 /// Read a repository and build its report.
@@ -242,6 +246,7 @@ pub fn build_measurement_report_from(
         }
     }
 
+    let operational = project_operational_records(operational);
     Ok(MeasurementReport {
         plans,
         current,
@@ -249,7 +254,8 @@ pub fn build_measurement_report_from(
         paired_runs,
         corpus_gaps: latest_gap_count(collections),
         interventions: build_intervention_report(interventions),
-        operational: build_operational_report(operational),
+        operational: operational.entries,
+        operational_attention: operational.attention,
     })
 }
 

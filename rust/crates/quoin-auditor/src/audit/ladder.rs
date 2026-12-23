@@ -21,7 +21,11 @@ use quoin_combinatorial::js;
 use quoin_combinatorial::{
     Configuration, DimensionName, DimensionValue, parse_space, tway_coverage,
 };
-use quoin_evidence::types::{Binding, IndependenceStatus, Outcome, RunRecord};
+use quoin_evidence::monitoring::is_session_run;
+use quoin_evidence::types::{
+    Binding, FindingRecord, IndependenceStatus, MockInjection, Outcome, RetestState, RunRecord,
+    SecurityTestEvidence,
+};
 use quoin_finding_types::{Finding, FindingKind, Severity, UnevaluatedCheck};
 use quoin_quire_types::Obligation;
 
@@ -73,6 +77,18 @@ pub(super) fn run(
         pass.findings.push(finding);
         return Ok(pass);
     }
+    let paired: Vec<Paired<'_>> = bindings
+        .iter()
+        .filter_map(|binding| {
+            let run = indexed.runs_by_suite.get(binding.suite.as_str())?;
+            Some((*binding, *run))
+        })
+        .collect();
+    // Whatever the tests say, they do not answer what a scan found.
+    if !paired.is_empty() {
+        let open = open_scan_findings(indexed, obligation, bindings);
+        pass.unevaluated.extend(open);
+    }
     if let Some(finding) = stale_evidence(indexed, obligation, bindings) {
         pass.findings.push(finding);
         return Ok(pass);
@@ -88,10 +104,10 @@ pub(super) fn run(
         indexed.injections,
         &indexed.runs_by_suite,
     );
-    // Reported only when EVERY binding is mocked. One suite standing in a
-    // dependency while another exercises the real path is ordinary test design.
+    // Not reported when another suite passed without a stand-in. One suite standing in
+    // a dependency while another exercises the real path is ordinary test design.
     if !mocked.is_empty()
-        && mocked.len() == bindings.len()
+        && !paired.iter().any(|paired| is_real(*paired, &mocked))
         && let Some(finding) = mocked_finding(obligation, &mocked)
     {
         pass.findings.push(finding);
@@ -109,17 +125,11 @@ pub(super) fn run(
     }
 
     // Every remaining check reasons over run entries, so a binding backed only
-    // by a scan has nothing more to answer here.
-    let paired: Vec<Paired<'_>> = bindings
-        .iter()
-        .filter_map(|binding| {
-            indexed
-                .runs_by_suite
-                .get(binding.suite.as_str())
-                .map(|run| (*binding, *run))
-        })
-        .collect();
+    // by a scan has nothing more to answer here. When no other binding has, that is
+    // said, or the obligation would be in no list of the report.
     if paired.is_empty() {
+        pass.unevaluated
+            .push(scan_only(indexed, obligation, bindings));
         return Ok(pass);
     }
 
@@ -137,7 +147,7 @@ pub(super) fn run(
         pass.findings.push(finding);
         return Ok(pass);
     }
-    if let Some(finding) = multiplicity_finding(obligation, bindings, input) {
+    if let Some(finding) = multiplicity_finding(obligation, &paired, input) {
         pass.findings.push(finding);
         return Ok(pass);
     }
@@ -163,6 +173,13 @@ pub(super) fn run(
     }
     pass.completed = true;
     Ok(pass)
+}
+
+/// Whether the suite exercised the behaviour itself: none of its bound tests has a
+/// stand-in in `mocked`, and one passed. A scan or a skipped suite exercised nothing.
+#[implements("FR-032-AC-15")]
+fn is_real((binding, run): Paired<'_>, mocked: &[&MockInjection]) -> bool {
+    binding.has_passed(run) && !mocked.iter().any(|it| it.suite == binding.suite)
 }
 
 /// Profile-selected independence, then the class's own (FR-094, FR-160).
@@ -332,6 +349,124 @@ fn vacuous_scan(
     ))
 }
 
+/// The check of an obligation that only scans speak for. A scan holds no pass or fail,
+/// so neither a clean one nor one with findings makes the obligation healthy.
+#[implements("FR-032-AC-59")]
+fn scan_only(
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    bindings: &[&Binding],
+) -> UnevaluatedCheck {
+    let scans = scans_of(indexed, bindings);
+    let said: Vec<String> = scans
+        .iter()
+        .map(|scan| {
+            let words = scan.findings.iter().map(|it| it.severity.as_deref());
+            let found = counted("finding", words.collect());
+            format!("{} ({}) reported {found}", scan.suite, scan.tool)
+        })
+        .collect();
+    let reason = format!(
+        "only a scan is bound, and a scan does not say whether the criterion holds: {}. \
+         Record a test run for it",
+        said.join("; ")
+    );
+    let suites = bindings.iter().map(|it| it.suite.as_str()).collect();
+    scan_result(obligation, suites, reason)
+}
+
+/// The check of an obligation with a test run and a scan that found something. The test
+/// does not answer the finding, so it stays until a newer scan is clean.
+#[implements("FR-032-AC-59")]
+fn open_scan_findings(
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    bindings: &[&Binding],
+) -> Option<UnevaluatedCheck> {
+    let mut suites = BTreeSet::new();
+    let mut said = Vec::new();
+    for scan in scans_of(indexed, bindings) {
+        let open = open_findings(scan);
+        if !open.is_empty() {
+            suites.insert(scan.suite.as_str());
+            let found = counted("open finding", open);
+            said.push(format!("{} ({}) reported {found}", scan.suite, scan.tool));
+        }
+    }
+    (!said.is_empty()).then(|| {
+        let reason = format!(
+            "a passing test does not answer what a scan found: {}. Correct it and record \
+             the scan again",
+            said.join("; ")
+        );
+        scan_result(obligation, suites, reason)
+    })
+}
+
+/// The scans of the bound suites, in the order of their names.
+fn scans_of<'a>(indexed: &Indexed<'a>, bindings: &[&Binding]) -> Vec<&'a FindingRecord> {
+    let suites: BTreeSet<&str> = bindings.iter().map(|it| it.suite.as_str()).collect();
+    let scans = suites.iter();
+    scans
+        .filter_map(|suite| indexed.scans_by_suite.get(suite).copied())
+        .collect()
+}
+
+/// The severity word of each finding that neither the scanner nor a retest closed.
+fn open_findings(scan: &FindingRecord) -> Vec<Option<&str>> {
+    let retests = match &scan.security_test {
+        Some(SecurityTestEvidence::PenTest { findings, .. }) => findings.as_slice(),
+        _ => &[],
+    };
+    let is_closed = |at: usize| {
+        let retest = retests.get(at).map(|finding| finding.retest);
+        retest == Some(RetestState::Closed)
+    };
+    let findings = scan.findings.iter().enumerate();
+    let open = findings.filter(|(at, it)| it.closed.is_none() && !is_closed(*at));
+    open.map(|(_, it)| it.severity.as_deref()).collect()
+}
+
+/// `2 findings (error, warning)`, with the tool's own severity words.
+fn counted(noun: &str, words: Vec<Option<&str>>) -> String {
+    let count = words.len();
+    let words: BTreeSet<&str> = words.into_iter().flatten().collect();
+    let words = words.into_iter().collect::<Vec<_>>().join(", ");
+    let count = match count {
+        0 => format!("no {noun}s"),
+        1 => format!("1 {noun}"),
+        count => format!("{count} {noun}s"),
+    };
+    if words.is_empty() {
+        count
+    } else {
+        format!("{count} ({words})")
+    }
+}
+
+fn scan_result(
+    obligation: &Obligation,
+    suites: BTreeSet<&str>,
+    reason: String,
+) -> UnevaluatedCheck {
+    UnevaluatedCheck {
+        check: UnevaluatedCheck::SCAN_RESULT.to_owned(),
+        obligation: obligation.id.clone(),
+        suites: suites.into_iter().map(str::to_owned).collect(),
+        reason,
+        other: quoin_finding_types::OtherMembers::new(),
+    }
+}
+
+/// Whether an entry of `run` carries the criterion.
+fn names(run: &RunRecord, criterion: &str) -> bool {
+    let mut ids = run
+        .entries
+        .iter()
+        .flat_map(|it| it.trace_ids.iter().flatten());
+    ids.any(|id| id == criterion)
+}
+
 /// ── 3. Vacuous evidence ──
 ///
 /// Vacuous only when EVERY symbol in EVERY suite was skipped or absent. One
@@ -343,14 +478,15 @@ fn vacuous_run(obligation: &Obligation, paired: &[Paired<'_>]) -> Option<Finding
     let mut bound_symbols = 0usize;
     for (binding, run) in paired {
         bound_symbols += binding.symbols.len();
+        // A session about another criterion says nothing about this one, and the
+        // sessions of this one are judged before (FR-280-AC-70).
+        if is_session_run(run) && !names(run, &obligation.id) {
+            continue;
+        }
         for symbol in &binding.symbols {
-            let entry = run
-                .entries
-                .iter()
-                .find(|entry| entry.symbol.as_str() == symbol.as_str());
             // A symbol the run never reported is vacuous in the strongest
             // sense: the binding names evidence the suite did not produce.
-            if entry.is_none_or(|entry| entry.outcome == Outcome::Skip) {
+            if matches!(binding.outcome(symbol, run), None | Some(Outcome::Skip)) {
                 vacuous.push(format!("{suite}:{symbol}", suite = binding.suite));
             }
         }
@@ -377,6 +513,9 @@ fn vacuous_run(obligation: &Obligation, paired: &[Paired<'_>]) -> Option<Finding
 /// Only for an obligation whose statement declares a configuration space
 /// (quire-rs requirement 61, the combinatorial grammar). [`parse_space`] returning [`None`] IS the test for that,
 /// so there is no second flag to keep in agreement with the first.
+///
+/// Only a passed result of a bound test reaches a combination.
+#[implements("FR-035-AC-10", "FR-035-AC-13")]
 fn combinatorial_gap(
     obligation: &Obligation,
     paired: &[Paired<'_>],
@@ -386,7 +525,11 @@ fn combinatorial_gap(
     };
     let configs: Vec<Configuration> = paired
         .iter()
-        .flat_map(|(_, run)| run.entries.iter())
+        .flat_map(|(binding, run)| {
+            let symbols = binding.symbols.iter();
+            symbols.flat_map(|symbol| binding.results(symbol, run))
+        })
+        .filter(|entry| entry.outcome == Outcome::Pass)
         .filter_map(|entry| entry.config.as_ref())
         .map(|config| {
             config
@@ -413,8 +556,8 @@ fn combinatorial_gap(
         // which is what the gap list makes impossible to do quietly.
         Severity::medium(),
         format!(
-            "{id} demands {demanded} {strength}-way combinations and its runs reached \
-             {covered}. Never run: {gaps}{tail}",
+            "{id} demands {demanded} {strength}-way combinations and its bound tests passed \
+             in {covered}. Without a pass: {gaps}{tail}",
             id = obligation.id,
             demanded = coverage.demanded,
             strength = coverage.strength,

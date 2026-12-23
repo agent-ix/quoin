@@ -236,6 +236,11 @@ skip = [
     # the module manifest. Remove this exception when the runtime bundle migrates.
     { crate = "agent-ix-semantic-schema@0.3.0", reason = "Preserves the existing runtime contract while the engine uses 0.3.1" },
 
+    # The monitoring contracts refer to semantic-core 0.4.5, which quoin takes from
+    # filament-core-data ahead of the revision that quire-rs names. Both are 0.3.1.
+    # Remove this exception when the quire-rs pin names the same revision.
+    { crate = "agent-ix-semantic-schema@0.3.1", reason = "semantic-core 0.4.5 for the monitoring contracts while quire-rs names an earlier revision" },
+
     # --- The filament-analyze validator entries (VER-80). ---
     #
     # `quoin-evidence` links filament-analyze's `validate_report_document`, which
