@@ -8,12 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use ix_trace_rs::implements;
 use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
 use serde::Serialize;
+use serde_json::Value;
 
-use crate::effective_access::{AccessDecision, AccessReport, Action, Decision};
+use crate::effective_access::{
+    AccessDecision, AccessReport, Action, Candidate, Decision, DecisionInput, Reason,
+};
 
 use super::{
     Account, AccountStatus, AssetBinding, Grant, Membership, PointReport, RowOrigin, Source,
-    SourceKind, wire::Snapshot,
+    SourceEvidence, SourceKind, wire::Snapshot,
 };
 
 /// Scoped operational access identity.
@@ -182,6 +185,67 @@ fn complete(point: &PointReport<'_>) -> bool {
             .all(|source| source.coverage == Coverage::Complete)
 }
 
+/// Whether the current point selected an older export than the previous one,
+/// because its knowledge cutoff leaves out the later export.
+fn older(before: &SourceEvidence<'_>, after: &SourceEvidence<'_>) -> bool {
+    let observed = |evidence: &SourceEvidence<'_>| {
+        let export = evidence.snapshot?;
+        Some((export.effective_at.clone(), export.captured_at.clone()))
+    };
+    observed(after) < observed(before)
+}
+
+/// Whether the current point has the evidence to prove that an earlier
+/// allowance ended.
+#[implements("FR-270-AC-5", "FR-270-AC-9")]
+fn covers_removal(previous: &PointReport<'_>, current: &PointReport<'_>) -> bool {
+    let mut sources = previous.sources.iter().zip(&current.sources);
+    complete(current) && !sources.any(|(before, after)| older(before, after))
+}
+
+/// The accesses with an active grant through a group that was of the requested
+/// tenant at the previous point and is of another one now. The approved record
+/// of the group ended them, and not the configuration.
+#[implements("FR-270-AC-10")]
+pub(super) fn regrouped(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+) -> BTreeSet<AccessKey> {
+    let scope = current.configured.request.scope.as_str();
+    let tenant = |input: &DecisionInput| {
+        let tenant = input.fields.get("tenant").and_then(Value::as_str)?;
+        Some(tenant == scope)
+    };
+    let earlier = &previous.configured.inputs;
+    let moved: BTreeSet<&Address> = current
+        .configured
+        .inputs
+        .iter()
+        .filter(|&(address, input)| {
+            input.kind == "access_group"
+                && tenant(input) == Some(false)
+                && earlier.get(address).and_then(tenant) == Some(true)
+        })
+        .map(|(address, _)| address)
+        .collect();
+    let through_moved = |candidate: &Candidate| {
+        let mut hops = candidate.path.hops.iter();
+        !candidate.reasons.is_empty()
+            && candidate
+                .reasons
+                .iter()
+                .all(|reason| *reason == Reason::TenantMismatch)
+            && hops.any(|hop| moved.contains(&hop.reached))
+    };
+    current
+        .configured
+        .decisions
+        .iter()
+        .filter(|decision| decision.candidates.iter().any(through_moved))
+        .filter_map(AccessKey::operational)
+        .collect()
+}
+
 #[implements("FR-270-AC-4", "FR-270-AC-5")]
 pub(super) fn findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Finding> {
     let approved = access_map(&point.approved);
@@ -286,16 +350,17 @@ fn population_findings(point: &PointReport<'_>, configured: &Corpus) -> Vec<Find
     findings
 }
 
-#[implements("FR-270-AC-4", "FR-270-AC-5")]
+#[implements("FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-9", "FR-270-AC-10")]
 pub(super) fn withdrawals(
     previous: &PointReport<'_>,
     current: &mut PointReport<'_>,
     rebound: &BTreeSet<&Address>,
+    regrouped: &BTreeSet<AccessKey>,
 ) {
     let before = access_map(&previous.approved);
     let approved = access_map(&current.approved);
     let configured = access_map(&current.configured);
-    let covered = complete(current);
+    let covered = covers_removal(previous, current);
     for (access, old) in before {
         if old != Decision::Allow
             || approved
@@ -318,7 +383,10 @@ pub(super) fn withdrawals(
             .unwrap_or(current.configured.absence)
         {
             Decision::Allow => current.findings.push(Finding::MissingRemoval { access }),
-            Decision::Deny if covered && !current.adjusted_allowances.contains(&access) => (),
+            Decision::Deny
+                if covered
+                    && !regrouped.contains(&access)
+                    && !current.adjusted_allowances.contains(&access) => {}
             Decision::Deny | Decision::Unknown => current
                 .findings
                 .push(Finding::WithdrawalUnproven { access }),
@@ -366,11 +434,12 @@ pub(super) fn bindings(
     changes.into_iter().collect()
 }
 
-#[implements("FR-270-AC-4", "FR-270-AC-5")]
+#[implements("FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-9", "FR-270-AC-10")]
 pub(super) fn decisions(
     previous: &PointReport<'_>,
     current: &PointReport<'_>,
     rebound: &BTreeSet<&Address>,
+    regrouped: &BTreeSet<AccessKey>,
 ) -> Vec<AccessDelta> {
     let before = access_map(&previous.configured);
     let after = access_map(&current.configured);
@@ -381,7 +450,7 @@ pub(super) fn decisions(
         .chain(&current.bindings)
         .map(|pair| (&pair.security_asset, &pair.governed_asset))
         .collect();
-    let covered = complete(current);
+    let covered = covers_removal(previous, current);
     keys.into_iter()
         .filter_map(|key| {
             let before = before
@@ -397,6 +466,7 @@ pub(super) fn decisions(
                 (Decision::Allow, Decision::Deny)
                     if covered
                         && !binding_changed
+                        && !regrouped.contains(key)
                         && !current.adjusted_allowances.contains(key) =>
                 {
                     AccessChange::Removed
@@ -448,7 +518,7 @@ fn snapshot_rows(snapshot: Option<&Snapshot>) -> BTreeMap<(u8, &str), RowValue<'
     rows
 }
 
-#[implements("FR-270-AC-4", "FR-270-AC-5")]
+#[implements("FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-9")]
 pub(super) fn rows<'history>(
     previous: &PointReport<'history>,
     current: &PointReport<'history>,
@@ -463,7 +533,11 @@ pub(super) fn rows<'history>(
             let new = new_rows.get(key).copied();
             let change = match (old, new) {
                 (None, Some(_)) => RowChange::Added,
-                (Some(_), None) if after.coverage == Coverage::Complete => RowChange::Removed,
+                (Some(_), None)
+                    if after.coverage == Coverage::Complete && !older(before, after) =>
+                {
+                    RowChange::Removed
+                }
                 (Some(_), None) => RowChange::RemovalUnproven,
                 (Some(old), Some(new)) if old != new => RowChange::Changed,
                 _ => continue,

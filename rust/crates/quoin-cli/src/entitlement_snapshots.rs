@@ -120,7 +120,7 @@ pub(crate) fn command() -> Command {
             "  exports: [JSON file path]\n",
             "  approved_members: [{ snapshot: { repo, revision, coverage }, root? }]\n",
             "  previous?: { as_of, known_at, approved_members?, conditions? }\n",
-            "  Sources must name every supplied directory authority for the requested tenant.\n",
+            "  Every export must be of the requested tenant and of one of the sources.\n",
             "  Relative paths use the request directory. Inputs must stay within that directory.\n",
             "  Omit previous.approved_members to reuse the current approved declarations.",
         ))

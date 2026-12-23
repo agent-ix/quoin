@@ -886,7 +886,8 @@ fn omission_cannot_hide_directory_paths_or_prove_removal() {
     without_directory.push(source(SourceKind::Directory, "unrelated-directory"));
     assert!(matches!(
         setup.vendor(&history, MID, BEFORE, &without_directory),
-        Err(SnapshotError::OmittedDirectory(authority)) if authority == "cedar-directory"
+        Err(SnapshotError::OmittedDirectory { origin, .. })
+            if origin.source_authority == "cedar-directory"
     ));
 }
 

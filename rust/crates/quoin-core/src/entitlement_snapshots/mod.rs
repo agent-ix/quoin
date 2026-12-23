@@ -52,8 +52,35 @@ pub enum SnapshotError {
     #[error("invalid_entitlement_query: {0}")]
     InvalidQuery(&'static str),
     /// The request omitted a directory whose evidence belongs to this tenant.
-    #[error("omitted_entitlement_directory: {0}")]
-    OmittedDirectory(String),
+    #[error(
+        "omitted_entitlement_directory: export {export_id} of {origin} is not of one of the sources"
+    )]
+    OmittedDirectory {
+        /// The supplied export.
+        export_id: String,
+        /// Its source.
+        origin: Source,
+    },
+    /// An application export belongs to a source that the request does not name.
+    #[error(
+        "unlisted_entitlement_source: export {export_id} of {origin} is not of one of the sources"
+    )]
+    UnlistedSource {
+        /// The supplied export.
+        export_id: String,
+        /// Its source.
+        origin: Source,
+    },
+    /// An export belongs to another tenant than the evaluated one.
+    #[error("foreign_entitlement_export: export {export_id} of {origin} is of tenant {tenant}")]
+    ForeignTenant {
+        /// The supplied export.
+        export_id: String,
+        /// Its source.
+        origin: Source,
+        /// Its tenant.
+        tenant: String,
+    },
     /// One of the two asset references does not resolve in the relevant tenant.
     #[error("invalid_entitlement_asset_binding: {0:?}")]
     InvalidBinding(AssetBinding),
@@ -158,13 +185,27 @@ pub struct DriftReport<'history> {
 ///
 /// # Errors
 /// Rejects unsequenced effective times, invalid queries, bindings or corpus
-/// premises. Coverage gaps remain in a successful evidence report.
-#[implements("FR-270-AC-3", "FR-270-AC-4", "FR-270-AC-5", "FR-270-AC-6")]
+/// premises, and an export of another tenant or of a source not expected.
+/// Coverage gaps remain in a successful evidence report.
+#[implements(
+    "FR-270-AC-3",
+    "FR-270-AC-4",
+    "FR-270-AC-5",
+    "FR-270-AC-6",
+    "FR-270-AC-7",
+    "FR-270-AC-8"
+)]
 pub fn compare<'history>(
     history: &'history History,
     request: &Comparison<'_>,
 ) -> Result<DriftReport<'history>, SnapshotError> {
-    history.require_directories(&request.evaluation.scope, request.sources)?;
+    let mut kinds = request.sources.iter().map(|source| source.source_kind);
+    if !kinds.any(|kind| kind == SourceKind::Directory) {
+        return Err(SnapshotError::InvalidQuery(
+            "the expected sources must include a directory",
+        ));
+    }
+    history.require_used(&request.evaluation.scope, request.sources)?;
     let previous = request
         .previous
         .as_ref()
@@ -200,8 +241,9 @@ pub fn compare<'history>(
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
         let rebound = drift::rebound_assets(&binding_changes);
-        access_changes = drift::decisions(previous, &current, &rebound);
-        drift::withdrawals(previous, &mut current, &rebound);
+        let regrouped = drift::regrouped(previous, &current);
+        access_changes = drift::decisions(previous, &current, &rebound, &regrouped);
+        drift::withdrawals(previous, &mut current, &rebound, &regrouped);
     }
     Ok(DriftReport {
         schema: "quoin.entitlement-drift/v1",
