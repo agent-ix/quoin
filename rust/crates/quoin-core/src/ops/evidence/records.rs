@@ -152,9 +152,10 @@ fn recording_warning(
     entries: &[quoin_evidence::types::RunEntry],
     unmatched: &[String],
     ambiguous: &[String],
+    untagged: &str,
 ) -> Option<String> {
     let warnings: Vec<String> = [
-        unbound_warning(adapter, entries, unmatched, ambiguous),
+        unbound_warning(adapter, entries, unmatched, ambiguous, untagged),
         unobserved_warning(adapter, entries),
     ]
     .into_iter()
