@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
 //! A reference model of the verdicts of monitoring sessions.
 //!
 //! It is written from the text of FR-280, FR-032 and FR-061 of
@@ -6,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The most events in one window that is run (FR-280, Limits).
+/// The most events in one window that is run (FR-280, Limits), by default.
 pub(crate) const EVENT_LIMIT: u64 = 1_000;
 /// How far a period may end after its record and still count (FR-280).
 pub(crate) const CLOCK_TOLERANCE: i64 = 300;
@@ -29,6 +32,8 @@ pub(crate) struct Event {
     pub(crate) time: i64,
     pub(crate) kind: Kind,
     pub(crate) body: u8,
+    /// The offset, in hours, with which `time` is written. The instant is `time`.
+    pub(crate) offset: u8,
 }
 
 /// Why a consumer refuses a line. The rules treat all of them alike.
@@ -80,6 +85,10 @@ pub(crate) struct Input {
     pub(crate) verdicts: BTreeMap<u64, Verdict>,
     pub(crate) change: Change,
     pub(crate) ended: i64,
+    /// The stream was already running: the session begins after the next close.
+    pub(crate) join: bool,
+    /// The most events of a window that is run.
+    pub(crate) limit: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -105,15 +114,17 @@ pub(crate) enum Reason {
     RuleChanged,
 }
 
-/// A case that the text leaves open. The outcome does not depend on it.
+/// A decision on the text of FR-280 that the owner of the rule took after this
+/// model was first written, and that the implementation does not follow yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Open {
-    /// Without a period asked for, the last close is earlier than the first
-    /// `opened`. Do the windows then "reach" `period.end` or not?
-    ReachOfAClockThatRanBackwards,
-    /// An event before the range of a window that is run is a `window_mismatch`.
-    /// Does that window "give" it, so that the window is not covered?
-    WindowOfAnEventInNoRange,
+pub(crate) enum Decided {
+    /// An event in no range uncovers the window that closes after it.
+    StrayEventUncovers,
+    /// The same number and instant with another offset is no duplicate.
+    OtherOffsetConflicts,
+    /// A window over the limit of events gives `verdict_undecided` beside what
+    /// else keeps it from being run.
+    LimitReasonAddsUp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,7 +142,8 @@ pub(crate) struct Session {
     pub(crate) violations: Vec<(u64, u64)>,
     /// The closes of the windows on which the rule was run.
     pub(crate) runs: Vec<u64>,
-    pub(crate) open: BTreeSet<Open>,
+    /// The decisions that this session depends on.
+    pub(crate) decided: BTreeSet<Decided>,
 }
 
 struct Close {
@@ -147,13 +159,24 @@ struct Close {
 /// What a session over these lines states.
 pub(crate) fn session(input: &Input) -> Session {
     let mut reasons = BTreeSet::new();
-    let mut open = BTreeSet::new();
+    let mut decided = BTreeSet::new();
     let mut received: BTreeMap<u64, Event> = BTreeMap::new();
     // Each conflicting number, with the last number received when it came.
     let mut conflicts: Vec<(u64, u64)> = Vec::new();
 
     // "What the consumer counts as received"
+    let mut joining = input.join;
     for line in &input.lines {
+        if joining {
+            joining = !matches!(
+                line,
+                Line::Event(Event {
+                    kind: Kind::Close { .. },
+                    ..
+                })
+            );
+            continue;
+        }
         let Line::Event(event) = line else {
             reasons.insert(Reason::EventRefused);
             continue;
@@ -161,7 +184,16 @@ pub(crate) fn session(input: &Input) -> Session {
         if let Some((&last, _)) = received.last_key_value()
             && event.seq <= last
         {
-            if received.get(&event.seq) != Some(event) {
+            let first = received.get(&event.seq);
+            if first != Some(event) {
+                if first.is_some_and(|first| {
+                    Event {
+                        offset: first.offset,
+                        ..*event
+                    } == *first
+                }) {
+                    decided.insert(Decided::OtherOffsetConflicts);
+                }
                 reasons.insert(Reason::SequenceConflict);
                 conflicts.push((event.seq, last));
             }
@@ -225,6 +257,7 @@ pub(crate) fn session(input: &Input) -> Session {
     let mut runs = Vec::new();
     let mut violations = Vec::new();
     let mut covered: BTreeSet<u64> = BTreeSet::new();
+    let mut strayed: BTreeSet<u64> = BTreeSet::new();
     let mut events = (0, 0);
     let mut subjects = (0, 0);
     let mut changed = false;
@@ -245,6 +278,17 @@ pub(crate) fn session(input: &Input) -> Session {
         let follows = previous.is_none_or(|previous| {
             close.from == Some(previous.seq + 1) && close.opened == previous.time
         });
+        // An event since the close before, and before the range, is in no range.
+        let before = previous.map_or(0, |previous| previous.seq);
+        let stray = close.from.is_some_and(|from| {
+            received
+                .range(before + 1..from)
+                .any(|(_, event)| is_plain(event))
+        });
+        if stray {
+            reasons.insert(Reason::WindowMismatch);
+            strayed.insert(close.seq);
+        }
         if close.from.is_none()
             || (whole && accesses != close.accesses)
             || !follows
@@ -260,15 +304,21 @@ pub(crate) fn session(input: &Input) -> Session {
         let doubtful = conflicts
             .iter()
             .any(|&(seq, last)| last < close.seq && in_range(close, seq));
-        if !(whole && accesses == close.accesses && begins_there && !doubtful) || changed {
-            continue;
-        }
-        if close.events > EVENT_LIMIT {
+        let runs_here = whole && accesses == close.accesses && begins_there && !doubtful;
+        let over = close.from.is_some() && close.events > input.limit;
+        if over {
             reasons.insert(Reason::VerdictUndecided);
+            if !runs_here || changed {
+                decided.insert(Decided::LimitReasonAddsUp);
+            }
+        }
+        if !runs_here || over || changed {
             continue;
         }
         runs.push(close.seq);
         if input.change == Change::AfterRun(runs.len()) {
+            // Whether that run failed too is not part of the input: the caller
+            // only says that the rule changed.
             changed = true;
             reasons.insert(Reason::RuleChanged);
             continue;
@@ -295,23 +345,6 @@ pub(crate) fn session(input: &Input) -> Session {
     if !mismatched.is_empty() {
         reasons.insert(Reason::WindowMismatch);
     }
-    if let Some(last) = closes.last() {
-        for event in received
-            .values()
-            .filter(|e| is_plain(e) && e.seq < last.seq)
-        {
-            if !closes.iter().any(|close| in_range(close, event.seq)) {
-                reasons.insert(Reason::WindowMismatch);
-                let next = closes.iter().find(|close| close.seq > event.seq);
-                if next.is_some_and(|close| {
-                    covered.contains(&close.seq) && !mismatched.contains(&close.seq)
-                }) {
-                    open.insert(Open::WindowOfAnEventInNoRange);
-                }
-            }
-        }
-    }
-
     // "The tool that writes the result"
     let last_event = received.last_key_value().map(|(_, event)| event);
     let period = input.asked.unwrap_or_else(|| {
@@ -328,19 +361,20 @@ pub(crate) fn session(input: &Input) -> Session {
     }
     if let (Some(first), Some(last)) = (closes.first(), closes.last()) {
         if first.opened > period.0 || last.time < period.1 {
-            if input.asked.is_none() && !last_event.is_some_and(is_plain) {
-                open.insert(Open::ReachOfAClockThatRanBackwards);
-            }
             reasons.insert(Reason::StreamCut);
         }
     }
 
     let mut covered_until = period.0;
     if closes.first().is_some_and(|first| first.opened <= period.0) {
-        for close in closes
-            .iter()
-            .take_while(|close| covered.contains(&close.seq) && !mismatched.contains(&close.seq))
-        {
+        for close in &closes {
+            if !covered.contains(&close.seq) || mismatched.contains(&close.seq) {
+                break;
+            }
+            if strayed.contains(&close.seq) {
+                decided.insert(Decided::StrayEventUncovers);
+                break;
+            }
             covered_until = close.time.max(period.0);
         }
     }
@@ -367,7 +401,7 @@ pub(crate) fn session(input: &Input) -> Session {
         gaps,
         violations,
         runs,
-        open,
+        decided,
     }
 }
 
@@ -380,6 +414,10 @@ pub(crate) enum Files {
     NoDocument,
     /// Both are there and at least one breaks a rule.
     Damaged,
+    /// The run cannot be read, so nothing in it says which criterion it is about.
+    RunUnreadable,
+    /// The document is there and the run is not.
+    NoRun,
 }
 
 /// One recorded session of a suite.
@@ -392,6 +430,9 @@ pub(crate) struct Record {
     pub(crate) files: Files,
     /// A signed closing attestation that counts lists it.
     pub(crate) closed: bool,
+    pub(crate) source: u8,
+    /// Which rule file it was judged with: its digest.
+    pub(crate) rule: u8,
 }
 
 /// How a suite comes to be named in the bindings of a criterion.
@@ -408,9 +449,22 @@ pub(crate) enum Fault {
     NotAccepted,
     BindingDoesNotCount,
     NewestIsNoPass,
+    /// Its sessions have more than one source or rule. The text gives this no
+    /// place in the order.
+    Mixed,
 }
 
-/// "The state of a suite": every fault of it. A suite without one is good.
+/// Whether the audit stops, because a violation could be missed.
+pub(crate) fn stops(suites: &[Vec<Record>]) -> bool {
+    let legible = |record: &Record| record.files != Files::RunUnreadable;
+    suites.iter().any(|suite| {
+        suite.iter().any(|record| record.files == Files::NoRun)
+            || (!suite.is_empty() && !suite.iter().any(legible))
+    })
+}
+
+/// "The state of a suite", over the sessions that count for one criterion: every
+/// fault of it. A suite without one is good.
 pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
     let mut found = BTreeSet::new();
     let violation = |r: &Record| r.outcome == Outcome::Violation;
@@ -423,6 +477,14 @@ pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
             found.insert(Fault::NotAccepted);
         }
     }
+    let same =
+        |left: &Record, right: &Record| (left.source, left.rule) == (right.source, right.rule);
+    if suite
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if !same(left, right)))
+    {
+        found.insert(Fault::Mixed);
+    }
     let counts = |r: &Record| {
         r.files == Files::Sound
             && r.outcome == Outcome::Pass
@@ -431,7 +493,7 @@ pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
     // A document that cannot be read has no period, so its record's time stands in.
     let end = |r: &Record| match r.files {
         Files::NoDocument => r.recorded,
-        Files::Sound | Files::Damaged => r.period.1,
+        _ => r.period.1,
     };
     let by_period = suite
         .iter()
@@ -451,19 +513,38 @@ pub(crate) fn faults(suite: &[Record]) -> BTreeSet<Fault> {
     found
 }
 
+/// The sessions of a suite that count for a criterion: those that name it, and
+/// those of which nobody can read what they name. None when no session names it.
+fn counting(id: u8, suite: &[Record]) -> Option<Vec<Record>> {
+    let legible = |record: &&Record| record.files != Files::RunUnreadable;
+    let named = suite
+        .iter()
+        .filter(legible)
+        .any(|record| record.criterion == id);
+    named.then(|| {
+        suite
+            .iter()
+            .filter(|record| !legible(record) || record.criterion == id)
+            .copied()
+            .collect()
+    })
+}
+
 /// The first fault over every suite of the criterion and every binding of it.
 /// None says that its monitoring sessions do not keep it from being healthy.
 /// Every binding here is one that a session made.
 pub(crate) fn criterion(id: u8, suites: &[Vec<Record>], bindings: &[Binding]) -> Option<Fault> {
-    let names = |suite: &[Record]| suite.iter().any(|record| record.criterion == id);
     let uncounted = bindings
         .iter()
         .filter(|binding| binding.criterion == id)
-        .any(|binding| !suites.get(binding.suite).is_some_and(|suite| names(suite)));
+        .any(|binding| {
+            let suite = suites.get(binding.suite);
+            suite.and_then(|suite| counting(id, suite)).is_none()
+        });
     suites
         .iter()
-        .filter(|suite| names(suite))
-        .flat_map(|suite| faults(suite))
+        .filter_map(|suite| counting(id, suite))
+        .flat_map(|suite| faults(&suite))
         .chain(uncounted.then_some(Fault::BindingDoesNotCount))
         .min()
 }

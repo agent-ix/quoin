@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
 //! Cases worked by hand from the requirement text, at least one for each clause.
 //!
 //! Each expected value was written down from the text, before the code that
@@ -19,6 +22,7 @@ fn event(seq: u64, time: i64, kind: Kind) -> Line {
         time,
         kind,
         body: 0,
+        offset: 0,
     })
 }
 /// An access.
@@ -100,6 +104,8 @@ fn case(
             verdicts: BTreeMap::new(),
             change: Change::Never,
             ended: ENDED,
+            join: false,
+            limit: EVENT_LIMIT,
         },
         outcome: expected.0,
         reasons: expected.1.to_vec(),
@@ -589,6 +595,8 @@ fn rec(start: i64, end: i64, recorded: i64, outcome: Outcome) -> Record {
         outcome,
         files: Files::Sound,
         closed: false,
+        source: 0,
+        rule: 0,
     }
 }
 fn closed(record: Record) -> Record {
