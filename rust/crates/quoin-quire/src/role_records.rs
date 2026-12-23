@@ -88,11 +88,40 @@ pub fn read(
     let bundle = bundle(&registry, repository, &loaded.documents);
     let roles_record = record(&registry, repository, &bundle, &root, roles, ROLES)?;
     let policy = referenced(roles, repository, &loaded.documents)?;
+    let release = release_of(&roles_record);
+    for other in &loaded.documents {
+        if other.concept_type() != Some(ROLES) || other.path == roles.path {
+            continue;
+        }
+        let other_record = record(&registry, repository, &bundle, &root, other, ROLES)?;
+        if release_of(&other_record) == release {
+            return Err(refused(format!(
+                "{} and {} are both {ROLES} documents for one release of one product",
+                shown(&root, &roles.path).display(),
+                shown(&root, &other.path).display()
+            )));
+        }
+    }
     Ok(RoleRecords {
         roles: roles_record,
         policy: record(&registry, repository, &bundle, &root, policy, POLICY)?,
         roles_path: shown(&root, &roles.path),
         policy_path: shown(&root, &policy.path),
+    })
+}
+
+/// The product and the release of a `release_roles` record, without regard to
+/// case and spacing.
+#[implements("FR-299-AC-11")]
+fn release_of(record: &Value) -> [String; 2] {
+    ["product", "release"].map(|member| {
+        record["release"][member]
+            .as_str()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
     })
 }
 

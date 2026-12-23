@@ -54,6 +54,8 @@ the policy and the crate. Quoin adds none of its own.
 - The command SHALL refuse a document of the two that has a table row in a section of the record
   outside the one table of that section, or a table with the columns of a record key in a section
   that its type does not declare.
+- The command SHALL refuse its inputs when another `release_roles` document below `spec/` has the
+  same product and release, without regard to case and spacing, and name both documents.
 - The command SHALL print each finding under the code the crate gives it.
 - For each approval that a role names, the command SHALL give no report unless all of this holds:
   the record is stored below `spec/evidence/change-assurance/records/<id>/` of the scope
@@ -77,6 +79,7 @@ the policy and the crate. Quoin adds none of its own.
 | FR-299-AC-8 | A trail over an older revision of a record or over a made-up digest, and an approval of a record that is not stored, give exit status 2 and no report; the message for a digest names both digests. | Test |
 | FR-299-AC-9 | An approval without a release history, or whose record and newest revision the history does not list, gives exit status 2 and no report, as does a history of another protocol. | Test |
 | FR-299-AC-10 | A table row after a blank line in a record section of either document, and a table with the columns of a record key in an undeclared section, give exit status 2 and no report. | Test |
+| FR-299-AC-11 | A second `release_roles` document for the same product and release gives exit status 2, no report and both document names; one for another release does not. | Test |
 
 ## Dependencies
 

@@ -622,3 +622,35 @@ fn tc_2993_010_a_table_row_that_would_not_be_read_gives_no_report() {
         assert_refused(&project, word);
     }
 }
+
+#[trace("FR-299-AC-11")]
+#[test]
+fn tc_2993_011_a_second_document_for_the_release_gives_no_report() {
+    let mut project = Project::new(&people(), &roles(), &trails());
+    project.history = None;
+    let spec = project.dir.path().join("spec");
+    let first = fs::read_to_string(spec.join("RELEASE-ROLES-001.md")).unwrap();
+    let second = first
+        .replace("RELEASE-ROLES-001", "RELEASE-ROLES-002")
+        .replace(
+            "| Brake controller | 2.4.0 |",
+            "| brake  Controller | 2.4.0 |",
+        )
+        .replace(
+            "\n## Properties",
+            "| brake | implementer | ver | none |\n\n## Properties",
+        )
+        .replace(
+            "none |\n\n| brake | implementer",
+            "none |\n| brake | implementer",
+        );
+    fs::write(spec.join("R2.md"), &second).unwrap();
+    assert_refused(&project, "spec/R2.md");
+    assert_refused(&project, "spec/RELEASE-ROLES-001.md");
+
+    // A document of another release does not stand in the way.
+    fs::write(spec.join("R2.md"), second.replace("2.4.0", "2.3.0")).unwrap();
+    let output = project.run(&[]);
+    let error = text(&output.stderr);
+    assert!(error.contains("release_history_missing"), "{error}");
+}
