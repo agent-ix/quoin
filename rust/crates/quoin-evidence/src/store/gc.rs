@@ -10,6 +10,7 @@ use ix_trace_rs::implements;
 use serde_json::{Value, json};
 
 use crate::error::EvidenceError;
+use crate::ids::SymbolId;
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, bindings_path, inspections_path, record_path,
     suite_dir,
@@ -17,6 +18,7 @@ use crate::paths::{
 use crate::source::EvidenceSource;
 use crate::store::codec::{canonical_bytes_of, decode};
 use crate::store::graph::read_bindings;
+use crate::store::history::Endings;
 use crate::store::monitoring::sessions_of;
 use crate::store::policy_analysis::read_policy_analyses;
 use crate::store::records::{StoredRecord, list, list_recorded_suites};
@@ -79,86 +81,93 @@ impl Retire for RunRecord {
         })
     }
 
-    /// The latest run of each failure that stands, and the latest pass that ended
-    /// a failure of a kept run. Without that pass the failure would stand again.
+    /// The latest run of each failure that stands, the passes that the audit may end
+    /// it with, and the runs that say a bound test carried its tag.
     ///
-    /// A failure ends by the rule of the audit (FR-032-AC-25): a strictly later
-    /// run of the suite passes the same symbol, at the same path when both
-    /// entries carry one, and without a path while the runs name at most one file
-    /// for it. A symbol with several files and a standing failure keeps the latest
-    /// run of each file, or it would read as a symbol with one.
-    /// A failure without a trace id is kept as well, because
-    /// only the source can say which criterion it belongs to.
-    #[implements("FR-030-AC-53", "FR-030-AC-54")]
+    /// A failure ends here by the rule of the audit on the paths as stored
+    /// ([`Endings`]). The audit resolves those paths and drops a file that the test
+    /// has left, so it can end more: for a failure that stands here, the latest later
+    /// pass of each path stays. A symbol with several files and a standing failure
+    /// keeps the latest run and the latest failing run of each file, or the audit
+    /// could not tell which file it has left. A failure without a trace id is kept as
+    /// well, because only the source can say which criterion it belongs to.
+    #[implements("FR-030-AC-53", "FR-030-AC-54", "FR-030-AC-56", "FR-030-AC-69")]
     fn keep_needed(records: &[Readable<Self>], bindings: &[&Binding], kept: &mut BTreeSet<usize>) {
-        let mut passes: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
-        for (index, run) in records.iter().enumerate() {
-            let entries = run.record.entries.iter();
-            for entry in entries.filter(|entry| entry.outcome == Outcome::Pass) {
-                let paths = passes.entry(&entry.symbol).or_default();
-                paths.insert(entry.path.as_deref(), (run.at, index));
-            }
-        }
-        // The latest run that names each file of a symbol.
-        let mut files: BTreeMap<_, BTreeMap<_, usize>> = BTreeMap::new();
-        for (index, run) in records.iter().enumerate() {
-            let entries = run.record.entries.iter();
-            for entry in entries.filter(|entry| entry.outcome != Outcome::Skip) {
-                let named = files.entry(&entry.symbol).or_default();
-                if let Some(path) = entry.path.as_deref() {
-                    named.insert(path, index);
-                }
-            }
-        }
-        let ending = |at: TimestampKey, failure: &RunEntry| {
-            let own = failure.path.as_deref();
-            let is_one_file = files.get(&failure.symbol).is_none_or(|it| it.len() < 2);
-            let paths = passes.get(&failure.symbol).into_iter().flatten();
-            paths
-                .filter(|(path, (pass, _))| {
-                    let is_nameless = path.is_none() || own.is_none();
-                    *pass > at && ((is_nameless && is_one_file) || **path == own && !is_nameless)
-                })
-                .map(|(_, pass)| *pass)
-                .max()
-        };
+        let endings = Endings::of(records.iter().map(|run| (run.at, &run.record)));
         let mut standing = BTreeMap::new();
+        let mut last_failed = BTreeMap::new();
         for (index, run) in records.iter().enumerate() {
             for entry in failures(&run.record) {
-                if ending(run.at, entry).is_some() {
+                last_failed.insert((&entry.symbol, &entry.path), index);
+                if endings.ending(run.at, entry).is_some() {
                     continue;
                 }
                 let ids: BTreeSet<&String> = entry.trace_ids.iter().flatten().collect();
                 let failure = (run.at, entry.outcome, index);
-                let last = standing
-                    .entry((&entry.symbol, &entry.path, ids))
-                    .or_insert(failure);
-                *last = (*last).max(failure);
+                // Once for the failure, and once for each criterion its test carried.
+                let carried = entry.found_in_source.iter().flatten().map(Some);
+                for tag in std::iter::once(None).chain(carried) {
+                    let key = (&entry.symbol, &entry.path, ids.clone(), tag);
+                    let last = standing.entry(key).or_insert(failure);
+                    *last = (*last).max(failure);
+                }
             }
         }
-        let failed = standing.keys().filter_map(|(symbol, ..)| files.get(symbol));
+        let several: BTreeMap<_, _> = standing
+            .keys()
+            .filter_map(|(symbol, ..)| Some((*symbol, endings.files.get(symbol)?)))
+            .filter(|(_, named)| named.len() > 1)
+            .collect();
+        kept.extend(several.values().flat_map(|named| named.values().copied()));
+        let failed = last_failed.into_iter();
         kept.extend(
             failed
-                .filter(|named| named.len() > 1)
-                .flat_map(|named| named.values().copied()),
+                .filter(|((symbol, _), _)| several.contains_key(symbol))
+                .map(|(_, index)| index),
         );
         kept.extend(standing.into_values().map(|(.., index)| index));
         kept.extend(named_by_the_matrix(records));
-        kept.extend(
-            bindings
-                .iter()
-                .filter_map(|binding| newest_bound(records, binding)),
-        );
+        for binding in bindings {
+            kept.extend(newest_bound(records, binding));
+            let symbols = binding.symbols.iter();
+            kept.extend(symbols.filter_map(|symbol| origin_run(records, binding, symbol)));
+        }
         let mut unread: Vec<usize> = kept.iter().copied().collect();
         while let Some(run) = unread.pop().and_then(|index| records.get(index)) {
-            let ended = failures(&run.record).filter_map(|entry| ending(run.at, entry));
-            for (_, pass) in ended {
-                if kept.insert(pass) {
-                    unread.push(pass);
+            for entry in failures(&run.record) {
+                let ended = endings.ending(run.at, entry);
+                let others = ended
+                    .is_none()
+                    .then(|| endings.passes_after(run.at, &entry.symbol));
+                for pass in ended.into_iter().chain(others.into_iter().flatten()) {
+                    if kept.insert(pass) {
+                        unread.push(pass);
+                    }
                 }
             }
         }
     }
+}
+
+/// The run that a recording takes the origin of `symbol` from when `binding` holds
+/// none (FR-030-AC-69): the latest one in which it passed with the tag, and without
+/// such a run the latest one that says it passed without.
+#[implements("FR-030-AC-69")]
+fn origin_run(
+    records: &[Readable<RunRecord>],
+    binding: &Binding,
+    symbol: &SymbolId,
+) -> Option<usize> {
+    let passed = records.iter().enumerate().flat_map(|(index, run)| {
+        let entries = run.record.entries.iter();
+        entries
+            .filter(|entry| entry.outcome == Outcome::Pass && entry.symbol == *symbol)
+            .filter_map(move |entry| {
+                let tagged = entry.found_in_source.as_ref()?;
+                Some((tagged.contains(binding.obligation.as_str()), index))
+            })
+    });
+    passed.max().map(|(_, index)| index)
 }
 
 /// The older runs that decide what `quoin matrix` says of a criterion beside the

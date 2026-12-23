@@ -52,6 +52,10 @@ pub struct AuditInput {
     /// run can be seen (FR-032-AC-31).
     #[serde(default)]
     pub history_left_out: bool,
+    /// The run records that cannot be read. Each may hold a failure that stands
+    /// (FR-032-AC-62).
+    #[serde(default)]
+    pub unreadable_runs: Vec<String>,
     /// What each suite's tests INJECT in place of real behaviour (#204).
     ///
     /// Supplied by the caller because the auditor reads the store, not source.

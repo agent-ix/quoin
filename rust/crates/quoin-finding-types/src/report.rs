@@ -190,8 +190,8 @@ pub fn first_files<'a>(mut files: impl Iterator<Item = &'a str>) -> String {
 
 /// A recorded failure no later run of its suite has passed (FR-032-AC-24).
 ///
-/// Information beside the findings, never one of them: it opens no obligation
-/// and moves no exit code.
+/// While its test is in the source it takes the obligation out of the healthy set
+/// (FR-032-AC-24); once the test is gone it is information beside the findings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RecordedFailure {

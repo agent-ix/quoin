@@ -10,10 +10,72 @@ use ix_trace_rs::implements;
 
 use super::{list_recorded_suites, read_runs};
 use crate::error::EvidenceError;
+use crate::ids::SymbolId;
 use crate::monitoring::is_session_run;
 use crate::source::EvidenceSource;
 use crate::timestamp::parse_timestamp;
 use crate::types::{Outcome, RunEntry, RunRecord, STORE_SCHEMA_VERSION};
+
+/// The passes and files of one suite's runs, for the rule that ends a failure
+/// (FR-032-AC-25) on the paths as the runs store them.
+pub(super) struct Endings<'a, At> {
+    /// The latest pass per path of each symbol, with the position of its run.
+    pub passes: BTreeMap<&'a SymbolId, BTreeMap<Option<&'a str>, (At, usize)>>,
+    /// The latest run that names each file of a symbol.
+    pub files: BTreeMap<&'a SymbolId, BTreeMap<&'a str, usize>>,
+}
+
+impl<'a, At: Ord + Copy> Endings<'a, At> {
+    /// Over `runs`, each with its instant, the oldest first.
+    pub fn of(runs: impl Iterator<Item = (At, &'a RunRecord)>) -> Self {
+        let mut found = Self {
+            passes: BTreeMap::new(),
+            files: BTreeMap::new(),
+        };
+        for (index, (at, run)) in runs.enumerate() {
+            for entry in run.entries.iter().filter(|it| it.outcome != Outcome::Skip) {
+                let files = found.files.entry(&entry.symbol).or_default();
+                if let Some(path) = entry.path.as_deref() {
+                    files.insert(path, index);
+                }
+                if entry.outcome == Outcome::Pass {
+                    let paths = found.passes.entry(&entry.symbol).or_default();
+                    let last = paths.entry(entry.path.as_deref()).or_insert((at, index));
+                    *last = (*last).max((at, index));
+                }
+            }
+        }
+        found
+    }
+
+    /// The position of the run of the latest pass that ends `failure` of the instant
+    /// `at`: a strictly later pass of the symbol, at the same path when both entries
+    /// carry one, and without a path while the runs name at most one file for it.
+    pub fn ending(&self, at: At, failure: &RunEntry) -> Option<usize> {
+        let own = failure.path.as_deref();
+        let is_one_file = self
+            .files
+            .get(&failure.symbol)
+            .is_none_or(|it| it.len() < 2);
+        let paths = self.passes.get(&failure.symbol).into_iter().flatten();
+        paths
+            .filter(|(path, (pass, _))| {
+                let is_nameless = path.is_none() || own.is_none();
+                *pass > at && ((is_nameless && is_one_file) || **path == own && !is_nameless)
+            })
+            .map(|(_, last)| *last)
+            .max()
+            .map(|(_, index)| index)
+    }
+
+    /// The runs of the latest passes of `symbol` after the instant `at`, one per path.
+    pub fn passes_after(&self, at: At, symbol: &SymbolId) -> impl Iterator<Item = usize> {
+        let paths = self.passes.get(symbol).into_iter().flatten();
+        paths
+            .filter(move |(_, (pass, _))| *pass > at)
+            .map(|(_, (_, index))| *index)
+    }
+}
 
 /// What one pass over the recorded runs answers.
 #[derive(Debug, Default)]
@@ -68,7 +130,14 @@ pub fn audit_runs<S: EvidenceSource + ?Sized>(
 #[implements("FR-032-AC-28")]
 #[must_use]
 pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
+    let instants = runs
+        .iter()
+        .map(|run| (parse_timestamp(&run.timestamp), run));
+    let endings = Endings::of(instants);
     let mut latest = BTreeMap::new();
+    // The criteria whose tag the test of each entry carried: of the failures that no
+    // pass has ended, and of all of them.
+    let mut open: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
     let mut found: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
     for (index, run) in runs.iter().enumerate() {
         let at = parse_timestamp(&run.timestamp);
@@ -89,6 +158,10 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
             if let Some(tagged) = &entry.found_in_source {
                 let all = found.entry(key.clone()).or_default();
                 all.extend(tagged.iter().cloned());
+                if entry.outcome != Outcome::Pass && endings.ending(at, entry).is_none() {
+                    let unended = open.entry(key.clone()).or_default();
+                    unended.extend(tagged.iter().cloned());
+                }
             }
             let seen = (at, entry.outcome, run.timestamp.as_str(), index);
             let last = latest.entry(key).or_insert(seen);
@@ -103,7 +176,8 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
     let mut kept: BTreeMap<usize, Vec<RunEntry>> = BTreeMap::new();
     for ((symbol, path, ids), (_, outcome, _, index)) in latest {
         if failed.contains(symbol) {
-            let held = found.get(&(symbol, path, ids.clone())).cloned();
+            let key = (symbol, path, ids.clone());
+            let held = open.get(&key).or_else(|| found.get(&key)).cloned();
             kept.entry(index).or_default().push(RunEntry {
                 found_in_source: held,
                 path: path.map(str::to_owned),

@@ -77,11 +77,26 @@ fn refuse_unknown_form(path: &str, text: &str) -> Result<(), EvidenceError> {
         .into_iter()
         .flatten()
         .filter_map(serde_json::Value::as_object);
+    const LINEAGE: [&str; 5] = [
+        "actor",
+        "implementationToolchain",
+        "technique",
+        "dataSource",
+        "reviewPath",
+    ];
     let inside = bindings
+        .clone()
         .flat_map(serde_json::Map::keys)
         .map(String::as_str)
-        .filter(|name| !BINDING.contains(name));
-    match unknown.chain(inside).next() {
+        .filter(|name| !BINDING.contains(name))
+        .map(str::to_owned);
+    let in_lineage = bindings
+        .filter_map(|binding| binding.get("lineage")?.as_object())
+        .flat_map(serde_json::Map::keys)
+        .filter(|name| !LINEAGE.contains(&name.as_str()))
+        .map(|name| format!("lineage.{name}"));
+    let unknown = unknown.map(str::to_owned);
+    match unknown.chain(inside).chain(in_lineage).next() {
         Some(name) => refused(format!(
             "member `{name}` is not one that this version of quoin knows; update quoin"
         )),

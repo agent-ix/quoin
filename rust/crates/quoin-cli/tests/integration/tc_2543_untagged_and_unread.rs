@@ -107,11 +107,7 @@ fn a_run_record_that_cannot_be_read_leaves_nothing_healthy_and_is_named() {
     record(&fixture, "SUITE-2", 2, &[("works", "pass")]);
     assert_not_healthy(&fixture);
     let name = "runs/SUITE-1/2026-12-22T00~3A00~3A01Z.json";
-    write(
-        &fixture,
-        &format!("spec/evidence/{name}"),
-        "<<<<<<< ours\n",
-    );
+    write(&fixture, &format!("spec/evidence/{name}"), "<<<<<<< ours\n");
 
     let text = assert_not_healthy(&fixture);
     assert!(text.contains(name), "{text}");

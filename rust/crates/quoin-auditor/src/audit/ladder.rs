@@ -207,22 +207,27 @@ fn failed_last(
     Some(finding.with_cause(StaleCause::FailedRun))
 }
 
-/// The ladder ran to its end. When the run history did not fit, an older failure of
-/// the criterion may stand, so that is said.
-#[implements("FR-032-AC-31")]
+/// The ladder ran to its end. When the run history did not fit, or a run record
+/// cannot be read, a failure of the criterion may stand unseen, so that is said.
+#[implements("FR-032-AC-31", "FR-032-AC-62")]
 fn complete(input: &AuditInput, obligation: &Obligation, bindings: &[&Binding], pass: &mut Pass) {
     pass.completed = true;
-    if !input.history_left_out {
+    let why = if !input.unreadable_runs.is_empty() {
+        format!(
+            "the run record {} cannot be read",
+            input.unreadable_runs.join(", ")
+        )
+    } else if input.history_left_out {
+        "the run history does not fit the audit request".to_owned()
+    } else {
         return;
-    }
+    };
     let suites: BTreeSet<&str> = bindings.iter().map(|it| it.suite.as_str()).collect();
     pass.unevaluated.push(UnevaluatedCheck {
         check: UnevaluatedCheck::RECORDED_FAILURES.to_owned(),
         obligation: obligation.id.clone(),
         suites: suites.into_iter().map(str::to_owned).collect(),
-        reason: "the run history does not fit the audit request, so a test that failed \
-                 last cannot be seen"
-            .to_owned(),
+        reason: format!("{why}, so a test that failed last cannot be seen"),
         other: OtherMembers::new(),
     });
 }
