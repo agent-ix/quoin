@@ -372,7 +372,7 @@ ten seconds for it.
 outlived a raw-evidence file that was changed or deleted. `build_operational_report`
 takes `integrity::CheckedOperationalRecord` instead: without the digest in the record
 on every raw-evidence file, the entry has no claim, and gaps give the reason
-(FR-060-AC-12 to AC-16).
+(FR-060-AC-12 to AC-17).
 
 # Wave 4 — intake, the record-id encoding, and the agent-eval producer (quoin#471)
 
