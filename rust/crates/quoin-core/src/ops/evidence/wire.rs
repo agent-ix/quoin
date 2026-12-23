@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use quoin_evidence::monitoring::StoredSessions;
+use quoin_evidence::monitoring::{SessionEvents, StoredSessions};
 use quoin_evidence::types::{
     Binding, EvidenceLineage, Finding, FindingRecord, IndependenceAssessment, IndependencePolicy,
     InspectedTests, MockInjection, RunEntry, RunRecord, SuiteUninspected, TrustAssessment,
@@ -343,6 +343,9 @@ pub struct RecordRequest {
     /// An explicit adapter name.
     #[serde(default)]
     pub adapter: Option<String>,
+    /// What the caller read `results` from, named when the results are refused.
+    #[serde(default)]
+    pub results_name: Option<String>,
     /// Explicit purpose for a report-backed differential-analysis run.
     #[serde(default)]
     pub run_kind: Option<String>,
@@ -387,6 +390,10 @@ pub struct RecordRequest {
     /// The source files that coverage run could not read.
     #[serde(default)]
     pub unreadable_sources: Vec<quoin_quire_types::UnreadableSource>,
+    /// Which events a monitoring session judged, from the caller that read them.
+    /// Only for a session document.
+    #[serde(default)]
+    pub session_events: Option<SessionEvents>,
 }
 
 /// The payload `evidence.record` writes to stdout.
@@ -416,6 +423,10 @@ pub enum RecordPayload {
         /// Results no run outcome represents.
         #[serde(skip_serializing_if = "Option::is_none")]
         unrepresented: Option<Vec<UnrepresentedView>>,
+        /// Lines about the results file that change no entry and not the exit
+        /// status.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        report_warnings: Vec<String>,
     },
     /// A finding-shaped scan record was written.
     Scan {

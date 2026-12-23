@@ -1,0 +1,10 @@
+def test_every_speed(subtests):
+    for speed in range(4):
+        with subtests.test(speed=speed):
+            assert speed >= 0
+
+
+def test_one_speed(subtests):
+    for speed in range(3):
+        with subtests.test(speed=speed):
+            assert speed != 1
