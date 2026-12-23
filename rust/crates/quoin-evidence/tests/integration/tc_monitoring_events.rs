@@ -26,8 +26,8 @@ use quoin_store::attachment::sha256_hex;
 use serde_json::{Value, json};
 
 use crate::monitoring_support::{
-    CONTRACTS, CRITERION, Ran, example, first_version, moment, plan, replay, result, rewrite, run,
-    sink_example, sink_plan,
+    CONTRACTS, CRITERION, Ran, Stream, example, first_version, moment, plan, replay, result,
+    rewrite, run, sink_example, sink_plan,
 };
 
 fn holds(_: &Window<'_>) -> Judgement {
@@ -182,6 +182,34 @@ fn tc_2466_012_every_line_that_was_taken_counts_and_no_other_does() {
 
     let nothing = Session::new(&CONTRACTS, plan(complete)).finish(&moment("2026-03-02T09:00:00Z"));
     assert_eq!(stated(&nothing.followed.lines), of(""));
+}
+
+/// The session begins after the second of three closes, and the reader has the whole
+/// stream: the document says which part of it was judged.
+#[trace("FR-280-AC-41", "FR-280-AC-46")]
+#[test]
+fn tc_2466_015_a_reader_with_the_whole_stream_finds_where_a_joined_session_begins() {
+    let mut stream = Stream::new();
+    for _ in 0..3 {
+        stream.access().close();
+    }
+    let whole = stream.text();
+    let numbered = |line: &str| -> u64 {
+        let event: Value = serde_json::from_str(line).unwrap();
+        event["sequence"].as_u64().unwrap()
+    };
+    let received: String = whole.split_inclusive('\n').skip(3).collect();
+    let mut joining = Stream::plan();
+    (joining.join, joining.asked) = (true, None);
+    let ran = run(joining, &received, &mut holds);
+    assert_eq!(ran.findings.windows, 1);
+    let span = ran.findings.followed.span.clone().unwrap();
+    assert_eq!((span.first, span.last), (7, 9));
+    let judged: String = whole
+        .split_inclusive('\n')
+        .filter(|line| (span.first..=span.last).contains(&numbered(line)))
+        .collect();
+    assert_eq!(taken(&ran), of(&judged));
 }
 
 #[trace("FR-280-AC-42")]

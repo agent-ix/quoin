@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use ix_trace_rs::trace;
 use rustix::process::Signal;
+use serde_json::Value;
 
-use crate::monitoring_support::{HOLDS, Site, WARD, files, until};
+use crate::monitoring_support::{HOLDS, Site, WARD, files, json, until};
 use crate::monitoring_ward::{Stream, Ward, at};
 use crate::tc_monitor_command::assert_refused;
 
@@ -73,6 +74,41 @@ fn tc_2566_011_a_session_that_ends_has_one_record() {
     assert_eq!(after.len(), before.len() + 2);
     for file in before {
         assert!(after.contains(&file), "{}", file.display());
+    }
+}
+
+/// The document of the first record is damaged before the session ends, so that the
+/// session does not know it any more and leaves it.
+#[trace("FR-280-AC-61")]
+#[test]
+fn tc_2566_016_a_record_that_stays_beside_the_session_is_named() {
+    for as_json in [false, true] {
+        let ward = Ward::new();
+        let documents = ward.site.evidence().join("analysis-reports").join(WARD);
+        let damages = format!(
+            "for file in '{}'/*.json; do printf '\\377' > \"$file\"; done; {HOLDS}",
+            documents.display()
+        );
+        let extra: &[(&str, &str)] = if as_json { &[("--json", "")] } else { &[] };
+        let session = ward.told(Stream::new(1, 2, 0), &[VIOLATED, &damages], extra);
+        session.assert_found("violation", &["rule_violated"]);
+        let runs = runs(&ward.site);
+        let [left, ended] = runs.as_slice() else {
+            panic!("{runs:?}");
+        };
+        let timestamp = |run: &PathBuf| json(run)["timestamp"].as_str().unwrap().to_owned();
+        let (left, ended) = (timestamp(left), timestamp(ended));
+        let words = format!("has two records in the suite {WARD}: {left}, ");
+        let said = if as_json {
+            let shown: Value = serde_json::from_str(&session.stdout).unwrap();
+            assert_eq!(shown["document"]["ended"], true);
+            &session.stderr
+        } else {
+            &session.stdout
+        };
+        assert!(said.contains(&words), "{said}");
+        assert!(said.contains(&format!(" and {ended}, which")), "{said}");
+        ward.assert_held_back("undischarged", &[&left, &ended]);
     }
 }
 

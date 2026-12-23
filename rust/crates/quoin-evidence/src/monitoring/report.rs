@@ -649,8 +649,7 @@ impl SessionReport {
     }
 }
 
-/// The wording of an outcome. A document does not name the record of its session,
-/// so the words are the same for each.
+/// The wording of an outcome, which is the same for accesses and for writes.
 #[implements("FR-280-AC-6", "FR-280-AC-49")]
 #[must_use]
 pub fn outcome_words(result: &SessionResult) -> String {
