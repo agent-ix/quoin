@@ -399,7 +399,6 @@ fn parse_differential_report_contents(
                 }]),
                 evidence_kind: None,
                 analysis_projection: Some(projection),
-                ..AdapterResult::default()
             });
         }
         (disposition, status) => {
@@ -411,8 +410,9 @@ fn parse_differential_report_contents(
 
     Ok(AdapterResult {
         entries: vec![RunEntry::new(symbol, outcome)],
+        unrepresented: None,
+        evidence_kind: None,
         analysis_projection: Some(projection),
-        ..AdapterResult::default()
     })
 }
 

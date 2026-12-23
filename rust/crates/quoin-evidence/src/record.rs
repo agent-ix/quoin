@@ -141,12 +141,11 @@ pub fn record_run_with_analysis_projection<S: EvidenceSource + ?Sized>(
 /// # Errors
 ///
 /// [`EvidenceError::StoreIo`] when the store cannot be read.
-#[implements("FR-030-AC-57", "FR-033-AC-18")]
+#[implements("FR-030-AC-57")]
 pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     source: &S,
     (suite, timestamp): (&SuiteId, &str),
     entries: Vec<RunEntry>,
-    modules: &BTreeMap<usize, String>,
     state: &SourceState,
 ) -> Result<Vec<RunEntry>, EvidenceError> {
     let stored = source.read(&record_path(RUNS_DIR, suite, timestamp))?;
@@ -154,7 +153,7 @@ pub fn entries_with_files<S: EvidenceSource + ?Sized>(
     if stored.is_some_and(|run| run.entries == entries) {
         return Ok(entries);
     }
-    Ok(state.with_files(entries, modules))
+    Ok(state.with_files(entries))
 }
 
 #[implements("FR-030-AC-46")]

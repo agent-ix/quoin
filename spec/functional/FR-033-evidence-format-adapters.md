@@ -104,14 +104,6 @@ A project that sets non-default `python_classes`, and any class collected throug
 `unittest.TestCase` whatever its name, are out of scope: such classes are not
 recognised, and their cases are recorded as module-level functions.
 
-The report names the module of each case in `classname`, relative to pytest's root
-directory. When a case has no `file` attribute, the adapter hands that module file over
-beside the entry (`tests.test_bolus` is `tests/test_bolus.py`), and `quoin evidence
-record` stores as `path` the one source file that holds a test of the symbol and whose
-path ends with it, or that it ends with. When several files fit, the entry gets no
-path. When the source holds the symbol and none fits, it gets the module file as
-reported, so it joins no test of another module.
-
 A pytest case obtains trace ids from the `trace` property that the FR-120 emitter
 writes from the `trace` marker on the test. A case without the property has none.
 The store therefore detects an unbound run from the entries alone: a case whose
@@ -152,7 +144,6 @@ record every run as bound to nothing.
 | FR-033-AC-15 | Interim, removed when the PLAT-333 Rust emitter lands (ADR-100): a cargo-nextest JUnit report annotated by `quoin-suite-trace` carries, on each tagged test case, a `trace` property naming that test's acceptance criteria, so `quoin evidence record --adapter junit` binds the run to them. | Test |
 | FR-033-AC-16 | A case recorded with a `--tool` containing `pytest` (case-insensitive, for example `pytest 8.3.2`) is stored under the symbol the Python extractor emits. `classname="tests.test_bolus" name="test_basic"` is `test_basic`; `classname="tests.test_bolus.TestDose" name="test_a[1]"` is `TestDose.test_a`; `classname="tests.TestA.Inner" name="test_b"` is `TestA.Inner.test_b`; `classname="test_basic" name="test_basic"` is `test_basic`, not `test_basic.test_basic`; an empty `classname` gives the name alone. The same case recorded under another tool is stored by the `::` rule. | Test |
 | FR-033-AC-17 | A pytest case that carries no `trace` property is recorded with its outcome and no `traceIds`. The run it belongs to is an error under FR-030-AC-33 when no case carries one, and a case whose id no obligation states is listed as unmatched under FR-030-AC-32. | Test |
-| FR-033-AC-18 | In a pytest report without `file` attributes, two tests of one name in two modules are recorded with the file of each, below the repository root and when pytest ran in a subdirectory. A skipped tagged test beside a passing untagged one of the same name does not bind the criterion, and a passing tagged one binds it, in both orders. | Test |
 
 ## Constraints
 

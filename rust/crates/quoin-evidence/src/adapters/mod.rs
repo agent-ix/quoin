@@ -109,10 +109,6 @@ pub struct AdapterResult {
     /// The document retained beside the run: a closed allowlisted projection of
     /// a differential report, or the complete policy-analysis result.
     pub analysis_projection: Option<serde_json::Value>,
-    /// The module file of an entry whose report names no file, by the index of the
-    /// entry. It is relative to the folder in which the tool ran, which the report does
-    /// not name.
-    pub modules: std::collections::BTreeMap<usize, String>,
 }
 
 impl AdapterResult {
@@ -128,7 +124,6 @@ impl AdapterResult {
             unrepresented: None,
             evidence_kind: None,
             analysis_projection: None,
-            modules: std::collections::BTreeMap::new(),
         }
     }
 }
