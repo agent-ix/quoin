@@ -14,6 +14,7 @@ use std::path::Path;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ix_trace_rs::implements;
 use quire_rs::TableResult;
+use quire_rs::combinatorial::split_values;
 use quire_rs::traceability::{
     CombinatorialColumns, ObligationSource, SectionNames, TraceTarget, TraceabilityModel,
 };
@@ -74,7 +75,8 @@ struct Stated<'a> {
     "FR-283-AC-11",
     "FR-283-AC-15",
     "FR-283-AC-16",
-    "FR-283-AC-17"
+    "FR-283-AC-17",
+    "FR-283-AC-19"
 )]
 pub(crate) fn of(
     request: &Request,
@@ -83,8 +85,18 @@ pub(crate) fn of(
     obligations: &[quire_rs::Obligation],
 ) -> Recognition {
     let model = registry.traceability();
+    let counted = counted(model, spec, request.scope.as_path());
+    let mut spaces: BTreeSet<String> = counted
+        .iter()
+        .filter(|row| row.section == Some(CONFIGURATIONS))
+        .map(|row| row.criterion.document.clone())
+        .collect();
     let mut stated = authored(request, model, spec);
-    stated.extend(counted(model, spec, request.scope.as_path()));
+    // A document has one configuration space. Its table is named when there is none.
+    stated.retain(|row| {
+        row.section != Some(CONFIGURATIONS) || spaces.insert(row.criterion.document.clone())
+    });
+    stated.extend(counted);
 
     let mut recognized: BTreeSet<&str> = BTreeSet::new();
     for row in obligations {
@@ -233,7 +245,8 @@ fn authored<'a>(
 }
 
 /// The criteria that a section of the default modules states with these tables. A row
-/// that the engine counts is left to [`counted`].
+/// that the engine counts is left to [`counted`]. The caller drops a table of dimensions
+/// when the engine counts a configuration space for the document.
 fn stated_in(section: &CriteriaSection, tables: &[TableResult]) -> Vec<String> {
     let is_complete = |table: &TableResult| {
         let mut columns = section.columns.iter();
@@ -246,9 +259,20 @@ fn stated_in(section: &CriteriaSection, tables: &[TableResult]) -> Vec<String> {
         .filter(|table| !has_complete || is_complete(table))
         .flat_map(|table| table.rows.iter().map(move |row| (table, row)))
         .collect();
+    let is_empty = |row: &[String]| row.iter().all(|cell| cell.trim().is_empty());
     if section.heading == CONFIGURATIONS {
-        let is_unread = !has_complete && !rows.is_empty();
-        return is_unread
+        let filled = rows.iter().filter(|(_, row)| !is_empty(row));
+        let states_nothing = match filled.collect::<Vec<_>>().as_slice() {
+            [] => true,
+            // One dimension has no combinations to cover, and is no mistake.
+            [(table, row)] => {
+                cell(table, row, "Dimension").is_some()
+                    && cell(table, row, "Values")
+                        .is_some_and(|values| split_values(values).len() > 1)
+            }
+            _ => false,
+        };
+        return (!states_nothing)
             .then(|| format!("{CONFIGURATIONS} table"))
             .into_iter()
             .collect();
@@ -256,7 +280,7 @@ fn stated_in(section: &CriteriaSection, tables: &[TableResult]) -> Vec<String> {
     let mut stated = Vec::new();
     for (index, (table, row)) in rows.into_iter().enumerate() {
         let unnamed = format!("{} row {}", section.heading, index + 1);
-        if row.iter().all(|cell| cell.trim().is_empty()) {
+        if is_empty(row) {
             continue;
         }
         if section.heading == MEASUREMENTS {

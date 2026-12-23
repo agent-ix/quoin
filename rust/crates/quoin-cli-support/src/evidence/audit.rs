@@ -374,7 +374,7 @@ fn sight(
         sight.note = Some(Diagnostic {
             code: "criteria-not-audited".to_owned(),
             message: format!(
-                "criteria read by no {kind} module, not audited {}; check the headings and the columns of their tables, or load a module that defines them",
+                "criteria read by no {kind} module, not audited {}; check the headings, columns and cells of their tables, or load a module that defines them",
                 named_criteria(not_read)
             ),
             context: BTreeMap::new(),
