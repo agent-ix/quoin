@@ -42,25 +42,15 @@ fn record_scan(fixture: &Fixture, adapter: &str, tool: &str, results: &Value) {
 #[test]
 fn strict_audit_names_a_criterion_with_scan_evidence_only() {
     let error = json!([{"ruleId": "S001", "level": "error", "message": {"text": "sql injection"}}]);
-    let pen_test = json!({
-        "schemaVersion": "pen-test-evidence-v1",
-        "scope": ["api://payments"],
-        "tester": "independent-assessor",
-        "independent": true,
-        "startedAt": "2026-12-20T10:00:00Z",
-        "endedAt": "2026-12-20T11:00:00Z",
-        "findings": [{
-            "findingId": "PT-001",
-            "vulnerabilityRef": "ix://agent-ix/quoin/spec/security/VULN-001",
-            "retest": "open",
-            "severity": "high",
-            "message": "Input validation bypass",
-        }],
-    });
     for (adapter, tool, results, expected) in [
         ("sarif", "semgrep 1.2.3", sarif(&error), "1 finding (error)"),
         ("sarif", "semgrep 1.2.3", sarif(&json!([])), "no findings"),
-        ("pen-test", "pen-test 1.0.0", pen_test, "1 finding (high)"),
+        (
+            "pen-test",
+            "pen-test 1.0.0",
+            pen_test("open"),
+            "1 finding (high)",
+        ),
     ] {
         let fixture = Fixture::new();
         record_scan(&fixture, adapter, tool, &results);
@@ -80,20 +70,135 @@ fn strict_audit_names_a_criterion_with_scan_evidence_only() {
     }
 }
 
-/// A passing test beside the scan gives the auditor something to decide.
-#[trace("FR-032-AC-57")]
-#[test]
-fn a_test_beside_the_scan_decides() {
-    let fixture = Fixture::new();
-    let test = format!("#[trace(\"{ID}\")]\n#[test]\nfn works() {{}}\n");
-    fs::write(fixture.repo.path().join("tests/a.rs"), test).unwrap();
-    record_scan(&fixture, "sarif", "semgrep 1.2.3", &sarif(&json!([])));
-    let entry = json!({"symbol": "works", "outcome": "pass", "path": "tests/a.rs"});
+/// Record a passing run of `works`, whose source text is `test`, and inspect it.
+fn record_test(fixture: &Fixture, suite: &str, at: u32, outcome: &str, test: &str) {
+    let file = format!("tests/{}.rs", suite.to_lowercase());
+    fs::write(fixture.repo.path().join(&file), test).unwrap();
+    let name = format!("{}_works", suite.to_lowercase());
+    let entry = json!({"symbol": name, "outcome": outcome, "path": file});
     let results = json!({ "entries": [entry] }).to_string();
-    fixture.record("UNIT", 2, ["entries", "t 1.0.0"], &results, &[]);
-    fixture.quoin(&["evidence", "inspect-mocks", "--suite", "UNIT"]);
+    fixture.record(suite, at, ["entries", "t 1.0.0"], &results, &[]);
+    fixture.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
+}
+
+fn strict(fixture: &Fixture) -> (Option<i32>, String) {
     let strict = fixture.quoin(&["evidence", "audit", "--module", ".", "--strict"]);
-    let text = String::from_utf8(strict.stdout).unwrap();
-    assert_eq!(strict.status.code(), Some(0), "{text}");
-    assert_eq!(fixture.json()["healthy"], json!([ID]));
+    (
+        strict.status.code(),
+        String::from_utf8(strict.stdout).unwrap(),
+    )
+}
+
+fn pen_test(retest: &str) -> Value {
+    json!({
+        "schemaVersion": "pen-test-evidence-v1",
+        "scope": ["api://payments"],
+        "tester": "independent-assessor",
+        "independent": true,
+        "startedAt": "2026-12-20T10:00:00Z",
+        "endedAt": "2026-12-20T11:00:00Z",
+        "findings": [{
+            "findingId": "PT-001",
+            "vulnerabilityRef": "ix://agent-ix/quoin/spec/security/VULN-001",
+            "retest": retest,
+            "severity": "high",
+            "message": "Input validation bypass",
+        }],
+    })
+}
+
+/// A passing test beside a clean scan decides. An open finding of the scan stays
+/// beside it, whatever its severity word, until a retest closes it.
+#[trace("FR-032-AC-57", "FR-032-AC-58")]
+#[test]
+fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
+    let found = |level: &str| {
+        sarif(&json!([{"ruleId": "S001", "level": level, "message": {"text": "sql injection"}}]))
+    };
+    for (adapter, tool, results, open) in [
+        ("sarif", "semgrep 1.2.3", sarif(&json!([])), None),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            found("error"),
+            Some("1 open finding (error)"),
+        ),
+        (
+            "sarif",
+            "semgrep 1.2.3",
+            found("warning"),
+            Some("1 open finding (warning)"),
+        ),
+        (
+            "pen-test",
+            "pen-test 1.0.0",
+            pen_test("open"),
+            Some("1 open finding (high)"),
+        ),
+        (
+            "pen-test",
+            "pen-test 1.0.0",
+            pen_test("not_retested"),
+            Some("1 open finding (high)"),
+        ),
+        ("pen-test", "pen-test 1.0.0", pen_test("closed"), None),
+    ] {
+        let fixture = Fixture::new();
+        record_scan(&fixture, adapter, tool, &results);
+        let test = format!("#[trace(\"{ID}\")]\n#[test]\nfn unit_works() {{}}\n");
+        record_test(&fixture, "UNIT", 2, "pass", &test);
+        let (status, text) = strict(&fixture);
+        let audit = fixture.json();
+        assert_eq!(status, Some(i32::from(open.is_some())), "{text}");
+        let healthy = if open.is_none() {
+            json!([ID])
+        } else {
+            json!([])
+        };
+        assert_eq!(audit["healthy"], healthy, "{audit}");
+        if let Some(open) = open {
+            assert!(text.contains("[not-evaluated] scan-result: "), "{text}");
+            assert!(text.contains(open), "{open}: {text}");
+            assert_eq!(audit["unevaluated"][0]["suites"], json!(["SCAN"]));
+        }
+    }
+}
+
+/// Neither a scan nor a suite whose bound test was skipped is the real suite beside a
+/// mocked one.
+#[trace("FR-032-AC-15")]
+#[test]
+fn only_a_passing_test_without_a_stand_in_outweighs_a_mocked_one() {
+    for (has_scan, other, is_healthy) in [
+        (false, None, false),
+        (true, None, false),
+        (false, Some("skip"), false),
+        (true, Some("skip"), false),
+        (true, Some("pass"), true),
+    ] {
+        let fixture = Fixture::new();
+        let spec = fixture.repo.path().join("spec/FR-001.md");
+        let text = fs::read_to_string(&spec).unwrap();
+        fs::write(
+            &spec,
+            text.replace("It works.", "MockPanel can stop the pump."),
+        )
+        .unwrap();
+        let mocked =
+            format!("#[trace(\"{ID}\")]\n#[test]\nfn unit_works() {{ MockPanel::stop(); }}\n");
+        record_test(&fixture, "UNIT", 2, "pass", &mocked);
+        if let Some(outcome) = other {
+            let real = format!("#[trace(\"{ID}\")]\n#[test]\nfn real_works() {{}}\n");
+            // A pass binds the test first, so the later skip is one of a bound test.
+            record_test(&fixture, "REAL", 3, "pass", &real);
+            record_test(&fixture, "REAL", 4, outcome, &real);
+        }
+        if has_scan {
+            record_scan(&fixture, "sarif", "semgrep 1.2.3", &sarif(&json!([])));
+        }
+        let (status, text) = strict(&fixture);
+        let label = format!("scan {has_scan}, other {other:?}: {text}");
+        assert_eq!(status == Some(0), is_healthy, "{label}");
+        assert_eq!(text.contains("mocked-confirmation"), !is_healthy, "{label}");
+    }
 }
