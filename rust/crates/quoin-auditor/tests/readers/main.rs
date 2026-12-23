@@ -104,7 +104,7 @@ fn a_junit_report_is_read_whole_or_refused() {
             "unknown word",
             "property with text",
             "self-closing with a space",
-            "mark of F1 or F2",
+            "did not run or failed again",
             "sound",
             "to refuse",
         ],
@@ -198,7 +198,7 @@ macro_rules! shapes {
 
 shapes! {
     #[trace("FR-033-AC-20")]
-    a_case_that_did_not_run_or_failed_again_is_no_pass: junit::check, "mark of F1 or F2";
+    a_case_that_did_not_run_or_failed_again_is_no_pass: junit::check, "did not run or failed again";
 
     #[trace("FR-034-AC-3")]
     a_run_that_states_no_results_is_refused: sarif::check, "no results stated";

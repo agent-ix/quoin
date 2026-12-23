@@ -28,6 +28,8 @@ struct Mark {
     outcome: Option<Outcome>,
     /// The body shows a failure, also one that the last attempt did not have.
     shows_failure: bool,
+    /// The case did not run, or an attempt of it failed again.
+    is_unfinished: bool,
 }
 
 const fn mark(attributes: &'static str, body: &'static str, outcome: Outcome) -> Mark {
@@ -36,6 +38,14 @@ const fn mark(attributes: &'static str, body: &'static str, outcome: Outcome) ->
         body,
         outcome: Some(outcome),
         shows_failure: matches!(outcome, Outcome::Fail | Outcome::Error),
+        is_unfinished: false,
+    }
+}
+
+const fn unfinished(attributes: &'static str, body: &'static str, outcome: Outcome) -> Mark {
+    Mark {
+        is_unfinished: true,
+        ..mark(attributes, body, outcome)
     }
 }
 
@@ -106,15 +116,15 @@ static MARKS: [Mark; 43] = [
     mark("", "<verdict>bad</verdict>", Outcome::Pass),
     mark(" executed=\"false\"", "", Outcome::Pass),
     mark(" state=\"failed\"", "", Outcome::Pass),
-    mark("", "<failure/><rerunError/>", Outcome::Error),
-    mark("", "<rerunFailure/>", Outcome::Fail),
-    mark("", "<rerunError>again</rerunError>", Outcome::Error),
-    mark("", "<warning/>", Outcome::Skip),
-    mark("", "<aborted/>", Outcome::Skip),
-    mark(" ignored=\"true\"", "", Outcome::Skip),
-    mark(" incomplete=\"true\"", "", Outcome::Skip),
-    mark(" incomplete=\"true\"", "<failure/>", Outcome::Fail),
-    mark(" status=\"purple\"", "<warning/>", Outcome::Skip),
+    unfinished("", "<failure/><rerunError/>", Outcome::Error),
+    unfinished("", "<rerunFailure/>", Outcome::Fail),
+    unfinished("", "<rerunError>again</rerunError>", Outcome::Error),
+    unfinished("", "<warning/>", Outcome::Skip),
+    unfinished("", "<aborted/>", Outcome::Skip),
+    unfinished(" ignored=\"true\"", "", Outcome::Skip),
+    unfinished(" incomplete=\"true\"", "", Outcome::Skip),
+    unfinished(" incomplete=\"true\"", "<failure/>", Outcome::Fail),
+    unfinished(" status=\"purple\"", "<warning/>", Outcome::Skip),
 ];
 
 /// A report, the tool it is recorded under and the cases in it. `None` when it
@@ -323,6 +333,9 @@ impl Writer<'_> {
             self.choices
                 .pick(&[&[], &["FR-1-AC-1"], &["FR-1-AC-1", "FR-1-AC-2"]]);
 
+        if mark.is_unfinished {
+            self.checked.has("did not run or failed again");
+        }
         let symbol = if is_unnamed {
             self.checked.has("case without a name");
             // No entry could name its failure.

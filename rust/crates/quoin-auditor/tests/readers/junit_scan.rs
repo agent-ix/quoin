@@ -129,12 +129,9 @@ impl Seen {
     /// An element in the case; `is_child` when no other element is around it.
     fn element(&mut self, name: &str, is_child: bool) {
         let outcome = match name {
-            "error" => Outcome::Error,
-            "failure" => Outcome::Fail,
-            "skipped" => Outcome::Skip,
-            "rerunError" => Outcome::Error,
-            "rerunFailure" => Outcome::Fail,
-            "aborted" | "warning" => Outcome::Skip,
+            "error" | "rerunError" => Outcome::Error,
+            "failure" | "rerunFailure" => Outcome::Fail,
+            "skipped" | "aborted" | "warning" => Outcome::Skip,
             "flakyFailure" | "flakyError" | "system-out" | "system-err" | "properties"
             | "property" => return,
             _ => {
