@@ -538,27 +538,55 @@ fn ok<T: Serialize>(payload: &T) -> Result<Response, CoreError> {
     Ok(Response::ok(value))
 }
 
-/// [`ok`], with each warning of the source walk as a diagnostic.
+/// The most source warnings of one kind that are written one by one.
+const MAX_WARNINGS_PER_KIND: usize = 10;
+
+/// [`ok`], with the warnings of the source walk as diagnostics.
 #[implements("FR-029-AC-25")]
 fn ok_with_source_warnings<T: Serialize>(
     payload: &T,
     notices: &[quoin_quire::Notice],
 ) -> Result<Response, CoreError> {
     let mut response = ok(payload)?;
-    response.diagnostics = notices
-        .iter()
-        .filter(|notice| notice.kind == quoin_quire::NoticeKind::SymbolExtraction)
-        .map(|notice| Diagnostic {
-            code: "source-warning".to_owned(),
-            message: notice.message.clone(),
-            context: notice
-                .path
-                .iter()
-                .map(|path| ("path".to_owned(), path.clone()))
-                .collect(),
-        })
-        .collect();
+    response.diagnostics = source_warnings(notices);
     Ok(response)
+}
+
+/// The warnings of the source walk up to the limit of their kind, then one line
+/// with the number left for each kind that has more.
+#[implements("FR-029-AC-25", "FR-029-AC-26")]
+fn source_warnings(notices: &[quoin_quire::Notice]) -> Vec<Diagnostic> {
+    let warning = |message: String, context: BTreeMap<String, String>| Diagnostic {
+        code: "source-warning".to_owned(),
+        message,
+        context,
+    };
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut diagnostics = Vec::new();
+    let is_warning =
+        |notice: &&quoin_quire::Notice| notice.kind == quoin_quire::NoticeKind::SymbolExtraction;
+    for notice in notices.iter().filter(is_warning) {
+        // The engine writes each warning as `<kind>: <what and where>`.
+        let kind = notice.message.split(':').next().unwrap_or_default();
+        let count = seen.entry(kind).or_default();
+        *count += 1;
+        if *count <= MAX_WARNINGS_PER_KIND {
+            let path = notice.path.iter();
+            let context = path.map(|path| ("path".to_owned(), path.clone()));
+            diagnostics.push(warning(notice.message.clone(), context.collect()));
+        }
+    }
+    for (kind, count) in seen {
+        let left = count.saturating_sub(MAX_WARNINGS_PER_KIND);
+        if left > 0 {
+            let context = [("kind", kind.to_owned()), ("left", left.to_string())];
+            diagnostics.push(warning(
+                format!("{kind}: {left} more of this kind not listed"),
+                context.map(|(key, value)| (key.to_owned(), value)).into(),
+            ));
+        }
+    }
+    diagnostics
 }
 
 /// The granted quire host, or the internal fault of having none.

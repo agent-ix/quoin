@@ -214,8 +214,13 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         &analysis_dispositions,
     )?;
     let rendered = render_report(&report, arguments.get_flag("json"))?;
+    let mut diagnostics = coverage.diagnostics;
+    diagnostics.extend(crate::evidence::audit::unreadable_sources(
+        &coverage.payload,
+    ));
+    diagnostics.extend(damaged);
     Ok(Response {
-        diagnostics: coverage.diagnostics.into_iter().chain(damaged).collect(),
+        diagnostics,
         ..Response::ok(json!({"rendered": rendered}))
     })
 }

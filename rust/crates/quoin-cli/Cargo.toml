@@ -82,7 +82,8 @@ base64 = { workspace = true }
 quoin-jsonschema = { workspace = true }
 schemars = { workspace = true }
 quire-fixtures = { workspace = true }
-quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", tag = "v0.73.1", features = [
+# Same commit as `quire-fixtures` in the workspace manifest, which says why.
+quire-rs = { version = "=0.73.1", git = "https://github.com/agent-ix/quire-rs", rev = "f1f8a14ca33d977f64adc0c7c92ed76b42443a7a", features = [
     "c-symbols",
     "cpp-symbols",
 ] }

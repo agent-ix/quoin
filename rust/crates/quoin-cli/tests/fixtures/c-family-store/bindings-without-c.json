@@ -1,0 +1,35 @@
+{
+  "bindings": [
+    {
+      "obligation": "FR-001-AC-1",
+      "origins": {
+        "test_starts_off": "absent"
+      },
+      "suite": "SUITE-1",
+      "symbols": [
+        "test_starts_off"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-2",
+      "origins": {
+        "Panel.Stops": "absent"
+      },
+      "suite": "SUITE-1",
+      "symbols": [
+        "Panel.Stops"
+      ]
+    },
+    {
+      "obligation": "FR-001-AC-3",
+      "origins": {
+        "lamp_turns_on": "absent"
+      },
+      "suite": "SUITE-1",
+      "symbols": [
+        "lamp_turns_on"
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}
