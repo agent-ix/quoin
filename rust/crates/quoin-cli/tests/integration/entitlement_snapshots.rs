@@ -269,6 +269,17 @@ impl Setup {
     fn vendor_cutoffs<'history>(
         &self,
         history: &'history History,
+        points: [(&str, &str); 2],
+        expected: &[Source],
+    ) -> Result<DriftReport<'history>, SnapshotError> {
+        self.vendor_since(&self.approved, history, points, expected)
+    }
+
+    /// Compare with an earlier point that has its own approved declarations.
+    fn vendor_since<'history>(
+        &self,
+        earlier: &Corpus,
+        history: &'history History,
         [(begin, earlier_cutoff), (end, current_cutoff)]: [(&str, &str); 2],
         expected: &[Source],
     ) -> Result<DriftReport<'history>, SnapshotError> {
@@ -297,7 +308,7 @@ impl Setup {
                 previous: Some(PreviousPoint {
                     as_of: &at(begin),
                     known_at: &at(earlier_cutoff),
-                    approved: &self.approved,
+                    approved: earlier,
                     conditions: &[],
                 }),
             },
@@ -1275,4 +1286,44 @@ fn an_older_observation_than_the_previous_one_proves_no_removal() {
             .any(|finding| matches!(finding,
         Finding::WithdrawalUnproven { access } if access.action == "read"))
     );
+}
+
+#[test]
+#[trace("FR-270-AC-10")]
+fn a_group_that_moves_to_another_tenant_proves_no_removal() {
+    let with_operators = |tenant: &str| {
+        let mut documents = approved_documents();
+        let mut members = documents.iter_mut();
+        let directory = members.find(|member| member.snapshot.repo == DIRECTORY);
+        let directory = directory.expect("approved directory");
+        record(directory, "OPERATORS", "access_group", tenant, &[]);
+        Setup::with_documents(documents)
+    };
+    let (cedar, birch) = (
+        with_operators("tenant: cedar"),
+        with_operators("tenant: birch"),
+    );
+    let history = history();
+    // The direct grant ends at the current point. That of the group goes on.
+    for (earlier, access, unproven) in [
+        (&cedar, AccessChange::RemovalUnproven, true),
+        (&birch, AccessChange::Removed, false),
+    ] {
+        let points = [(BEFORE, BEFORE), (MID, CAPTURE)];
+        let report = birch
+            .vendor_since(&earlier.approved, &history, points, &sources())
+            .expect("report");
+        let changes: Vec<_> = report
+            .access_changes
+            .iter()
+            .filter(|delta| delta.access.action == "read")
+            .map(|delta| delta.change)
+            .collect();
+        assert_eq!(changes, [access]);
+        let mut findings = report.current.findings.iter();
+        let withdrawal = findings.any(|finding| {
+            matches!(finding, Finding::WithdrawalUnproven { access } if access.action == "read")
+        });
+        assert_eq!(withdrawal, unproven);
+    }
 }
