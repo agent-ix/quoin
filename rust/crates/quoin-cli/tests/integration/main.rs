@@ -3,6 +3,7 @@
 
 //! Integration tests for quoin-cli.
 
+mod access_comparison;
 #[path = "../access_modules/mod.rs"]
 mod access_modules;
 mod effective_access;
@@ -92,4 +93,5 @@ mod tc_shell_contract;
 mod tc_test_result_export;
 mod tc_ver80_differential_report_command;
 mod tc_version_command;
+mod wind_comparison;
 mod wind_example;
