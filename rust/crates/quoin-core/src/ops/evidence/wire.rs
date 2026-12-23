@@ -257,6 +257,10 @@ pub struct ParseResultsRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
 }
 
 /// The payload `evidence.parse_results` writes to stdout.
@@ -295,6 +299,12 @@ pub enum ParseResultsPayload {
         /// The symbols of the components the scan evaluated (FR-034-AC-27).
         #[serde(skip_serializing_if = "Option::is_none")]
         evaluated: Option<Vec<String>>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 
@@ -377,6 +387,10 @@ pub struct RecordRequest {
     /// `osv-scanner` adapter (FR-149). Any other adapter refuses it.
     #[serde(default)]
     pub artifact: Option<String>,
+    /// The text of the `Cargo.lock` that the scan read, for the `cargo-audit`
+    /// and `cargo-deny` adapters (FR-034-AC-36). Any other adapter refuses it.
+    #[serde(default)]
+    pub lockfile: Option<String>,
     /// The obligations as quire derives them today.
     #[serde(default)]
     pub obligations: Vec<quoin_quire_types::Obligation>,
@@ -442,6 +456,12 @@ pub enum RecordPayload {
         /// Penetration-test or fuzzing campaign details and record links.
         #[serde(skip_serializing_if = "Option::is_none")]
         security_test: Option<quoin_evidence::types::SecurityTestEvidence>,
+        /// What the scan report says beside its results (FR-034-AC-30).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unrepresented: Option<Vec<UnrepresentedView>>,
+        /// What the report leaves open about what was checked (FR-034-AC-35).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
 }
 

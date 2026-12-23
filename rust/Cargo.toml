@@ -151,6 +151,9 @@ prost = "=0.14.6"
 prost-types = "=0.14.6"
 protox-parse = "=0.10.0"
 rayon = "=1.12.0"
+# Reads a `Cargo.lock` that an advisory scan covered (FR-034). Only the parser:
+# nothing in this workspace writes TOML.
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 time = { version = "=0.3.55", features = ["formatting", "parsing"] }
 # Raised from =2.0.18 by quoin#378: `saphyr` (the YAML 1.2 core-schema reader
 # quoin-yaml wraps) requires ^2.0.20, and `multiple-versions = "deny"` in

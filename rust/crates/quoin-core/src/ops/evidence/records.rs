@@ -13,8 +13,8 @@ use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::{
-    AdapterSelection, CEDAR_ANALYSIS, check_cedar_selection, matches_declared_tool,
-    refuse_artifact, refuse_policy, select_adapter, select_finding_adapter,
+    AdapterSelection, CEDAR_ANALYSIS, FindingInputs, check_cedar_selection, matches_declared_tool,
+    refuse_artifact, refuse_lockfile, refuse_policy, select_adapter, select_finding_adapter,
 };
 use quoin_evidence::assurance_records::{
     write_experiment_record, write_operational_evidence_record,
@@ -240,6 +240,44 @@ fn untagged_cases(
     format!("; {}", first_files(found.iter().map(String::as_str)))
 }
 
+/// The scanner's own claim about its identity, checked against the suite's
+/// declared tool. A scan recorded under the wrong tool is a transcript that
+/// names a producer that did not produce it.
+fn require_tool_identity(
+    request: &RecordRequest,
+    adapter: quoin_evidence::adapters::FindingAdapter,
+    reported: Option<&str>,
+    op: &'static str,
+) -> Result<(), CoreError> {
+    let tool_identity_matches = reported.is_none_or(|reported| {
+        if ["afl++", "cargo-fuzz", "libfuzzer", "pen-test"].contains(&adapter.name) {
+            reported == adapter.name
+                && adapter
+                    .tools
+                    .iter()
+                    .any(|alias| matches_declared_tool(&request.tool, alias))
+        } else {
+            reported == request.tool
+                || Some(reported) == tool_name(&request.tool)
+                || adapter.tools.iter().any(|alias| {
+                    reported == adapter.name && matches_declared_tool(&request.tool, alias)
+                })
+        }
+    });
+    if !tool_identity_matches {
+        let reported = reported.unwrap_or("unknown");
+        return Err(CoreError::new(
+            CoreErrorCode::Refused,
+            format!(
+                "result tool identity {reported:?} does not match --tool {:?}",
+                request.tool
+            ),
+        )
+        .with_context("op", op));
+    }
+    Ok(())
+}
+
 /// The finding-shaped half of [`record`]: write the scan, then bind what it
 /// discharges unless the scan was vacuous.
 #[implements("FR-278-AC-4", "FR-278-AC-7")]
@@ -257,41 +295,16 @@ fn record_scan(
         .with_context("op", op));
     }
     let result = adapter
-        .run_with_artifact(
+        .run_with(
             &request.results,
-            request.policy.as_deref(),
-            request.artifact.as_deref(),
+            FindingInputs {
+                policy: request.policy.as_deref(),
+                artifact: request.artifact.as_deref(),
+                lockfile: request.lockfile.as_deref(),
+            },
         )
         .map_err(|e| map_error(&e, op))?;
-    // The scanner's own claim about its identity, checked against the suite's
-    // declared tool. A scan recorded under the wrong tool is a transcript that
-    // names a producer that did not produce it.
-    let tool_identity_matches = result.tool.as_deref().is_none_or(|reported| {
-        if ["afl++", "cargo-fuzz", "libfuzzer", "pen-test"].contains(&adapter.name) {
-            reported == adapter.name
-                && adapter
-                    .tools
-                    .iter()
-                    .any(|alias| matches_declared_tool(&request.tool, alias))
-        } else {
-            reported == request.tool
-                || Some(reported) == tool_name(&request.tool)
-                || adapter.tools.iter().any(|alias| {
-                    reported == adapter.name && matches_declared_tool(&request.tool, alias)
-                })
-        }
-    });
-    if !tool_identity_matches {
-        let reported = result.tool.as_deref().unwrap_or("unknown");
-        return Err(CoreError::new(
-            CoreErrorCode::Refused,
-            format!(
-                "result tool identity {reported:?} does not match --tool {:?}",
-                request.tool
-            ),
-        )
-        .with_context("op", op));
-    }
+    require_tool_identity(request, adapter, result.tool.as_deref(), op)?;
     let vacuous = result.rules_evaluated == Some(0);
     let ids = stated_obligations(&request.discharges);
 
@@ -312,6 +325,7 @@ fn record_scan(
                 rules_evaluated: result.rules_evaluated,
                 findings: result.findings.clone(),
                 evaluated: result.evaluated.clone(),
+                notes: result.notes.clone(),
                 security_test: result.security_test.clone(),
             },
         )
@@ -359,6 +373,8 @@ fn record_scan(
             vacuous,
             rules_evaluated: result.rules_evaluated,
             security_test: result.security_test.clone(),
+            notes: result.notes.clone(),
+            unrepresented: result.unrepresented.as_deref().map(unrepresented_views),
         })
     })
 }
@@ -468,6 +484,9 @@ fn refuse_finding_inputs(
     }
     if request.artifact.is_some() {
         return Err(map_error(&refuse_artifact(adapter), op));
+    }
+    if request.lockfile.is_some() {
+        return Err(map_error(&refuse_lockfile(adapter), op));
     }
     if request.log.is_some() && adapter != "fsl-monitor" {
         return Err(CoreError::new(

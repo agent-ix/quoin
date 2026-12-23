@@ -27,11 +27,13 @@ mod fsl_monitor;
 mod junit;
 mod junit_xml;
 mod licence_policy;
+mod lockfile;
 mod osv_scanner;
 mod registry;
 mod sarif;
 mod sbom;
 mod security_testing;
+mod shape;
 mod tool_identity;
 
 pub use agent_eval::parse_agent_eval;
@@ -57,21 +59,31 @@ pub use junit::{parse_junit, parse_junit_for_tool, qualified_name};
 pub use licence_policy::parse_licence_policy;
 pub use osv_scanner::{AdvisoryReportArtifact, osv_advisory_artifact, parse_osv_scanner};
 pub use registry::{
-    ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingParser, RunAdapter,
-    adapter_names, matches_declared_tool, refuse_artifact, refuse_policy, reports_tests,
-    select_adapter, select_finding_adapter,
+    ADAPTERS, AdapterSelection, FINDING_ADAPTERS, FindingAdapter, FindingInputs, FindingParser,
+    RunAdapter, adapter_names, matches_declared_tool, refuse_artifact, refuse_lockfile,
+    refuse_policy, reports_tests, select_adapter, select_finding_adapter,
 };
 pub use sarif::{parse_cargo_audit, parse_sarif};
-pub use sbom::{DeclaredLicence, SbomComponent, parse_sbom, read_components};
+pub use sbom::{
+    DeclaredLicence, Inventory, SbomComponent, UnidentifiedComponent, parse_sbom, read_inventory,
+};
+pub(crate) use security_testing::AFL_HANGS;
 pub use security_testing::{
     parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
 };
 pub use tool_identity::is_canonical_semver;
 
+use ix_trace_rs::implements;
+
 use crate::types::RunEntry;
 
-/// A result the producer reported that quoin's run-entry vocabulary cannot
-/// carry.
+/// The rule id of a finding whose row names no rule. The row is kept, because a
+/// scan without it would read as clean (FR-034-AC-4).
+pub(crate) const UNCLASSIFIED: &str = "unclassified";
+
+/// Something the producer reported that the record cannot carry: a result with
+/// no run-entry outcome, or text of a scan report that states no result. It is
+/// named to the user and not stored.
 ///
 /// [`crate::types::Outcome`] is `pass | fail | skip | error`. A producer that
 /// reports "the external tool does not support this case" is saying none of
@@ -84,7 +96,7 @@ pub struct UnrepresentedResult {
     pub symbol: String,
     /// The producer's own state name, verbatim.
     pub state: String,
-    /// Why no run-entry outcome carries it.
+    /// Why the record does not carry it.
     pub reason: String,
 }
 
@@ -127,16 +139,25 @@ pub struct ReportModule {
 }
 
 impl AdapterResult {
-    /// A result carrying entries and nothing else — what nine of the ten
-    /// shipped adapters return.
+    /// A result carrying entries, and the number of surviving mutants beyond the
+    /// bound of an entry where there are more.
     #[must_use]
+    #[implements("FR-033-AC-24")]
     pub(crate) fn from_entries(mut entries: Vec<RunEntry>) -> Self {
+        let mut unrepresented = Vec::new();
         for entry in &mut entries {
-            entry.bound_survivors();
+            let more = entry.bound_survivors();
+            if more > 0 {
+                unrepresented.push(UnrepresentedResult {
+                    symbol: entry.symbol.to_string(),
+                    state: "more survivors".to_owned(),
+                    reason: format!("surviving mutants that the entry does not list: {more}"),
+                });
+            }
         }
         Self {
             entries,
-            unrepresented: None,
+            unrepresented: (!unrepresented.is_empty()).then_some(unrepresented),
             evidence_kind: None,
             analysis_projection: None,
             modules: std::collections::BTreeMap::new(),
@@ -164,6 +185,40 @@ pub struct FindingResult {
     /// The symbols of the components the scan evaluated, set by an adapter whose
     /// tool evaluates a stated inventory (FR-034-AC-27). `None` claims nothing.
     pub evaluated: Option<Vec<String>>,
+    /// What the report says beside its results. `None` when it says nothing
+    /// more, never `Some(vec![])`, as in [`AdapterResult::unrepresented`].
+    pub unrepresented: Option<Vec<UnrepresentedResult>>,
+    /// What the report leaves open about what the scan checked, in sentences
+    /// that the record keeps (FR-034).
+    pub notes: Vec<String>,
     /// Typed penetration-test or fuzzing campaign context.
     pub security_test: Option<crate::types::SecurityTestEvidence>,
+}
+
+impl FindingResult {
+    /// The result with each message and note on one line. A record refuses a
+    /// text with a control character, and the messages of many tools have
+    /// several lines. A message without any other character is none.
+    #[implements("FR-034-AC-43")]
+    #[must_use]
+    pub fn on_one_line(mut self) -> Self {
+        let line = |text: &str| {
+            let text: String = text
+                .chars()
+                .map(|character| {
+                    if character.is_control() {
+                        ' '
+                    } else {
+                        character
+                    }
+                })
+                .collect();
+            Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+        };
+        for finding in &mut self.findings {
+            finding.message = finding.message.as_deref().and_then(line);
+        }
+        self.notes = self.notes.iter().filter_map(|note| line(note)).collect();
+        self
+    }
 }
