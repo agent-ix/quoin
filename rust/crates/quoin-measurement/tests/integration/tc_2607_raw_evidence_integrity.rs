@@ -48,9 +48,10 @@ const EXERCISE_CLAIM: &str = "monitoring control sensor-watch was exercised succ
      2026-12-20T11:10:00Z for subject sensor-1 (service plant-service, environment production)";
 pub(crate) const DECLARED_GAP: &str = "one sensor only";
 /// What each gap tells the user to do.
-const TO_DO_CHANGED: &str = "restore the recorded file, or import the evidence again";
-const TO_DO_FILE: &str =
-    "make the recorded file readable under spec/evidence, or import the evidence again";
+const TO_DO_CHANGED: &str =
+    "restore the recorded file, or import the evidence again from its source system";
+const TO_DO_FILE: &str = "make the recorded file readable under spec/evidence, or import \
+     the evidence again from its source system";
 const TO_DO_IMPORT: &str = "import the evidence again from its source system, as a version 2 \
      record with one raw evidence file";
 
