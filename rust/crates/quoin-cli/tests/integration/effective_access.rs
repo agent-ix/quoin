@@ -2516,8 +2516,9 @@ fn grant_to(sources: &mut [SnapshotDocuments], id: &str, recipient: &str, interv
 fn named(report: &AccessReport, kind: &str, repo: &str, reference: &str) -> bool {
     let report = serde_json::to_value(report).expect("report as JSON");
     let entry = json!({ "kind": kind, "repo": repo, "reference": reference });
-    report["not_applied"]
-        .as_array()
+    report
+        .get("not_applied")
+        .and_then(serde_json::Value::as_array)
         .is_some_and(|entries| entries.contains(&entry))
 }
 
