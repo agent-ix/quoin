@@ -422,8 +422,9 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-54 | For two tests of one name in different files of which one carries the criterion, `quoin evidence audit` and `quoin matrix` give the same answer for both orders of the results. The tagged one skipped or absent and the other one passed is `vacuous-evidence`, and `--strict` fails; the tagged one failed is `stale-evidence`; the tagged one passed and the other one skipped, failed or replaced by a stand-in is healthy. | Test |
 | FR-032-AC-55 | When the results do not say which of several tests of a name is the bound one (results without a path, two tests of the name in one file), a pass of one of them does not make the criterion healthy. With a failure among them the finding is `stale-evidence`; when all were skipped it is `vacuous-evidence`; otherwise the check `test-origin` is not evaluated and `--strict` fails. `unbackedTests` lists the test with the reason `several-tests` and `candidates`, the files that hold the name, at most ten and then the number left. The line says to record the run again with the file of each result, or to give each test the criterion's tag or a name of its own. A result that states the criterion decides by itself. The audit says the same of a passing result that no recording bound. | Test |
 | FR-032-AC-56 | A class method (FR-160) is met only by a passing result of the bound test: a skipped bound test beside a passing test of the same name in another file gives `class-method-missing` in both orders of the results. | Test |
-| FR-032-AC-57 | A criterion whose only evidence is a scan has one `scan-result` entry in `unevaluated` that names the suite, the tool, the number of findings and their severity words, is not healthy, and fails `quoin evidence audit --strict`. This holds for a scan with an error-level finding, for a clean scan and for a penetration test with an open finding. Beside a passing test in another suite, a clean scan, a penetration test whose findings were all closed by retest and a SARIF scan whose results all passed or are suppressed leave the criterion healthy; a scan with an open finding of any severity keeps the check, which names the scan, and `--strict` fails. | Test |
+| FR-032-AC-57 | The auditor compares a stand-in with a criterion by the words of both. A name is split at separators, between a small and a capital letter, before the last capital of an acronym that a word follows, and between letters and digits: `HTTPClientMock` is `http`, `client`, `mock`. `MockBrake::new`, `FakePress::new`, `MockEmergencyBrake::new`, `mockBrake`, `BrakeMock` and `mock_brake` each give a `mocked-confirmation` finding for "The emergency brake stops the press.", and `MockClock::new` gives none. A type that names itself a stand-in is also compared without its method, so `MockBrake::default` gives the finding. The words `mock`, `fake`, `stub` and `spy` say nothing of the subject, so a name is also compared without them: `MockBrakeController` and `FakePressDriver` give the finding, and `MockClockController` gives none. A name that matched before without this split still matches. Words are compared as they are written: a plural is another word. | Test |
 | FR-032-AC-58 | Whatever the bindings, runs, scans and inspections of a store, every obligation is either in `healthy` or named by at least one finding or not evaluated check, and never both. | Test |
+| FR-032-AC-59 | A criterion whose only evidence is a scan has one `scan-result` entry in `unevaluated` that names the suite, the tool, the number of findings and their severity words, is not healthy, and fails `quoin evidence audit --strict`. This holds for a scan with an error-level finding, for a clean scan and for a penetration test with an open finding. Beside a passing test in another suite, a clean scan, a penetration test whose findings were all closed by retest and a SARIF scan whose results all passed or are suppressed leave the criterion healthy; a scan with an open finding of any severity keeps the check, which names the scan, and `--strict` fails. | Test |
 
 ## Dependencies
 
@@ -432,13 +433,19 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 
 > **CR note (PLAT-2599, 2026-12-22):** The audit ended without a word for a criterion
 > that only a scan spoke for, so `--strict` passed although the scan had an error-level
-> finding. AC-57 and AC-58 are new.
+> finding. AC-58 and AC-59 are new.
 >
 > **CR note (PLAT-2544, 2026-12-22):** The checks read the first result of a name and
 > ignored its file, so a criterion was healthy although its test was skipped and only
 > a test of the same name in another file had passed. AC-54 to AC-56 are new, AC-4
 > says whose outcome counts, and AC-25 keeps a failure that a pass without a path does
 > not surely end.
+>
+> **CR note (PLAT-2586, 2026-12-22):** AC-15 compared `MockBrake` as one word
+> with the words of the criterion, so a test whose only object was
+> `MockBrake::new()` was healthy for a criterion about the brake. AC-57 says how
+> a name is split. The inspection record holds the name as the source has it, so
+> an existing record needs no new inspection.
 >
 > **CR note (PLAT-1555, 2026-12-22):** A violation that a monitoring session
 > recorded is not superseded by a later pass and keeps its criterion out of the

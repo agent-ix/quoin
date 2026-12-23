@@ -350,7 +350,7 @@ fn vacuous_scan(
 
 /// The check of an obligation that only scans speak for. A scan holds no pass or fail,
 /// so neither a clean one nor one with findings makes the obligation healthy.
-#[implements("FR-032-AC-57")]
+#[implements("FR-032-AC-59")]
 fn scan_only(
     indexed: &Indexed<'_>,
     obligation: &Obligation,
@@ -376,7 +376,7 @@ fn scan_only(
 
 /// The check of an obligation with a test run and a scan that found something. The test
 /// does not answer the finding, so it stays until a newer scan is clean.
-#[implements("FR-032-AC-57")]
+#[implements("FR-032-AC-59")]
 fn open_scan_findings(
     indexed: &Indexed<'_>,
     obligation: &Obligation,

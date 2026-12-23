@@ -46,7 +46,7 @@ impl UnevaluatedCheck {
     /// criterion (FR-032-AC-33).
     pub const TEST_ORIGIN: &'static str = "test-origin";
     /// Only scans are bound, and a scan holds no pass or fail, or a scan beside a test
-    /// has an open finding (FR-032-AC-57).
+    /// has an open finding (FR-032-AC-59).
     pub const SCAN_RESULT: &'static str = "scan-result";
 }
 

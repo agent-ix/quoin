@@ -38,7 +38,7 @@ fn record_scan(fixture: &Fixture, adapter: &str, tool: &str, results: &Value) {
 
 /// A scan that found an error, a clean one and a penetration test with an open finding
 /// each leave the criterion named and not evaluated, and `--strict` fails.
-#[trace("FR-032-AC-57", "FR-032-AC-58", "FR-034-AC-9")]
+#[trace("FR-032-AC-59", "FR-032-AC-58", "FR-034-AC-9")]
 #[test]
 fn strict_audit_names_a_criterion_with_scan_evidence_only() {
     let error = json!([{"ruleId": "S001", "level": "error", "message": {"text": "sql injection"}}]);
@@ -109,7 +109,7 @@ fn pen_test(retest: &str) -> Value {
 
 /// A passing test beside a clean scan decides. An open finding of the scan stays
 /// beside it, whatever its severity word, until a retest closes it.
-#[trace("FR-032-AC-57", "FR-032-AC-58", "FR-034-AC-44")]
+#[trace("FR-032-AC-59", "FR-032-AC-58", "FR-034-AC-44")]
 #[test]
 fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
     let found = |level: &str| {

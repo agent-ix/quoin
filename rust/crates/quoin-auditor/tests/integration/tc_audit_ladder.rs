@@ -710,6 +710,76 @@ fn only_mocked_bindings_make_a_mocked_confirmation() {
     );
 }
 
+fn mocked_findings(statement: &str, stand_in: &str) -> usize {
+    let mut audited = input(
+        vec![ob("FR-9-AC-1", statement)],
+        vec![bind("FR-9-AC-1", "unit", &["t::mocked"])],
+        vec![run_of("unit", None, vec![pass("t::mocked")])],
+    );
+    audited.injections = Some(vec![injection("unit", "t::mocked", &[stand_in])]);
+    of_kind(&report(&audited), "mocked-confirmation", "FR-9-AC-1").len()
+}
+
+#[trace("FR-032-AC-57", "FR-032-AC-15")]
+#[test]
+fn audit_reports_a_camel_case_mock_of_the_criterion_subject() {
+    let brake = "The emergency brake stops the press.";
+    for stand_in in [
+        "MockBrake::new",
+        "FakePress::new",
+        "MockEmergencyBrake::new",
+        "MockBrake::default",
+        "MockBrake::with_pressure_limit",
+        "MockBrake2::new",
+        "MockBrake",
+        "mockBrake",
+        "BrakeMock",
+        "mock_brake",
+        "Mock::brake",
+        "Brake::allow",
+        "MockBrakeController",
+        "MockBrakeController::new",
+        "FakePressDriver",
+    ] {
+        assert_eq!(mocked_findings(brake, stand_in), 1, "{stand_in}");
+    }
+    let client = "The HTTP client retries a request.";
+    assert_eq!(mocked_findings(client, "HTTPClientMock"), 1);
+    assert_eq!(mocked_findings("HTTPClient retries.", "HTTPClientMock"), 1);
+}
+
+/// A mock of something else, and a mock whose name only touches the subject.
+#[trace("FR-032-AC-57", "FR-032-AC-15")]
+#[test]
+fn a_camel_case_mock_of_something_else_is_not_reported() {
+    let brake = "The emergency brake stops the press.";
+    for stand_in in [
+        "MockClock::new",
+        "FakeFileSystem::new",
+        "MockBrakeFluidStore::new",
+        "MockPressure::new",
+        "MockBrakes::new",
+        "Mock::new",
+        "Mockbrake::new",
+        "MockClockController",
+    ] {
+        assert_eq!(mocked_findings(brake, stand_in), 0, "{stand_in}");
+    }
+}
+
+/// Names whose case the criterion does not repeat matched as one word.
+#[trace("FR-032-AC-57")]
+#[test]
+fn a_name_that_matched_as_one_word_still_matches() {
+    for (statement, stand_in) in [
+        ("The GitHub token is refused.", "Github::allow"),
+        ("The github token is refused.", "GitHub::allow"),
+        ("A sha256 mismatch is refused.", "Sha256::allow"),
+    ] {
+        assert_eq!(mocked_findings(statement, stand_in), 1, "{stand_in}");
+    }
+}
+
 /// `stops` and `press::stops` are two results of one run: the stand-in of the
 /// first says nothing of the second, although the names join.
 #[trace("FR-032-AC-43", "FR-032-AC-15")]
