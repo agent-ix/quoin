@@ -299,7 +299,8 @@ fn a_later_failure_alone_does_not_hide_that_two_files_shared_a_run() {
 }
 
 /// Two files that never had a result in one run leave the records of a moved test, so
-/// the pass without a file ends the failure once the file is kept without its test.
+/// the pass without a file ends the failure for the criterion once the file is kept
+/// without its test. The failure stays listed.
 #[trace("FR-032-AC-25", "FR-032-AC-61")]
 #[test]
 fn a_pass_without_a_file_ends_the_failure_of_files_that_never_shared_a_run() {
@@ -317,7 +318,8 @@ fn a_pass_without_a_file_ends_the_failure_of_files_that_never_shared_a_run() {
         write(&fixture, "tests/b.rs", "");
 
         let before = assert_healthy(&fixture);
-        assert!(!before.contains("Recorded failures"), "{before}");
+        assert!(before.contains("Recorded failures"), "{before}");
+        assert!(before.contains("SUITE-1:other failed"), "{before}");
 
         gc(&fixture);
 
