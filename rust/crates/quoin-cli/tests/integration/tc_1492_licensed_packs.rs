@@ -282,3 +282,318 @@ fn tc_1492_109_an_unreadable_clause_set_costs_only_its_own_row() {
     assert!(output.contains("plain-module"), "{output}");
     assert!(output.contains("\"pack\": false"), "{output}");
 }
+
+/// Add a second file for the key of `rules.yaml` to the module at `module`.
+fn repeat_rules(module: &std::path::Path) {
+    std::fs::copy(module.join("rules.yaml"), module.join("rules-again.yaml")).unwrap();
+    let manifest = module.join("manifest.yaml");
+    let listed = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, format!("{listed}  - rules-again.yaml\n")).unwrap();
+}
+
+fn assert_names_both_files(output: &str) {
+    for part in ["example.invalid/rules@2", "rules.yaml", "rules-again.yaml"] {
+        assert!(output.contains(part), "no {part}: {output}");
+    }
+    assert!(!output.contains(SENTINEL), "{output}");
+}
+
+#[trace("FR-282-AC-4", "FR-282-AC-2")]
+#[test]
+fn tc_2546_100_a_module_that_declares_one_clause_set_twice_is_not_installed() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let src = scratch.path().join("src");
+    let install = |module: &std::path::Path| {
+        let arguments = ["module", "install", &source_arg(module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let refuse = |module: &std::path::Path, installed: &str| {
+        let before = snapshot(&store);
+        let refused = install(module);
+        assert!(!refused.status.success(), "{}", text(&refused));
+        assert_names_both_files(&text(&refused));
+        assert!(text(&refused).contains(installed), "{}", text(&refused));
+        assert_eq!(snapshot(&store), before);
+    };
+
+    let repeated = write_module(&src.join("repeated"), "widget-pack", "licensed");
+    repeat_rules(&repeated);
+    refuse(&repeated, "nothing was installed");
+    assert!(!store.exists(), "a refused first install leaves nothing");
+
+    let module = write_module(&src, "widget-pack", "licensed");
+    let installed = install(&module);
+    assert!(installed.status.success(), "{}", text(&installed));
+
+    // The folder that the installed version came from gets the second file.
+    repeat_rules(&module);
+    refuse(&module, "the installed copy was left untouched");
+    // That folder is gone, and the refused version comes from another one.
+    std::fs::remove_dir_all(&module).unwrap();
+    refuse(&repeated, "the installed copy was left untouched");
+}
+
+#[trace("FR-282-AC-5")]
+#[test]
+fn tc_2546_101_an_installed_module_with_a_repeated_key_costs_only_its_own_row() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let src = scratch.path().join("src");
+    for (name, rights) in [("widget-pack", "licensed"), ("plain-module", "none")] {
+        let module = write_module(&src, name, rights);
+        let arguments = ["module", "install", &source_arg(&module)];
+        let installed = quoin(&home, scratch.path(), &arguments, &[]);
+        assert!(installed.status.success(), "{}", text(&installed));
+    }
+    repeat_rules(&home.join("filament/modules/widget-pack"));
+    let listed = quoin(&home, scratch.path(), &["module", "list"], &[]);
+    assert!(listed.status.success(), "{}", text(&listed));
+    let output = text(&listed);
+    assert_names_both_files(&output);
+    for verdict in ["\"pack\": null", "\"pack\": false"] {
+        assert_eq!(output.matches(verdict).count(), 1, "{verdict}: {output}");
+    }
+}
+
+#[cfg(unix)]
+#[trace("FR-019-AC-10")]
+#[test]
+fn tc_2546_102_a_clause_set_file_that_is_a_symbolic_link_is_refused() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let module = write_module(&scratch.path().join("src"), "widget-pack", "original");
+    let install = || {
+        let arguments = ["module", "install", &source_arg(&module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let rules = module.join("rules.yaml");
+    let linked = scratch.path().join("linked-rules.yaml");
+    std::fs::rename(&rules, &linked).unwrap();
+    std::os::unix::fs::symlink(&linked, &rules).unwrap();
+    let refuse = |installed: &str| {
+        let before = snapshot(&store);
+        let refused = install();
+        assert!(!refused.status.success(), "{}", text(&refused));
+        let output = text(&refused);
+        let link = module.canonicalize().unwrap().join("rules.yaml");
+        for part in [
+            "QM026_PACK_LOAD_FAILED",
+            &format!("{} is a symbolic link", link.display()),
+            installed,
+        ] {
+            assert!(output.contains(part), "no {part}: {output}");
+        }
+        assert!(!output.contains(".quoin-install"), "{output}");
+        assert_eq!(snapshot(&store), before);
+    };
+    refuse("nothing was installed");
+
+    std::fs::remove_file(&rules).unwrap();
+    std::fs::copy(&linked, &rules).unwrap();
+    let installed = install();
+    assert!(installed.status.success(), "{}", text(&installed));
+    std::fs::remove_file(&rules).unwrap();
+    std::os::unix::fs::symlink(&linked, &rules).unwrap();
+    refuse("the installed copy was left untouched");
+}
+
+/// The rule for a linked file is the same for every key of the manifest, and a
+/// link that the manifest does not name is no reason to refuse.
+#[cfg(unix)]
+#[trace("FR-019-AC-10")]
+#[test]
+fn tc_2546_104_no_file_that_the_manifest_names_may_be_a_symbolic_link() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let module = scratch.path().join("src/widget-types");
+    let elsewhere = scratch.path().join("elsewhere");
+    let schema = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"#;
+    let manifest = "name: widget-types\n\
+                    version: 0.1.0\n\
+                    artifact_types:\n\
+                    \x20 - name: widget\n\
+                    \x20   frontmatter_schema_ref: schemas/widget.json\n\
+                    \x20   examples: [examples/widget.md]\n";
+    let files = [
+        ("manifest.yaml", manifest),
+        ("schemas/widget.json", schema),
+        ("examples/widget.md", "# Widget\n"),
+    ];
+    for root in [&module, &elsewhere] {
+        for (file, content) in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+    }
+    let link = |file: &str| {
+        std::os::unix::fs::symlink(elsewhere.join(file), module.join(file)).unwrap();
+    };
+    let install = || {
+        let arguments = ["module", "install", &source_arg(&module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let refuse_links = |state: &str| {
+        for (file, content) in files {
+            let path = module.join(file);
+            std::fs::remove_file(&path).unwrap();
+            link(file);
+            let before = snapshot(&store);
+            let refused = install();
+            let output = text(&refused);
+            assert!(!refused.status.success(), "{file}: {output}");
+            let named = module.canonicalize().unwrap().join(file);
+            for part in [
+                "QM026_PACK_LOAD_FAILED",
+                &format!("{} is a symbolic link", named.display()),
+                state,
+            ] {
+                assert!(output.contains(part), "{file}: no {part}: {output}");
+            }
+            assert!(!output.contains(".quoin-install"), "{file}: {output}");
+            assert_eq!(snapshot(&store), before, "{file}");
+            std::fs::remove_file(&path).unwrap();
+            std::fs::write(&path, content).unwrap();
+        }
+        // The whole folder of a named file is a link.
+        let folder = module.join("schemas");
+        std::fs::remove_dir_all(&folder).unwrap();
+        link("schemas");
+        let refused = install();
+        assert!(!refused.status.success(), "{}", text(&refused));
+        assert!(
+            text(&refused).contains("schemas is a symbolic link"),
+            "{}",
+            text(&refused)
+        );
+        std::fs::remove_file(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("widget.json"), schema).unwrap();
+    };
+    refuse_links("nothing was installed");
+
+    std::os::unix::fs::symlink(&elsewhere, module.join("unnamed")).unwrap();
+    let installed = install();
+    assert!(installed.status.success(), "{}", text(&installed));
+    assert!(!store.join("modules/widget-types/unnamed").exists());
+    refuse_links("the installed copy was left untouched");
+}
+
+/// A reference into another module is judged against the installed modules, with
+/// and without clause sets in the module that has it.
+#[trace("FR-019-AC-11")]
+#[test]
+fn tc_2546_105_a_schema_of_another_installed_module_is_accepted_once_it_is_there() {
+    let scratch = scratch();
+    let home = scratch.path().join("ix-home");
+    let store = home.join("filament");
+    let src = scratch.path().join("src");
+    let refer = |module: &std::path::Path, reference: &str| {
+        let manifest = module.join("manifest.yaml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let types = text.find("artifact_types:").unwrap_or(text.len());
+        let own = &text[..types];
+        let entry =
+            format!("artifact_types:\n  - {{name: widget, frontmatter_schema_ref: {reference}}}\n");
+        std::fs::write(&manifest, format!("{own}{entry}")).unwrap();
+    };
+    let install = |module: &std::path::Path| {
+        let arguments = ["module", "install", &source_arg(module)];
+        quoin(&home, scratch.path(), &arguments, &[])
+    };
+    let refuse = |module: &std::path::Path, parts: &[&str]| {
+        let before = snapshot(&store);
+        let refused = install(module);
+        let output = text(&refused);
+        assert!(!refused.status.success(), "{output}");
+        for part in ["QM026_PACK_LOAD_FAILED", "nothing was installed"]
+            .iter()
+            .chain(parts)
+        {
+            assert!(output.contains(part), "no {part}: {output}");
+        }
+        assert!(!output.contains(".quoin-install"), "{output}");
+        assert_eq!(snapshot(&store), before);
+    };
+
+    let shared = "../widget-base/schemas/shared.json";
+    // Not beside the other sources: a sibling of the source decides nothing.
+    let base = write_module(&scratch.path().join("base"), "widget-base", "original");
+    std::fs::create_dir(base.join("schemas")).unwrap();
+    std::fs::write(
+        base.join("schemas/shared.json"),
+        r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}"#,
+    )
+    .unwrap();
+    let with_clauses = write_module(&src, "widget-pack", "original");
+    let without_clauses = src.join("widget-types");
+    std::fs::create_dir_all(&without_clauses).unwrap();
+    std::fs::write(
+        without_clauses.join("manifest.yaml"),
+        "name: widget-types\nversion: 0.1.0\n",
+    )
+    .unwrap();
+    let modules = [&with_clauses, &without_clauses];
+
+    for module in modules {
+        refer(module, shared);
+        let named = format!("`{shared}`");
+        refuse(module, &[&named, "first install the module `widget-base`"]);
+    }
+    let installed = install(&base);
+    assert!(installed.status.success(), "{}", text(&installed));
+    for module in modules {
+        let outside = "../../registry.json";
+        refer(module, outside);
+        refuse(
+            module,
+            &["`../../registry.json`", "leaves the modules folder"],
+        );
+    }
+    #[cfg(unix)]
+    {
+        let link = store.join("modules/widget-base/linked.json");
+        std::os::unix::fs::symlink(base.join("schemas/shared.json"), &link).unwrap();
+        for module in modules {
+            refer(module, "../widget-base/linked.json");
+            refuse(module, &["symbolic link", &link.display().to_string()]);
+        }
+        std::fs::remove_file(link).unwrap();
+    }
+    for module in modules {
+        refer(module, shared);
+        let installed = install(module);
+        assert!(installed.status.success(), "{}", text(&installed));
+    }
+    let listed = quoin(&home, scratch.path(), &["module", "list"], &[]);
+    assert!(!text(&listed).contains("loadError"), "{}", text(&listed));
+}
+
+#[trace("FR-019-AC-8")]
+#[test]
+fn tc_2546_103_the_clause_set_reader_ignores_what_an_install_left_behind() {
+    let scratch = scratch();
+    let modules = scratch.path().join("modules");
+    write_module(&modules, "widget-pack", "original");
+    let roots = || {
+        // The search that finds the installed modules by their directory.
+        let found = quire_rs::loader::load_modules(&[modules.as_path()]);
+        assert_eq!(found.failures.len() + found.manifest_errors.len(), 0);
+        found
+            .modules
+            .into_iter()
+            .map(|module| (module.root, module.clause_sets.len()))
+            .collect::<Vec<_>>()
+    };
+    let installed = roots();
+    assert_eq!(installed.len(), 1);
+    for state in ["new", "previous", "refused"] {
+        let left = modules.join(".quoin-install/install-1").join(state);
+        write_module(&left, "widget-pack", "licensed");
+        assert_eq!(roots(), installed, "{state}");
+    }
+}

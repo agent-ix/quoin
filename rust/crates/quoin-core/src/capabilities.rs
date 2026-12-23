@@ -92,6 +92,12 @@ pub trait ModuleHost {
     /// Whatever the registry read returns.
     fn list(&self, home: Option<&Path>) -> Result<Vec<InstalledModule>, ModulesError>;
 
+    /// The staging folders of installs whose process ended before they did.
+    ///
+    /// # Errors
+    /// The staging directory exists and is unreadable.
+    fn install_leftovers(&self, home: Option<&Path>) -> Result<Vec<PathBuf>, ModulesError>;
+
     /// Whether an installed module is a licensed pack, derived from its clause
     /// sets on this call and never stored (FR-137).
     ///
@@ -125,8 +131,8 @@ pub trait ModuleHost {
         String,
     >;
 
-    /// Install one ad-hoc source, rolling back to the previous version on a
-    /// semantic-contract rejection.
+    /// Install one ad-hoc source. A refused module leaves the installed version
+    /// in place.
     ///
     /// # Errors
     /// Any resolution, materialisation, registry or semantic failure.

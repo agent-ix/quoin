@@ -33,6 +33,7 @@
 //! Do not add a second YAML reader to this workspace. Depend on this crate.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Value};
@@ -128,6 +129,94 @@ pub fn from_str_bounded(yaml: &str, max_depth: usize) -> Result<Value, YamlError
     from_str(yaml)
 }
 
+/// The keys that stand more than once in their mapping, each as the keys and the
+/// sequence indexes that lead to it. The other functions keep one of the values
+/// and say nothing.
+///
+/// Nothing is expanded: a key behind an alias is not looked at.
+///
+/// # Errors
+///
+/// Returns [`YamlError::Scan`] when the input is not well-formed YAML.
+pub fn repeated_keys(yaml: &str) -> Result<BTreeSet<Vec<String>>, YamlError> {
+    use saphyr_parser::Event;
+
+    let mut repeated = BTreeSet::new();
+    let mut open: Vec<Collection> = Vec::new();
+    for event in saphyr_parser::Parser::new_from_str(yaml) {
+        let (event, _) = event?;
+        let text = match &event {
+            Event::Scalar(text, ..) => Some(&**text),
+            Event::Alias(_) | Event::MappingStart(..) | Event::SequenceStart(..) => None,
+            Event::MappingEnd | Event::SequenceEnd => {
+                open.pop();
+                continue;
+            }
+            _ => continue,
+        };
+        if open.last_mut().is_some_and(|parent| parent.add(text)) {
+            repeated.insert(open.iter().map(Collection::place).collect());
+        }
+        match event {
+            Event::MappingStart(..) => open.push(Collection::Mapping {
+                seen: BTreeSet::new(),
+                key: String::new(),
+                is_value_next: false,
+            }),
+            Event::SequenceStart(..) => open.push(Collection::Sequence { items: 0 }),
+            _ => (),
+        }
+    }
+    Ok(repeated)
+}
+
+/// A mapping or sequence that the events have opened and not closed.
+enum Collection {
+    Mapping {
+        seen: BTreeSet<String>,
+        /// The last key, or an empty one for a key that is no scalar.
+        key: String,
+        is_value_next: bool,
+    },
+    Sequence {
+        items: usize,
+    },
+}
+
+impl Collection {
+    /// Take the next node, with its text if it is a scalar. Whether it is a key
+    /// that the mapping already has.
+    fn add(&mut self, text: Option<&str>) -> bool {
+        match self {
+            Self::Sequence { items } => {
+                *items += 1;
+                false
+            }
+            Self::Mapping {
+                seen,
+                key,
+                is_value_next,
+            } => {
+                let is_key = !*is_value_next;
+                *is_value_next = is_key;
+                if !is_key {
+                    return false;
+                }
+                text.unwrap_or_default().clone_into(key);
+                text.is_some_and(|text| !seen.insert(text.to_owned()))
+            }
+        }
+    }
+
+    /// The key or index of the last node.
+    fn place(&self) -> String {
+        match self {
+            Self::Mapping { key, .. } => key.clone(),
+            Self::Sequence { items } => items.saturating_sub(1).to_string(),
+        }
+    }
+}
+
 fn convert(node: &Yaml<'_>) -> Result<Value, YamlError> {
     match node {
         Yaml::Value(scalar) => Ok(scalar_to_value(scalar)),
@@ -205,7 +294,7 @@ fn scalar_to_value(scalar: &Scalar<'_>) -> Value {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::{YamlError, from_str, from_str_without_aliases};
+    use super::{YamlError, from_str, from_str_without_aliases, repeated_keys};
     use ix_trace_rs::trace;
     use serde_json::json;
 
@@ -253,6 +342,33 @@ mod tests {
             from_str("1: v\ntrue: w\nnull: x\n").expect("well-formed"),
             json!({"1": "v", "true": "w", "null": "x"})
         );
+    }
+
+    #[trace("FR-268-AC-20")]
+    #[test]
+    fn a_repeated_key_is_found_at_its_place_and_nowhere_else() {
+        let places = |yaml: &str| -> Vec<String> {
+            repeated_keys(yaml)
+                .expect("well-formed")
+                .iter()
+                .map(|path| path.join("/"))
+                .collect()
+        };
+        assert_eq!(places("a: 1\nb: {c: 1, c: 2}\n\"a\": 2\n"), ["a", "b/c"]);
+        assert_eq!(
+            places("r:\n  - {type: x, target: y}\n  - type: x\n    target: y\n    type: z\n"),
+            ["r/1/type"]
+        );
+        for single in [
+            "a: 1\n# a: 2\nb: a\nc: {a: 1}\nd: [a, a]\n",
+            "a: |\n  b: 1\n  b: 2\nb: >-\n  a: 1\n",
+            "a: &x {b: 1}\nc: *x\n? [b, b]\n: 1\nb: 2\n",
+            "{\"a\":\"a\",\"b\":[{\"a\":\"b\"},{\"a\":\"b\"}]}",
+            "",
+        ] {
+            assert!(places(single).is_empty(), "{single}");
+        }
+        assert!(repeated_keys("id: [unclosed").is_err());
     }
 
     /// Provenance: PLAT-1536

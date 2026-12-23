@@ -232,6 +232,9 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
   files. The output directory SHALL be absent or empty before the run; one that
   holds anything is refused as `output_directory_not_empty` and stays
   unchanged.
+- A Markdown file that can be a damaged record by the rule of
+  [FR-268](./FR-268-effective-access.md) could be any record that decides a
+  question. It is refused as `unreadable_record`, naming the file.
 - Quoin reads records through `quoin-quire`; it SHALL not parse Cedar policy
   source, infer a grant from code, or implement symbolic analysis.
 
@@ -262,6 +265,7 @@ person-authored authorization-policy record and its `cedar_entities` mapping.
 | FR-275-AC-21 | An unmapped asset without a classification link, an asset of which no classification has a watched category, and an asset link of another type that does not resolve are each named on stderr with their code. The command succeeds, and stdout is the one specified line. | Test |
 | FR-275-AC-22 | For each of the five record types, a record with that `object` and a misspelled `type`, such as `assett` or `permision`, is refused as `mismatched_record_type`, naming the file and both values. | Test |
 | FR-275-AC-23 | A role record that the policy neither maps nor links to is named on stderr as `unmapped_role`, one diagnostic per role, with and without a grant. The command succeeds. | Test |
+| FR-275-AC-24 | A permission record cut off to 0, 1, 2 or 3 bytes, or in the middle, is refused as `unreadable_record` naming the file. | Test |
 
 ## Dependencies
 
