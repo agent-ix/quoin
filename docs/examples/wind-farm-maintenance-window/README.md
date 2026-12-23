@@ -37,9 +37,9 @@ ignored by Git; the example queries use those exact roots without following
 moving tags or relying on the user's global module catalog.
 
 Each member of a request states its `observation`: when its source was in the state
-that the records show, and until when the records count. The access records of a
-phase count until the next phase starts. The open window, for example, was observed
-at 09:00 and counts until 11:00.
+that the records show, and until when the records count. The access records count
+until their source next changes. The open window, for example, was observed at 09:00
+and counts until 10:30, when the residual grant of the expired window starts.
 
 Run the four access queries against their dated, complete synthetic snapshots:
 
@@ -103,7 +103,7 @@ Actual output:
 
 ### Ask the records of the open window about a later time
 
-The same records say nothing about 11:05, because they stop at 11:00. The answer is
+The same records say nothing about 11:05, because they stop at 10:30. The answer is
 unknown, not denied, and the gap says why:
 
 ```sh
@@ -122,7 +122,7 @@ MODULES=(
 Actual output:
 
 ```json
-{"as_of":"2026-02-10T11:05:00Z","access_snapshot":[{"revision":"ACCESS-T7-OPEN","coverage":"stale"}],"absence":"unknown","decisions":[{"action":"read_vibration","decision":"unknown"}],"gaps":[{"code":"stale_source","repo":"example/wind-access","reference":"ACCESS-T7-OPEN: observed at 2026-02-10T09:00:00Z, fresh until 2026-02-10T11:00:00Z, asked for 2026-02-10T11:05:00Z"}],"status":"partial"}
+{"as_of":"2026-02-10T11:05:00Z","access_snapshot":[{"revision":"ACCESS-T7-OPEN","coverage":"stale"}],"absence":"unknown","decisions":[{"action":"read_vibration","decision":"unknown"}],"gaps":[{"code":"stale_source","repo":"example/wind-access","reference":"ACCESS-T7-OPEN: observed at 2026-02-10T09:00:00Z, fresh until 2026-02-10T10:30:00Z, asked for 2026-02-10T11:05:00Z"}],"status":"partial"}
 ```
 
 ## Trace the telemetry fields

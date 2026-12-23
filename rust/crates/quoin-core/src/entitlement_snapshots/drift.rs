@@ -308,6 +308,34 @@ pub(super) fn without_earlier_approval(
         .collect()
 }
 
+/// The accesses whose withdrawal cannot be judged because the current approved
+/// declarations, which serve the earlier point too, do not cover it: an approved path
+/// allows them there, and the current approval denies them.
+#[implements("FR-270-AC-15")]
+pub(super) fn withdrawal_unjudged(
+    previous: &PointReport<'_>,
+    current: &PointReport<'_>,
+) -> BTreeSet<AccessKey> {
+    let approved = access_map(&current.approved);
+    let has = |decision: &AccessDecision, outcome| {
+        decision
+            .candidates
+            .iter()
+            .any(|candidate| candidate.outcome == outcome)
+    };
+    let decisions = previous.approved.decisions.iter();
+    decisions
+        .filter(|decision| {
+            has(decision, CandidateOutcome::Allow) && !has(decision, CandidateOutcome::Deny)
+        })
+        .filter_map(AccessKey::operational)
+        .filter(|access| {
+            let now = approved.get(access).copied();
+            now.unwrap_or(current.approved.absence) == Decision::Deny
+        })
+        .collect()
+}
+
 /// The accesses that the earlier point denies only because a group on a path is of
 /// another tenant in the `approved` declarations, which are the current ones. A path does
 /// not count if a denial applied whenever these groups were of the evaluated tenant.

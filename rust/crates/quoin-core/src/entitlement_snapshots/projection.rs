@@ -177,8 +177,10 @@ pub(super) fn project(
         {
             return Err(SnapshotError::SubjectConflict((*subject).clone()));
         }
+        let mut age = None;
         let (kind, fields) = if group {
             let tenant = if let Some(record) = authored {
+                age = Some(ApprovedAge::of(approved, subject.repo()));
                 record.fields.get("tenant").and_then(Value::as_str)
             } else {
                 Some(request.scope.as_str())
@@ -197,7 +199,7 @@ pub(super) fn project(
                 target: member,
             })
             .collect();
-        add_customer_document(&mut documents, subject, kind, fields, links)?;
+        add_customer_document(&mut documents, subject, kind, fields, links, age)?;
     }
 
     let mut bindings = Bindings::default();
@@ -232,6 +234,7 @@ pub(super) fn project(
                 "asset",
                 Fields::Asset { tenant },
                 Vec::new(),
+                Some(ApprovedAge::of(approved, resource.repo())),
             )?;
         }
     }
@@ -392,12 +395,35 @@ fn member(repo: &str, revision: &str, coverage: Coverage, dating: Dating) -> Sna
     }
 }
 
+/// What is known about the age of the approved member of a repository.
+struct ApprovedAge {
+    dating: Dating,
+    is_stale: bool,
+}
+
+impl ApprovedAge {
+    fn of(approved: &Corpus, repo: &str) -> Self {
+        let is_stale = |member: &QueryMember| member.coverage == Coverage::Stale;
+        Self {
+            dating: approved.observations().remove(repo).into(),
+            is_stale: approved
+                .members()
+                .iter()
+                .any(|member| member.repo == repo && is_stale(member)),
+        }
+    }
+}
+
+/// Add a record of a customer repository. A record that takes its tenant from an
+/// approved record is only as current as that record.
+#[implements("FR-268-AC-26")]
 fn add_customer_document(
     documents: &mut Documents,
     address: &Address,
     kind: &'static str,
     fields: Fields<'_>,
     links: Vec<Relation<'_>>,
+    age: Option<ApprovedAge>,
 ) -> Result<(), SnapshotError> {
     let repo = address.repo();
     let target = documents.entry(repo.to_owned()).or_insert_with(|| {
@@ -405,6 +431,12 @@ fn add_customer_document(
         let dating = Dating::MadeForTheQuery;
         member(repo, "entitlement-projection", Coverage::Complete, dating)
     });
+    if let Some(age) = age {
+        target.dating = age.dating;
+        if age.is_stale {
+            target.snapshot.coverage = target.snapshot.coverage.max(Coverage::Stale);
+        }
+    }
     let id = local_id(address).ok_or(SnapshotError::InvalidProjection)?;
     add_document(target, &id, kind, fields, links)
 }
