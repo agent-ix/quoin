@@ -25,15 +25,18 @@ pub(crate) fn quoin_binary() -> std::path::PathBuf {
     named.unwrap_or_default().into()
 }
 
+#[cfg(unix)]
+use ix_trace_rs::trace;
+
 /// Each listed test of this target fails against a tool that does not answer,
-/// whether it exits non-zero or zero (FR-297-AC-6). The test runs itself once
+/// whether it exits non-zero or zero. The test runs itself once
 /// per listed test, with the faulted tool named as the binary under test.
 #[cfg(unix)]
 #[allow(
     clippy::expect_used,
     reason = "in a test, a panic is the failure report"
 )]
-#[ix_trace_rs::trace("FR-297-AC-6")]
+#[trace("FR-297-AC-6")]
 #[test]
 fn every_listed_test_of_this_target_fails_against_a_faulted_tool() {
     let runner = std::env::current_exe().expect("this test executable");

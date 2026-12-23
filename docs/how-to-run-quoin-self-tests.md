@@ -110,8 +110,10 @@ The kit is built from that run and states:
 - `pass`, `fail` or `not run` for each function in the table above;
 - each function's intended use, what a wrong result could cause and how it
   would be noticed;
-- each test with its result and the requirement criteria it traces;
-- the known-defect records the release embeds;
+- each test with what it checks and its result, and for each requirement
+  criterion the part that is checked and the part that is not;
+- the known-defect records the release embeds, which are not a complete list:
+  ask the supplier for the defects open at your version;
 - how to repeat the run and check that the tests fail against a faulted tool;
 - blank entries for the IEC 61508, ISO 26262 and DO-330 tool classification,
   which your assessor decides;

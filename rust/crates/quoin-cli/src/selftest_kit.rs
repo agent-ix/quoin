@@ -34,7 +34,27 @@ pub(crate) struct Function {
     pub(crate) intended_use: String,
     pub(crate) wrong_result: String,
     pub(crate) noticed: String,
-    pub(crate) tests: Vec<String>,
+    pub(crate) tests: Vec<Check>,
+}
+
+/// One shipped test as a function lists it: what it checks, and how much of
+/// each criterion it traces that is.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Check {
+    pub(crate) name: String,
+    pub(crate) checks: String,
+    pub(crate) criteria: Vec<Coverage>,
+}
+
+/// The part of one criterion a test checks, and the part it does not. An empty
+/// part is none.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Coverage {
+    pub(crate) id: String,
+    pub(crate) checked: String,
+    pub(crate) not_checked: String,
 }
 
 /// The claimed functions the binary ships.
@@ -42,22 +62,22 @@ pub(crate) fn functions() -> Result<Vec<Function>, String> {
     serde_json::from_str(FUNCTIONS).map_err(|error| format!("read the function list: {error}"))
 }
 
-/// One test of the shipped list, as the kit needs it.
+/// One test of the shipped list, as the repeat instructions need it.
 pub(crate) struct ShippedTest {
     pub(crate) target: &'static str,
     pub(crate) id: &'static str,
-    pub(crate) criteria: &'static [&'static str],
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-/// `fail` when a test failed or errored, else `pass` when every test passed,
-/// else `not run`.
+/// `fail` when a test failed or errored, else `pass` when there is a test and
+/// every test passed, else `not run`.
 #[implements("FR-297-AC-2")]
 fn verdict<'a>(statuses: impl Iterator<Item = Option<&'a str>>) -> &'static str {
-    let mut complete = true;
+    let mut statuses = statuses.peekable();
+    let mut complete = statuses.peek().is_some();
     for status in statuses {
         match status {
             Some("pass") => {}
@@ -110,6 +130,55 @@ fn statement(criterion: &str) -> &'static str {
         .map_or("", |(_, statement)| statement)
 }
 
+/// One claimed function: what each of its tests checks and showed, and how
+/// much of each traced criterion that is. A result stands only beside what a
+/// test checks.
+#[implements("FR-297-AC-8")]
+fn function_section(out: &mut String, function: &Function, statuses: &BTreeMap<&str, &str>) {
+    let result = |name: &str| statuses.get(name).copied().unwrap_or("not run");
+    let _ = write!(
+        out,
+        "\n### {}\n\n- Intended use: {}\n- What a wrong result could cause: {}\n\
+         - How it would be noticed: {}\n\n\
+         | Test | What it checks | Result |\n| --- | --- | --- |\n",
+        function.name, function.intended_use, function.wrong_result, function.noticed,
+    );
+    for test in &function.tests {
+        let _ = writeln!(
+            out,
+            "| `{}` | {} | {} |",
+            test.name,
+            test.checks,
+            result(&test.name)
+        );
+    }
+    out.push_str(
+        "\n| Criterion | Requirement statement | Part checked | Result of that part | \
+         Part not checked | Test |\n| --- | --- | --- | --- | --- | --- |\n",
+    );
+    for test in &function.tests {
+        for criterion in &test.criteria {
+            let (checked, shown) = if criterion.checked.is_empty() {
+                ("none", "not checked")
+            } else {
+                (criterion.checked.as_str(), result(&test.name))
+            };
+            let unchecked = if criterion.not_checked.is_empty() {
+                "none"
+            } else {
+                &criterion.not_checked
+            };
+            let _ = writeln!(
+                out,
+                "| {} | {} | {checked} | {shown} | {unchecked} | `{}` |",
+                criterion.id,
+                statement(&criterion.id),
+                test.name
+            );
+        }
+    }
+}
+
 /// Render the kit for one run record.
 #[implements("FR-297-AC-3", "FR-297-AC-4")]
 pub(crate) fn render(
@@ -136,7 +205,10 @@ pub(crate) fn render(
          | Fact | Value |\n| --- | --- |\n\
          | Tool | {} |\n| Version | {version} |\n| Operating system | {} |\n\
          | Architecture | {} |\n| Run time | {} |\n| Run record | {} |\n\n\
-         ## Result by function\n\n| Function | Result |\n| --- | --- |\n",
+         ## Result by function\n\n\
+         `pass` means that the tests listed for the function passed. It says nothing about \
+         the parts of a criterion that the function's tables mark as not checked.\n\n\
+         | Function | Result |\n| --- | --- |\n",
         text(record, "tool"),
         text(record, "os"),
         text(record, "architecture"),
@@ -148,7 +220,7 @@ pub(crate) fn render(
             function
                 .tests
                 .iter()
-                .map(|test| statuses.get(test.as_str()).copied()),
+                .map(|test| statuses.get(test.name.as_str()).copied()),
         );
         let _ = writeln!(out, "| {} | {result} |", function.name);
     }
@@ -163,30 +235,10 @@ pub(crate) fn render(
 
     out.push_str("\n## Claimed functions\n");
     for function in &functions {
-        let _ = write!(
-            out,
-            "\n### {}\n\n- Intended use: {}\n- What a wrong result could cause: {}\n\
-             - How it would be noticed: {}\n\n\
-             | Criterion | Requirement statement | Test | Result |\n| --- | --- | --- | --- |\n",
-            function.name, function.intended_use, function.wrong_result, function.noticed,
-        );
-        for name in &function.tests {
-            let result = statuses.get(name.as_str()).copied().unwrap_or("not run");
-            let criteria = tests
-                .iter()
-                .find(|test| test.id == name)
-                .map_or(&[][..], |test| test.criteria);
-            for criterion in criteria {
-                let _ = writeln!(
-                    out,
-                    "| {criterion} | {} | `{name}` | {result} |",
-                    statement(criterion)
-                );
-            }
-        }
+        function_section(&mut out, function, &statuses);
     }
 
-    known_defects(&mut out, anomaly_documents);
+    known_defects(&mut out, version, anomaly_documents);
     repeat_instructions(&mut out, version, &functions, tests);
     out.push('\n');
     out.push_str(CLASSIFICATION);
@@ -206,29 +258,31 @@ pub(crate) fn render(
     Ok(out)
 }
 
-fn known_defects(out: &mut String, anomaly_documents: Option<&[EmbeddedFile]>) {
-    out.push_str("\n## Known defects\n\n");
+#[implements("FR-297-AC-4")]
+fn known_defects(out: &mut String, version: &str, anomaly_documents: Option<&[EmbeddedFile]>) {
+    let _ = write!(
+        out,
+        "\n## Known defects\n\n\
+         This release publishes no maintained list of known defects. The records below are \
+         only those the binary embeds, and an empty set does not mean that none are known. \
+         Open defects may affect the functions above: ask the supplier for the defects open \
+         at version {version}.\n\n"
+    );
     let defects = anomaly_documents
         .into_iter()
         .flatten()
         .filter(|file| file.path != "index.md")
         .collect::<Vec<_>>();
     if defects.is_empty() {
-        out.push_str(
-            "This release embeds no known-defect record. An empty list does not show that the \
-             release has no defects, and it holds nothing found after the release was built. \
-             Check the issue tracker at https://github.com/agent-ix/quoin/issues and the later \
-             release notes.\n",
+        out.push_str("This binary embeds no known-defect record.\n");
+    }
+    for defect in defects {
+        let _ = write!(
+            out,
+            "### {}\n\n~~~markdown\n{}\n~~~\n\n",
+            defect.path,
+            String::from_utf8_lossy(defect.bytes).trim_end()
         );
-    } else {
-        for defect in defects {
-            let _ = write!(
-                out,
-                "### {}\n\n~~~markdown\n{}\n~~~\n\n",
-                defect.path,
-                String::from_utf8_lossy(defect.bytes).trim_end()
-            );
-        }
     }
 }
 
@@ -247,13 +301,14 @@ fn repeat_instructions(
          2. In an empty directory run `quoin selftest --run --out selftest.json --kit kit.md`. \
          It exits non-zero when a test fails or errors.\n\
          3. Check that the tests fail against a faulted tool. Set `runners` to the directory the \
-         runner was extracted to. Every test below must be reported as `FAILED`.\n\n\
+         runner was extracted to. Every test below must be reported as `FAILED`. Then change \
+         `exit 1` to `exit 0`, run the commands again and expect the same.\n\n\
          ```sh\n\
          printf '#!/bin/sh\\nexit 1\\n' > faulted && chmod +x faulted\n"
     );
     let mut targets = BTreeMap::<&str, Vec<&str>>::new();
-    for name in functions.iter().flat_map(|function| &function.tests) {
-        if let Some(test) = tests.iter().find(|test| test.id == name) {
+    for check in functions.iter().flat_map(|function| &function.tests) {
+        if let Some(test) = tests.iter().find(|test| test.id == check.name) {
             targets.entry(test.target).or_default().push(test.id);
         }
     }
@@ -292,17 +347,14 @@ mod tests {
             .collect()
     }
 
-    /// Every configured test, traced to one criterion this binary has a
-    /// statement for.
-    fn shipped() -> Vec<ShippedTest> {
-        configured()
-            .into_iter()
-            .map(|id| ShippedTest {
-                target: "tc_selftest_runner",
-                id,
-                criteria: &["FR-235-AC-1"],
-            })
-            .collect()
+    fn render_with(record: &Value, anomalies: Option<&[EmbeddedFile]>) -> String {
+        render(
+            record,
+            &crate::selftest::shipped_tests(),
+            crate::embedded_evidence::EMBEDDED_VALIDATION_INPUTS,
+            anomalies,
+        )
+        .expect("the kit renders")
     }
 
     fn record(results: &[(&str, &str)]) -> Value {
@@ -321,13 +373,10 @@ mod tests {
     }
 
     fn rendered(results: &[(&str, &str)]) -> String {
-        render(
+        render_with(
             &record(results),
-            &shipped(),
-            crate::embedded_evidence::EMBEDDED_VALIDATION_INPUTS,
             crate::embedded_evidence::EMBEDDED_ANOMALIES,
         )
-        .expect("the kit renders")
     }
 
     #[trace("FR-297-AC-1")]
@@ -336,7 +385,11 @@ mod tests {
         let claimed = functions()
             .expect("the function list parses")
             .into_iter()
-            .flat_map(|function| function.tests)
+            .flat_map(|function| {
+                assert!(!function.tests.is_empty(), "{} has no test", function.name);
+                function.tests
+            })
+            .map(|test| test.name)
             .collect::<Vec<_>>();
         let unique = claimed.iter().map(String::as_str).collect::<BTreeSet<_>>();
         assert_eq!(unique.len(), claimed.len(), "a test is claimed twice");
@@ -346,6 +399,7 @@ mod tests {
     #[trace("FR-297-AC-2")]
     #[test]
     fn a_function_fails_passes_or_did_not_run_from_its_own_tests() {
+        assert_eq!(verdict(std::iter::empty()), "not run");
         let kit = rendered(&[
             (
                 "tc_selftest_runner_cli_reports_exact_installed_version",
@@ -407,63 +461,122 @@ mod tests {
                 assert!(kit.contains(&part), "{part} is absent");
             }
             for test in function.tests {
-                assert!(kit.contains(&format!("`{test}`")), "{test} is absent");
+                assert!(kit.contains(&test.checks), "{} is absent", test.checks);
             }
         }
-        let statement = statement("FR-235-AC-1");
-        assert!(statement.contains("installed binary"), "{statement:?}");
-        assert!(kit.contains(&format!(
-            "| FR-235-AC-1 | {statement} | `tc_selftest_runner_cli_reports_exact_installed_version` | pass |"
-        )));
+    }
+
+    /// Every criterion a shipped test traces is stated with the part the test
+    /// checks and the part it does not, and no result stands beside a
+    /// criterion of which nothing is checked.
+    #[trace("FR-297-AC-8")]
+    #[test]
+    fn a_result_stands_only_beside_the_part_of_a_criterion_a_test_checks() {
+        let traced = crate::selftest::traced_criteria_by_test();
+        for function in functions().expect("the function list parses") {
+            for test in function.tests {
+                let stated = test
+                    .criteria
+                    .iter()
+                    .map(|criterion| criterion.id.as_str())
+                    .collect::<BTreeSet<_>>();
+                assert_eq!(
+                    Some(&stated),
+                    traced.get(test.name.as_str()),
+                    "{}",
+                    test.name
+                );
+                assert!(!test.checks.is_empty(), "{}", test.name);
+                for criterion in &test.criteria {
+                    assert!(
+                        !criterion.checked.is_empty() || !criterion.not_checked.is_empty(),
+                        "{} {}",
+                        test.name,
+                        criterion.id
+                    );
+                }
+            }
+        }
+        let kit = rendered(&[(
+            "tc_selftest_runner_cli_reports_exact_installed_version",
+            "pass",
+        )]);
+        let row = kit
+            .lines()
+            .find(|line| line.starts_with("| FR-235-AC-1 |"))
+            .expect("the criterion's row");
+        assert!(row.contains(statement("FR-235-AC-1")), "{row}");
+        assert!(
+            row.contains("| none | not checked | That a listed case"),
+            "{row}"
+        );
+        assert!(!row.contains("pass"), "{row}");
     }
 
     #[trace("FR-297-AC-4")]
     #[test]
     fn the_kit_carries_its_fixed_parts_and_claims_no_approval() {
-        // Every shipped criterion statement is rendered, so the word check
-        // covers the text a real run writes.
-        let tests = crate::selftest::shipped_tests();
-        let kit = render(
-            &record(&[]),
-            &tests,
-            crate::embedded_evidence::EMBEDDED_VALIDATION_INPUTS,
-            crate::embedded_evidence::EMBEDDED_ANOMALIES,
-        )
-        .expect("the kit renders");
+        let kit = render_with(&record(&[]), None);
         for part in [
             "Quoin is not a compliance oracle.",
-            "This release embeds no known-defect record.",
+            "This release publishes no maintained list of known defects.",
+            "an empty set does not mean that none are known",
+            "ask the supplier for the defects open at version 9.8.7",
+            "This binary embeds no known-defect record.",
             "quoin selftest --run --out selftest.json --kit kit.md",
             "QUOIN_SELFTEST_BINARY=\"$PWD/faulted\" \"$runners/tc_validate_command\" --exact tc_521_validate_keeps_findings_advisory_until_strict",
             "### IEC 61508 off-line support tool class",
             "### ISO 26262 tool confidence level",
+            "nor leave a fault in it\nundetected",
             "### DO-330 tool qualification level",
             "<https://61508.org/",
             "<https://wwwbroy.in.tum.de/",
             "<https://www.rapitasystems.com/do-330>",
-            "| Tool class | |",
-            "| Tool confidence level | |",
-            "| Tool qualification level | |",
             "## Limits",
         ] {
             assert!(kit.contains(part), "{part} is absent from {kit}");
         }
-        let lower = kit.to_lowercase();
-        assert!(!lower.contains("certified"), "{kit}");
-        assert!(!lower.contains("qualified"), "{kit}");
+        assert!(!kit.contains("/issues"), "{kit}");
 
         let defect = [EmbeddedFile {
             path: "AN-001.md",
             bytes: b"---\nid: AN-001\n---\n# A recorded defect\n",
         }];
-        let kit = render(
-            &record(&[]),
-            &tests,
-            crate::embedded_evidence::EMBEDDED_VALIDATION_INPUTS,
-            Some(&defect),
-        )
-        .expect("the kit renders");
+        let kit = render_with(&record(&[]), Some(&defect));
         assert!(kit.contains("# A recorded defect"), "{kit}");
+        assert!(kit.contains("no maintained list of known defects"), "{kit}");
         assert!(!kit.contains("embeds no known-defect record"), "{kit}");
+    }
+
+    /// The text a real run writes, every criterion statement and embedded
+    /// record included.
+    #[trace("FR-297-AC-9")]
+    #[test]
+    fn the_kit_cites_no_clause_assigns_no_class_and_claims_no_approval() {
+        let kit = rendered(&[]);
+        let lower = kit.to_lowercase();
+        assert!(!lower.contains("certified"), "{kit}");
+        assert!(!lower.contains("qualified"), "{kit}");
+        assert!(!lower.contains('\u{a7}'), "{kit}");
+        let words = lower.split_whitespace().collect::<Vec<_>>();
+        for pair in words.windows(2) {
+            if let [word, number] = pair {
+                assert!(
+                    !(matches!(*word, "clause" | "subclause" | "table" | "annex")
+                        && number.starts_with(|c: char| c.is_ascii_digit())),
+                    "{word} {number}"
+                );
+            }
+        }
+        let entries = kit
+            .split("| Entry | Assessor's answer |\n| --- | --- |\n")
+            .skip(1)
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 3);
+        for table in entries {
+            for row in table.lines().take_while(|line| line.starts_with('|')) {
+                assert!(row.ends_with("| |"), "an entry is filled in: {row}");
+            }
+        }
     }
 }

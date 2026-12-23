@@ -11,6 +11,8 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
 
 use ix_trace_rs::trace;
 use serde_json::{Value, json};
@@ -41,7 +43,11 @@ fn invoke(root: &Path, strict: bool) -> std::process::Output {
 /// The findings of a run that exited with `code`, whose whole standard output
 /// is the one report.
 fn report(output: &std::process::Output, code: i32) -> Value {
-    assert_eq!(output.status.code(), Some(code));
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "the exit status of validate"
+    );
     let mut report: Value = serde_json::from_slice(&output.stdout).expect("one JSON report");
     let findings = report["findings"].take();
     assert_eq!(report, json!({ "findings": null }));
@@ -93,5 +99,18 @@ fn tc_521_validate_keeps_findings_advisory_until_strict() {
             .as_str()
             .unwrap()
             .contains("exit non-zero")
+    );
+}
+
+/// Validate and catalog: a tool that misses the gate that cannot fail.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_tool_that_reports_no_finding_fails_the_validate_check() {
+    seeded_fault::require_failure(
+        "tc_521_validate_keeps_findings_advisory_until_strict",
+        "the exit status of validate",
+        r#"if [ "$1" = validate ]; then echo '{"findings":[]}'; exit 0; fi
+exec "$REAL" "$@""#,
     );
 }

@@ -323,8 +323,16 @@ pub(crate) fn shipped_tests() -> Vec<crate::selftest_kit::ShippedTest> {
         .map(|case| crate::selftest_kit::ShippedTest {
             target: case.target,
             id: case.id,
-            criteria: case.criteria,
         })
+        .collect()
+}
+
+/// The criteria each shipped test traces, by test id.
+#[cfg(test)]
+pub(crate) fn traced_criteria_by_test() -> BTreeMap<&'static str, BTreeSet<&'static str>> {
+    SELF_TEST_CASES
+        .iter()
+        .map(|case| (case.id, case.criteria.iter().copied().collect()))
         .collect()
 }
 

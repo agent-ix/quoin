@@ -23,7 +23,8 @@ assessor.
 
 - The FR-236 run record of the run
 - The function list the binary ships: each claimed function's intended use, what
-  a wrong result could cause, how it would be noticed, and its tests
+  a wrong result could cause, how it would be noticed, its tests, what each test
+  checks and which part of each traced criterion that is
 - The statement of each acceptance criterion a shipped test traces
 - The intended-use document and the anomaly set the binary embeds
 
@@ -38,16 +39,23 @@ assessor.
 - The kit SHALL state the tool name, version, operating system, architecture,
   run time and retained run-record location of the run.
 - The kit SHALL report each function as `fail` when one of its tests failed or
-  errored, else `pass` when each of its tests passed, else `not run`.
+  errored, else `pass` when it has a test and each of its tests passed, else
+  `not run`.
 - For each function the kit SHALL state its intended use, what a wrong result
   could cause and how a wrong result would be noticed.
-- For each function the kit SHALL list each of its tests with that test's
-  result and each acceptance criterion the test traces, with the criterion's
-  statement.
+- For each function the kit SHALL list each of its tests with what the test
+  checks and that test's result.
+- For each acceptance criterion a listed test traces, the kit SHALL state the
+  criterion, the part of it the test checks and the part it does not check.
+- The kit SHALL show a test's result only beside the part of a criterion that
+  the test checks, and `not checked` where the test checks no part.
+- For each claimed function a shipped test SHALL fail against a tool whose fault
+  produces the wrong result the function states.
 - The kit SHALL carry the embedded intended-use document.
-- The kit SHALL list the known-defect records the binary embeds. When the
-  binary embeds none, the kit SHALL state that an empty list does not show
-  that the release has no defects.
+- The kit SHALL list the known-defect records the binary embeds.
+- The kit SHALL state that the release publishes no maintained known-defect
+  list, that an empty set does not mean that none are known, and that the
+  customer is to ask the supplier for the defects open at the stated version.
 - The kit SHALL state how to repeat the run on the customer's machine and how
   to check that the tests fail against a faulted tool.
 - The kit SHALL carry one place each for the tool classification under
@@ -68,12 +76,14 @@ assessor.
 | ID | Criteria | Verification |
 | --- | --- | --- |
 | FR-297-AC-1 | Given the shipped function list and test list, every configured test is under exactly one function, and every test a function names is configured. | Test |
-| FR-297-AC-2 | Given results with a failed or errored test, the kit reports that test's function as `fail`; given a function whose tests all passed, `pass`; given a function with a test that has no result, `not run`. | Test |
-| FR-297-AC-3 | Given a run record, the kit states the tool version, platform, run time and record location, and for each function its use, consequence, means of notice and each test with its result, criteria and criterion statements. | Test |
-| FR-297-AC-4 | Given the kit of any run, it carries the intended-use document, the known-defect records or the statement that none is embedded, the repeat instructions, the three classification places with their sources and blank entries, and the limits, and it contains neither the word `certified` nor the word `qualified`. | Test |
-| FR-297-AC-5 | Given an installed tool with a seeded fault in what a shipped test reads, `quoin selftest --run --kit` exits non-zero and the kit reports that function as `fail`. | Test |
+| FR-297-AC-2 | Given results with a failed or errored test, the kit reports that test's function as `fail`; given a function whose tests all passed, `pass`; given a function with a test that has no result, or with no test, `not run`. | Test |
+| FR-297-AC-3 | Given a run record, the kit states the tool version, platform, run time and record location, and for each function its use, consequence, means of notice and each test with what it checks and its result. | Test |
+| FR-297-AC-4 | Given the kit of any run, it carries the intended-use document, the known-defect statement with the embedded records or the statement that none is embedded, the repeat instructions, the three classification places with their sources, and the limits. | Test |
+| FR-297-AC-5 | Given, for each claimed function, a tool whose fault produces the wrong result that function states, a shipped test of the function fails; and given a failing shipped test, `quoin selftest --run --kit` exits non-zero and the kit reports its function as `fail`. | Test |
 | FR-297-AC-6 | Given a tool that exits non-zero without output, or exits zero without output, every test listed for the self-test runner fails. | Test |
 | FR-297-AC-7 | Given `--kit` naming an existing file, the command refuses before any test starts and leaves the file unchanged. | Test |
+| FR-297-AC-8 | Given the shipped tests and their trace tags, the function list states for every traced criterion the part checked or not checked, and the kit shows no result beside a criterion of which the test checks nothing. | Test |
+| FR-297-AC-9 | Given the kit of any run, it contains neither the word `certified` nor the word `qualified`, cites no clause, table or annex number, and leaves every classification entry blank. | Test |
 
 ## Dependencies
 

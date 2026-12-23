@@ -11,6 +11,8 @@
 )]
 
 mod installed_binary;
+#[cfg(unix)]
+mod seeded_fault;
 
 use ix_trace_rs::trace;
 use serde_json::Value;
@@ -115,7 +117,7 @@ fn tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id() {
     let output = fixture.record(
         Some("junit"),
         "junit 1.0.0",
-        r#"<testsuite><testcase classname="tests.adapter" name="test_acceptance"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase></testsuite>"#,
+        r#"<testsuite><testcase classname="tests.adapter" name="test_acceptance"><properties><property name="trace" value="FR-001-AC-1"/></properties></testcase><testcase classname="tests.adapter" name="test_rejection"><properties><property name="trace" value="FR-001-AC-1"/></properties><failure/></testcase></testsuite>"#,
         "SUITE-JUNIT",
     );
     assert!(
@@ -132,6 +134,15 @@ fn tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id() {
     assert_eq!(
         run["entries"][0]["traceIds"],
         serde_json::json!(["FR-001-AC-1"])
+    );
+    assert_eq!(run["entries"][0]["outcome"], "pass");
+    assert_eq!(
+        run["entries"][1]["symbol"],
+        "tests::adapter::test_rejection"
+    );
+    assert_eq!(
+        run["entries"][1]["outcome"], "fail",
+        "the stored outcome of the failed case"
     );
 }
 
@@ -453,4 +464,23 @@ fn tc_1915_a_junit_failure_that_no_entry_could_carry_stores_nothing() {
         assert!(stderr.contains("nothing was recorded"), "{stderr}");
         assert!(!fixture.repo.path().join("spec/evidence").exists());
     }
+}
+
+/// Evidence store: a tool that keeps a failed result as passing.
+#[cfg(unix)]
+#[trace("FR-297-AC-5")]
+#[test]
+fn a_tool_that_stores_a_failed_case_as_passed_fails_the_junit_check() {
+    seeded_fault::require_failure(
+        "tc_1915_junit_record_keeps_the_extracted_symbol_and_trace_id",
+        "the stored outcome of the failed case",
+        r#"previous=
+for argument in "$@"; do
+  if [ "$previous" = --results ]; then
+    sed 's|<failure/>||g' "$argument" > "$argument.kept" && mv "$argument.kept" "$argument"
+  fi
+  previous=$argument
+done
+exec "$REAL" "$@""#,
+    );
 }

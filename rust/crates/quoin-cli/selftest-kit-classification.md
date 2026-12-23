@@ -8,9 +8,9 @@ have not been checked against a licensed copy of any standard.
 
 | Class | Summary |
 | --- | --- |
-| T1 | Produces no output that can directly or indirectly contribute to the executable code or data of the safety-related system. |
-| T2 | Supports test or verification; an error in the tool can fail to reveal a defect but cannot directly create one. |
-| T3 | Produces output that can directly or indirectly contribute to the executable code or data. |
+| T1 | Nothing the tool makes ends up in, or changes, the program or data that the safety system runs. An editor is an example. |
+| T2 | The tool helps to test or check. A fault in it can let a defect pass unnoticed, but cannot by itself put one into the program. |
+| T3 | What the tool makes becomes part of the program or its data, or changes them. A compiler is an example. |
 
 Source: The 61508 Association, "Why tool qualification",
 <https://61508.org/wp-content/uploads/2024/11/09B-IEC-61508-Why-tool-qualification_V2_cut.pdf>
@@ -24,9 +24,12 @@ Source: The 61508 Association, "Why tool qualification",
 
 ### ISO 26262 tool confidence level
 
-Tool impact is TI1 where a malfunction of the tool cannot cause a violation of a
-safety requirement, else TI2. Tool error detection is TD1 (high confidence that a
-malfunction is prevented or detected), TD2 (medium) or TD3 (otherwise).
+Tool impact is TI1 only when, in the use being classified, a malfunction of the
+tool can neither introduce a fault into the product nor leave a fault in it
+undetected. In every other case it is TI2. A tool that records or checks
+evidence can leave a fault undetected. Tool error detection is TD1 (high
+confidence that a malfunction is prevented or detected), TD2 (medium) or TD3
+(otherwise).
 
 | Tool impact | TD1 | TD2 | TD3 |
 | --- | --- | --- | --- |
