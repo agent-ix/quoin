@@ -107,7 +107,7 @@ fn tc_1555_032_a_document_that_breaks_a_rule_for_readers_is_refused() {
         (
             "violation-with-gap",
             "/gaps/ranges",
-            json!([gap(44, 44), gap(45, 45)]),
+            json!([gap(44, 44), gap(47, 47)]),
             "/gaps/count",
         ),
         (
@@ -133,6 +133,74 @@ fn tc_1555_032_a_document_that_breaks_a_rule_for_readers_is_refused() {
             other => panic!("{name} {pointer}: {other:?}"),
         }
     }
+}
+
+/// No session gives any of these, and the schema accepts each.
+#[trace("FR-280-AC-67")]
+#[test]
+fn tc_2566_010_a_document_that_no_session_gives_is_refused() {
+    let gaps = |ranges: &[(u64, u64)]| {
+        let ranges: Vec<Value> = ranges
+            .iter()
+            .map(|(first, last)| json!({ "first": first, "last": last }))
+            .collect();
+        json!({ "count": ranges.len(), "ranges": ranges })
+    };
+    let later = json!("2026-03-02T08:20:00+01:00");
+    for (name, pointer, value, member) in [
+        (
+            "incomplete",
+            "/events",
+            json!({ "expected": 4, "seen": 5 }),
+            "/events",
+        ),
+        (
+            "incomplete-no-window",
+            "/covered_until",
+            later,
+            "/covered_until",
+        ),
+        (
+            "violation-with-gap",
+            "/violations",
+            json!({ "count": 3, "positions": [
+                { "window_sequence": 43, "event_sequence": 41 },
+                { "window_sequence": 46, "event_sequence": 44 },
+                { "window_sequence": 49, "event_sequence": 47 },
+            ] }),
+            "/violations/count",
+        ),
+        (
+            "violation-with-gap",
+            "/gaps",
+            gaps(&[(50, 52), (44, 45)]),
+            "/gaps/ranges",
+        ),
+        (
+            "violation-with-gap",
+            "/gaps",
+            gaps(&[(44, 46), (45, 48)]),
+            "/gaps/ranges",
+        ),
+        (
+            "violation-with-gap",
+            "/gaps",
+            gaps(&[(44, 45), (46, 48)]),
+            "/gaps/ranges",
+        ),
+    ] {
+        let mut document: Value = serde_json::from_str(valid(name)).unwrap();
+        *document.pointer_mut(pointer).unwrap() = value;
+        match read_result(&CONTRACTS, document.to_string().as_bytes()) {
+            Err(ResultRefusal::AgainstRule { member: named, .. }) => {
+                assert_eq!(named, member, "{name} {pointer}");
+            }
+            other => panic!("{name} {pointer}: {other:?}"),
+        }
+    }
+    let mut control: Value = serde_json::from_str(valid("violation-with-gap")).unwrap();
+    control["gaps"] = gaps(&[(44, 45), (47, 48)]);
+    assert!(read_result(&CONTRACTS, control.to_string().as_bytes()).is_ok());
 }
 
 #[trace("FR-280-AC-17")]

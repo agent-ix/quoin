@@ -530,7 +530,7 @@ impl<'c> Session<'c> {
     }
 
     /// Judge the window that a close ends.
-    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34")]
+    #[implements("FR-280-AC-5", "FR-280-AC-9", "FR-280-AC-34", "FR-280-AC-68")]
     fn close(
         &mut self,
         number: u64,
@@ -597,13 +597,14 @@ impl<'c> Session<'c> {
                 .last()
                 .is_some_and(|(number, _)| number + 1 == start);
             let doubtful = self.conflicts.iter().any(|conflict| *conflict >= start);
-            // They are in no window. That is a mismatch of the stream, and no
-            // window is uncovered by it.
-            if !earlier.is_empty() {
-                self.reasons.insert(Reason::WindowMismatch);
+            // Also when the window is not run for another reason: each is named.
+            let is_too_large = self.is_over_limit(stated.events);
+            if is_too_large {
+                self.undecided(Some(Limit::WindowEvents), number);
             }
-            sound &= !whole || agrees;
-            if whole && agrees && !began_earlier && !doubtful {
+            // An event that is in no range may belong to this window.
+            sound &= earlier.is_empty() && (!whole || agrees);
+            if whole && agrees && !began_earlier && !doubtful && !is_too_large {
                 (decided, violation) = self.judge(number, start, judge);
             }
         }
@@ -618,7 +619,7 @@ impl<'c> Session<'c> {
     }
 
     /// Have the rule run on the window from `start` to its close `sequence`, of
-    /// which every event was received. Returns whether the rule was decided.
+    /// which every event was received and is still held. Returns whether the rule was decided.
     fn judge(
         &mut self,
         sequence: u64,
@@ -629,10 +630,6 @@ impl<'c> Session<'c> {
             return (false, None);
         }
         let events = usize::try_from(sequence - start).unwrap_or(usize::MAX);
-        if events > self.plan.limits.window_events {
-            self.undecided(Some(Limit::WindowEvents), sequence);
-            return (false, None);
-        }
         let held = self.observations.len();
         let judgement = judge(&Window {
             sequence,
@@ -675,6 +672,11 @@ impl<'c> Session<'c> {
                 (false, None)
             }
         }
+    }
+
+    /// Whether a window with this number of events is too large to be run.
+    fn is_over_limit(&self, events: u64) -> bool {
+        usize::try_from(events).map_or(true, |events| events > self.plan.limits.window_events)
     }
 
     fn undecided(&mut self, limit: Option<Limit>, at: u64) {

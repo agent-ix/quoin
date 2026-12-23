@@ -194,7 +194,7 @@ pub enum ResultRefusal {
 /// # Errors
 ///
 /// [`ResultRefusal`] for anything FR-061 calls on a reader to refuse.
-#[implements("FR-280-AC-16", "FR-280-AC-17")]
+#[implements("FR-280-AC-16", "FR-280-AC-17", "FR-280-AC-67")]
 pub fn read_result(contracts: &Contracts, bytes: &[u8]) -> Result<SessionResult, ResultRefusal> {
     quoin_store::parse_strict_json(bytes).map_err(|_| ResultRefusal::Damaged)?;
     let value: Value = quoin_store::parse_external(bytes).map_err(|_| ResultRefusal::Damaged)?;
@@ -246,6 +246,21 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
         "/covered_until",
         "it is not before `period.start`",
     )?;
+    require(
+        result.windows > 0 || result.covered_until == *start,
+        "/covered_until",
+        "it is `period.start` without a window",
+    )?;
+    require(
+        result.events.seen <= result.events.expected,
+        "/events",
+        "`seen` is not above `expected`",
+    )?;
+    require(
+        result.violations.count <= result.windows,
+        "/violations/count",
+        "it is not above `windows`",
+    )?;
     if matches!(
         result.outcome,
         SessionOutcome::Pass | SessionOutcome::NothingObserved
@@ -271,6 +286,16 @@ fn check(result: &SessionResult) -> Result<(), ResultRefusal> {
             .all(|range| range.first <= range.last),
         "/gaps/ranges",
         "no range ends before it begins",
+    )?;
+    require(
+        result
+            .gaps
+            .ranges
+            .iter()
+            .zip(result.gaps.ranges.iter().skip(1))
+            .all(|(range, next)| next.first.saturating_sub(range.last) > 1),
+        "/gaps/ranges",
+        "they are in order, with a received number between two of them",
     )?;
     let fits = |count: u64, listed: usize| {
         usize::try_from(count).unwrap_or(usize::MAX).min(LISTED) == listed
