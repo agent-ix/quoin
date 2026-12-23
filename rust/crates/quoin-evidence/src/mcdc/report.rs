@@ -119,12 +119,13 @@ pub fn report(
     marked: &[MarkedCode],
     only: Option<&str>,
 ) -> Report {
-    let changed: Vec<String> = evidence
+    let changed: BTreeSet<&String> = evidence
         .into_iter()
-        .flat_map(|evidence| &evidence.objects)
+        .flat_map(|evidence| evidence.objects.iter().chain(&evidence.test_objects))
         .filter(|(path, object)| current.get(*path) != Some(*object))
-        .map(|(path, _)| path.clone())
+        .map(|(path, _)| path)
         .collect();
+    let changed: Vec<String> = changed.into_iter().cloned().collect();
     let scan = match evidence {
         None => ScanState::NoRecord,
         Some(_) if !changed.is_empty() => ScanState::OtherSourceVersion { changed },

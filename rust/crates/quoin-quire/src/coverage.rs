@@ -285,20 +285,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
     })
 }
 
-/// Code that an `implements` mark names a requirement or criterion on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MarkedCode {
-    /// The id that the mark names.
-    pub requirement: String,
-    /// Repo-relative, `/`-separated.
-    pub path: String,
-    /// The marked symbol's qualified name.
-    pub symbol: String,
-    /// Its first line, counted from 1.
-    pub line: u64,
-    /// Its last line.
-    pub end_line: u64,
-}
+pub use quoin_evidence::mcdc::report::MarkedCode;
 
 /// Each marked piece of code of the scope with its lines.
 ///

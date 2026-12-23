@@ -3,7 +3,7 @@
 
 //! The JSON that `llvm-cov export` writes (formats 2 and 3), read for MC/DC.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
 use serde::Deserialize;
@@ -14,6 +14,8 @@ use crate::error::EvidenceError;
 
 /// The region kind of an MC/DC decision.
 const DECISION_KIND: u64 = 5;
+/// The region kind of a branch that an MC/DC record holds.
+const MCDC_BRANCH_KIND: u64 = 6;
 /// The region kind of a branch that no MC/DC record holds.
 const PLAIN_BRANCH_KIND: u64 = 4;
 
@@ -37,8 +39,6 @@ struct Data {
 struct File {
     filename: String,
     #[serde(default)]
-    branches: Vec<Vec<Value>>,
-    #[serde(default)]
     mcdc_records: Vec<Vec<Value>>,
     summary: Summary,
 }
@@ -60,6 +60,8 @@ struct Function {
     regions: Vec<Vec<Value>>,
     #[serde(default)]
     mcdc_records: Vec<Vec<Value>>,
+    #[serde(default)]
+    branches: Vec<Vec<Value>>,
 }
 
 /// A function of the export, under the file names that llvm-cov wrote.
@@ -90,13 +92,22 @@ pub struct ExportDecision {
     pub conditions: Vec<bool>,
 }
 
-/// One branch: where its condition is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// One branch of a function: where its condition is written and how often it was
+/// true and false.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Branch {
+    /// The index of its function in [`Export::functions`].
+    pub function: usize,
+    /// Which of the files of its function holds it; each macro expansion has one.
+    pub file_id: u64,
+    /// That file.
+    pub file: String,
     /// First line and column.
     pub start: (u64, u64),
     /// Line and column after the last.
     pub end: (u64, u64),
+    /// Whether it was both true and false.
+    pub is_both: bool,
     /// Whether no MC/DC record holds it.
     pub is_plain: bool,
 }
@@ -106,10 +117,12 @@ pub struct Branch {
 pub struct Export {
     /// Each function.
     pub functions: Vec<ExportFunction>,
-    /// Each decision, in each function that has it.
+    /// Each decision that llvm-cov measured, in each function that has it.
     pub decisions: Vec<ExportDecision>,
-    /// The branches of each file of the export; a file without one has none.
-    pub files: BTreeMap<String, Vec<Branch>>,
+    /// Each branch of each function.
+    pub branches: Vec<Branch>,
+    /// Each file of the export.
+    pub files: BTreeSet<String>,
 }
 
 fn refused(message: impl Into<String>) -> EvidenceError {
@@ -130,12 +143,20 @@ fn name_at<'a>(names: &'a [String], row: &[Value], at: usize) -> Result<&'a str,
         .ok_or_else(|| refused("a region names a file that its function does not list"))
 }
 
-/// The conditions of one record: `[line, column, end line, end column, ...,
-/// file id, expanded file id, kind, [conditions]]`.
-fn record(row: &[Value]) -> Result<(usize, Vec<bool>), EvidenceError> {
+/// One MC/DC record.
+struct Record {
+    /// Where the file id stands; format 2 states none.
+    file_at: Option<usize>,
+    conditions: Vec<bool>,
+}
+
+/// Format 3 writes `[line, column, end line, end column, ..., file id, expanded
+/// file id, kind, [conditions]]`; format 2 writes `[line, column, end line, end
+/// column, expanded file id, kind, [conditions]]`.
+fn record(row: &[Value]) -> Result<Record, EvidenceError> {
     let unreadable = || refused("an MC/DC record is not of a known form");
     let length = row.len();
-    if length < 8 || number(row, length - 2)? != DECISION_KIND {
+    if length < 7 || number(row, length - 2)? != DECISION_KIND {
         return Err(unreadable());
     }
     let conditions = row
@@ -148,13 +169,58 @@ fn record(row: &[Value]) -> Result<(usize, Vec<bool>), EvidenceError> {
         .collect::<Option<Vec<_>>>()
         .filter(|conditions| !conditions.is_empty())
         .ok_or_else(unreadable)?;
-    Ok((length - 4, conditions))
+    let file_at = match length {
+        7 => None,
+        8 | 9 => return Err(unreadable()),
+        _ => Some(length - 4),
+    };
+    Ok(Record {
+        file_at,
+        conditions,
+    })
+}
+
+/// `[line, column, end line, end column, true count, false count, file id,
+/// expanded file id, kind]`.
+fn branch(
+    row: &[Value],
+    function: usize,
+    names: &[String],
+) -> Result<Option<Branch>, EvidenceError> {
+    let kind = number(row, 8)?;
+    if !matches!(kind, PLAIN_BRANCH_KIND | MCDC_BRANCH_KIND) {
+        return Ok(None);
+    }
+    Ok(Some(Branch {
+        function,
+        file_id: number(row, 6)?,
+        file: name_at(names, row, 6)?.to_owned(),
+        start: (number(row, 0)?, number(row, 1)?),
+        end: (number(row, 2)?, number(row, 3)?),
+        is_both: number(row, 4)? > 0 && number(row, 5)? > 0,
+        is_plain: kind == PLAIN_BRANCH_KIND,
+    }))
+}
+
+/// The file of a record that states none: that of the conditions written within
+/// it.
+fn file_within<'a>(branches: &'a [Branch], row: &[Value]) -> Result<&'a str, EvidenceError> {
+    let start = (number(row, 0)?, number(row, 1)?);
+    let end = (number(row, 2)?, number(row, 3)?);
+    let mut files: BTreeSet<&str> = branches
+        .iter()
+        .filter(|it| !it.is_plain && it.start >= start && it.end <= end)
+        .map(|it| it.file.as_str())
+        .collect();
+    files
+        .pop_first()
+        .filter(|_| files.is_empty())
+        .ok_or_else(|| refused("the file of an MC/DC record cannot be told from its branches"))
 }
 
 fn conditions_in(records: &[Vec<Value>]) -> Result<u64, EvidenceError> {
     records.iter().try_fold(0, |total: u64, row| {
-        let (_, conditions) = record(row)?;
-        Ok(total.saturating_add(conditions.len() as u64))
+        Ok(total.saturating_add(record(row)?.conditions.len() as u64))
     })
 }
 
@@ -182,7 +248,8 @@ pub fn parse_export(text: &str) -> Result<Export, EvidenceError> {
     let mut export = Export {
         functions: Vec::new(),
         decisions: Vec::new(),
-        files: BTreeMap::new(),
+        branches: Vec::new(),
+        files: BTreeSet::new(),
     };
     for data in &document.data {
         read_data(data, &mut export)?;
@@ -209,17 +276,29 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
             line: number(body, 0)?,
             end_line: number(body, 2)?,
         });
+        let mut branches = Vec::new();
+        for row in &function.branches {
+            branches.extend(branch(row, index, &function.filenames)?);
+        }
         for row in &function.mcdc_records {
-            let (file_id, conditions) = record(row)?;
+            let Record {
+                file_at,
+                conditions,
+            } = record(row)?;
             held = held.saturating_add(conditions.len() as u64);
+            let file = match file_at {
+                Some(at) => name_at(&function.filenames, row, at)?,
+                None => file_within(&branches, row)?,
+            };
             export.decisions.push(ExportDecision {
                 function: index,
-                file: name_at(&function.filenames, row, file_id)?.to_owned(),
+                file: file.to_owned(),
                 line: number(row, 0)?,
                 column: number(row, 1)?,
                 conditions,
             });
         }
+        export.branches.append(&mut branches);
     }
     let total = counted(&data.totals);
     if held < total {
@@ -235,52 +314,169 @@ fn read_data(data: &Data, export: &mut Export) -> Result<(), EvidenceError> {
                 file.filename
             )));
         }
-        let branches = export.files.entry(file.filename.clone()).or_default();
-        for row in &file.branches {
-            branches.push(Branch {
-                start: (number(row, 0)?, number(row, 1)?),
-                end: (number(row, 2)?, number(row, 3)?),
-                is_plain: number(row, row.len().saturating_sub(1))? == PLAIN_BRANCH_KIND,
-            });
-        }
+        export.files.insert(file.filename.clone());
     }
     Ok(())
 }
 
-/// The line of the first `&&` or `||` between two branches of which one has no
-/// MC/DC record: a compound condition that llvm-cov did not measure.
-///
-/// Lines and columns count from 1, columns in bytes.
-#[must_use]
-#[implements("FR-298-AC-2")]
-pub fn unmeasured_compound(branches: &[Branch], source: &[u8]) -> Option<u64> {
-    let starts: Vec<usize> = std::iter::once(0)
-        .chain(
-            source
-                .iter()
-                .enumerate()
-                .filter(|(_, byte)| **byte == b'\n')
-                .map(|(at, _)| at + 1),
-        )
-        .collect();
-    let offset = |(line, column): (u64, u64)| {
+/// The C keywords that may stand alone between two conditions of different
+/// decisions, as in `if (a) if (b)`.
+const KEYWORDS: [&str; 8] = [
+    "case", "do", "else", "for", "if", "return", "switch", "while",
+];
+
+/// The tokens of a piece of C, without blanks, line splices and comments. A name
+/// or number is one token, and so is `&&` and `||`.
+fn tokens(source: &[u8]) -> Vec<&[u8]> {
+    let is_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    let mut out = Vec::new();
+    let mut rest = source;
+    while let Some(first) = rest.first() {
+        let length = if rest.starts_with(b"//") {
+            let end = rest.iter().position(|byte| *byte == b'\n');
+            end.unwrap_or(rest.len())
+        } else if rest.starts_with(b"/*") {
+            let end = rest.windows(2).skip(2).position(|pair| pair == b"*/");
+            end.map_or(rest.len(), |at| at + 4)
+        } else if first.is_ascii_whitespace() || *first == b'\\' {
+            1
+        } else {
+            let length = if is_word(first) {
+                rest.iter().take_while(|byte| is_word(byte)).count()
+            } else if rest.starts_with(b"&&") || rest.starts_with(b"||") {
+                2
+            } else {
+                1
+            };
+            out.extend(rest.get(..length));
+            length
+        };
+        rest = rest.get(length..).unwrap_or_default();
+    }
+    out
+}
+
+/// Whether what stands between two conditions joins them into one decision: an
+/// operator, or a name that stands for one.
+fn joins(between: &[u8]) -> bool {
+    let tokens = tokens(between);
+    let is_name = |token: &[u8]| {
+        token
+            .first()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+            && !KEYWORDS.iter().any(|keyword| keyword.as_bytes() == token)
+    };
+    if matches!(tokens.as_slice(), [name] | [name, b"!"] if is_name(name)) {
+        return true;
+    }
+    let mut operators = tokens
+        .into_iter()
+        .filter(|token| !matches!(*token, b"(" | b")" | b"!"));
+    matches!(
+        (operators.next(), operators.next()),
+        (Some(b"&&" | b"||" | b"and" | b"or"), None)
+    )
+}
+
+/// The byte offset of a line and column, both counted from 1.
+struct Lines(Vec<usize>);
+
+impl Lines {
+    fn of(source: &[u8]) -> Self {
+        let after = source
+            .iter()
+            .enumerate()
+            .filter(|(_, byte)| **byte == b'\n')
+            .map(|(at, _)| at + 1);
+        Self(std::iter::once(0).chain(after).collect())
+    }
+
+    fn offset(&self, (line, column): (u64, u64)) -> Option<usize> {
         let line = usize::try_from(line).ok()?.checked_sub(1)?;
         let column = usize::try_from(column).ok()?.checked_sub(1)?;
-        starts.get(line)?.checked_add(column)
-    };
+        self.0.get(line)?.checked_add(column)
+    }
+}
+
+/// The line of the first compound condition that llvm-cov did not measure: two
+/// branches of one function and file, of which one has no MC/DC record, that an
+/// operator joins. `source` is the file that all of `branches` are in.
+#[must_use]
+#[implements("FR-298-AC-2")]
+pub fn unmeasured_compound(branches: &[&Branch], source: &[u8]) -> Option<u64> {
+    let lines = Lines::of(source);
     let mut sorted = branches.to_vec();
-    sorted.sort_unstable();
+    sorted.sort_unstable_by_key(|it| (it.start, it.end));
     sorted.windows(2).find_map(|pair| {
         let [left, right] = pair else { return None };
         if !left.is_plain && !right.is_plain {
             return None;
         }
-        let between = source.get(offset(left.end)?..offset(right.start)?)?;
-        let operator: Vec<u8> = between
-            .iter()
-            .copied()
-            .filter(|byte| !byte.is_ascii_whitespace() && !matches!(byte, b'(' | b')' | b'!'))
-            .collect();
-        matches!(operator.as_slice(), b"&&" | b"||").then_some(right.start.0)
+        let between = source.get(lines.offset(left.end)?..lines.offset(right.start)?)?;
+        joins(between).then_some(right.start.0)
     })
+}
+
+/// Whether a branch without an MC/DC record is a decision of one condition: a
+/// `case` or `default` is none, and neither is a constant, which cannot vary.
+#[must_use]
+#[implements("FR-298-AC-7")]
+pub fn is_decision(branch: &Branch, source: &[u8]) -> bool {
+    let lines = Lines::of(source);
+    let text = lines
+        .offset(branch.start)
+        .zip(lines.offset(branch.end))
+        .and_then(|(start, end)| {
+            // The span of a `case` ends before its value.
+            let head = source.get(start..)?;
+            Some((
+                tokens(source.get(start..end)?),
+                tokens(head.get(..8).unwrap_or(head)),
+            ))
+        });
+    let Some((span, head)) = text else {
+        return true;
+    };
+    if matches!(head.first(), Some(&(b"case" | b"default" | b"switch"))) {
+        return false;
+    }
+    let mut operands = span
+        .into_iter()
+        .filter(|token| !matches!(*token, b"(" | b")" | b"!"));
+    let constant = |token: &[u8]| {
+        token.first().is_some_and(u8::is_ascii_digit) || matches!(token, b"true" | b"false")
+    };
+    !matches!((operands.next(), operands.next()), (Some(only), None) if constant(only))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::joins;
+    use ix_trace_rs::trace;
+
+    #[trace("FR-298-AC-2")]
+    #[test]
+    fn only_an_operator_or_its_name_joins_two_conditions() {
+        for between in [
+            " && ",
+            ") || !(",
+            " && // both\n      ",
+            " /* a && b */ && ",
+            " and ",
+            " AND ",
+        ] {
+            assert!(joins(between.as_bytes()), "{between:?}");
+        }
+        for between in [
+            ") if (",
+            ") else if (",
+            ") return ",
+            ") log(",
+            "; // && \n x = ",
+            " ? ",
+            " & ",
+        ] {
+            assert!(!joins(between.as_bytes()), "{between:?}");
+        }
+    }
 }

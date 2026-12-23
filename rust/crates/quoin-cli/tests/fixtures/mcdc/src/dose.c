@@ -16,5 +16,5 @@ static int in_range(int dose, int low, int high) {
 int main(void) {
   int delivered = may_deliver(1, 1, 0) + may_deliver(0, 1, 0) + may_deliver(1, 0, 0);
   int ranged = in_range(5, 1, 9) + in_range(0, 1, 9) + in_range(10, 1, 9);
-  return delivered + ranged == 2 ? 0 : 1;
+  return delivered + ranged - 2;
 }

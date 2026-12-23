@@ -27,6 +27,20 @@ const DOSE: &str = include_str!("fixtures/mcdc/dose.json");
 const SUMMARY_ONLY: &str = include_str!("fixtures/mcdc/summary-only.json");
 const NO_MCDC: &str = include_str!("fixtures/mcdc/no-mcdc.json");
 const MIXED: &str = include_str!("fixtures/mcdc/mixed.json");
+const COMMENTED_C: &str = include_str!("fixtures/mcdc/src/commented.c");
+const ALIASED_C: &str = include_str!("fixtures/mcdc/src/aliased.c");
+const COMMENTED: &str = include_str!("fixtures/mcdc/commented.json");
+const ALIASED: &str = include_str!("fixtures/mcdc/aliased.json");
+const GATE_C: &str = include_str!("fixtures/mcdc/src/gate.c");
+const GATE: &str = include_str!("fixtures/mcdc/gate.json");
+const MACRO_C: &str = include_str!("fixtures/mcdc/src/macro.c");
+const MACRO: &str = include_str!("fixtures/mcdc/macro.json");
+const MACRO_LLVM19: &str = include_str!("fixtures/mcdc/macro-llvm19.json");
+const DOSE_LLVM: [&str; 3] = [
+    include_str!("fixtures/mcdc/dose-llvm18.json"),
+    include_str!("fixtures/mcdc/dose-llvm19.json"),
+    include_str!("fixtures/mcdc/dose-llvm20.json"),
+];
 
 const RUN_AT: &str = "2026-12-01T00:00:00Z";
 const IMPLEMENTS_PATTERN: &str = r#"\A(?://[/!]?[ 	]*|/\*[*!]?[\s*]*)implements:[ 	]*((?:[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9]+)*-[A-Za-z0-9]*[0-9][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?:\.\.[A-Za-z0-9_-]+)?(?:[ 	]*,[ 	]*(?:[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9]+)*-[A-Za-z0-9]*[0-9][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?:\.\.[A-Za-z0-9_-]+)?)*|"(?:[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9]+)*-[A-Za-z0-9]*[0-9][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?:\.\.[A-Za-z0-9_-]+)?"(?:[ 	]*,[ 	]*"(?:[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9]+)*-[A-Za-z0-9]*[0-9][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)(?:\.\.[A-Za-z0-9_-]+)?")*)(?:[\s*]*\*/)?\s*\z"#;
@@ -94,6 +108,15 @@ impl Tree {
             .status()
             .unwrap();
         assert!(init.success());
+        tree
+    }
+
+    /// A repository whose measured program is `name`, with a recorded run.
+    fn measuring(name: &str, text: &str) -> Self {
+        let tree = Self::new();
+        fs::remove_file(tree.repo.path().join("src/dose.c")).unwrap();
+        tree.write(name, text);
+        tree.record_tests(RUN_AT);
         tree
     }
 
@@ -293,6 +316,8 @@ fn tc_2670_an_export_without_whole_mcdc_data_is_refused() {
     let tree = Tree::new();
     tree.write("src/plain.c", PLAIN_C);
     tree.write("src/main2.c", MAIN2_C);
+    tree.write("src/commented.c", COMMENTED_C);
+    tree.write("src/aliased.c", ALIASED_C);
     tree.record_tests(RUN_AT);
     for (export, reason) in [
         (NO_MCDC, "holds no MC/DC record"),
@@ -300,6 +325,14 @@ fn tc_2670_an_export_without_whole_mcdc_data_is_refused() {
         (
             MIXED,
             "src/plain.c:2 holds a compound condition without MC/DC data",
+        ),
+        (
+            COMMENTED,
+            "src/commented.c:3 holds a compound condition without MC/DC data",
+        ),
+        (
+            ALIASED,
+            "src/aliased.c:3 holds a compound condition without MC/DC data",
         ),
         ("{}", "not an llvm-cov JSON export"),
     ] {
@@ -340,6 +373,17 @@ fn tc_2670_an_export_that_is_not_tied_to_its_run_and_source_is_refused() {
     bare.refuses(
         &bare.record(DOSE, "2026-12-02T00:00:00Z"),
         "does not state the source of src/dose.c",
+    );
+    // A run that could not state one of the paths it covers.
+    let partly = Tree::new();
+    partly.write(
+        "spec/evidence/footprints.yaml",
+        "protocol: quoin.evidence-footprint/v1\nsuites:\n  SUITE-1: [src, include]\n",
+    );
+    partly.record_tests(RUN_AT);
+    partly.refuses(
+        &partly.record(DOSE, "2026-12-02T00:00:00Z"),
+        "the test run could not state include",
     );
     // The source changes, and the export is written after the change.
     tree.write("src/dose.c", &format!("{DOSE_C}\n/* later */\n"));
@@ -394,6 +438,37 @@ fn tc_2670_an_exception_carries_name_reason_and_date_for_one_source_version() {
     let refused = tree.record(DOSE, "2026-12-03T00:00:00Z");
     assert!(!refused.status.success(), "{refused:?}");
     assert!(String::from_utf8_lossy(&refused.stderr).contains("exceptions[0].name"));
+
+    let good = exceptions(&object, "A. Reviewer");
+    for (entry, field) in [
+        (good.replace("The key is tested by hand.", "' '"), "reason"),
+        (
+            good.replace("    reason: The key is tested by hand.\n", ""),
+            "reason",
+        ),
+        (good.replace("    date: '2026-12-02'\n", ""), "date"),
+        (good.replace("2026-12-02", "2026-13-40"), "date"),
+        (good.replace("2026-12-02", "December"), "date"),
+    ] {
+        tree.write("spec/evidence/mcdc-exceptions.yaml", &entry);
+        let refused = tree.record(DOSE, "2026-12-03T00:00:00Z");
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success(), "{refused:?}");
+        assert!(stderr.contains(field), "{field} not in {stderr}");
+    }
+    tree.write(
+        "spec/evidence/mcdc-exceptions.yaml",
+        &good.replace("condition: 3", "condition: 1"),
+    );
+    let covered = tree.scan(&tree.record(DOSE, "2026-12-02T12:00:00Z"));
+    assert!(covered["findings"][0].get("closed").is_none());
+    assert!(
+        covered["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("no uncovered condition is there"),
+        "{covered}"
+    );
 
     tree.write(
         "spec/evidence/mcdc-exceptions.yaml",
@@ -454,7 +529,7 @@ fn tc_2670_missing_data_is_never_reported_as_covered() {
     assert_eq!(status, Some(1));
     assert_eq!(
         report["scan"],
-        json!({ "state": "other-source-version", "changed": ["src/dose.c"] })
+        json!({ "state": "other-source-version", "changed": ["src", "src/dose.c"] })
     );
     assert_eq!(report["decisions"], json!([]));
     assert!(
@@ -462,4 +537,107 @@ fn tc_2670_missing_data_is_never_reported_as_covered() {
             .iter()
             .all(|(_, status)| *status == "missing-data")
     );
+}
+
+#[trace("FR-298-AC-6")]
+#[test]
+fn tc_2670_a_change_anywhere_the_test_run_covered_is_another_source_version() {
+    for (path, text) in [
+        ("src/limits.h", "enum { LIMIT = 0 };\n"),
+        (
+            "src/added.c",
+            "int added(int a, int b) { return a && b; }\n",
+        ),
+    ] {
+        let tree = Tree::new();
+        tree.write("src/limits.h", "enum { LIMIT = 1 };\n");
+        tree.record_tests(RUN_AT);
+        let output = tree.record(DOSE, "2026-12-02T00:00:00Z");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(tree.report().1["scan"]["state"], "current");
+
+        tree.write(path, text);
+        let (status, report) = tree.report();
+        assert_eq!(status, Some(1), "{path}: {report}");
+        assert_eq!(
+            report["scan"],
+            json!({ "state": "other-source-version", "changed": ["src"] })
+        );
+        assert_eq!(report["decisions"], json!([]));
+        assert!(
+            statuses(&report)
+                .iter()
+                .all(|(_, status)| *status == "missing-data")
+        );
+    }
+}
+
+#[trace("FR-298-AC-7", "FR-298-AC-6")]
+#[test]
+fn tc_2670_a_one_condition_decision_is_reported_and_code_without_one_is_missing() {
+    let tree = Tree::measuring("src/gate.c", GATE_C);
+    let output = tree.record(GATE, "2026-12-02T00:00:00Z");
+    assert!(output.status.success(), "{output:?}");
+    let (status, report) = tree.report();
+    assert_eq!(status, Some(1));
+    assert_eq!(
+        statuses(&report),
+        [
+            ("FR-001-AC-1", "uncovered"),
+            ("FR-001-AC-2", "missing-data"),
+            ("FR-001-AC-3", "missing-data")
+        ]
+    );
+    let missing = |at: usize| report["requirements"][at]["missing"][0].as_str().unwrap();
+    assert!(missing(1).contains("no decision was reported"), "{report}");
+    assert!(missing(2).contains("no compiled function"), "{report}");
+    // `a && b` and `if (c)`; neither `while (0)` nor the cases.
+    let decisions: Vec<Vec<&str>> = report["decisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(states)
+        .collect();
+    assert_eq!(
+        decisions,
+        [vec!["covered", "covered"], vec!["uncovered"]],
+        "{report}"
+    );
+}
+
+#[trace("FR-298-AC-8")]
+#[test]
+fn tc_2670_exports_of_llvm_18_19_and_20_are_read() {
+    for export in DOSE_LLVM {
+        let tree = Tree::with_run();
+        let output = tree.record(export, "2026-12-02T00:00:00Z");
+        assert!(output.status.success(), "{output:?}");
+        let (_, report) = tree.report();
+        assert_eq!(
+            statuses(&report),
+            [("FR-001-AC-1", "uncovered"), ("FR-001-AC-2", "covered")]
+        );
+        assert_eq!(
+            states(&report["decisions"][0]),
+            ["covered", "covered", "uncovered"]
+        );
+    }
+}
+
+#[trace("FR-298-AC-8", "FR-298-AC-7")]
+#[test]
+fn tc_2670_a_decision_that_a_macro_writes_is_read_in_both_formats() {
+    for export in [MACRO, MACRO_LLVM19] {
+        let tree = Tree::measuring("src/macro.c", MACRO_C);
+        let output = tree.record(export, "2026-12-02T00:00:00Z");
+        assert!(output.status.success(), "{output:?}");
+        let (_, report) = tree.report();
+        assert_eq!(statuses(&report), [("FR-001-AC-1", "uncovered")]);
+        let decisions = report["decisions"].as_array().unwrap();
+        assert_eq!(decisions.len(), 2, "{report}");
+        assert_eq!(decisions[0]["line"], 2);
+        assert_eq!(decisions[0]["path"], "src/macro.c");
+        assert_eq!(states(&decisions[0]), ["covered", "covered"]);
+        assert_eq!(states(&decisions[1]), ["uncovered"]);
+    }
 }

@@ -1,26 +1,32 @@
 # MC/DC fixtures
 
-The JSON files are unedited output of `xcrun llvm-cov export --format=text` (Apple clang and llvm-cov
-21.0.0, export format 3.0.1) over the C files in `src/`. Run these from this folder to write them again:
+The JSON files are unedited output of `llvm-cov export --format=text` over the C files in `src/`.
+`dose-llvm18.json`, `dose-llvm19.json`, `dose-llvm20.json` and `macro-llvm19.json` are from upstream clang and
+llvm-cov 18, 19 and 20 as Debian packages them (export format 2.0.1). The others are from Apple clang and
+llvm-cov 21.0.0 (export format 3.0.1).
+
+Run these from this folder to write the Apple files again:
 
 ```sh
 B="-fprofile-instr-generate -fcoverage-mapping -fcoverage-compilation-dir=."
-clang -O0 $B -fcoverage-mcdc src/dose.c -o dose
-LLVM_PROFILE_FILE=dose.profraw ./dose
-xcrun llvm-profdata merge -sparse dose.profraw -o dose.profdata
-xcrun llvm-cov export --format=text ./dose -instr-profile=dose.profdata > dose.json
-xcrun llvm-cov export --format=text --summary-only ./dose -instr-profile=dose.profdata > summary-only.json
+export_to() { # program, json, options
+  LLVM_PROFILE_FILE="$1.profraw" "./$1" || true
+  xcrun llvm-profdata merge -sparse "$1.profraw" -o "$1.profdata"
+  xcrun llvm-cov export --format=text $3 "./$1" -instr-profile="$1.profdata" > "$2"
+}
+for n in dose gate macro; do
+  clang -O0 $B -fcoverage-mcdc "src/$n.c" -o "$n" && export_to "$n" "$n.json"
+done
+export_to dose summary-only.json --summary-only
+clang -O0 $B src/dose.c -o nomc && export_to nomc no-mcdc.json
 
-clang -O0 $B src/dose.c -o nomc
-LLVM_PROFILE_FILE=nomc.profraw ./nomc
-xcrun llvm-profdata merge -sparse nomc.profraw -o nomc.profdata
-xcrun llvm-cov export --format=text ./nomc -instr-profile=nomc.profdata > no-mcdc.json
-
-# plain.c is built without MC/DC and main2.c with it, in one program.
-clang $B -c src/plain.c -o plain.o
-clang $B -fcoverage-mcdc -c src/main2.c -o main2.o
-clang -fprofile-instr-generate plain.o main2.o -o mixed
-LLVM_PROFILE_FILE=mixed.profraw ./mixed || true
-xcrun llvm-profdata merge -sparse mixed.profraw -o mixed.profdata
-xcrun llvm-cov export --format=text ./mixed -instr-profile=mixed.profdata > mixed.json
+# One file of a program built without MC/DC, and main2.c with it.
+for pair in plain:mixed commented:commented aliased:aliased; do
+  n=${pair%:*}
+  clang $B -c "src/$n.c" -o "$n.o"
+  clang $B -fcoverage-mcdc -c src/main2.c -o main2.o
+  clang -fprofile-instr-generate "$n.o" main2.o -o "${pair#*:}" && export_to "${pair#*:}" "${pair#*:}.json"
+done
 ```
+
+The upstream files come from the same commands with `clang-N`, `llvm-profdata-N` and `llvm-cov-N`.

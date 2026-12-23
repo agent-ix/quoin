@@ -10,7 +10,9 @@ use std::path::Path;
 use ix_trace_rs::implements;
 use quoin_evidence::adapters::FindingResult;
 use quoin_evidence::mcdc::exceptions::{EXCEPTIONS_FILE, Exception, parse_exceptions};
-use quoin_evidence::mcdc::export::{Export, parse_export, unmeasured_compound};
+use quoin_evidence::mcdc::export::{
+    Branch, Export, ExportDecision, is_decision, parse_export, unmeasured_compound,
+};
 use quoin_evidence::mcdc::{
     Condition, MCDC_ADAPTER, McdcDecision, McdcEvidence, McdcFunction, TestRun, UNCOVERED_RULE,
 };
@@ -63,13 +65,13 @@ pub(super) fn record(
             "--results must be a file, whose time of writing is known",
         )
     })?;
-    let export = parse_export(&request.results).map_err(|error| map_error(&error, op))?;
+    let mut export = parse_export(&request.results).map_err(|error| map_error(&error, op))?;
     let paths = relative_paths(&request.repo, &export, op)?;
     let (run, exceptions) = stored_inputs(request, host, &test_run, op)?;
-    let objects = stated_objects(request, host, &paths, &run, results_written, op)?;
-    refuse_unmeasured(request, host, &export, &paths, op)?;
+    let (objects, test_objects) = stated_objects(request, host, &paths, &run, results_written, op)?;
+    add_single_conditions(request, host, &mut export, &paths, op)?;
 
-    let mut evidence = evidence_of(&export, &paths, test_run, objects);
+    let mut evidence = evidence_of(&export, &paths, test_run, objects, test_objects);
     let mut notes = Vec::new();
     let failed = run
         .entries
@@ -122,7 +124,8 @@ fn relative_paths(
     let canonical = Path::new(repo).canonicalize().ok();
     let names = export
         .files
-        .keys()
+        .iter()
+        .chain(export.branches.iter().map(|branch| &branch.file))
         .chain(export.functions.iter().map(|function| &function.file))
         .chain(export.decisions.iter().map(|decision| &decision.file));
     let mut paths = BTreeMap::new();
@@ -201,13 +204,21 @@ fn stated_objects(
     run: &RunRecord,
     results_written: u64,
     op: &'static str,
-) -> Result<BTreeMap<String, SourceObject>, CoreError> {
+) -> Result<Objects, CoreError> {
     let Some(RunSource::Read {
-        objects: tested, ..
+        objects: tested,
+        unstated: untested,
+        ..
     }) = &run.source
     else {
         return Err(refused(op, "the source of the test run is not known"));
     };
+    if let Some((path, reason)) = untested.iter().next() {
+        return Err(refused(
+            op,
+            format!("the test run could not state {path}: {}", reason.as_str()),
+        ));
+    }
     let files: BTreeSet<String> = paths.values().cloned().collect();
     let covered = files.iter().chain(tested.keys()).cloned().collect();
     let (mut now, unstated) =
@@ -254,26 +265,44 @@ fn stated_objects(
         ));
     }
     now.retain(|path, _| files.contains(path));
-    Ok(now)
+    Ok((now, tested.clone()))
 }
 
-/// Refuse a compound condition that llvm-cov counted as separate branches.
-fn refuse_unmeasured(
+/// Add the decisions of one condition, which llvm-cov states as branches only,
+/// and refuse a compound condition that it counted as separate branches.
+#[implements("FR-298-AC-2", "FR-298-AC-7")]
+fn add_single_conditions(
     request: &RecordRequest,
     host: &dyn EvidenceHost,
-    export: &Export,
+    export: &mut Export,
     paths: &BTreeMap<String, String>,
     op: &'static str,
 ) -> Result<(), CoreError> {
-    for (name, branches) in &export.files {
-        if !branches.iter().any(|branch| branch.is_plain) {
+    let mut groups: BTreeMap<(usize, u64), Vec<&Branch>> = BTreeMap::new();
+    for branch in &export.branches {
+        groups
+            .entry((branch.function, branch.file_id))
+            .or_default()
+            .push(branch);
+    }
+    let mut sources: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+    let mut singles = Vec::new();
+    for branches in groups.values() {
+        let Some(first) = branches
+            .first()
+            .filter(|_| branches.iter().any(|it| it.is_plain))
+        else {
             continue;
+        };
+        let path = paths.get(&first.file).unwrap_or(&first.file).as_str();
+        if !sources.contains_key(path) {
+            let source = host
+                .read_file(Path::new(&request.repo), path)
+                .ok_or_else(|| refused(op, format!("{path} cannot be read")))?;
+            sources.insert(path, source);
         }
-        let path = paths.get(name).map_or(name.as_str(), String::as_str);
-        let source = host
-            .read_file(Path::new(&request.repo), path)
-            .ok_or_else(|| refused(op, format!("{path} cannot be read")))?;
-        if let Some(line) = unmeasured_compound(branches, &source) {
+        let source = sources.get(path).map_or(&[][..], Vec::as_slice);
+        if let Some(line) = unmeasured_compound(branches, source) {
             return Err(refused(
                 op,
                 format!(
@@ -281,15 +310,35 @@ fn refuse_unmeasured(
                 ),
             ));
         }
+        singles.extend(
+            branches
+                .iter()
+                .filter(|it| it.is_plain && is_decision(it, source))
+                .map(|it| ExportDecision {
+                    function: it.function,
+                    file: it.file.clone(),
+                    line: it.start.0,
+                    column: it.start.1,
+                    conditions: vec![it.is_both],
+                }),
+        );
     }
+    export.decisions.append(&mut singles);
     Ok(())
 }
+
+/// The objects of the exported files and those that the test run states.
+type Objects = (
+    BTreeMap<String, SourceObject>,
+    BTreeMap<String, SourceObject>,
+);
 
 fn evidence_of(
     export: &Export,
     paths: &BTreeMap<String, String>,
     test_run: TestRun,
     objects: BTreeMap<String, SourceObject>,
+    test_objects: BTreeMap<String, SourceObject>,
 ) -> McdcEvidence {
     let path = |name: &String| paths.get(name).unwrap_or(name).clone();
     let functions: Vec<McdcFunction> = export
@@ -331,6 +380,7 @@ fn evidence_of(
     McdcEvidence {
         test_run,
         objects,
+        test_objects,
         functions,
         decisions,
     }

@@ -53,7 +53,12 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         .rev()
         .find_map(|scan| scan.structural_coverage);
     let current = evidence.as_ref().map_or_else(BTreeMap::new, |evidence| {
-        let paths: BTreeSet<String> = evidence.objects.keys().cloned().collect();
+        let paths: BTreeSet<String> = evidence
+            .objects
+            .keys()
+            .chain(evidence.test_objects.keys())
+            .cloned()
+            .collect();
         match read_source(repo, &paths, u64::MAX) {
             RunSource::Read { objects, .. } => objects,
             RunSource::NotKnown { .. } => BTreeMap::new(),
@@ -104,15 +109,5 @@ fn marked_code(arguments: &ArgMatches, repo: &Path) -> Result<Vec<MarkedCode>, S
         scope: ScopeRoot::open(repo).map_err(|error| error.to_string())?,
         modules,
     };
-    let marked = quoin_quire::coverage::marked(&request).map_err(|error| error.to_string())?;
-    Ok(marked
-        .into_iter()
-        .map(|code| MarkedCode {
-            requirement: code.requirement,
-            path: code.path,
-            symbol: code.symbol,
-            line: code.line,
-            end_line: code.end_line,
-        })
-        .collect())
+    quoin_quire::coverage::marked(&request).map_err(|error| error.to_string())
 }
