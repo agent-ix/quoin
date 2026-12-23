@@ -67,6 +67,12 @@ are gone, and fail.
   `quoin module install` for another one. For a recorded module whose files are
   gone, the diagnostic SHALL also name `quoin module remove <name>`, for a person
   who does not want the module.
+- A default module that a person removed on purpose is still reported, because the
+  command compares the install with the whole default set. For a default module that is
+  not recorded, the diagnostic SHALL say that exit status 1 is then expected, and that
+  `quoin evidence audit --strict` does not fail because of it while another module
+  recognizes the criteria of the project
+  ([FR-283](./FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md)).
 - `quoin catalog validate` SHALL print the warnings and keep the exit status it
   has without them.
 - When the lag check fails after the catalog loads,
@@ -86,7 +92,7 @@ are gone, and fail.
 | FR-212-AC-7 | When the lag check fails after the catalog loads, the check yields a warning diagnostic in place of the lag warnings and does not change the exit status of `quoin catalog validate` | Test         |
 | FR-212-AC-8 | `quoin module ensure-defaults` updates an installed default module whose ref is older than or incomparable with its pin, leaves an at-pin or newer semantic release untouched, and a second call performs no further resolution. | Test |
 | FR-212-AC-9 | When the folder of a recorded default module is gone, `quoin module doctor` exits 1, and its diagnostic names the module, the folder, `quoin module ensure-defaults` and `quoin module remove`. | Test |
-| FR-212-AC-10 | When an enabled default module is not recorded, `quoin module doctor` exits 1 and its diagnostic says that the module is not installed and names `quoin module ensure-defaults`. | Test |
+| FR-212-AC-10 | When an enabled default module is not recorded, `quoin module doctor` exits 1 and its diagnostic says that the module is not installed and names `quoin module ensure-defaults`. It also says what a person who removed the module on purpose can expect from this command and from `quoin evidence audit --strict`. | Test |
 | FR-212-AC-11 | A recorded module that is not a default one and whose folder is gone is reported in the same way, with `quoin module install` as the repair. | Test |
 | FR-212-AC-12 | A default module that the engine finds in `IX_FILAMENT_MODULES_PATH` is not missing. | Test |
 
