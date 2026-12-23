@@ -12,6 +12,8 @@ use gate::{Denial, Gate, Phase};
 use ix_trace_rs::implements;
 use serde_json::json;
 
+pub(super) mod pilot;
+
 pub(super) const CUSTOMER: &str = "SyntheticOnboarding-REDACT-001";
 const ACCOUNT: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/account.json");
 const MANIFEST: &str = include_str!("../../fixtures/customer-journey/onboarding-v1/manifest.yaml");
@@ -33,7 +35,7 @@ pub(super) const FIXTURE: &[(&str, &str)] = &[
     ("stand-in/src/check.rs", STAND_IN_SRC),
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Repository {
     Sample,
     StandIn,
@@ -189,7 +191,7 @@ fn initial_intake<'a>(
     case.note(
         Product::Suite,
         "environment",
-        "corrected environment with pinned version probes",
+        "corrected environment with probes of the stated versions",
         json!({"day":3,"language":"Rust", "platform":"Linux", "supported":true}),
         true,
     );
@@ -304,7 +306,7 @@ pub(super) mod tests;
     "IT-005-SC-05"
 )]
 pub(super) fn rehearse(case: &mut Case<'_>, tools: &Tools) -> CaseResult<()> {
-    let account = Account::load(case)?;
+    let account = Account::load(case, tools)?;
     let mut gate = Gate::new();
     initial_intake(case, tools, &account, &mut gate)?;
     resume_and_change(case, tools, &account, &mut gate)?;
