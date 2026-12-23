@@ -173,6 +173,7 @@ impl QuireHost for FakeEngine {
             relations: vec![],
             errors: vec![],
             flow: None,
+            repeated_keys: vec![],
         })
     }
 

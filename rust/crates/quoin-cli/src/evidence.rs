@@ -255,7 +255,10 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
             "test_run": arguments.get_one::<String>("test-run"),
             "coverage_matrix": audit::list::<serde_json::Value>(&coverage.payload, "coverage_matrix")?, "source_symbols": audit::list::<serde_json::Value>(&coverage.payload, "source_symbols")?, "unreadable_sources": audit::list::<serde_json::Value>(&coverage.payload, "unreadable_sources")?,
         }),
-    )?;
+    )
+    .map_err(|error| {
+        naming_policy(arguments.get_one::<String>("policy"), policy.as_deref(), error)
+    })?;
     let source = audit::source_diagnostics(&coverage);
     response.diagnostics.extend(source);
     render(response, |payload| {
@@ -264,6 +267,18 @@ fn record_run(arguments: &ArgMatches) -> Result<Response, String> {
         }
         recorded_answer(&required(arguments, "suite")?, payload)
     })
+}
+
+/// `error`, with the path of the policy file when it is the refusal of its YAML.
+/// The record operation has the text of the policy and not its path.
+#[implements("FR-291-AC-9")]
+fn naming_policy(path: Option<&String>, policy: Option<&str>, error: String) -> String {
+    match (path, policy.map(quoin_yaml::from_str)) {
+        (Some(path), Some(Err(cause))) if error.ends_with(&cause.to_string()) => {
+            format!("{path}: {error}")
+        }
+        _ => error,
+    }
 }
 
 /// The human answer: where the record is, and what of the results is not in it
