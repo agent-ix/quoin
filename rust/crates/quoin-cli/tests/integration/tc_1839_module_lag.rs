@@ -138,7 +138,11 @@ fn an_install_that_a_commit_pin_left_behind_is_named_with_the_command_to_move_it
             );
             assert!(stderr.contains(&format!("{name} is at v0.0.1")), "{stderr}");
             assert!(stderr.contains(pin), "{stderr}");
-            let repair = format!("quoin module remove {name} && quoin module ensure-defaults");
+            let root = home.path().display();
+            let repair = format!(
+                "`quoin module remove {name} --config-root {root} && \
+                 quoin module ensure-defaults --config-root {root}`"
+            );
             assert!(stderr.contains(&repair), "{stderr}");
         }
         assert_eq!(std::fs::read(&registry).unwrap(), before);
