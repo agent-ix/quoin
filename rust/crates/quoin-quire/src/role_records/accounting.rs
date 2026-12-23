@@ -265,11 +265,13 @@ fn parts_of(cell: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Whether the parts of a cell hold `value`, which can itself have a comma or
-/// another divider, such as `Smith, Ada`.
+/// Whether some neighbouring parts of a cell hold the words of `value`. The
+/// cell and the value can be divided at different places: `Smith, Ada` and
+/// `Smith Ada` are one value.
 fn names(parts: &[Vec<String>], value: &str) -> bool {
-    let value = parts_of(value);
-    !value.is_empty() && parts.windows(value.len()).any(|run| run == value)
+    let value = parts_of(value).concat();
+    // No part is empty, so a longer run than the value has words cannot match.
+    (1..=value.len()).any(|length| parts.windows(length).any(|run| run.concat() == value))
 }
 
 /// The person and the role that two cells of a row give together, and that no
