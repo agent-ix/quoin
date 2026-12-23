@@ -81,7 +81,7 @@ impl<'a> Observations<'a> {
         Self { places, alike }
     }
 
-    fn at(&self, place: &Place<'_>) -> &[Observation<'a>] {
+    fn at<'b>(&'b self, place: &Place<'b>) -> &'b [Observation<'a>] {
         self.places.get(place).map_or_default(Vec::as_slice)
     }
 
