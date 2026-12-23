@@ -28,8 +28,8 @@ Quoin SHALL ship `schemas/operational-evidence-v2.schema.json`. It is the FR-059
   it), `item_id` (the item's identity there), an optional `item_revision`, `pulled_at` (an RFC 3339 instant) and
   `digest` (`algorithm` `sha256` or `sha512`, and its lowercase hex `value` of the matching length). No other member is
   allowed. The digest is that of the exact bytes of the record's raw-evidence file, and not of another form of the item in
-  the source system. FR-060 compares the two before it makes a claim, so a record that supports a claim names one
-  raw-evidence file.
+  the source system. FR-060 compares the two before it makes a claim. A record that names several files keeps its claim
+  only when every file has this digest, so a record that supports a claim normally names one raw-evidence file.
 - An optional `supports` lists, once each, the records the evidence supports, such as a control, a policy revision or an
   asset, as FR-059 identities.
 

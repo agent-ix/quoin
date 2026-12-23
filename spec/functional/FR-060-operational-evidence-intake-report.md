@@ -88,17 +88,21 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   and SHALL NOT store it.
 - Quoin SHALL make an affirmative claim from a record only when every raw-evidence file
   that the record names has that digest. In every other case the entry SHALL carry no claim
-  and no evidence line that states the control's availability or its completed exercise. A
-  gap SHALL say that no claim is made about the control.
+  and no evidence line that states the control's availability or its completed exercise.
+- If the record would make a claim with confirmed raw evidence, a gap SHALL say that no claim
+  is made about the control. A record that makes no claim in any case, such as one with the
+  status `unknown` or `unavailable`, SHALL NOT get this gap.
 - For each file without that digest, a gap SHALL name the record, the file, the digest in
   the record and the digest of the file. It SHALL say `none` for a digest that does not
-  exist, and SHALL give the reason in plain words. The reasons are:
+  exist, SHALL give the reason in plain words, and SHALL say in a few words what the user can
+  do. A file that the record names twice counts as one file. The reasons are:
   - The file has another digest.
-  - The file is absent, cannot be read, or its path or link leaves the evidence store.
-    Evidence that is kept elsewhere is absent.
+  - The file is absent, the path is no file, the file cannot be read, or its path or link
+    leaves the evidence store. Evidence that is kept elsewhere is absent. The gap SHALL NOT
+    contain the path of the repository on the host.
   - The record holds no digest, so the evidence cannot be compared. This is every
     version-1 record, and a version-2 record without `source`.
-  - The record names several files, and one digest cannot cover several files. The gap
+  - The record names several files, and one digest cannot cover files that differ. The gap
     SHALL NOT read as if the file were damaged.
 - If a record names no raw evidence, a gap SHALL say so.
 - These gaps SHALL appear for every record, also for one that makes no claim. They SHALL
@@ -120,14 +124,15 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
-| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-15 state when the raw evidence allows a claim. | Test |
+| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-16 state when the raw evidence allows a claim. | Test |
 | FR-060-AC-9 | The shared operational evidence projection and its library views contain no aggregate trust, confidence, or quality score. | Test |
 | FR-060-AC-10 | The shared operational evidence projection is deterministic across equivalent inputs. Its library Markdown and JSON views carry the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
 | FR-060-AC-12 | A version-2 record whose only raw-evidence file has the record's `source.digest`, sha256 or sha512, keeps its claim, and the report adds no gap. | Test |
 | FR-060-AC-13 | After a change of the raw-evidence file, its deletion, or a record digest of 64 zeros, the report makes no claim from the record. A gap names the record, the file, the digest in the record and the digest of the file, or `none` for an absent file. This holds for the repository report and the portfolio, and in Markdown and JSON where they show operational entries. | Test |
-| FR-060-AC-14 | A record without a digest, a record with several raw-evidence files of which one lacks the digest, a file outside the evidence store, and a record that names no raw evidence give no claim, and a gap states the reason. | Test |
+| FR-060-AC-14 | A record without a digest, a record with several raw-evidence files of which one lacks the digest, a file outside the evidence store, a file that exists and cannot be read, a directory at the path of the file, and a record that names no raw evidence give no claim, and a gap states the reason. The report is still built, and no gap contains the path of the repository on the host. | Test |
 | FR-060-AC-15 | Unconfirmed raw evidence removes no counterevidence, declared gap or unknown state, and the other records of the report keep their claims. | Test |
+| FR-060-AC-16 | A record that names several raw-evidence files keeps its claim when every file has the record's digest: the same path twice, or a file and its exact copy. If one file differs, the record gives no claim, and only that file gets a gap. | Test |
 
 ## Constraints
 
@@ -140,6 +145,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 
 - [FR-059](./FR-059-operational-evidence-records.md) defines both accepted JSON
   shapes.
+- [FR-252](./FR-252-operational-evidence-v2.md) defines `source.digest`, which a claim needs.
 - [FR-030](./FR-030-evidence-store.md) defines evidence-store integrity and the
   no-producer-execution boundary.
 - [FR-044](./FR-044-plan-governed-measurements.md) defines plan resolution,
