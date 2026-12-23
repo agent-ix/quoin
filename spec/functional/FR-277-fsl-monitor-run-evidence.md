@@ -24,6 +24,8 @@ When a person records an offline FSL monitor run, Quoin SHALL validate the suppl
 
 A log says nothing about events that never reached it. [FR-280](./FR-280-run-and-record-a-monitoring-session.md) runs the monitor over numbered events and records what the session covered. It changes nothing in this requirement.
 
+A summary also does not say whether the log held anything that the rule had to check. A `success` over a log without such an event is recorded as a pass here. A monitoring session tells the two apart.
+
 ## Inputs
 
 - The newline-delimited observation log supplied to `fsl monitor`.

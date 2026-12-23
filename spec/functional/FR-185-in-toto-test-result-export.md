@@ -216,6 +216,10 @@ which this requirement adopts unchanged. The predicate fields conform to the
   binding that a session made to a suite that holds none any more.
   Where the audit gives `vacuous-evidence` it goes to `warnedTests`, unless
   another rule puts it in `failedTests`.
+- When every suite is in a good state and the monitoring of one of them lost events
+  (FR-280, What may be claimed for a period), Quoin SHALL put the obligation in
+  `warnedTests` instead of `passedTests`. The statement names no period, so it speaks
+  for the whole series. A pause is no loss and does not warn.
 - The provenance does not cover those sessions. Quoin SHALL let them take a pass
   away and SHALL NOT let them give one. A session suite that the provenance does not name is still
   a suite without a run for an obligation bound to it.
@@ -224,7 +228,9 @@ which this requirement adopts unchanged. The predicate fields conform to the
   violation as open.
 - The predicate has no member for a reason. Quoin SHALL write one diagnostic to
   stderr for each obligation that a monitoring session keeps out of
-  `passedTests`, with the obligation, suite, timestamp and outcome of the session.
+  `passedTests`, with the obligation, suite, timestamp and outcome of the session, or
+  with what was lost. It SHALL also write one for each suite of sessions that a passed
+  obligation rests on, with the clause and both digests of each version of the rule.
   For a binding to a suite of sessions about another criterion it names what the
   finding of the audit names (FR-280).
 - When a session stops the audit because no criterion is known for it, or
@@ -280,7 +286,7 @@ which this requirement adopts unchanged. The predicate fields conform to the
 | FR-185-AC-14 | A passing bound test whose stored origin is `tagged` and which the signed `testMatrix` names neither in `binders` nor in the `test_case_binders` that the criterion has, puts its obligation in `failedTests` when nothing else counts; the same test without a stored origin, or with the origin `untagged`, puts it in `warnedTests`; with a binder in the signed matrix it is in `passedTests`. A failing entry stays in `failedTests` in every case. | Test |
 | FR-185-AC-15 | Renaming or deleting the test in the working tree after the signed revision leaves the exported bytes unchanged. | Test |
 | FR-185-AC-16 | When a criterion of the signed `testMatrix` has no `test_case_binders` member, a passing bound test whose stored origin is `tagged` and which `binders` does not name puts its obligation in `warnedTests`, never in `passedTests` or `failedTests`; when the member names the test, the obligation is in `passedTests`. | Test |
-| FR-185-AC-17 | An obligation whose provenance-bound test passes is in `failedTests` when a monitoring session recorded a violation for it or is not accepted, and in `warnedTests` when the newest session is `incomplete` or `nothing_observed`. It is never in `passedTests`. This holds when the provenance does not name the session suite and when no session ever bound the obligation, and stderr names the suite and timestamp. With only sessions in a good state, in a suite that never bound it, the obligation is in `passedTests`. A violation that a signed attestation closed still gives `failedTests`. | Test |
+| FR-185-AC-17 | An obligation whose provenance-bound test passes is in `failedTests` when a monitoring session recorded a violation for it or is not accepted, and in `warnedTests` when the newest session is `incomplete` or `nothing_observed`, had nothing that the rule had to check, or is behind a hole. It is in `warnedTests` too when the sessions are in a good state again and events were lost before, and stderr names their numbers and times. A pause between two sessions changes nothing. It is never in `passedTests`. This holds when the provenance does not name the session suite and when no session ever bound the obligation, and stderr names the suite and timestamp. With only sessions in a good state, in a suite that never bound it, the obligation is in `passedTests`. A violation that a signed attestation closed still gives `failedTests`. | Test |
 | FR-185-AC-18 | The export exits 3 with `evidence_store_invalid`, names the suite and leaves no output file in each of these cases: a session names a criterion id that the signed `testMatrix` does not have, also when it recorded a violation; and a session document has no run. A session about a criterion of the matrix that is retired or has another method than `Test` does not refuse the export. With a session in the store, an Inspection attestation that cannot be read refuses it with the path of the attestation; without a session it does not. | Test |
 
 > **CR note (PLAT-1555, 2026-12-22):** AC-17 and AC-18 are new and cover
