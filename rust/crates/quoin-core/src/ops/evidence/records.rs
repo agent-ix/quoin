@@ -543,6 +543,19 @@ fn source_state(request: &RecordRequest) -> SourceState {
     state
 }
 
+/// Each ambiguous symbol, followed by the files that hold its name.
+fn with_candidate_files(ambiguous: &[String], state: &SourceState) -> Vec<String> {
+    let described = ambiguous.iter().map(|symbol| {
+        let files = state.candidates(symbol);
+        if files.is_empty() {
+            symbol.clone()
+        } else {
+            format!("{symbol} ({files})")
+        }
+    });
+    described.collect()
+}
+
 /// The run-shaped half of [`record`]: transcribe the entries and let
 /// `quoin_evidence::record::record_run` update the binding graph.
 #[implements("FR-030-AC-18", "FR-277-AC-6")]
@@ -638,15 +651,7 @@ fn record_entries(
         .map_err(|e| map_error(&e, op))?;
         let mut unmatched = outcome.unmatched;
         let ambiguous = outcome.ambiguous;
-        let candidates = ambiguous.iter().map(|symbol| {
-            let files = state.candidates(symbol);
-            if files.is_empty() {
-                symbol.clone()
-            } else {
-                format!("{symbol} ({files})")
-            }
-        });
-        let candidates: Vec<String> = candidates.collect();
+        let candidates = with_candidate_files(&ambiguous, &state);
         unmatched.extend(unknown.iter().cloned());
         unmatched.sort();
         unmatched.dedup();
