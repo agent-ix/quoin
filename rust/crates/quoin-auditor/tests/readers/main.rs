@@ -20,6 +20,7 @@ mod choices;
 mod fsl_log;
 mod fuzz_log;
 mod junit;
+mod junit_scan;
 mod own_json;
 mod sarif;
 mod sbom;
@@ -31,6 +32,7 @@ use ix_trace_rs::trace;
 use proptest::prelude::{any, prop};
 use proptest::strategy::Strategy;
 use proptest::test_runner::{Config, TestCaseError, TestRunner};
+use proptest::{prop_assert, prop_assert_eq};
 
 use choices::Checked;
 
@@ -82,7 +84,10 @@ fn holds_with(check: Check, what: &'static str) {
     });
 }
 
-#[trace("FR-033-AC-4", "FR-033-AC-5")]
+/// The regular expressions that this reader used before PLAT-2548 fail on most
+/// of these reports.
+#[trace("FR-033-AC-16")]
+#[ignore = "PLAT-2548: the report is read with regular expressions"]
 #[test]
 fn a_junit_report_is_read_whole_or_refused() {
     holds(
@@ -90,16 +95,61 @@ fn a_junit_report_is_read_whole_or_refused() {
         &[
             "nested suite",
             "cut off",
-            "states more tests",
-            "case in a comment",
-            "markup in CDATA",
-            "single quotes",
-            "character reference",
-            "plain > in an attribute",
+            "too deep",
+            "no case",
+            "prefix",
+            "CRLF",
+            "byte order mark",
+            "case without a name",
+            "failure that no case shows",
+            "unknown word",
+            "property with text",
+            "self-closing with a space",
+            "mark of F1 or F2",
             "sound",
             "to refuse",
         ],
     );
+}
+
+/// The scan that counts the cases for the fuzz target finds what was written.
+/// Checks the scan, not the product, so it is evidence for no criterion.
+#[test]
+fn the_scan_of_a_junit_report_finds_the_cases_that_were_written() {
+    let mut runner = TestRunner::new(Config {
+        cases: 2_000,
+        failure_persistence: None,
+        ..Config::default()
+    });
+    let outcome = runner.run(&documents(), |bytes| {
+        let report = junit::report(&bytes);
+        let seen = junit_scan::scan(&report.text);
+        let Some(cases) = report.cases else {
+            return Ok(());
+        };
+        let found: Vec<_> = seen.iter().map(junit_scan::Seen::outcome).collect();
+        let written: Vec<_> = cases.iter().map(|case| Some(case.outcome)).collect();
+        prop_assert_eq!(found, written, "{}", report.text);
+        for (seen, case) in seen.iter().zip(&cases) {
+            prop_assert!(case.symbol.ends_with(&seen.name), "{:?} {:?}", seen, case);
+        }
+        Ok(())
+    });
+    if let Err(error) = outcome {
+        panic!("{error}");
+    }
+}
+
+/// The same reports, judged by the scan as the fuzz target judges any text.
+#[trace("FR-033-AC-16")]
+#[ignore = "PLAT-2548: the report is read with regular expressions"]
+#[test]
+fn a_junit_report_holds_against_the_scan_of_its_text() {
+    let check: Check = |bytes| {
+        let report = junit::report(bytes);
+        junit_scan::check(&report.text, report.tool, report.text.len() / 2)
+    };
+    holds(check, &["accepted", "refused"]);
 }
 
 macro_rules! open {
@@ -113,6 +163,10 @@ macro_rules! open {
 }
 
 open! {
+    #[trace("FR-033-AC-5")]
+    #[ignore = "PLAT-2548, findings F1 and F2: such a case is stored as a pass"]
+    a_case_that_did_not_run_or_failed_again_is_no_pass: junit::check, "mark of F1 or F2";
+
     #[trace("FR-034-AC-3")]
     #[ignore = "PLAT-2576: a run that states no results is read as clean"]
     a_run_that_states_no_results_is_refused: sarif::check, "no results stated";
@@ -148,15 +202,6 @@ open! {
     #[trace("FR-030-AC-13")]
     #[ignore = "PLAT-2568: a member that this version does not know is dropped"]
     a_member_that_is_not_known_is_not_dropped: own_json::check_bindings, "unknown member";
-}
-
-/// The spellings that PLAT-2548 is about, in any combination. Each of them alone
-/// has a test beside the reader in `quoin-evidence`.
-#[trace("FR-033-AC-4", "FR-033-AC-5")]
-#[ignore = "PLAT-2548: the report is read with regular expressions"]
-#[test]
-fn a_junit_report_in_any_spelling_is_read_whole_or_refused() {
-    run(junit::check, |checked| !checked.tickets.is_empty());
 }
 
 #[trace("FR-034-AC-1", "FR-034-AC-3", "FR-034-AC-4")]

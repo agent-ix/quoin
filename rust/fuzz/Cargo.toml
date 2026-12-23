@@ -37,6 +37,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "junit_text"
+path = "fuzz_targets/junit_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "sarif"
 path = "fuzz_targets/sarif.rs"
 test = false
