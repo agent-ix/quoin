@@ -63,6 +63,13 @@ the policy and the crate. Quoin adds none of its own.
     a table with a pipe at both ends and as many cells as a record table has columns; or a line
     without them that has a value of the record in its column;
   - in any section: a line of an HTML table.
+- A row of a table that extraction did not deliver can give a role in other columns. The command
+  SHALL compare the parts of each of its cells, divided at a comma, a semicolon, a slash, an
+  ampersand, `<br>` and the word `and`. When one cell has a person or an identity of `## People`
+  and another cell has a role of `## Roles`, `## Roles` has to have a delivered row with that
+  person and that role, and with the item when the row names an item of `## Items`; else the
+  command SHALL refuse its inputs with the number of the line, the person and the role. A row that
+  agrees with `## Roles`, and a table without a person or without a role, are accepted.
 - A pipe in a sentence is no row: the command SHALL accept a text with a pipe in a code span, and a
   text with a pipe that ends like a sentence or has fewer cells than the table of its section.
 - The command SHALL refuse its inputs when another `release_roles` document below `spec/` has the
@@ -95,9 +102,9 @@ the policy and the crate. Quoin adds none of its own.
 | FR-299-AC-7 | A default installation declares `release_roles` and `independence_policy`: the pin of `spec-objects-safety` in `default-modules.yaml` is a release or commit that holds them. | Test |
 | FR-299-AC-8 | A trail over an older revision of a record or over a made-up digest, and an approval of a record that is not stored, give exit status 2 and no report; the message for a digest names both digests. | Test |
 | FR-299-AC-9 | An approval without a release history, or whose record and newest revision the history does not list, gives exit status 2 and no report, as does a history of another protocol. | Test |
-| FR-299-AC-10 | Record data that extraction does not deliver gives exit status 2, no report and the number of its line, in either document: a row after a blank line, a comment, a `#12` line or a commented heading, above the header, without outer pipes, in a code block, and a table with the columns of a record table elsewhere, also with more, fewer, reordered or bold headers and after a code block that holds another fence. | Test |
+| FR-299-AC-10 | Record data that extraction does not deliver gives exit status 2, no report and the number of its line, in either document: a row after a blank line, a comment, a `#12` line or a commented heading, above the header, without outer pipes, in a code block, and a table with the columns of a record table elsewhere, also with more, fewer, reordered or bold headers and after a code block that holds another fence. A table with other headers that gives a person a role which `## Roles` does not state gives the same, with the line, the person and the role. | Test |
 | FR-299-AC-11 | A second `release_roles` document for the same product and release gives exit status 2, no report and both document names, also when it writes `v2.4.0` for `2.4.0`; one for another release does not. | Test |
-| FR-299-AC-12 | A sentence with a pipe above or below a table of the record, in a code span or not, and a table with other columns in another section leave the report as it is. | Test |
+| FR-299-AC-12 | A sentence with a pipe above or below a table of the record, in a code span or not, and a table with other columns in another section that gives nobody a role which `## Roles` does not state leave the report as it is. | Test |
 | FR-299-AC-13 | A second `release_roles` document that is not UTF-8, has a damaged or unclosed frontmatter or a misspelt type gives exit status 2, no report and its name; a README without frontmatter does not. | Test |
 | FR-299-AC-14 | A release history that lists a higher revision of an approval record than the newest stored one gives exit status 2, no report and both revisions. | Test |
 
