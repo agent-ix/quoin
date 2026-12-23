@@ -16,9 +16,9 @@ use super::{bind, read_bindings, write_bindings};
 use crate::error::EvidenceError;
 use crate::ids::{ObligationId, SuiteId};
 use crate::monitoring::{
-    Contracts, OrphanDocument, STORE, SessionEvents, SessionKey, SessionOutcome, SessionResult,
-    StoredSession, StoredSessions, differing_member, document_says_violation, entry_says_violation,
-    is_session_run, read_result, session_run_with_events, session_symbol,
+    Contracts, OrphanDocument, STORE, SessionKey, SessionResult, StoredSession, StoredSessions,
+    check_rules, criterion_of, differing_member, document_says_violation, entry_says_violation,
+    is_session_run, is_support, read_result, session_run, source_of,
 };
 use crate::paths::{
     ANALYSIS_REPORTS_DIR, RUNS_DIR, SCANS_DIR, record_path, stem_timestamp, suite_dir,
@@ -162,7 +162,7 @@ impl Files {
 
     /// The session of these files. Every error names a file, a member and a
     /// rule, and quotes no value.
-    #[implements("FR-280-AC-8", "FR-280-AC-16", "FR-280-AC-43", "FR-280-AC-44")]
+    #[implements("FR-280-AC-8", "FR-280-AC-16", "FR-280-AC-69")]
     fn session(self, suite: &SuiteId, reader: &Reader) -> Result<StoredSession, EvidenceError> {
         let mut errors = Vec::new();
         let run = match self.run {
@@ -186,19 +186,9 @@ impl Files {
                 _ => None,
             }
         });
-        let events = match run.as_ref().map(events_of) {
-            Some(Ok(events)) => events,
-            Some(Err(member)) => {
-                errors.push(format!(
-                    "{}: {member} is missing or malformed",
-                    self.run_path
-                ));
-                None
-            }
-            None => None,
-        };
         let mut violation = run.as_ref().is_some_and(entry_says_violation);
         let mut result = None;
+        let mut document_criterion = None;
         match &self.document {
             DocumentFile::Missing => errors.push(format!("{} is missing", self.document_path)),
             DocumentFile::Unreadable => {
@@ -206,6 +196,7 @@ impl Files {
             }
             DocumentFile::Read { text, value } => {
                 violation |= document_says_violation(value);
+                document_criterion = criterion_of(value).map(str::to_owned);
                 match read_result(reader.contracts()?, text.as_bytes()) {
                     Ok(read) => {
                         if let (Some(run), Some(criterion), true) =
@@ -217,18 +208,18 @@ impl Files {
                                 criterion: criterion.clone(),
                             };
                             let digest = quoin_store::attachment::sha256_hex(text.as_bytes());
-                            let expected =
-                                session_run_with_events(&key, &read, &digest, events.as_ref());
-                            if let Some(member) = differing_member(&expected, run) {
+                            let expected = session_run(&key, &read, &digest);
+                            let named = document_criterion.as_ref();
+                            if let Some(named) = named.filter(|named| *named != criterion) {
+                                errors.push(format!(
+                                    "{}: /entries/0/traceIds names {criterion}, and {} names {named}",
+                                    self.run_path, self.document_path
+                                ));
+                            } else if let Some(member) = differing_member(&expected, run) {
                                 errors.push(format!(
                                     "{}: {member} does not match {}",
                                     self.run_path, self.document_path
                                 ));
-                            } else if let Some(fault) = events
-                                .as_ref()
-                                .and_then(|events| events.ruled_out_by(&read))
-                            {
-                                errors.push(format!("{}: {fault}", self.run_path));
                             }
                         }
                         result = Some(read);
@@ -247,6 +238,7 @@ impl Files {
             suite: suite.clone(),
             timestamp: self.timestamp,
             criterion,
+            document_criterion,
             symbol: run
                 .and_then(|run| run.entries.into_iter().next())
                 .map(|entry| entry.symbol.as_str().to_owned()),
@@ -255,16 +247,9 @@ impl Files {
             document: self.document_path,
             violation,
             result,
-            events: events.filter(|_| errors.is_empty()),
             error: (!errors.is_empty()).then(|| errors.join("; ")),
         })
     }
-}
-
-/// What a run says about the events of its session, or the member that is wrong.
-fn events_of(run: &RunRecord) -> Result<Option<SessionEvents>, &'static str> {
-    let entry = run.entries.first();
-    SessionEvents::stated(entry.and_then(|entry| entry.config.as_ref()))
 }
 
 /// The names of the files that a suite has as runs or companions.
@@ -353,7 +338,11 @@ pub fn read_sessions<S: EvidenceSource + ?Sized>(
 }
 
 /// The sessions of one suite.
-pub(super) fn sessions_of<S: EvidenceSource + ?Sized>(
+///
+/// # Errors
+///
+/// Those of [`read_sessions`].
+pub fn sessions_of<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
 ) -> Result<StoredSessions, EvidenceError> {
@@ -391,7 +380,7 @@ pub(super) fn refuse_session_suite<S: EvidenceSource + ?Sized>(
     }
 }
 
-/// What every session of one suite has in common.
+/// What every session of one suite has in common. The version of the rule may change.
 #[derive(Debug, Clone, Copy)]
 pub struct SuiteSubject<'a> {
     /// The source.
@@ -400,8 +389,6 @@ pub struct SuiteSubject<'a> {
     pub authority: &'a str,
     /// The identity of the rule.
     pub identity: &'a str,
-    /// The clause.
-    pub clause: &'a str,
     /// The criterion.
     pub criterion: &'a str,
 }
@@ -412,18 +399,14 @@ impl<'a> SuiteSubject<'a> {
             source: &result.source,
             authority: &result.rule.authority,
             identity: &result.rule.identity,
-            clause: &result.rule.clause,
             criterion,
         }
     }
 
     /// The first thing a stored session does not have in common with it.
     fn difference(&self, session: &StoredSession) -> Option<&'static str> {
-        if session
-            .criterion
-            .as_deref()
-            .is_some_and(|criterion| criterion != self.criterion)
-        {
+        let mut named = session.criteria().peekable();
+        if named.peek().is_some() && !named.any(|criterion| criterion == self.criterion) {
             return Some("criterion");
         }
         if let Some(result) = &session.result {
@@ -432,27 +415,23 @@ impl<'a> SuiteSubject<'a> {
                 Some("source")
             } else if stored.authority != self.authority || stored.identity != self.identity {
                 Some("rule")
-            } else if stored.clause != self.clause {
-                Some("clause")
             } else {
                 None
             };
         }
-        // Without its document, the entry still names the source and clause.
-        let symbol = session_symbol(self.source, self.clause);
-        session
-            .symbol
-            .as_deref()
-            .map(|stored| stored.split_once('@').map_or(stored, |(name, _)| name))
-            .filter(|stored| *stored != symbol)
-            .map(|_| "source or clause")
+        // Without its document, the entry still names the source.
+        let symbol = session.symbol.as_deref();
+        symbol
+            .filter(|symbol| source_of(symbol) != Some(self.source))
+            .map(|_| "source")
     }
 }
 
 /// Refuse a suite that a session about `subject` may not be recorded in: one
 /// with a run that cannot be read, with a run or scan that is no session, or
 /// with a session about something else. Every run is checked, not only the
-/// newest.
+/// newest. Another version of the rule is no reason to refuse: a violation that a
+/// monitor finds under it has to be stored.
 ///
 /// A session whose document is missing or damaged is no reason to refuse,
 /// because the monitoring has to go on.
@@ -461,7 +440,7 @@ impl<'a> SuiteSubject<'a> {
 ///
 /// [`EvidenceError::MonitoringSession`] naming the file, or
 /// [`EvidenceError::StoreIo`].
-#[implements("FR-280-AC-13", "FR-280-AC-27")]
+#[implements("FR-280-AC-13", "FR-280-AC-27", "FR-280-AC-55")]
 pub fn check_session_suite<S: EvidenceSource + ?Sized>(
     source: &S,
     suite: &SuiteId,
@@ -510,28 +489,13 @@ pub struct SessionWritten {
     pub is_newly_bound: bool,
 }
 
-/// Record a session whose events are not at hand, from its document. See
-/// [`write_session_with_events`].
-///
-/// # Errors
-///
-/// Those of [`write_session_with_events`].
-pub fn write_session<S: EvidenceSource + ?Sized>(
-    source: &mut S,
-    key: &SessionKey,
-    result: &SessionResult,
-    lineage: Option<EvidenceLineage>,
-) -> Result<SessionWritten, EvidenceError> {
-    write_session_with_events(source, key, result, None, lineage)
-}
-
 /// Record a session: its document first and then its run, so that a crash
 /// between the two leaves the case that stops the audit. The same session again
-/// changes nothing, and completes a pair of which one file is missing.
-/// Without `events`, a run that is already there keeps what it says about them.
-/// Values that `result` rules out are refused.
+/// changes nothing, and completes a pair of which one file is missing. A document
+/// that names another criterion than `key` is refused, and none is changed.
 ///
-/// Only a `pass` binds the criterion.
+/// Only a session that supports the criterion binds it: a `pass` whose rule had
+/// something to check.
 ///
 /// # Errors
 ///
@@ -543,36 +507,36 @@ pub fn write_session<S: EvidenceSource + ?Sized>(
     "FR-280-AC-17",
     "FR-280-AC-27",
     "FR-280-AC-28",
-    "FR-280-AC-43",
-    "FR-280-AC-44",
+    "FR-280-AC-47",
+    "FR-280-AC-56",
+    "FR-280-AC-71",
     "FR-030-AC-52"
 )]
-pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
+pub fn write_session<S: EvidenceSource + ?Sized>(
     source: &mut S,
     key: &SessionKey,
     result: &SessionResult,
-    events: Option<&SessionEvents>,
     lineage: Option<EvidenceLineage>,
 ) -> Result<SessionWritten, EvidenceError> {
     let _lock = source.lock_store()?;
     check_session_suite(source, &key.suite, SuiteSubject::of(result, &key.criterion))?;
-    let document = result.bytes()?;
     let run_path = record_path(RUNS_DIR, &key.suite, &key.timestamp);
-    let stored = match text_of(source, &run_path)? {
-        FileText::Read(text) if events.is_none() => decode::<RunRecord>(&run_path, &text)
-            .ok()
-            .and_then(|run| events_of(&run).ok().flatten()),
-        _ => None,
-    };
-    let events = events.or(stored.as_ref());
-    if let Some(fault) = events.and_then(|events| events.ruled_out_by(result)) {
-        return Err(EvidenceError::MonitoringSession {
-            at: run_path,
-            detail: fault.to_owned(),
-        });
+    let named = result.track.as_ref().map(|track| &track.criterion);
+    if let Some(named) = named.filter(|named| **named != key.criterion) {
+        return Err(refuse(
+            run_path,
+            format!(
+                "the document names the criterion {named}, and the session is to be recorded for {}",
+                key.criterion
+            ),
+        ));
     }
+    if let Err(refusal) = check_rules(result) {
+        return Err(refuse(run_path, refusal.to_string()));
+    }
+    let document = result.bytes()?;
     let digest = quoin_store::attachment::sha256_hex(&document);
-    let run = session_run_with_events(key, result, &digest, events);
+    let run = session_run(key, result, &digest);
     run.validate()?;
     let document_path = record_path(ANALYSIS_REPORTS_DIR, &key.suite, &key.timestamp);
     refuse_timestamp_alias::<S, RunRecord>(source, &run, &run_path)?;
@@ -590,13 +554,21 @@ pub fn write_session_with_events<S: EvidenceSource + ?Sized>(
             FileText::Read(_) | FileText::Unreadable => return Err(taken(path)),
         }
     }
-    let bindings = read_bindings(source)?.bindings;
+    let mut bindings = read_bindings(source)?.bindings;
+    // The suite holds nothing but sessions, so the symbol of a clause that was replaced
+    // goes.
+    let is_own = |binding: &&mut Binding| {
+        binding.obligation.as_str() == key.criterion && binding.suite == key.suite
+    };
+    for binding in bindings.iter_mut().filter(is_own) {
+        binding.symbols.clear();
+    }
     let is_new_document = source.publish(&document_path, &document)?;
     let mut is_new_run = false;
     let mut is_newly_bound = false;
     let publish = || -> Result<(), EvidenceError> {
         is_new_run = source.publish(&run_path, &run_bytes)?;
-        if result.outcome != SessionOutcome::Pass {
+        if !is_support(result) {
             return Ok(());
         }
         let outcome = bind(

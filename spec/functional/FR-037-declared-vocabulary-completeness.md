@@ -75,6 +75,14 @@ this feature printed exactly that until `FR-037-AC-12` caught it. It fails only 
 installing quoin must not break a repository that has not adopted the vocabulary, but a repository
 asking for strict completeness is told that completeness cannot be known.
 
+A module that cannot be read has the same effect. Its vocabularies are unknown, not absent, so a
+bundle with nothing else against it is `UNCHECKED` and the report names the module
+(`FR-037-AC-14`). The same holds for a declared vocabulary whose values cannot be resolved, for example because its
+schema file is missing (`FR-037-AC-15`): nobody knows how many values are not covered. An open vocabulary is
+different. Its schema was read and limits the values nowhere, so there is nothing to count. A schema that limits them in
+another way than by a direct `enum`, such as by `$ref` or `const`, is not open. Its values exist, and Quoin does not
+read them.
+
 ### Advisory by default
 
 `--strict` promotes an admitted gap to a failure; it does not invent one. A new check landing as a
@@ -110,6 +118,8 @@ tell an owned value from an excused one without opening documents. Filed as `age
 | FR-037-AC-11 | `quoin completeness --strict` exits non-zero on gaps alone. | Test |
 | FR-037-AC-12 | A bundle with no declared vocabulary reports `UNCHECKED`, never `PASS`. | Test |
 | FR-037-AC-13 | The unowned set quoin reports equals the one the bundle read yields for the same declaration. | Test |
+| FR-037-AC-14 | A module that `quoin completeness` is given or finds installed, and whose declarations it cannot read, is named with the reason: in `unreadableModules` of the report and on stderr. This holds when no `manifest.yaml` is found, when an installed link leads nowhere, when the manifest cannot be opened, is larger than 1 MiB or does not parse, when the manifest, `traceability` or `vocabulary_coverage` does not have the declared shape, and for each further module in a folder of which only the first is read. A hidden folder of the modules directory that holds no module, such as the state folder of an install, is not a module and is not named. A bundle that would be `PASS` is then `UNCHECKED`; `CONDITIONAL` and `FAIL` stay. | Test |
+| FR-037-AC-15 | A bundle that would be `PASS` is `UNCHECKED` when the values of a declared vocabulary cannot be resolved: its schema file is missing, or the property has no direct `enum` and limits its values by `$ref`, `const`, or a schema with values in `allOf`, `anyOf`, `oneOf` or `items`. A field whose schema was read and limits the values nowhere is an open vocabulary: it is named, has `open: true` in the report, and changes no verdict. | Test |
 
 ## Constraints
 

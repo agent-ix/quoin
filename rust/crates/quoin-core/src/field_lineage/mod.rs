@@ -46,9 +46,11 @@ pub fn trace(corpus: &Corpus, request: &LineageRequest) -> Result<LineageReport,
         .into_iter()
         .map(|branch| classify::classify(&mut walk, branch))
         .collect();
-    let controls = context::controls(&walk, &reached);
+    let (controls, control_gaps) = context::controls(&walk, &reached);
     let records = context::records(&walk, &seed_paths, &reached, &controls);
     let destinations = access(&mut walk, &reached, &bindings, &unresolved_bindings)?;
+    // Added after the destinations: a hidden control changes no flow.
+    walk.path_gaps.extend(control_gaps);
     let partial = !walk.path_gaps.is_empty()
         || !walk.gaps.is_empty()
         || !walk.truncation.is_empty()
@@ -63,6 +65,7 @@ pub fn trace(corpus: &Corpus, request: &LineageRequest) -> Result<LineageReport,
         request: request.clone(),
         policy: walk.policy,
         members: walk.members,
+        observations: corpus.observations(),
         seed_paths,
         paths,
         context: walk.context,
@@ -166,7 +169,7 @@ fn validate_binding_sources(
     Ok(unresolved)
 }
 
-#[implements("FR-269-AC-5")]
+#[implements("FR-269-AC-5", "FR-269-AC-12")]
 fn access(
     walk: &mut Walk<'_>,
     declared: &BTreeSet<Address>,
@@ -184,12 +187,15 @@ fn access(
                     | LineageGapCode::MissingConnectionMapping
             )
         });
+    let is_covered = walk.corpus.covers(&walk.request.as_of);
     let mut destinations = BTreeMap::new();
     for destination in declared
         .iter()
         .chain(bindings.keys().filter(|key| !declared.contains(*key)))
     {
-        let declaration = if declared.contains(destination) {
+        let declaration = if !is_covered {
+            DeclarationStatus::Unknown
+        } else if declared.contains(destination) {
             DeclarationStatus::Declared
         } else if structurally_partial {
             DeclarationStatus::Unknown

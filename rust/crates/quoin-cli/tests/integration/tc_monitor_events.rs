@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! The run that `quoin evidence monitor` writes says which lines were judged
+//! The document that `quoin evidence monitor` writes says which lines were judged
 //! (FR-280). `tc_monitor_sinks_fsl` has the case with the real `fsl`.
 
 #![allow(
@@ -12,27 +12,24 @@
     reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
 )]
 
-use std::fs;
-
+use crate::monitoring_support::{HOLDS, Session, Site, example, split, steps, until};
 use ix_trace_rs::trace;
 use quoin_store::attachment::sha256_hex;
 use rustix::process::Signal;
-use serde_json::{Value, json};
 
-use crate::monitoring_support::{HOLDS, Session, Site, example, split, steps, until};
-
-/// The two members of the run.
-pub(crate) fn events(session: &Session) -> (String, String) {
-    let config = session.run()["entries"][0]["config"].clone();
-    let text = |name: &str| config[name].as_str().expect("a text").to_owned();
-    (text("session_events_digest"), text("session_events_lines"))
+/// The digest and the number of lines that the document states.
+fn events(session: &Session) -> (String, usize) {
+    let lines = session.document()["lines"].clone();
+    let count = lines["count"].as_u64().expect("a number");
+    let digest = lines["digest"].as_str().expect("a text").to_owned();
+    (digest, count.try_into().unwrap())
 }
 
-/// The two members that belong to whole lines.
-pub(crate) fn of(lines: &str) -> (String, String) {
+/// Those of whole lines.
+pub(crate) fn of(lines: &str) -> (String, usize) {
     assert!(lines.ends_with('\n'));
-    let digest = sha256_hex(lines.as_bytes());
-    (digest, lines.lines().count().to_string())
+    let digest = format!("sha256:{}", sha256_hex(lines.as_bytes()));
+    (digest, lines.lines().count())
 }
 
 #[trace("FR-280-AC-41", "FR-280-AC-43")]
@@ -57,7 +54,7 @@ fn tc_2466_030_the_same_lines_give_the_same_digest_live_and_from_a_file() {
             // Without a line feed, only the end of the input ends the last line.
             seen.push(events(&live.close(&site)));
         }
-        let taken = seen[0].1.parse::<usize>().unwrap();
+        let taken = seen[0].1;
         let goes_on = name == "violation-after-period-asked";
         assert_eq!(taken < whole.lines().count(), goes_on);
         let lines: String = whole.split_inclusive('\n').take(taken).collect();
@@ -77,7 +74,8 @@ fn tc_2466_032_a_carriage_return_is_in_the_digest() {
     let session = site.session(&file, &[]);
     session.assert_found("pass", &[]);
     let found = events(&session);
-    assert_eq!(found, (sha256_hex(file.as_bytes()), "6".to_owned()));
+    assert_eq!(found, of(&file));
+    assert_eq!(found.1, 6);
     assert_ne!(found.0, of(stream).0);
 }
 
@@ -98,32 +96,4 @@ fn tc_2466_033_a_line_that_a_signal_cuts_off_is_not_taken() {
     let session = live.wait(&site);
     session.assert_found("incomplete", &["stream_cut"]);
     assert_eq!(events(&session), of(&whole));
-}
-
-/// The audit and the matrix are those of the same store without the members.
-#[trace("FR-280-AC-44")]
-#[test]
-fn tc_2466_031_the_members_change_neither_the_audit_nor_the_matrix() {
-    for name in ["complete", "violation"] {
-        let example = example(name);
-        let site = Site::new();
-        site.tell(&steps(example));
-        let extra = [("--source", example.source)];
-        let session = site.session(example.stream, &extra);
-        let shown = || {
-            [&["evidence", "audit"][..], &["matrix"]].map(|command| {
-                let output = site.quoin(&[command, &["--module", ".", "--json"]].concat());
-                serde_json::from_slice::<Value>(&output.stdout)
-                    .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)))
-            })
-        };
-        let with_members = shown();
-        assert_ne!(with_members[0]["monitoringSessions"], json!([]));
-        let mut run = session.run();
-        let config = run["entries"][0]["config"].as_object_mut().unwrap();
-        assert!(config.remove("session_events_digest").is_some());
-        assert!(config.remove("session_events_lines").is_some());
-        fs::write(&session.files.as_ref().unwrap().0, run.to_string()).unwrap();
-        assert_eq!(shown(), with_members, "{name}");
-    }
 }

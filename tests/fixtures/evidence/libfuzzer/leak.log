@@ -1,0 +1,30 @@
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 7
+INFO: Loaded 1 modules   (380 inline 8-bit counters): 380 [0x6368d8913790, 0x6368d891390c), 
+INFO: Loaded 1 PC tables (380 PCs): 380 [0x6368d8913910,0x6368d89150d0), 
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED cov: 16 ft: 16 corp: 1/1b exec/s: 0 rss: 33Mb
+#7	NEW    cov: 18 ft: 18 corp: 2/4b lim: 4 exec/s: 0 rss: 34Mb L: 3/3 MS: 5 CrossOver-ChangeBit-ChangeByte-ShuffleBytes-InsertByte-
+#441	NEW    cov: 19 ft: 19 corp: 3/12b lim: 8 exec/s: 0 rss: 38Mb L: 8/8 MS: 4 ChangeByte-InsertByte-InsertByte-CrossOver-
+#4294	NEW    cov: 21 ft: 21 corp: 4/20b lim: 16 exec/s: 0 rss: 41Mb L: 8/8 MS: 3 ChangeBit-CrossOver-InsertRepeatedBytes-
+#4305	NEW    cov: 22 ft: 22 corp: 5/25b lim: 16 exec/s: 0 rss: 41Mb L: 5/8 MS: 1 EraseBytes-
+#4356	REDUCE cov: 22 ft: 22 corp: 5/23b lim: 16 exec/s: 0 rss: 41Mb L: 3/8 MS: 1 EraseBytes-
+	NEW_FUNC[1/1]: 0x6368d8781300  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e300) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+=================================================================
+==1705300==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 32 byte(s) in 1 object(s) allocated from:
+    #0 0x6368d8751864  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x11e864) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x6368d878131c  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e31c) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x6368d8782e71  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14fe71) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x6368d8783aa7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x150aa7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+SUMMARY: AddressSanitizer: 32 byte(s) leaked in 1 allocation(s).
+INFO: to ignore leaks on libFuzzer side use -detect_leaks=0.
+
+MS: 5 CopyPart-CopyPart-ChangeByte-EraseBytes-ShuffleBytes-; base unit: 3cb9098bb98bc47de5f8c860c84148e728e55c41
+0x46,0x55,0x46,0xa,0x46,0x50,
+FUF\012FP
+artifact_prefix='./'; Test unit written to ./leak-00f9ff789761a7b5b736ae7a34e9d29c938d1b77
+Base64: RlVGCkZQ

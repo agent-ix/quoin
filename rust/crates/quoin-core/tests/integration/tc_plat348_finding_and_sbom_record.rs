@@ -183,29 +183,3 @@ fn tc_2708_discharges_is_refused_on_a_test_run_adapter() {
     );
     assert!(!dir.path().join("spec/evidence/runs").exists());
 }
-
-/// Only a monitoring session judged events, so a record of another adapter that
-/// states them is refused.
-#[trace("FR-280-AC-43")]
-#[test]
-fn tc_2466_040_session_events_are_refused_on_another_adapter() {
-    let dir = repo();
-    let mut request = json!({
-        "repo": dir.path(),
-        "suite": "unit",
-        "tool": "vitest 1.0.0",
-        "timestamp": "2026-01-01T00:00:00Z",
-        "adapter": "junit",
-        "results": r#"<testsuite name="unit"><testcase name="t"/></testsuite>"#,
-        "session_events": {"digest": "a".repeat(64), "lines": 1},
-    });
-    let response = dispatch("evidence.record", &request, &RuntimeSettings::default());
-    let error = response.unwrap_err().to_string();
-    assert!(error.contains("session_events"), "{error}");
-    let runs = dir.path().join("spec/evidence/runs");
-    assert!(!runs.exists());
-
-    request["session_events"] = Value::Null;
-    record(&request);
-    assert!(runs.exists());
-}

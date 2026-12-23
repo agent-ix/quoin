@@ -5,8 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
+use agent_ix_flow_monitor::{CATEGORIES, kinds};
 use ix_trace_rs::implements;
-use quoin_evidence::monitoring::Rule;
+use quoin_evidence::monitoring::{Rule, Watches, watches, watches_line};
 use quoin_store::attachment::sha256_hex;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -16,6 +17,10 @@ use super::super::bounded_input;
 const FORMAT: &str = "native-monitor/1";
 /// The most bytes of a request or a rule file.
 const LARGEST_FILE: u64 = 4 * 1024 * 1024;
+/// The access rule as spec-objects-security published it up to 0.30.0, without a
+/// `watches` line. The digest tells it from a copy that somebody adapted.
+const PUBLISHED_WITHOUT_LINE: &str =
+    "sha256:859711dec90875a0f3b163e7446c8bd15ee7cfdc70482098741bb0a3ae429ebb";
 
 /// A `native-monitor/1` request, as far as this command accepts one. A member
 /// that is not listed is refused, because it could name another file, whose
@@ -85,6 +90,8 @@ pub(super) struct RuleFiles {
     /// Without a symbolic link, so that `fsl` and this command read one file.
     pub(super) request: PathBuf,
     file: PathBuf,
+    /// The text of the rule file.
+    text: String,
     pub(super) rule: Rule,
 }
 
@@ -117,16 +124,63 @@ impl RuleFiles {
         let source = body.program.source;
         let file = path.parent().unwrap_or(&path).join(&source.file);
         let rule = read(&file).map_err(|error| refuse(format!("rule file {error}")))?;
+        let digest_of_rule = digest(&rule);
+        let text = String::from_utf8(rule)
+            .map_err(|_| refuse(format!("rule file {} is not UTF-8 text", file.display())))?;
         Ok(Self {
+            text,
             rule: Rule {
                 authority: source.authority,
                 identity: source.identity,
                 clause: clause.name.clone(),
-                digest: digest(&rule),
+                digest: digest_of_rule,
                 request_digest: digest(&bytes),
             },
             request: path,
             file,
+        })
+    }
+
+    /// What the rule has to check. The rule file has to say it.
+    #[implements("FR-280-AC-50")]
+    pub(super) fn watches(&self) -> Result<Watches, String> {
+        let clause = &self.rule.clause;
+        let refuse = |fault: &str| Err(format!("rule file {}: {fault}", self.file.display()));
+        match watches(&self.text, clause) {
+            Ok(Some(watches)) => Ok(watches),
+            Ok(None) => refuse(&format!(
+                "no `watches` line says what the clause {clause} has to check; {}",
+                self.how_to_get_a_line().unwrap_or_else(|error| error)
+            )),
+            Err(error) => refuse(&format!("{error}; correct that line")),
+        }
+    }
+
+    /// The way to a `watches` line. A new copy of the file would take back what its
+    /// owner changed in it, so only the published text itself is to be replaced.
+    #[implements("FR-280-AC-50")]
+    fn how_to_get_a_line(&self) -> Result<String, String> {
+        if self.rule.digest == PUBLISHED_WITHOUT_LINE {
+            return Ok(
+                "update spec-objects-security to a release after 0.30.0, whose rule has the line"
+                    .to_owned(),
+            );
+        }
+        let clause = &self.rule.clause;
+        let line = |categories: &[&str]| {
+            watches_line(clause, categories).map_err(|error| error.to_string())
+        };
+        let add = format!(
+            "add the line \"{}\" with only the categories that the rule is about, or \"{}\" when it is about every subject event",
+            line(&CATEGORIES)?,
+            line(&[])?
+        );
+        Ok(if kinds(clause).is_some() {
+            format!(
+                "write the rule again with quoin evidence monitor-rule, or, when you changed it by hand, {add}"
+            )
+        } else {
+            add
         })
     }
 

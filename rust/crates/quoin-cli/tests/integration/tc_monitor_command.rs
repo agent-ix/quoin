@@ -14,6 +14,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::process::Output;
 use std::time::{Duration, Instant};
 
 use agent_ix_monitoring_contracts::{EXAMPLES, Example, REQUEST, RULE};
@@ -465,9 +466,10 @@ fn tc_1555_131_the_first_signal_waits_for_the_windows_received_and_the_second_do
     assert!(begun.elapsed() < Duration::from_secs(30));
 }
 
-/// A refusal says why, runs the monitor on nothing and leaves the store alone.
+/// A refusal says why, runs the monitor on nothing and leaves the store alone. Gives
+/// everything that it said.
 #[track_caller]
-pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) {
+pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) -> String {
     let store = || -> Vec<_> {
         files(&site.evidence())
             .into_iter()
@@ -481,6 +483,7 @@ pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) 
     assert!(error.contains(reason), "{reason} is not in {error}");
     assert_eq!(site.calls(), 0, "{extra:?}");
     assert_eq!(store(), before, "{extra:?}");
+    error.into_owned()
 }
 
 #[allow(clippy::too_many_lines, reason = "a table of refusals")]
@@ -663,7 +666,18 @@ fn tc_1555_133_a_session_that_joins_counts_from_the_next_close() {
     assert_eq!(outcome, "incomplete", "{reasons:?}");
 }
 
-#[trace("FR-280-AC-17", "FR-280-AC-43")]
+/// Record a document as the command says that printed it.
+fn record_by_hand(site: &Site, document: &[u8], tool: &str, timestamp: &str) -> Output {
+    let results = site.home.path().join("document");
+    fs::write(&results, document).unwrap();
+    let mut command = vec!["evidence", "record", "--module", "."];
+    command.extend(["--adapter", "fsl-monitor-session", "--suite", WARD]);
+    command.extend(["--discharges", CRITERION, "--timestamp", timestamp]);
+    command.extend(["--tool", tool, "--results", results.to_str().unwrap()]);
+    site.quoin(&command)
+}
+
+#[trace("FR-280-AC-17", "FR-280-AC-43", "FR-280-AC-71")]
 #[test]
 fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later() {
     let complete = example("complete").stream;
@@ -690,74 +704,53 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
     let repair = "quoin evidence record --adapter fsl-monitor-session --suite WARD --discharges FR-001-AC-1 --timestamp ";
-    let timestamp = stderr
+    let (_, command) = stderr
         .split_once(repair)
-        .and_then(|(_, rest)| rest.split_whitespace().next())
         .unwrap_or_else(|| panic!("no repair command in {stderr}"));
+    let timestamp = command.split_whitespace().next().unwrap();
     let document: Value = serde_json::from_slice(&output.stdout).expect("the document alone");
     assert_eq!(document["outcome"], "pass");
     fs::remove_file(other).unwrap();
 
-    let results = site.home.path().join("document");
-    let record = |document: &[u8], tool: &str, timestamp: &str| {
-        fs::write(&results, document).unwrap();
-        site.quoin(&[
-            "evidence",
-            "record",
-            "--module",
-            ".",
-            "--adapter",
-            "fsl-monitor-session",
-            "--suite",
-            WARD,
-            "--discharges",
-            CRITERION,
-            "--timestamp",
-            timestamp,
-            "--tool",
-            tool,
-            "--results",
-            results.to_str().unwrap(),
-        ])
-    };
+    let record = |document: &[u8], tool: &str| record_by_hand(&site, document, tool, timestamp);
     // What the command would not have written is refused.
-    let mut broken = document.clone();
-    broken["covered_until"] = json!("2026-03-02T07:00:00Z");
-    let refused = record(
-        broken.to_string().as_bytes(),
-        "fsl monitor 0.3.1",
-        timestamp,
-    );
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("covered_until"));
-    let refused = record(&output.stdout, "fsl monitor 0.3.2", timestamp);
+    for (pointer, value, named) in [
+        (
+            "/covered_until",
+            json!("2026-03-02T07:00:00Z"),
+            "/covered_until: ",
+        ),
+        ("/lines/count", json!(1), "/lines/count: "),
+        // The events of such a session are none that the rule is about.
+        ("/record", json!("numbered-reading-event/v1"), "/record: "),
+    ] {
+        let mut broken = document.clone();
+        *broken.pointer_mut(pointer).unwrap() = value;
+        let refused = record(broken.to_string().as_bytes(), "fsl monitor 0.3.1");
+        let error = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success(), "{pointer}");
+        assert!(error.contains(named), "{named} is not in {error}");
+    }
+    let refused = record(&output.stdout, "fsl monitor 0.3.2");
     assert!(!refused.status.success());
     assert_eq!(files(&site.evidence()), Vec::<std::path::PathBuf>::new());
 
-    let recorded = record(&output.stdout, "fsl monitor 0.3.1", timestamp);
+    let recorded = record(&output.stdout, "fsl monitor 0.3.1");
     let error = String::from_utf8_lossy(&recorded.stderr);
     assert!(recorded.status.success(), "{error}");
     let stored = site.finished(&recorded);
     assert_eq!(stored.document(), document);
 
-    // The same pair as that of a session that was stored at once, but for
-    // what the run says about the events, which are not at hand.
+    // The same pair as that of a session that was stored at once.
     site.tell(&[HOLDS, HOLDS]);
     let direct = site.session(complete, &[]);
     let (run, stored_document) = direct.files.clone().unwrap();
     let bytes = fs::read(&stored_document).unwrap();
-    let mut expected = json(&run);
-    let timestamp = expected["timestamp"].as_str().unwrap().to_owned();
-    let config = expected["entries"][0]["config"].as_object_mut().unwrap();
-    assert!(config.remove("session_events_digest").is_some());
-    assert!(config.remove("session_events_lines").is_some());
+    let expected = json(&run);
+    let timestamp = expected["timestamp"].as_str().unwrap();
     fs::remove_file(&run).unwrap();
     fs::remove_file(&stored_document).unwrap();
-    assert!(
-        record(&bytes, "fsl monitor 0.3.1", &timestamp)
-            .status
-            .success()
-    );
+    record_by_hand(&site, &bytes, "fsl monitor 0.3.1", timestamp);
     assert_eq!(json(&run), expected);
     assert_eq!(fs::read(&stored_document).unwrap(), bytes);
 }

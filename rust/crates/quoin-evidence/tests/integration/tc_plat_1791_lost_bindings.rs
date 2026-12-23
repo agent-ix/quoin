@@ -64,6 +64,7 @@ fn request(suite: &str, timestamp: &str, entries: Vec<RunEntry>) -> RecordReques
         lineage: None,
         timestamp: timestamp.to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -75,6 +76,7 @@ fn run(suite: &str, timestamp: &str, entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: timestamp.to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -444,6 +446,7 @@ fn scan_and_mock_inspection_rewrites_with_different_content_are_refused() {
         rules_evaluated: Some(1),
         findings: Vec::new(),
         evaluated: None,
+        notes: Vec::new(),
         security_test: None,
     };
     write_scan(&mut store, &scan("one")).unwrap();

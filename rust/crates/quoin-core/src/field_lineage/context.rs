@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Direction::Reverse, Record};
+use quoin_quire::paths::{Address, Direction::Reverse, PathGap, Record};
 
 use super::types::{Declaration, LineageError, LineageGapCode};
 use super::walk::{
@@ -13,6 +13,7 @@ use super::walk::{
 };
 
 const SCOPE: &str = "scopes_field_lineage";
+const PROTECTS: &str = "protects";
 
 /// Every field and every mapping the branches pass through.
 fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>) {
@@ -28,14 +29,23 @@ fn branch_members(branches: &[Branch]) -> (BTreeSet<Address>, BTreeSet<Address>)
     (fields, mappings)
 }
 
-#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5")]
+/// The connections that scope one of the fields. The relation belongs to no path
+/// family, so the gaps that a search would report come with the answer.
+#[implements("FR-269-AC-3", "FR-269-AC-10")]
+fn scoping_connections(walk: &mut Walk<'_>, fields: &BTreeSet<Address>) -> BTreeSet<Address> {
+    let (connections, gaps) = walk.corpus.declared_sources("connection", SCOPE, fields);
+    walk.path_gaps.extend(gaps);
+    connections
+}
+
+#[implements("FR-269-AC-1", "FR-269-AC-3", "FR-269-AC-5", "FR-269-AC-8")]
 pub(super) fn enrich(
     walk: &mut Walk<'_>,
     branches: &[Branch],
 ) -> Result<BTreeSet<Address>, LineageError> {
     let (fields, mappings) = branch_members(branches);
     let mut destinations = BTreeSet::new();
-    let mut scoped_connections = BTreeSet::new();
+    let mut scoped_connections = scoping_connections(walk, &fields);
     for field in fields {
         let locations = walk.links(&field, &LOCATION_OF)?;
         if locations.len() != 1 || declared_count(walk.corpus.record(&field), LOCATION_OF.name) != 1
@@ -44,12 +54,6 @@ pub(super) fn enrich(
         }
         destinations.extend(locations.iter().filter_map(reached).cloned());
         walk.links(&field, &CLASSIFICATION)?;
-        scoped_connections.extend(
-            walk.corpus
-                .related_sources(&field, SCOPE)
-                .filter(|address| kind(walk, address) == Some("connection"))
-                .cloned(),
-        );
     }
 
     let seed_connections: BTreeSet<_> = walk
@@ -70,12 +74,15 @@ pub(super) fn enrich(
         seed_connections
             .iter()
             .filter(|connection| {
-                walk.corpus
-                    .related_targets(connection, SCOPE)
-                    .any(|address| kind(walk, address) == Some("data_field"))
+                walk.corpus.names_outside(connection, SCOPE)
+                    || walk
+                        .corpus
+                        .related_targets(connection, SCOPE)
+                        .any(|address| kind(walk, address) == Some("data_field"))
             })
             .cloned(),
     );
+    walk.unattached_mappings();
     let connections = mapping_context(walk, mappings)?;
     for connection in scoped_connections {
         let (candidates, truncated) = walk.links_with_truncation(&connection, &VIA.reversed())?;
@@ -162,29 +169,39 @@ pub(super) fn kind<'a>(walk: &'a Walk<'_>, address: &Address) -> Option<&'a str>
     walk.corpus.record(address).and_then(Record::kind)
 }
 
+/// The controls that protect what the trace reached, and what can hide one.
+/// A control adds no flow, so its gaps change no destination.
+#[implements("FR-269-AC-13")]
 pub(super) fn controls(
     walk: &Walk<'_>,
     destinations: &BTreeSet<Address>,
-) -> BTreeMap<Address, Vec<Address>> {
+) -> (BTreeMap<Address, Vec<Address>>, Vec<PathGap>) {
     let assets = walk
         .request
         .destinations
         .iter()
         .map(|binding| &binding.asset);
-    walk.context
+    let targets: BTreeSet<Address> = walk
+        .context
         .keys()
         .chain(destinations.iter())
         .chain(assets)
+        .cloned()
+        .collect();
+    let (_, gaps) = walk.corpus.declared_sources("control", PROTECTS, &targets);
+    let found = targets
+        .iter()
         .filter_map(|target| {
             let controls: Vec<_> = walk
                 .corpus
-                .related_sources(target, "protects")
+                .related_sources(target, PROTECTS)
                 .filter(|address| kind(walk, address) == Some("control"))
                 .cloned()
                 .collect();
             (!controls.is_empty()).then(|| (target.clone(), controls))
         })
-        .collect()
+        .collect();
+    (found, gaps)
 }
 
 pub(super) fn records(

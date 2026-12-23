@@ -36,6 +36,11 @@ Install the pinned upstream module roots once using the commands in
 ignored by Git; the example queries use those exact roots without following
 moving tags or relying on the user's global module catalog.
 
+Each member of a request states its `observation`: when its source was in the state
+that the records show, and until when the records count. The access records count
+until their source next changes. The open window, for example, was observed at 09:00
+and counts until 10:30, when the residual grant of the expired window starts.
+
 Run the four access queries against their dated, complete synthetic snapshots:
 
 ```sh
@@ -48,10 +53,10 @@ MODULES=(
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-security
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-governance
 )
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-before.json "${MODULES[@]}" | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}" | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-expired.json "${MODULES[@]}" | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-closed.json "${MODULES[@]}" | jq '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-before.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-expired.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-closed.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision,grants:[.candidates[].path.hops[]|select(.step=="grant_recipient").reached]}],status}'
 ```
 
 Actual output from those commands:
@@ -85,8 +90,8 @@ MODULES=(
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-security
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-governance
 )
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}" | jq '{as_of:.request.as_of,action:"change_settings",permission:"ix://example/wind-facility/PERM-change-settings",decision:([.decisions[]|select(.action.value=="change_settings")|.decision][0]//.absence),matching_decisions:([.decisions[]|select(.action.value=="change_settings")]|length),status}'
-./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}" | jq '{as_of:.request.as_of,action:"dispatch",permission:"ix://example/wind-facility/PERM-dispatch",decision:([.decisions[]|select(.action.value=="dispatch")|.decision][0]//.absence),matching_decisions:([.decisions[]|select(.action.value=="dispatch")]|length),status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,action:"change_settings",permission:"ix://example/wind-facility/PERM-change-settings",decision:([.decisions[]|select(.action.value=="change_settings")|.decision][0]//.absence),matching_decisions:([.decisions[]|select(.action.value=="change_settings")]|length),status}'
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,action:"dispatch",permission:"ix://example/wind-facility/PERM-dispatch",decision:([.decisions[]|select(.action.value=="dispatch")|.decision][0]//.absence),matching_decisions:([.decisions[]|select(.action.value=="dispatch")]|length),status}'
 ```
 
 Actual output:
@@ -94,6 +99,30 @@ Actual output:
 ```json
 {"as_of":"2026-02-10T09:00:00Z","action":"change_settings","permission":"ix://example/wind-facility/PERM-change-settings","decision":"deny","matching_decisions":0,"status":"complete"}
 {"as_of":"2026-02-10T09:00:00Z","action":"dispatch","permission":"ix://example/wind-facility/PERM-dispatch","decision":"deny","matching_decisions":0,"status":"complete"}
+```
+
+### Ask the records of the open window about a later time
+
+The same records say nothing about 11:05, because they stop at 10:30. The answer is
+unknown, not denied, and the gap says why:
+
+```sh
+MODULES=(
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-artifacts-iso
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-artifacts-process
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-business
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-safety
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-architecture
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-security
+  --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-governance
+)
+./rust/target/debug/quoin effective-access --request docs/examples/wind-farm-maintenance-window/requests/access-open-late.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,access_snapshot:[.members[]|select(.repo=="example/wind-access")|{revision,coverage}],absence,decisions:[.decisions[]|{action:.action.value,decision}],gaps:[.gaps[]|{code,repo,reference}],status}'
+```
+
+Actual output:
+
+```json
+{"as_of":"2026-02-10T11:05:00Z","access_snapshot":[{"revision":"ACCESS-T7-OPEN","coverage":"stale"}],"absence":"unknown","decisions":[{"action":"read_vibration","decision":"unknown"}],"gaps":[{"code":"stale_source","repo":"example/wind-access","reference":"ACCESS-T7-OPEN: observed at 2026-02-10T09:00:00Z, fresh until 2026-02-10T10:30:00Z, asked for 2026-02-10T11:05:00Z"}],"status":"partial"}
 ```
 
 ## Trace the telemetry fields
@@ -116,10 +145,10 @@ MODULES=(
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-security
   --module docs/examples/wind-farm-maintenance-window/.module-home/filament/modules/spec-objects-governance
 )
-./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-before.json "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
-./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-open.json "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
-./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-expired.json "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
-./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-closed.json "${MODULES[@]}" | jq '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-before.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-open.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-expired.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
+./rust/target/debug/quoin field-lineage --request docs/examples/wind-farm-maintenance-window/requests/lineage-closed.json "${MODULES[@]}" | jq -c '{as_of:.request.as_of,status,paths:[.paths[].hops[0].mapping],historian:{declaration:.destinations["ix://example/wind-flow/HISTORIAN"].declaration,vendor_access:([.destinations["ix://example/wind-flow/HISTORIAN"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")},supplier_analytics:{declaration:.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].declaration,vendor_access:([.destinations["ix://example/wind-flow/SUPPLIER-ANALYTICS"].access.decisions[]? | select(.principal=="ix://example/wind-identity/VENDOR") | .decision][0] // "no effective path")}}'
 ```
 
 Actual output from those commands:

@@ -1,0 +1,6 @@
+add_test(stops "/usr/bin/true")
+add_test(speed "/usr/bin/false")
+add_test(brake "/usr/bin/true")
+set_tests_properties(brake PROPERTIES DISABLED TRUE)
+add_test(rig "/usr/bin/sh" "-c" "exit 77")
+set_tests_properties(rig PROPERTIES SKIP_RETURN_CODE 77)

@@ -1,113 +1,107 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which lines a session took (FR-280): their SHA-256 digest and their number.
-//! The result document has no member for it, so the run of the session has.
+//! What a session knows of its events beside the counts (FR-280): which lines it
+//! took, where it stands among the other sessions of its suite, and what its rule had
+//! to check. Version 2 of the result document says it.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use ix_trace_rs::implements;
-use quoin_store::attachment::{hex, is_sha256_hex};
-use serde::{Deserialize, Deserializer, Serialize};
+use quoin_store::attachment::hex;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::LARGEST;
-use super::document::SessionResult;
+use super::moment::Moment;
+use super::subject::EventSchema;
 
-/// The member of `config` with the digest.
-const DIGEST: &str = "session_events_digest";
-/// The member of `config` with the number.
-const LINES: &str = "session_events_lines";
-
-/// The lines that a session took. Two sessions with the same value judged the same
-/// lines, apart from the content of a line that was too long to be read.
+/// The numbers and times between which a session received its windows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SessionEvents {
-    #[serde(deserialize_with = "digest")]
-    digest: String,
-    #[serde(deserialize_with = "number")]
-    lines: u64,
+pub struct Span {
+    /// The first number of the session, as FR-061 defines it.
+    #[serde(rename = "first_sequence")]
+    pub first: u64,
+    /// The number of the last window close received.
+    #[serde(rename = "last_sequence")]
+    pub last: u64,
+    /// When the first window opened.
+    pub opened: Moment,
+    /// The time of the last window close.
+    pub closed: Moment,
 }
 
-fn digest<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
-    let text = String::deserialize(value)?;
-    let refusal = "a SHA-256 digest has 64 lower-case hexadecimal digits";
-    is_sha256_hex(&text)
-        .then_some(text)
-        .ok_or_else(|| serde::de::Error::custom(refusal))
+/// What the rule had to check.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Watched {
+    /// The subject events that the rule had to check.
+    pub count: u64,
+    /// The accesses that state no category.
+    pub unclassified: u64,
+    /// The earliest time of a watched event. `None` when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<Moment>,
+    /// The latest time of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<Moment>,
 }
 
-fn number<'de, D: Deserializer<'de>>(value: D) -> Result<u64, D::Error> {
-    let number = u64::deserialize(value)?;
-    (number <= LARGEST)
-        .then_some(number)
-        .ok_or_else(|| serde::de::Error::custom("the number of lines is over 2^53 - 1"))
-}
-
-impl SessionEvents {
-    /// The SHA-256 digest of the lines, each followed by one line feed, as 64
-    /// lower-case hexadecimal digits.
-    #[must_use]
-    pub fn digest(&self) -> &str {
-        &self.digest
-    }
-
-    /// The number of the lines.
-    #[must_use]
-    pub const fn lines(&self) -> u64 {
-        self.lines
-    }
-
-    /// Why a session with this result cannot have taken these lines. Each window
-    /// close and each event that was seen in a window is a line of its own.
-    #[implements("FR-280-AC-44")]
-    pub(crate) fn ruled_out_by(&self, result: &SessionResult) -> Option<&'static str> {
-        let least = result.windows.saturating_add(result.events.seen);
-        (self.lines < least).then_some(
-            "/entries/0/config/session_events_lines is less than the windows and events of the document",
-        )
-    }
-
-    /// The members of the `config` of a run.
-    pub(super) fn members(&self) -> [(String, String); 2] {
-        [
-            (DIGEST.to_owned(), self.digest.clone()),
-            (LINES.to_owned(), self.lines.to_string()),
-        ]
-    }
-
-    /// What the `config` of a run states, or its first member that is missing
-    /// beside the other one or malformed.
-    pub(crate) fn stated(
-        config: Option<&BTreeMap<String, String>>,
-    ) -> Result<Option<Self>, &'static str> {
-        let member = |name: &str| config.and_then(|config| config.get(name));
-        let (digest, lines) = (member(DIGEST), member(LINES));
-        if digest.is_none() && lines.is_none() {
-            return Ok(None);
+impl Watched {
+    /// Count a watched event with this time.
+    pub(super) fn add(&mut self, time: &Moment) {
+        self.count += 1;
+        if self.first.as_ref().is_none_or(|first| time < first) {
+            self.first = Some(time.clone());
         }
-        let digest = digest
-            .filter(|digest| is_sha256_hex(digest))
-            .ok_or("/entries/0/config/session_events_digest")?;
-        let lines = lines
-            .and_then(|text| Some((text, text.parse::<u64>().ok()?)))
-            // One spelling for each number: no sign and no leading zero.
-            .filter(|(text, lines)| *lines <= LARGEST && lines.to_string() == **text)
-            .ok_or("/entries/0/config/session_events_lines")?;
-        Ok(Some(Self {
-            digest: digest.clone(),
-            lines: lines.1,
-        }))
+        if self.last.as_ref().is_none_or(|last| time > last) {
+            self.last = Some(time.clone());
+        }
     }
+}
+
+/// The lines that a session took. Two sessions with the same digest and number judged
+/// the same lines, apart from the content of a line that was too long to be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lines {
+    /// Their number.
+    pub count: u64,
+    /// `sha256:<hex>` over the lines, each followed by one line feed.
+    pub digest: String,
+}
+
+/// What a session followed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Followed {
+    /// The contract of its events.
+    pub record: EventSchema,
+    /// The numbers and times of its windows. `None` without a window close.
+    pub span: Option<Span>,
+    /// What its rule had to check.
+    pub watched: Watched,
+    /// The lines that it took.
+    pub lines: Lines,
+    /// `false` in the record of a session that has not ended.
+    pub ended: bool,
+}
+
+/// What version 2 of the result document adds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Track {
+    /// The one criterion that the session was recorded for.
+    pub criterion: String,
+    /// The digests of rule files and requests that a person said this rule replaces.
+    pub replaces_rule: BTreeSet<String>,
+    /// What it followed.
+    pub followed: Followed,
 }
 
 /// The lines taken so far.
 #[derive(Debug, Default)]
 pub(super) struct Taken {
     hash: Sha256,
-    lines: u64,
+    count: u64,
 }
 
 impl Taken {
@@ -126,13 +120,15 @@ impl Taken {
 
     fn end(&mut self) {
         self.hash.update(b"\n");
-        self.lines += 1;
+        self.count += 1;
     }
 
-    pub(super) fn finish(self) -> SessionEvents {
-        SessionEvents {
-            digest: hex(&self.hash.finalize()),
-            lines: self.lines,
+    /// What was taken so far. More lines can follow.
+    #[implements("FR-280-AC-43")]
+    pub(super) fn lines(&self) -> Lines {
+        Lines {
+            count: self.count,
+            digest: format!("sha256:{}", hex(&self.hash.clone().finalize())),
         }
     }
 }

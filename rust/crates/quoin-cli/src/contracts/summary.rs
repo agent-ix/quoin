@@ -14,7 +14,7 @@ use super::written;
 
 const MAX_SUMMARY_BYTES: usize = 900 * 1024;
 
-#[implements("FR-272-AC-1", "FR-272-AC-5")]
+#[implements("FR-272-AC-1", "FR-272-AC-5", "FR-272-AC-8")]
 pub(super) fn render(report: &Report<'_>) -> String {
     let mut output = format!(
         "# Contract and specification impact\n\nComparison: `{}` → `{}`\n\nAuthor: {}\n\nCoverage: {}\n",
@@ -27,6 +27,13 @@ pub(super) fn render(report: &Report<'_>) -> String {
             "incomplete"
         },
     );
+    if !report.set_aside.is_empty() {
+        let _ = writeln!(
+            output,
+            "\nChanged files set aside, of a kind that carries neither a contract nor a trace marker: {}",
+            report.set_aside.len()
+        );
+    }
     let mut services = BTreeSet::new();
     output.push_str("\n## Contracts\n\n");
     for hit in &report.contracts {
