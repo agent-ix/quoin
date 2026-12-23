@@ -27,7 +27,7 @@ pub use assurance::{
     OperationalEvidenceRecordInput, OperationalOutcome, ProducerProvenance, ProvenanceArtifact,
     StoredAssuranceRecord,
 };
-pub use binding::{Binding, BindingsFile, EvidenceLineage};
+pub use binding::{Binding, BindingsFile, EvidenceLineage, SymbolOrigin};
 pub use independence::{
     IndependenceAssessment, IndependenceDimension, IndependenceDimensionAssessment,
     IndependencePolicy, IndependenceRequirement, IndependenceStatus,

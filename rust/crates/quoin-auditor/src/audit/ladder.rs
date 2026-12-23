@@ -14,13 +14,15 @@
 //! readable in one screen of [`run`] and no rung can silently fall through
 //! into the next one's data.
 
+use std::collections::BTreeSet;
+
 use ix_trace_rs::implements;
 use quoin_combinatorial::js;
 use quoin_combinatorial::{
     Configuration, DimensionName, DimensionValue, parse_space, tway_coverage,
 };
 use quoin_evidence::types::{Binding, IndependenceStatus, Outcome, RunRecord};
-use quoin_finding_types::{Finding, FindingKind, Severity};
+use quoin_finding_types::{Finding, FindingKind, Severity, UnevaluatedCheck};
 use quoin_quire_types::Obligation;
 
 use super::class::{SOURCE_PROFILE, independence_finding, with_class};
@@ -64,7 +66,7 @@ pub(super) fn run(
     }
 
     if bindings.is_empty() {
-        pass.findings.push(undischarged(input, indexed, obligation));
+        without_binding(input, indexed, obligation, &mut pass);
         return Ok(pass);
     }
     if let Some(finding) = sessions::finding(input.monitoring.as_ref(), obligation) {
@@ -215,8 +217,47 @@ fn independence_failed(
     failed
 }
 
-/// Nothing is bound to this obligation: it never ran, or it ran and failed.
-#[implements("FR-032-AC-22", "FR-032-AC-23")]
+/// What is said of an obligation that nothing counts for. A session that does not
+/// support it is a finding also when a test of it is undecided, so an open
+/// violation is never left out.
+#[implements("FR-032-AC-33", "FR-032-AC-51", "FR-032-AC-53")]
+fn without_binding(
+    input: &AuditInput,
+    indexed: &Indexed<'_>,
+    obligation: &Obligation,
+    pass: &mut Pass,
+) {
+    let undecided = undecided_origin(indexed, obligation);
+    let sessions = sessions::undischarged(input.monitoring.as_ref(), &obligation.id);
+    if undecided.is_none() || sessions.is_some() {
+        pass.findings.push(undischarged(input, indexed, obligation));
+    }
+    pass.unevaluated.extend(undecided);
+}
+
+/// The stored tests of an obligation that nothing counts for, when at least one
+/// of them is undecided. "No evidence is bound" would be false for it.
+#[implements("FR-032-AC-33")]
+fn undecided_origin(indexed: &Indexed<'_>, obligation: &Obligation) -> Option<UnevaluatedCheck> {
+    let tests: Vec<_> = indexed
+        .uncounted(&obligation.id)
+        .filter(|test| test.is_not_evaluated())
+        .collect();
+    tests.first()?;
+    let suites: BTreeSet<&str> = tests.iter().map(|test| test.suite.as_str()).collect();
+    let reasons: Vec<String> = tests.iter().map(ToString::to_string).collect();
+    Some(UnevaluatedCheck {
+        check: UnevaluatedCheck::TEST_ORIGIN.to_owned(),
+        obligation: obligation.id.clone(),
+        suites: suites.into_iter().map(str::to_owned).collect(),
+        reason: reasons.join("; "),
+        other: quoin_finding_types::OtherMembers::new(),
+    })
+}
+
+/// Nothing is bound to this obligation: it never ran, it ran and failed, or the
+/// source withdrew every test that was bound.
+#[implements("FR-032-AC-22", "FR-032-AC-23", "FR-032-AC-33")]
 fn undischarged(input: &AuditInput, indexed: &Indexed<'_>, obligation: &Obligation) -> Finding {
     let monitoring = input.monitoring.as_ref();
     let failures: Vec<String> = indexed
@@ -238,6 +279,9 @@ fn undischarged(input: &AuditInput, indexed: &Indexed<'_>, obligation: &Obligati
     };
     if let Some(sessions) = sessions::undischarged(monitoring, &obligation.id) {
         summary = format!("{summary}; {sessions}");
+    }
+    for test in indexed.uncounted(&obligation.id) {
+        summary = format!("{summary}; {test}");
     }
     Finding::new(
         FindingKind::UNDISCHARGED,

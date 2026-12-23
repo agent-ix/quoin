@@ -42,6 +42,8 @@ fn a_binding(obligation: &str, suite: &str, symbol: &str) -> Binding {
         obligation: ObligationId::new(obligation),
         suite: SuiteId::new(suite),
         symbols: vec![SymbolId::new(symbol)],
+        origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }
@@ -380,6 +382,8 @@ fn tc_1760_deterministic_failing_symbol_selection() {
         obligation: ObligationId::new("FR-1760-AC-7"),
         suite: SuiteId::new("unit"),
         symbols: vec![SymbolId::new("tests::tc_z"), SymbolId::new("tests::tc_a")],
+        origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     };
     let run = a_run(

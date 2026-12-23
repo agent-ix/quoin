@@ -17,7 +17,8 @@ use quoin_evidence::export::test_result::{
     ExportError, ExportScope, TestResult, TestResultPredicate, TestResultStatement, build_statement,
 };
 use quoin_evidence::monitoring::{Fault, MonitoringReport, SessionFault};
-use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord};
+use quoin_evidence::origin::SourceState;
+use quoin_evidence::types::{Binding, Outcome, RunEntry, RunRecord, SymbolOrigin};
 use quoin_evidence::{ObligationId, SuiteId, SymbolId};
 use serde_json::{Value, json};
 
@@ -50,9 +51,21 @@ fn stmt(
         ExportScope {
             source_revision: REVISION,
             required: &required,
+            source: &source_of(bindings),
             monitoring: None,
         },
     )
+}
+
+/// A signed Test Matrix that names every bound test.
+fn source_of(bindings: &[Binding]) -> SourceState {
+    let mut state = SourceState::default();
+    for binding in bindings {
+        for symbol in &binding.symbols {
+            state.add_carrier(binding.obligation.as_str(), "tests/a.rs", symbol.as_str());
+        }
+    }
+    state
 }
 
 fn required(ids: &[&str]) -> BTreeSet<String> {
@@ -67,6 +80,8 @@ fn binding(obligation: &str, suite: &str, symbols: &[&str]) -> Binding {
             .iter()
             .map(|symbol| SymbolId::new(*symbol))
             .collect(),
+        origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }
@@ -400,10 +415,11 @@ fn tc_185_predicate_type_is_closed_and_has_exact_members() {
     .expect_err("predicate rejects unknown members");
 }
 
-fn scope(required: &BTreeSet<String>) -> ExportScope<'_> {
+fn scope<'a>(required: &'a BTreeSet<String>, source: &'a SourceState) -> ExportScope<'a> {
     ExportScope {
         source_revision: REVISION,
         required,
+        source,
         monitoring: None,
     }
 }
@@ -418,33 +434,64 @@ fn passing_pair() -> (Vec<Binding>, Vec<RunRecord>) {
     )
 }
 
+/// The signed Test Matrix can name no test for a monitoring session.
+#[trace("FR-030-AC-52", "FR-185-AC-17")]
+#[test]
+fn a_bound_session_needs_no_test_in_the_signed_matrix() {
+    let symbol = "fsl-monitor-session:ward-records:AccessIsAudited";
+    let violation = format!("{symbol}@2026-03-02T12:00:00.000Z");
+    let bindings = [binding("FR-1-AC-1", "WARD", &[symbol])];
+    let required = required(&["FR-1-AC-1"]);
+    let mut partial = SourceState::default();
+    partial.set_partial("FR-1-AC-1");
+    let mut elsewhere = SourceState::default();
+    elsewhere.add_carrier("FR-1-AC-1", "tests/a.rs", "works");
+    for source in [SourceState::default(), partial, elsewhere] {
+        for (name, outcome, expected) in [
+            (symbol, Outcome::Pass, TestResult::Passed),
+            (symbol, Outcome::Skip, TestResult::Warned),
+            (violation.as_str(), Outcome::Fail, TestResult::Failed),
+        ] {
+            let runs = [run("WARD", vec![traced_entry(name, outcome, "FR-1-AC-1")])];
+            let statement = build_statement(subject(), &bindings, &runs, scope(&required, &source))
+                .expect("a statement");
+            assert_eq!(
+                statement.predicate.result, expected,
+                "{outcome:?} {source:?}"
+            );
+        }
+    }
+}
+
 /// A complete PASSED needs the declared population: a genuine one passes, and
 /// each way of shrinking, emptying or mis-scoping it cannot.
 #[trace("FR-185-AC-10")]
 #[test]
 fn tc_1792_001_a_complete_pass_needs_the_declared_population() {
     let (bindings, runs) = passing_pair();
+    let source = source_of(&bindings);
     let full = required(&["FR-9-AC-1"]);
 
     // Healthy control.
-    let statement = build_statement(subject(), &bindings, &runs, scope(&full)).expect("valid");
+    let statement =
+        build_statement(subject(), &bindings, &runs, scope(&full, &source)).expect("valid");
     assert_eq!(statement.predicate.result, TestResult::Passed);
     assert_eq!(statement.predicate.passed_tests, ["FR-9-AC-1"]);
 
     // Empty graph: the population is declared, the graph proves none of it.
     let wider = required(&["FR-9-AC-1", "FR-9-AC-2"]);
-    let omitted = build_statement(subject(), &bindings, &runs, scope(&wider)).unwrap();
+    let omitted = build_statement(subject(), &bindings, &runs, scope(&wider, &source)).unwrap();
     assert_eq!(omitted.predicate.result, TestResult::Failed);
     assert_eq!(omitted.predicate.passed_tests, ["FR-9-AC-1"]);
     assert_eq!(omitted.predicate.failed_tests, ["FR-9-AC-2"]);
-    let empty_graph = build_statement(subject(), &[], &[], scope(&full)).unwrap();
+    let empty_graph = build_statement(subject(), &[], &[], scope(&full, &source)).unwrap();
     assert_eq!(empty_graph.predicate.result, TestResult::Failed);
     assert_eq!(empty_graph.predicate.failed_tests, ["FR-9-AC-1"]);
 
     // An empty declared population is not a complete one.
     let none = BTreeSet::new();
     assert_eq!(
-        build_statement(subject(), &bindings, &runs, scope(&none)),
+        build_statement(subject(), &bindings, &runs, scope(&none, &source)),
         Err(ExportError::EmptyPopulation)
     );
 }
@@ -454,12 +501,9 @@ fn tc_1792_001_a_complete_pass_needs_the_declared_population() {
 #[test]
 fn tc_1792_002_zero_symbol_and_unrelated_bindings() {
     let (mut bindings, runs) = passing_pair();
+    let source = source_of(&bindings);
     let full = required(&["FR-9-AC-1"]);
-    let scope = ExportScope {
-        source_revision: REVISION,
-        required: &full,
-        monitoring: None,
-    };
+    let scope = scope(&full, &source);
     bindings.push(binding("FR-OTHER-AC-1", "suite-ok", &["ok"]));
     let unrelated = build_statement(subject(), &bindings, &runs, scope).unwrap();
     assert_eq!(unrelated.predicate.result, TestResult::Passed);
@@ -477,12 +521,9 @@ fn tc_1792_002_zero_symbol_and_unrelated_bindings() {
 #[test]
 fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     let (bindings, runs) = passing_pair();
+    let source = source_of(&bindings);
     let full = required(&["FR-9-AC-1"]);
-    let scope = ExportScope {
-        source_revision: REVISION,
-        required: &full,
-        monitoring: None,
-    };
+    let scope = scope(&full, &source);
     let missing = build_statement(subject(), &bindings, &[], scope).unwrap();
     assert_eq!(missing.predicate.failed_tests, ["FR-9-AC-1"]);
 
@@ -499,13 +540,69 @@ fn tc_1792_003_missing_run_duplicate_failure_and_revision_mismatch() {
     // Unrelated subject / old run against a new subject.
     let other = ExportScope {
         source_revision: "fedcba9876543210fedcba9876543210fedcba98",
-        required: &full,
-        monitoring: None,
+        ..scope
     };
     assert!(matches!(
         build_statement(subject(), &bindings, &runs, other),
         Err(ExportError::RevisionMismatch { .. })
     ));
+}
+
+/// A signed matrix that does not say which tests carry a test case id cannot
+/// withdraw a tagged test; one that says so can.
+#[trace("FR-185-AC-14", "FR-185-AC-16")]
+#[test]
+fn a_matrix_without_all_carriers_leaves_a_tagged_test_undecided() {
+    let full = required(&["FR-9-AC-1"]);
+    let (mut bindings, runs) = passing_pair();
+    bindings[0].origins = [(SymbolId::new("ok"), SymbolOrigin::Tagged)].into();
+    let mut partial = SourceState::default();
+    partial.set_partial("FR-9-AC-1");
+    let mut other = SourceState::default();
+    other.set_partial("FR-9-AC-2");
+    for (source, expected) in [(&partial, TestResult::Warned), (&other, TestResult::Failed)] {
+        let statement = build_statement(subject(), &bindings, &runs, scope(&full, source)).unwrap();
+        assert_eq!(statement.predicate.result, expected, "{source:?}");
+    }
+}
+
+/// The signed matrix is the source of the export: a test it no longer names is
+/// failed or warned by the origin that was stored, and a failure stays failed.
+#[trace("FR-185-AC-14")]
+#[test]
+fn a_test_the_signed_matrix_does_not_name_never_passes() {
+    let full = required(&["FR-9-AC-1"]);
+    let origins = [
+        (Some(SymbolOrigin::Tagged), TestResult::Failed),
+        (Some(SymbolOrigin::Untagged), TestResult::Warned),
+        (None, TestResult::Warned),
+    ];
+    for (origin, unnamed) in origins {
+        let (mut bindings, runs) = passing_pair();
+        let named = source_of(&bindings);
+        bindings[0].origins = origin
+            .map(|origin| (SymbolId::new("ok"), origin))
+            .into_iter()
+            .collect();
+        let failing = [run(
+            "suite-ok",
+            vec![traced_entry("ok", Outcome::Fail, "FR-9-AC-1")],
+        )];
+        let nowhere = SourceState::default();
+        for (runs, source, expected) in [
+            (&runs[..], &named, TestResult::Passed),
+            (&runs[..], &nowhere, unnamed),
+            (&failing[..], &named, TestResult::Failed),
+            (&failing[..], &nowhere, TestResult::Failed),
+        ] {
+            let statement =
+                build_statement(subject(), &bindings, runs, scope(&full, source)).unwrap();
+            assert_eq!(
+                statement.predicate.result, expected,
+                "{origin:?} {source:?}"
+            );
+        }
+    }
 }
 
 /// What the sessions of a store say of one obligation.
@@ -529,10 +626,12 @@ fn sessions(obligation: &str, fault: Fault) -> MonitoringReport {
 fn tc_1555_061_a_session_takes_a_pass_away_and_gives_none() {
     let (bindings, runs) = passing_pair();
     let full = required(&["FR-9-AC-1"]);
+    let source = source_of(&bindings);
     let lists = |runs: &[RunRecord], monitoring: &MonitoringReport| {
         let scope = ExportScope {
             source_revision: REVISION,
             required: &full,
+            source: &source,
             monitoring: Some(monitoring),
         };
         let predicate = build_statement(subject(), &bindings, runs, scope)

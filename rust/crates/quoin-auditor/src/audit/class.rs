@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ix_trace_rs::implements;
 use quoin_evidence::independence::assess_lines;
 use quoin_evidence::types::{
     Binding, IndependenceDimension, IndependenceDimensionAssessment, IndependenceStatus, Outcome,
@@ -237,6 +238,7 @@ impl<'a> ClassContext<'a> {
     ///
     /// Asked whatever the ladder found: an obligation with no evidence at all
     /// is also missing the evidence its class requires, and both are true.
+    #[implements("FR-160-AC-17")]
     pub(super) fn evidence_findings(
         &self,
         indexed: &Indexed<'_>,
@@ -290,6 +292,12 @@ impl<'a> ClassContext<'a> {
             .chain(scan_kinds)
             .collect();
         let unpassed_kinds: BTreeSet<&str> = tally.keys().copied().collect();
+        let undecided_kinds: BTreeSet<&str> = indexed
+            .uncounted(&obligation.id)
+            .filter(|test| test.is_not_evaluated())
+            .filter_map(|test| indexed.runs_by_suite.get(test.suite.as_str()))
+            .filter_map(|run| run.evidence_kind.as_deref())
+            .collect();
         floors
             .required_methods
             .iter()
@@ -300,6 +308,8 @@ impl<'a> ClassContext<'a> {
                 }
                 let state = if unpassed_kinds.contains(kind) {
                     "the bound evidence of that kind did not pass"
+                } else if undecided_kinds.contains(kind) {
+                    "the evidence of that kind is not evaluated: the source does not back its test"
                 } else {
                     "no evidence of that kind is bound to it"
                 };

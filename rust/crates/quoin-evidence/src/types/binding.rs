@@ -3,6 +3,8 @@
 
 //! The binding graph.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ObligationId, SuiteId, SymbolId};
@@ -49,8 +51,29 @@ impl EvidenceLineage {
     }
 }
 
-/// One obligation bound to the evidence that discharges it.
+/// What the source said about a test when its result was recorded (FR-030-AC-47).
 ///
+/// A later value keeps a test from counting in more cases once it is untagged or gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum SymbolOrigin {
+    /// No such test was in the source, and no test carried the criterion.
+    Absent,
+    /// No such test was in the source, and another test carried the criterion.
+    AbsentCriterionTagged,
+    /// The test was in the source without the tag.
+    Untagged,
+    /// The test was in the source at an earlier recording and not at this one. It
+    /// never carried the criterion's tag.
+    Lost,
+    /// The test was in the source and carried the criterion's tag.
+    Tagged,
+    /// The same as `Lost` for a test that once carried the tag.
+    LostTagged,
+}
+
+/// One obligation bound to the evidence that discharges it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -61,6 +84,13 @@ pub struct Binding {
     pub suite: SuiteId,
     /// Symbols within that suite carrying the obligation's trace id.
     pub symbols: Vec<SymbolId>,
+    /// The origin of each symbol that has a known one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub origins: BTreeMap<SymbolId, SymbolOrigin>,
+    /// The source files, relative to the project root, in which the last recording
+    /// found each symbol.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<SymbolId, BTreeSet<String>>,
     /// Separation facts, for profile-selected independence checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<EvidenceLineage>,

@@ -49,6 +49,8 @@ fn a_binding(obligation: &str, suite: &str, symbol: &str) -> Binding {
         obligation: ObligationId::new(obligation),
         suite: SuiteId::new(suite),
         symbols: vec![SymbolId::new(symbol)],
+        origins: std::collections::BTreeMap::new(),
+        files: std::collections::BTreeMap::new(),
         lineage: None,
     }
 }

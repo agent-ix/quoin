@@ -47,8 +47,14 @@ fn recording_keeps_the_run_schema_and_projection_as_one_immutable_pair() {
     let request = request();
     let projection_value = projection("agreement");
 
-    let first =
-        record_run_with_analysis_projection(&mut source, &request, &[], &projection_value).unwrap();
+    let first = record_run_with_analysis_projection(
+        &mut source,
+        &request,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &projection_value,
+    )
+    .unwrap();
 
     let run_bytes = source.read(&first.run_path).unwrap().unwrap();
     let run: Value = serde_json::from_str(&run_bytes).unwrap();
@@ -82,8 +88,14 @@ fn recording_keeps_the_run_schema_and_projection_as_one_immutable_pair() {
         projection_value
     );
 
-    let second =
-        record_run_with_analysis_projection(&mut source, &request, &[], &projection_value).unwrap();
+    let second = record_run_with_analysis_projection(
+        &mut source,
+        &request,
+        &[],
+        &quoin_evidence::origin::SourceState::default(),
+        &projection_value,
+    )
+    .unwrap();
     assert_eq!(first, second);
     assert_eq!(source.read(&first.run_path).unwrap().unwrap(), run_bytes);
     assert_eq!(
@@ -92,8 +104,14 @@ fn recording_keeps_the_run_schema_and_projection_as_one_immutable_pair() {
     );
 
     assert!(
-        record_run_with_analysis_projection(&mut source, &request, &[], &projection("refuted"))
-            .is_err()
+        record_run_with_analysis_projection(
+            &mut source,
+            &request,
+            &[],
+            &quoin_evidence::origin::SourceState::default(),
+            &projection("refuted")
+        )
+        .is_err()
     );
     assert_eq!(source.read(&first.run_path).unwrap().unwrap(), run_bytes);
     assert_eq!(
@@ -120,9 +138,14 @@ fn obligation_ids_travel_only_through_the_existing_trace_ids_field() {
     }];
     let projection = projection("agreement");
 
-    let outcome =
-        record_run_with_analysis_projection(&mut source, &request, &obligations, &projection)
-            .unwrap();
+    let outcome = record_run_with_analysis_projection(
+        &mut source,
+        &request,
+        &obligations,
+        &quoin_evidence::origin::SourceState::default(),
+        &projection,
+    )
+    .unwrap();
     let run_bytes = source.read(&outcome.run_path).unwrap().unwrap();
     let run: Value = serde_json::from_str(&run_bytes).unwrap();
     let mut run_fields: Vec<_> = run.as_object().unwrap().keys().cloned().collect();

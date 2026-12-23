@@ -22,7 +22,8 @@ pub struct UnevaluatedCheck {
     /// A `String` for the same reason as [`Finding::kind`]: the retained
     /// declaration is a one-member union, erased before it reaches the wire,
     /// and a second member added upstream must read here rather than fail.
-    /// [`UnevaluatedCheck::MOCKED_CONFIRMATION`] is the one it holds today.
+    /// It holds [`UnevaluatedCheck::MOCKED_CONFIRMATION`] or
+    /// [`UnevaluatedCheck::TEST_ORIGIN`].
     pub check: String,
     /// The obligation the check was about.
     pub obligation: String,
@@ -39,8 +40,131 @@ pub struct UnevaluatedCheck {
 }
 
 impl UnevaluatedCheck {
-    /// The only check the auditor records as unevaluated today.
+    /// Nobody inspected what a suite's tests stand in for.
     pub const MOCKED_CONFIRMATION: &'static str = "mocked-confirmation";
+    /// The store cannot say whether a passing test still speaks for the
+    /// criterion (FR-032-AC-33).
+    pub const TEST_ORIGIN: &'static str = "test-origin";
+}
+
+/// Why the source does not back a stored test (FR-030, "Which recorded tests
+/// still count").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum UnbackedReason {
+    /// The test is in the source and lost the criterion's tag.
+    TagRemoved,
+    /// The test was in the source and is gone.
+    TestRemoved,
+    /// Nothing was recorded about the test's source, and it carries no tag now.
+    OriginNotRecorded,
+    /// The test was never in the source, and no test carries the criterion any
+    /// more.
+    CriterionUntagged,
+    /// The test was in the source once, and was not there when its newest
+    /// result was recorded.
+    AbsentWhenRecorded,
+    /// The test may be in a source file that could not be read.
+    SourceUnreadable,
+}
+
+impl UnbackedReason {
+    /// Whether the source itself takes the test back, so nothing is unknown.
+    #[must_use]
+    pub const fn is_withdrawn(self) -> bool {
+        matches!(self, Self::TagRemoved | Self::TestRemoved)
+    }
+
+    const fn text(self) -> &'static str {
+        match self {
+            Self::TagRemoved => "the test no longer carries the criterion's tag",
+            Self::TestRemoved => "the test is no longer in the source",
+            Self::OriginNotRecorded => "the store does not say whether the test was in the source",
+            Self::CriterionUntagged => "the test was never in the source and no test has the tag",
+            Self::AbsentWhenRecorded => "the test left the source before its result was recorded",
+            Self::SourceUnreadable => {
+                "the test was not found and an unread file may hold it or the criterion's tag"
+            }
+        }
+    }
+}
+
+/// A stored test that the source no longer backs (FR-032-AC-32).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct UnbackedTest {
+    /// The criterion the test is stored for.
+    pub obligation: String,
+    /// The suite that recorded it.
+    pub suite: String,
+    /// The test, as the producer named it.
+    pub symbol: String,
+    /// Why it is not backed.
+    pub reason: UnbackedReason,
+    /// Whether it failed in the newest run of its suite. A failed test stays in
+    /// its binding, so that failure is still reported.
+    pub failed: bool,
+    /// Whether the newest run of its suite reports it, and only as skipped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
+    /// The unread files that may hold the test or the criterion's tag, for
+    /// [`UnbackedReason::SourceUnreadable`]: at most ten, then the number left.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unread: String,
+}
+
+impl UnbackedTest {
+    /// Whether the test could still count, but nothing says so.
+    #[must_use]
+    pub const fn is_not_evaluated(&self) -> bool {
+        !self.failed && !self.reason.is_withdrawn()
+    }
+}
+
+impl std::fmt::Display for UnbackedTest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = if self.failed {
+            "failed and stays until its suite is recorded again"
+        } else if self.reason.is_withdrawn() {
+            "is withdrawn"
+        } else {
+            "is not evaluated"
+        };
+        let unread = format!(
+            " ({}); make each file readable, or exclude one that holds neither",
+            self.unread
+        );
+        // A new pass settles what the store does not know. It says nothing about a
+        // test that is withdrawn.
+        let remedy = match self.reason {
+            UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged
+                if self.skipped =>
+            {
+                "; the newest run skipped it, so it needs a run in which it passes"
+            }
+            UnbackedReason::OriginNotRecorded | UnbackedReason::CriterionUntagged => {
+                "; run the suite again and record it"
+            }
+            UnbackedReason::AbsentWhenRecorded => {
+                "; record a run without it, or give it the tag and a name that is in the source"
+            }
+            UnbackedReason::SourceUnreadable => &unread,
+            _ => "",
+        };
+        let (suite, symbol, reason) = (&self.suite, &self.symbol, self.reason.text());
+        write!(formatter, "{suite}:{symbol} {state}: {reason}{remedy}")
+    }
+}
+
+/// The first ten of `files`, then the number of the others.
+#[must_use]
+pub fn first_files<'a>(mut files: impl Iterator<Item = &'a str>) -> String {
+    let named = files.by_ref().take(10).collect::<Vec<_>>().join(", ");
+    match files.count() {
+        0 => named,
+        left => format!("{named} and {left} more"),
+    }
 }
 
 /// A recorded failure no later run of its suite has passed (FR-032-AC-24).
@@ -97,6 +221,10 @@ pub struct AuditReport {
     /// obligation, suite and symbol; absent from the wire when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recorded_failures: Vec<RecordedFailure>,
+    /// Every stored test that the source no longer backs, sorted; absent from
+    /// the wire when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unbacked_tests: Vec<UnbackedTest>,
     /// Every member the producer wrote that this type does not declare —
     /// `independence` among them.
     ///
@@ -139,6 +267,7 @@ mod tests {
             healthy: vec!["FR-001-AC-1".to_owned()],
             unevaluated: Vec::new(),
             recorded_failures: Vec::new(),
+            unbacked_tests: Vec::new(),
             other: OtherMembers::new(),
         };
         assert_eq!(

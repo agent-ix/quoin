@@ -113,7 +113,11 @@ The predicate has this shape:
   "testMatrix": [
     {
       "id": "FR-001",
-      "criteria": [{"id": "FR-001-AC-1", "static_status": "untagged", "method": "Test"}]
+      "criteria": [{
+        "id": "FR-001-AC-1", "static_status": "tagged", "method": "Test",
+        "binders": [{"path": "tests/a.rs", "line": 3, "column": 1, "qualified_name": "tests::works", "kind": "test_function"}],
+        "test_case_binders": []
+      }]
     }
   ],
   "runs": [
@@ -126,7 +130,7 @@ The predicate has this shape:
 }
 ```
 
-Each criterion in `testMatrix` needs an `id`, a `static_status` and a `method`. At least one criterion must have the method `Test` and not be `retired`. `recordPath` is relative to `spec/evidence/`. A `sha256` of `null` states that the suite produced no run.
+Each criterion in `testMatrix` needs an `id`, a `static_status` and a `method`. At least one criterion must have the method `Test` and not be `retired`. `binders` names the tests that carry the criterion's tag at the exported revision. `test_case_binders` names the tests that carry the id of a test case which the criterion names, and is an empty list when there is none. `recordPath` is relative to `spec/evidence/`. A `sha256` of `null` states that the suite produced no run.
 
 Quoin checks the bundle's structure and digests. It does not verify the signature, so verify the bundle's signer before the export.
 
@@ -145,3 +149,5 @@ The command prints `Exported in-toto Test Result statement to build/test-result.
 ## Result
 
 The export is an unsigned in-toto Test Result statement for the supplied subjects, with a `result` of `PASSED`, `WARNED` or `FAILED`. A criterion whose bound suite has no run in the bundle is listed in `failedTests`.
+
+The export counts a recorded test by the `binders` and `test_case_binders` of the signed `testMatrix`, not by the source in your working tree. A test that carried the tag when it was recorded, and that neither list names, does not count, so its criterion is in `failedTests` when nothing else counts. If the store and the signed matrix do not settle whether the test counts, the criterion is in `warnedTests`. A release signed with Quoin 0.53.0 or earlier has no `test_case_binders`. There, a test that was recorded with the tag and that `binders` does not name is one of these undecided cases. The full rule is in [FR-030](../spec/functional/FR-030-evidence-store.md).

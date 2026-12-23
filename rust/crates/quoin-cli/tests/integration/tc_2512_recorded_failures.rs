@@ -52,13 +52,14 @@ const VERDICTS: &str = include_str!(
     "../../../../../tests/fixtures/evidence/policy-analysis-result-v1/six-verdicts.json"
 );
 
-struct Fixture {
-    repo: tempfile::TempDir,
+/// A repository with one criterion, and the real command over it.
+pub(super) struct Fixture {
+    pub(super) repo: tempfile::TempDir,
     home: tempfile::TempDir,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let (repo, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         fs::create_dir_all(repo.path().join("spec")).unwrap();
         fs::create_dir_all(repo.path().join("tests")).unwrap();
@@ -67,7 +68,7 @@ impl Fixture {
         Self { repo, home }
     }
 
-    fn quoin(&self, arguments: &[&str]) -> Output {
+    pub(super) fn quoin(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_quoin"))
             .args(arguments)
             .current_dir(self.repo.path())
@@ -82,7 +83,14 @@ impl Fixture {
 
     /// Record one run at second `at`. The exit status is the recording's own
     /// business: a run that binds nothing is stored and exits 1.
-    fn record(&self, suite: &str, at: u32, adapter: [&str; 2], results: &str, extra: &[&str]) {
+    pub(super) fn record(
+        &self,
+        suite: &str,
+        at: u32,
+        adapter: [&str; 2],
+        results: &str,
+        extra: &[&str],
+    ) {
         let path = self.home.path().join("results");
         fs::write(&path, results).unwrap();
         fs::write(self.home.path().join("log"), "{\"end\":true}\n").unwrap();
@@ -126,7 +134,7 @@ impl Fixture {
         self.quoin(&["evidence", "inspect-mocks", "--suite", suite]);
     }
 
-    fn json(&self) -> Value {
+    pub(super) fn json(&self) -> Value {
         let output = self.quoin(&["evidence", "audit", "--module", ".", "--json"]);
         serde_json::from_slice(&output.stdout).unwrap()
     }
@@ -363,50 +371,43 @@ fn every_run_adapter_names_a_failure_that_carries_the_criterion() {
 }
 
 /// The source test names the criterion where the producer did not, and stops
-/// naming it when its tag is removed, whatever id the old run carries.
+/// naming it when its tag is removed. A failure that names the criterion itself,
+/// or a test case of its row, stays without the tag.
 #[trace("FR-032-AC-29", "FR-030-AC-46")]
 #[test]
-fn a_source_tag_joins_an_untraced_failure_and_its_removal_withdraws_it() {
-    let untraced =
-        r#"<testsuite><testcase classname="" name="unit_case"><failure/></testcase></testsuite>"#;
-    let traced = r#"<testsuite><testcase classname="" name="unit_case"><properties><property name="trace" value="FR-001-AC-1"/></properties><failure/></testcase></testsuite>"#;
-    for results in [untraced, traced] {
+fn a_failure_outlives_its_source_tag_when_the_run_names_the_criterion() {
+    let untraced = r#"{"entries":[{"symbol":"unit_case","outcome":"fail"}]}"#;
+    let traced =
+        |id: &str| untraced.replace("\"fail\"", &format!("\"fail\",\"traceIds\":[\"{id}\"]"));
+    for (results, stays) in [
+        (untraced.to_owned(), false),
+        (traced("FR-001-AC-1"), true),
+        (traced("TC-001"), true),
+    ] {
         let fixture = Fixture::new();
+        let spec = SPEC.replace("| It works. |  |", "| It works. | Test (TC-001) |");
+        fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
         let source = fixture.repo.path().join("tests/a.rs");
         fs::write(&source, TAGGED).unwrap();
-        fixture.record("SUITE-1", 1, ["junit", "junit 1.0.0"], results, &[]);
+        fixture.record("SUITE-1", 1, ["entries", "runner 1.0.0"], &results, &[]);
         assert_eq!(listed(&fixture.json()), ["SUITE-1:unit_case"], "{results}");
 
-        fs::write(&source, "#[test]\nfn unit_case() {}\n").unwrap();
-        let report = fixture.json();
-        assert_eq!(listed(&report), Vec::<String>::new(), "{results}");
-        assert_eq!(
-            report["findings"][0]["summary"],
-            "no evidence is bound to FR-001-AC-1"
-        );
+        for left in [Some("#[test]\nfn unit_case() {}\n"), None] {
+            match left {
+                Some(text) => fs::write(&source, text).unwrap(),
+                None => fs::remove_file(&source).unwrap(),
+            }
+            let report = fixture.json();
+            assert_eq!(listed(&report).len(), usize::from(stays), "{results}");
+            let summary = report["findings"][0]["summary"].as_str().unwrap();
+            let says = if stays {
+                "FR-001-AC-1 ran and failed"
+            } else {
+                "no evidence is bound"
+            };
+            assert!(summary.starts_with(says), "{summary}");
+        }
     }
-}
-
-/// A test-case id is withdrawn like a criterion id: a pass through it would not
-/// count while the source test exists untagged, so its failure is not named.
-#[trace("FR-032-AC-29", "FR-030-AC-46")]
-#[test]
-fn a_failure_named_through_a_test_case_is_withdrawn_like_its_pass() {
-    let fixture = Fixture::new();
-    let spec = SPEC.replace("| It works. |  |", "| It works. | Test (TC-001) |");
-    fs::write(fixture.repo.path().join("spec/FR-001.md"), spec).unwrap();
-    let results = r#"{"entries":[{"symbol":"unit_case","outcome":"fail","traceIds":["TC-001"]}]}"#;
-    fixture.record("SUITE-1", 1, ["entries", "runner 1.0.0"], results, &[]);
-    assert_eq!(listed(&fixture.json()), ["SUITE-1:unit_case"]);
-
-    let source = fixture.repo.path().join("tests/a.rs");
-    fs::write(source, "#[test]\nfn unit_case() {}\n").unwrap();
-    let report = fixture.json();
-    assert_eq!(listed(&report), Vec::<String>::new());
-    assert_eq!(
-        report["findings"][0]["summary"],
-        "no evidence is bound to FR-001-AC-1"
-    );
 }
 
 /// `works` in two files: the passing one, run alone later, does not end the

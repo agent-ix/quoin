@@ -20,12 +20,12 @@
 
 use crate::error::{Error, Result};
 use crate::ids::{DOCUMENT_ROOT_DIR, ScopeRoot};
-use crate::modules::{ModuleSelection, Notice, NoticeKind};
+use crate::modules::{ModuleSelection, Notice, NoticeKind, unreadable_sources};
 use ix_trace_rs::implements;
 pub use quire_rs::symbols::lean_bindings::{
     LeanBinding, LeanManifest, LeanModule, LeanNameComponent, is_lean_module_name,
 };
-use quoin_quire_types::CoverageMatrixBinder;
+use quoin_quire_types::{CoverageMatrixBinder, UnreadableSource};
 
 /// One coverage run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +47,10 @@ pub struct Outcome {
     pub notices: Vec<Notice>,
     /// All extracted source symbols, including untagged tests.
     pub source_symbols: Vec<CoverageMatrixBinder>,
+    /// Each trace id that a source test carries, beside that test.
+    pub test_claims: Vec<(String, CoverageMatrixBinder)>,
+    /// The source files the walk could not read.
+    pub unread: Vec<UnreadableSource>,
     /// Selected document contents when a consumer requested the snapshot.
     pub documents: Vec<DocumentRead>,
 }
@@ -92,10 +96,12 @@ pub(crate) fn compute_with_spec_loader(
         graph,
         notices,
         source_symbols,
+        test_claims,
         ..
     } = walk_with_dropped_relation_policy_and_spec_loader(request, false, load_spec)?;
     let report = quire_rs::compute_coverage(&spec, &registry, &graph, request.scope.as_path())
         .map_err(coverage_error)?;
+    let unread = unreadable_sources(&request.scope, &notices, &report.obligations);
     let documents = if include_documents {
         snapshot_from_spec(&spec)
     } else {
@@ -105,6 +111,8 @@ pub(crate) fn compute_with_spec_loader(
         report,
         notices,
         source_symbols,
+        test_claims,
+        unread,
         documents,
     })
 }
@@ -157,6 +165,7 @@ pub(crate) struct Walked {
     pub(crate) graph: quire_rs::symbols::trace::SymbolGraph,
     pub(crate) notices: Vec<Notice>,
     pub(crate) source_symbols: Vec<CoverageMatrixBinder>,
+    pub(crate) test_claims: Vec<(String, CoverageMatrixBinder)>,
     lean_source_paths: std::collections::BTreeSet<String>,
 }
 
@@ -226,13 +235,7 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         &model.source_exclude,
     );
-    for diagnostic in &extraction.diagnostics {
-        notices.push(Notice {
-            kind: NoticeKind::SymbolExtraction,
-            message: diagnostic.reason.clone(),
-            path: Some(diagnostic.path.clone()),
-        });
-    }
+    crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
 
     let graph = quire_rs::symbols::trace::bind(&extraction, model);
     let source_symbols = extraction
@@ -248,12 +251,28 @@ pub(crate) fn walk_with_dropped_relation_policy_and_spec_loader(
             ignored: symbol.ignored,
         })
         .collect();
+    let test_claims = graph
+        .verifies
+        .iter()
+        .map(|claim| {
+            let test = CoverageMatrixBinder {
+                path: claim.path.clone(),
+                line: u64::try_from(claim.line).unwrap_or(u64::MAX),
+                column: u64::try_from(claim.column).unwrap_or(u64::MAX),
+                qualified_name: claim.symbol.clone(),
+                kind: claim.kind.as_str().to_owned(),
+                ignored: claim.ignored,
+            };
+            (claim.trace_id.clone(), test)
+        })
+        .collect();
     Ok(Walked {
         registry,
         spec,
         graph,
         notices,
         source_symbols,
+        test_claims,
         lean_source_paths: extraction.lean_source_paths,
     })
 }
@@ -392,13 +411,7 @@ pub fn test_traces(request: &Request) -> Result<(Vec<TestTrace>, Vec<Notice>)> {
         &[std::path::Path::new(DOCUMENT_ROOT_DIR)],
         &model.source_exclude,
     );
-    for diagnostic in &extraction.diagnostics {
-        notices.push(Notice {
-            kind: NoticeKind::SymbolExtraction,
-            message: diagnostic.reason.clone(),
-            path: Some(diagnostic.path.clone()),
-        });
-    }
+    crate::modules::collect_symbol_walk(&extraction.diagnostics, &mut notices);
     // FR-051-AC-29: a consumer that reads counts refuses when the build has no
     // adapter for a language in the tree. The relation below is read the same
     // way `compute` reads it, and would omit those files' tests silently.

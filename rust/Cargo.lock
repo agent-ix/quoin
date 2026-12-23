@@ -4028,6 +4028,7 @@ dependencies = [
  "engineering-assurance",
  "filament-analyze",
  "ix-trace-rs",
+ "quoin-finding-types",
  "quoin-jsonschema",
  "quoin-quire-types",
  "quoin-store",
@@ -4169,6 +4170,7 @@ dependencies = [
 name = "quoin-quire"
 version = "0.53.0"
 dependencies = [
+ "aho-corasick",
  "ix-trace-rs",
  "quire-fixtures",
  "quire-rs",

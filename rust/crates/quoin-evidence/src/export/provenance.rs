@@ -21,6 +21,8 @@ use ix_trace_rs::implements;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::origin::SourceState;
+
 /// The DSSE payload type of the version-2 execution provenance.
 pub const PAYLOAD_TYPE: &str = "application/vnd.agent-ix.execution-provenance.v2+json";
 /// The in-toto statement type used by GitHub artifact attestations.
@@ -49,6 +51,9 @@ pub struct Provenance {
     pub required: BTreeSet<String>,
     /// Every criterion of the signed Test Matrix, whatever its status and method.
     pub criteria: BTreeSet<String>,
+    /// The tests the signed Test Matrix names for each criterion. The matrix
+    /// lists no untagged test, so this state cannot say that one is gone.
+    pub source: SourceState,
     /// Expected runs, in payload order.
     pub runs: Vec<ExpectedRun>,
     /// Subject names and SHA-256 digests authenticated by the signed bundle.
@@ -181,7 +186,11 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
     if quoin_store::attachment::sha256_hex(suites_md) != payload.suite_declarations_sha256 {
         return Err(ProvenanceError::SuiteDeclarationsMismatch);
     }
-    let Criteria { required, all } = criteria_of(&payload.test_matrix)?;
+    let Criteria {
+        required,
+        all,
+        source,
+    } = criteria_of(&payload.test_matrix)?;
     if required.is_empty() {
         return Err(ProvenanceError::EmptyMatrix);
     }
@@ -220,6 +229,7 @@ pub fn read_provenance(envelope: &[u8], suites_md: &[u8]) -> Result<Provenance, 
         source_revision: payload.source_revision,
         required,
         criteria: all,
+        source,
         runs,
         subjects,
     })
@@ -298,13 +308,22 @@ struct Criteria {
     required: BTreeSet<String>,
     /// All of them.
     all: BTreeSet<String>,
+    /// The tests that the matrix names for each criterion.
+    source: SourceState,
 }
 
 /// The criteria of the signed Test Matrix, the `requirements` array
 /// `quoin matrix --json` writes. Active criteria with other verification methods
 /// remain in signed provenance but are not Test Result obligations. A row or
-/// criterion without an id, `static_status` or method refuses.
-#[implements("FR-185-AC-10", "FR-185-AC-13", "FR-186-AC-6")]
+/// criterion without an id, `static_status` or method refuses. Beside them, the
+/// tests that the matrix names for each criterion.
+#[implements(
+    "FR-185-AC-10",
+    "FR-185-AC-13",
+    "FR-185-AC-14",
+    "FR-185-AC-16",
+    "FR-186-AC-6"
+)]
 fn criteria_of(rows: &[Value]) -> Result<Criteria, ProvenanceError> {
     let malformed = |what: &str| ProvenanceError::Payload(format!("testMatrix: {what}"));
     let mut found = Criteria::default();
@@ -329,6 +348,17 @@ fn criteria_of(rows: &[Value]) -> Result<Criteria, ProvenanceError> {
                 .ok_or_else(|| malformed("a criterion has no method"))?;
             if status != "retired" && method == "Test" {
                 found.required.insert(id.to_owned());
+            }
+            let list = |name: &str| criterion.get(name).and_then(Value::as_array);
+            let named = list("test_case_binders");
+            if named.is_none() {
+                found.source.set_partial(id);
+            }
+            for binder in list("binders").into_iter().chain(named).flatten() {
+                let text = |name: &str| binder.get(name).and_then(Value::as_str);
+                if let (Some(path), Some(test)) = (text("path"), text("qualified_name")) {
+                    found.source.add_carrier(id, path, test);
+                }
             }
             found.all.insert(id.to_owned());
         }

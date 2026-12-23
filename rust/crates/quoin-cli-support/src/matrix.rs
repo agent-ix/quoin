@@ -14,15 +14,18 @@ use std::collections::BTreeMap;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_trace_rs::implements;
 use quoin_config::{ConfigService, IncidentLog, ProcessEnvironment, QuoinConfig};
+use quoin_core::ops::quire::set_test_case_binders;
 use quoin_core::protocol::{Diagnostic, Response, canonical_json};
 use quoin_evidence::monitoring::is_session_run;
 use quoin_evidence::paths::{RUNS_DIR, record_path};
 use quoin_evidence::qualify::{Cause, Premise, RetainedRun, RunObservation};
 use quoin_evidence::types::RunRecord;
+use quoin_finding_types::UnbackedTest;
+use quoin_quire_types::CoverageMatrixRequirement;
 
 use crate::core_runtime::{Failure, invoke};
 use crate::evidence::audit::{
-    Assembly, AuditOptions, assemble_for_matrix_with, module_arg, policy_args,
+    Assembly, AuditOptions, assemble_for_matrix_with, list, module_arg, policy_args,
 };
 use crate::evidence::{json_arg, repo_arg, required};
 
@@ -88,7 +91,7 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
         let matrix: quoin_assurance::matrix::MatrixOutput =
             serde_json::from_value(built.response.payload.clone())
                 .map_err(|error| error.to_string())?;
-        quoin_assurance::matrix::render_markdown(&matrix)
+        quoin_assurance::matrix::render_markdown(&matrix, &built.unbacked_tests)
             .trim_end()
             .to_owned()
     };
@@ -109,6 +112,8 @@ pub struct MatrixBuilt {
     /// The diagnostics of the `auditor.audit` step and of the evidence read,
     /// which name each damaged policy analysis.
     pub audit_diagnostics: Vec<Diagnostic>,
+    /// Every stored test that the source no longer backs (FR-032-AC-32).
+    pub unbacked_tests: Vec<UnbackedTest>,
 }
 
 /// What [`build`] produced.
@@ -198,7 +203,15 @@ fn build_with_limit(
         request.insert("coverage".to_owned(), coverage.clone());
     }
     // Display the design rows from the same Quire result as the analysis items.
-    request.insert("design_coverage".to_owned(), analysis.design);
+    // Its rows have no test case members, so those of the coverage run are added.
+    let mut design = analysis.design;
+    let found: Vec<CoverageMatrixRequirement> = list(&audited.coverage, "coverage_matrix")?;
+    let found = found.into_iter().flat_map(|row| row.criteria);
+    let named = found.filter_map(|criterion| Some((criterion.id, criterion.test_case_binders?)));
+    if let Some(rows) = design.as_array_mut() {
+        set_test_case_binders(rows, &named.collect());
+    }
+    request.insert("design_coverage".to_owned(), design);
     request.insert(
         "parented_target_groups".to_owned(),
         audited
@@ -242,6 +255,7 @@ fn build_with_limit(
     Ok(Built::Matrix(MatrixBuilt {
         response,
         audit_diagnostics: diagnostics,
+        unbacked_tests: list(&audited.store_inputs, "unbacked_tests")?,
     }))
 }
 

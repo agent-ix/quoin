@@ -192,6 +192,9 @@ pub struct MatrixCoverageCriterion {
     pub method: Option<String>,
     /// Quire's binding test symbols.
     pub binders: Vec<CoverageMatrixBinder>,
+    /// The tests that carry the id of a test case the criterion's row names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_case_binders: Option<Vec<CoverageMatrixBinder>>,
     /// The exact native selected identity when the upstream payload carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<TargetLocus>,
@@ -262,6 +265,10 @@ pub struct MatrixCriterion {
     pub static_status: String,
     /// quire's binders, verbatim.
     pub binders: Vec<CoverageMatrixBinder>,
+    /// The tests that carry the id of a test case the criterion's row names,
+    /// verbatim; omitted when the input does not have the member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_case_binders: Option<Vec<CoverageMatrixBinder>>,
     /// Quire's diagnostic-only source claims with no matrix backing, verbatim.
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -620,7 +627,8 @@ pub fn build(input: &MatrixInput) -> Result<MatrixOutput, MatrixRefusal> {
                 run: selected_run(binding, &input.runs),
             });
     }
-    let store_is_empty = input.bindings.bindings.is_empty();
+    let store_is_empty =
+        input.bindings.bindings.is_empty() && input.audit.unbacked_tests.is_empty();
     // `classReport` is written by the auditor only under a class policy, so its
     // presence is the whole switch for the class column (FR-160-AC-1).
     let class_report = input.audit.other.get("classReport");
@@ -894,6 +902,7 @@ fn add_criterion(
             method: criterion.method.clone(),
             static_status: criterion.status.clone(),
             binders: criterion.binders.clone(),
+            test_case_binders: criterion.test_case_binders.clone(),
             unbacked_claims: criterion.unbacked_claims.clone(),
             class: classes
                 .and_then(|classes| classes.get(id))

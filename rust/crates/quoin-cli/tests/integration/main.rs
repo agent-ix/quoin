@@ -43,6 +43,7 @@ mod tc_217_suite_records;
 mod tc_2396_change_assurance_external;
 mod tc_2472_wind_fixture;
 mod tc_2512_recorded_failures;
+mod tc_2525_gone_tests;
 mod tc_2526_uninspected_mocks;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;

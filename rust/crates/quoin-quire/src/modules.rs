@@ -21,8 +21,10 @@
 //! kind and an optional path, returned alongside the report, and the caller
 //! decides what to show.
 
+use aho_corasick::AhoCorasick;
 use ix_trace_rs::implements;
 use quire_rs::Registry;
+use quoin_quire_types::UnreadableSource;
 
 use crate::error::{Error, Result};
 use crate::ids::{ModuleRoot, ScopeRoot};
@@ -38,9 +40,11 @@ pub enum NoticeKind {
     ModuleFailure,
     /// The corpus walk had something to say about a document.
     Corpus,
-    /// The source-symbol walk could not read a file, or refused a declared
-    /// `source_exclude` list.
+    /// The source-symbol walk had something advisory to say about a file.
     SymbolExtraction,
+    /// The source-symbol walk could not read or parse a file, or refused a
+    /// declared `source_exclude` list, so a test may be missing from it.
+    SourceUnreadable,
 }
 
 impl NoticeKind {
@@ -52,6 +56,7 @@ impl NoticeKind {
             Self::ModuleFailure => "module-failure",
             Self::Corpus => "corpus",
             Self::SymbolExtraction => "symbol-extraction",
+            Self::SourceUnreadable => "source-unreadable",
         }
     }
 }
@@ -212,6 +217,65 @@ pub fn require_design_matrix_compatible_model(registry: &Registry) -> Result<()>
     Ok(())
 }
 
+/// The source files that the symbol walk could not read or parse, each with the
+/// criteria whose own id, or that of a test case in their row, its bytes hold.
+///
+/// A trace tag binds the exact id that it writes out, and a range binds none, so a
+/// file without the id holds no tag for it.
+#[implements("FR-030-AC-49")]
+pub(crate) fn unreadable_sources(
+    scope: &ScopeRoot,
+    notices: &[Notice],
+    obligations: &[quire_rs::Obligation],
+) -> Vec<UnreadableSource> {
+    let is_unread = |notice: &&Notice| notice.kind == NoticeKind::SourceUnreadable;
+    let unread: Vec<&Notice> = notices.iter().filter(is_unread).collect();
+    if unread.is_empty() {
+        return Vec::new();
+    }
+    let rows = obligations.iter().flat_map(|row| {
+        let ids = row.target_ids.iter().chain([&row.id]);
+        ids.map(|id| (id, &row.id))
+    });
+    let (ids, criteria): (Vec<&String>, Vec<&String>) = rows.unzip();
+    // Without a search every file may hold every tag, which is the stricter answer.
+    let search = AhoCorasick::new(ids).ok();
+    let held_by = |path: &String| {
+        let bytes = std::fs::read(scope.as_path().join(path)).ok()?;
+        let search = search.as_ref().filter(|_| !bytes.contains(&0))?;
+        // `FR-1-AC-1` is not in `FR-1-AC-12`.
+        let is_whole = |end: usize| !bytes.get(end).is_some_and(u8::is_ascii_digit);
+        let found = search.find_overlapping_iter(&bytes);
+        let found = found.filter(|at| is_whole(at.end()));
+        let named = found.filter_map(|at| criteria.get(at.pattern().as_usize()));
+        Some(named.map(|criterion| (*criterion).clone()).collect())
+    };
+    let paths = unread.iter().filter_map(|notice| notice.path.as_ref());
+    let files = paths.map(|path| UnreadableSource {
+        path: path.clone(),
+        criteria: held_by(path),
+    });
+    files.collect()
+}
+
+/// Collect what the source-symbol walk said, keeping the files it could not
+/// read apart from the advisory rest.
+#[implements("FR-030-AC-49")]
+pub(crate) fn collect_symbol_walk(
+    diagnostics: &[quire_rs::symbols::SymbolDiagnostic],
+    notices: &mut Vec<Notice>,
+) {
+    use quire_rs::symbols::DiagnosticSeverity;
+    notices.extend(diagnostics.iter().map(|diagnostic| Notice {
+        kind: match diagnostic.severity {
+            DiagnosticSeverity::Error => NoticeKind::SourceUnreadable,
+            DiagnosticSeverity::Warning => NoticeKind::SymbolExtraction,
+        },
+        message: diagnostic.reason.clone(),
+        path: Some(diagnostic.path.clone()),
+    }));
+}
+
 /// Fold engine diagnostics into notices.
 pub(crate) fn collect(
     kind: NoticeKind,
@@ -245,11 +309,93 @@ mod tests {
             NoticeKind::ModuleFailure,
             NoticeKind::Corpus,
             NoticeKind::SymbolExtraction,
+            NoticeKind::SourceUnreadable,
         ];
         let mut tokens: Vec<&str> = kinds.iter().map(|k| k.as_str()).collect();
         tokens.sort_unstable();
         tokens.dedup();
         assert_eq!(tokens.len(), kinds.len());
+    }
+
+    /// The bytes of an unread file say which criteria it may hold a tag for: by the
+    /// criterion's own id or a test case of its row, not by a longer id, a range or
+    /// a file without text.
+    #[trace("FR-030-AC-49")]
+    #[test]
+    fn an_unread_file_holds_the_criteria_whose_ids_its_bytes_hold() {
+        // The file, its bytes unless it is gone, and the criteria it may hold.
+        type Case = (
+            &'static str,
+            Option<&'static [u8]>,
+            Option<&'static [&'static str]>,
+        );
+        let root = tempdir();
+        let row = |id: &str, cases: &[&str]| quire_rs::Obligation {
+            source: "criteria".to_owned(),
+            id: id.to_owned(),
+            document: "spec/FR-001.md".to_owned(),
+            statement: "it works".to_owned(),
+            method: None,
+            parameters: std::collections::BTreeMap::new(),
+            criticality: None,
+            target_ids: cases.iter().map(|case| (*case).to_owned()).collect(),
+        };
+        let rows = [
+            row("FR-001-AC-1", &["TC-001"]),
+            row("FR-001-AC-12", &["TC-001", "TC-002"]),
+            row("FR-001-AC-3", &[]),
+        ];
+        let files: [Case; 9] = [
+            (
+                "own.rs",
+                Some(b"trace(\"FR-001-AC-1\") \xff"),
+                Some(&["FR-001-AC-1"]),
+            ),
+            ("end.rs", Some(b"\xffFR-001-AC-1"), Some(&["FR-001-AC-1"])),
+            (
+                "long.rs",
+                Some(b"\xffFR-001-AC-12."),
+                Some(&["FR-001-AC-12"]),
+            ),
+            (
+                "case.rs",
+                Some(b"\xffTC-001,TC-0021"),
+                Some(&["FR-001-AC-1", "FR-001-AC-12"]),
+            ),
+            (
+                "list.rs",
+                Some(b"\xff\"FR-001-AC-3\", \"TC-002\""),
+                Some(&["FR-001-AC-12", "FR-001-AC-3"]),
+            ),
+            ("range.rs", Some(b"\xffFR-001-AC-2..FR-001-AC-4"), Some(&[])),
+            ("none.rs", Some(b"\xff"), Some(&[])),
+            ("utf16.rs", Some(b"\xff\xfeF\0R\0-\0"), None),
+            ("gone.rs", None, None),
+        ];
+        let mut notices = vec![Notice {
+            kind: NoticeKind::SymbolExtraction,
+            message: "advisory".to_owned(),
+            path: Some("own.rs".to_owned()),
+        }];
+        for (name, bytes, _) in files {
+            if let Some(bytes) = bytes {
+                std::fs::write(root.join(name), bytes).expect("fixture file");
+            }
+            notices.push(Notice {
+                kind: NoticeKind::SourceUnreadable,
+                message: "unreadable".to_owned(),
+                path: Some(name.to_owned()),
+            });
+        }
+        let scope = ScopeRoot::open(&root).expect("directory exists");
+        let expected: Vec<UnreadableSource> = files
+            .iter()
+            .map(|(name, _, ids)| UnreadableSource {
+                path: (*name).to_owned(),
+                criteria: ids.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
+            })
+            .collect();
+        assert_eq!(unreadable_sources(&scope, &notices, &rows), expected);
     }
 
     #[trace("FR-096")]

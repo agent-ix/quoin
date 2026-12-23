@@ -261,3 +261,55 @@ fn tc_fr031_recommendations_without_catalog_metadata_still_deserialize() {
     assert!(previous.applicability.is_empty());
     assert_eq!(previous.tooling, Vec::<String>::new());
 }
+
+/// A renamed test is no evidence for the advisor either: the obligation reads as
+/// unbound, so neither its missing score nor its old one recommends a method.
+#[trace("FR-031-AC-30")]
+#[test]
+fn a_renamed_test_mints_no_fault_detection_fact() {
+    let method = r"  seed-faults:
+    name: Seed faults
+    class: Test
+    definition: Measure whether the tests notice a fault.
+    applicability:
+      characteristics: [fault-detection-unmeasured, fault-detection-failed]
+";
+    let test = "#[trace(\"FR-001-AC-2\")]\n#[test]\nfn works() {}\n";
+    for entry in [
+        json!({"symbol": "works", "outcome": "pass"}),
+        json!({"symbol": "works", "outcome": "pass", "score": 0.5, "metric": "mutation-score"}),
+    ] {
+        let fixture = Fixture::new();
+        let catalog = MODULE.replacen("traceability:", &format!("{method}traceability:"), 1);
+        fs::write(fixture.module.path().join("manifest.yaml"), catalog).expect("catalog");
+        let store = fixture.repo.path().join("spec/evidence");
+        fs::create_dir_all(store.join("runs/unit")).expect("store");
+        fs::write(
+            store.join("bindings.json"),
+            json!({"schemaVersion": 1, "bindings": [{"obligation": "FR-001-AC-2", "suite": "unit",
+                "symbols": ["works"], "origins": {"works": "tagged"}}]})
+            .to_string(),
+        )
+        .expect("bindings");
+        fs::write(
+            store.join("runs/unit/2026-01-01T00~3A00~3A00Z.json"),
+            json!({"schemaVersion": 1, "suite": "unit", "tool": "t 1.0.0",
+                "timestamp": "2026-01-01T00:00:00Z", "entries": [entry]})
+            .to_string(),
+        )
+        .expect("run");
+        fs::create_dir(fixture.repo.path().join("tests")).expect("tests");
+        let source = fixture.repo.path().join("tests/a.rs");
+        let is_recommended = || {
+            let rows = fixture.advice();
+            rows.get(1)
+                .expect("row")
+                .to_string()
+                .contains("seed-faults")
+        };
+        fs::write(&source, test).expect("source");
+        assert!(is_recommended(), "{entry}");
+        fs::write(&source, test.replace("works", "renamed")).expect("source");
+        assert!(!is_recommended(), "{entry}");
+    }
+}

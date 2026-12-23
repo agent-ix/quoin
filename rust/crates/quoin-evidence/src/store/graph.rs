@@ -106,6 +106,9 @@ pub fn bind(existing: &[Binding], next: &Binding) -> BindOutcome {
         .symbols
         .sort_by(|left, right| left.as_str().cmp(right.as_str()));
     prior.symbols.dedup();
+    prior.origins.extend(next.origins.clone());
+    prior.files.retain(|test, _| !next.symbols.contains(test));
+    prior.files.extend(next.files.clone());
     // Lineage describes the CURRENT relationship. Omission on a new record
     // clears it rather than silently carrying an old independence claim into
     // evidence that did not state one.
