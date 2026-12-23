@@ -21,7 +21,8 @@ use crate::operational::observation::{
     Observations, Standing, affirms, control, happened_at, state, unreadable,
 };
 use crate::operational::record::{
-    CapabilityStatus, OperationalControlKind, OperationalEvidenceRecord, OperationalRecordShape,
+    CapabilityStatus, OperationalBase, OperationalControlKind, OperationalEvidenceRecord,
+    OperationalRecordShape,
 };
 
 /// One record, projected for reporting. `operational-report.ts:3-15`.
@@ -183,28 +184,7 @@ fn entry_for(
 
     gaps.extend(checked.raw_evidence_gaps().iter().cloned());
 
-    // FR-252: where a version-2 record's evidence was pulled from and what it
-    // supports are evidence lines; neither is a claim that a control works.
-    if let Some(source) = &base.source {
-        let revision = source
-            .item_revision
-            .as_deref()
-            .map_or_else(String::new, |revision| {
-                format!(" revision {}", single_line_text(revision))
-            });
-        evidence.push(format!(
-            "pulled from {} item {}{revision} at {}; {} {}",
-            single_line_text(&source.system),
-            single_line_text(&source.item_id),
-            source.pulled_at,
-            source.digest.algorithm,
-            source.digest.value
-        ));
-    }
-    if let Some(supports) = &base.supports {
-        let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
-        evidence.push(format!("supports {}", ids.join(", ")));
-    }
+    evidence.extend(origin_lines(base));
 
     let mut raw_evidence = base.raw_evidence.clone();
     raw_evidence.sort_by(|left, right| left.path.as_str().cmp(right.path.as_str()));
@@ -222,6 +202,33 @@ fn entry_for(
         actions: base.actions.clone(),
         raw_evidence,
     }
+}
+
+/// Where a version-2 record's evidence was pulled from and what it supports.
+/// These are evidence lines; neither is a claim that a control works (FR-252).
+fn origin_lines(base: &OperationalBase) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(source) = &base.source {
+        let revision = source
+            .item_revision
+            .as_deref()
+            .map_or_else(String::new, |revision| {
+                format!(" revision {}", single_line_text(revision))
+            });
+        lines.push(format!(
+            "pulled from {} item {}{revision} at {}; {} {}",
+            single_line_text(&source.system),
+            single_line_text(&source.item_id),
+            source.pulled_at,
+            source.digest.algorithm,
+            source.digest.value
+        ));
+    }
+    if let Some(supports) = &base.supports {
+        let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
+        lines.push(format!("supports {}", ids.join(", ")));
+    }
+    lines
 }
 
 /// The claim of a record that [`affirms`] its control, and the evidence line
