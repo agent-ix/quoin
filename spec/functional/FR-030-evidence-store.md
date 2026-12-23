@@ -104,7 +104,7 @@ people to click through it.
 - The store SHALL bind an obligation only on a **passing** symbol. A failing or
   skipped result is evidence the suite ran, which the run record already holds;
   binding on it would make the store agree with a red build.
-- The store SHALL join a run entry to a declared symbol by the entry's `path` and `qualified_name` (FR-051 identity). For an entry with no `path` whose qualified name matches symbols in more than one file, the store SHALL report the join ambiguous and join the entry to none of them; the trace ids on the entry still bind the criteria they name, because the mark is what binds.
+- The store SHALL join a run entry to a declared symbol by the entry's `path` and `qualified_name` (FR-051 identity). For an entry with no `path`, the qualified name joins only when the source holds one test of that name, tagged or not, or holds all of them in one file and each carries the criterion, and no unread file may hold the name. Otherwise the store SHALL report the join ambiguous, name the files that hold the name, and join the entry to none of them. The same holds for an entry whose file holds several tests of the name of which not each carries the criterion; the trace ids on the entry still bind the criteria they name, because the mark is what binds.
 - The store SHALL write a run record whatever its outcome. A suite that stopped
   passing is exactly what a freshness check needs to see.
 - When the differential-report adapter accepts a report, then `quoin evidence
@@ -443,10 +443,13 @@ What this cannot tell:
 - **Quire reports no Python syntax error.** The tests of such a file look removed.
 - **A failure that names no criterion and was never bound** is joined to one only
   by the source tag, so it leaves the criterion with the tag.
+- **A test that carries only the id of a test case is joined by that id alone.** A result
+  without a trace id does not bind such a test by its name: the criterion stays without
+  evidence, and the recording says so and asks for the criterion's own tag.
 
-Every reader of the stored bindings that states whether evidence counts uses this
-rule: `quoin matrix`, `quoin evidence audit`, `quoin advise`, `quoin formal-rules
-coverage`, the analysis qualification behind them, and `quoin evidence
+Every reader of the stored bindings that states whether evidence counts uses this rule,
+and the one of "Which result belongs to a bound test" below: `quoin matrix`, `quoin
+evidence audit`, `quoin advise`, `quoin formal-rules coverage`, the analysis qualification behind them, and `quoin evidence
 export-test-result` ([FR-185](./FR-185-in-toto-test-result-export.md)). These may
 read the bindings directly:
 
@@ -457,6 +460,80 @@ read the bindings directly:
   list is harmless.
 - The `evidence.audit_inputs` operation serves the stored state to the commands
   above, which apply the rule.
+
+### Which result belongs to a bound test
+
+A test is its name and its file. Two tests can have one name, in two files or twice in
+one file, and a run then holds several results of that name, in any order. The store
+SHALL decide once, for every reader of the counted bindings, which of them are results
+of the bound test. The order of the results SHALL NOT change the answer. A result of a
+test in another file SHALL NOT stand in for the bound test, and SHALL NOT be blamed on
+it.
+
+A result **states** the criterion when it names it by a trace id, or names a test case
+of its row. The files of the bound test are those of the first line that names one:
+
+1. the files that a result names, when the file holds a test of the name that carries
+   the criterion or the result states it;
+2. the stored files that a result names, when no stored file holds a test of the name
+   that carries the criterion. If a test of the name in another file carries it, a
+   stored file that no longer holds the name comes before one that does, because the
+   test moved;
+3. the files that a result names and that hold no test of the name, or are unread;
+4. the stored files that still hold the test: the run has no result of it;
+5. every file that a result names.
+
+A path in a result is relative to the repository. An absolute path below the repository
+root counts as the path below it. Any other absolute path, from another checkout or a CI
+machine, counts as the one file that holds a test of the name and whose full repository
+path it ends with, at a folder boundary; it names no file of the repository when several
+fit. `quoin evidence record` stores the file so found. A relative path is taken as
+written, so one that starts in a subfolder names another file.
+
+A result with a path that is none of these files is another test's, with one exception:
+a **failure** counts against the bound test in every file that is stored with it and in
+every file that holds a test of the name with the criterion's tag today, whatever other
+tests of the name the file holds. A result without a path can be the bound test's.
+
+A result that is or can be the bound test's is **ambiguous** when it does not state the
+criterion and one of these holds:
+
+- it has no path, and the source holds several tests of the name, unless all of them
+  are in one file and carry the criterion;
+- it has no path, the source holds the name, and an unread file may hold another test of
+  it: the bytes of the file contain the name, or cannot be had;
+- its file holds several tests of the name, and not each of them carries the criterion;
+- its file comes from line 2, 3 or 5 and is not the only one that fits, or it can be
+  the old file of more than one test;
+- its file comes from line 3, the source holds several tests of the name, and a stored
+  file still holds the test;
+- the source holds no test of the name, and the run both passed and skipped it, unless
+  each of these results names a configuration of its own.
+
+The first line that fits says what the bound test then is:
+
+| The results that are or can be the bound test's | The bound test |
+|---|---|
+| one failed that is not ambiguous | failed: `stale-evidence` |
+| an ambiguous one failed | failed: `stale-evidence`, and listed with the reason `several-tests` |
+| one passed that is not ambiguous | counts |
+| none passed | skipped or absent: `vacuous-evidence` |
+| an ambiguous one passed | not evaluated: `several-tests`, with the files that hold or may hold the name |
+
+The table of cases above comes first: a test that it withdraws or leaves undecided
+keeps that reason. In that table, a result of another test of the name is no result of
+the bound test. What was not read is never taken for absent:
+
+- A result that names an unread file, while another stored file still holds the test,
+  leaves the test not evaluated and names the unread file.
+- A result that names a readable file without the test, while a stored file of the test
+  is unread, leaves the test not evaluated, also when another file holds the name.
+
+A run of another suite that names no file carries the criterion for none of several
+tagged tests of the name. A name that only one test has is not affected by this section,
+whatever paths its results have. A recording keeps a test with the reason
+`several-tests` in the store, and stores as the files of a test only those of its own
+results. A later run whose results name their files decides it.
 
 ### A tool reports the id it knows
 
@@ -504,7 +581,7 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-15 | A run's trace id binds through an obligation's declared test cases as well as its own id, so a tool keyed on the Test Matrix discharges the criteria that name it. A direct obligation id wins over the indirect route, and an id no obligation states by either route is still reported unmatched. | Test |
 | FR-030-AC-16 | A completed source-level mock inspection is recorded at `mock-inspections/<SUITE-N>/<timestamp>.json`, including an empty result. Readers select the newest record of each suite: a record with no stand-in answers only for the tests it names as inspected (FR-032-AC-35); no record, or a record that names none, means the check was not evaluated. Withdrawn: selection by exact full commit. | Test |
 | FR-030-AC-17 | `evidence record` refuses a bare or mutable `--tool` identity and accepts an exact semantic version. Withdrawn: acceptance of a full source revision (a git commit id); tool identity is the exact semantic version, with no sha. First-party Vitest and mock-inspection records include the version they actually ran. | Test |
-| FR-030-AC-18 | A run entry with no `path`, whose qualified name matches symbols in more than one file, is reported ambiguous and joined to none of them, while its trace ids still bind. An entry with a `path` joins only the symbol at that path. | Test |
+| FR-030-AC-18 | A run entry with no `path`, whose qualified name matches tests in more than one file, tagged or not, is reported ambiguous with those files and joined to none of them, while its trace ids still bind. An entry with a `path` joins only the symbol at that path. | Test |
 | FR-030-AC-19 | Recording a differential report validates the source report before retaining only its allowlisted projection beside the matching run key; query bytes, model, solver/proof output and undeclared fields are absent, and the report's `selection` member, when present, is preserved unchanged as the projection's `selection`. A one-sided write, changed replay, wrong projection (including a `selection` that differs from the validated source report, or a `selection` retained for a report that had none) or invalid source report never yields a qualified pair, and `gc` removes both members together. | Test |
 | FR-030-AC-20 | Recording is serialised on the store's writer lock, held from the run write to the graph write. Two independent recorders that read `bindings.json` before either wrote both stay bound after the store is reopened. | Test |
 | FR-030-AC-21 | A recording interrupted after the run record is published and before the graph is written (or, for a differential report, before its projection is) leaves a complete run and no binding. Repeating the same request binds what was missing, completes a missing projection, leaves exactly one run record for the key, and a further replay changes nothing. | Test |
@@ -539,6 +616,19 @@ undischarged with the evidence sitting right there.
 | FR-030-AC-50 | A test tagged with the id of a test case that a criterion's row names carries that criterion for FR-030-AC-46 and FR-030-AC-47: removing the tag, or moving it to another test, withdraws the evidence, and a store without origins counts it while the tag is in place. `quire.coverage` and `quire.design_matrix` list such tests per criterion in `test_case_binders`, an empty list when there is none, and change neither `binders` nor `status`. | Test |
 | FR-030-AC-51 | `gc` keeps the run and the document of each monitoring session that recorded a violation, of the newest session of the suite by covered period and of the newest by timestamp, and of each session that an Inspection attestation in the store lists. The retirement log names none of them, and `--dry-run` lists none. | Test |
 | FR-030-AC-52 | For a criterion that no source test names, a monitoring session that passes binds it, and recording a further session of any outcome in that suite, with the current coverage matrix, leaves the binding in place. Matrix and audit reads count it, whatever the source says of its tests. | Test |
+| FR-030-AC-55 | Matrix and audit reads decide which results of a run belong to a bound test by "Which result belongs to a bound test", and every order of the results gives the same answer. A result of a test of the same name in another file neither supports the bound test nor is blamed on it. Where the results do not say which test ran, the test is not evaluated with the reason `several-tests` and the files that hold the name, or stays as failed when one of them failed. A passing result that is ambiguous for a criterion and that no recording bound is listed in the same way. A store in which no test shares its name reads as before. A recording that holds only the namesake, or that leaves the bound test undecided, removes no evidence of the bound test. | Test |
+| FR-030-AC-56 | A stored test whose result names an unread file, while another stored file holds the test, is not evaluated and names the unread file. A stored test whose result names a readable file without the test, while its stored file is unread, is not evaluated, also when a tagged test of the name is in another file. | Test |
+| FR-030-AC-57 | A result whose absolute path lies below the repository root, or ends at a folder boundary with the full repository path of exactly one file that holds a test of the name, is a result of that file, and a recording stores the repository path. With two such files, or with a relative path from a subfolder, the result is ambiguous when several tests have the name. | Test |
+| FR-030-AC-58 | A passing result without a trace id, whose test carries only the id of a test case in the criterion's row, binds nothing. `quoin evidence record` names the test and says that it needs the criterion's tag. | Test |
+| FR-030-AC-59 | A failure of a test of the name in a file stored with the binding, or in a file that holds the tagged test today, gives `stale-evidence` although another test of the criterion passes: after the test moved with its tag, after its tag was removed, and beside an untagged test of the name in the same file. | Test |
+| FR-030-AC-60 | A result without a path is ambiguous while an unread file contains the name of its test, or cannot be read at all, although only one test of the name was found. An unread file without the name changes nothing. | Test |
+| FR-030-AC-61 | A pass of the bound test's own file counts beside an ambiguous pass or skip, and does not hide an ambiguous failure. A result without a path that states the criterion by a trace id belongs to it. For a name that the source does not hold, only results without a trace id of the criterion are ambiguous when some passed and some were skipped. A binding stored without files takes the result of the file that holds the tagged test today. | Test |
+
+> **CR note (PLAT-2544, 2026-12-22):** A reader took the first result of a name, so a
+> passing test in another file stood in for a skipped, failed or missing bound test.
+> "Which result belongs to a bound test" and FR-030-AC-55 to FR-030-AC-61 are new.
+> FR-030-AC-18 counts untagged tests too: a passing result without a path was joined to
+> the only tagged test of its name although another test had passed.
 
 > **CR note (PLAT-2525, 2026-12-22):** The store records the origin of each bound
 > test, and one rule decides for every reader which tests still count. FR-030-AC-46

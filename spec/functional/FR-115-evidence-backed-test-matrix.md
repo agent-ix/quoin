@@ -78,6 +78,10 @@ in which every symbol was skipped could otherwise carry both
 vacuity behind it. Folding vacuity into
 `suspect` (which outranks `stale`, below) means that case now renders
 `suspect`.
+The audit is not in conflict with this: it reports the first finding that disqualifies a
+criterion, so a suite without a run beside one that only skipped its tests gives one
+`stale-evidence` finding ([FR-032](./FR-032-evidence-auditor.md)), and the matrix lists
+every finding that its input has.
 
 `no run evidence` is a store-wide precondition, not a per-criterion finding:
 it is reported for every criterion when, and only when, the binding graph is
@@ -364,6 +368,7 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
 | FR-115-AC-30 | The text of `quoin matrix` shows `bound by <suite> (run <timestamp>)` with the timestamp of the newest run that holds a counted test, without a verdict on its age and without a revision; a binding without such a run shows the suite only. | Test |
 | FR-115-AC-31 | The detail text of a criterion names suite, test and reason of every stored test that is withdrawn, not evaluated or kept only because it failed, also when the criterion is `bound`. The JSON output has no member for them: the summary of an `undischarged` finding names a withdrawn test, and `unevaluated` holds `test-origin`. | Test |
 | FR-115-AC-32 | Each criterion of `quoin matrix --json` has the member `test_case_binders`: the tests that carry the id of a test case which the criterion's row names (FR-030-AC-50), in the shape of `binders`, and an empty list when there is none. `matrix.build` copies the member verbatim and omits it when its input does not have it. `binders` and `static_status` do not depend on it. | Test |
+| FR-115-AC-33 | The outcome counts and the run that `quoin matrix` states for a binding are those of the results that belong to the bound tests (FR-030-AC-55). A result of a test of the same name in another file is not counted and selects no run. | Test |
 
 ## Dependencies
 
@@ -380,6 +385,9 @@ does not change quire-rs FR-078 or its `CoverageReport` schema.
   [FR-167](ix://agent-ix/dossier/FR-167), which projects
   `evidence_detail.findings`, `cause` included, into `open_findings`.
 
+> **CR note (PLAT-2544, 2026-12-22):** The outcome counts of a binding included results
+> of a test of the same name in another file. FR-115-AC-33 is new.
+>
 > **CR note (PLAT-2525, 2026-12-22):** FR-115-AC-32 is new: the matrix also names the
 > tests that carry the id of a test case. FR-115-AC-3 and FR-115-AC-26 follow the
 > shared rule of FR-030-AC-46. FR-115-AC-30 and FR-115-AC-31 are new.
