@@ -6,12 +6,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
+use ix_trace_rs::implements;
+use quire_rs::Registry;
 use quire_rs::corpus::walk::{RepoLoad, load_documents, load_repo};
 use quire_rs::corpus::{CorpusMember, Spec};
 use quire_rs::path_query::{PathQueryCorpus, PathQueryModules, query_paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+mod declared;
+mod outside;
+mod unread;
+
+use self::declared::Declared;
+use self::outside::Outside;
 use crate::{ModuleSelection, Notice, NoticeKind, ScopeRoot};
 
 pub use quire_rs::path_query::{
@@ -81,6 +89,13 @@ impl Record {
     }
 }
 
+/// A loaded member, its root, and the files in it that were not read.
+struct Loaded {
+    load: RepoLoad,
+    root: PathBuf,
+    unread: BTreeSet<PathBuf>,
+}
+
 type Relations = BTreeMap<Address, BTreeMap<String, BTreeSet<Address>>>;
 
 /// An immutable corpus prepared once for repeated path queries.
@@ -91,10 +106,20 @@ pub struct Corpus {
     records: BTreeMap<Address, Option<Record>>,
     incoming: Relations,
     outgoing: Relations,
+    /// Files that were not read as records, by member.
+    unread: BTreeMap<String, BTreeSet<PathBuf>>,
+    outside: Outside,
+    /// The keys at which a record departs from its type.
+    faults: BTreeMap<Address, BTreeSet<String>>,
+    /// The relation verb of each path family.
+    verbs: BTreeMap<String, String>,
 }
 
 impl Corpus {
     /// Load explicitly named repository roots.
+    ///
+    /// A record file that cannot be read is no error: each query reports it as a
+    /// gap of its member.
     ///
     /// # Errors
     /// Returns a typed error if the module set, member list or root is invalid.
@@ -111,7 +136,13 @@ impl Corpus {
                     Err(LoadError::InvalidSnapshot(source.snapshot.repo))
                 }
                 (_, Some(root)) if root.is_dir() => {
-                    Ok((source.snapshot, Some((load_repo(&root), root))))
+                    let load = load_repo(&root);
+                    let mut unread = unread::files(&load, &root, |path| {
+                        std::fs::read_to_string(path)
+                            .map_or(true, |text| unread::may_be_record(&text))
+                    });
+                    unread.extend(unread::passed_over(&root));
+                    Ok((source.snapshot, Some(Loaded { load, root, unread })))
                 }
                 (_, Some(root)) => Err(LoadError::InvalidSnapshot(format!(
                     "{}: {}",
@@ -148,9 +179,19 @@ impl Corpus {
                 {
                     return Err(LoadError::InvalidSnapshot(source.snapshot.repo));
                 }
-                let load = (source.snapshot.coverage != Coverage::Unavailable)
-                    .then(|| (load_documents(source.documents), PathBuf::new()));
-                Ok((source.snapshot, load))
+                let loaded = (source.snapshot.coverage != Coverage::Unavailable).then(|| {
+                    let suspects: BTreeSet<_> = source
+                        .documents
+                        .iter()
+                        .filter(|(_, text)| unread::may_be_record(text))
+                        .map(|(path, _)| path.clone())
+                        .collect();
+                    let load = load_documents(source.documents);
+                    let root = PathBuf::new();
+                    let unread = unread::files(&load, &root, |path| suspects.contains(path));
+                    Loaded { load, root, unread }
+                });
+                Ok((source.snapshot, loaded))
             })
             .collect::<Result<Vec<_>, _>>()?;
         Self::load(modules, scope, loaded)
@@ -159,7 +200,7 @@ impl Corpus {
     fn load(
         selection: &ModuleSelection,
         scope: &ScopeRoot,
-        loaded: Vec<(QueryMember, Option<(RepoLoad, PathBuf)>)>,
+        loaded: Vec<(QueryMember, Option<Loaded>)>,
     ) -> Result<Self, LoadError> {
         let mut notices: Vec<Notice> = Vec::new();
         let registry = selection.resolve(scope, &mut notices)?;
@@ -173,7 +214,8 @@ impl Corpus {
         let mut members = BTreeMap::new();
         let mut records = BTreeMap::new();
         let mut corpus = Vec::new();
-        for (mut snapshot, load) in loaded {
+        let mut unread = BTreeMap::new();
+        for (mut snapshot, loaded) in loaded {
             let Some(sample) = Address::new(&snapshot.repo, "identity") else {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             };
@@ -181,8 +223,16 @@ impl Corpus {
             if snapshot.revision.trim().is_empty() || members.contains_key(&snapshot.repo) {
                 return Err(LoadError::InvalidSnapshot(snapshot.repo));
             }
-            if let Some((load, root)) = load {
+            if let Some(Loaded {
+                load,
+                root,
+                unread: files,
+            }) = loaded
+            {
                 index_records(&snapshot, &load, &root, &mut records);
+                if !files.is_empty() {
+                    unread.insert(snapshot.repo.clone(), files);
+                }
                 corpus.push(CorpusMember {
                     identity: Some(snapshot.repo.clone()),
                     load,
@@ -231,8 +281,23 @@ impl Corpus {
                         .insert(to);
                 }
             }
-            Some(PathQueryCorpus::from_spec(&spec, &registry, &members)?)
+            let observed: Vec<_> = members
+                .iter()
+                .cloned()
+                .map(|mut member| {
+                    if unread.contains_key(&member.repo) {
+                        member.coverage = member.coverage.max(Coverage::Partial);
+                    }
+                    member
+                })
+                .collect();
+            Some(PathQueryCorpus::from_spec(&spec, &registry, &observed)?)
         };
+        let outside = Outside::read(&records, |repo| {
+            members.iter().any(|member| member.repo == repo)
+        });
+        let families = path_families(&registry);
+        let faults = find_faults(&Declared::read(&registry, &families), &records);
         Ok(Self {
             modules,
             index,
@@ -240,6 +305,13 @@ impl Corpus {
             records,
             incoming,
             outgoing,
+            unread,
+            outside,
+            faults,
+            verbs: families
+                .into_iter()
+                .filter_map(|(name, family)| Some((name, family.get("verb")?.as_str()?.to_owned())))
+                .collect(),
         })
     }
 
@@ -278,31 +350,212 @@ impl Corpus {
             .flatten()
     }
 
-    /// Execute a native Quire path request over this prepared corpus.
+    /// Whether a record declares a relation to a repository that is no member.
+    #[must_use]
+    pub fn names_outside(&self, source: &Address, verb: &str) -> bool {
+        self.outside.repos(source, verb).next().is_some()
+    }
+
+    /// Whether a record has a key that its type does not declare, or lacks one
+    /// that its type requires.
+    #[must_use]
+    pub fn is_faulty(&self, address: &Address) -> bool {
+        self.faults.contains_key(address)
+    }
+
+    /// The records of one object or artifact type.
+    pub fn of_kind(&self, kind: &str) -> impl Iterator<Item = (&Address, &Record)> {
+        self.records
+            .iter()
+            .filter_map(|(address, record)| Some((address, record.as_ref()?)))
+            .filter(move |(_, record)| record.kind() == Some(kind))
+    }
+
+    /// Execute a native Quire path request over this prepared corpus. Each file
+    /// that was not read as a record is a gap of its member.
     ///
     /// # Errors
     /// Returns the native Quire request, policy or source mismatch error.
+    #[implements("FR-268-AC-12", "FR-268-AC-13")]
     pub fn query(&self, request: &PathQueryRequest) -> Result<PathQueryReport, PathQueryError> {
-        query_paths(self.index.as_ref(), &self.modules, request)
+        let mut report = query_paths(self.index.as_ref(), &self.modules, request)?;
+        let gaps: Vec<_> = report
+            .members
+            .iter()
+            .filter_map(|member| Some((member, self.unread.get(&member.repo)?)))
+            .flat_map(|(member, files)| {
+                files
+                    .iter()
+                    .map(|file| gap(GapCode::PartialSource, &member.repo, file.display().to_string()))
+            })
+            .collect();
+        add_gaps(&mut report, gaps);
+        Ok(report)
     }
 
     /// Execute a typed sequence against all of this corpus's members.
     ///
+    /// Two more things are gaps here: a declaration that the search needs and
+    /// that names a record of a repository outside the members, as if that
+    /// repository were unavailable, and each fault of a record whose relations
+    /// the search follows.
+    ///
     /// # Errors
     /// Returns the native Quire request or policy error.
+    #[implements("FR-268-AC-10", "FR-268-AC-11", "FR-268-AC-14")]
     pub fn search(&self, search: &Search<'_>) -> Result<PathQueryReport, PathQueryError> {
-        let wire = json!({
-            "schema": "quire.path-query/v1",
-            "policy": search.policy,
-            "members": self.members,
-            "scope": search.scope,
-            "as_of": search.as_of,
-            "seeds": search.seeds,
-            "steps": search.steps,
-            "limits": search.limits,
-        });
-        self.query(&PathQueryRequest::from_json(wire.to_string().as_bytes())?)
+        let request = search.request(&self.members, search.seeds, search.steps, search.limits)?;
+        let mut report = self.query(&request)?;
+        add_gaps(&mut report, self.fault_gaps(search));
+        for (position, sources) in self.needed(search) {
+            if let Some(step) = search.steps.get(position) {
+                self.locate_outside(search, step, sources, &mut report)?;
+            }
+        }
+        Ok(report)
     }
+
+    fn fault_gaps(&self, search: &Search<'_>) -> Vec<PathGap> {
+        self.faults
+            .iter()
+            .filter(|(address, _)| {
+                search
+                    .steps
+                    .iter()
+                    .any(|step| self.is_one_of(address, step.declaring_types()))
+                    && self.admitted(search, address)
+            })
+            .filter_map(|(address, keys)| Some((address, self.record(address)?, keys)))
+            .flat_map(|(address, record, keys)| {
+                keys.iter().map(|key| {
+                    let reference = format!("{}: {key}", record.path.display());
+                    gap(GapCode::InvalidDeclaration, address.repo(), reference)
+                })
+            })
+            .collect()
+    }
+
+    /// Add the gaps that Quire reports for `sources` when the repositories that
+    /// they name are unavailable members. Quire locates each declaration, and
+    /// leaves out one whose own dates do not cover the query time.
+    fn locate_outside(
+        &self,
+        search: &Search<'_>,
+        step: &Step,
+        sources: BTreeSet<&Address>,
+        report: &mut PathQueryReport,
+    ) -> Result<(), PathQueryError> {
+        let unnamed: BTreeSet<_> = sources
+            .iter()
+            .flat_map(|source| self.outside.repos(source, self.verb(step)))
+            .collect();
+        let mut members = self.members.clone();
+        members.extend(unnamed.iter().map(|repo| QueryMember {
+            repo: (*repo).clone(),
+            revision: "not in the request".to_owned(),
+            coverage: Coverage::Unavailable,
+        }));
+        let seeds: Vec<_> = sources.into_iter().cloned().collect();
+        let request = search.request(&members, &seeds, &[step.authored()], LOCATE_LIMITS)?;
+        let located = query_paths(self.index.as_ref(), &self.modules, &request)?;
+        let mut missing = BTreeSet::new();
+        let mut gaps = Vec::new();
+        for gap in &located.gaps {
+            if gap.code == GapCode::DanglingTarget
+                && let Some(repo) = gap.reference.as_deref().and_then(outside::repo)
+                && unnamed.contains(&repo)
+            {
+                missing.insert(repo);
+                gaps.push(gap.clone());
+            }
+        }
+        gaps.extend(located.gaps.into_iter().filter(|gap| {
+            gap.code == GapCode::MissingMember
+                && gap.repo.as_ref().is_some_and(|repo| missing.contains(repo))
+        }));
+        add_gaps(report, gaps);
+        if !located.truncation.is_empty() {
+            let limits: BTreeSet<_> = std::mem::take(&mut report.truncation)
+                .into_iter()
+                .chain(located.truncation)
+                .collect();
+            report.truncation = limits.into_iter().collect();
+            report.status = ReportStatus::Partial;
+        }
+        Ok(())
+    }
+
+    fn verb(&self, step: &Step) -> &str {
+        self.verbs.get(step.family).map_or("", String::as_str)
+    }
+
+    fn is_one_of(&self, address: &Address, kinds: &[&str]) -> bool {
+        self.record(address)
+            .and_then(Record::kind)
+            .is_some_and(|kind| kinds.contains(&kind))
+    }
+
+    fn admitted(&self, search: &Search<'_>, address: &Address) -> bool {
+        self.record(address)
+            .is_some_and(|record| (search.admits)(address, record))
+    }
+}
+
+/// The widest limits that Quire accepts, for one step from known records.
+const LOCATE_LIMITS: QueryLimits = QueryLimits {
+    max_depth: 1,
+    max_paths: 10_000,
+    max_work: 100_000,
+};
+
+fn gap(code: GapCode, repo: &str, reference: String) -> PathGap {
+    PathGap {
+        code,
+        repo: Some(repo.to_owned()),
+        step: None,
+        occurrence: None,
+        reference: Some(reference),
+        path: None,
+        evidence_ref: None,
+    }
+}
+
+fn add_gaps(report: &mut PathQueryReport, gaps: Vec<PathGap>) {
+    if gaps.is_empty() {
+        return;
+    }
+    let all: BTreeSet<_> = std::mem::take(&mut report.gaps)
+        .into_iter()
+        .chain(gaps)
+        .collect();
+    report.gaps = all.into_iter().collect();
+    report.status = ReportStatus::Partial;
+}
+
+/// The declared path families in the form of the module manifest. Quire keeps
+/// the entries to itself.
+fn path_families(registry: &Registry) -> Map<String, Value> {
+    let families = registry
+        .traceability()
+        .and_then(|model| serde_json::to_value(&model.path_families).ok());
+    match families {
+        Some(Value::Object(families)) => families,
+        _ => Map::new(),
+    }
+}
+
+fn find_faults(
+    declared: &Declared<'_>,
+    records: &BTreeMap<Address, Option<Record>>,
+) -> BTreeMap<Address, BTreeSet<String>> {
+    records
+        .iter()
+        .filter_map(|(address, record)| {
+            let record = record.as_ref()?;
+            let faults = declared.faults(record.kind()?, &record.fields);
+            (!faults.is_empty()).then(|| (address.clone(), faults))
+        })
+        .collect()
 }
 
 fn index_records(
@@ -344,6 +597,34 @@ pub struct Search<'a> {
     pub steps: &'a [Step],
     /// Bounds applied to this search by Quire.
     pub limits: QueryLimits,
+    /// Whether a record can take part in the answer. This does not change the
+    /// paths. What is missing at, or behind, a record that cannot take part is no
+    /// gap.
+    pub admits: &'a dyn Fn(&Address, &Record) -> bool,
+}
+
+impl Search<'_> {
+    /// The native request for `steps`, under the policy, scope and time of this
+    /// search.
+    fn request(
+        &self,
+        members: &[QueryMember],
+        seeds: &[Address],
+        steps: &[Step],
+        limits: QueryLimits,
+    ) -> Result<PathQueryRequest, PathQueryError> {
+        let wire = json!({
+            "schema": "quire.path-query/v1",
+            "policy": self.policy,
+            "members": members,
+            "scope": self.scope,
+            "as_of": self.as_of,
+            "seeds": seeds,
+            "steps": steps,
+            "limits": limits,
+        });
+        PathQueryRequest::from_json(wire.to_string().as_bytes())
+    }
 }
 
 /// One unfiltered traversal step over a module path family.
@@ -385,6 +666,24 @@ impl Step {
             repeat,
             filters: [],
         }
+    }
+
+    /// The types on the authoring side of the relation.
+    fn declaring_types(&self) -> &'static [&'static str] {
+        match self.direction {
+            Direction::Forward => self.from_types,
+            Direction::Reverse => self.to_types,
+        }
+    }
+
+    /// One occurrence of this step in the direction of its declaration.
+    fn authored(&self) -> Self {
+        let mut step = match self.direction {
+            Direction::Forward => self.clone(),
+            Direction::Reverse => self.reversed(),
+        };
+        step.repeat = Repeat { min: 1, max: 1 };
+        step
     }
 
     /// Use the same declaration family in the opposite direction.

@@ -77,6 +77,13 @@ traversed FR-103 relation and the source location of each reported record.
   Quoin SHALL retain an upstream sink's delivery witness even when the
   delivering connection supplies no field mapping.
   Quoin SHALL retain source gaps and bounds that suppressed results and mark the report partial.
+- Quoin SHALL apply the rule of [FR-268](./FR-268-effective-access.md) for
+  sources that were not read in full to every relation it follows: a record file
+  that was not loaded, and a declaration that names a record in a repository
+  outside the request, are gaps in `path_gaps`. A destination is then never
+  absent. A proposed or rejected reclassification changes no class, so its
+  references are no gap. A connection that scopes a field in such a repository
+  counts as explicitly scoped.
 - For each reached field location and delivery sink and each additional
   supplied destination binding, Quoin SHALL return the FR-268 resource
   access report at the request scope and instant when both binding endpoints resolve.
@@ -109,6 +116,8 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-4 | Both alternatives through a diamond survive when a later edge closes a cycle. The closed branch terminates. Each reached depth, path or work bound marks the report partial and retains paths already found. | Test |
 | FR-269-AC-5 | Each modeled destination has a scoped access report or a binding gap. An allowed bound destination outside the trace is marked absent only with complete structural evidence. Partial evidence keeps the declaration unknown. An unresolved binding in an incomplete snapshot yields unknown access. Denied or unknown access never becomes an allowance. | Test |
 | FR-269-AC-6 | The CLI loads explicit module and snapshot roots and emits the reusable report as JSON. A malformed request or a binding naming a nonexistent destination in a complete snapshot produces no report. | Test |
+| FR-269-AC-7 | A field mapping that is cut off inside its frontmatter makes the report partial with a gap that names the file, and the bound destination it led to is unknown and not absent. | Test |
+| FR-269-AC-8 | A connection, sink or classification in a repository that the request does not name is a `missing_member` gap, and an unreached bound destination is unknown. A rejected reclassification that names such a repository is no gap. | Test |
 
 ## Dependencies
 

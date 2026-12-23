@@ -111,6 +111,62 @@ report's absence decision applies to unlisted combinations within the
 query's scope. It is unknown whenever the search is incomplete, including
 when source coverage is partial, stale or unavailable.
 
+### Sources that were not read in full
+
+The coverage that a request states for a snapshot says what its producer
+exported. Quoin SHALL lower it when Quoin itself did not read the snapshot in
+full, so an unread record never counts as a record that does not exist.
+
+**A record file that was not loaded.** The answer is incomplete, the member's
+effective coverage is at most `partial`, and a `partial_source` gap names the
+repository and, in `reference`, the file. This applies to:
+
+- a file that cannot be read, or whose frontmatter is no YAML mapping
+- a Markdown file without a complete frontmatter block that can be a damaged
+  record: it is empty, it starts with a frontmatter fence or a part of one, or a
+  line outside a code block starts with `id:`, `type:`, `object:` or
+  `relationships:`
+- a record with `relationships` that has no `id`, or whose `relationships` are
+  no list
+- a folder that cannot be listed, and a link to a folder or a Markdown file
+  outside the snapshot root, because links are not followed
+- a file whose extension is `md` in another case, because only `.md` is read
+
+Any other Markdown file without frontmatter, such as a README, is no record. It
+is not a gap. Neither is a file that an ignore file excludes, nor a hidden one.
+
+A snapshot folder that does not exist is refused. An empty one is a source
+without records: its coverage stays as the request states it.
+
+**A repository that the request does not name.** When a declaration that can
+take part in the answer names a target in a repository that is not among the
+members, Quoin SHALL treat that repository as an unavailable source for this
+query. The answer is incomplete, with a `missing_member` gap that names the
+repository and a `dangling_target` gap at the declaration.
+
+A reference can take part when the query follows its relation and
+
+- the query reaches the declaring record, or
+- the declaring record would be reached through the unread target. A grant to a
+  group in an unnamed repository is one: the principal in question can be a
+  member of that group.
+
+These references are no gap:
+
+- a relation that the query does not follow, such as a group's owner
+- a declaration that a tenant, a date, a revocation, a condition that the
+  request states as false, or a scope of other assets rules out
+- an extra scope of a grant or an assignment whose stated scope already covers
+  the asset, and of a delegation that has a scope
+- a target that can only be the queried record itself, such as a permission on
+  another asset in a query for one asset
+- a declaration that leads to no asset, such as a group without a grant
+
+The same loading and the same rule apply to every query over named snapshots:
+this one, [FR-269](./FR-269-field-lineage.md), the approved records of
+[FR-270](./FR-270-entitlement-snapshots.md) and those of
+[FR-279](./FR-279-policy-questions-beside-configured-access.md).
+
 ## Outputs
 
 The public evaluator and `quoin effective-access --request <file> --module <root>`
@@ -142,6 +198,10 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-7 | The CLI loads a named local module corpus, returns the evaluator's JSON report, and emits no report for an invalid request. | Test |
 | FR-268-AC-8 | Alternative, qualified scope and approval paths retain their original occurrences. An unqualified approval reference, identical resolved approval participants or an unproven scope leaves the path unknown. | Test |
 | FR-268-AC-9 | Multiple recipients or conferred permissions on a grant, or multiple resource targets, a legacy resource field or a malformed verb on a typed permission, make the corresponding candidates unknown. | Test |
+| FR-268-AC-10 | A request that leaves out the repository of a granted permission, of a role, of a recipient, of a group's member or of a permission's asset gives `absence` unknown, status partial, and a `missing_member` gap for the repository beside the located `dangling_target`. This holds in both query directions, and when the declaring record would only be reached through the target. | Test |
+| FR-268-AC-11 | A reference to an unnamed repository leaves the answer complete when the query does not follow it, when its declaration is out of tenant, out of date, revoked, on a false condition or scoped to other assets, when the asset is in scope without it, or when it leads to no asset. | Test |
+| FR-268-AC-12 | A record file cut off at any point before the end of its frontmatter, an empty one, and one that is unreadable or has no `id` give `absence` unknown and a `partial_source` gap that names the file. A grant that another record allows is then unknown and not allowed. A README without frontmatter changes nothing. | Test |
+| FR-268-AC-13 | A folder that cannot be listed, and a link that leads out of the snapshot root, are `partial_source` gaps that name the path. A link inside the root is none. | Test |
 
 ## Dependencies
 
@@ -150,3 +210,10 @@ producer-supplied evidence carried by a witness.
 - [Governed access declarations](ix://agent-ix/spec-objects-governance/FR-012)
 - [Governance assignment and validity](ix://agent-ix/spec-objects-governance/FR-004)
 - [Tenant resources](ix://agent-ix/spec-objects-security/FR-044) and [permissions](ix://agent-ix/spec-objects-security/FR-045)
+
+> **CR note (PLAT-2558, 2026-12-22):** A repository left out of the request and a
+> record file cut off inside its frontmatter both counted as fully read: the
+> report said `absence: deny`, `status: complete` and no gaps, and a cut deny
+> grant left `allow`. Quire leaves both to its caller. Its path query passes over
+> a reference to a member outside the request (FR-103), and its loader reports a
+> file without frontmatter without lowering the coverage.
