@@ -33,7 +33,7 @@ relationships:
 When a person runs `quoin evidence monitor`, Quoin SHALL read numbered events
 from a live stream or a file, run `fsl monitor` once on each window that may be
 run, and record one monitoring session: a run entry, and beside it the
-`monitoring-session-result/v1` document of spec-objects-security
+`monitoring-session-result/v2` document of spec-objects-security
 [FR-061](ix://agent-ix/spec-objects-security/FR-061).
 
 [FR-277](./FR-277-fsl-monitor-run-evidence.md) records one finished log that a
@@ -160,7 +160,8 @@ about. The function of that requirement reads them; Quoin reads no FSL.
   The clause and the digests of the rule file and of the request are the **version** of
   the rule. It may change within a suite, also with a new clause name, and a person
   states the change.
-- `--replaces-rule` puts the statement into the run of the session. A statement
+- `--replaces-rule` puts the statement into the member `replaces_rule` of the document,
+  as sorted `sha256:` digests. A statement
   **covers** an earlier session when each digest of that session is either the digest
   of the same file in the later session or one that the later session says it replaces.
 - A statement speaks only for sessions before it. When an old version comes back, that
@@ -269,8 +270,8 @@ clean sessions later the criterion would look healthy.
   and write and remove a file in each. The name of that file does not end in `.json`.
 - When a window is violated, the command SHALL first store the session as it stands,
   and print the line about the window after that. The record is an ordinary pair with
-  its own timestamp and the outcome `violation`, and `session_unfinished` is `true` in
-  its run.
+  its own timestamp and the outcome `violation`, and `ended` is `false` in its
+  document.
 - The pair SHALL be the one of a session with the same `--from` that was asked to end
   at the last window close judged so far: `period.end` is the time of that close, or
   `--from` when that is later, there is no `stream_cut` for the end, and the digest and
@@ -278,6 +279,10 @@ clean sessions later the criterion would look healthy.
 - At a further violation, and at the end of the session, the command SHALL write the new
   pair first and then remove the one before it. It SHALL remove no other file. A removal
   that fails is tried again at the next window close and at the end.
+- When an earlier pair of the session is still there at its end, the command SHALL name
+  both timestamps: on stdout, and with `--json` in a warning on stderr. The earlier pair
+  is no session of its own. The last one holds every violation of it, the audit shows a
+  violation for each, and one attestation that lists the files of both closes both.
 - A removal SHALL take the document first and then the run, and SHALL sync the directory
   after each.
 - When the store does not take the pair, the line SHALL end with `not stored` and the
@@ -356,26 +361,9 @@ that still waits. A limit never leads to a `pass` or a `nothing_observed`.
 - The entry SHALL carry the criterion id as its one trace id, and in `config` the
   members `session_outcome` and `session_digest`, the SHA-256 digest of the
   document's stored bytes.
-- When Quoin read the events itself, `config` SHALL also have
-  `session_events_digest` and `session_events_lines` (see Which events a session
-  judged), and these:
-
-| Member | Value | Present |
-| --- | --- | --- |
-| `session_first_event`, `session_last_close` | The first number of the session, as FR-061 defines it, and the number of the last window close received | With a window close |
-| `session_opened`, `session_closed` | `window.opened` of the first window close and `time` of the last | With a window close |
-| `session_watched`, `session_unclassified` | The numbers of What the rule had to check | Always |
-| `session_first_watched`, `session_last_watched` | The earliest and the latest time of a watched event | With a watched event |
-| `session_replaces_rule` | The digests that the rule replaces, sorted, with a space between them | When stated |
-| `session_unfinished` | `true` | On the record of a session that has not ended |
-
-- A run has every member of this table that applies, or none of them. A run without
-  them, as `quoin evidence record` writes it from a document alone, cannot show what it
-  followed or what it watched. Its `pass` supports nothing, and its violation counts in
-  full.
-- `quoin evidence record` SHALL take the members, the digest and the number of lines
-  with `--session-events`, as the JSON object that the command prints when it could not
-  store the session.
+- The run SHALL hold nothing else about the session. What a session followed, what its
+  rule had to check and which criterion it was recorded for are in the document, so that
+  one edit of one file cannot change them without a trace.
 - The `schemaVersion` of the run SHALL be 2. Every other run keeps 1, and a
   reader SHALL refuse a session with 1 and any other run with 2. See Older
   versions of Quoin.
@@ -388,20 +376,24 @@ that still waits. A limit never leads to a `pass` or a `nothing_observed`.
   FR-032-AC-25. Two sessions with a violation are two failures, also when both
   break the rule in the same way.
 
-### Which events a session judged
+### What the document says of the events
 
-The result document holds counts, times and event numbers. Two streams that differ
-only in other members, such as an actor, a category or a provider, can give the same
-document. The run therefore says which lines were judged:
+The counts and times of a session can be the same for two streams that differ in other
+members, such as an actor, a category or a provider. Version 2 of the document therefore
+also says which lines were judged, where the session stands among the others of its
+suite, and what the rule had to check. FR-061 defines each member; `record` is
+`numbered-monitor-event/v1` or `numbered-sink-event/v1`, and `faults` is always empty.
 
-- `session_events_digest` is the SHA-256 digest of the lines that the session took,
-  in their order, each followed by one line feed, as 64 lower-case hexadecimal
-  digits. `session_events_lines` is the number of those lines as a decimal number.
+- `lines` SHALL have the number of the lines that the session took, and the SHA-256
+  digest of them in their order, each followed by one line feed.
 - The session SHALL take every line that it receives until it ends, also a line that
   it refuses, a repeated event and the window close that ends it. A line after its
   end is not taken. With `--join`, the lines up to and including the window close
-  after which the session begins are not taken. Such a run does not yet say where it
-  begins, so a reader that has an earlier part of the stream may be unable to match it.
+  after which the session begins are not taken.
+- `span` SHALL have the first number of the session and the number of the last window
+  close received, when the first window opened and when the last one closed. So a reader
+  that has the whole stream finds the lines of a session that joined a running stream:
+  they begin after the window close whose number is one below the first one.
 - Only a line feed ends a line. A carriage return before it belongs to the line and is
   in the digest.
 - A last line without a line feed counts as if it had one when the input ends there.
@@ -416,62 +408,64 @@ document. The run therefore says which lines were judged:
   content of such lines have the same digest. Such a session always has the reason
   `event_refused`.
 - An input that broke off with a read error counts as an empty line there.
-- The digest and the number SHALL come from the session rules (FR-280-CON-1), so
-  that whoever replays events through them gets both from the same code.
-- `quoin evidence record` of a session document has no events. The run that it
-  writes SHALL have neither member, and nothing else in it SHALL differ. Recording
-  the document of a stored session again changes nothing, also when the stored run
-  has both members.
-- A record of another adapter that states the two values SHALL be refused.
-- A reader SHALL give both values with the session and SHALL accept a run without
-  them. It SHALL NOT accept a run with only one of them, or with one that does not
-  have the form above. Each window close and each event of a window that was seen is a
-  line of its own. A reader SHALL therefore NOT accept a number of lines below the sum
-  of `windows` and `events.seen` in the document, and the store SHALL refuse to write
-  one. These two members change no outcome, no state of a suite and no
-  finding of a session that is accepted.
+- Every member SHALL come from the session rules (FR-280-CON-1), so that whoever
+  replays events through them gets the same document from the same code.
 
 The digest is no secret and does not hide the events: whoever knows all of a stream
 but one name can test a name against it.
+
+**Version 1 of the document** names no criterion and none of these members. Quoin writes
+version 2 only, and SHALL read a stored document of version 1:
+
+- its `pass` supports nothing, because nothing says what it followed or watched;
+- its violation counts in full;
+- it says no numbers, so the first session of version 2 after it is behind a hole, and the
+  next one that follows makes that good;
+- which criterion it counts for is stated under The state of a suite.
+
+**A session over readings.** Version 2 reserves `numbered-reading-event/v1` as a `record`.
+Until Quoin reads that event, a reader SHALL refuse a document with it. Its readings would
+count as events that the rule is about.
 
 ### Storing and reading back
 
 - Run and document SHALL be written as one pair. The document SHALL be written
   first, so that a crash between the two leaves the case that stops the audit.
 - When the store refuses the write, the command SHALL say that nothing was
-  recorded and print the document and the command that records it, with
-  `--session-events`, so that nothing is lost.
+  recorded and print the document and the command that records it, so that nothing is
+  lost.
 - `quoin evidence record --adapter fsl-monitor-session` with a session document, its
-  suite, criterion, timestamp and `--session-events` SHALL write the same pair. Without
-  `--session-events` the run has no member about the events. It SHALL complete a pair of
-  which only the document exists, when that has the same bytes. The refusal of a
-  document without its run SHALL name this command and the timestamp to give, and SHALL
-  say that the members about the events are lost and that the events, when they were
-  saved, can be judged again with `--input`.
+  suite, criterion and timestamp SHALL write the same pair. It keeps the bytes of a
+  stored document and adds no member to one. It SHALL refuse another criterion in
+  `--discharges` than the document names. It SHALL complete a pair of which only the
+  document exists, when that has the same bytes. The refusal of a document without its
+  run SHALL name this command and the timestamp to give.
 - A reader SHALL accept a session only when run and document can be read, the
   document has no repeated member, is valid under its schema, keeps the rules
   that FR-061 says a schema does not enforce, has the digest in the entry, and
-  gives exactly the stored entry when the entry is made again from it and from
-  the members about the events, where the entry has them.
+  gives exactly the stored entry when the entry is made again from it.
+- A reader SHALL NOT accept a session whose run names another criterion than its
+  document. The error names both ids, and the session holds back both criteria.
 - A reader SHALL refuse a document that no session gives: more events seen than stated,
   more violations than windows, gaps that overlap or are not in order, and a
   `covered_until` after `period.start` without a window.
-- A reader SHALL refuse a run whose members contradict each other or the document, and
+- A reader SHALL refuse a document of version 2 whose members contradict each other, and
   the store SHALL refuse to write one:
-  - the first event, the last close and the two times are there exactly when `windows`
-    is not 0, and the first event is not above the last close;
-  - for `pass` and `nothing_observed`, the numbers from the first event to the last close
-    are as many as `events.seen` and `windows` together, the first window opened no later
-    than the last one closed and no later than `period.start`, and the last one closed no
-    earlier than `period.end`. Other outcomes can break each of these;
-  - neither `session_watched` nor `session_unclassified` is above `subjects.seen`;
-  - the two times of watched events are there exactly when there is one, and the first is
+  - `span` is there exactly when `windows` is not 0, and its first number is not above its
+    last;
+  - for `pass` and `nothing_observed`, the numbers of `span` are as many as `events.seen`
+    and `windows` together, and its times reach over the `period`. Other outcomes can
+    break each of these;
+  - neither number of `watched` is above `subjects.seen`;
+  - the two times of `watched` are there exactly when its count is not 0, and the first is
     not after the last;
-  - each listed violation lies between the first event and the last close;
-  - `session_unfinished` goes only with the outcome `violation`.
+  - each listed violation lies in `span`;
+  - `lines.count` is not below `events.seen` and `windows` together;
+  - `replaces_rule` is in alphabetical order;
+  - `ended` is `false` only with the outcome `violation`.
 - A session recorded a **violation** when its document or its entry says so. Changing
-  the document therefore hides nothing. Changing the criterion in the run moves the
-  violation to that criterion.
+  the document therefore hides nothing. Neither does changing the criterion in one of the
+  two files: the session then counts for every criterion of its suite.
 - A damaged session SHALL never look better than a sound one. When a run or a
   document is not accepted, the report SHALL name the suite, the timestamp and
   what is wrong, and:
@@ -481,7 +475,12 @@ but one name can test a name against it.
 - A session that names a criterion which no requirement states SHALL stop
   `quoin evidence audit` and `quoin matrix`. The message names the suite, the
   timestamp and the id. Otherwise a violation would vanish with a criterion that
-  was renamed or removed, or with a changed id in the run.
+  was renamed or removed, or with a changed id. An id in a document that is not valid
+  stops nothing, and holds a criterion back when it names one.
+- After a criterion was renamed, its old sessions name an id that nobody states. An edit of
+  the run does not help, because the document names the old id too. A person keeps the
+  id, or judges the saved events again with `--input` for the new one in a new suite, and
+  removes the old sessions in a commit with their binding.
 - A run that cannot be read counts as a session when its suite holds a session,
   or when a document lies beside it that is a session document or cannot be read.
   Any other unreadable run is treated as before (FR-030-AC-29).
@@ -493,8 +492,8 @@ but one name can test a name against it.
   follows another one, and what was lost between two of them, can be read only from the
   sessions themselves.
 - A merge of branches can put sessions about two criteria or two subjects into one suite.
-  A person leaves that state by recording the pairs that do not belong there in a suite
-  of their own with `--session-events`, and by removing the merged copies in a commit,
+  A person leaves that state by recording the documents that do not belong there in a suite
+  of their own with `quoin evidence record`, and by removing the merged copies in a commit,
   with the binding of their criterion to the suite in `bindings.json`. A violation among
   them is open in its new suite and needs a new signature. While the binding stays, the
   criterion has the finding `stale-evidence` (see The state of a suite).
@@ -512,9 +511,18 @@ any more, also when an ordinary run took the place of the sessions. A session ma
 the binding when a symbol in it begins with `fsl-monitor-session:`. Only a person
 takes such a binding out of `bindings.json`.
 
-The state is asked for one criterion and one suite. The sessions that name the criterion
-count, and those whose criterion nobody can read. A session about another criterion does
-not.
+The state is asked for one criterion and one suite. A session names a criterion when its
+run or its document does. These sessions of the suite count:
+
+| Session | Counts for |
+| --- | --- |
+| Accepted, with a document of version 2 | The criterion that it names |
+| Accepted, version 1, a `pass` | The criterion that its run names |
+| Accepted, version 1, any other outcome | Every criterion of the suite |
+| Not accepted, whatever is wrong with it | Every criterion of the suite |
+
+In the last two rows nothing confirms the criterion of the run, so a changed id would
+otherwise free the first criterion from a violation. A `pass` of version 1 hides nothing.
 
 **What was lost between two sessions.** The source numbers its events without a break, so
 a number that no session received shows a loss. For two sessions with a window close:
@@ -532,6 +540,8 @@ a number that no session received shows a loss. For two sessions with a window c
 - S is **behind a hole** when it is no beginning and follows no session. The hole reaches
   from the last close before S opened to that opening, and holds the numbers between them.
   When no number is missing there, the source began to number again.
+
+A source that nobody can tell counts as another source.
 
 The first of these that applies to a session is its fault. The **version** and the
 subject in force are those of the newest session by timestamp whose document can be read.
@@ -687,7 +697,6 @@ close it, and neither does time.
 | `obligation` | The criterion. |
 | `suite`, `timestamp` | The key of the record. |
 | `session` | The result document, unchanged. Absent when it is not accepted. |
-| `events` | What the run states about the events of the session. Absent when the session is not accepted or its run states nothing. |
 | `violation` | Only for a session that recorded one: `state` (`open` or `closed`), and for a closed one `closed_by`, `closed_at`, `record` and `notes`. |
 | `error` | Why the session is not accepted, and why each attestation that lists it does not close it, one line for each. Absent otherwise. |
 
@@ -700,6 +709,12 @@ close it, and neither does time.
   of `quoin evidence monitor --json` has the same form.
 - The text report SHALL show the same under each criterion and suite, also when the
   criterion is healthy.
+- `quoin matrix` SHALL name the clause and both digests of each version of the rule in
+  every suite of sessions, below its table and in the member `monitoring_rules`
+  ([FR-115](./FR-115-evidence-backed-test-matrix.md)), and the in-toto export those of each
+  suite that a passed obligation rests on
+  ([FR-185](./FR-185-in-toto-test-result-export.md)). Two suites are not compared, so a
+  reader sees here that a second suite has a weaker rule.
 - The first line of the text report SHALL NOT say that there is nothing to report when the
   monitoring of a healthy criterion lost something or had a violation. It says of how many
   criteria that is so, and in a sentence of its own for how many the source only paused.
@@ -717,13 +732,13 @@ close it, and neither does time.
 | --- | --- |
 | `pass` with a watched event | `held in every window of this session` |
 | `pass` without one | `complete, but the rule had nothing to check: 0 of <n> subject events have a category that it watches` |
-| `pass` of a run without the members | `complete, but recorded by hand, so nothing says what it followed or watched` |
+| `pass` of version 1 | `complete, but a document of version 1 does not say what the session followed or watched` |
 | `nothing_observed` | `nothing observed that the rule is about` |
 | `incomplete` | `incomplete: <reasons>` |
-| `violation` | `violation, open` or `violation, closed by <signer> on <date>`, and for an unfinished record `the session did not end, or is still running` |
+| `violation` | `violation, open` or `violation, closed by <signer> on <date>`, and for one that had not ended `the session did not end, is still running, or was recorded again at its end` |
 
-- The wording is the same for both records. The document does not name its record,
-  so the audit cannot choose words by it.
+- The wording is the same for both records. The line of a session of version 1 also says
+  that its document names no criterion.
 - When a suite of sessions keeps the criterion from being healthy and the
   criterion is bound by any suite, the first of these that applies over all its
   suites of sessions and all its bindings to one SHALL decide its finding, before
@@ -769,8 +784,10 @@ close it, and neither does time.
 - A rule under another `identity` or in another suite. Each suite is judged by itself.
 - A session that was copied from the store of another project, and a session of another
   release of the monitored system.
-- Members about the events that were changed by hand to other values that fit the
-  document, among them a statement of `--replaces-rule`.
+- A document that was changed by hand to other values that agree with each other, when
+  its digest in the run, and where needed its criterion there, were changed with it. The
+  history of the repository shows it. A replay of the events shows other lines, numbers
+  or counts.
 - A `watches` line that does not say what the clause checks, and a valid category that is
   the wrong one for an item.
 - A source that begins to number again and happens to go on where a session ended, and two
@@ -781,24 +798,17 @@ close it, and neither does time.
   such a commit deserves a review. The history of the repository shows it. When no
   session stays, it is noticed only while the criterion is bound to the suite by a
   session, so not when none ever passed or when the binding was removed too.
-- A run that cannot be read, in a suite about two criteria, when nothing else in
-  the store names its criterion: no other session and no binding. The damage then
-  counts only for the criteria that the other sessions name.
+- The criterion of a session of version 1 whose run cannot be read, when no other
+  session and no binding of the suite names it. The damage then counts only for the
+  criteria that the other sessions name.
 - A session whose run cannot be read and whose document is missing, in a suite
   without another session, when no session bound the criterion to the suite. The
   history of the repository shows it.
 - A stop of the monitoring. The last `pass` stays, and `covered until` shows how
   far it reaches.
-- A changed criterion id in the run of a session, when the new id is one that
-  another requirement states and the first criterion has no binding to the suite,
-  or another session in the suite still names it. This holds for a violation too: it is
-  then open for the other criterion alone. The document does not name the
-  criterion. The history of the repository shows the change.
-- A `session_events_digest` that was changed to another value of the same form, a
-  `session_events_lines` that was changed to another number that the document does not
-  rule out, or both members removed. The store does not hold the events. A
-  replay of the events shows the first two, and the history of the repository shows
-  all three.
+- A changed criterion id in the run of a session of version 1, when the suite has no other
+  session and no binding that names the first criterion. Nothing in the store names it
+  then. The history of the repository shows the change.
 - The losses that FR-061 lists, and for writes to data sinks those that FR-063
   lists.
 - A criterion that is not the one the rule checks. Quoin refuses a criterion that
@@ -851,7 +861,7 @@ so:
 | FR-280-AC-14 | Each summary category maps to the verdict in the table. A nonzero `refused`, a wrong `records` count, an exit status that does not fit the category, a second summary and a monitor that cannot start are each `monitor_failed`, and no text of the monitor is shown. | Test |
 | FR-280-AC-15 | `--join` counts nothing before the first close received. Without it, the first event received begins the session. | Test |
 | FR-280-AC-16 | Of a pass, an incomplete session and a violation, each of these makes the criterion unhealthy and is named with suite, timestamp and error, also when another suite passes and when a later session is a `pass`: a document that is missing, changed in any one member, invalid, or repeats a member, or that breaks one FR-061 reader rule; a run that cannot be read; and an entry of which the outcome, the symbol or the digest was changed. An entry of a violation that was changed to `pass` or `skip` is still an open violation. An unreadable run beside a session document stops the audit when no other session is in the suite. | Test |
-| FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. The command that it prints writes the pair that it would have written, byte for byte; without `--session-events` the pair has no member about the events (FR-280-AC-43). A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp and says that the members about the events are lost, and that command completes the pair. | Test |
+| FR-280-AC-17 | When the store refuses the write, nothing is stored, the command exits nonzero and prints the document. The command that it prints writes the pair that it would have written, byte for byte. A document that breaks a reader rule, or a tool version other than its `fsl_version`, is refused. A crash after the first file leaves the document alone: the audit and the matrix stop, the refusal names the repair command and the timestamp, and that command completes the pair. | Test |
 | FR-280-AC-18 | After a violation, a later `pass` of the same suite binds the criterion, and the violation is still open: the criterion is not `healthy`, the matrix shows `stale`, and the finding names the session with the violation. A later pass in another suite changes none of this. The mocks of each bound suite are inspected (`quoin evidence inspect-mocks`), so nothing else keeps the criterion from being healthy. | Test |
 | FR-280-AC-19 | A signed closing attestation closes exactly the sessions whose files it lists. The audit then shows who closed it, when and why. With the mocks of each bound suite inspected (`quoin evidence inspect-mocks`), the criterion is `healthy` again only with a `pass` of that suite whose period ends after that of the violation. With no later session, with a `pass` of an earlier or the same period, and with a `pass` in another suite only, it is not: the finding says that no later period has passed, and the matrix shows `suspect`. | Test |
 | FR-280-AC-20 | A violation stays open when the attestation is unsigned, has a signer who is not admitted, lists only the run although the document exists, lists any file that is no session file, has a failing finding, has no question or an empty note, names another criterion, when a listed file changed after it, when no verifier is supplied, when the checkout is a shallow clone, and, for a reader that cannot notice the removal and stop on it, after the attestation itself was removed. The report gives the reason when the attestation is there, and for a shallow clone names `git fetch --unshallow` and `fetch-depth: 0`. When several attestations list the violation, it gives the reason of each, so an older one with a fault does not hide what keeps the correct one from closing. A waiver leaves it open. A violation without its document is closed by an attestation that lists the run alone when the document was already missing in the commit that introduced the attestation, and stays open when it was removed later. | Test |
@@ -875,34 +885,37 @@ so:
 | FR-280-AC-38 | After a sink-write session with a violation, `quoin evidence audit --json` lists it as open under the criterion of `--discharges`, with the name of the declared rule in `rule.identity`, and the matrix does not show the criterion as passed. | Test |
 | FR-280-AC-39 | `--record access` gives the same document as a command without `--record`, for a complete stream and for a violation. | Test |
 | FR-280-AC-40 | With `fsl monitor`, a request whose clause names other kinds than its rule file gives `incomplete` with `monitor_failed`, for a stream that breaks the rule and for one that does not. | Integration |
-| FR-280-AC-41 | Two streams that give a byte-identical result document, and differ in an actor, a sink category, a provider or a time inside a window, give different digests. The same lines give the same digest and number from stdin and from a file, with and without a line feed after the last one, and for a file the digest is the SHA-256 of its lines up to the window close that ended the session, also when its lines end with CR LF. A line that has not ended when a signal stops the session is not taken. A refused line, an empty line and a repeated event change digest and number. A line after the end of the session, a line over the limit of lines and, with `--join`, a line before the session begins change neither. | Test |
+| FR-280-AC-41 | Two streams that give the same result apart from `lines`, and differ in an actor, a sink category, a provider or a time inside a window, give different digests. The same lines give the same digest and number from stdin and from a file, with and without a line feed after the last one, and for a file the digest is the SHA-256 of its lines up to the window close that ended the session, also when its lines end with CR LF. A line that has not ended when a signal stops the session is not taken. A refused line, an empty line and a repeated event change digest and number. A line after the end of the session, a line over the limit of lines and, with `--join`, a line before the session begins change neither. For a session that joined a stream inside its second of three windows, a reader with the whole stream gets the digest from the lines with the numbers of `span`. | Test |
 | FR-280-AC-42 | A line over the length limit gives the same digest whether the reader skipped it or handed it over, and another one than the stream without it, with an empty line in its place and with a line at the limit in its place. | Test |
-| FR-280-AC-43 | The run that `quoin evidence monitor` writes has both members, and a reader gives them as a digest and a number. A run that `quoin evidence record` writes without `--session-events` has neither and is accepted. Recording the document of a stored session again leaves its run as it is. A record of another adapter that states the two values is refused, and nothing is stored. | Test |
-| FR-280-AC-44 | A run with only one of the two members, with a digest of another length, in upper case or with another character, or with a number that is empty, signed, has a leading zero, a fraction or another character, or is over 2^53 - 1, is not accepted. Neither is one with fewer lines than the window closes and seen events of the document, and the store does not write it. The error names the member and quotes no value. Two accepted runs that differ in these two members alone give the same audit, matrix and binding. | Test |
-| FR-280-AC-45 | With `fsl monitor`, two streams of sink writes with the same verdicts that differ in one provider are recorded with byte-identical documents and different digests. | Integration |
-| FR-280-AC-46 | For every example stream, with an event repeated and with `--join` too, the run has the members of The run entry, and the first event, the last close, the two times, the watched and unclassified events and the times of the first and last watched one are those worked out from the lines. For each `pass` the numbers from the first event to the last close are as many as the events and window closes. | Test |
-| FR-280-AC-47 | A run that breaks one of the rules about its members under Storing and reading back is not accepted, the error names the member and quotes no value, and `quoin evidence record` with such a `--session-events` stores nothing. Every run that a session can give is accepted, for streams with lost, refused, repeated and conflicting lines, closes that go back in time and a violation in any window. | Test |
+| FR-280-AC-43 | The command writes `monitoring-session-result/v2`, with every member of it. Its run has in `config` the outcome and the digest of the document and nothing else. Recording the document of a stored session again leaves both files as they are. A stored document of version 1 is recorded and read with its bytes. | Test |
+| FR-280-AC-44 | A run with any further member in `config` is not accepted, and neither is a document with a digest or a number of lines of another form or with fewer lines than its window closes and seen events. The store does not write such a document. The error names the member and quotes no value. Two accepted sessions that differ in `lines` alone give the same state, matrix and binding. | Test |
+| FR-280-AC-45 | With `fsl monitor`, two streams of sink writes with the same verdicts that differ in one provider are recorded with documents that differ in `lines.digest` alone. | Integration |
+| FR-280-AC-46 | For every example stream, with an event repeated and with `--join` too, `span`, `watched` and `lines` of the document are those worked out from the lines. For each `pass` the numbers from the first event to the last close are as many as the events and window closes. | Test |
+| FR-280-AC-47 | A document of version 2 that breaks one of the rules about its members under Storing and reading back is not accepted, the error names the member and quotes no value, and `quoin evidence record` stores nothing of it. Every document that a session can give is accepted, for streams with lost, refused, repeated and conflicting lines, closes that go back in time and a violation in any window. | Test |
 | FR-280-AC-48 | An access is watched when its category is one that the `watches` line lists, and a write when it has at least one of the categories of every line. With `any category` each subject event is watched. An audit, a window close, a write of another kind and an event in no range count for nothing. An access with an empty category is unclassified. | Test |
 | FR-280-AC-49 | A session whose events are complete and of which none is watched has a document with the outcome `pass`, an entry `skip`, no binding and exit 1. Its text says that the rule had nothing to check and nowhere that it held. The criterion is not `healthy` until a session with a watched event follows. A stream of accesses to health data, and a covered write with health data, each support the criterion. | Test |
 | FR-280-AC-50 | A rule file without a `watches` line for the clause, with a damaged one, or with a line for another clause only is refused before the first event, and the store is unchanged. For the unchanged access rule of spec-objects-security 0.30.0 the message asks for a later version of the module. For a copy of it with another category it shows the line to add and does not name an update. For a generated rule it names `quoin evidence monitor-rule` and shows the line to add. A damaged line is shown with the request to correct it. | Test |
 | FR-280-AC-51 | After a session over the events 1 to 9, one over 500 to 502 that holds leaves the criterion not `healthy`, and the finding names the events 10 to 499 and the time between them. A session over 10 to 12 in its place leaves it `healthy`. After the hole, the next session that follows makes it `healthy` again, and the hole stays in the report. Recording the missing part from a file fills it. | Test |
-| FR-280-AC-52 | The function gives the fault worked by hand for named sequences: a pause, an overlap, a source that numbers again, two monitors that begin at the first event, a file judged twice, an older file recorded later, a session without a window close with and without events, a session recorded by hand, a closed violation before a hole, and a session of another subject. | Test |
+| FR-280-AC-52 | The function gives the fault worked by hand for named sequences: a pause, an overlap, a source that numbers again, two monitors that begin at the first event, a file judged twice, an older file recorded later, a session without a window close with and without events, a session of version 1, a closed violation before a hole, and a session of another subject. | Test |
 | FR-280-AC-53 | A suite with sessions under two versions of the rule is not good until a later session states the older one, by the digest of the rule file, or of the request when only that changed. A version that comes back needs its own statement. A statement by a session before the last one under the old rule does not cover that one. | Test |
-| FR-280-AC-54 | `--replaces-rule` takes a digest with or without `sha256:`, several times, and refuses any other text before the first event. For a rule that changed without it, the command prints both versions and the options to give, and records the session. A digest that no session of the suite had gives a note. | Test |
+| FR-280-AC-54 | `--replaces-rule` takes a digest with or without `sha256:`, several times, and refuses any other text before the first event. For a rule that changed without it, the command prints both versions and the options to give, and records the session. A digest that no session of the suite had gives a note. When rule file and request both changed, it prints both options, a session with one of them is not enough, and a session with both is. | Test |
 | FR-280-AC-55 | A violation that a monitor finds under a rule that another monitor has already replaced is stored, and the criterion is not `healthy`. | Test |
 | FR-280-AC-56 | After a session with another clause that supports the criterion, the binding of the criterion to the suite has the symbol of that session alone. | Test |
 | FR-280-AC-57 | The function gives the claim worked by hand for named stores and periods: before, after, over, inside and at the edge of a hole; a hole of numbers alone; a pause; a period before the first session; a gap inside a session; a session that covers nothing although windows were closed; one with a conflicting event; nothing to check; watched events outside the period; two versions of the rule, stated and not; a closed and an open violation; and no session. An empty or reversed period is refused. | Test |
 | FR-280-AC-58 | Over random stores, no period that touches a hole is held or covered, a claim for a period is never better than that for a period inside it, except that covered can become held, the answers do not depend on the order in which the sessions are listed, and a newest session that does not support the criterion leaves it not `healthy`. From every state without a damaged session and with one subject, closing the violations and two sessions that follow each other and state every version make the state good. | Test |
 | FR-280-AC-59 | A session that is killed after its line about a violation leaves a pair that a reader accepts. After two further sessions that hold and follow each other the criterion is not `healthy`, and the audit names the violation and says that the session did not end or is still running. | Test |
-| FR-280-AC-60 | The record of a session that has not ended is, apart from its timestamp and `session_unfinished`, the pair that a session over the same lines gives with the same `--from` and `--to` at the last judged close. | Test |
-| FR-280-AC-61 | After a session with two violated windows only its last pair is in the store, and the files of other sessions are unchanged. For a store that fails after any number of operations, the store holds after each step a session with every violation whose line does not say `not stored`, and never a document without a run after a removal. A removal that failed is done at a later window close or at the end. | Test |
+| FR-280-AC-60 | The record of a session that has not ended is, apart from its timestamp and `ended`, the pair that a session over the same lines gives with the same `--from` and `--to` at the last judged close. | Test |
+| FR-280-AC-61 | After a session with two violated windows only its last pair is in the store, and the files of other sessions are unchanged. For a store that fails after any number of operations, the store holds after each step a session with every violation whose line does not say `not stored`, and never a document without a run after a removal. A removal that failed is done at a later window close or at the end. When it still fails there, the text and, with `--json`, a warning name the timestamps of both records. | Test |
 | FR-280-AC-62 | When the store cannot be written while a window is violated, the line says `not stored` with the reason, and after a later window close that could be stored the command prints `stored: window close N`. While another command holds the store, the line comes after at most 2 seconds and a tolerance for the host. | Test |
 | FR-280-AC-63 | A store in which no file can be written is refused before an event is read. After a refusal under Before the first event no directory was made. A file that such a trial left behind is read as no session. | Test |
 | FR-280-AC-64 | The audit shows a healed hole, a pause and a stated change of the rule in text and in `monitoringSeries` of a healthy criterion. Its first line does not say that there is nothing to report when something was lost, and has another sentence for a pause. | Test |
 | FR-280-AC-65 | The summary of a session behind a hole names the hole, and `--json` has it in `series`. | Test |
-| FR-280-AC-66 | For a criterion with two suites under two rules, the audit shows the clause and both digests of each, and the summary of the monitor shows those of its rule. | Test |
-| FR-280-AC-67 | Each of the four documents that no session gives is refused, with the member and the rule. | Test |
+| FR-280-AC-66 | For a criterion with two suites under two rules, the audit shows the clause and both digests of each, and the summary of the monitor shows those of its rule. The matrix and the export do so too (FR-115-AC-34, FR-185-AC-19). | Test |
+| FR-280-AC-67 | Each of the four documents that no session gives is refused in both versions, with the member and the rule. | Test |
 | FR-280-AC-68 | An event in no range leaves the window that closes after it uncovered. An event that is repeated with another spelling of its time is a `sequence_conflict`. A window over the limit of events gives `verdict_undecided` beside every other reason. | Test |
+| FR-280-AC-69 | A session whose run names another criterion than its document is not accepted. The error names both ids, and neither criterion is healthy. After a pass and a violation, a changed id of the violation in the run alone leaves the first criterion not healthy, also with two later passes. | Test |
+| FR-280-AC-70 | A violation, an incomplete session and a session that observed nothing count for every criterion of the suite when their document is of version 1, and any session does when its document is missing or not valid, or when its run cannot be read. A `pass` of version 1 counts for the criterion of its run alone and does not support it. In a suite with sessions of version 2 about two criteria, an open violation of the one does not hold back the other. | Test |
+| FR-280-AC-71 | A document whose `record` is `numbered-reading-event/v1` is not accepted and not recorded. `quoin evidence record` refuses a `--discharges` that differs from the criterion of the document, names both ids and leaves the store unchanged. | Test |
 
 ## Dependencies
 

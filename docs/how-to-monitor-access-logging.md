@@ -82,6 +82,12 @@ and records them. A second interrupt also stops the monitor. In a service manage
 allow time for this before the process is killed. A killed session keeps the
 violations that it stored, and records nothing else.
 
+A running session has at most one record in the store, and replaces it when it finds
+another violation. If it cannot remove the earlier one, it names both timestamps: on
+stdout, or with `--json` on stderr. These two records are one session, and the later one
+has everything. The audit shows a violation for each. To close them, list the files of
+both in one inspection.
+
 ## Read the result
 
 | Outcome | Meaning |
@@ -113,9 +119,15 @@ quoin evidence audit --engineering-assurance "$(command -v engineering-assurance
 ```
 
 The record holds counts, times and event numbers. It holds no person, no item and
-no other content of an event. The run also holds the SHA-256 digest of the
-lines that were judged, `session_events_digest`, and their number. If you keep the
-events, you can show with it that they are the ones that were judged.
+no other content of an event. The document also has the SHA-256 digest of the lines
+that were judged, `lines.digest`, and their number. If you keep the events, you can
+show with it that they are the ones that were judged. `span` has the first and the last
+number, so you find the lines of a session that joined a running stream too.
+
+Quoin notices when somebody changes the document, its digest in the run, or the
+criterion in one of the two files. It does not notice when all of them are changed
+together. The history of the repository shows that, so protect the branch and review
+changes under `spec/evidence/`.
 
 ## Keep the sessions together
 
@@ -154,7 +166,12 @@ and the criterion is not healthy until a session has it. While a monitor under t
 old rule still runs, keep the option on the sessions after it: each of its records
 has to be covered by a later one. A rule that comes back needs its own statement.
 
-A rule with another name, and another source, need another suite.
+A rule with another name, and another source, need another suite. Quoin does not compare
+two suites. The audit, `quoin matrix` and `quoin evidence export-test-result` name the
+clause and the digests of each, so look there whether a second suite has a weaker rule.
+
+Keep the id of a criterion that has sessions. Each session names it in its document, and
+the audit stops at an id that no requirement states.
 
 ## Close a violation
 
@@ -249,9 +266,18 @@ monitors it.
 
 The audit names a session whose files are missing or changed. Take both files back
 from the history of the repository. When only the run is missing, the audit prints
-the `quoin evidence record` command that completes the pair. What the run said about
-the events is lost then, so the session no longer supports the criterion. Record it
-again from the events with `--input` if you keep them.
+the `quoin evidence record` command that completes the pair.
+
+A damaged session counts for every criterion of its suite, because nothing confirms which
+one it is about. So does a violation in a document of version 1, which a build of Quoin
+before 0.54.0 wrote: that version does not name the criterion. A pass of version 1 is
+shown and supports nothing. Record it again from the events with `--input` if you keep
+them.
+
+A merge of two branches can put sessions about two criteria into one suite. Record the
+documents of one of them in a suite of their own with `quoin evidence record`. Then remove
+the copies in the first suite and the binding of that criterion to it in one commit. A
+violation among them is open in its new suite.
 
 When a session could not be stored at its end, it prints the document and a command
-that records it with everything.
+that records it.
