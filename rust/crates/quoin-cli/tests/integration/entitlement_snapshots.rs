@@ -932,6 +932,13 @@ impl CliFixture {
         cli.output().expect("run Quoin")
     }
 
+    fn add_export(&mut self, name: &str, snapshot: &Snapshot) {
+        let bytes = serde_json::to_vec(snapshot).expect("encode snapshot observation");
+        fs::write(self.scratch.path().join(name), bytes).expect("write export");
+        let exports = self.request["exports"].as_array_mut();
+        exports.expect("exports").push(json!(name));
+    }
+
     fn replace_head_export(&self, snapshot: &Snapshot) {
         let bytes = serde_json::to_vec(snapshot).expect("encode snapshot observation");
         fs::write(self.scratch.path().join("cloud-1200.json"), bytes).expect("replace head export");
@@ -1063,5 +1070,209 @@ fn cli_returns_offline_evidence_and_rejects_invalid_requests() {
     assert_eq!(
         serde_json::from_slice::<Value>(&schema.stdout).expect("CLI schema"),
         serde_json::from_str::<Value>(EXPORT_SCHEMA).expect("vendored schema")
+    );
+}
+
+/// `cloud-1200.json` with one allowed read, as another export.
+fn still_allowed(export_id: &str) -> Snapshot {
+    let mut export = fixture("cloud-1200.json");
+    export.export_id = export_id.to_owned();
+    export
+        .grants
+        .retain(|grant| grant.id == "cloud-direct-read");
+    export.grants.first_mut().expect("read grant").revoked_at = None;
+    export
+}
+
+/// The ways in which a request can leave an export out, with the refusal.
+fn exports_without_a_part() -> [(Snapshot, &'static str); 4] {
+    let mut unlisted = still_allowed("cloud-b-1200");
+    unlisted.source_authority = "cedar-cloud-b".to_owned();
+    let mut other_kind = still_allowed("cloud-as-database");
+    other_kind.source_kind = SourceKind::Database;
+    let mut directory = fixture("directory.json");
+    directory.source_authority = "cedar-directory-b".to_owned();
+    let mut tenant = still_allowed("cloud-birch");
+    tenant.tenant = "birch".to_owned();
+    [
+        (
+            unlisted,
+            "unlisted_entitlement_source: export cloud-b-1200 of cedar-cloud-b (cloud_iam)",
+        ),
+        (
+            other_kind,
+            "unlisted_entitlement_source: export cloud-as-database of cedar-cloud (database)",
+        ),
+        (
+            directory,
+            "omitted_entitlement_directory: export directory-0900 of cedar-directory-b (directory)",
+        ),
+        (
+            tenant,
+            "foreign_entitlement_export: export cloud-birch of cedar-cloud (cloud_iam) is of tenant birch",
+        ),
+    ]
+}
+
+#[test]
+#[trace("FR-270-AC-7", "FR-270-AC-8")]
+fn an_export_without_a_part_in_the_evaluation_is_refused() {
+    let setup = Setup::new();
+    let mut answers = Vec::new();
+    for (export, refusal) in exports_without_a_part() {
+        let mut history = history();
+        history.ingest(export).expect("valid export");
+        let answer = match setup.vendor(&history, AFTER, BEFORE, &sources()) {
+            Err(error) if error.to_string().starts_with(refusal) => continue,
+            Err(error) => error.to_string(),
+            Ok(report) => {
+                let mut changes = report.access_changes.iter();
+                let read = changes.find(|delta| delta.access.action == "read");
+                format!("a report with read {:?}", read.map(|delta| delta.change))
+            }
+        };
+        answers.push((refusal, answer));
+    }
+    assert!(
+        answers.is_empty(),
+        "{answers:#?}: exports without the expected refusal"
+    );
+}
+
+#[test]
+#[trace("FR-270-AC-7", "FR-270-AC-8")]
+fn cli_refuses_an_unlisted_export_that_still_allows_the_access() {
+    for (export, refusal) in exports_without_a_part() {
+        let mut cli = CliFixture::new();
+        cli.request["evaluation"]["as_of"] = json!(AFTER);
+        cli.request["known_at"] = json!(AFTER);
+        cli.add_export("left-out.json", &export);
+        let output = cli.run();
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "{refusal}");
+        assert!(!output.status.success(), "{refusal}");
+        assert!(message.contains(refusal), "{refusal}: {message}");
+    }
+
+    let mut cli = CliFixture::new();
+    cli.request["evaluation"]["as_of"] = json!(AFTER);
+    cli.request["known_at"] = json!(AFTER);
+    let [(export, _), ..] = exports_without_a_part();
+    cli.add_export("cloud-b.json", &export);
+    let named = cli.request["sources"].as_array_mut().expect("sources");
+    named.push(json!({ "source_authority": "cedar-cloud-b", "source_kind": "cloud_iam" }));
+    let output = cli.run();
+    let report: Value = serde_json::from_slice(&output.stdout).expect("report JSON");
+    let of_read = |member: &Value| {
+        let rows = member.as_array().expect("list").iter();
+        rows.filter(|row| row["access"]["action"] == "read")
+            .map(|row| row.get("kind").or(row.get("change")).cloned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        of_read(&report["current"]["findings"]),
+        [
+            Some(json!("widened_permission")),
+            Some(json!("missing_removal"))
+        ]
+    );
+    assert!(of_read(&report["access_changes"]).is_empty());
+}
+
+#[test]
+#[trace("FR-270-AC-6", "FR-270-AC-7")]
+fn cli_refuses_a_request_that_it_would_read_in_part() {
+    let source = json!({ "source_authority": "cedar-cloud", "source_kind": "cloud_iam" });
+    let member = json!({ "repo": "example/empty", "revision": "1", "coverage": "complete" });
+    for (pointer, name, value, refusal) in [
+        ("", "source", json!([]), "unknown field"),
+        ("/evaluation", "tenant", json!("cedar"), "unknown field"),
+        ("/evaluation/query", "asset", json!("x"), "unknown field"),
+        ("/previous", "sources", json!([]), "unknown field"),
+        ("/previous", "exports", json!([]), "unknown field"),
+        (
+            "/sources",
+            "-",
+            source,
+            "tenant, sources or knowledge cutoff",
+        ),
+        (
+            "/approved_members",
+            "-",
+            json!({ "snapshot": member }),
+            "invalid_snapshot: example/empty",
+        ),
+    ] {
+        let mut cli = CliFixture::new();
+        match cli.request.pointer_mut(pointer).expect("request member") {
+            Value::Array(list) => list.push(value),
+            parent => parent[name] = value,
+        }
+        let output = cli.run();
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{pointer} {name}");
+        assert_eq!(output.stdout, b"", "{pointer} {name}");
+        assert!(message.contains(refusal), "{pointer} {name}: {message}");
+    }
+}
+
+#[test]
+#[trace("FR-270-AC-9")]
+fn an_older_observation_than_the_previous_one_proves_no_removal() {
+    let setup = Setup::new();
+    let mut history = History::default();
+    // The export of 12:00 is later than both points, and no error.
+    for name in [
+        "directory.json",
+        "cloud-1200.json",
+        "database.json",
+        "repository.json",
+    ] {
+        history.ingest(fixture(name)).expect("source");
+    }
+    let mut ended = still_allowed("cloud-0900");
+    ended.effective_at = at("2026-12-21T09:00:00Z");
+    ended.captured_at = ended.effective_at.clone();
+    ended.grants.clear();
+    history.ingest(ended).expect("observation without access");
+    let mut allowed = still_allowed("cloud-0930");
+    allowed.effective_at = at("2026-12-21T09:30:00Z");
+    allowed.captured_at = at("2026-12-21T11:30:00Z");
+    history.ingest(allowed).expect("later one with access");
+
+    // The earlier point knows the export of 09:30. The current one does not.
+    let report = setup
+        .vendor_cutoffs(&history, [(BEFORE, AFTER), (MID, CAPTURE)], &sources())
+        .expect("report");
+    let selected = |point: &PointReport<'_>| {
+        let mut sources = point.sources.iter();
+        let cloud = sources.find(|row| row.source.source_kind == SourceKind::CloudIam);
+        let export = cloud.and_then(|row| row.snapshot).expect("cloud export");
+        export.export_id.clone()
+    };
+    assert_eq!(selected(&report.current), "cloud-0900");
+    assert_eq!(
+        selected(report.previous.as_ref().expect("earlier point")),
+        "cloud-0930"
+    );
+    let changes: Vec<_> = report
+        .access_changes
+        .iter()
+        .map(|delta| (delta.access.action.as_str(), delta.change))
+        .collect();
+    assert_eq!(changes, [("read", AccessChange::RemovalUnproven)]);
+    let rows: Vec<_> = report
+        .row_changes
+        .iter()
+        .map(|delta| (delta.id.as_str(), delta.change))
+        .collect();
+    assert_eq!(rows, [("cloud-direct-read", RowChange::RemovalUnproven)]);
+    assert!(
+        report
+            .current
+            .findings
+            .iter()
+            .any(|finding| matches!(finding,
+        Finding::WithdrawalUnproven { access } if access.action == "read"))
     );
 }

@@ -962,6 +962,47 @@ fn a_nested_group_gives_the_role_by_the_rules_of_effective_access() {
     }
 }
 
+/// Supply one more export: that of the database with another value of a field.
+fn add_export(wind: &mut Wind, field: &str, value: Value) {
+    fs::copy(wind.path(DATABASE), wind.path("exports/more.json")).expect("export");
+    wind.set("exports/more.json", "export_id", json!("more"));
+    wind.set("exports/more.json", field, value);
+    let exports = wind.request["exports"].as_array_mut();
+    exports.expect("exports").push(json!("exports/more.json"));
+}
+
+#[trace("FR-279-AC-10", "FR-279-AC-11")]
+#[test]
+fn an_export_without_a_part_is_refused_with_and_without_questions() {
+    let complete = Wind::new();
+    let mut unasked = complete.copy();
+    grant_dispatch(&mut unasked);
+    unasked.generate();
+    assert!(list(&unasked.report()["rows"]).is_empty());
+    for wind in [complete, unasked] {
+        for (field, value, refusal) in [
+            (
+                "source_authority",
+                json!("wind-iam"),
+                "unlisted_entitlement_source: export more of wind-iam (database)",
+            ),
+            (
+                "tenant",
+                json!("south-reach"),
+                "foreign_entitlement_export: export more of wind-database (database) is of tenant south-reach",
+            ),
+        ] {
+            let mut wind = wind.copy();
+            add_export(&mut wind, field, value);
+            let output = wind.run(&["policy-analysis", "access"], &wind.request);
+            let message = stderr(&output);
+            assert!(!output.status.success(), "{refusal}");
+            assert!(output.stdout.is_empty(), "{refusal}");
+            assert!(message.contains(refusal), "{refusal}: {message}");
+        }
+    }
+}
+
 #[trace("FR-279-AC-4", "FR-279-AC-6", "FR-279-AC-10")]
 #[test]
 fn an_unusable_request_gives_no_report() {
@@ -1016,17 +1057,6 @@ fn an_unusable_request_gives_no_report() {
             "observed before the text of the earlier point",
             Box::new(|wind| {
                 wind.request["deployed"]["observed_at"] = json!("2026-12-21T09:54:59Z");
-            }),
-        ),
-        (
-            "an export of wind-iam",
-            Box::new(|wind| {
-                let text = fs::read(wind.path("exports/database-11.json")).expect("export");
-                wind.write("exports/iam.json", &String::from_utf8_lossy(&text));
-                wind.set("exports/iam.json", "export_id", json!("iam"));
-                wind.set("exports/iam.json", "source_authority", json!("wind-iam"));
-                let exports = wind.request["exports"].as_array_mut();
-                exports.expect("exports").push(json!("exports/iam.json"));
             }),
         ),
         (
