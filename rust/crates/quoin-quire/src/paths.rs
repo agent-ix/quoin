@@ -434,10 +434,15 @@ impl Corpus {
 
     /// The records of one object or artifact type.
     pub fn of_kind(&self, kind: &str) -> impl Iterator<Item = (&Address, &Record)> {
+        self.records()
+            .filter(move |(_, record)| record.kind() == Some(kind))
+    }
+
+    /// Every record with an address of its own.
+    pub fn records(&self) -> impl Iterator<Item = (&Address, &Record)> {
         self.records
             .iter()
             .filter_map(|(address, record)| Some((address, record.as_ref()?)))
-            .filter(move |(_, record)| record.kind() == Some(kind))
     }
 
     /// Execute a native Quire path request over this prepared corpus. Each file

@@ -11,6 +11,7 @@
 //! shell cannot acquire a second interpretation of graph inputs while the
 //! oclif shell remains published during the staged cutover.
 
+mod access_comparison;
 mod advise;
 mod analysis_package;
 mod catalog;
@@ -378,6 +379,9 @@ fn dispatch(matches: &ArgMatches) -> Result<Response, String> {
 }
 
 fn dispatch_primary(matches: &ArgMatches) -> Option<Result<Response, String>> {
+    if let Some(("access-comparison", comparison)) = matches.subcommand() {
+        return Some(access_comparison::run(comparison));
+    }
     if let Some(("field-lineage", lineage)) = matches.subcommand() {
         return Some(field_lineage::run(lineage));
     }
@@ -462,6 +466,7 @@ fn command() -> Command {
         .subcommand(change_assurance::command())
         .subcommand(evidence::command())
         .subcommand(field_lineage::command())
+        .subcommand(access_comparison::command())
         .subcommand(module::command())
         .subcommand(observe::command())
         .subcommand(measurement::command())

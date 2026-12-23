@@ -175,15 +175,7 @@ fn access(
 ) -> Result<BTreeMap<Address, DestinationAccess>, LineageError> {
     let structurally_partial = !walk.path_gaps.is_empty()
         || !walk.truncation.is_empty()
-        || walk.gaps.iter().any(|gap| {
-            matches!(
-                gap.code,
-                LineageGapCode::MissingSeedField
-                    | LineageGapCode::IncompleteMapping
-                    | LineageGapCode::MissingLocation
-                    | LineageGapCode::MissingConnectionMapping
-            )
-        });
+        || walk.gaps.iter().any(|gap| gap.code.hides_a_destination());
     let mut destinations = BTreeMap::new();
     for destination in declared
         .iter()

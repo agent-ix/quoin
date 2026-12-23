@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use ix_trace_rs::implements;
 use quoin_quire::paths::{
     Address, PathGap, PathQueryError, PathWitness, PolicyIdentity, QueryLimits, QueryMember,
     ReportStatus, Truncation, UtcTime,
@@ -241,6 +242,36 @@ pub enum LineageGapCode {
     MissingAccessBinding,
     /// An explicit binding endpoint did not resolve in an incomplete snapshot.
     UnresolvedDestinationBinding,
+}
+
+impl LineageGapCode {
+    /// Whether a route to a destination can be missing because of the gap.
+    #[must_use]
+    pub const fn hides_a_destination(self) -> bool {
+        match self {
+            Self::MissingSeedField
+            | Self::IncompleteMapping
+            | Self::MissingLocation
+            | Self::MissingConnectionMapping => true,
+            Self::IncompleteTransform
+            | Self::UnclassifiedBranch
+            | Self::UnresolvedReclassification
+            | Self::MissingAccessBinding
+            | Self::UnresolvedDestinationBinding => false,
+        }
+    }
+}
+
+impl LineageReport {
+    /// Whether the trace found every declared destination, so that one it does
+    /// not name is not declared.
+    #[must_use]
+    #[implements("FR-293-AC-6")]
+    pub fn reaches_every_destination(&self) -> bool {
+        self.path_gaps.is_empty()
+            && self.truncation.is_empty()
+            && !self.gaps.iter().any(|gap| gap.code.hides_a_destination())
+    }
 }
 
 /// Fatal refusal during lineage evaluation.
