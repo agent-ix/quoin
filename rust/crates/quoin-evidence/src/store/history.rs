@@ -154,11 +154,11 @@ pub fn failure_history(runs: &[RunRecord]) -> Vec<RunRecord> {
                 ),
             };
             let key = (&entry.symbol, entry.path.as_deref(), ids.clone());
-            if let Some(tagged) = &entry.found_in_source {
-                if entry.outcome == Outcome::Pass || endings.ending(at, entry).is_none() {
-                    let held = carried.entry(key.clone()).or_default();
-                    held.extend(tagged.iter().cloned());
-                }
+            if let Some(tagged) = &entry.found_in_source
+                && (entry.outcome == Outcome::Pass || endings.ending(at, entry).is_none())
+            {
+                let held = carried.entry(key.clone()).or_default();
+                held.extend(tagged.iter().cloned());
             }
             let seen = (at, entry.outcome, run.timestamp.as_str(), index);
             let last = latest.entry(key).or_insert(seen);
