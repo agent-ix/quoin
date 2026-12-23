@@ -89,6 +89,7 @@ fn scan_of(suite: &str, rules_evaluated: u64) -> FindingRecord {
         rules_evaluated: Some(rules_evaluated),
         findings: Vec::<ScanFinding>::new(),
         evaluated: None,
+        notes: Vec::new(),
         security_test: None,
     }
 }
