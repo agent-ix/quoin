@@ -12,6 +12,7 @@ pub mod config;
 pub mod core_runtime;
 pub mod evidence;
 pub mod formal_rules;
+pub mod installed_modules;
 pub mod intake_order;
 pub mod invocation;
 mod manual_acts;

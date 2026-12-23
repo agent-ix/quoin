@@ -1,0 +1,20 @@
+import unittest
+
+
+class TestLamps(unittest.TestCase):
+    def test_all_on(self):
+        for lamp in range(3):
+            with self.subTest(lamp=lamp):
+                self.assertGreaterEqual(lamp, 0)
+
+    def test_two_off(self):
+        for lamp in range(4):
+            with self.subTest(lamp=lamp):
+                self.assertNotIn(lamp, (1, 2))
+
+    @unittest.skip("no rig")
+    def test_rig(self):
+        pass
+
+    def test_errors(self):
+        raise RuntimeError("no power > 3")

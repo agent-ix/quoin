@@ -18,16 +18,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use agent_ix_monitoring_contracts::{
-    ENDED, EXAMPLES, Example, RESULTS_VALID, SINK_EXAMPLES, SinkExample, Verdict,
+    ENDED, EXAMPLES, Example, RESULTS_VALID, RULE, SINK_EXAMPLES, SinkExample, Verdict,
 };
 use quoin_evidence::monitoring::{
-    Contracts, Counts, Findings, Judgement, Limits, Line, Moment, Period, Plan, Record, Rule,
-    Session, SessionIdentity, SessionResult, Step, Window, read_result,
+    Contracts, Counts, EventSchema, Findings, Followed, Judgement, Limits, Line, Lines, Moment,
+    Period, Plan, Record, Rule, Session, SessionIdentity, SessionKey, SessionResult, Span, Step,
+    Track, Watched, Watches, Window, read_result, watches,
 };
+use quoin_evidence::paths::{ANALYSIS_REPORTS_DIR, RUNS_DIR, record_path};
+use quoin_evidence::source::{EvidenceSource as _, MemoryEvidence};
 use serde_json::{Value, json};
 
 pub(crate) static CONTRACTS: LazyLock<Contracts> =
     LazyLock::new(|| Contracts::load().expect("the schemas compile"));
+
+/// The criterion of every session, where a test does not say another one.
+pub(crate) const CRITERION: &str = "FR-1-AC-1";
 
 pub(crate) fn moment(text: &str) -> Moment {
     Moment::parse(text).expect("a real time")
@@ -54,9 +60,16 @@ pub(crate) fn sink_example(name: &str) -> &'static SinkExample {
         .unwrap_or_else(|| panic!("no example {name}"))
 }
 
+/// What a rule file says that its clause watches.
+pub(crate) fn watched(rule: &str, clause: &str) -> Watches {
+    let stated = watches(rule, clause).expect("a well-formed line");
+    stated.expect("a line for the clause")
+}
+
 pub(crate) fn plan(example: &Example) -> Plan {
     Plan {
         record: Record::access(),
+        watches: watched(RULE, "AccessIsAudited"),
         source: example.source.to_owned(),
         asked: example.asked.map(period),
         join: false,
@@ -68,8 +81,10 @@ pub(crate) fn plan(example: &Example) -> Plan {
 pub(crate) fn sink_plan(sink: &SinkExample) -> Plan {
     let request: Value = serde_json::from_str(sink.request).expect("a request");
     let clause = request["request"]["clauses"][0]["name"].as_str();
+    let clause = clause.expect("a clause");
     Plan {
-        record: Record::sink_write(clause.expect("a clause")).expect("kinds"),
+        record: Record::sink_write(clause).expect("kinds"),
+        watches: watched(sink.rule, clause),
         ..plan(&sink.example)
     }
 }
@@ -86,8 +101,9 @@ pub(crate) struct Ran {
 pub(crate) fn run(plan: Plan, text: &str, judge: &mut dyn FnMut(&Window<'_>) -> Judgement) -> Ran {
     let mut judged = Vec::new();
     let mut session = Session::new(&CONTRACTS, plan);
+    // Not `lines`, which also drops a carriage return.
     let steps = text
-        .lines()
+        .split_terminator('\n')
         .map(|line| {
             session.line(Line::Bytes(line.as_bytes()), &mut |window| {
                 judged.push(window.sequence());
@@ -138,6 +154,8 @@ pub(crate) fn assert_expected(example: &Example, found: &Findings) {
         moment(expected.covered_until),
         "{name}"
     );
+    let first_sequence = found.followed.span.as_ref().map(|span| span.first);
+    assert_eq!(first_sequence, expected.first_sequence, "{name}");
     assert_eq!(found.windows, expected.windows, "{name}");
     let counts = |counts: Counts| (counts.expected, counts.seen);
     assert_eq!(
@@ -194,6 +212,8 @@ pub(crate) fn identity() -> SessionIdentity {
             request_digest: format!("sha256:{}", "2".repeat(64)),
         },
         fsl_version: "0.3.1".to_owned(),
+        criterion: CRITERION.to_owned(),
+        replaces_rule: BTreeSet::new(),
     }
 }
 
@@ -297,15 +317,95 @@ impl Stream {
 }
 
 /// A shipped valid result, about other days of March 2026: from the beginning
-/// of the first to the beginning of the last.
+/// of the first to the beginning of the last. See [`placed`].
 pub(crate) fn document(name: &str, days: (u8, u8)) -> SessionResult {
     let (_, text) = RESULTS_VALID
         .iter()
         .find(|(valid, _)| *valid == name)
         .unwrap_or_else(|| panic!("no result {name}"));
-    let mut document: Value = serde_json::from_str(text).expect("a document");
-    let at = |day: u8| json!(format!("2026-03-{day:02}T00:00:00Z"));
-    document["period"] = json!({ "start": at(days.0), "end": at(days.1) });
-    document["covered_until"] = at(days.1);
-    read_result(&CONTRACTS, document.to_string().as_bytes()).expect("a valid document")
+    let mut result: SessionResult = serde_json::from_str(text).expect("a document");
+    let at = |day: u8| moment(&format!("2026-03-{day:02}T00:00:00Z"));
+    result.period = Period {
+        start: at(days.0),
+        end: at(days.1),
+    };
+    // No session covers anything without a window.
+    result.covered_until = at(if result.windows > 0 { days.1 } else { days.0 });
+    let result = placed(result);
+    let bytes = result.bytes().expect("a document");
+    read_result(&CONTRACTS, &bytes).unwrap_or_else(|refusal| panic!("{name}: {refusal}"))
+}
+
+/// The result with what a session with it can have followed. All its subject events
+/// were watched. Each such session has the number 1 as its first one and opened on the
+/// first day of the year, so that no two of them have a hole between them.
+pub(crate) fn placed(mut result: SessionResult) -> SessionResult {
+    let opened = moment("2026-01-01T00:00:00Z");
+    let closed = result.period.end.clone();
+    let lines = result.windows + result.events.seen;
+    let positions = result.violations.positions.iter();
+    let listed = positions.map(|at| at.window_sequence.max(at.event_sequence));
+    let last = listed.fold(lines, u64::max);
+    let watched = result.subjects.seen;
+    result.track = Some(Track {
+        criterion: CRITERION.to_owned(),
+        replaces_rule: BTreeSet::new(),
+        followed: Followed {
+            record: EventSchema::Access,
+            watched: Watched {
+                count: watched,
+                unclassified: 0,
+                first: (watched > 0).then(|| opened.clone()),
+                last: (watched > 0).then(|| closed.clone()),
+            },
+            span: (result.windows > 0).then_some(Span {
+                first: 1,
+                last,
+                opened,
+                closed,
+            }),
+            lines: Lines {
+                count: lines,
+                digest: format!("sha256:{}", "a".repeat(64)),
+            },
+            ended: true,
+        },
+    });
+    result
+}
+
+/// The result of a session for another criterion.
+pub(crate) fn about(mut result: SessionResult, criterion: &str) -> SessionResult {
+    criterion.clone_into(&mut result.track.as_mut().expect("version 2").criterion);
+    result
+}
+
+/// The result as version 1 of the document says it.
+pub(crate) fn first_version(mut result: SessionResult) -> SessionResult {
+    result.track = None;
+    result
+}
+
+/// Change a JSON file of the store.
+pub(crate) fn change(store: &mut MemoryEvidence, path: &str, change: impl FnOnce(&mut Value)) {
+    let text = store.read(path).unwrap().expect("the file");
+    let mut value = serde_json::from_str(&text).unwrap();
+    change(&mut value);
+    store.write(path, value.to_string().as_bytes()).unwrap();
+}
+
+/// Change the document of a session, and write its new digest into the run.
+pub(crate) fn rewrite(
+    store: &mut MemoryEvidence,
+    key: &SessionKey,
+    change_it: impl FnOnce(&mut Value),
+) {
+    let path = |family| record_path(family, &key.suite, &key.timestamp);
+    let document = path(ANALYSIS_REPORTS_DIR);
+    change(store, &document, change_it);
+    let text = store.read(&document).unwrap().expect("the document");
+    let digest = quoin_store::attachment::sha256_hex(text.as_bytes());
+    change(store, &path(RUNS_DIR), |run| {
+        run["entries"][0]["config"]["session_digest"] = json!(digest);
+    });
 }

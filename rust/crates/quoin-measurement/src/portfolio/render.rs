@@ -18,6 +18,7 @@ use crate::common::scalar::js_f64_string;
 use crate::error::MeasurementError;
 use crate::portfolio::ranking::{PortfolioRanking, RANKING_ADVISORY_NOTE, rank_portfolio};
 use crate::portfolio::types::{PortfolioReport, PortfolioRepositoryReport};
+use crate::report::build::MeasurementReport;
 use crate::report::render::{
     NO_GAP_COUNT, metric_label, observation_cell, plan_cell, row_label, unverified_artifacts_suffix,
 };
@@ -178,6 +179,7 @@ fn readable(repository: &PortfolioRepositoryReport) -> Result<Vec<String>, Measu
         ),
         _ => NO_GAP_COUNT.to_owned(),
     });
+    lines.extend(measurements.map(operational_line));
     lines.push(String::new());
     lines.push("| Metric | State/value | Plan | Collection |".to_owned());
     lines.push("| --- | --- | --- | --- |".to_owned());
@@ -214,6 +216,26 @@ fn readable(repository: &PortfolioRepositoryReport) -> Result<Vec<String>, Measu
     }
     lines.extend(comparison(repository)?);
     Ok(lines)
+}
+
+/// The counts of the operational evidence, which has no section of its own in
+/// the portfolio.
+#[implements("FR-060-AC-30")]
+fn operational_line(report: &MeasurementReport) -> String {
+    if report.operational.is_empty() {
+        return "Operational records: none".to_owned();
+    }
+    let claims: usize = report
+        .operational
+        .iter()
+        .map(|entry| entry.claims.len())
+        .sum();
+    format!(
+        "Operational records: {}; claims: {claims}; current records with counterevidence or a \
+         gap: {}",
+        report.operational.len(),
+        report.operational_attention.len()
+    )
 }
 
 /// `Profiles: …` (`portfolio.ts:159-167`).

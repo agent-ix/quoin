@@ -17,7 +17,8 @@
 //! - the plan's own document changed its objective, estimator, decision rule
 //!   or protected apparatus across two revisions — committed, or the work
 //!   tree against the last commit — that share a `definition_version`
-//!   ([`definition_changed`]).
+//!   ([`definition_changed`]), or a revision of it that cannot be read, which
+//!   leaves that question open.
 //!
 //! Every check degrades to "nothing found" rather than an error when git
 //! cannot answer — outside a work tree, a shallow clone missing the revision
@@ -279,30 +280,99 @@ fn plan_ids_of(bytes: &[u8]) -> BTreeSet<String> {
 /// revisions before it, and compared with the one before it, oldest first;
 /// the work-tree document `measurement.verify` will actually use is compared
 /// with the last committed one. Two adjacent revisions naming different plan
-/// ids are not compared. `false` when the plan cannot be found, there is no
-/// history, or every adjacent pair agrees — including a plan never committed,
-/// or committed once and never changed. A history git cannot read is an error.
-pub(super) fn definition_changed(repo: &str, plan_id: &str) -> Result<bool, String> {
+/// ids are not compared. `changed` is `false` when the plan cannot be found,
+/// there is no history, or every adjacent pair agrees — including a plan never
+/// committed, or committed once and never changed. A revision that cannot be
+/// read is in `unreadable`, and its neighbours are compared with each other. A
+/// history git cannot read is an error.
+#[implements("FR-108-AC-9", "FR-108-AC-26")]
+pub(super) fn definition_changed(repo: &str, plan_id: &str) -> Result<DefinitionHistory, String> {
+    let mut history = DefinitionHistory::default();
     let Some((path, current)) = plan_document(repo, plan_id) else {
-        return Ok(false);
+        return Ok(history);
     };
     let mut previous: Option<MeasurementPlan> = None;
     for (commit, path_then) in plan_revisions(repo, &path)? {
-        let Some(bytes) = show(repo, &commit, &path_then) else {
-            continue;
-        };
-        let text = String::from_utf8_lossy(&bytes);
-        let Ok(Some(revision)) =
-            quoin_measurement::plans::plan_from_text(&path_then, &text, PlanLoadOptions::default())
-        else {
-            continue;
-        };
-        if changed_without_bump(previous.as_ref(), &revision) {
-            return Ok(true);
+        match revision_at(repo, &commit, &path_then, plan_id) {
+            Revision::Plan(revision) => {
+                history.changed |= changed_without_bump(previous.as_ref(), &revision);
+                previous = Some(*revision);
+            }
+            Revision::Unreadable(reason) => history
+                .unreadable
+                .push(format!("{path_then} at commit {commit}: {reason}")),
+            Revision::NotThisPlan => {}
         }
-        previous = Some(revision);
     }
-    Ok(changed_without_bump(previous.as_ref(), &current))
+    history.changed |= changed_without_bump(previous.as_ref(), &current);
+    Ok(history)
+}
+
+/// What the plan document's history says about the plan's definition.
+#[derive(Default)]
+pub(super) struct DefinitionHistory {
+    /// Whether it changed between two readable revisions that share a
+    /// `definition_version`.
+    pub(super) changed: bool,
+    /// The revisions that could not be read as a plan, each with its place and
+    /// reason, oldest first.
+    pub(super) unreadable: Vec<String>,
+}
+
+/// One commit's version of the plan document.
+enum Revision {
+    /// It states a plan.
+    Plan(Box<MeasurementPlan>),
+    /// It is a revision of the plan, and its definition cannot be read.
+    Unreadable(String),
+    /// The commit removed the document, or the document does not name the plan:
+    /// git follows a copy into the document it was made from.
+    NotThisPlan,
+}
+
+/// The plan document as `commit` has it at `path`.
+fn revision_at(repo: &str, commit: &str, path: &str, plan_id: &str) -> Revision {
+    let Some(bytes) = show(repo, commit, path) else {
+        return if removed_at(repo, commit, path) {
+            Revision::NotThisPlan
+        } else {
+            Revision::Unreadable("git cannot read it".to_owned())
+        };
+    };
+    // Text in another encoding does not show the name of the plan either.
+    let text = match String::from_utf8(bytes) {
+        Ok(text) if !text.contains('\0') => text,
+        Ok(_) => return Revision::Unreadable("it is not text: it holds a zero byte".to_owned()),
+        Err(error) => return Revision::Unreadable(format!("it is not UTF-8 text: {error}")),
+    };
+    match quoin_measurement::plans::plan_from_text(path, &text, PlanLoadOptions::default()) {
+        Ok(Some(plan)) => Revision::Plan(Box::new(plan)),
+        _ if !names(&text, plan_id) => Revision::NotThisPlan,
+        Ok(None) => Revision::Unreadable("it holds no MeasurementPlan".to_owned()),
+        Err(error) => Revision::Unreadable(error.to_string()),
+    }
+}
+
+/// Whether `commit` has no file at `path`. `false` when git cannot say, or when
+/// git printed the path in quotes and so did not give its name.
+fn removed_at(repo: &str, commit: &str, path: &str) -> bool {
+    let listing = [
+        "ls-tree",
+        "--full-tree",
+        "--name-only",
+        "-z",
+        commit,
+        "--",
+        path,
+    ];
+    !path.starts_with('"')
+        && trusted_git::read(Path::new(repo), &listing).is_some_and(|found| found.is_empty())
+}
+
+/// Whether `text` holds `plan_id` as a whole word.
+fn names(text: &str, plan_id: &str) -> bool {
+    text.split(|character: char| !(character.is_alphanumeric() || "-_".contains(character)))
+        .any(|word| word == plan_id)
 }
 
 fn changed_without_bump(before: Option<&MeasurementPlan>, after: &MeasurementPlan) -> bool {
@@ -318,6 +388,8 @@ fn plan_revisions(repo: &str, path: &str) -> Result<Vec<(String, String)>, Strin
     let Some(log) = history_log(
         repo,
         &[
+            "-c",
+            "core.quotePath=false",
             "log",
             "--follow",
             "--format=commit %H",

@@ -2,8 +2,8 @@
 #
 # Lazily installed into ~/.ix/filament/modules on first catalog access. Each
 # entry checks out one module's data subdirectory from its repository at a
-# release tag, so a released quoin installs the module set it was tested with. A
-# change that is in no release yet is checked out at its commit, quoted.
+# release tag, or at a commit, so a released quoin installs the module set it was
+# tested with.
 schemaVersion: 1
 name: quoin-default-modules
 entries:
@@ -73,7 +73,8 @@ entries:
       type: git-subdir
       url: agent-ix/spec-objects-security
       path: spec_objects_security
-      ref: v0.30.0
+      # A commit: no release has the rule with the `watches` line yet.
+      ref: 7c63f0e7756890448d33210356bdb426e7ee10b7
 
   - name: spec-objects-safety
     defaultEnabled: true

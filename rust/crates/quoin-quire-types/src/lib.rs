@@ -394,6 +394,43 @@ pub struct UnreadableSource {
     /// plain text or could not be had: the file may hold any tag then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub criteria: Option<BTreeSet<String>>,
+    /// The names of the tests found elsewhere that the bytes contain, so the file may
+    /// hold another test of each.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub names: BTreeSet<String>,
+}
+
+/// The one default module that reads criteria. It reads those of the documents of the
+/// types `FR`, `NFR` and `interface` (FR-283).
+pub const CRITERIA_MODULE: &str = "spec-artifacts-process";
+
+/// A criterion that a document states and no loaded module recognizes (FR-283).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UnrecognizedCriterion {
+    /// The id of the criterion. For a row without an id, its section and its number.
+    pub id: String,
+    /// Repo-relative, `/`-separated.
+    pub document: String,
+}
+
+/// What a coverage run recognized of its scope (FR-283).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Recognition {
+    /// The names of the loaded modules.
+    pub modules: Vec<String>,
+    /// Whether the engine found them by itself. Otherwise the caller or the scope
+    /// named them.
+    pub is_ambient: bool,
+    /// The criteria that none of them recognizes, in the documents of the types that
+    /// [`CRITERIA_MODULE`] reads. The order is that of the documents.
+    pub unrecognized: Vec<UnrecognizedCriterion>,
+    /// The same for the documents of all other types, whose criteria no default module
+    /// reads.
+    pub own_types: Vec<UnrecognizedCriterion>,
 }
 
 #[expect(

@@ -6,7 +6,8 @@
 
 use ix_trace_rs::implements;
 use quoin_evidence::monitoring::{
-    Counts, DifferingKind, Limit, LimitNote, Refused, SessionResult, coverage_words, outcome_words,
+    Counts, DifferingKind, Limit, LimitNote, Refused, RuleVersion, SeriesReport, SessionResult,
+    coverage_words, outcome_words,
 };
 
 use super::run::Failure;
@@ -40,7 +41,14 @@ impl Notes {
 }
 
 /// The summary, one line for each fact.
-#[implements("FR-280-AC-6", "FR-280-AC-10", "FR-280-AC-11", "FR-280-AC-34")]
+#[implements(
+    "FR-280-AC-6",
+    "FR-280-AC-10",
+    "FR-280-AC-11",
+    "FR-280-AC-34",
+    "FR-280-AC-49",
+    "FR-280-AC-66"
+)]
 pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
     let reasons: Vec<&str> = result
         .reasons
@@ -48,6 +56,7 @@ pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
         .map(|reason| reason.as_str())
         .collect();
     let counts = |counts: Counts| format!("{} of {} stated", counts.seen, counts.expected);
+    let version = RuleVersion::of(&result.rule);
     let mut lines = vec![format!("  outcome: {}", outcome_words(result))];
     if !reasons.is_empty() {
         lines.push(format!("  reasons: {}", reasons.join(", ")));
@@ -58,8 +67,27 @@ pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
         format!("  windows: {}", result.windows),
         format!("  events received: {}", counts(result.events)),
         format!("  subject events received: {}", counts(result.subjects)),
+    ]);
+    if let Some(followed) = result.followed() {
+        let watched = &followed.watched;
+        lines.push(format!(
+            "  events that the rule had to check: {}",
+            watched.count
+        ));
+        if watched.unclassified > 0 {
+            lines.push(format!(
+                "  subject events without a category: {}",
+                watched.unclassified
+            ));
+        }
+    }
+    lines.extend([
         format!("  gaps: {}", result.gaps.count),
         format!("  violations: {}", result.violations.count),
+        format!(
+            "  rule: {} {}, {version}",
+            result.rule.authority, result.rule.identity
+        ),
     ]);
     if notes.refused_count > 0 {
         lines.push(format!("  refused lines: {}", notes.refused_count));
@@ -90,6 +118,50 @@ pub(super) fn lines(result: &SessionResult, notes: &Notes) -> Vec<String> {
         );
     }
     lines
+}
+
+/// What the suite of the session lost, and where its source paused.
+#[implements("FR-280-AC-65")]
+pub(super) fn of_suite(series: Result<Option<SeriesReport>, String>) -> Vec<String> {
+    let series = match series {
+        Ok(Some(series)) => series,
+        Ok(None) => return Vec::new(),
+        Err(error) => {
+            return vec![format!("  {}", unread(&error))];
+        }
+    };
+    let lost = series.lost.iter();
+    let lost = lost.map(|lost| format!("  lost in the suite: {lost}"));
+    let paused = series.pauses.iter().map(|pause| {
+        format!(
+            "  the source paused from {} to {}; no event number is missing",
+            pause.from, pause.to
+        )
+    });
+    lost.chain(paused).collect()
+}
+
+/// What to say of the record `left`, which the session made before its end and could not
+/// remove, beside the record `ended` of the whole session.
+#[implements("FR-280-AC-61")]
+pub(super) fn left_behind(left: &str, ended: &str, suite: &str) -> String {
+    format!(
+        "this one session has two records in the suite {suite}: {left}, which it made before its end and could not remove, and {ended}, which holds every violation of the first. The audit shows a violation for each. One inspection attestation that lists the files of both closes both"
+    )
+}
+
+/// What to say of the record `stored`, which the session made before its end, when the
+/// store refused the record `ended` of the whole session.
+#[implements("FR-280-AC-61")]
+pub(super) fn refused_beside(stored: &str, ended: &str) -> String {
+    format!(
+        "The store has the record {stored}, which this session made before its end. When {ended} is recorded too, this one session has two records: {ended} holds every violation of the first, and the audit shows a violation for each. One inspection attestation that lists the files of both closes both."
+    )
+}
+
+/// What to say when the suite of a session that was recorded cannot be read.
+pub(super) fn unread(error: &str) -> String {
+    format!("the other sessions of the suite cannot be read: {error}")
 }
 
 fn limit(note: &LimitNote) -> String {

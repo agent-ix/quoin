@@ -3,6 +3,7 @@
 
 //! Evaluate operational access and delegated administration over Quire paths.
 
+mod approval;
 mod policy;
 mod types;
 mod walk;
@@ -10,10 +11,11 @@ mod walk;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
+pub(crate) use quoin_quire::paths::read_time;
 use quoin_quire::paths::{Address, Corpus, Direction, PathWitness, Record, ReportStatus};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-pub(crate) use types::read_time;
+pub use approval::{ApprovalFinding, ApprovalFindingKind, ReviewedAccess, review};
 pub use types::{
     AccessDecision, AccessError, AccessQuery, AccessReport, AccessRequest, Action,
     AdministrativeAction, Candidate, CandidateOutcome, ConditionInput, Decision, DecisionInput,
@@ -21,10 +23,11 @@ pub use types::{
 };
 
 pub(crate) use self::policy::group_in_tenant;
-use self::policy::{Conditions, Policy, active, has_approvals, permission_verb};
+use self::policy::{Conditions, Policy, SCOPE, active, has_approvals, permission_verb};
 use self::walk::{
     APPROVAL, ASSET, ASSIGNMENT_SCOPE, ASSIGNMENT_SUBJECT, DELEGATE, DELEGATION_SCOPE,
-    DELEGATION_SOURCE, GRANT_RECIPIENT, GRANT_SCOPE, RESOURCE, SUBJECTS, Walk, administration,
+    DELEGATION_SOURCE, GRANT_RECIPIENT, GRANT_SCOPE, ORG_SCOPE, RESOURCE, SUBJECTS, Walk,
+    administration,
 };
 
 type Decisions = BTreeMap<(Address, Address, Action), Vec<Candidate>>;
@@ -37,13 +40,11 @@ type Decisions = BTreeMap<(Address, Address, Action), Vec<Candidate>>;
 pub fn evaluate(corpus: &Corpus, request: &AccessRequest) -> Result<AccessReport, AccessError> {
     let conditions = validate(corpus, request)?;
     let as_of = instant(request)?;
-    let mut walk = Walk::new(corpus, request);
+    let mut walk = Walk::new(corpus, request, as_of, Some(conditions));
     let paths = walk.primary()?;
     let approvals_complete = gather_support(&mut walk, &paths)?;
     let policy = Policy {
         walk: &walk,
-        as_of,
-        conditions,
         approvals_complete,
     };
     let mut decisions = Decisions::new();
@@ -86,10 +87,13 @@ pub(crate) fn role_subjects(
     role: &Address,
 ) -> Result<RoleSubjects, AccessError> {
     let as_of = instant(request)?;
-    let mut walk = Walk::new(corpus, request);
+    let mut walk = Walk::new(corpus, request, as_of, None);
     let assignments = walk.assignments(role)?;
-    let mut complete = walk.support(assignments.clone(), ASSIGNMENT_SUBJECT.reversed())?
-        && walk.gaps.is_empty()
+    let mut complete = walk.support(
+        assignments.clone(),
+        ASSIGNMENT_SUBJECT.reversed(),
+        &BTreeSet::new(),
+    )? && walk.gaps.is_empty()
         && walk.truncation.is_empty();
     let mut subjects = BTreeSet::new();
     for assignment in &assignments {
@@ -155,34 +159,53 @@ fn gather_support(walk: &mut Walk<'_>, paths: &[PathWitness]) -> Result<bool, Ac
             .iter()
             .filter_map(|path| origin(path, DELEGATE.name).cloned())
             .collect();
+        let scoped = delegations
+            .iter()
+            .filter(|delegation| {
+                walk.corpus
+                    .related_targets(delegation, SCOPE)
+                    .filter_map(|scope| walk.corpus.record(scope)?.kind())
+                    .any(|kind| ORG_SCOPE.contains(&kind))
+            })
+            .cloned()
+            .collect();
+        walk.support(delegations.clone(), DELEGATION_SCOPE, &scoped)?;
         for step in [
-            DELEGATION_SCOPE,
             DELEGATION_SOURCE,
             DELEGATE,
             administration(action).reversed(),
         ] {
-            walk.support(delegations.clone(), step)?;
+            walk.support(delegations.clone(), step, &BTreeSet::new())?;
         }
         return Ok(true);
     }
 
-    let mut grants = BTreeSet::new();
-    let mut assignments = BTreeSet::new();
+    let mut grants = Targets::new();
+    let mut assignments = Targets::new();
     let mut approvals = BTreeSet::new();
     for path in paths {
+        let target = match &walk.request.query {
+            AccessQuery::ToResource { .. } => Some(&path.root),
+            _ => path.hops.last().map(|hop| &hop.reached),
+        };
         if let Some(grant) = origin(path, GRANT_RECIPIENT.name) {
-            grants.insert(grant.clone());
+            grants.entry(grant.clone()).or_default().extend(target);
             if walk.corpus.record(grant).is_some_and(has_approvals) {
                 approvals.insert(grant.clone());
             }
         }
         if let Some(assignment) = origin(path, ASSIGNMENT_SUBJECT.name) {
-            assignments.insert(assignment.clone());
+            assignments
+                .entry(assignment.clone())
+                .or_default()
+                .extend(target);
         }
     }
-    walk.support(grants, GRANT_SCOPE)?;
-    walk.support(assignments, ASSIGNMENT_SCOPE)?;
-    let complete = walk.support(approvals, APPROVAL)?;
+    for (sources, step) in [(grants, GRANT_SCOPE), (assignments, ASSIGNMENT_SCOPE)] {
+        let covered = covered(walk.corpus, &sources);
+        walk.support(sources.into_keys().collect(), step, &covered)?;
+    }
+    let complete = walk.support(approvals, APPROVAL, &BTreeSet::new())?;
     for support in walk.supports.values_mut() {
         // Approval roles are defined by authored order, rather than by target order.
         support.sort_by(|left, right| {
@@ -193,6 +216,23 @@ fn gather_support(walk: &mut Walk<'_>, paths: &[PathWitness]) -> Result<bool, Ac
         });
     }
     Ok(complete)
+}
+
+/// The assets that the paths of a query reach through each grant or assignment.
+type Targets<'a> = BTreeMap<Address, BTreeSet<&'a Address>>;
+
+/// The sources whose known scopes name every asset that they lead to. A further
+/// scope of such a source changes nothing.
+#[implements("FR-268-AC-11")]
+fn covered(corpus: &Corpus, sources: &Targets<'_>) -> BTreeSet<Address> {
+    sources
+        .iter()
+        .filter(|(source, targets)| {
+            let scopes: BTreeSet<_> = corpus.related_targets(source, SCOPE).collect();
+            targets.is_subset(&scopes)
+        })
+        .map(|(source, _)| source.clone())
+        .collect()
 }
 
 fn origin<'a>(path: &'a PathWitness, step: &str) -> Option<&'a Address> {
@@ -282,8 +322,16 @@ fn decision(candidates: &[Candidate], incomplete: bool) -> Decision {
     }
 }
 
-#[implements("FR-268-AC-1", "FR-268-AC-5", "FR-268-AC-8")]
+#[implements(
+    "FR-268-AC-1",
+    "FR-268-AC-5",
+    "FR-268-AC-8",
+    "FR-268-AC-22",
+    "FR-268-AC-23"
+)]
 fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
+    // Even an explicit deny can have been lifted since old records were read.
+    let is_covered = walk.corpus.covers(&walk.request.as_of);
     let truncated = !walk.gaps.is_empty() || !walk.truncation.is_empty();
     let unbound = candidates.iter().any(|((_, _, action), candidates)| {
         *action == Action::Unspecified
@@ -298,7 +346,11 @@ fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
             principal,
             target,
             action,
-            decision: decision(&candidates, incomplete),
+            decision: if is_covered {
+                decision(&candidates, incomplete)
+            } else {
+                Decision::Unknown
+            },
             candidates,
         })
         .collect();
@@ -322,6 +374,7 @@ fn report(walk: Walk<'_>, candidates: Decisions) -> AccessReport {
         request: walk.request.clone(),
         policy: walk.policy,
         members: walk.members,
+        observations: walk.corpus.observations(),
         decisions,
         absence: decision(&[], incomplete),
         supporting_paths: walk.supports,

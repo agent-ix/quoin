@@ -42,6 +42,14 @@ agreement with the first, and an obligation whose statement is ordinary prose is
 Counting it would let a coverage number rise by testing something else. Only tuples the declared
 space demands are counted, on both sides of the ratio.
 
+### Only a passed result of a bound test reaches a combination
+
+A skipped, failed or errored result ran nothing to its end, and a test that is not bound
+to the criterion says nothing about it. The result has to belong to a bound test by
+[FR-030](./FR-030-evidence-store.md), "Which result belongs to a bound test", which
+decides for each result by itself. A failure
+stays a finding of its own (FR-032).
+
 ### The advisor signal is structural, not prose
 
 The existing `configuration-matrix` characteristic is a prose regex — `configuration`,
@@ -73,9 +81,10 @@ states.
 | FR-035-AC-7 | A configuration exercising values the spec never declared covers nothing. | Test |
 | FR-035-AC-8 | Full coverage reports an empty gap list. | Test |
 | FR-035-AC-9 | `audit` reports `combinatorial-gap` naming the missing combinations. | Test |
-| FR-035-AC-10 | An obligation whose demanded combinations all ran is healthy. | Test |
+| FR-035-AC-10 | An obligation for which a bound test passed in every demanded combination is healthy. | Test |
 | FR-035-AC-11 | An obligation declaring no configuration space produces no combinatorial finding. | Test |
 | FR-035-AC-12 | A declared space advises the combinatorial method structurally; ordinary prose does not. | Test |
+| FR-035-AC-13 | A combination that a bound test only skipped, failed or errored in, or that only a test not bound to the obligation passed in, is not reached: `quoin evidence audit` reports `combinatorial-gap` that names it, and `--strict` fails. A test of the same name in another file is not bound. A pass that does not say which of several tests of the name ran reaches nothing, also beside a clear pass of the bound test. | Test |
 
 ## Constraints
 
@@ -89,3 +98,7 @@ states.
 
 - **Upstream**: `quire-rs` [FR-061](ix://agent-ix/quire-rs/FR-061) (mints the obligation and states the space), [FR-032](./FR-032-evidence-auditor.md)
 - **Downstream**: a Generator emitting a covering-array skeleton — noted, not scoped
+
+> **CR note (PLAT-2570, 2026-12-22):** Every result of the run reached its combination,
+> also a skipped one and one of a test that is not bound to the criterion. FR-035-AC-13
+> is new and FR-035-AC-10 says which results count.

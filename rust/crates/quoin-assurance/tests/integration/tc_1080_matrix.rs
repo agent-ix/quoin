@@ -1446,3 +1446,87 @@ fn the_runs_sent_to_the_matrix_are_bounded_and_read_the_same_identity() {
         detail_runs(reduced.as_array().unwrap(), &["unit"]),
     );
 }
+
+/// A result of a test of the same name in another file is not counted, and a run that
+/// holds nothing else is not the run of the binding.
+#[trace("FR-115-AC-33")]
+#[test]
+fn a_run_that_holds_only_a_namesake_is_not_the_run_of_the_binding() {
+    let run = |day: u32, results: &[(&str, &str)]| {
+        let entries: Vec<_> = results.iter().map(|(_, it)| ("tc_1", *it)).collect();
+        let (file, at) = (
+            format!("runs/unit/{day}.json"),
+            format!("2026-11-0{day}T00:00:00Z"),
+        );
+        let mut run = retained(&file, "unit", &at, &entries, None);
+        for (entry, (path, _)) in run.record.entries.iter_mut().zip(results) {
+            entry.path = Some((*path).to_owned());
+        }
+        run
+    };
+    let all = [
+        run(1, &[("tests/b.rs", "fail"), ("tests/a.rs", "pass")]),
+        run(2, &[("tests/b.rs", "pass")]),
+    ];
+    let mut bindings = bindings_of(&[("unit", "tc_1")]);
+    let files = ["tests/a.rs".to_owned()].into();
+    let symbol = bindings[0].symbols[0].clone();
+    bindings[0].files.insert(symbol, files);
+    let bounded = bounded_runs(&bindings, &all);
+    let left: Vec<_> = bounded
+        .iter()
+        .map(|run| (run.file.as_str(), run.entries.len()))
+        .collect();
+    assert_eq!(left, [("runs/unit/1.json", 1)]);
+    assert_eq!(bounded[0].entries[0].path.as_deref(), Some("tests/a.rs"));
+}
+
+/// What was lost is named beside the table and changes no status.
+#[trace("FR-115-AC-34")]
+#[test]
+fn tc_2610_040_what_the_monitoring_lost_is_named_below_the_table() {
+    let id = "FR-001-AC-1";
+    let bindings = [binding(id, "WARD")];
+    let mut audited = audit(&[], &[id], &[]);
+    let without = build(&input(&[id], &bindings, &audited)).unwrap();
+    audited["monitoringLost"] =
+        json!([{ "obligation": id, "suite": "WARD", "lost": ["events 10 to 499"] }]);
+    let with = build(&input(&[id], &bindings, &audited)).unwrap();
+    assert_eq!(statuses(&with), [(id.to_owned(), EvidenceStatus::Bound)]);
+    assert_eq!(statuses(&with), statuses(&without));
+    let plain = serde_json::to_value(&without).unwrap();
+    assert_eq!(plain.get("monitoring_lost"), None);
+    let text = render_markdown(&with, &[]);
+    let lines = "\nMonitoring lost events:\n\n- FR-001-AC-1 WARD: events 10 to 499\n";
+    assert!(text.ends_with(lines), "{text}");
+    assert_eq!(text.replace(lines, ""), render_markdown(&without, &[]));
+}
+
+/// The matrix does not compare the rules of two suites. It shows them, in full in JSON.
+#[trace("FR-115-AC-35")]
+#[test]
+fn tc_2566_050_the_rules_of_every_suite_are_named_below_the_table() {
+    let id = "FR-001-AC-1";
+    let bindings = [binding(id, "WARD")];
+    let mut audited = audit(&[], &[id], &[]);
+    let without = build(&input(&[id], &bindings, &audited)).unwrap();
+    let rule = |clause: &str, digit: &str| {
+        let digest = format!("sha256:{}", digit.repeat(64));
+        json!({ "clause": clause, "digest": digest, "request_digest": digest })
+    };
+    let rules = json!([
+        { "obligation": id, "suite": "LAB", "rules": [rule("Strong", "1")] },
+        { "obligation": id, "suite": "WARD", "rules": [rule("Weak", "2"), rule("Weak", "3")] },
+    ]);
+    audited["monitoringRules"] = rules.clone();
+    let with = build(&input(&[id], &bindings, &audited)).unwrap();
+    assert_eq!(statuses(&with), statuses(&without));
+    let shown = serde_json::to_value(&with).unwrap();
+    assert_eq!(shown["monitoring_rules"], rules);
+    let plain = serde_json::to_value(&without).unwrap();
+    assert_eq!(plain.get("monitoring_rules"), None);
+    let text = render_markdown(&with, &[]);
+    let lines = "\nMonitoring rules:\n\n- FR-001-AC-1 LAB: clause Strong, rule 111111111111, request 111111111111\n- FR-001-AC-1 WARD: clause Weak, rule 222222222222, request 222222222222\n- FR-001-AC-1 WARD: clause Weak, rule 333333333333, request 333333333333\n";
+    assert!(text.ends_with(lines), "{text}");
+    assert_eq!(text.replace(lines, ""), render_markdown(&without, &[]));
+}

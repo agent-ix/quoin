@@ -28,7 +28,7 @@ use quoin_finding_types::UnbackedReason;
 use quoin_quire_types::{Obligation, UnreadableSource};
 use serde_json::json;
 
-use crate::monitoring_support::document;
+use crate::monitoring_support::{about, document};
 
 const SPEC: &str = include_str!("../../../../../spec/functional/FR-030-evidence-store.md");
 const ID: &str = "FR-001-AC-1";
@@ -73,6 +73,7 @@ fn origin(name: &str) -> Option<SymbolOrigin> {
 fn unread(path: &str, criteria: Option<&[&str]>) -> UnreadableSource {
     UnreadableSource {
         path: path.to_owned(),
+        names: BTreeSet::new(),
         criteria: criteria.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
     }
 }
@@ -102,6 +103,7 @@ fn run(entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: "2026-01-01T00:00:00Z".to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -315,7 +317,8 @@ fn session(store: &mut MemoryEvidence, name: &str, day: u8) {
         timestamp: format!("2026-03-{day:02}T12:00:00.000Z"),
         criterion: ID.to_owned(),
     };
-    write_session(store, &key, &document(name, (day - 1, day)), None).expect("a session");
+    let result = about(document(name, (day - 1, day)), ID);
+    write_session(store, &key, &result, None).expect("a session");
 }
 
 /// No source test backs a session, so nothing the source says takes a binding to
@@ -413,6 +416,7 @@ fn request(second: u32, entries: &[(&str, Outcome)]) -> RecordRequest {
                 entry
             })
             .collect(),
+        source: None,
     }
 }
 

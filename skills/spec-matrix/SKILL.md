@@ -109,13 +109,17 @@ class Pump {
 void Pump::start() { … }
 ```
 
-- `spec-artifacts-process` v0.46.0 is the first version that declares the C and C++ form.
+- The default `spec-artifacts-process` declares the C and C++ form; its v0.45.0 does not.
 - Put the mark directly above the definition. A mark above a declaration without a body, such as
   `void start();` or a prototype in a header, names no code.
 - The comment holds the mark and nothing else, and the word is lowercase. An ordinary comment that
   mentions the id does not count.
 - After marking, run `quoin matrix --repo .` and check that the file is listed. A comment that is
   not in this form gives no warning.
+- A definition without a name, such as `typedef struct { int on; } pump_t;`, cannot be marked.
+  Give the struct, union or enum a name: `typedef struct pump { int on; } pump_t;`.
+- A `//` line that holds a mark and nothing else counts even between `//` lines of prose, so do
+  not start a line of prose with `implements:`.
 
 ## 3. Re-run and confirm
 

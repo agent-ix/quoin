@@ -23,7 +23,7 @@ use ix_trace_rs::trace;
 use serde_json::{Value, json};
 
 use crate::flow_model;
-use crate::monitoring_support::{SINKS, Session, Site, sink_example, split};
+use crate::monitoring_support::{SINKS, Session, Site, files, sink_example, split};
 use crate::tc_monitor_command::assert_recorded;
 use crate::tc_monitor_sinks::assert_open;
 
@@ -78,7 +78,8 @@ fn stream(write: &Write) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Hold one write under the rule of an example to an outcome.
+/// Hold one write under the rule of an example to an outcome. Both rules that are
+/// used here watch health data and nothing else.
 #[track_caller]
 fn assert_write(rule: &SinkExample, write: &Write, outcome: &str) -> Site {
     let site = Site::for_sinks(rule);
@@ -89,7 +90,11 @@ fn assert_write(rule: &SinkExample, write: &Write, outcome: &str) -> Site {
     } else {
         &[]
     };
-    session.assert_found(outcome, reasons);
+    if outcome == "pass" && write.categories != HEALTH {
+        session.assert_unwatched();
+    } else {
+        session.assert_found(outcome, reasons);
+    }
     let request: Value = serde_json::from_str(rule.request).unwrap();
     assert_eq!(
         session.document()["rule"]["identity"],
@@ -206,6 +211,19 @@ fn tc_1564_054_a_request_that_names_other_kinds_than_the_rule_never_passes() {
         let request = sink.request.replace("_kinds_56", "_kinds_1");
         assert_ne!(request, sink.request);
         fs::write(site.tool("request.json"), request).unwrap();
+        // The rule file says what the named clause has to check, and has no clause
+        // of that name. Without the line it is refused before fsl runs (FR-280-AC-50).
+        let rule: Vec<String> = sink
+            .rule
+            .lines()
+            .map(|line| match line.strip_prefix("// watches ") {
+                Some(_) => line.replace("_kinds_56:", "_kinds_1:"),
+                None => line.to_owned(),
+            })
+            .collect();
+        let rule = rule.join("\n") + "\n";
+        assert_ne!(rule.trim_end(), sink.rule.trim_end());
+        fs::write(site.tool("rule.fsl"), rule).unwrap();
         let session = site.session(sink.example.stream, &with_fsl(&fsl, &[]));
         session.assert_found("incomplete", &["monitor_failed"]);
         assert!(!site.evidence().join("bindings.json").exists());
@@ -271,4 +289,31 @@ fn tc_1566_055_a_model_decides_the_sessions_of_its_system() {
     assert_eq!(monitor_rule(&site, &out, &[]), Some(0));
     assert_eq!(monitor_rule(&site, &out, &["--check"]), Some(0));
     assert_eq!(session("COVERED", "covered-write"), at(13, 11));
+}
+
+/// Only the digest shows that a write went to another provider.
+#[trace("FR-280-AC-45")]
+#[test]
+fn tc_2466_056_two_streams_with_the_same_counts_have_two_digests_with_the_monitor() {
+    let rule = sink_example("covered-write");
+    let [one, other] = ["prov-x", "prov-y"].map(|provider| {
+        let write = Write {
+            kind: PROMPT,
+            sink: "SINK-DRAFT",
+            categories: FINANCIAL,
+            purpose: "treatment",
+            provider,
+        };
+        let site = assert_write(rule, &write, "pass");
+        let [document] = files(&site.evidence().join("analysis-reports"))
+            .try_into()
+            .expect("one document");
+        let mut document = crate::monitoring_support::json(&document);
+        let lines = document["lines"].take();
+        let (digest, count) = crate::tc_monitor_events::of(&stream(&write));
+        assert_eq!(lines, json!({ "digest": digest, "count": count }));
+        (digest, document)
+    });
+    assert_ne!(one.0, other.0);
+    assert_eq!(one.1, other.1);
 }

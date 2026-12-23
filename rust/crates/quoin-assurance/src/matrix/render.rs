@@ -98,6 +98,7 @@ pub fn render_markdown(matrix: &MatrixOutput, unbacked: &[UnbackedTest]) -> Stri
             );
         }
     }
+    add_monitoring(&mut out, matrix);
     if let Some(count) = matrix.unclassified {
         let _ = write!(
             out,
@@ -128,6 +129,27 @@ fn code_list(marks: &[ImplementsRecord]) -> String {
         }
     }
     out
+}
+
+/// What the monitoring sessions lost, and which rules judged them.
+#[implements("FR-115-AC-34", "FR-115-AC-35")]
+fn add_monitoring(out: &mut String, matrix: &MatrixOutput) {
+    if !matrix.monitoring_lost.is_empty() {
+        out.push_str("\nMonitoring lost events:\n\n");
+        for item in &matrix.monitoring_lost {
+            for lost in &item.lost {
+                let _ = writeln!(out, "- {} {}: {lost}", item.obligation, item.suite);
+            }
+        }
+    }
+    if !matrix.monitoring_rules.is_empty() {
+        out.push_str("\nMonitoring rules:\n\n");
+        for item in &matrix.monitoring_rules {
+            for rule in &item.rules {
+                let _ = writeln!(out, "- {} {}: {rule}", item.obligation, item.suite);
+            }
+        }
+    }
 }
 
 fn blocks_with_state<'a>(

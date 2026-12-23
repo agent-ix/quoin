@@ -69,6 +69,69 @@ exactly backwards.
 
 Audit-script output names no producer, so the adapter reports no tool identity and a scan is accepted under whichever claimed tool the suite declares; the tool-identity check still binds scanners that do name themselves.
 
+### What a line of the output is
+
+**A line in a stated form is a result or a failure. Every other line is kept as text.** A failure word alone decides
+nothing: `Error count: 0` holds one and states no failure. The place of the word decides, and the count beside it. A
+script can still write a failure in words that no form covers. So the reader does not say that an unknown line is
+harmless. It keeps the line in the record, where a person can see it.
+
+A note changes no verdict, so a line that states a failure is never only a note. In a doubtful case, such as
+`hosts: failed ones are listed`, the line is a finding. A wrong finding is seen and can be corrected in the script. A
+missing one is not seen.
+
+A refusal of every output with an unknown line would be safer, but it would refuse correct runs. The scripts in
+`quire-rs/scripts/audits/` print the reason of each allowed exception below a result, and `make` prints the command
+it runs.
+
+Colour codes, surrounding spaces and a leading list mark (`*`, `-` or `•`) are not part of a line. A carriage return
+ends a line too. Then each line is one of these:
+
+- **A result:** `<name>: <verdict>`, optionally followed by a reason. The name is any text, spaces and `/` included,
+  up to the first verdict. `OK` is a rule that passed. `FAIL`, `FAILED`, `FAILURE`, `ERROR` and `BROKEN` are a rule
+  that failed, in lower case only where the word ends the line or punctuation follows it. So is `not ok` in any case.
+  A `.` or `,` after a verdict ends it only before a space or the end of the line: in `scanning: error.rs` the word
+  is a part of a name.
+- **A passing result that says more:** a line that starts with a passing result and states a failure after `OK`, as a
+  result or in one of the forms below, is counted as a rule and is a finding `unclassified`. The name states nothing:
+  `error handling: OK` is a pass. A line in which text follows `OK` without a mark, or that holds a word for a
+  failure, is a rule that passed, and a note keeps the line.
+- **A failure without a name**, which is a finding `unclassified` with the line as its message. The forms are:
+  - `not ok` at the start (TAP);
+  - `error:` or `error[<code>]:` at the start, followed by anything but a 0;
+  - a failing verdict at the start, followed by text that is no number;
+  - `<text> <failing verdict>` at the end, and a failing verdict that is the whole line. In lower case only `failed`
+    and `not ok` count here, because a line such as `stops on error` states no result. After a number, `no`, `not`,
+    `never`, `none` or `nothing` it is no such line, and in `0 rules failed` the count decides. `no` or `none` also
+    takes back a verdict further on in the same clause, with at most three words before the verdict, a number not
+    counted. A comma, colon or semicolon ends a clause, and so do `and`, `but`, `so`, `because`, `then`, `while` and
+    `yet`: `No rules failed` and `none of the 12 rules failed` state no failure, `no cycles, layering failed` and
+    `found no baseline and layering failed` state one. A count above zero of what `failed`, is `failing`, `broken`,
+    `violated` or `not ok` is taken back only by `none of`, `none of the`, `none out of` or `none out of the` directly
+    before the number, never by `no`: `check no 3 failed` and `no fewer than 3 tests failed` state a failure;
+  - `error <rule>: <text>` (dependency-cruiser);
+  - `<name>: ` and directly after it `fail`, `fails`, `failed`, `failing`, `failure`, `error`, `broken`, `violated` or
+    `violation` in any case, with any text behind it but a count of zero;
+  - a count above zero of violations, failures or errors, or of what `failed`, is `failing`, `broken`, `violated` or
+    `not ok`, such as `2 violations`, `5 checks, 1 FAILED` or `errors: 3`. Up to three words can stand between the
+    number and this word, as in `3 new boundary violations`. In `0 of 12 failed` the count is 0. It is no such count
+    when a word beside it says that they are accepted, as in `2 violations allowed`, or that there are none, as in
+    `12 files without errors`. A number behind such a word is a limit: `3 violations (max 5)` are accepted and
+    `3 violations (expected 0)` are not;
+  - a cross mark at the start or the end;
+  - `make: *** `, `fatal: `, `Traceback (most recent call last):` and `thread '<name>' panicked at`;
+  - what a shell or the system says about a program that did not start or was stopped, such as
+    `bash: audits/x.sh: No such file or directory` or `Segmentation fault`.
+- **Any other line** with a letter or digit is a note of the record with its number and text. The notes show the first
+  20 such lines and give the number of the others. A line with a word for a failure is always shown. A note shows the
+  first 200 characters of a line, and 200 more from a word for a failure behind them.
+
+Free text has no end of variants, so the forms above are the whole rule. A script that has to be read without doubt
+prints `<name>: OK` or `<name>: FAIL` for each of its rules.
+
+A last line that breaks off inside a verdict is refused: the output was cut. An output that was cut at a line break
+does not show it, because these scripts print no end mark.
+
 Output carrying no recognised line is rejected outright. No audit ran, and recording it would
 manufacture conformance evidence from a file that proves nothing.
 
@@ -129,6 +192,9 @@ behind a dynamic expression.
 | FR-036-AC-7 | No workspace crate depends on `quoin-cli`: the CLI is a leaf and the engine crates load without it. | Test |
 | FR-036-AC-8 | The executables quoin's production code starts are limited to its fixed dependencies (`git`, `gh`, `ix-flow`, `node`, `engineering-assurance`, `quoin`, `quoin-selftest-runner`, and `/bin/sh`), `fsl` for `quoin evidence monitor` only, the operator's own `$EDITOR` (`config edit`), the command the operator gives `quoin observe`, and tool paths explicitly supplied through configured runtime/capability inputs; build scripts and the developer tools `quoin-suite-trace` and `quoin-workflow-check` are not part of the engine. A start of `fsl` in any other source file fails the check. | Test |
 | FR-036-AC-9 | A scan recorded under any tool the adapter claims, with or without `--adapter audit-script`, is accepted and written as a scan. | Test |
+| FR-036-AC-10 | A failing line whose name holds a space or `/`, one with a leading list mark, one with colour codes and one that says `FAILED` or `not ok` each become the same finding as the plain `FAIL` line. A line in one of the stated forms of a failure without a name, such as `layering: 2 violations`, `3 new boundary violations`, `2 rules violated`, `layering: 3 violations (expected 0)`, `layering failed`, `layering: failed because core imports cli`, `5 checks, 1 FAILED` or `bash: audits/x.sh: No such file or directory`, becomes a finding `unclassified` with the line as its message, and so does a line that starts with a passing result and states a failure after it. | Test |
+| FR-036-AC-11 | Output whose last line breaks off inside a verdict, at any letter of `OK`, `FAIL`, `FAILED`, `FAILURE`, `ERROR` or `BROKEN`, or after `NOT`, is refused with the number of that line. | Test |
+| FR-036-AC-12 | Every other line with a letter or digit, such as `Error count: 0`, `0 of 12 failed`, `2 violations allowed`, `3 violations (max 5)`, `scanning: error.rs` or `make[1]: Entering directory '/work'`, is a note of the record with its number and text, and so is a passing line that says more than that, such as `deps: OK (2 violations allowed)`. A rule whose name holds a word for a failure, such as `error handling: OK`, passes. So is a line that denies the failure in the same clause, such as `none of the 12 rules failed`. The first 20 and each line with a word for a failure are shown, the others are counted with the number of the first of them. The captured output of a correct run, with details below its results, is recorded without a finding. | Test |
 
 ## Constraints
 

@@ -33,6 +33,8 @@ enabled unless `--no-project-config` is given.
   root is the first non-empty value from `IX_CONFIG_ROOT`, `IX_HOME`, or `~/.ix`,
   in that order.
 - The CLI SHALL export the resolved root to `IX_HOME` for downstream resolution.
+- Every command SHALL load the installed modules from below the resolved
+  root. The search path of `IX_FILAMENT_MODULES_PATH` and `IX_SCHEMA_PATH` comes before it.
 - The CLI SHALL configure the runtime context with namespace `ix` and project
   config root `<cwd>/.ix`.
 - The CLI SHALL enable project config by default and disable it when
@@ -46,6 +48,7 @@ enabled unless `--no-project-config` is given.
 | FR-004-AC-2 | With no `--config-root`, the root falls back to `IX_CONFIG_ROOT`, then `IX_HOME`, then to `~/.ix` | Test |
 | FR-004-AC-3 | `--no-project-config` disables the project config root                     | Test |
 | FR-004-AC-4 | `IX_CONFIG_ROOT` selects the module home for `quoin module list` and `quoin module ensure-defaults`, ahead of `IX_HOME` | Test |
+| FR-004-AC-5 | A module that is installed only below the root of `--config-root` or `IX_CONFIG_ROOT` is loaded by the engine for `quoin evidence audit`, and one that is installed only below `IX_HOME` is then not loaded | Test |
 
 ## Dependencies
 
