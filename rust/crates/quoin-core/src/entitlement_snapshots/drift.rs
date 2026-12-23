@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ix_trace_rs::implements;
-use quoin_quire::paths::{Address, Corpus, Coverage, ReportStatus};
+use quoin_quire::paths::{Address, Corpus, Coverage, PathWitness, ReportStatus};
 use serde::Serialize;
 
 use crate::effective_access::{
@@ -15,8 +15,8 @@ use crate::effective_access::{
 };
 
 use super::{
-    Account, AccountStatus, AssetBinding, Grant, Membership, PointReport, RowOrigin, Source,
-    SourceEvidence, SourceKind, wire::Snapshot,
+    Account, AccountRestriction, AccountStatus, AssetBinding, Grant, Membership, PointReport,
+    RowOrigin, Source, SourceEvidence, SourceKind, wire::Snapshot,
 };
 
 /// Scoped operational access identity.
@@ -222,6 +222,22 @@ fn covers_removal(previous: &PointReport<'_>, current: &PointReport<'_>) -> bool
     complete(current) && !sources.any(|(before, after)| older(before, after))
 }
 
+fn nodes(path: &PathWitness) -> impl Iterator<Item = &Address> {
+    std::iter::once(&path.root).chain(path.hops.iter().map(|hop| &hop.reached))
+}
+
+/// Whether the `approved` declarations say that this is a group of another tenant.
+fn foreign_group(approved: &Corpus, scope: &str, node: &Address) -> bool {
+    approved.record(node).is_some_and(|record| {
+        record.kind() == Some("access_group")
+            && group_in_tenant(record, scope) == CandidateOutcome::Inapplicable
+    })
+}
+
+fn denied(candidate: &Candidate) -> bool {
+    candidate.outcome == CandidateOutcome::Deny
+}
+
 /// The accesses that a path of the current point may still give, so that no
 /// evidence proves their loss. A path is closed only if the exports end it, or
 /// if a group on it is of another tenant at both points. Without the `earlier`
@@ -234,27 +250,19 @@ pub(super) fn open_accesses(
     approved: &Corpus,
 ) -> BTreeSet<AccessKey> {
     let scope = current.configured.request.scope.as_str();
-    let foreign_in = |approved: &Corpus, group: &Address| {
-        approved.record(group).is_some_and(|record| {
-            record.kind() == Some("access_group")
-                && group_in_tenant(record, scope) == CandidateOutcome::Inapplicable
-        })
-    };
     let foreign = |group: &Address| {
-        foreign_in(approved, group) && earlier.is_some_and(|earlier| foreign_in(earlier, group))
+        foreign_group(approved, scope, group)
+            && earlier.is_some_and(|earlier| foreign_group(earlier, scope, group))
     };
     let closed = |candidate: &Candidate| {
-        let path = &candidate.path;
-        let mut nodes = std::iter::once(&path.root).chain(path.hops.iter().map(|hop| &hop.reached));
         let mut reasons = candidate.reasons.iter();
         reasons.any(|reason| {
             matches!(
                 reason,
                 Reason::NotYetActive | Reason::Expired | Reason::Revoked
             )
-        }) || nodes.any(foreign)
+        }) || nodes(&candidate.path).any(foreign)
     };
-    let denied = |candidate: &Candidate| candidate.outcome == CandidateOutcome::Deny;
     let decisions = current.configured.decisions.iter();
     decisions
         .filter(|decision| {
@@ -286,6 +294,54 @@ pub(super) fn without_earlier_approval(
         .chain(withdrawals)
         .filter(|access| open.contains(*access) && !open_anyway.contains(*access))
         .cloned()
+        .collect()
+}
+
+/// The accesses that the earlier point denies only because a group on a path is of
+/// another tenant in the `approved` declarations, which are the current ones.
+#[implements("FR-270-AC-14")]
+pub(super) fn earlier_unjudged(
+    previous: &PointReport<'_>,
+    approved: &Corpus,
+) -> BTreeSet<AccessKey> {
+    let report = &previous.configured;
+    let scope = report.request.scope.as_str();
+    let is_denial = |node: &Address| {
+        let input = report.inputs.get(node);
+        input.is_some_and(|input| input.fields.get("decision").is_some_and(|it| it == "deny"))
+    };
+    let closed_by_groups = |candidate: &Candidate| {
+        let path = &candidate.path;
+        let groups = nodes(path)
+            .filter(|node| foreign_group(approved, scope, node))
+            .count();
+        // Each foreign record on the path gives one `TenantMismatch`, so more closing
+        // reasons than foreign groups means that something else closes it too.
+        let closing = candidate.reasons.iter().filter(|reason| {
+            matches!(
+                reason,
+                Reason::TenantMismatch
+                    | Reason::NotYetActive
+                    | Reason::Expired
+                    | Reason::Revoked
+                    | Reason::ScopeMismatch
+                    | Reason::ConditionFalse
+            )
+        });
+        groups > 0 && closing.count() == groups && !nodes(path).any(is_denial)
+    };
+    let disabled = |principal: &Address| {
+        previous.account_restrictions.get(principal) == Some(&AccountRestriction::Disabled)
+    };
+    let decisions = report.decisions.iter();
+    decisions
+        .filter(|decision| {
+            decision.decision == Decision::Deny
+                && !decision.candidates.iter().any(denied)
+                && decision.candidates.iter().any(closed_by_groups)
+                && !disabled(&decision.principal)
+        })
+        .filter_map(AccessKey::operational)
         .collect()
 }
 

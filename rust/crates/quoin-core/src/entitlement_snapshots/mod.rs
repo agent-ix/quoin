@@ -191,35 +191,58 @@ pub struct DriftReport<'history> {
     /// for the earlier point. The JSON does not have them.
     #[serde(skip)]
     pub without_earlier_approval: BTreeSet<AccessKey>,
+    /// The other accesses that the earlier point denies only because the current approved
+    /// declarations serve it. The JSON does not have them.
+    #[serde(skip)]
+    pub earlier_unjudged: BTreeSet<AccessKey>,
 }
 
 impl DriftReport<'_> {
     /// What a caller has to give so that the report can decide more.
-    #[implements("FR-270-AC-13")]
+    #[implements("FR-270-AC-13", "FR-270-AC-14")]
     #[must_use]
     pub fn advice(&self) -> Vec<Diagnostic> {
-        let accesses = self.without_earlier_approval.iter();
-        accesses
-            .map(|access| {
-                let AccessKey {
-                    principal,
-                    security_asset,
-                    action,
-                } = access;
-                Diagnostic {
-                    code: "earlier_approved_members_needed".to_owned(),
-                    message: format!(
-                        "it is not proven that {principal} lost {action} on {security_asset}. A \
-                         grant can still give it through a group that is of another tenant in the \
-                         current approved members, and nothing says of which tenant the group was \
-                         at the previous point: give previous.approved_members"
+        let losses = self.without_earlier_approval.iter().map(|access| {
+            let AccessKey {
+                principal,
+                security_asset,
+                action,
+            } = access;
+            let message = format!(
+                "it is not proven that {principal} lost {action} on {security_asset}. A grant can \
+                 still give it through a group that is of another tenant in the current approved \
+                 members, and nothing says of which tenant the group was at the previous point: \
+                 give previous.approved_members"
+            );
+            (access, message)
+        });
+        let unjudged = self.earlier_unjudged.iter().map(|access| {
+            let AccessKey {
+                principal,
+                security_asset,
+                action,
+            } = access;
+            let message = format!(
+                "it cannot be judged whether {principal} had {action} on {security_asset} at the \
+                 previous point. The grant goes through a group that is of another tenant in the \
+                 current approved members, and nothing says of which tenant the group was then: \
+                 give previous.approved_members"
+            );
+            (access, message)
+        });
+        losses
+            .chain(unjudged)
+            .map(|(access, message)| Diagnostic {
+                code: "earlier_approved_members_needed".to_owned(),
+                message,
+                context: BTreeMap::from([
+                    ("principal".to_owned(), access.principal.to_string()),
+                    (
+                        "security_asset".to_owned(),
+                        access.security_asset.to_string(),
                     ),
-                    context: BTreeMap::from([
-                        ("principal".to_owned(), principal.to_string()),
-                        ("security_asset".to_owned(), security_asset.to_string()),
-                        ("action".to_owned(), action.clone()),
-                    ]),
-                }
+                    ("action".to_owned(), access.action.clone()),
+                ]),
             })
             .collect()
     }
@@ -283,6 +306,7 @@ pub fn compare<'history>(
     let mut access_changes = Vec::new();
     let mut binding_changes = Vec::new();
     let mut without_earlier_approval = BTreeSet::new();
+    let mut earlier_unjudged = BTreeSet::new();
     if let (Some(previous), Some(earlier)) = (&previous, &request.previous) {
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
@@ -293,6 +317,8 @@ pub fn compare<'history>(
         if earlier.approved.is_none() {
             without_earlier_approval =
                 drift::without_earlier_approval(&current, request.approved, &access_changes, &open);
+            earlier_unjudged = drift::earlier_unjudged(previous, request.approved);
+            earlier_unjudged.retain(|access| !without_earlier_approval.contains(access));
         }
     }
     let evaluation = request.evaluation;
@@ -306,6 +332,7 @@ pub fn compare<'history>(
         access_changes,
         binding_changes,
         without_earlier_approval,
+        earlier_unjudged,
     })
 }
 
