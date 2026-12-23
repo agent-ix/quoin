@@ -296,6 +296,11 @@ fn a_failure_behind_a_negated_clause_is_a_finding() {
         "no cycles, layering failed",
         "layering: no baseline found, check failed",
         "not all rules passed, layering failed",
+        "check no 3 failed",
+        "no fewer than 3 tests failed",
+        "no cache used 3 tests failed",
+        "no baseline so layering failed",
+        "found no baseline and layering failed",
     ] {
         let result = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
         assert_eq!(result.findings.len(), 1, "{line}");
