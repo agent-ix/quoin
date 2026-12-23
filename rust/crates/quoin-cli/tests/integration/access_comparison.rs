@@ -22,7 +22,8 @@ use quoin_core::access_comparison::{
 use quoin_core::error::CoreErrorCode;
 use quoin_jsonschema::SchemaValidator;
 use quoin_quire::paths::{
-    Address, Corpus, Coverage, Dating, QueryMember, ReportStatus, SnapshotDocuments,
+    Address, Corpus, Coverage, Dating, Observation, QueryMember, ReportStatus, SnapshotDocuments,
+    UtcTime,
 };
 use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
 use serde_json::{Value, json};
@@ -127,6 +128,19 @@ impl Approved {
     }
 
     fn corpus(self) -> Corpus {
+        self.dated(Dating::MadeForTheQuery)
+    }
+
+    /// The records as observed for the time from `start` to `end`.
+    fn observed(self, start: &str, end: &str) -> Corpus {
+        let time = |clock| UtcTime::parse(&at(clock)).expect("UTC time");
+        self.dated(Dating::Observed(Observation {
+            observed_at: time(start),
+            fresh_until: time(end),
+        }))
+    }
+
+    fn dated(self, dating: Dating) -> Corpus {
         let scratch = tempfile::tempdir().expect("scope directory");
         let modules = access_modules::roots(scratch.path(), FAMILIES)
             .iter()
@@ -142,7 +156,7 @@ impl Approved {
                     revision: "approved-1".to_owned(),
                     coverage: Coverage::Complete,
                 },
-                dating: Dating::MadeForTheQuery,
+                dating,
                 documents: self.0,
             }],
         )
@@ -1187,6 +1201,77 @@ fn run_cli(request: &str, log: &str, flags: &[&str]) -> Output {
 fn diagnostic(output: &Output) -> String {
     let diagnostics: Value = serde_json::from_slice(&output.stderr).expect("diagnostics JSON");
     diagnostics[0]["code"].as_str().expect("code").to_owned()
+}
+
+/// The reasons of each row over records that were observed from 09:30 to 10:30.
+fn observed(tolerance: u32, rows: &[Value]) -> Vec<(String, Vec<Reason>)> {
+    let mut request = request();
+    request["sources"][0]["clock_tolerance_seconds"] = json!(tolerance);
+    let request = ComparisonRequest::read(&request.to_string()).expect("request");
+    let corpus = Approved::new().observed("09:30:00", "10:30:00");
+    let logs = vec![vec![log(rows).into_bytes()]];
+    let report = compare(&request, &[corpus], &logs).expect("comparison report");
+    (rows.iter())
+        .map(|row| {
+            let id = row["id"].as_str().expect("row id");
+            (id.to_owned(), reasons(&report, id))
+        })
+        .collect()
+}
+
+fn expected(rows: &[(&str, &[Reason])]) -> Vec<(String, Vec<Reason>)> {
+    (rows.iter())
+        .map(|(id, reasons)| ((*id).to_owned(), reasons.to_vec()))
+        .collect()
+}
+
+#[test]
+#[trace("FR-293-AC-7")]
+fn records_answer_only_inside_their_observation_for_every_row_of_a_log() {
+    let lake = json!({ "destination": "lake" });
+    let rows = [
+        read("R-BEFORE", "09:29:59"),
+        read("R-FIRST", "09:30:00"),
+        with(read("R-LAKE", "10:00:00"), &lake),
+        read("R-LAST", "10:29:59"),
+        read("R-END", "10:30:00"),
+        with(read("R-LATE-LAKE", "10:45:00"), &lake),
+    ];
+    assert_eq!(
+        observed(0, &rows),
+        expected(&[
+            ("R-BEFORE", &[Reason::AccessUnknown]),
+            ("R-FIRST", &[]),
+            ("R-LAKE", &[]),
+            ("R-LAST", &[]),
+            ("R-END", &[Reason::AccessUnknown]),
+            ("R-LATE-LAKE", &[Reason::AccessUnknown, Reason::FlowUnknown]),
+        ])
+    );
+}
+
+#[test]
+#[trace("FR-293-AC-3", "FR-293-AC-7")]
+fn a_row_near_an_end_of_an_observation_is_near_a_change() {
+    let rows = [
+        read("R-BEFORE", "09:27:00"),
+        read("R-NEAR-START", "09:31:00"),
+        read("R-INSIDE", "09:33:00"),
+        read("R-NEAR-END", "10:29:00"),
+        read("R-NEAR-AFTER", "10:31:00"),
+        read("R-AFTER", "10:33:00"),
+    ];
+    assert_eq!(
+        observed(120, &rows),
+        expected(&[
+            ("R-BEFORE", &[Reason::AccessUnknown]),
+            ("R-NEAR-START", &[Reason::NearAChange]),
+            ("R-INSIDE", &[]),
+            ("R-NEAR-END", &[Reason::NearAChange]),
+            ("R-NEAR-AFTER", &[Reason::NearAChange]),
+            ("R-AFTER", &[Reason::AccessUnknown]),
+        ])
+    );
 }
 
 #[test]

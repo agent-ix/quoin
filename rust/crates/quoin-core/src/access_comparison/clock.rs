@@ -75,8 +75,9 @@ pub(super) struct Changes {
 }
 
 impl Changes {
-    /// Each time in the frontmatter of an approved record counts. One that
-    /// changes nothing only gives a phase with the same answer.
+    /// Each time in the frontmatter of an approved record counts, and both ends
+    /// of the observation of each member. One that changes nothing only gives a
+    /// phase with the same answer.
     pub(super) fn read(request: &ComparisonRequest, approved: &[Corpus]) -> Self {
         let mut edges = BTreeSet::new();
         let mut periods = BTreeMap::new();
@@ -84,6 +85,14 @@ impl Changes {
             let (start, end) = (entry.in_force.start.instant(), entry.in_force.end.instant());
             edges.extend([start, end]);
             periods.insert(start, (end, index));
+        }
+        for observation in approved
+            .iter()
+            .flat_map(|corpus| corpus.observations().into_values())
+        {
+            for time in [observation.observed_at, observation.fresh_until] {
+                edges.extend(OffsetDateTime::parse(time.as_str(), &Rfc3339));
+            }
         }
         for (_, record) in approved.iter().flat_map(Corpus::records) {
             for value in record.fields.values() {
