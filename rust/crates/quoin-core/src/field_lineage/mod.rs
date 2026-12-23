@@ -21,6 +21,7 @@ pub use types::{
     LineagePath, LineageReport, LineageRequest,
 };
 
+use self::types::found_every_destination;
 use self::walk::{LOCATION, Walk};
 
 /// Trace a declared field model over named snapshots, with access at every bound destination.
@@ -176,17 +177,7 @@ fn access(
     bindings: &BTreeMap<Address, &DestinationBinding>,
     unresolved_bindings: &BTreeSet<Address>,
 ) -> Result<BTreeMap<Address, DestinationAccess>, LineageError> {
-    let structurally_partial = !walk.path_gaps.is_empty()
-        || !walk.truncation.is_empty()
-        || walk.gaps.iter().any(|gap| {
-            matches!(
-                gap.code,
-                LineageGapCode::MissingSeedField
-                    | LineageGapCode::IncompleteMapping
-                    | LineageGapCode::MissingLocation
-                    | LineageGapCode::MissingConnectionMapping
-            )
-        });
+    let is_complete = found_every_destination(&walk.path_gaps, &walk.truncation, &walk.gaps);
     let is_covered = walk.corpus.covers(&walk.request.as_of);
     let mut destinations = BTreeMap::new();
     for destination in declared
@@ -197,10 +188,10 @@ fn access(
             DeclarationStatus::Unknown
         } else if declared.contains(destination) {
             DeclarationStatus::Declared
-        } else if structurally_partial {
-            DeclarationStatus::Unknown
-        } else {
+        } else if is_complete {
             DeclarationStatus::Absent
+        } else {
+            DeclarationStatus::Unknown
         };
         let binding = bindings.get(destination);
         let Some(binding) = binding.filter(|_| !unresolved_bindings.contains(destination)) else {

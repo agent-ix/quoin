@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use ix_trace_rs::implements;
 use quoin_quire::paths::{
     Address, Observation, PathGap, PathQueryError, PathWitness, PolicyIdentity, QueryLimits,
     QueryMember, ReportStatus, Truncation, UtcTime, read_time,
@@ -238,6 +239,45 @@ pub enum LineageGapCode {
     MissingAccessBinding,
     /// An explicit binding endpoint did not resolve in an incomplete snapshot.
     UnresolvedDestinationBinding,
+}
+
+impl LineageGapCode {
+    /// Whether a route to a destination can be missing because of the gap.
+    #[must_use]
+    pub const fn hides_a_destination(self) -> bool {
+        match self {
+            Self::MissingSeedField
+            | Self::IncompleteMapping
+            | Self::MissingLocation
+            | Self::MissingConnectionMapping => true,
+            Self::IncompleteTransform
+            | Self::UnclassifiedBranch
+            | Self::UnresolvedReclassification
+            | Self::MissingAccessBinding
+            | Self::UnresolvedDestinationBinding => false,
+        }
+    }
+}
+
+/// Whether a trace that met these gaps found every declared destination, so that
+/// one it does not name is not declared. No other place states this rule.
+#[implements("FR-269-AC-5", "FR-293-AC-6")]
+pub(super) fn found_every_destination(
+    path_gaps: &BTreeSet<PathGap>,
+    truncation: &BTreeSet<Truncation>,
+    gaps: &BTreeSet<LineageGap>,
+) -> bool {
+    path_gaps.is_empty()
+        && truncation.is_empty()
+        && !gaps.iter().any(|gap| gap.code.hides_a_destination())
+}
+
+impl LineageReport {
+    /// Whether the trace found every declared destination.
+    #[must_use]
+    pub fn reaches_every_destination(&self) -> bool {
+        found_every_destination(&self.path_gaps, &self.truncation, &self.gaps)
+    }
 }
 
 /// Fatal refusal during lineage evaluation.

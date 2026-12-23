@@ -1229,6 +1229,31 @@ fn field_lineage_cut_mapping_is_not_complete() {
 }
 
 #[test]
+#[trace("FR-269-AC-5", "FR-293-AC-6")]
+fn absent_means_that_the_trace_found_every_destination() {
+    let whole = access_fixture(Coverage::Complete);
+    let mut cut = whole.clone();
+    let text = document(&mut cut, "MAP-P");
+    text.truncate(text.len() / 2);
+    let mut unattached = whole.clone();
+    let source = "  - {type: maps_from, target: 'REPORT'}\n";
+    replace(&mut unattached, "MAP-B", source, "");
+    let mut shallow = bound_request();
+    shallow.limits.max_depth = 1;
+    for (name, source, request, expected) in [
+        ("whole records", whole.clone(), bound_request(), true),
+        ("a source gap", cut, bound_request(), false),
+        ("a lineage gap", unattached, bound_request(), false),
+        ("a bound", whole, shallow, false),
+    ] {
+        let report = lineage(&corpus(source), &request).expect("bound trace");
+        assert_eq!(report.reaches_every_destination(), expected, "{name}");
+        let verdict = report.destinations[&addr("EXTRA")].declaration;
+        assert_eq!(verdict == DeclarationStatus::Absent, expected, "{name}");
+    }
+}
+
+#[test]
 #[trace("FR-269-AC-8")]
 fn lineage_reports_each_repository_that_it_needs_and_the_request_omits() {
     for (id, verb, target) in [
