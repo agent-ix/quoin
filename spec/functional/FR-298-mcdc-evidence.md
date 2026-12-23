@@ -53,7 +53,8 @@ Each of these SHALL refuse the recording, and nothing is written:
   made with `--summary-only`;
 - a compound condition that the export counts as separate branches and holds no MC/DC record for, such as a file
   of the same program that was built without `-fcoverage-mcdc`. The check refuses whatever it cannot tell to be
-  two decisions. It compares each two neighbouring conditions of one function of which one has no record:
+  two decisions. Two branches with one span, as a macro argument or a system macro gives its operands, are two
+  conditions, refused when either has no record; only a macro use is one with what shares its span. It compares each two neighbouring conditions of one function of which one has no record:
   conditions that stand within another are compared among themselves, a condition that a macro writes stands
   where the macro is used (the expansion regions of the export), with its arguments when the macro is function-like,
   as its `#define` in the file of those conditions says; a use whose definition is not found there is refused. The
@@ -121,7 +122,7 @@ The command exits 0 only when the scan is current, each listed requirement is `c
 | ID | Criteria | Verification |
 |----|----------|--------------|
 | FR-298-AC-1 | A real `llvm-cov export` with MC/DC is read into one decision per record with the covered flag of each condition, and recorded as a scan with the test run and the Git object of each source file. | Test |
-| FR-298-AC-2 | An export without MC/DC records, a `--summary-only` export, an export of a program of which one file was built without `-fcoverage-mcdc` (also with a comment, a function-like or object-like macro that holds or ends in the operator, macro operands, a nested `?:`, preprocessor lines or a system macro in the compound condition), and an input that is no llvm-cov export are refused, and nothing is written. | Test |
+| FR-298-AC-2 | An export without MC/DC records, a `--summary-only` export, an export of a program of which one file was built without `-fcoverage-mcdc` (also with a comment, a function-like or object-like macro that holds or ends in the operator, macro operands, a nested `?:`, preprocessor lines or a system macro in the compound condition, or a compound condition given to a macro as one argument), and an input that is no llvm-cov export are refused, and nothing is written. | Test |
 | FR-298-AC-3 | A recording is refused without `--test-run`, with a run that does not exist, with a run of another version of a source file, and after a source file changed since the export was written. | Test |
 | FR-298-AC-4 | Each uncovered condition is an open finding, and an excepted one a closed finding. An exception without a name, a reason or a date is refused. One for another object of the file, or for a covered condition, does not apply and is named in the notes. | Test |
 | FR-298-AC-5 | The report shows each decision with its covered, uncovered and excepted conditions and links it to the requirement that marks its function; an excepted condition shows name, reason and date. | Test |
