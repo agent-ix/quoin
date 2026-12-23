@@ -13,7 +13,10 @@ object: scope_exclusion
        responsible party is known, write NO exclusion; list the clause in the
        reply instead.
      - Rationale: why the clause is outside this component, in your own words.
-     - Decision: delegated, accepted_risk or temporary_exception.
+     - Decision: delegated, accepted_risk, temporary_exception or
+       not_applicable. Use not_applicable when the clause does not apply to
+       the component, as for an excluded control; Rationale is then the reason
+       and Decision owner who decided it.
      - Decision owner: the bare id of the artifact that owns the disposition.
      - Approval ref: an opaque reference to the approval record; this field
        does not itself prove authorization.
