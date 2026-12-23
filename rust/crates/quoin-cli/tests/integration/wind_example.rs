@@ -286,12 +286,13 @@ fn the_wind_example_declares_both_destinations_unless_the_mapping_is_damaged() {
     }
 }
 
-/// The open window ends at 11:00, and its records say nothing about 11:05.
+/// The open window ends at 10:30, when the residual grant starts, and its records
+/// say nothing about a later time.
 #[test]
 #[trace("FR-268-AC-25", "FR-269-AC-12")]
 fn the_records_of_the_open_window_give_no_answer_for_a_later_time() {
     let gap = "ACCESS-T7-OPEN: observed at 2026-02-10T09:00:00Z, fresh until \
-               2026-02-10T11:00:00Z, asked for 2026-02-10T11:05:00Z";
+               2026-02-10T10:30:00Z, asked for 2026-02-10T11:05:00Z";
     let late = Wind::new("access-open-late.json");
     assert_eq!(late.request["evaluation"]["as_of"], "2026-02-10T11:05:00Z");
     let report = late.access();
@@ -304,6 +305,14 @@ fn the_records_of_the_open_window_give_no_answer_for_a_later_time() {
         "{:#?}",
         report.gaps
     );
+
+    let mut between = Wind::new("access-open.json");
+    between.request["evaluation"]["as_of"] = Value::from("2026-02-10T10:45:00Z");
+    let report = between.access();
+    assert_eq!(report.status, ReportStatus::Partial);
+    assert_eq!(report.absence, Decision::Unknown);
+    let read = report.decisions.first().expect("the grant of the window");
+    assert_eq!(read.decision, Decision::Unknown);
 
     let mut wind = Wind::new("lineage-open.json");
     wind.request["evaluation"]["as_of"] = Value::from("2026-02-10T11:05:00Z");

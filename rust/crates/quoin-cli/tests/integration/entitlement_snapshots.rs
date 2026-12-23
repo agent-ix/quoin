@@ -959,7 +959,68 @@ fn approved_records_decide_only_the_points_that_their_observation_covers() {
             "{code:?}: {:#?}",
             earlier.gaps
         );
-        assert_eq!(configured(&report), configured(&covered), "{code:?}");
+        // The approved records give the assets their tenant.
+        let access = &report.current.configured;
+        assert_eq!(access.absence, Decision::Unknown, "{code:?}");
+        assert_eq!(access.status, ReportStatus::Partial, "{code:?}");
+        assert_ne!(configured(&report), configured(&covered), "{code:?}");
+        assert!(
+            access
+                .gaps
+                .iter()
+                .any(|gap| gap.code == code && gap.repo.as_deref() == Some(CLOUD)),
+            "{code:?}: {:#?}",
+            access.gaps
+        );
+    }
+}
+
+#[test]
+#[trace("FR-268-AC-26")]
+fn an_approved_tenant_of_unknown_or_past_age_decides_no_configured_access() {
+    let history = history();
+    let ended = Dating::Observed(Observation {
+        observed_at: at("2026-12-21T09:00:00Z"),
+        fresh_until: at(MID),
+    });
+    for (dating, coverage) in [
+        (Some(Dating::NotStated), Coverage::Complete),
+        (Some(ended), Coverage::Complete),
+        (None, Coverage::Stale),
+    ] {
+        for tenant in ["tenant: cedar", "tenant: birch"] {
+            let mut documents = approved_documents();
+            let directory = documents
+                .iter_mut()
+                .find(|member| member.snapshot.repo == DIRECTORY)
+                .expect("approved directory");
+            record(directory, "OPERATORS", "access_group", tenant, &[]);
+            directory.snapshot.coverage = coverage;
+            if let Some(dating) = dating.clone() {
+                directory.dating = dating;
+            }
+            let setup = Setup::with_documents(documents);
+            let report = setup
+                .vendor(&history, MID, BEFORE, &sources())
+                .expect("a group of unknown age");
+            let access = &report.current.configured;
+            let case = format!("{tenant} {coverage:?} {dating:?}");
+            assert_eq!(access.status, ReportStatus::Partial, "{case}");
+            assert_eq!(access.absence, Decision::Unknown, "{case}");
+            assert_eq!(
+                cloud_read(&report.current).decision,
+                Decision::Unknown,
+                "{case}"
+            );
+            assert!(
+                access
+                    .gaps
+                    .iter()
+                    .any(|gap| gap.repo.as_deref() == Some(DIRECTORY)),
+                "{case}: {:#?}",
+                access.gaps
+            );
+        }
     }
 }
 
@@ -1816,4 +1877,58 @@ fn cli_names_an_export_that_its_times_leave_out() {
     assert!(findings.any(|finding| {
         finding["kind"] == "missing_removal" && finding["access"]["action"] == "read"
     }));
+}
+
+#[test]
+#[trace("FR-270-AC-15")]
+fn cli_names_a_withdrawal_that_later_approved_members_cannot_judge() {
+    let validator = report_validator();
+    for is_ended_by_exports in [false, true] {
+        for (observed_at, is_judged) in [("2026-12-21T09:00:00Z", true), (MID, false)] {
+            let mut documents = approved_documents();
+            for member in &mut documents {
+                member.dating = Dating::Observed(Observation {
+                    observed_at: at(observed_at),
+                    fresh_until: at("2026-12-22T00:00:00Z"),
+                });
+            }
+            let cli = CliFixture::with_documents(documents);
+            if is_ended_by_exports {
+                let mut export = fixture("cloud-1100.json");
+                grant(&mut export, "cloud-nested-read").revoked_at = Some(at(MID));
+                cli.write_export("cloud-1100.json", &export);
+            }
+            let case = format!("{observed_at} ended: {is_ended_by_exports}");
+            let output = cli.run();
+            let report = read_release_report(&output, &validator);
+            let findings = report["current"]["findings"].as_array();
+            let is_missing = findings.expect("findings").iter().any(|finding| {
+                finding["kind"] == "missing_removal" && finding["access"]["action"] == "read"
+            });
+            assert_eq!(is_missing, is_judged && !is_ended_by_exports, "{case}");
+            if is_judged {
+                assert_eq!(output.stderr, b"", "{case}");
+                continue;
+            }
+            let advice: Value =
+                serde_json::from_slice(&output.stderr).expect("diagnostics on stderr");
+            let advice = advice.as_array().expect("a list of diagnostics");
+            assert_eq!(advice.len(), 1, "{case}: {advice:?}");
+            assert_eq!(advice[0]["code"], "earlier_approved_members_needed");
+            assert_eq!(
+                advice[0]["context"],
+                json!({
+                    "principal": "ix://example/directory/VENDOR",
+                    "security_asset": "ix://example/cloud/CONTROL",
+                    "action": "read"
+                })
+            );
+            let message = advice[0]["message"].as_str().expect("a message");
+            assert!(message.contains("was withdrawn"), "{message}");
+            assert!(
+                message.contains("give previous.approved_members"),
+                "{message}"
+            );
+        }
+    }
 }
