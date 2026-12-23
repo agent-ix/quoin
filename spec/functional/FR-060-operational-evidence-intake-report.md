@@ -81,7 +81,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   and exercise mode match the obligation, its clock start and deadline identify the
   obligation's exact clock condition, the exercise outcome is `succeeded`, and its
   clock completion timestamp falls within that condition. Quoin SHALL derive this
-  result without trusting the producer's status label.
+  result without trusting the producer's status label. An exercise with a time that is wrong
+  under the 5-minute rule below SHALL NOT discharge an obligation, and the reason SHALL name
+  the exercise and both times.
 - Each time Quoin builds a report, it SHALL compare every raw-evidence file that a record
   names with the record's `source.digest` ([FR-252](./FR-252-operational-evidence-v2.md)).
   It SHALL compute the digest of the file's bytes with the algorithm that the record names,
@@ -130,20 +132,25 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 - An older record that would make a claim stays in the report as history. If the newest record
   of its shape makes a claim, an evidence line of the older one SHALL give its observation
   with the time, and name the newer record.
-- The newest record stops the claim of an older one, also when it makes no claim itself:
-  - A newest capability with another status than `available`, or a newest exercise that did not
-    succeed within its clock, stops the older claims of its shape. Its raw evidence need not be
-    confirmed for this, and the gap SHALL say so if it is not confirmed.
+- Doubt about a record SHALL NOT support a claim and SHALL NOT remove a warning. A warning is a
+  capability record with another status than `available`, or an exercise that did not succeed
+  within its clock. A warning ends only when a newer record of its shape replaces it, whose raw
+  evidence is confirmed and whose times are possible under the 5-minute rule below.
+- A newer record stops the claim of an older one, also when it makes no claim itself:
+  - A warning that has not ended stops the older claims of its shape. Its raw evidence need not
+    be confirmed for this and its times need not be possible, and the gap SHALL say so if they
+    are not.
   - A newest record whose raw evidence is not confirmed stops them too.
-  - A newest capability with another status than `available` also stops the claim of an
-    exercise that was completed at the same time or earlier.
+  - A capability warning that has not ended also stops the claim of an exercise that was
+    completed at the same time or earlier.
 - If two records of one shape have the same time, neither counts as older, and one of them
   states that the control was not available or that the exercise did not succeed within its
   clock, neither SHALL make a claim.
 - For each claim that another record stops, a gap SHALL name both records, both times and what
   the other record states.
 - A record is current if no record of its shape in the same comparison is newer or makes it
-  count as older.
+  count as older. A warning is current until it ends, so a newer record with changed raw
+  evidence or without `source` does not hide an outage.
 - Quoin cannot know whether two spellings mean the same place. If a current record differs from
   the record of a claim only in letter case, or in spaces at the ends, of the control id, the
   service, the environment or the subject id, the entry of the claim SHALL get a gap. The gap
@@ -162,8 +169,24 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
   claim and have no effect on another record, and a gap SHALL name the record. Intake and the
   reader of the store refuse such a record, so only a caller of the library can pass one.
 - The report has no period and no evaluation time, so Quoin SHALL NOT check the age of an
-  observation or whether its time is in the future. An old observation keeps its dated claim,
-  and the reader sees the date.
+  observation. An old observation keeps its dated claim, and the reader sees the date.
+- Nothing is observed after it was pulled from its source system. If the `observed_at` of a
+  record, or the time when its exercise or its clock was completed, is more than 5 minutes
+  after its own `source.pulled_at`, one of the two times is wrong, and Quoin cannot know which.
+  The record SHALL then make no claim, a gap SHALL name the record and both times and say what
+  the user can do, and the record is current while it is in the store. It SHALL NOT replace
+  another record. If it is a warning, it still stops the claims that are older than the time it
+  states. If it is not, it SHALL have no effect on another record. Up to 5 minutes count as a
+  difference between two clocks.
+- Such a record cannot be corrected in place, because intake refuses other content under the
+  same id, and no later record can be newer than one of 2062. The gap SHALL therefore say to
+  import the evidence as a new record with another id, and then to remove the wrong record from
+  `spec/evidence/operational`. The file of a pair holds two records, so both are imported again
+  before it is removed.
+- Quoin cannot see a wrong time if `source.pulled_at` is wrong in the same way, or if the
+  record has no `source`. A record without `source` makes no claim and ends no warning, but
+  with a wrong later time it still stops older claims, and with a wrong completion it can
+  discharge an obligation. The user replaces and removes it in the same way.
 - If the record would make a claim with confirmed raw evidence, a gap SHALL say that no claim
   is made about the control, with the time, the subject, the service and the environment. A
   record that makes no claim in any case, such as one with the status `unknown` or
@@ -210,7 +233,7 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-5 | Reusing a record id for different semantic bytes returns `record_id_collision` without replacement; store-wide serialization prevents standalone/pair writers from retaining that logical id twice, and a stale intake lock fails closed as `intake_busy`. | Test |
 | FR-060-AC-6 | Standing capabilities and succeeded, failed, partial, and aborted exercises remain independently queryable with their raw-evidence references. | Test |
 | FR-060-AC-7 | A clocked obligation discharges only from a control-kind, subject, scope, and accepted-mode-matched exercise whose clock start/deadline identify the exact obligation clock condition, whose outcome is `succeeded`, and whose completion falls within that condition; every other case remains a named non-discharge or gap. | Test |
-| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim, and AC-18 to AC-28 and AC-31 which record makes it and how it is dated. | Test |
+| FR-060-AC-8 | The shared projection distinguishes available capabilities and succeeded, clock-satisfying exercises in claims and evidence. Unavailable, unknown, not-applicable, adverse, missed, and open states appear in counterevidence or gaps alongside the record's owner and actions. AC-12 to AC-17 state when the raw evidence allows a claim, and AC-18 to AC-28, AC-31, AC-32 and AC-34 which record makes it and how it is dated. | Test |
 | FR-060-AC-9 | The shared operational evidence projection and its library views contain no aggregate trust, confidence, or quality score. | Test |
 | FR-060-AC-10 | The shared operational evidence projection is deterministic across equivalent inputs. Its library Markdown and JSON views carry the same claims, evidence, counterevidence, gaps, owners, and actions. | Test |
 | FR-060-AC-11 | A caller-supplied operational renderer receives the ordered report entries and replaces only the operational section. Quoin's default route still renders the established operational section. | Test |
@@ -234,6 +257,9 @@ for use by the [Dossier operational-evidence report](ix://agent-ix/dossier/FR-06
 | FR-060-AC-29 | The Markdown report has one attention item for each current record with counterevidence or a gap: changed or deleted raw evidence, an outage, an unknown state, a failed exercise. It says "No factual attention items." when each current record makes its claim without a gap, also if an older record of the same control was unavailable. The items with counterevidence come first. A caller-supplied operational renderer gets the same items. | Test |
 | FR-060-AC-30 | The Markdown portfolio states for each readable repository the number of operational records, claims, and current records with counterevidence or a gap. For a repository without operational records it says that there is none. | Test |
 | FR-060-AC-31 | For an exercise with an `open` clock and a later observed record of the same `completed_at`, each combination of the two outcomes, the clock of the later record, and the same or another start or deadline gives the current records, the claim and the attention items of the table above. A failed, partial or aborted exercise never gives way to a success. A record that was not observed later does not end the clock. | Test |
+| FR-060-AC-32 | A record whose `observed_at` is more than 5 minutes after its `source.pulled_at` makes no claim, and a gap names the record and both times. It replaces no other record. Beside an available record of 2062 that was pulled in 2026, a later outage of 2026 is current and an attention item, and a claim of 2026 stays. A record with such a time that says `unavailable`, `unknown` or `not_applicable`, or that reports a failed exercise, stops the older claims, also if its pull time is the wrong one, and the gap says that one of its times is wrong. While an `unavailable` record of 2062 is stored, a new record of the same control makes no claim. After the wrong record is removed, as the gap says, the new one makes its claim and there is no attention item. Exactly 5 minutes, also in another time offset, give no gap. The same holds for an exercise, also if only the completion of its clock is too late. A `source.pulled_at` that cannot be read gives no claim. | Test |
+| FR-060-AC-33 | An exercise that was completed within the clock of an obligation, but more than 5 minutes after its own `source.pulled_at`, does not discharge the obligation, and the reason names the exercise and both times. The same holds if only its `observed_at` or only the completion of its clock is too late. If its times are at most 5 minutes after the pull, the exercise discharges the obligation. | Test |
+| FR-060-AC-34 | An outage, an unknown state and an exercise that did not succeed within its clock (`failed`, `partial`, `aborted`, or with a `missed` or `open` clock) stay current, and attention items, beside a newer record that says `available` or reports a success, if the raw evidence of the newer record is changed, or if the newer record has no `source` and says 2062. The outage still stops the claim of an older exercise. A newer record with confirmed raw evidence replaces them, and the report then says "No factual attention items." | Test |
 
 ## Constraints
 
