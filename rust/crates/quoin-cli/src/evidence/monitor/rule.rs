@@ -17,8 +17,10 @@ use super::super::bounded_input;
 const FORMAT: &str = "native-monitor/1";
 /// The most bytes of a request or a rule file.
 const LARGEST_FILE: u64 = 4 * 1024 * 1024;
-/// The authority and the identity of the rule that spec-objects-security publishes.
-const PUBLISHED: (&str, &str) = ("agent-ix", "access-logging");
+/// The access rule as spec-objects-security published it up to 0.30.0, without a
+/// `watches` line. The digest tells it from a copy that somebody adapted.
+const PUBLISHED_WITHOUT_LINE: &str =
+    "sha256:859711dec90875a0f3b163e7446c8bd15ee7cfdc70482098741bb0a3ae429ebb";
 
 /// A `native-monitor/1` request, as far as this command accepts one. A member
 /// that is not listed is refused, because it could name another file, whose
@@ -143,28 +145,43 @@ impl RuleFiles {
     #[implements("FR-280-AC-50")]
     pub(super) fn watches(&self) -> Result<Watches, String> {
         let clause = &self.rule.clause;
-        let fault = match watches(&self.text, clause) {
-            Ok(Some(watches)) => return Ok(watches),
-            Ok(None) => format!("no `watches` line says what the clause {clause} has to check"),
-            Err(error) => error.to_string(),
+        let refuse = |fault: &str| Err(format!("rule file {}: {fault}", self.file.display()));
+        match watches(&self.text, clause) {
+            Ok(Some(watches)) => Ok(watches),
+            Ok(None) => refuse(&format!(
+                "no `watches` line says what the clause {clause} has to check; {}",
+                self.how_to_get_a_line().unwrap_or_else(|error| error)
+            )),
+            Err(error) => refuse(&format!("{error}; correct that line")),
+        }
+    }
+
+    /// The way to a `watches` line. A new copy of the file would take back what its
+    /// owner changed in it, so only the published text itself is to be replaced.
+    #[implements("FR-280-AC-50")]
+    fn how_to_get_a_line(&self) -> Result<String, String> {
+        if self.rule.digest == PUBLISHED_WITHOUT_LINE {
+            return Ok(
+                "update spec-objects-security to a release after 0.30.0, whose rule has the line"
+                    .to_owned(),
+            );
+        }
+        let clause = &self.rule.clause;
+        let line = |categories: &[&str]| {
+            watches_line(clause, categories).map_err(|error| error.to_string())
         };
-        let way_out = if (self.rule.authority.as_str(), self.rule.identity.as_str()) == PUBLISHED {
-            "update spec-objects-security to a release after 0.30.0, whose rule has the line"
-                .to_owned()
-        } else if kinds(clause).is_some() {
-            "write the rule again with quoin evidence monitor-rule".to_owned()
+        let add = format!(
+            "add the line \"{}\" with only the categories that the rule is about, or \"{}\" when it is about every subject event",
+            line(&CATEGORIES)?,
+            line(&[])?
+        );
+        Ok(if kinds(clause).is_some() {
+            format!(
+                "write the rule again with quoin evidence monitor-rule, or, when you changed it by hand, {add}"
+            )
         } else {
-            match (watches_line(clause, &CATEGORIES), watches_line(clause, &[])) {
-                (Ok(some), Ok(any)) => format!(
-                    "add the line \"{some}\" with the categories that the rule is about, or \"{any}\""
-                ),
-                (Err(error), _) | (_, Err(error)) => error.to_string(),
-            }
-        };
-        Err(format!(
-            "rule file {}: {fault}; {way_out}",
-            self.file.display()
-        ))
+            add
+        })
     }
 
     /// Whether both files still have the content they had at the start.

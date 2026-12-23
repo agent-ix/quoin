@@ -182,10 +182,12 @@ about. The function of that requirement reads them; Quoin reads no FSL.
   - with `--record sink-write`, a clause whose name does not state the kinds of
     the rule. The writes that the rule is about would be unknown;
   - a rule file without a `watches` line for the clause, or with a damaged one
-    (see What the rule had to check). For the rule that spec-objects-security
-    publishes the message asks for a later version of that module, for a rule that
-    `quoin evidence monitor-rule` wrote it asks to write it again, and otherwise it
-    shows the line to add;
+    (see What the rule had to check). For a missing line the message shows the line to
+    add. Only when the rule file is the unchanged one of spec-objects-security up to
+    0.30.0, it asks for a later version of that module instead, because an update of an
+    adapted copy would take the changes back. When the clause name states kinds, it
+    also names `quoin evidence monitor-rule`, for a rule that nobody changed by hand. A
+    damaged line is shown with its number;
   - a `--replaces-rule` that is no SHA-256 digest;
   - a store in which it cannot write (see The record of a session that has not
     ended);
@@ -882,7 +884,7 @@ so:
 | FR-280-AC-47 | A run that breaks one of the rules about its members under Storing and reading back is not accepted, the error names the member and quotes no value, and `quoin evidence record` with such a `--session-events` stores nothing. Every run that a session can give is accepted, for streams with lost, refused, repeated and conflicting lines, closes that go back in time and a violation in any window. | Test |
 | FR-280-AC-48 | An access is watched when its category is one that the `watches` line lists, and a write when it has at least one of the categories of every line. With `any category` each subject event is watched. An audit, a window close, a write of another kind and an event in no range count for nothing. An access with an empty category is unclassified. | Test |
 | FR-280-AC-49 | A session whose events are complete and of which none is watched has a document with the outcome `pass`, an entry `skip`, no binding and exit 1. Its text says that the rule had nothing to check and nowhere that it held. The criterion is not `healthy` until a session with a watched event follows. A stream of accesses to health data, and a covered write with health data, each support the criterion. | Test |
-| FR-280-AC-50 | A rule file without a `watches` line for the clause, with a damaged one, or with a line for another clause only is refused before the first event, and the store is unchanged. The message names the module, `quoin evidence monitor-rule` or the line to add, by the rule. | Test |
+| FR-280-AC-50 | A rule file without a `watches` line for the clause, with a damaged one, or with a line for another clause only is refused before the first event, and the store is unchanged. For the unchanged access rule of spec-objects-security 0.30.0 the message asks for a later version of the module. For a copy of it with another category it shows the line to add and does not name an update. For a generated rule it names `quoin evidence monitor-rule` and shows the line to add. A damaged line is shown with the request to correct it. | Test |
 | FR-280-AC-51 | After a session over the events 1 to 9, one over 500 to 502 that holds leaves the criterion not `healthy`, and the finding names the events 10 to 499 and the time between them. A session over 10 to 12 in its place leaves it `healthy`. After the hole, the next session that follows makes it `healthy` again, and the hole stays in the report. Recording the missing part from a file fills it. | Test |
 | FR-280-AC-52 | The function gives the fault worked by hand for named sequences: a pause, an overlap, a source that numbers again, two monitors that begin at the first event, a file judged twice, an older file recorded later, a session without a window close with and without events, a session recorded by hand, a closed violation before a hole, and a session of another subject. | Test |
 | FR-280-AC-53 | A suite with sessions under two versions of the rule is not good until a later session states the older one, by the digest of the rule file, or of the request when only that changed. A version that comes back needs its own statement. A statement by a session before the last one under the old rule does not cover that one. | Test |

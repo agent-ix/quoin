@@ -25,7 +25,9 @@ You also need:
   `monitors/request.json` from the security module. The request has one clause, and
   a comment in the rule says which categories the clause checks:
   `// watches AccessIsAudited: categories health`. A rule of your own needs such a
-  line too, or `any category` in its place;
+  line too, or `any category` in its place. So does a copy of the published rule from
+  0.30.0 or older that you adapted: add the line with your categories, and do not
+  replace the file;
 - a source that writes one `numbered-monitor-event/v1` object on each line, with
   a number that rises by one and regular window closes that state how many events
   the window had.
@@ -69,6 +71,11 @@ Each violation is stored and then named in a line on stderr, as soon as its wind
 is judged. When the store does not take it, the line says `not stored`, and the
 session tries again after the next window. The exit code is 0 for a recorded pass in
 which the rule had something to check, and 1 for everything else.
+
+A violation that says `not stored` is only in that line. When the disk is full and the
+session is then killed, the violation is lost: later the store shows at most that
+events are missing. So keep stderr in a log on another disk, and look for `not stored`
+in it.
 
 To stop a live session, interrupt it once. It judges the windows it has received
 and records them. A second interrupt also stops the monitor. In a service manager,

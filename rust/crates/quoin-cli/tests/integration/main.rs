@@ -87,6 +87,8 @@ mod tc_monitoring_running;
 mod tc_monitoring_series;
 #[cfg(unix)]
 mod tc_monitoring_states;
+#[cfg(unix)]
+mod tc_monitoring_watches;
 mod tc_nfr044_selftest_offline;
 mod tc_observe_command;
 mod tc_plat1806_record_exit;

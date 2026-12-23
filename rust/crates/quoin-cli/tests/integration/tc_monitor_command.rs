@@ -14,6 +14,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::process::Output;
 use std::time::{Duration, Instant};
 
 use agent_ix_monitoring_contracts::{EXAMPLES, Example, REQUEST, RULE};
@@ -465,9 +466,10 @@ fn tc_1555_131_the_first_signal_waits_for_the_windows_received_and_the_second_do
     assert!(begun.elapsed() < Duration::from_secs(30));
 }
 
-/// A refusal says why, runs the monitor on nothing and leaves the store alone.
+/// A refusal says why, runs the monitor on nothing and leaves the store alone. Gives
+/// everything that it said.
 #[track_caller]
-pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) {
+pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) -> String {
     let store = || -> Vec<_> {
         files(&site.evidence())
             .into_iter()
@@ -481,6 +483,7 @@ pub(crate) fn assert_refused(site: &Site, extra: &[(&str, &str)], reason: &str) 
     assert!(error.contains(reason), "{reason} is not in {error}");
     assert_eq!(site.calls(), 0, "{extra:?}");
     assert_eq!(store(), before, "{extra:?}");
+    error.into_owned()
 }
 
 #[allow(clippy::too_many_lines, reason = "a table of refusals")]
@@ -663,6 +666,26 @@ fn tc_1555_133_a_session_that_joins_counts_from_the_next_close() {
     assert_eq!(outcome, "incomplete", "{reasons:?}");
 }
 
+/// Record a document as the command says that printed it. An empty text gives nothing
+/// about the events.
+fn record_by_hand(
+    site: &Site,
+    document: &[u8],
+    tool: &str,
+    (timestamp, events): (&str, &str),
+) -> Output {
+    let results = site.home.path().join("document");
+    fs::write(&results, document).unwrap();
+    let mut command = vec!["evidence", "record", "--module", "."];
+    command.extend(["--adapter", "fsl-monitor-session", "--suite", WARD]);
+    command.extend(["--discharges", CRITERION, "--timestamp", timestamp]);
+    command.extend(["--tool", tool, "--results", results.to_str().unwrap()]);
+    if !events.is_empty() {
+        command.extend(["--session-events", events]);
+    }
+    site.quoin(&command)
+}
+
 #[trace("FR-280-AC-17", "FR-280-AC-43")]
 #[test]
 fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later() {
@@ -700,34 +723,8 @@ fn tc_1555_134_a_document_that_the_store_refused_is_printed_and_recorded_later()
     assert_eq!(document["outcome"], "pass");
     fs::remove_file(other).unwrap();
 
-    let results = site.home.path().join("document");
     let record = |document: &[u8], tool: &str, timestamp: &str, events: &str| {
-        fs::write(&results, document).unwrap();
-        let command = [
-            "evidence",
-            "record",
-            "--module",
-            ".",
-            "--adapter",
-            "fsl-monitor-session",
-            "--suite",
-            WARD,
-            "--discharges",
-            CRITERION,
-            "--timestamp",
-            timestamp,
-            "--tool",
-            tool,
-            "--results",
-            results.to_str().unwrap(),
-        ];
-        let events = ["--session-events", events];
-        let given = if events[1].is_empty() {
-            &[]
-        } else {
-            &events[..]
-        };
-        site.quoin(&[&command[..], given].concat())
+        record_by_hand(&site, document, tool, (timestamp, events))
     };
     // What the command would not have written is refused.
     let mut broken = document.clone();
