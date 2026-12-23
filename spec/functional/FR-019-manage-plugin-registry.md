@@ -49,8 +49,8 @@ directory and drop its registry entry.
   modules opens a folder of the modules directory and the folders directly below it, so
   no reader finds a module there, also not one of an earlier release.
 - Releases before v0.54.0 staged in `module-install-<random>/<state>` in the modules
-  directory, with the module directly in the state folder. No reader of installed modules
-  SHALL take such a folder for a module. A folder with such a name that holds anything
+  directory, with the module directly in the state folder.
+- A reader of installed modules SHALL NOT take such a folder for a module. A folder with such a name that holds anything
   other than the three states is a module.
 - When the module is refused, or its copy cannot be completed, `plugin install` SHALL
   leave the registry file and the modules directory as they were, for every source kind,
