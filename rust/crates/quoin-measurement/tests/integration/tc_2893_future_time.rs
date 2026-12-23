@@ -49,8 +49,9 @@ fn stated(state: &str, at: &str) -> String {
 fn wrong_time(at: &str, pulled: &str) -> String {
     format!(
         "its time \"{at}\" is more than 5 minutes after \"{pulled}\", when it was pulled from \
-         its source system; what to do: check both times, and import the evidence again from its \
-         source system"
+         its source system; what to do: check both times, import the evidence from its source \
+         system as a new record with another id, and then remove this record from \
+         spec/evidence/operational"
     )
 }
 
@@ -155,6 +156,36 @@ fn a_warning_with_a_wrong_future_time_stops_a_claim_and_replaces_nothing() {
             "{status}: {beside_outage:?}"
         );
     }
+}
+
+/// The user follows the gap. No record is newer than 2062, so the new record is
+/// not enough.
+#[trace("FR-060-AC-32", "FR-060-AC-29")]
+#[test]
+fn a_new_record_makes_its_claim_after_the_wrong_one_was_removed() {
+    let workspace = store_of(&[
+        pulled_in_the_morning(observed("future", "unavailable", FUTURE)),
+        settled(observed("again", "available", EVENING)),
+    ]);
+    let both = report(&workspace);
+    assert_eq!(
+        entry(&both.operational, "future").gaps,
+        [too_late("future", FUTURE, MORNING)]
+    );
+    assert_eq!(
+        entry(&both.operational, "again").claims,
+        Vec::<String>::new()
+    );
+    assert_eq!(attention(&both).len(), 2);
+
+    let store = workspace.path().join("spec/evidence/operational");
+    std::fs::remove_file(store.join("future.json")).expect("the wrong record is removed");
+    let corrected = report(&workspace);
+    assert_eq!(
+        entry(&corrected.operational, "again").claims,
+        [stated("available", EVENING)]
+    );
+    assert_eq!(attention(&corrected), [NO_ITEMS]);
 }
 
 /// The clock of the importing host was 10 minutes slow, so a real outage seems
@@ -316,7 +347,17 @@ fn an_exercise_that_was_completed_after_its_pull_discharges_nothing() {
 type Warning = (Value, fn(&str) -> Value, &'static str);
 
 /// The records that a newer record without confirmed raw evidence once hid.
-fn warnings() -> [Warning; 4] {
+fn warnings() -> [Warning; 8] {
+    const START: &str = "2026-12-20T11:00:00Z";
+    let drill = |outcome: &str| drilled("warning", outcome, NOON);
+    let clock_that = |status: &str, deadline: &str| {
+        let clocked = clocked(drill("succeeded"), START, deadline, NOON);
+        with(clocked, "/exercise/clock/status", status)
+    };
+    let missed = clock_that("missed", "2026-12-20T11:30:00Z");
+    let mut open = clock_that("open", "2026-12-20T13:00:00Z");
+    let clock = open["exercise"]["clock"].as_object_mut().unwrap();
+    clock.remove("completed_at");
     let available: fn(&str) -> Value = |at| settled(observed("later", "available", at));
     let succeeded: fn(&str) -> Value = |at| settled(drilled("later", "succeeded", at));
     [
@@ -327,7 +368,11 @@ fn warnings() -> [Warning; 4] {
             COUNTER,
         ),
         (observed("warning", "unknown", NOON), available, ONE_GAP),
-        (drilled("warning", "failed", NOON), succeeded, COUNTER),
+        (drill("failed"), succeeded, COUNTER),
+        (drill("partial"), succeeded, COUNTER),
+        (drill("aborted"), succeeded, COUNTER),
+        (missed, succeeded, COUNTER),
+        (open, succeeded, ONE_GAP),
     ]
     .map(|(warning, later, counts)| (settled(warning), later, counts))
 }
