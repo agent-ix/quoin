@@ -62,20 +62,36 @@ verification only.
 
 ### Admitted observation artifacts
 
-The host admits three artifacts. A field copied from any of them into another
+The host admits four artifacts. A field copied from any of them into another
 input establishes nothing.
 
 | Artifact | Form | Admission |
 |---|---|---|
 | CI execution observation | An in-toto statement of predicate type `application/vnd.agent-ix.execution-observation.v1+json`, version 1, signed by the producing GitHub workflow over the files the job produced. The predicate states the job, the selected targets, each sub-invocation (argument vector, tool and version, features, non-secret environment, configuration sources, exit code and result) and each documentation example result. | Engineering-assurance `execution-observation-verify` authenticates the bundle and its subjects. The host then reads the live run attempt, job and triggering actor through `gh api` and refuses a contradiction. |
 | Inspection attestation | `quoin.inspection-attestation/v1` JSON in the repository: per target the material examined, the questions and their `pass`/`fail` findings; the procedure; the recording tool; and a CI-not-applicable reason from `requires-human-judgement`, `external-material` or `physical-environment`. | The commit that introduced the file's exact bytes, verified by engineering-assurance `signature-verify` under the trusted signers file below. |
+| Signed Inspection attestation | `quoin.inspection-attestation/v2` JSON in the repository: the members of v1, with exactly one target, and `performed_revision`, the full id of the commit at which the material was examined. | A Signet response committed beside the file as `<file>.signet`, verified as **Signed response** below states. |
 | Waiver | `quoin.waiver/v1` JSON in the repository: obligation, exact target, approval reference and reason. | As for an Inspection attestation. |
 
 **Trusted signers file.** One file is the trust root for every signature the host checks: `.engineering-assurance/allowed_signers`, read from the protected default branch at verification time, the file is created by `engineering-assurance release-setup` (EA-192) and is the default `ALLOWED_SIGNERS_PATH` that quoin's tag-attestation workflow passes to release verification (PLAT-2010). A file on a pull request branch or at the observed commit is never read, so a committer cannot admit their own key.
 
+**Signed response.** The response admits a v2 file when all of these hold:
+
+- its statement is a Signet `manual_attestation` whose criterion is the obligation id, one space and the result (`fail` when any finding fails, else `pass`), whose record is the file name, whose subject digest is the SHA-256 of the committed bytes of the file, and whose audience is `quoin.inspection:<owner>/<name>` of the repository being read, in lower case;
+- Signet grades it `approved` against the receiver's public enrollment of its principal and primary key fingerprint;
+- its validity window is open at the host clock, and
+- its primary key is trusted for that principal and namespace by the trusted signers file.
+
+The enrollments are the `.engineering-assurance/signet/*.json` files of the commit that supplies the trusted signers file, or the files the caller names with `--signet-signer` beside `--allowed-signers`. The response, the checkout and the commit that carries them choose none. Two enrollments with the same principal and fingerprint are refused as input. One that cannot be decoded is reported as unevaluated for a record that no other enrollment matches, and changes no other record.
+
+An obligation id with a character outside ASCII letters, digits and `@._:/+-` is refused, because the signed text would not state it exactly. When the selection holds the id more than once, a passing v2 record for it is `unevaluated`.
+
+A response that is absent or cannot be evaluated leaves the record `unevaluated`; one that is evaluated and does not hold leaves it `qualification-rejected`. The signature on the commit that carries a v2 file admits nobody, and a response beside a v1 file has no effect.
+
+**Held target.** A v2 record with a failing finding, whose material is not shown to have changed, holds its target when its committed response cannot be evaluated by this host, when its response is approved but outside its validity window, or when its signer is admitted and its performed revision cannot be compared. No record qualifies a held target. Every other target is judged as if the record were absent, and the read continues.
+
 **Authority rule.** The principals of the trusted signers file are the
 organization owners. The actor of a manual record is the mapped signer of its
-introducing commit. The actor of a CI gate or doctest act is the triggering
+introducing commit, and of a v2 Inspection attestation the principal of its signed response. The actor of a CI gate or doctest act is the triggering
 actor of the run when GitHub reports that actor as an active organization
 owner. The actor of an Analysis act is the signer of the record (FR-184). An
 admitted owner is authorized for every obligation in the selected inventory; no
@@ -85,15 +101,22 @@ input claims a scope.
 `qualify-analysis-act`, `qualify-inspection-act`, `qualify-gate-act` and
 `qualify-doctest-act`. The host counts a decision only when an admitted owner's
 signed commit introduced it (FR-093-AC-10), where an admitted owner is a principal of the trusted signers file.
+A `qualify-inspection-act` decision whose accepted context names `quoin.inspection-attestation/v1`, or whose input contract names the version `v1`, does not cover a v2 attestation, and one that names only `quoin.inspection-attestation/v2` does not cover a v1 attestation. One that names neither covers both. For each protocol the latest decision that covers it governs.
 
 **Store discovery.** The host reads every `*.json` file under
 `spec/evidence/inspections` and `spec/evidence/waivers`; the caller names none.
 A file the checked-out commit holds that is missing or edited in the checkout
-refuses the read, so a failing record cannot be left out. With a signature
+refuses the read, so a failing record cannot be left out. The same holds for a
+`.signet` file under `spec/evidence/inspections`. With a signature
 verifier, the host also walks the first-parent history of each store directory,
 including `spec/evidence/trust`: a commit that removed or rewrote the bytes of an
 admitted record, and that does not itself admit a signer, refuses the read unless
-the checked-out commit holds those bytes again. A shallow checkout cannot show
+the checked-out commit holds those bytes again. For a v2 attestation and its response
+the host judges each pair of contents that stood together on that history: a commit
+that admits no signer and removed or rewrote either file of a pair whose response is
+approved refuses the read, and one that did so to a failing pair that this host cannot
+evaluate holds its target. A merge whose first parent never held the record, and a
+force push, show no removal; the protected branch prevents both. A shallow checkout cannot show
 that history, so no record in it admits a signer. A record of a protocol this
 build does not read is `unevaluated`.
 
@@ -114,7 +137,8 @@ nightly toolchain, or a separate `doctest-error-codes` invocation of the same
 command under `RUSTC_BOOTSTRAP=1` ran.
 
 **Current manual act.** An Inspection's performed revision is its introducing
-commit. It stays current while every material path of the target existed at
+commit. For a v2 attestation it is the signed `performed_revision`, which must be
+an ancestor of the selected HEAD. It stays current while every material path of the target existed at
 that commit, is unchanged at the selected HEAD and has no uncommitted change or
 untracked file.
 
@@ -318,11 +342,25 @@ The observed ref is always a tag ref: every qualifying run's certificate ref is 
 **Binding.** Identity facts come from the signing certificate and the live run read, never from the predicate: repository, workflow path, ref, commit, run id and run attempt (certificate), and the triggering actor and its organization-owner status (live run). The job and each invocation identifier come from the signed predicate and are checked against the live run (`ci_collector.rs`); the certificate carries no job. Content facts come from the signed predicate, trusted because the signature binds them to the certificate identity: the selected targets (exact `CriterionIdentity`) and method; each sub-invocation's tool and version, argument vector, features, non-secret environment, effective-configuration source, exit code and result, in execution order; and, for a doctest, each example's name, mode and outcome. The certificate commit must equal the performed revision.
 
 **Manual producer.** An Inspection (and a permitted manual Analysis) is attested
-by the maintainer's SSH signature, made with the hardware FIDO key that also
-signs release tags. The signature on the commit that introduced the
-`quoin.inspection-attestation/v1` file is checked against
-the trusted signers file. The signer is the attester and the
-authentication method is `ssh-signature`.
+by an owner's SSH signature. For a `quoin.inspection-attestation/v1` file it is the
+signature on the commit that introduced the file, made with the hardware FIDO key
+that also signs release tags. For a `quoin.inspection-attestation/v2` file it is a
+Signet signed response over the file. Signet also has software keys; the admission
+reference names the response digest, the key fingerprint and the enrolled signer
+mode, so a consumer sees which kind of key signed. An owner who accepts hardware
+keys only lists no software key. Both are checked against the trusted signers
+file. The signer is the attester and the authentication method is `ssh-signature`.
+
+**Signature request.** `quoin evidence request-signature` writes the Signet request
+for one v2 attestation that HEAD holds. It prints the obligation, method, result,
+performed revision, procedure, material and every question, finding and note, and
+the subject digest. It signs nothing, admits nobody and writes no store file. It
+refuses, before anybody signs, a file the verifier would not accept: another
+protocol, uncommitted or edited bytes, no question or no material, an obligation id
+the signed text cannot state, a performed revision that is not in the history of
+the protected default branch and of HEAD, or material that differs between that
+revision, HEAD and the checkout. It replaces no file. The request uses the Signet
+`summary64_v2` text when it fits and `full_v2` with a warning when it does not.
 
 **Closing a monitoring violation.** A target of an Inspection attestation whose
 material lists files of monitoring sessions
@@ -359,7 +397,7 @@ observation is invented for a run that did not occur.
 
 | Criterion | Observable field | Negative case |
 |---|---|---|
-| FR-116-AC-2 | Signer of the introducing commit; per-target findings (`pass`/`fail`); CI-not-applicable reason (`requires-human-judgement`, `external-material`, `physical-environment`) | A recorded actor name with no allowed-signers signature, a transcribed pass, a missing reason or one outside the three values is not qualified |
+| FR-116-AC-2 | Signer of the introducing commit, or of the signed response for v2; per-target findings (`pass`/`fail`); CI-not-applicable reason (`requires-human-judgement`, `external-material`, `physical-environment`) | A recorded actor name with no allowed-signers signature, a transcribed pass, a missing reason or one outside the three values is not qualified |
 | FR-116-AC-3 | The ordered sub-invocations of the lint job: each `cargo clippy` lane's arguments, features, exit code and result, and the job it ran in | One lane, a missing feature or argument, an unexecuted lane or a failed lane is not qualified |
 | FR-116-AC-4 | One journalled sub-invocation per required step with its own exit code, result and configuration source | A zero aggregate exit with a failing or missing sub-invocation is not qualified |
 | FR-116-AC-5 | Per selected example: `mode` (`run`, `compile_fail`, `no_run`, `ignored`, `discovered`) and `outcome` (`ok`, `failed`, `ignored`, `error`, `not_run`) in the predicate | A `discovered` or `no_run` example, an `ignored` outcome, a skipped example, a `failed` or `error` outcome each keeps its own value and does not qualify; a `compile_fail` example that compiled, or was refused with a different error code, is `failed` |
@@ -419,18 +457,28 @@ qualification and no current downstream discharge.
 | FR-116-AC-18 | The result exposes the host-admission and bounded authority basis for every positive decision; an unadmitted self-asserted context cannot obtain a positive decision merely by copying the expected field values. | Test |
 | FR-116-AC-19 | Given two FR-078 selected targets with the same rendered criterion ID but different source/document/origin identity, qualifying a record or admitted owner observation for one against the other returns `selection-mismatch` for the requested target and no positive decision; the matching-identity control retains the existing result. | Test |
 | FR-116-AC-20 | `quoin observe` journals each sub-invocation's argument vector, tool, exit code and result, records an invocation it cannot identify or start as an error (a `filament-analyze` with no version keeps its result and an empty version), never runs an unknown program to learn its version, takes no identity from a report, and exits non-zero for one that does not pass; `seal` writes the predicate with every journalled invocation and one SHA-256 checksum line per store-relative subject, and refuses a subject outside the store. `observe results` keeps each example's own outcome, and `seal` takes its targets only from the criteria the results name, refusing an unselected id or no id. | Test |
-| FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. | Test |
+| FR-116-AC-21 | With a signature verifier, a store read is refused when a commit that admits no signer removed or rewrote the bytes of an admitted trust decision, Inspection attestation or waiver and the checkout does not hold them again; removal of an unsigned record, and removal by an admitted signer, are not refused. AC-35 states the rule for a v2 attestation. | Test |
 | FR-116-AC-22 | A replacement ref, graft file or repository signature program changes neither the commit that introduced a record nor an Inspection's material comparison. A filesystem monitor, clean filter, trusted stat cache, ignored file mode or staged change does not make edited material current. An assume-unchanged or skip-worktree index entry, a subdirectory or a work tree moved by `core.worktree` leaves currency unevaluated. An untracked material file is stale unless a committed, unedited `.gitignore` ignores it. A converted line ending makes Inspection material stale, and is no change to a manual record, measurement collection, source state or campaign source. | Test |
 | FR-116-AC-23 | A CI observation qualifies only when its certificate names the `evidence-observation.yml` workflow of this repository at a `refs/tags/v*` ref (a tag push; a dispatch run qualifies nothing) and the run, attempt, job, commit and triggering owner match the live run; the same workflow at a branch ref including `main`, a pull request ref, another workflow, or an observation with no verified certificate qualifies nothing. | Test |
-| FR-116-AC-24 | An Inspection qualifies only when the introducing commit's SSH signature verifies against `.engineering-assurance/allowed_signers` read from the commit the GitHub API reports for the protected default branch (present in the checkout; never a local or remote-tracking ref); an unsigned commit, an unlisted key, a key added only on a pull request branch or the observed commit, or a signature from a commit that is not the file's introducing commit does not. | Test |
+| FR-116-AC-24 | A `quoin.inspection-attestation/v1` Inspection qualifies only when the introducing commit's SSH signature verifies against `.engineering-assurance/allowed_signers` read from the commit the GitHub API reports for the protected default branch (present in the checkout; never a local or remote-tracking ref); an unsigned commit, an unlisted key, a key added only on a pull request branch or the observed commit, or a signature from a commit that is not the file's introducing commit does not. | Test |
 | FR-116-AC-25 | A contradictory pair of observations for one selection is `record-conflict`, and a missing run or doctest invocation is `unevaluated`, while a missing lane or example stays `absent` with an `unevaluated` reliance refusal beside it; neither is replaced by an aggregate pass. | Test |
 | FR-116-AC-26 | The workspace members a doctest or gate observation covers are those of `cargo metadata` at the observed commit; an observed package outside that set, or a member of the set with no observation, does not qualify. `--workspace` and `--all` cover every member; `-p` and `--exclude` select and remove packages by name; `--manifest-path` covers none unless `--workspace` or `--all` is also given. A cargo invocation with no package selection covers no package: cargo selects the default package by working directory (a root package, or the `default-members` `cargo metadata` reports, only from the workspace root), and an observation does not record where it ran, so a run must pass `--workspace`, `--all` or `-p`. | Test |
 | FR-116-AC-27 | A target whose material lists session files only gives its criterion neither a `qualified-record` nor a non-qualified cause, whatever the declared method of the criterion is and whether or not it closes a violation. With a failing finding, an empty note or no question it closes none. An attestation for the same criterion that lists a session file beside another file, or no session file, is qualified as before and closes nothing. | Test |
 | FR-116-AC-28 | A criterion with a qualifying act, once for each of the methods `Analysis`, `Inspection` and `Test`, has no `qualified-record` while a monitoring session for it recorded an open violation, is not accepted, or is the newest and no `pass`. Its cause is `unevaluated` and names the session. `quoin matrix` and `quoin formal-rules coverage` show the same. With every suite of sessions in a good state the act qualifies as it does without sessions, and a session alone never qualifies. | Test |
+| FR-116-AC-29 | A v2 attestation whose committed response is approved for an enrolled signer that the trusted signers file lists is admitted when an unsigned commit carries it, and its admission reference names the response digest, key fingerprint and signer mode. The old and the new key of one principal are both admitted. A v1 file is judged by its introducing commit alone, with or without a response beside it, and a store with no v2 file is read the same with and without Signet enrollments. | Test |
+| FR-116-AC-30 | An absent, uncommitted, malformed or altered response, an unknown signer, a key that only the enrollment or only the trusted signers file holds, a namespace the trusted signers file does not permit, an enrollment added only on a branch, and any changed member of the attestation admit nobody. | Test |
+| FR-116-AC-31 | A response for another purpose, repository, record, obligation or result, a response moved to another record, and an obligation id outside the permitted characters admit nobody. A passing v2 record for an id that several selected rows state is `unevaluated`. | Test |
+| FR-116-AC-32 | The signed performed revision governs the currency of a v2 attestation: material changed after it is `wrong-revision` even when it changed before the attestation was committed, and a revision that is not a full commit id in the history of HEAD is `unevaluated`. | Test |
+| FR-116-AC-33 | A response with no expiry is admitted at any later clock. One past its expiry or issued after the host clock admits nobody. | Test |
+| FR-116-AC-34 | A failing v2 record whose response this host cannot evaluate (no trust option, no enrollment, no `ssh-keygen`, one that does not know the key type), whose response is outside its window, or whose admitted performed revision is not in the history of HEAD holds its own target: an older passing record does not qualify it. The read succeeds and no other target changes. A passing record in the same state is `unevaluated`, holds nothing, and an undecodable enrollment changes only records that no other enrollment matches. | Test |
+| FR-116-AC-35 | The read is refused when the checkout misses or edited a `.signet` file that HEAD holds, and when a commit that admits no signer removed or rewrote either file of an approved pair, also when later commits added and removed the files one at a time. It is not refused when HEAD holds the pair again, when an admitted signer made the commit, or for a pair that is not approved; a removed failing pair that cannot be evaluated holds its target. | Test |
+| FR-116-AC-36 | `quoin evidence request-signature` writes a request whose signed response the read admits, prints what is signed with control characters escaped, changes no store file and replaces no file. It refuses each input named in **Signature request**, and warns when the text does not fit a signing helper. | Test |
+| FR-116-AC-37 | A `qualify-inspection-act` decision that names the v1 protocol or version does not cover a v2 attestation; one that names neither protocol covers both, and one that names only v2 leaves v1 as it was. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) for original canonical records and locators; [FR-032](./FR-032-evidence-auditor.md) for the existing shared audit; [FR-093](./FR-093-evidence-producer-trust.md) for bounded owner reliance and invalidation; the original method catalog and the caller's admitted CI/manual/source observations.
 - **Downstream**: quire-rs [FR-078](ix://agent-ix/quire-rs/FR-078) / PLAT-1160's planned bridge and neutral backing projection; IR-1006 method-consumer qualification; the affected IR/RT Inspection and Analysis rows. [FR-115](./FR-115-evidence-backed-test-matrix.md)'s existing join is not itself this opt-in owner qualification.
+- **Signed responses**: the `ix-signet` library owns the statement, enrollment and grading rules (Signet FR-001, FR-014, FR-017) and verifies with the `ssh-keygen` that is first on `PATH`.
 - **Separate**: PLAT-1162's evidence-gate apparatus intake does not supply this contract. The strict waiver policy is decided by quire-rs FR-078-AC-8 (`waived` cause, no claim, rejected under `WaiverPolicy::Reject`, the default).
 - **Producer**: engineering-assurance [FR-064](ix://agent-ix/engineering-assurance/FR-064) and [FR-092](ix://agent-ix/engineering-assurance/FR-092) own the workflow-identity policy and `execution-observation-verify`. The policy entry for `execution_observer` uses the `source_ref_prefix` form `refs/tags/v`. Quoin owns `.github/workflows/evidence-observation.yml` and its consumer.
