@@ -308,7 +308,7 @@ impl Setup {
                 previous: Some(PreviousPoint {
                     as_of: &at(begin),
                     known_at: &at(earlier_cutoff),
-                    approved: earlier,
+                    approved: Some(earlier),
                     conditions: &[],
                 }),
             },

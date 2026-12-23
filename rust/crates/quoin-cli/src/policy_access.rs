@@ -14,7 +14,7 @@ use ix_trace_rs::implements;
 use quoin_core::effective_access::{
     AccessQuery, AccessRequest, ConditionInput, read_address, read_limits,
 };
-use quoin_core::entitlement_snapshots::{Comparison, Source};
+use quoin_core::entitlement_snapshots::{Comparison, DriftReport, Source};
 use quoin_core::policy_access::{Inputs, RecordedRun, RunKey, TextObservation, report};
 use quoin_core::policy_questions::{
     OutputFiles, QUESTION_SET_FILE, QuestionRequest, STAGED_POLICY,
@@ -81,7 +81,7 @@ pub(crate) fn command() -> Command {
         ))
 }
 
-#[implements("FR-279-AC-5", "FR-279-AC-10")]
+#[implements("FR-279-AC-5", "FR-279-AC-10", "FR-279-AC-12")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     let (scope, modules, request) = open::<Request>(arguments, "policy access request")?;
     let directory = scope.as_path();
@@ -152,9 +152,16 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
         previously_deployed: previously_deployed.as_ref(),
     };
     let report = report(&inputs, plan).map_err(|error| error.to_string())?;
-    payload::encode("policy access report", &report, PayloadLimit::DEFAULT)
-        .map(|json| rendered(&json))
-        .map_err(|error| error.to_string())
+    let json = payload::encode("policy access report", &report, PayloadLimit::DEFAULT)
+        .map_err(|error| error.to_string())?;
+    Ok(Response {
+        diagnostics: report
+            .access
+            .values()
+            .flat_map(DriftReport::advice)
+            .collect(),
+        ..rendered(&json)
+    })
 }
 
 /// The question set, its policies and the staged application policy.

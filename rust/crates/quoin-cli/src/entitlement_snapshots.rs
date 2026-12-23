@@ -79,7 +79,7 @@ impl Evidence {
         Some(PreviousPoint {
             as_of,
             known_at,
-            approved: approved.as_ref().unwrap_or(&self.approved),
+            approved: approved.as_ref(),
             conditions,
         })
     }
@@ -123,11 +123,12 @@ pub(crate) fn command() -> Command {
             "  Every export must be of the requested tenant and of one of the sources.\n",
             "  An export later than as_of or known_at is not used. The report names it.\n",
             "  Relative paths use the request directory. Inputs must stay within that directory.\n",
-            "  Omit previous.approved_members to reuse the current approved declarations.",
+            "  Omit previous.approved_members to reuse the current approved declarations. A loss of\n",
+            "  access through a group of another tenant is then unproven, and stderr says so.",
         ))
 }
 
-#[implements("FR-270-AC-6")]
+#[implements("FR-270-AC-6", "FR-270-AC-13")]
 pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     if arguments.get_flag("schema") {
         return Ok(rendered(EXPORT_SCHEMA.trim_end()));
@@ -155,7 +156,10 @@ pub(crate) fn run(arguments: &ArgMatches) -> Result<Response, String> {
     .map_err(|error| error.to_string())?;
     let json = payload::encode("entitlement drift report", &report, PayloadLimit::DEFAULT)
         .map_err(|error| error.to_string())?;
-    Ok(rendered(&json))
+    Ok(Response {
+        diagnostics: report.advice(),
+        ..rendered(&json)
+    })
 }
 
 /// Read the request file, its directory and the module set.

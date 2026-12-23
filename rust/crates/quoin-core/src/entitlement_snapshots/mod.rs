@@ -17,6 +17,7 @@ use quoin_quire::{ModuleSelection, ScopeRoot};
 use serde::Serialize;
 
 use crate::effective_access::{AccessError, AccessReport, AccessRequest, ConditionInput, evaluate};
+use crate::protocol::Diagnostic;
 
 pub use account_state::AccountRestriction;
 pub use drift::{
@@ -120,8 +121,9 @@ pub struct PreviousPoint<'inputs> {
     pub as_of: &'inputs UtcTime,
     /// Latest capture eligible for the earlier point.
     pub known_at: &'inputs UtcTime,
-    /// Earlier approved declarations.
-    pub approved: &'inputs Corpus,
+    /// Earlier approved declarations. Without them, the current ones serve this point,
+    /// and no path is closed because a group is of another tenant.
+    pub approved: Option<&'inputs Corpus>,
     /// Condition decisions for the earlier instant.
     pub conditions: &'inputs [ConditionInput],
 }
@@ -185,6 +187,42 @@ pub struct DriftReport<'history> {
     pub access_changes: Vec<AccessDelta>,
     /// Changed inventory-to-Security bindings.
     pub binding_changes: Vec<BindingChange>,
+    /// The losses that stay unproven because the request has no approved declarations
+    /// for the earlier point. The JSON does not have them.
+    #[serde(skip)]
+    pub without_earlier_approval: BTreeSet<AccessKey>,
+}
+
+impl DriftReport<'_> {
+    /// What a caller has to give so that the report can decide more.
+    #[implements("FR-270-AC-13")]
+    #[must_use]
+    pub fn advice(&self) -> Vec<Diagnostic> {
+        let accesses = self.without_earlier_approval.iter();
+        accesses
+            .map(|access| {
+                let AccessKey {
+                    principal,
+                    security_asset,
+                    action,
+                } = access;
+                Diagnostic {
+                    code: "earlier_approved_members_needed".to_owned(),
+                    message: format!(
+                        "it is not proven that {principal} lost {action} on {security_asset}. A \
+                         grant can still give it through a group that is of another tenant in the \
+                         current approved members, and nothing says of which tenant the group was \
+                         at the previous point: give previous.approved_members"
+                    ),
+                    context: BTreeMap::from([
+                        ("principal".to_owned(), principal.to_string()),
+                        ("security_asset".to_owned(), security_asset.to_string()),
+                        ("action".to_owned(), action.clone()),
+                    ]),
+                }
+            })
+            .collect()
+    }
 }
 
 /// Evaluate and optionally compare local exports and approved declarations.
@@ -230,7 +268,7 @@ pub fn compare<'history>(
                 request,
                 &evaluation,
                 previous.known_at,
-                previous.approved,
+                previous.approved.unwrap_or(request.approved),
             )
         })
         .transpose()?;
@@ -244,13 +282,18 @@ pub fn compare<'history>(
     let mut row_changes = Vec::new();
     let mut access_changes = Vec::new();
     let mut binding_changes = Vec::new();
+    let mut without_earlier_approval = BTreeSet::new();
     if let (Some(previous), Some(earlier)) = (&previous, &request.previous) {
         row_changes = drift::rows(previous, &current);
         binding_changes = drift::bindings(previous, &current);
         let rebound = drift::rebound_assets(&binding_changes);
-        let open = drift::open_accesses(&current, [earlier.approved, request.approved]);
+        let open = drift::open_accesses(&current, earlier.approved, request.approved);
         access_changes = drift::decisions(previous, &current, &rebound, &open);
         drift::withdrawals(previous, &mut current, &rebound, &open);
+        if earlier.approved.is_none() {
+            without_earlier_approval =
+                drift::without_earlier_approval(&current, request.approved, &access_changes, &open);
+        }
     }
     let evaluation = request.evaluation;
     let left_out = history.left_out(&evaluation.scope, &evaluation.as_of, request.known_at);
@@ -262,6 +305,7 @@ pub fn compare<'history>(
         row_changes,
         access_changes,
         binding_changes,
+        without_earlier_approval,
     })
 }
 

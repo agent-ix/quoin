@@ -435,7 +435,8 @@ impl<'a> Inputs<'a> {
         let mut everyone = now.clone();
         let mut before = None;
         if let Some((point, report)) = self.entitlements.previous.zip(drift.previous.as_ref()) {
-            let (held, known) = people(point.approved, report, role)?;
+            let approved = point.approved.unwrap_or(self.entitlements.approved);
+            let (held, known) = people(approved, report, role)?;
             complete &= known;
             everyone.extend(held.iter().cloned());
             before = Some((held, report));

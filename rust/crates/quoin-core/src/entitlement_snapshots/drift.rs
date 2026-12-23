@@ -224,21 +224,24 @@ fn covers_removal(previous: &PointReport<'_>, current: &PointReport<'_>) -> bool
 
 /// The accesses that a path of the current point may still give, so that no
 /// evidence proves their loss. A path is closed only if the exports end it, or
-/// if a group on it is of another tenant at both points. An applicable denial
+/// if a group on it is of another tenant at both points. Without the `earlier`
+/// declarations, nothing shows the earlier tenant of a group. An applicable denial
 /// closes every path. An approved record that changed closes none.
-#[implements("FR-270-AC-5", "FR-270-AC-10", "FR-270-AC-12")]
+#[implements("FR-270-AC-5", "FR-270-AC-10", "FR-270-AC-12", "FR-270-AC-13")]
 pub(super) fn open_accesses(
     current: &PointReport<'_>,
-    approved: [&Corpus; 2],
+    earlier: Option<&Corpus>,
+    approved: &Corpus,
 ) -> BTreeSet<AccessKey> {
     let scope = current.configured.request.scope.as_str();
-    let foreign = |group: &Address| {
-        approved.iter().all(|approved| {
-            approved.record(group).is_some_and(|record| {
-                record.kind() == Some("access_group")
-                    && group_in_tenant(record, scope) == CandidateOutcome::Inapplicable
-            })
+    let foreign_in = |approved: &Corpus, group: &Address| {
+        approved.record(group).is_some_and(|record| {
+            record.kind() == Some("access_group")
+                && group_in_tenant(record, scope) == CandidateOutcome::Inapplicable
         })
+    };
+    let foreign = |group: &Address| {
+        foreign_in(approved, group) && earlier.is_some_and(|earlier| foreign_in(earlier, group))
     };
     let closed = |candidate: &Candidate| {
         let path = &candidate.path;
@@ -258,6 +261,31 @@ pub(super) fn open_accesses(
             !decision.candidates.iter().any(denied) && !decision.candidates.iter().all(closed)
         })
         .filter_map(AccessKey::operational)
+        .collect()
+}
+
+/// The unproven losses among the `open` accesses that earlier declarations equal to the
+/// current ones would prove: those that rest on where a group was.
+#[implements("FR-270-AC-13")]
+pub(super) fn without_earlier_approval(
+    current: &PointReport<'_>,
+    approved: &Corpus,
+    changes: &[AccessDelta],
+    open: &BTreeSet<AccessKey>,
+) -> BTreeSet<AccessKey> {
+    let open_anyway = open_accesses(current, Some(approved), approved);
+    let losses = changes
+        .iter()
+        .filter(|delta| delta.change == AccessChange::RemovalUnproven)
+        .map(|delta| &delta.access);
+    let withdrawals = current.findings.iter().filter_map(|finding| match finding {
+        Finding::WithdrawalUnproven { access } => Some(access),
+        _ => None,
+    });
+    losses
+        .chain(withdrawals)
+        .filter(|access| open.contains(*access) && !open_anyway.contains(*access))
+        .cloned()
         .collect()
 }
 
