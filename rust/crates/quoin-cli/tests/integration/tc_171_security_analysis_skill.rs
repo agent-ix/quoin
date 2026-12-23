@@ -603,11 +603,19 @@ fn skill_text_names_the_sections_of_a_scope_exclusion() {
     let (_, rest) = skill
         .split_once("\n## Scope Exclusion Artifact\n")
         .expect("a Scope Exclusion Artifact section");
-    let section = rest.split_once("\n## ").map_or(rest, |(section, _)| section);
+    let section = rest
+        .split_once("\n## ")
+        .map_or(rest, |(section, _)| section);
     let named: BTreeSet<String> = section
         .split("`## ")
         .skip(1)
-        .map(|after| after.split_once('`').expect("a closed code span").0.to_owned())
+        .map(|after| {
+            after
+                .split_once('`')
+                .expect("a closed code span")
+                .0
+                .to_owned()
+        })
         .collect();
     let mut expected: BTreeSet<String> = pinned_exclusion_schema()["required"]
         .as_array()
