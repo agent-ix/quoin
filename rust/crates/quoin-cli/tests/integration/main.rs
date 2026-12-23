@@ -110,6 +110,7 @@ mod tc_plat_1791_gc_cli;
 mod tc_plat_2658_import_baseline;
 mod tc_release_artifact;
 mod tc_release_provenance_command;
+mod tc_role_independence;
 mod tc_selftest_command;
 mod tc_semantic_sweep_command;
 mod tc_shell_contract;

@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Agent-IX
+
+//! `quoin role-independence` over the records of a project (FR-297), with the
+//! `spec-objects-safety` module at the pin of `default-modules.yaml`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "integration-test bodies: a panic here is a failing test, which is the intended signal"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::LazyLock;
+
+use ix_trace_rs::trace;
+use quoin_modules::{GitResolver, GixResolver, MarketplaceManifest, Revision, Source};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const DEFAULT_MODULES: &str = include_str!("../../../../../default-modules.yaml");
+const POLICY_ID: &str = "RAIL-SOFTWARE-INDEPENDENCE";
+
+/// The module folder of `spec-objects-safety` at the pinned ref, read from the
+/// checkout beside this repository or `SPEC_OBJECTS_SAFETY_DIR`.
+static MODULE: LazyLock<(TempDir, PathBuf)> = LazyLock::new(|| {
+    let manifest = MarketplaceManifest::from_yaml(DEFAULT_MODULES).expect("default modules");
+    let entry = manifest
+        .entries
+        .iter()
+        .find(|entry| entry.name.as_str() == "spec-objects-safety")
+        .expect("a default module");
+    let Source::GitSubdir {
+        path,
+        r#ref: Some(pin),
+        ..
+    } = &entry.source
+    else {
+        panic!("a pinned folder of a repository: {:?}", entry.source);
+    };
+    let checkout = std::env::var_os("SPEC_OBJECTS_SAFETY_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../spec-objects-safety"),
+        PathBuf::from,
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let installed = GixResolver::new(cache.path())
+        .resolve(
+            checkout.to_str().unwrap(),
+            Revision::Ref(pin),
+            Some(path.as_str()),
+        )
+        .expect("the safety checkout has the pinned ref");
+    (cache, installed.dir)
+});
+
+/// `(person, identity, organisation, unit, reports to)`.
+type Person = [&'static str; 5];
+/// `(role, person, approval)`.
+type Role = [&'static str; 3];
+
+fn people() -> Vec<Person> {
+    [
+        ["pat", "Example Rail", "Software", "none"],
+        ["rea", "Example Rail", "Software", "pat"],
+        ["des", "Example Rail", "Software", "pat"],
+        ["tia", "Example Rail", "Test", "pat"],
+        ["ver", "Example Rail", "Safety", "hana"],
+        ["val", "Example Rail", "Safety", "hana"],
+        ["hana", "Example Rail", "Safety", "none"],
+        ["ass", "Example Assessors", "Rail", "none"],
+    ]
+    .map(|[person, organisation, unit, reports_to]| {
+        let identity = format!("{person}@example.org").leak();
+        [person, identity, organisation, unit, reports_to]
+    })
+    .to_vec()
+}
+
+fn roles() -> Vec<Role> {
+    vec![
+        ["project_manager", "pat", "none"],
+        ["requirements_manager", "rea", "none"],
+        ["designer", "des", "none"],
+        ["implementer", "des", "none"],
+        ["tester", "tia", "none"],
+        ["verifier", "ver", "CAR-VER"],
+        ["validator", "val", "CAR-VAL"],
+        ["assessor", "ass", "CAR-ASS"],
+    ]
+}
+
+fn trail(record: &str, person: &str, meaning: &str, complete: bool) -> Value {
+    json!({
+        "protocol": "engineering-assurance.approval-trail-result/v1",
+        "record_id": record,
+        "record_digest": format!("sha256:{record}"),
+        "complete": complete,
+        "entries": [{
+            "tag": format!("approve/{record}"),
+            "status": "approved",
+            "approver": format!("{person}@example.org"),
+            "claimed_at": "2026-12-01T10:00:00Z",
+            "meaning": [meaning],
+        }],
+    })
+}
+
+fn trails() -> Vec<Value> {
+    [("CAR-VER", "ver"), ("CAR-VAL", "val"), ("CAR-ASS", "ass")]
+        .map(|(record, person)| trail(record, person, "approved", true))
+        .to_vec()
+}
+
+/// A repository with one release record, the shipped rail policy and trails.
+struct Project {
+    dir: TempDir,
+    trails: Vec<PathBuf>,
+}
+
+impl Project {
+    fn new(people: &[Person], roles: &[Role], trails: &[Value]) -> Self {
+        Self::with_references(people, roles, trails, &[POLICY_ID])
+    }
+
+    fn with_references(
+        people: &[Person],
+        roles: &[Role],
+        trails: &[Value],
+        references: &[&str],
+    ) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = dir.path().join("spec");
+        fs::create_dir_all(&spec).unwrap();
+        fs::copy(
+            MODULE.1.join("policies/rail-software-independence.md"),
+            spec.join("POLICY.md"),
+        )
+        .unwrap();
+        let relationships: String = references
+            .iter()
+            .map(|target| format!("  - target: {target}\n    type: references\n"))
+            .collect();
+        let relationships = if references.is_empty() {
+            String::new()
+        } else {
+            format!("relationships:\n{relationships}")
+        };
+        let people: String = people
+            .iter()
+            .map(|row| format!("| {} |\n", row.join(" | ")))
+            .collect();
+        let roles: String = roles
+            .iter()
+            .map(|[role, person, approval]| {
+                format!("| brake | {role} | {person} | {approval} |\n")
+            })
+            .collect();
+        fs::write(
+            spec.join("RELEASE-ROLES-001.md"),
+            format!(
+                "---\nid: RELEASE-ROLES-001\ntitle: \"BrakeRoles\"\ntype: release_roles\nobject: release_roles\n{relationships}---\n# [RELEASE-ROLES-001] BrakeRoles\n\n## Release\n\n| Product | Release |\n| --- | --- |\n| Brake controller | 2.4.0 |\n\n## Items\n\n| Item | Level |\n| --- | --- |\n| brake | SIL 4 |\n\n## People\n\n| Person | Identity | Organisation | Unit | Reports to |\n| --- | --- | --- | --- | --- |\n{people}\n## Roles\n\n| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n{roles}"
+            ),
+        )
+        .unwrap();
+        let trails = trails
+            .iter()
+            .enumerate()
+            .map(|(index, trail)| {
+                let path = dir.path().join(format!("trail-{index}.json"));
+                fs::write(&path, trail.to_string()).unwrap();
+                path
+            })
+            .collect();
+        Self { dir, trails }
+    }
+
+    fn run(&self, extra: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+        command
+            .arg("role-independence")
+            .arg("spec/RELEASE-ROLES-001.md")
+            .arg("--module")
+            .arg(&MODULE.1)
+            .current_dir(self.dir.path())
+            .args(extra);
+        for trail in &self.trails {
+            command.arg("--trail").arg(trail);
+        }
+        command.output().unwrap()
+    }
+
+    fn report(&self) -> Value {
+        let output = self.run(&["--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        serde_json::from_slice(&output.stdout).expect("the report as JSON")
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn codes(report: &Value) -> Vec<String> {
+    report["items"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|finding| finding["code"].as_str().expect("code").to_owned())
+        .collect()
+}
+
+/// The outcome, the text and the strict exit status of a report that is not
+/// `met`, with each of `findings` in both renderings.
+#[track_caller]
+fn assert_not_met_with(project: &Project, outcome: &str, findings: &[&str]) {
+    let report = project.report();
+    assert_eq!(report["outcome"], outcome, "{report}");
+    let printed = project.run(&[]);
+    assert_eq!(printed.status.code(), Some(0), "{}", text(&printed.stderr));
+    let printed = text(&printed.stdout);
+    assert!(printed.contains(&format!("Outcome: {outcome}\n")), "{printed}");
+    for finding in findings {
+        assert!(codes(&report).contains(&(*finding).to_owned()), "{report}");
+        assert!(printed.contains(finding), "{finding} is not in {printed}");
+    }
+    let strict = project.run(&["--strict"]);
+    assert_eq!(strict.status.code(), Some(1), "{}", text(&strict.stderr));
+    assert_eq!(text(&strict.stdout), printed);
+}
+
+#[track_caller]
+fn assert_refused(project: &Project, word: &str) {
+    for extra in [&[][..], &["--json", "--strict"]] {
+        let output = project.run(extra);
+        let error = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert_eq!(text(&output.stdout), "");
+        assert!(error.contains(word), "{word} is not in {error}");
+    }
+}
+
+#[trace("FR-297-AC-7")]
+#[test]
+fn tc_2993_001_the_pinned_safety_module_declares_both_types() {
+    let manifest = fs::read_to_string(MODULE.1.join("manifest.yaml")).unwrap();
+    for kind in ["release_roles", "independence_policy"] {
+        assert!(manifest.contains(&format!("- name: {kind}\n")), "{kind}");
+    }
+}
+
+#[trace("FR-297-AC-1")]
+#[test]
+fn tc_2993_002_a_release_that_meets_the_policy_is_met() {
+    let project = Project::new(&people(), &roles(), &trails());
+    let report = project.report();
+    assert_eq!(report["outcome"], "met", "{report}");
+    assert_eq!(codes(&report), Vec::<String>::new(), "{report}");
+    assert_eq!(report["release"]["product"], "Brake controller");
+    let strict = project.run(&["--strict"]);
+    assert_eq!(strict.status.code(), Some(0), "{}", text(&strict.stderr));
+    let printed = text(&strict.stdout);
+    for words in [
+        "Outcome: met\n",
+        "spec/RELEASE-ROLES-001.md",
+        "spec/POLICY.md",
+        "brake (SIL 4): met",
+        "verifier: ver",
+        "CAR-VER sha256:CAR-VER",
+        "does not say that a person is independent",
+    ] {
+        assert!(printed.contains(words), "{words} is not in {printed}");
+    }
+}
+
+#[trace("FR-297-AC-2")]
+#[test]
+fn tc_2993_003_an_author_who_verified_is_not_met() {
+    let mut held = roles();
+    held.push(["implementer", "ver", "none"]);
+    let project = Project::new(&people(), &held, &trails());
+    assert_not_met_with(&project, "not_met", &["same_person"]);
+}
+
+#[trace("FR-297-AC-3")]
+#[test]
+fn tc_2993_004_missing_facts_are_never_met() {
+    let mut held = roles();
+    held.retain(|[role, ..]| *role != "tester");
+    held.retain(|[role, ..]| *role != "designer");
+    held.push(["designer", "unknown", "none"]);
+    let incomplete = [
+        trail("CAR-VER", "ver", "approved", false),
+        trail("CAR-VAL", "val", "approved", true),
+    ];
+    let project = Project::new(&people(), &held, &incomplete);
+    assert_not_met_with(
+        &project,
+        "missing",
+        &[
+            "role_missing",
+            "person_unknown",
+            "approval_trail_missing",
+            "approval_trail_incomplete",
+        ],
+    );
+}
+
+#[trace("FR-297-AC-4")]
+#[test]
+fn tc_2993_005_each_finding_code_of_the_crate_is_printed() {
+    let mut listed = people();
+    // The assessor's unit differs from the implementer's in punctuation only.
+    listed.retain(|[person, ..]| *person != "ass");
+    listed.push(["ass", "ass@example.org", "Example Rail", "Soft-ware", "none"]);
+    // A second row of one identity, in another unit.
+    listed.push(["ver2", "ver@example.org", "Example Rail", "Test", "hana"]);
+    let mut held = roles();
+    held.push(["implementor", "ver", "none"]);
+    let trails = [
+        trail("CAR-VER", "ver", "revoked", true),
+        trail("CAR-VAL", "val", "approved", true),
+        trail("CAR-ASS", "ass", "approved", true),
+    ];
+    let project = Project::new(&listed, &held, &trails);
+    assert_not_met_with(
+        &project,
+        "missing",
+        &[
+            "approval_not_standing",
+            "person_contradicted",
+            "role_without_rules",
+            "spelling_unclear",
+        ],
+    );
+}
+
+#[trace("FR-297-AC-5")]
+#[test]
+fn tc_2993_006_contradicting_trails_give_the_error_code() {
+    let mut twice = trails();
+    twice.push(trail("CAR-VER", "ver", "revoked", true));
+    assert_refused(&Project::new(&people(), &roles(), &twice), "repeated_trail");
+}
+
+#[trace("FR-297-AC-6")]
+#[test]
+fn tc_2993_007_a_document_that_cannot_be_read_in_full_gives_no_report() {
+    let mut listed = people();
+    listed.push(["extra", "extra@example.org", "", "Software", "none"]);
+    assert_refused(&Project::new(&listed, &roles(), &trails()), "Organisation");
+    for (references, word) in [
+        (&[][..], "references"),
+        (&[POLICY_ID, "OTHER-POLICY"][..], "references"),
+        (&["OTHER-POLICY"][..], "OTHER-POLICY"),
+    ] {
+        let project = Project::with_references(&people(), &roles(), &trails(), references);
+        assert_refused(&project, word);
+    }
+}
