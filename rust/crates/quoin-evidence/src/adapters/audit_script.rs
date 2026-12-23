@@ -111,7 +111,7 @@ static COUNT_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)(?:^|[^\w.\-])(\d[\d,]*)",
         r"(?:(?:\s*/\s*|\s+(?:out\s+)?of\s+(?:the\s+)?)\d[\d,]*)?",
         r"\s+((?:[^\W\d][\w'\-]*\s+){0,3}?)",
-        r"(violations|failures|errors|fail(?:s|ed|ing)?|broken|violated)\b",
+        r"(violations|failures|errors|fail(?:s|ed|ing)?|broken|violated|not\s+ok)\b",
         r"(?:\s+\(?([^\W\d]\w*))?",
     ))
 });
@@ -121,6 +121,14 @@ static COUNT_ONE: LazyLock<Regex> = LazyLock::new(|| {
     literal_regex(concat!(
         r"(?i)(?:^|[^\w.\-])(1)\s+((?:[^\W\d][\w'\-]*\s+){0,3}?)",
         r"(violation|failure|error)\b(?:\s+\(?([^\W\d]\w*))?",
+    ))
+});
+
+/// The number behind a word such as `expected` in `3 violations (expected 0)`.
+static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
+    literal_regex(concat!(
+        r"(?i)^(?:\s*(?:[:=\x{2264}]|<=?)\s*|\s+)",
+        r"(?:(?:allowed|at\s+most|exactly|is|of)\s+){0,2}(\d[\d,]*)",
     ))
 });
 
@@ -157,16 +165,20 @@ const ACCEPTED: [&str; 18] = [
 
 /// Words that turn `4 rules violated` into its opposite, as in `4 rules not
 /// violated`.
-const NEGATED: [&str; 3] = ["never", "none", "not"];
+const NEGATED: [&str; 4] = ["never", "none", "not", "nothing"];
 
 /// Words after which a noun is not what the number counts, as in `12 files
 /// without errors` and `12 files for violations`.
 const UNCOUNTED: [&str; 4] = ["for", "no", "without", "zero"];
 
 /// `<text> <verdict>` at the end of a line, as import-linter writes it, with the
-/// word before the verdict, which can make a count of it.
+/// word before the verdict and the verdict. In lower case only `failed` and `not
+/// ok` count, because a line such as `stops on error` states no result.
 static FAILURE_END: LazyLock<Regex> = LazyLock::new(|| {
-    literal_regex(r"(?:^|(?:^|\s)(\S+)\s+)(?:FAIL|FAILED|FAILURE|ERROR|BROKEN|NOT OK)[.!]?$")
+    literal_regex(concat!(
+        r"(?:^|(?:^|\s)(\S+)\s+)",
+        r"(FAIL|FAILURE|ERROR|BROKEN|(?i:failed|not\s+ok))[.!]?$",
+    ))
 });
 
 /// A second result after the first one of a line.
@@ -215,23 +227,35 @@ fn trace_ids_of(message: &str) -> Option<Vec<String>> {
 }
 
 /// Whether a line is or ends with the verdict of a rule that failed. `3 FAILED`
-/// is a total, and `no ERROR` states none.
+/// and `0 rules failed` are totals, and `no ERROR` states none.
 fn ends_in_failure(line: &str) -> bool {
-    FAILURE_END.captures(line).is_some_and(|end| {
-        end.get(1).is_none_or(|before| {
-            let before = before.as_str();
-            !before.eq_ignore_ascii_case("no") && !before.chars().all(|c| c.is_ascii_digit())
-        })
-    })
+    let Some(end) = FAILURE_END.captures(line) else {
+        return false;
+    };
+    let negated = end.get(1).is_some_and(|before| {
+        let before = before.as_str();
+        before.eq_ignore_ascii_case("no")
+            || is_one_of(&NEGATED, before)
+            || before.chars().all(|c| c.is_ascii_digit())
+    });
+    let start = end.get(2).map(|verdict| verdict.start());
+    let counted = COUNT_BEFORE
+        .captures_iter(line)
+        .any(|count| count.get(3).map(|word| word.start()) == start);
+    !negated && !counted
 }
 
 fn is_one_of(words: &[&str], word: &str) -> bool {
     words.iter().any(|listed| listed.eq_ignore_ascii_case(word))
 }
 
-/// Whether a count that [`COUNT_BEFORE`] or [`COUNT_ONE`] found is one of
-/// failures that the line does not call accepted.
-fn is_failure_count(count: &regex::Captures<'_>) -> bool {
+fn number(digits: &str) -> Option<u64> {
+    digits.replace(',', "").parse().ok()
+}
+
+/// Whether a count that [`COUNT_BEFORE`] or [`COUNT_ONE`] found in `line` is one
+/// of failures that the line does not call accepted.
+fn is_failure_count(line: &str, count: &regex::Captures<'_>) -> bool {
     let part = |index: usize| count.get(index).map_or("", |part| part.as_str());
     let words: Vec<&str> = part(2).split_whitespace().collect();
     let has = |list: &[&str]| words.iter().any(|word| is_one_of(list, word));
@@ -239,15 +263,29 @@ fn is_failure_count(count: &regex::Captures<'_>) -> bool {
     let noun = ["violation", "failure", "error"]
         .iter()
         .any(|noun| word.starts_with(noun));
-    let failures = if noun {
+    let counted = !has(if noun { &UNCOUNTED } else { &NEGATED });
+    if !counted || is_zero(part(1)) {
+        return false;
+    }
+    if is_one_of(&ACCEPTED, part(4)) {
+        // `3 violations (expected 0)` are more than the line accepts.
+        let limit = count
+            .get(4)
+            .and_then(|word| line.get(word.end()..))
+            .and_then(|rest| LIMIT.captures(rest))
+            .and_then(|limit| limit.get(1));
+        return limit
+            .and_then(|limit| number(limit.as_str()))
+            .is_some_and(|limit| number(part(1)).is_none_or(|count| count > limit));
+    }
+    if noun {
         // `2 not allowed violations` are failures.
-        !has(&UNCOUNTED) && (has(&NEGATED) || !has(&ACCEPTED))
+        has(&NEGATED) || !has(&ACCEPTED)
     } else {
         // In `3 allowed imports broken` the imports are allowed.
         let last = words.last().copied().unwrap_or_default();
-        !has(&NEGATED) && !is_one_of(&ACCEPTED, last)
-    };
-    failures && !is_zero(part(1)) && !is_one_of(&ACCEPTED, part(4))
+        !is_one_of(&ACCEPTED, last)
+    }
 }
 
 fn is_zero(count: &str) -> bool {
@@ -265,7 +303,7 @@ fn counts_failures(line: &str) -> bool {
     };
     [&COUNT_BEFORE, &COUNT_ONE].iter().any(|form| {
         form.captures_iter(line)
-            .any(|count| is_failure_count(&count))
+            .any(|count| is_failure_count(line, &count))
     }) || COUNT_AFTER.captures_iter(line).any(|count| after(&count))
 }
 
@@ -381,7 +419,7 @@ pub fn parse_audit_script(raw: &str) -> Result<FindingResult, EvidenceError> {
             // The name states nothing: `error handling: OK` is a pass.
             let said = line.get(passed.start()..).unwrap_or_default();
             let reason = rest
-                .trim_start_matches(&[' ', ',', '.', ';', ':', '(', '-', '\u{2013}', '\u{2014}']);
+                .trim_start_matches([' ', ',', '.', ';', ':', '(', '-', '\u{2013}', '\u{2014}']);
             if LATER_FAILURE.is_match(said) || states_failure(said) || states_failure(reason) {
                 findings.push(violation(UNCLASSIFIED, line));
             } else if !REASON.is_match(rest) || FAILURE_WORD.is_match(line) {

@@ -402,6 +402,10 @@ fn libfuzzer_artifact(line: &str) -> Result<String, EvidenceError> {
     Ok(artifact.to_owned())
 }
 
+/// The rule id of the one finding for the hangs that an AFL++ campaign saved.
+/// The envelope links crashes only, so this finding has no path and no link.
+pub(crate) const AFL_HANGS: &str = "afl-hangs";
+
 /// Parse an AFL++ `fuzzer_stats` document carried in a campaign envelope.
 ///
 /// # Errors
@@ -465,7 +469,7 @@ pub fn parse_afl_plus_plus(raw: &str) -> Result<FindingResult, EvidenceError> {
         })
         .collect();
     if let Some(hangs) = saved_hangs.filter(|hangs| *hangs > 0) {
-        let mut finding = Finding::new("afl-hangs");
+        let mut finding = Finding::new(AFL_HANGS);
         finding.message = Some(format!("saved_hangs: {hangs}"));
         findings.push(finding);
     }

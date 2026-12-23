@@ -30,9 +30,11 @@ pub(super) fn format_hint(path: &str) -> Option<Format> {
     }
 }
 
-/// Whether the text names the one format that no other file names.
-pub(super) fn names_openapi(text: &str) -> bool {
-    text.contains("openapi")
+/// Whether the text names a format that no other file names. A configuration
+/// file for an editor has a `$schema` of another address.
+#[implements("FR-271-AC-5")]
+pub(super) fn names_format(text: &str) -> bool {
+    text.contains("openapi") || text.contains("json-schema.org")
 }
 
 /// Whether the text holds a word that a contract without a sure marker holds

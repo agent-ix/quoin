@@ -14,7 +14,7 @@ use ix_trace_rs::implements;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::adapters::matches_declared_tool;
+use crate::adapters::{AFL_HANGS, matches_declared_tool};
 use crate::error::EvidenceError;
 use crate::ids::SuiteId;
 use crate::monitoring::is_session_run;
@@ -295,6 +295,7 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
             crashes,
         } => {
             let mut metric_names = std::collections::BTreeSet::new();
+            let crash_findings = crash_findings(record);
             if target.trim().is_empty()
                 || harness.trim().is_empty()
                 || *duration_seconds == 0
@@ -307,8 +308,8 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
                 || coverage.iter().any(|metric| {
                     metric.name.trim().is_empty() || !metric_names.insert(&metric.name)
                 })
-                || crashes.len() != record.findings.len()
-                || finding_paths.len() != record.findings.len()
+                || crashes.len() != crash_findings
+                || finding_paths.len() != crash_findings
             {
                 return Err(invalid(
                     "scan record",
@@ -320,6 +321,16 @@ fn validate_security_test(record: &FindingRecord) -> Result<(), EvidenceError> {
         }
     }
     Ok(())
+}
+
+/// The number of findings that need a crash link: all but the one for hangs.
+#[implements("FR-278-AC-10")]
+fn crash_findings(record: &FindingRecord) -> usize {
+    record
+        .findings
+        .iter()
+        .filter(|finding| finding.rule_id != AFL_HANGS)
+        .count()
 }
 
 /// The execution counters of a fuzzing record, and the native metrics an AFL++

@@ -66,6 +66,7 @@ pub use sarif::{parse_cargo_audit, parse_sarif};
 pub use sbom::{
     DeclaredLicence, Inventory, SbomComponent, UnidentifiedComponent, parse_sbom, read_inventory,
 };
+pub(crate) use security_testing::AFL_HANGS;
 pub use security_testing::{
     parse_afl_plus_plus, parse_cargo_fuzz, parse_libfuzzer, parse_pen_test,
 };
