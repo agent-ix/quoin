@@ -251,6 +251,109 @@ fn a_sarif_result_without_a_level_gets_the_level_that_the_format_gives_it() {
     );
 }
 
+/// The severities of `results` from a tool with a rule and a rule below it, in
+/// two components.
+fn levels_of_parts(overrides: &Value, results: &Value) -> Vec<String> {
+    let rule = |id: &str, level: &str| json!({"id":id,"defaultConfiguration":{"level":level}});
+    let log = json!({"runs":[{
+        "tool":{
+            "driver":{"name":"x","rules":[rule("a", "note"), rule("a/b", "error")]},
+            "extensions":[{"name":"pack","rules":[rule("a/b", "none")]}]},
+        "invocations":[{"executionSuccessful":true,"ruleConfigurationOverrides":overrides}],
+        "results":results}]});
+    parse_sarif(&log.to_string())
+        .unwrap()
+        .findings
+        .into_iter()
+        .map(|finding| finding.severity.unwrap())
+        .collect()
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-034-AC-42")]
+#[test]
+fn the_severity_comes_from_the_rule_that_a_sarif_result_names_and_not_from_its_parent() {
+    let results = json!([
+        {"ruleId":"a/b","ruleIndex":1},
+        {"ruleId":"a/b"},
+        {"ruleId":"a/b/c"},
+        {"ruleId":"a/c"},
+        {"ruleId":"a/b","ruleIndex":0},
+        // A place that contradicts the id.
+        {"ruleId":"a","ruleIndex":1},
+        {"ruleId":"a/b","rule":{"index":0,"toolComponent":{"name":"pack"}}},
+        {"rule":{"id":"a/b","toolComponent":{"name":"pack"}}}
+    ]);
+    assert_eq!(
+        levels_of_parts(&json!([]), &results),
+        [
+            "error", "error", "error", "note", "note", "note", "none", "none"
+        ]
+    );
+
+    let results = json!([
+        {"ruleId":"a"},
+        {"ruleId":"a/b"},
+        {"rule":{"id":"a/b","toolComponent":{"name":"pack"}}}
+    ]);
+    let set =
+        |descriptor: Value| json!([{"descriptor":descriptor,"configuration":{"level":"warning"}}]);
+    let pack = json!({"index":0,"toolComponent":{"name":"pack"}});
+    for (descriptor, expected) in [
+        (json!({"id":"a"}), ["warning", "error", "none"]),
+        (json!({"id":"a/b"}), ["note", "warning", "none"]),
+        (pack, ["note", "error", "warning"]),
+    ] {
+        let levels = levels_of_parts(&set(descriptor.clone()), &results);
+        assert_eq!(levels, expected, "{descriptor}");
+    }
+}
+
+/// Provenance: PLAT-2576
+#[trace("FR-034-AC-44")]
+#[test]
+fn a_sarif_location_gets_its_path_from_the_files_of_the_run_or_is_counted() {
+    let place = |artifact: Value| {
+        json!({"ruleId":"r","locations":[{"physicalLocation":{
+            "artifactLocation":artifact,"region":{"startLine":3}}}]})
+    };
+    let results = json!([
+        place(json!({"index":1})),
+        place(json!({"uri":"own.c","index":1})),
+        place(json!({"index":2})),
+        place(json!({"index":9})),
+        place(json!({"index":-1})),
+        {"ruleId":"r","locations":[{"logicalLocations":[{"name":"main"}]}]},
+        {"ruleId":"r"}
+    ]);
+    let log = json!({"runs":[{
+        "tool":{"driver":{"name":"x"}},
+        "artifacts":[{"location":{"uri":"a.c"}}, {"location":{"uri":"b.c"}}, {"length":4}],
+        "results":results}]});
+    let parsed = parse_sarif(&log.to_string()).unwrap();
+    let places: Vec<_> = parsed
+        .findings
+        .iter()
+        .map(|finding| (finding.path.as_deref(), finding.line))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            (Some("b.c"), Some(3)),
+            (Some("own.c"), Some(3)),
+            (None, Some(3)),
+            (None, Some(3)),
+            (None, Some(3)),
+            (None, None),
+            (None, None)
+        ]
+    );
+    let named = parsed.unrepresented.unwrap();
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert_eq!(named[0].state, "location without a file");
+    assert!(named[0].reason.contains("names no file: 4;"), "{named:?}");
+}
+
 #[trace("FR-034-AC-41")]
 #[test]
 fn sarif_results_with_further_locations_are_counted() {
@@ -527,6 +630,7 @@ fn audit_output_that_breaks_off_inside_a_verdict_is_refused() {
         "check_b: FAILE",
         "check_b: FAILUR",
         "check_b: BROKE",
+        "check_b: NOT",
         "check_b: O",
     ] {
         let error = parse_audit_script(&format!("check_a: OK\n{cut}"))

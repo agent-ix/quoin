@@ -244,8 +244,8 @@ fn a_setting_that_limited_a_cargo_audit_run_is_quoted() {
 
 const DENY_IGNORED: &str = include_str!("../fixtures/cargo-deny-ignored-real.jsonl");
 
-/// `cargo-deny-ignored-real.jsonl` is a captured run over this repository,
-/// whose `deny.toml` ignores one advisory.
+/// `cargo-deny-ignored-real.jsonl` is a captured run over a project that depends on
+/// `paste` 1.0.15 and whose `deny.toml` ignores `RUSTSEC-2024-0436`.
 #[trace("FR-034-AC-40")]
 #[test]
 fn a_package_whose_advisory_cargo_deny_ignored_is_not_listed_as_covered() {

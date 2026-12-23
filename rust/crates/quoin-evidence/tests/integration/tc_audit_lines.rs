@@ -44,6 +44,21 @@ fn a_line_that_states_no_result_is_kept_with_its_number_and_text() {
         "3 known errors",
         "allowed violations: 2",
         "12 error handlers read",
+        "0 of 12 failed",
+        "0/12 rules violated",
+        "3 passed 0 failed",
+        "12 files read without errors",
+        "checked 40 files for violations",
+        "4 rules not violated",
+        "3 known layering errors",
+        "2 violations exempt",
+        "3 exempted violations",
+        "1 sanctioned violation",
+        "scanning: error.rs",
+        "scanning: ERROR.md",
+        "scanning: error-log.txt",
+        "uses core: error::Kind",
+        "changed: NO",
         "layering: errors are listed in the log",
         "core::error",
         "uses core::Error (allowed)",
@@ -75,6 +90,16 @@ fn a_line_that_states_a_failure_in_its_own_words_is_a_finding() {
         "layering: broken since core imports cli",
         "layering: 2 violations",
         "2 violations",
+        "layering: 3 new boundary violations",
+        "4 architecture rule violations found",
+        "3 tests failing",
+        "layering: 2 rules violated",
+        "2 of 12 failed",
+        "0 errors 3 failures",
+        "2 not allowed violations",
+        "3 allowed imports broken",
+        "layering is NOT OK",
+        "FAILED",
         "found 1 error",
         "1 rule failed",
         "1,000 errors",
@@ -90,13 +115,51 @@ fn a_line_that_states_a_failure_in_its_own_words_is_a_finding() {
         "fatal: not a git repository",
         "Segmentation fault (core dumped)",
         "deps: OK, but layering: failed because core imports cli",
+        "deps: OK, layering: not ok",
         "deps: OK - 3 errors",
+        "deps: OK - FAILED",
+        "deps: OK error: cannot open the workspace",
     ] {
         let result = parse_audit_script(&format!("deps: OK\n{line}\n")).unwrap();
         assert_eq!(result.findings.len(), 1, "{line}");
         assert_eq!(result.findings[0].rule_id, "unclassified", "{line}");
         assert_eq!(result.findings[0].message.as_deref(), Some(line));
         assert_eq!(result.notes, [] as [&str; 0], "{line}");
+    }
+}
+
+/// `not ok` is the opposite of the verdict `OK`, in any case.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-036-AC-10")]
+#[test]
+fn a_result_that_is_not_ok_is_a_rule_that_failed() {
+    for verdict in ["NOT OK", "not ok", "Not Ok"] {
+        let raw = format!("deps: OK\nlayering: {verdict} - core imports cli (FR-036-AC-6)\n");
+        let result = parse_audit_script(&raw).unwrap();
+        assert_eq!(result.rules_evaluated, Some(2), "{verdict}");
+        assert_eq!(result.findings.len(), 1, "{verdict}");
+        assert_eq!(result.findings[0].rule_id, "layering", "{verdict}");
+        assert_eq!(
+            result.findings[0].message.as_deref(),
+            Some("core imports cli (FR-036-AC-6)"),
+            "{verdict}"
+        );
+        assert!(result.findings[0].trace_ids.is_some(), "{verdict}");
+    }
+}
+
+/// The name of a rule can hold a word for a failure. Only the text behind `OK`
+/// can state one.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-036-AC-12")]
+#[test]
+fn a_rule_whose_name_speaks_of_failures_can_pass() {
+    for line in ["error handling: OK", "2 broken inputs refused: OK"] {
+        let result = parse_audit_script(line).unwrap();
+        assert_eq!(result.findings, [], "{line}");
+        assert_eq!(result.rules_evaluated, Some(1), "{line}");
     }
 }
 

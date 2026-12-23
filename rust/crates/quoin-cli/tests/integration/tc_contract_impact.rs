@@ -1673,6 +1673,22 @@ fn a_contract_in_a_format_that_is_not_supported_is_a_gap() {
             "$schema: https://example.com/dialect\ntype: object\nproperties: {}\n",
             "example.com",
         ),
+        // One member of a schema is enough beside another `$schema`.
+        (
+            "members.json",
+            r#"{"$schema":"https://example.com/dialect","properties":{"id":{}}}"#,
+            "example.com",
+        ),
+        (
+            "kinds.json",
+            r#"{"$schema":"https://example.com/dialect","type":["string","null"]}"#,
+            "example.com",
+        ),
+        (
+            "values.json",
+            r#"{"$schema":"https://example.com/dialect","enum":["a","b"]}"#,
+            "example.com",
+        ),
     ] {
         let repo = repository();
         let path = repo.path();
@@ -1779,6 +1795,41 @@ fn a_file_that_cannot_be_read_leaves_the_inventory_open() {
     assert!(
         gaps.iter()
             .any(|gap| gap["path"] == "broken.yaml" && gap["code"] == "source_not_analysed"),
+        "{data}"
+    );
+}
+
+/// A configuration file with comments is no JSON. It says nothing about a
+/// comparison that does not change it.
+///
+/// Provenance: PLAT-2576
+#[trace("FR-271-AC-5", "FR-272-AC-10")]
+#[test]
+fn a_configuration_file_with_a_comment_matters_only_to_a_change_of_it() {
+    let repo = repository();
+    let path = repo.path();
+    let config = |target: &str| {
+        format!(
+            "{{\n  // For the editor.\n  \"$schema\": \"https://json.schemastore.org/tsconfig\",\n  \"compilerOptions\": {{\"target\": \"{target}\"}}\n}}\n"
+        )
+    };
+    write(path, "openapi.yaml", &openapi("One"));
+    write(path, "tsconfig.json", &config("es2022"));
+    let base = commit(path);
+    write(path, "openapi.yaml", &openapi("Two"));
+    let api = commit(path);
+    let data = report(&run(path, "impact", &["--base", &base, "--head", &api]), 0);
+    assert_eq!(data["complete"], true, "{data}");
+    assert_eq!(data["gaps"], json!([]), "{data}");
+    write(path, "tsconfig.json", &config("es2024"));
+    let changed = commit(path);
+    let args = ["--base", &api, "--head", &changed];
+    let data = report(&run(path, "impact", &args), 1);
+    assert_eq!(data["complete"], false, "{data}");
+    assert!(
+        gaps_of(&data, "source_not_analysed")
+            .iter()
+            .any(|(_, file)| file == "tsconfig.json"),
         "{data}"
     );
 }
