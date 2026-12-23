@@ -11,7 +11,7 @@ use clap::{Arg, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
 use quoin_cli_support::installed_modules::{
-    InstalledModules, engine_modules, module_command, unchecked,
+    DEFAULT_MODULES, InstalledModules, engine_modules, module_command, unchecked,
 };
 use quoin_core::protocol::Response;
 
@@ -516,9 +516,8 @@ fn indent_json(value: &str, indent: usize) -> String {
     reason = "test fixtures may panic"
 )]
 mod tests {
-    use super::{command, lag_diagnostics_or_warning, modules_json};
+    use super::{DEFAULT_MODULES, command, lag_diagnostics_or_warning, modules_json};
     use ix_trace_rs::trace;
-    use quoin_cli_support::installed_modules::DEFAULT_MODULES;
 
     #[trace("FR-017")]
     #[test]
