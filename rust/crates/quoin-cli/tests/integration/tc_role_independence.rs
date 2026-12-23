@@ -613,7 +613,7 @@ fn tc_2993_010_a_table_row_that_would_not_be_read_gives_no_report() {
             roles_file,
             "\n## Properties",
             "\n## More roles\n\n| Item | Role | Person | Approval |\n| --- | --- | --- | --- |\n| brake | implementer | ver | none |\n\n## Properties",
-            "More roles",
+            "outside `## Roles`",
         ),
     ] {
         let mut project = Project::new(&people(), &roles(), &trails());

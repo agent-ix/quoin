@@ -118,23 +118,7 @@ pub(super) fn refuse_unread_rows(
             .find(|(_, span)| span.contains(&line))
             .and_then(|(index, _)| tables.get(*index))
     };
-    // Rows directly below a delivered table, with or without a pipe.
-    for line in &delivered {
-        let below = lines.get(*line).map_or("", |next| next.trim());
-        if !delivered.contains(&(line + 1))
-            && !below.is_empty()
-            && !["#", "<!--", ">"]
-                .iter()
-                .any(|start| below.starts_with(start))
-        {
-            return Err(format!(
-                "{}: a line directly below the table{}, which Markdown shows as a row and which would not be read; put a blank line above a text",
-                line + 1,
-                owner(*line)
-                    .map_or_else(String::new, |table| format!(" of `## {}`", table.section)),
-            ));
-        }
-    }
+    refuse_below(&lines, &delivered)?;
     let bare: Vec<&str> = lines
         .iter()
         .skip(first - 1)
@@ -179,6 +163,25 @@ pub(super) fn refuse_unread_rows(
         }
     }
     Ok(())
+}
+
+/// Refuse a line directly below a delivered table, with or without a pipe:
+/// Markdown shows it as a row.
+fn refuse_below(lines: &[&str], delivered: &BTreeSet<usize>) -> Result<(), String> {
+    let below = delivered.iter().find(|line| {
+        let next = lines.get(**line).map_or("", |next| next.trim());
+        !delivered.contains(&(*line + 1))
+            && !next.is_empty()
+            && !["#", "<!--", ">"]
+                .iter()
+                .any(|start| next.starts_with(start))
+    });
+    below.map_or(Ok(()), |line| {
+        Err(format!(
+            "{}: a line directly below a table, which Markdown shows as a row and which would not be read; put a blank line above a text",
+            line + 1
+        ))
+    })
 }
 
 /// The tables of Quire's document parser, each with the index of its header.
@@ -233,14 +236,14 @@ fn refuse_line(
             Ok(())
         };
     }
-    let like = tables.iter().find(|table| {
+    let resembled = tables.iter().find(|table| {
         (starts && ends && cells.len() >= table.columns.len())
             || (!is_sentence && table.has_a_value_of(&cells))
     });
-    like.map_or(Ok(()), |like| {
+    resembled.map_or(Ok(()), |table| {
         Err(format!(
             "{number}: a table row outside a table, like those of `## {}`, which would not be read",
-            like.section
+            table.section
         ))
     })
 }
