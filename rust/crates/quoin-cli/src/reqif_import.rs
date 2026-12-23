@@ -11,11 +11,12 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesRef, BytesStart, BytesText, Event};
 use quoin_core::protocol::{Diagnostic, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
@@ -253,8 +254,42 @@ enum CapturedAttributeText {
 struct RawAttributeValue {
     definition_id: Option<String>,
     value: String,
-    value_attribute_present: bool,
+    /// The value was given, by the attribute or by the element.
+    value_present: bool,
     capture: Option<CapturedAttributeText>,
+}
+
+impl RawAttributeValue {
+    /// A value is given once: a second one would replace or extend the first.
+    fn give_value(&mut self) -> Result<(), ImportFailure> {
+        if std::mem::replace(&mut self.value_present, true) {
+            return Err(ImportFailure::refused(
+                "reqif.duplicate-attribute-value",
+                "string value supplies THE-VALUE more than once",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Add text to the part that is open. White space between the elements is
+    /// layout; other text there belongs to no part.
+    fn push(&mut self, text: &str) -> Result<(), ImportFailure> {
+        match self.capture {
+            Some(CapturedAttributeText::Definition) => self
+                .definition_id
+                .get_or_insert_with(String::new)
+                .push_str(text),
+            Some(CapturedAttributeText::Value) => self.value.push_str(text),
+            None if text.trim().is_empty() => {}
+            None => {
+                return Err(ImportFailure::refused(
+                    "reqif.attribute-text",
+                    "string value has text outside THE-VALUE and its definition reference",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -840,7 +875,8 @@ fn read_mapping(path: &Path) -> Result<MappingFile, ImportFailure> {
     "FR-254-AC-2",
     "FR-254-AC-5",
     "FR-254-AC-6",
-    "FR-254-AC-7"
+    "FR-254-AC-7",
+    "FR-254-AC-11"
 )]
 fn parse_source_items(
     bytes: &[u8],
@@ -874,6 +910,7 @@ fn parse_source_items(
                     ));
                 }
                 let name = start.local_name().as_ref().to_owned();
+                refuse_element_in_text(current_attribute.as_ref(), &name)?;
                 match name.as_str() {
                     "REQ-IF" => {
                         if !stack.is_empty() || root_seen {
@@ -981,7 +1018,7 @@ fn parse_source_items(
                             current_attribute = Some(RawAttributeValue {
                                 definition_id: None,
                                 value: attributes.get("THE-VALUE").cloned().unwrap_or_default(),
-                                value_attribute_present: attributes.contains_key("THE-VALUE"),
+                                value_present: attributes.contains_key("THE-VALUE"),
                                 capture: None,
                             });
                         } else if !is_standard_string_default_path(&stack)
@@ -1060,12 +1097,7 @@ fn parse_source_items(
                             ));
                         }
                         if let Some(attribute) = current_attribute.as_mut() {
-                            if attribute.value_attribute_present {
-                                return Err(ImportFailure::refused(
-                                    "reqif.duplicate-attribute-value",
-                                    "string value supplies both THE-VALUE attribute and element",
-                                ));
-                            }
+                            attribute.give_value()?;
                             attribute.capture = Some(CapturedAttributeText::Value);
                         }
                     }
@@ -1082,18 +1114,18 @@ fn parse_source_items(
                     ));
                 }
                 let name = start.local_name().as_ref().to_owned();
-                if name == "ATTRIBUTE-VALUE-STRING"
-                    && !path_matches(
-                        &stack,
-                        &[
-                            "REQ-IF",
-                            "CORE-CONTENT",
-                            "REQ-IF-CONTENT",
-                            "SPEC-OBJECTS",
-                            "SPEC-OBJECT",
-                            "VALUES",
-                        ],
-                    )
+                refuse_element_in_text(current_attribute.as_ref(), &name)?;
+                if name == "THE-VALUE"
+                    && let Some(attribute) = current_attribute.as_mut()
+                {
+                    attribute.give_value()?;
+                }
+                if name == "ATTRIBUTE-VALUE-STRING" && path_matches(&stack, OBJECT_VALUES_PATH) {
+                    return Err(ImportFailure::refused(
+                        "reqif.attribute-definition-missing",
+                        "string attribute value lacks a DEFINITION reference",
+                    ));
+                } else if name == "ATTRIBUTE-VALUE-STRING"
                     && !is_standard_string_default_path(&stack)
                     && !is_standard_non_object_record_path(&stack)
                 {
@@ -1169,36 +1201,18 @@ fn parse_source_items(
             }
             Event::Text(text) => {
                 if let Some(attribute) = current_attribute.as_mut() {
-                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
-                    let unescaped = quick_xml::escape::unescape(&decoded).map_err(|error| {
-                        ImportFailure::refused("reqif.xml-text", error.to_string())
-                    })?;
-                    match attribute.capture {
-                        Some(CapturedAttributeText::Definition) => {
-                            attribute
-                                .definition_id
-                                .get_or_insert_with(String::new)
-                                .push_str(&unescaped);
-                        }
-                        Some(CapturedAttributeText::Value) => {
-                            attribute.value.push_str(&unescaped);
-                        }
-                        None => {}
-                    }
+                    attribute.push(&plain_text(&text)?)?;
                 }
             }
             Event::CData(text) => {
                 if let Some(attribute) = current_attribute.as_mut() {
-                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
-                    if attribute.capture == Some(CapturedAttributeText::Definition) {
-                        attribute
-                            .definition_id
-                            .get_or_insert_with(String::new)
-                            .push_str(&decoded);
-                    }
-                    if attribute.capture == Some(CapturedAttributeText::Value) {
-                        attribute.value.push_str(&decoded);
-                    }
+                    attribute.push(&text.xml_content(quick_xml::XmlVersion::Implicit1_0))?;
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let text = referenced_text(&reference)?;
+                if let Some(attribute) = current_attribute.as_mut() {
+                    attribute.push(&text)?;
                 }
             }
             Event::End(end) => {
@@ -1271,7 +1285,8 @@ fn parse_source_items(
                 ));
             }
             Event::Eof => break,
-            _ => {}
+            // None of these is part of a text in XML.
+            Event::Comment(_) | Event::Decl(_) | Event::PI(_) => {}
         }
     }
     if !root_seen || !stack.is_empty() || current.is_some() || current_attribute.is_some() {
@@ -1520,6 +1535,16 @@ struct RawBooleanAttribute {
     capture: Option<BooleanCapture>,
 }
 
+impl RawBooleanAttribute {
+    fn push(&mut self, text: &str) {
+        match self.capture {
+            Some(BooleanCapture::Definition) => self.definition_id.push_str(text),
+            Some(BooleanCapture::Value) => self.value.push_str(text),
+            None => {}
+        }
+    }
+}
+
 /// The elements around one `SPEC-OBJECT`'s attribute values.
 const OBJECT_VALUES_PATH: &[&str] = &[
     "REQ-IF",
@@ -1569,7 +1594,14 @@ fn foreign_deleted_definitions(xml: &str) -> Result<BTreeSet<String>, ImportFail
                 stack.pop();
             }
             Event::Eof => return Ok(definitions),
-            _ => {}
+            // Only the attributes of the definitions are read here.
+            Event::Text(_)
+            | Event::CData(_)
+            | Event::GeneralRef(_)
+            | Event::Comment(_)
+            | Event::Decl(_)
+            | Event::PI(_)
+            | Event::DocType(_) => {}
         }
     }
 }
@@ -1627,15 +1659,18 @@ fn reject_foreign_deleted_markers(xml: &str) -> Result<(), ImportFailure> {
             }
             Event::Text(text) => {
                 if let Some(value) = current.as_mut() {
-                    let decoded = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
-                    let decoded = quick_xml::escape::unescape(&decoded).map_err(|error| {
-                        ImportFailure::refused("reqif.xml-text", error.to_string())
-                    })?;
-                    match value.capture {
-                        Some(BooleanCapture::Definition) => value.definition_id.push_str(&decoded),
-                        Some(BooleanCapture::Value) => value.value.push_str(&decoded),
-                        None => {}
-                    }
+                    value.push(&plain_text(&text)?);
+                }
+            }
+            Event::CData(text) => {
+                if let Some(value) = current.as_mut() {
+                    value.push(&text.xml_content(quick_xml::XmlVersion::Implicit1_0));
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let text = referenced_text(&reference)?;
+                if let Some(value) = current.as_mut() {
+                    value.push(&text);
                 }
             }
             Event::End(end) => {
@@ -1661,8 +1696,47 @@ fn reject_foreign_deleted_markers(xml: &str) -> Result<(), ImportFailure> {
                 stack.pop();
             }
             Event::Eof => break,
-            _ => {}
+            // An empty element has no text, and the main pass refuses a DTD.
+            Event::Empty(_)
+            | Event::Comment(_)
+            | Event::Decl(_)
+            | Event::PI(_)
+            | Event::DocType(_) => {}
         }
+    }
+    Ok(())
+}
+
+/// The text of a text event. The reader gives every reference as an event of
+/// its own, see [`referenced_text`].
+fn plain_text(text: &BytesText<'_>) -> Result<String, ImportFailure> {
+    let content = text.xml_content(quick_xml::XmlVersion::Implicit1_0);
+    quick_xml::escape::unescape(&content)
+        .map(Cow::into_owned)
+        .map_err(|error| ImportFailure::refused("reqif.xml-text", error.to_string()))
+}
+
+/// The text that a character reference or one of the five entities that XML
+/// predefines stands for.
+#[implements("FR-254-AC-11")]
+fn referenced_text(reference: &BytesRef<'_>) -> Result<String, ImportFailure> {
+    let content = reference.xml_content(quick_xml::XmlVersion::Implicit1_0);
+    quick_xml::escape::unescape(&format!("&{content};"))
+        .map(Cow::into_owned)
+        .map_err(|error| ImportFailure::refused("reqif.xml-entity", error.to_string()))
+}
+
+/// Refuse an element where the format has only text: its markup would be lost.
+#[implements("FR-254-AC-11")]
+fn refuse_element_in_text(
+    attribute: Option<&RawAttributeValue>,
+    name: &str,
+) -> Result<(), ImportFailure> {
+    if attribute.is_some_and(|attribute| attribute.capture.is_some()) {
+        return Err(ImportFailure::refused(
+            "reqif.attribute-element",
+            format!("string value or its definition reference holds the element {name}"),
+        ));
     }
     Ok(())
 }
