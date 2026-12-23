@@ -91,12 +91,13 @@ impl Own<'_> {
         stored: Option<&BTreeSet<String>>,
     ) -> Option<BTreeSet<String>> {
         let paths = self.results.iter().map(|(entry, _)| entry.path.as_deref());
-        let named: BTreeSet<&str> = paths.flatten().collect();
-        let is_told = stored.is_none_or(|stored| named.iter().all(|path| stored.contains(*path)));
+        let named: BTreeSet<Option<&str>> = paths.collect();
+        let mut files = named.iter().flatten();
+        let is_told = stored.is_none_or(|stored| files.all(|path| stored.contains(*path)));
         if is_told && !self.has_other && self.marks.is_empty() && named.len() < 2 {
             return None;
         }
-        let files = named.into_iter().map(str::to_owned);
+        let files = named.into_iter().flatten().map(str::to_owned);
         Some(files.chain(self.marks.iter().cloned()).collect())
     }
 }
@@ -358,7 +359,7 @@ impl SourceState {
                 is_shared |= self.is_nameless_shared(test, held, carriers);
                 !states && is_shared
             };
-            if is_shared {
+            if is_shared && !states {
                 own.marks.insert(mark);
             }
             has_nameless |= file.is_none() && (!is_open || place.files.is_empty());

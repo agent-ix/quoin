@@ -184,8 +184,8 @@ fn an_open_finding_of_a_scan_stays_beside_a_passing_test() {
     ] {
         let fixture = Fixture::new();
         record_scan(&fixture, adapter, tool, &results);
-        let test = format!("#[trace(\"{ID}\")]\n#[test]\nfn unit_works() {{}}\n");
-        record_test(&fixture, "UNIT", 2, "pass", &test);
+        let unit = format!("#[trace(\"{ID}\")]\n#[test]\nfn unit_works() {{}}\n");
+        record_test(&fixture, "UNIT", 2, "pass", &unit);
         let (status, text) = strict(&fixture);
         let audit = fixture.json();
         assert_eq!(status, Some(i32::from(open.is_some())), "{text}");

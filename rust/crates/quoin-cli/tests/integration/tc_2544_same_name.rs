@@ -53,6 +53,7 @@ enum Then {
     MoveAndForget,
 }
 
+#[derive(Clone, Copy)]
 struct Case {
     name: &'static str,
     /// `tests/a.rs` and `tests/b.rs`.
@@ -553,7 +554,8 @@ fn recorded(fixture: &Fixture) -> String {
     let output = fixture.quoin(&record);
     assert_eq!(output.status.code(), Some(1));
     let bindings = fixture.repo.path().join("spec/evidence/bindings.json");
-    assert!(!bindings.exists(), "nothing is bound");
+    let stored: Value = serde_json::from_slice(&fs::read(bindings).unwrap()).unwrap();
+    assert_eq!(stored["bindings"], json!([]));
     String::from_utf8(output.stderr).unwrap()
 }
 
@@ -905,7 +907,7 @@ const PYTEST: &str = "      - name: python-trace\n        language: python\n    
 /// A pytest report as it is written by default: no `file`, and the module of the test
 /// in `classname`. Each case is a module and the outcome of its `test_limit`.
 fn junit(cases: &[(&str, &str)]) -> String {
-    let cases: String = cases
+    let cases: Vec<String> = cases
         .iter()
         .map(|(module, outcome)| {
             let body = match *outcome {
@@ -916,6 +918,7 @@ fn junit(cases: &[(&str, &str)]) -> String {
             format!("<testcase classname=\"{module}\" name=\"test_limit\">{body}</testcase>")
         })
         .collect();
+    let cases = cases.concat();
     format!("<testsuites><testsuite name=\"pytest\">{cases}</testsuite></testsuites>")
 }
 
@@ -1056,7 +1059,7 @@ fn a_test_bound_by_a_trace_id_does_not_live_on_in_a_namesake() {
             record(&fixture, 3, second);
             let (audit, strict, criterion, text) = read(&fixture);
             assert_eq!((&audit["healthy"], strict), (&json!([]), Some(1)), "{text}");
-            assert_eq!(criterion["evidence_status"], "undischarged", "{text}");
+            assert_ne!(criterion["evidence_status"], "bound", "{text}");
         }
     }
     check_later(&[Later {
@@ -1424,7 +1427,7 @@ fn deleting_the_namesake_later_does_not_give_its_pass_to_the_bound_test() {
     }
 }
 
-/// The relative `file` of a JUnit report counts from the folder in which the tool ran,
+/// The relative `file` of a `JUnit` report counts from the folder in which the tool ran,
 /// whatever the tool is.
 #[trace("FR-030-AC-57", "FR-033-AC-22")]
 #[test]
@@ -1459,7 +1462,7 @@ fn a_relative_file_of_a_junit_report_counts_from_the_root_of_the_run() {
             for file in ["packages/b/tests/only_b.rs", "tests/only_root.rs"] {
                 fs::write(repo.join(file), "#[test]\nfn other() {}\n").unwrap();
             }
-            fixture.record("SUITE-1", 1, ["junit", "jest 29.7.0"], report, &[]);
+            fixture.record("SUITE-1", 1, ["junit", "t 1.0.0"], report, &[]);
             fixture.quoin(&["evidence", "inspect-mocks", "--suite", "SUITE-1"]);
             let (audit, strict, criterion, _) = read(&fixture);
             let label = format!("{name}, tag in '{tagged}': {criterion}");

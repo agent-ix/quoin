@@ -3,7 +3,7 @@
 
 //! The files of the results of one recording, as repository paths (FR-033-AC-22).
 //!
-//! A JUnit report can name each file relative to the folder in which the tool ran, and
+//! A `JUnit` report can name each file relative to the folder in which the tool ran, and
 //! does not say which folder that was. All files of one run have the same root, so together
 //! they often tell which file each one means.
 
@@ -101,7 +101,7 @@ impl SourceState {
     }
 
     /// `entries` with the repository path of each file that they name. `modules` holds
-    /// the file of each entry of a JUnit report that is relative to the folder of the run,
+    /// the file of each entry of a `JUnit` report that is relative to the folder of the run,
     /// by the index of the entry.
     #[implements("FR-030-AC-59", "FR-033-AC-22")]
     #[must_use]
