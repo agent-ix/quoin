@@ -173,6 +173,14 @@ fn edit_registry(home: &tempfile::TempDir, edit: impl FnOnce(&mut Vec<serde_json
     std::fs::write(path, registry.to_string()).unwrap();
 }
 
+/// A repair command as a message prints it: it names the root in use.
+fn repair(home: &tempfile::TempDir, command: &str) -> String {
+    format!(
+        "`quoin module {command} --config-root {}`",
+        home.path().display()
+    )
+}
+
 /// `quoin module doctor` without the module search path of the caller.
 fn doctor(home: &tempfile::TempDir, search_path: Option<&std::path::Path>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
@@ -203,8 +211,8 @@ fn doctor_fails_when_the_folder_of_a_default_module_is_gone() {
         "QM033_MODULE_MISSING",
         &format!("default module {MISSING_MODULE} is recorded as installed"),
         &folder.display().to_string(),
-        "`quoin module ensure-defaults`",
-        &format!("`quoin module remove {MISSING_MODULE}`"),
+        &repair(&home, "ensure-defaults"),
+        &repair(&home, &format!("remove {MISSING_MODULE}")),
     ] {
         assert!(stderr.contains(part), "{part} is not in {stderr}");
     }
@@ -223,16 +231,18 @@ fn doctor_fails_when_a_default_module_was_never_installed() {
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(
         stderr.contains(&format!(
-            "default module {MISSING_MODULE} is not installed; run `quoin module ensure-defaults`"
+            "default module {MISSING_MODULE} is not installed; run {}",
+            repair(&home, "ensure-defaults")
         )),
         "{stderr}"
     );
-    for part in [
-        "If you removed it on purpose, exit code 1 is expected here",
-        "`quoin evidence audit --strict` does not fail because of it",
-    ] {
-        assert!(stderr.contains(part), "{part} is not in {stderr}");
-    }
+    assert!(
+        stderr.contains(
+            "exit code 1 is expected here when you removed it on purpose, and other modules can depend on it"
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("audit"), "it promises something: {stderr}");
 }
 
 #[test]
@@ -256,7 +266,7 @@ fn doctor_fails_when_the_folder_of_another_module_is_gone() {
         "{stderr}"
     );
     assert!(!stderr.contains("default module customer-artifacts"));
-    assert!(stderr.contains("`quoin module install`"), "{stderr}");
+    assert!(stderr.contains(&repair(&home, "install")), "{stderr}");
 }
 
 #[test]
@@ -278,4 +288,22 @@ fn doctor_accepts_a_module_that_the_engine_finds_in_its_search_path() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(!stderr.contains("QM033_MODULE_MISSING"), "{stderr}");
+}
+
+/// The registry of the caller's `IX_HOME` is not the one in use, and a command that
+/// left the root out would repair the wrong modules.
+#[test]
+#[trace("FR-212-AC-14")]
+fn the_repair_of_a_lagging_module_names_the_config_root() {
+    let home = home_with_lagging_module_at(Some("v0.0.1"));
+    let other = tempfile::tempdir().unwrap();
+    let root = home.path().to_str().unwrap();
+    let output = quoin(&other, &["module", "doctor", "--config-root", root]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("QM032_MODULE_LAGS_PIN"), "{stderr}");
+    assert!(
+        stderr.contains(&repair(&home, "ensure-defaults")),
+        "{stderr}"
+    );
 }

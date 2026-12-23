@@ -123,7 +123,7 @@ what was not audited.
 | FR-283-AC-10 | With every default module loaded and a criterion that none of them reads and that has no binding, `quoin evidence audit --strict` exits 0. Stderr, the text report and the JSON member `criteriaNotAudited` name the criterion and its document, and the text report does not say "nothing to report". | Test |
 | FR-283-AC-11 | An acceptance criterion, a constraint, a measurement row and a table of configuration dimensions each count as a criterion that a document states, and a table in a fenced code block does not. | Test |
 | FR-283-AC-12 | With the default modules at their pinned releases, `quoin evidence audit --strict` does not exit 0, and stderr names the module, after each of these: `quoin module remove spec-objects-security`, `quoin module remove spec-objects-architecture`, and deleting the files of `spec-artifacts-process` with its record kept. `quoin matrix` names the module when it stops. | Test |
-| FR-283-AC-13 | A module that is installed only below the root that `--config-root` or `IX_CONFIG_ROOT` selects is used by `quoin evidence audit` and `quoin module doctor`. When it is missing there, the printed repair command names that root. | Test |
+| FR-283-AC-13 | A module that is installed only below the root that `--config-root` or `IX_CONFIG_ROOT` selects is used by `quoin evidence audit`, `quoin completeness` and `quoin module doctor`. When it is missing there, the printed repair command names that root. | Test |
 | FR-283-AC-14 | A recorded module whose `manifest.yaml` cannot be read fails `quoin evidence audit --strict` and `quoin module doctor`, and the diagnostic names `quoin module remove` as the first step of the repair. | Test |
 
 ## Dependencies

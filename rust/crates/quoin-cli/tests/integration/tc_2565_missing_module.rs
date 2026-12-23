@@ -12,16 +12,22 @@
 )]
 
 use ix_trace_rs::trace;
+use quoin_modules::{IxHome, MarketplaceManifest};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use super::tc_2512_recorded_failures::ACCESS_LOG;
+
+const DEFAULT_MODULES: &str = include_str!("../../../../../default-modules.yaml");
 /// The default module that knows the document types, but no criterion.
 const TYPES: &str = "spec-artifacts-iso";
 /// The default module that says what a criterion is.
 const CRITERIA: &str = "spec-artifacts-process";
-/// A module of the customer.
+/// A module of the customer that does the work of both.
 const OWN: &str = "customer-artifacts";
+/// A module of the customer that recognizes criteria of a type of its own only.
+const OWN_TYPE: &str = "customer-rules";
 
 /// Two document types and a declared vocabulary with one value.
 const TYPES_BODY: &str = "version: 1.0.0\ndescription: Fixture\nartifact_types:\n  - name: FR\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: FR-{next:03d}\n  - name: NFR\n    grammar_ref: iso-spec-core\n    frontmatter_schema_ref: schemas/nfr.json\n    defaults:\n      id_pattern: NFR-{next:03d}\ntraceability:\n  vocabulary_coverage:\n    - name: quality-characteristics\n      from: NFR\n      field: quality_attribute\n      check: vocabulary-coverage\n";
@@ -31,6 +37,7 @@ const NFR_SCHEMA: &str =
 const CRITERIA_MODEL: &str = "  trace_targets:\n    - name: acceptance-criterion\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n  obligations:\n    - name: acceptance-criterion\n      target: acceptance-criterion\n      statement_column: Criteria\n";
 const REQUIREMENT: &str = "---\nid: FR-001\ntype: FR\ntitle: Fixture\n---\n\n## Acceptance Criteria\n\n| ID | Criteria |\n|----|----------|\n| FR-001-AC-1 | It works. |\n";
 const QUALITY: &str = "---\nid: NFR-001\ntype: NFR\ntitle: Fixture\nquality_attribute: security\n---\n\n# NFR-001\n\nText.\n";
+const MEASURED: &str = "---\nid: NFR-001\ntype: NFR\ntitle: Fixture\nquality_attribute: security\n---\n\n## Measurement and Evaluation\n\n| Metric | Target | Threshold | Method |\n|--------|--------|-----------|--------|\n| Start time | 1 s | 2 s | Test |\n";
 const BINDINGS: &str = r#"{"schemaVersion":1,"bindings":[{"obligation":"FR-009-AC-7","suite":"SUITE-1","symbols":["a_test"]}]}"#;
 
 fn write(root: &Path, relative: &str, text: &str) {
@@ -39,33 +46,92 @@ fn write(root: &Path, relative: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn default_modules() -> Vec<String> {
+    let manifest = MarketplaceManifest::from_yaml(DEFAULT_MODULES).unwrap();
+    let entries = manifest.enabled_entries();
+    entries.map(|entry| entry.name.to_string()).collect()
+}
+
+/// A document of this type with one acceptance criterion.
+fn stating(kind: &str) -> String {
+    REQUIREMENT
+        .replace("type: FR", &format!("type: {kind}"))
+        .replace("FR-001", &format!("{kind}-001"))
+}
+
+/// What a module of the fixture declares after its name.
+fn body(module: &str) -> String {
+    let model = format!(
+        "version: 1.0.0\ndescription: Fixture\nartifact_types:\n  - name: TYPE\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: TYPE-{{next:03d}}\ntraceability:\n{CRITERIA_MODEL}"
+    );
+    match module {
+        TYPES => TYPES_BODY.to_owned(),
+        CRITERIA => model.replace("TYPE", "PLAN"),
+        OWN => format!("{TYPES_BODY}{CRITERIA_MODEL}"),
+        OWN_TYPE => model
+            .replace("TYPE", "CUST")
+            .replace("archetype: FR", "archetype: CUST"),
+        _ => "version: 1.0.0\ndescription: Fixture\n".to_owned(),
+    }
+}
+
 /// A repository, and an install with some modules.
 struct Site {
     repo: tempfile::TempDir,
     home: tempfile::TempDir,
-    installed: Vec<&'static str>,
+    installed: Vec<String>,
 }
 
 impl Site {
     /// The site with these modules recorded and on disk.
-    fn new(installed: &[&'static str]) -> Self {
+    fn new<T: AsRef<str>>(installed: &[T]) -> Self {
         let site = Self {
             repo: tempfile::tempdir().unwrap(),
             home: tempfile::tempdir().unwrap(),
-            installed: installed.to_vec(),
+            installed: installed.iter().map(|name| name.as_ref().into()).collect(),
         };
         std::fs::create_dir_all(site.repo.path().join("spec")).unwrap();
-        for name in installed {
-            let body = match *name {
-                TYPES => TYPES_BODY.to_owned(),
-                CRITERIA => format!(
-                    "version: 1.0.0\ndescription: Fixture\nartifact_types:\n  - name: PLAN\n    grammar_ref: iso-spec-core\n    defaults:\n      id_pattern: PLAN-{{next:03d}}\ntraceability:\n{CRITERIA_MODEL}"
-                ),
-                _ => format!("{TYPES_BODY}{CRITERIA_MODEL}"),
-            };
+        for name in &site.installed {
             let folder = site.folder(name);
-            write(&folder, "manifest.yaml", &format!("name: {name}\n{body}"));
+            let text = format!("name: {name}\n{}", body(name));
+            write(&folder, "manifest.yaml", &text);
             write(&folder, "schemas/nfr.json", NFR_SCHEMA);
+        }
+        site.record();
+        site
+    }
+
+    /// The site with every default module.
+    fn complete() -> Self {
+        Self::new(&default_modules())
+    }
+
+    /// A site with a copy of the default modules that this machine has installed.
+    fn pinned() -> Self {
+        let configured = std::env::var("IX_HOME").ok();
+        let modules =
+            IxHome::resolve(configured.as_deref(), std::env::home_dir().as_deref()).modules_dir();
+        let mut site = Self::new::<&str>(&[]);
+        for name in default_modules() {
+            let installed = modules.join(&name);
+            assert!(
+                installed.join("manifest.yaml").is_file(),
+                "this test needs the default modules: run `quoin module ensure-defaults`"
+            );
+            copy_folder(&installed, &site.folder(&name));
+            site.installed.push(name);
         }
         site.record();
         site
@@ -114,24 +180,88 @@ impl Site {
         self.losing(name)
     }
 
-    fn quoin(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_quoin"))
+    /// Record a passing run for this criterion, with nothing left to evaluate.
+    fn discharging(self, criterion: &str) -> Self {
+        let summary = json!({
+            "format": "filament.monitor-summary/1", "records": 2, "refused": 0,
+            "clauses": [{
+                "clause": "A", "settled": false, "category": "success", "basis": "closed-scope",
+                "disposition": { "category": "success", "stage": "evaluate" },
+                "settlement": { "step": "0", "trigger": "finish" }
+            }],
+        });
+        write(self.home.path(), "log", ACCESS_LOG);
+        write(self.home.path(), "results", &summary.to_string());
+        let [log, results] = ["log", "results"].map(|name| self.home.path().join(name));
+        let suite = format!("SUITE-{criterion}");
+        let record = [
+            "evidence",
+            "record",
+            "--suite",
+            &suite,
+            "--adapter",
+            "fsl-monitor",
+            "--tool",
+            "fsl monitor 1.0.0",
+            "--timestamp",
+            "2026-12-22T00:00:01Z",
+            "--log",
+            log.to_str().unwrap(),
+            "--results",
+            results.to_str().unwrap(),
+            "--discharges",
+            criterion,
+        ];
+        for arguments in [
+            &record[..],
+            &["evidence", "inspect-mocks", "--suite", &suite],
+        ] {
+            let output = self.quoin(arguments);
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        }
+        self
+    }
+
+    /// Run Quoin with these roots, and without the variables of the caller.
+    fn quoin_in(&self, ix_home: &Path, config_root: Option<&Path>, arguments: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quoin"));
+        command
             .current_dir(self.repo.path())
             .args(arguments)
             .env("HOME", self.home.path())
-            .env("IX_HOME", self.home.path())
+            .env("IX_HOME", ix_home)
             .env_remove("IX_FILAMENT_MODULES_PATH")
             .env_remove("IX_SCHEMA_PATH")
             .env_remove("IX_CONFIG_ROOT")
             .env_remove("QUOIN_MODULE_PATHS")
-            .env("GIT_CEILING_DIRECTORIES", self.repo.path())
-            .output()
-            .expect("the native quoin binary runs")
+            .env("GIT_CEILING_DIRECTORIES", self.repo.path());
+        if let Some(root) = config_root {
+            command.env("IX_CONFIG_ROOT", root);
+        }
+        command.output().expect("the native quoin binary runs")
+    }
+
+    fn quoin(&self, arguments: &[&str]) -> Output {
+        self.quoin_in(self.home.path(), None, arguments)
     }
 
     fn strict_audit(&self) -> Output {
         self.quoin(&["evidence", "audit", "--strict"])
     }
+
+    fn json_audit(&self) -> Value {
+        let output = self.quoin(&["evidence", "audit", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
+
+/// The repair command that a message names, for the modules below `root`.
+fn ensure_defaults(root: &Path) -> String {
+    format!(
+        "`quoin module ensure-defaults --config-root {}`",
+        root.display()
+    )
 }
 
 fn stderr(output: &Output) -> String {
@@ -165,7 +295,7 @@ fn a_missing_default_module_does_not_pass_a_strict_audit() {
         "{errors}"
     );
     assert!(
-        errors.contains("`quoin module ensure-defaults`"),
+        errors.contains(&ensure_defaults(site.home.path())),
         "{errors}"
     );
 }
@@ -195,16 +325,47 @@ fn criteria_that_no_module_recognizes_do_not_pass_a_strict_audit() {
         assert!(!errors.contains("QM033_MODULE_MISSING"), "{errors}");
         assert!(errors.contains("requirements-not-recognized"), "{errors}");
         assert!(
-            errors.contains("criteria are stated in spec/FR-001.md"),
+            errors.contains("no loaded module recognizes (1): FR-001-AC-1 in spec/FR-001.md"),
             "{errors}"
         );
         assert!(errors.contains(CRITERIA), "{errors}");
         assert!(!errors.contains(TYPES), "it is loaded: {errors}");
         assert!(
-            errors.contains("`quoin module ensure-defaults`"),
+            errors.contains(&ensure_defaults(site.home.path())),
             "{errors}"
         );
-        assert!(errors.contains("--module"), "{errors}");
+    }
+}
+
+/// Everything that the audit sees is healthy. The module that is missing would have
+/// shown the rest.
+#[trace("FR-283-AC-2", "FR-283-AC-11")]
+#[test]
+fn a_module_that_recognizes_some_criteria_does_not_hide_the_others() {
+    for (path, text, criterion) in [
+        ("spec/FR-001.md", REQUIREMENT, "FR-001-AC-1"),
+        ("spec/NFR-001.md", MEASURED, "NFR-001-M-1"),
+    ] {
+        let site = Site::new(&[TYPES, OWN_TYPE])
+            .with("spec/CUST-001.md", &stating("CUST"))
+            .discharging("CUST-001-AC-1");
+        let whole = site.strict_audit();
+        assert_eq!(whole.status.code(), Some(0), "{}", stderr(&whole));
+
+        let site = site.with(path, text);
+        let output = site.strict_audit();
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{errors}");
+        assert!(
+            errors.contains(&format!("(1): {criterion} in {path}")),
+            "{errors}"
+        );
+        assert!(errors.contains(CRITERIA), "{errors}");
+        assert!(!stdout(&output).contains("nothing to report"));
+        assert_eq!(
+            site.json_audit()["criteriaNotAudited"],
+            json!([{ "id": criterion, "document": path }])
+        );
     }
 }
 
@@ -215,10 +376,34 @@ fn bound_evidence_without_a_recognized_criterion_does_not_pass_a_strict_audit() 
     let output = site.strict_audit();
     let errors = stderr(&output);
     assert_eq!(output.status.code(), Some(1), "{errors}");
-    assert!(
-        errors.contains("the evidence store binds evidence to FR-009-AC-7"),
-        "{errors}"
-    );
+    assert!(errors.contains("(1): FR-009-AC-7"), "{errors}");
+}
+
+/// Every module is there and the other criterion is healthy, so only the binding
+/// can fail the audit.
+#[trace("FR-283-AC-3")]
+#[test]
+fn a_binding_to_a_withdrawn_criterion_does_not_pass_a_strict_audit() {
+    let site = Site::complete()
+        .with("spec/FR-001.md", REQUIREMENT)
+        .discharging("FR-001-AC-1");
+    let whole = site.strict_audit();
+    assert_eq!(whole.status.code(), Some(0), "{}", stderr(&whole));
+
+    let path = site.repo.path().join("spec/evidence/bindings.json");
+    let mut store: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let stale: Value = serde_json::from_str(BINDINGS).unwrap();
+    store["bindings"]
+        .as_array_mut()
+        .unwrap()
+        .push(stale["bindings"][0].clone());
+    std::fs::write(&path, store.to_string()).unwrap();
+    let output = site.strict_audit();
+    let errors = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("(1): FR-009-AC-7"), "{errors}");
+    assert!(errors.contains("spec/evidence/bindings.json"), "{errors}");
+    assert!(!errors.contains("ensure-defaults"), "{errors}");
 }
 
 #[trace("FR-283-AC-4")]
@@ -232,7 +417,11 @@ fn a_repository_without_criteria_passes_a_strict_audit() {
         let site = site.with("spec/NFR-001.md", QUALITY);
         let output = site.strict_audit();
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        for code in ["QM033_MODULE_MISSING", "requirements-not-recognized"] {
+        for code in [
+            "QM033_MODULE_MISSING",
+            "requirements-not-recognized",
+            "criteria-not-audited",
+        ] {
             assert!(!stderr(&output).contains(code), "{}", stderr(&output));
         }
         assert!(!stdout(&output).contains("did not see"));
@@ -257,17 +446,17 @@ fn an_unreadable_install_registry_is_reported_and_fails_no_audit() {
 #[trace("FR-283-AC-5")]
 #[test]
 fn a_customer_with_modules_of_their_own_keeps_the_answer() {
-    let never_installed = Site::new(&[OWN]).with("spec/FR-001.md", REQUIREMENT);
-    let expected = never_installed.strict_audit();
-    assert!(stdout(&expected).contains("FR-001-AC-1"));
-    assert!(!stdout(&expected).contains("did not see"));
+    let site = |installed: &[&str]| {
+        Site::new(installed)
+            .with("spec/FR-001.md", REQUIREMENT)
+            .discharging("FR-001-AC-1")
+    };
+    let expected = site(&[OWN]).strict_audit();
+    assert_eq!(expected.status.code(), Some(0), "{}", stderr(&expected));
+    assert!(stdout(&expected).contains("1 obligation(s) with healthy evidence"));
 
-    let removed = Site::new(&[OWN, CRITERIA])
-        .removing(CRITERIA)
-        .with("spec/FR-001.md", REQUIREMENT);
-    let gone = Site::new(&[OWN, CRITERIA])
-        .losing(CRITERIA)
-        .with("spec/FR-001.md", REQUIREMENT);
+    let removed = site(&[OWN, CRITERIA]).removing(CRITERIA);
+    let gone = site(&[OWN, CRITERIA]).losing(CRITERIA);
     let own = gone.folder(OWN);
     let named = [
         "evidence",
@@ -277,7 +466,7 @@ fn a_customer_with_modules_of_their_own_keeps_the_answer() {
         own.to_str().unwrap(),
     ];
     for output in [removed.strict_audit(), gone.quoin(&named)] {
-        assert_eq!(output.status.code(), expected.status.code());
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         assert_eq!(stdout(&output), stdout(&expected));
         assert!(!stderr(&output).contains("QM033_MODULE_MISSING"));
         assert!(!stderr(&output).contains("requirements-not-recognized"));
@@ -288,9 +477,9 @@ fn a_customer_with_modules_of_their_own_keeps_the_answer() {
 #[test]
 fn without_strict_the_report_says_it_and_the_exit_status_stays() {
     let site = Site::new(&[TYPES, CRITERIA]).with("spec/NFR-001.md", QUALITY);
-    let json = site.quoin(&["evidence", "audit", "--json"]);
-    let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let report = site.json_audit();
     assert!(report.get("requirementsNotSeen").is_none(), "{report}");
+    assert!(report.get("criteriaNotAudited").is_none(), "{report}");
 
     let site = site.losing(CRITERIA);
     let text = site.quoin(&["evidence", "audit"]);
@@ -303,9 +492,7 @@ fn without_strict_the_report_says_it_and_the_exit_status_stays() {
     );
     assert!(stdout(&text).contains(&sentence), "{}", stdout(&text));
 
-    let json = site.quoin(&["evidence", "audit", "--json"]);
-    assert_eq!(json.status.code(), Some(0), "{}", stderr(&json));
-    let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+    let report = site.json_audit();
     let not_seen = report["requirementsNotSeen"].as_array().unwrap();
     assert_eq!(not_seen.len(), 1, "{report}");
     assert!(not_seen[0].as_str().unwrap().starts_with(&sentence));
@@ -346,4 +533,240 @@ fn a_missing_module_fails_strict_completeness() {
     assert!(errors.contains(CRITERIA), "{errors}");
     let advisory = site.quoin(&["completeness", "--bundle", bundle.to_str().unwrap()]);
     assert_eq!(advisory.status.code(), Some(0), "{}", stderr(&advisory));
+}
+
+/// A person with a complete installation has nothing to repair.
+#[track_caller]
+fn assert_passes_with_a_note(site: &Site) {
+    let output = site.strict_audit();
+    let errors = stderr(&output);
+    assert_eq!(output.status.code(), Some(0), "{errors}");
+    let note = "read by no installed module, not audited (1): US-001-AC-1 in spec/US-001.md";
+    assert!(errors.contains(note), "{errors}");
+    assert!(stdout(&output).contains(note), "{}", stdout(&output));
+    assert!(!stdout(&output).contains("nothing to report"));
+    let report = site.json_audit();
+    assert_eq!(
+        report["criteriaNotAudited"],
+        json!([{ "id": "US-001-AC-1", "document": "spec/US-001.md" }])
+    );
+    assert!(report.get("requirementsNotSeen").is_none(), "{report}");
+}
+
+#[trace("FR-283-AC-10")]
+#[test]
+fn rows_of_an_own_type_pass_a_strict_audit_with_a_visible_note() {
+    let site = Site::complete()
+        .with("spec/FR-001.md", REQUIREMENT)
+        .discharging("FR-001-AC-1")
+        .with("spec/US-001.md", &stating("US"));
+    assert_passes_with_a_note(&site);
+    assert_passes_with_a_note(&Site::pinned().with("spec/US-001.md", &stating("US")));
+}
+
+/// The pinned modules depend on each other, which modules made up for a test do not
+/// show.
+#[trace("FR-283-AC-12")]
+#[test]
+fn a_pinned_module_that_is_not_there_is_named_when_the_audit_fails() {
+    for module in [
+        "spec-objects-security",
+        "spec-objects-architecture",
+        CRITERIA,
+    ] {
+        for is_removed in [true, false] {
+            let site = Site::pinned().with("spec/FR-001.md", REQUIREMENT);
+            let seen = site.strict_audit();
+            assert!(stdout(&seen).contains("FR-001-AC-1"), "{}", stderr(&seen));
+
+            let site = if is_removed {
+                let removed = site.quoin(&["module", "remove", module]);
+                assert_eq!(removed.status.code(), Some(0), "{}", stderr(&removed));
+                site
+            } else {
+                site.losing(module)
+            };
+            let case = format!("{module}, removed: {is_removed}");
+            let output = site.strict_audit();
+            let errors = stderr(&output);
+            assert_ne!(output.status.code(), Some(0), "{case}: {errors}");
+            assert!(errors.contains(module), "{case}: {errors}");
+            assert!(
+                errors.contains(&ensure_defaults(site.home.path())),
+                "{case}: {errors}"
+            );
+            // It goes on over a relation without its record keys.
+            let matrix = site.quoin(&["matrix"]);
+            let errors = stderr(&matrix);
+            assert!(
+                matrix.status.code() == Some(0) || errors.contains(module),
+                "{case}: {errors}"
+            );
+        }
+    }
+}
+
+#[trace("FR-283-AC-12", "FR-212-AC-10")]
+#[test]
+fn an_audit_without_any_model_names_the_default_modules() {
+    let site = Site::new::<&str>(&[]).with("spec/FR-001.md", REQUIREMENT);
+    let output = site.strict_audit();
+    let errors = stderr(&output);
+    assert_ne!(output.status.code(), Some(0), "{errors}");
+    assert!(errors.contains(CRITERIA), "{errors}");
+    assert!(
+        errors.contains(&ensure_defaults(site.home.path())),
+        "{errors}"
+    );
+}
+
+/// The audit, the doctor and the repair speak of one root.
+#[trace("FR-283-AC-13", "FR-004-AC-5", "FR-212-AC-14")]
+#[test]
+fn the_config_root_selects_the_modules_and_the_repair() {
+    let empty = tempfile::tempdir().unwrap();
+    let site = Site::complete()
+        .with("spec/FR-001.md", REQUIREMENT)
+        .with("spec/NFR-001.md", QUALITY);
+    let run = |is_flag: bool, root: &Path, ix_home: &Path, arguments: &[&str]| {
+        if is_flag {
+            let flag = ["--config-root", root.to_str().unwrap()];
+            site.quoin_in(ix_home, None, &[&flag[..], arguments].concat())
+        } else {
+            site.quoin_in(ix_home, Some(root), arguments)
+        }
+    };
+    let audit = ["evidence", "audit", "--strict"];
+    let doctor = ["module", "doctor"];
+    let bundle = site.repo.path().join("spec");
+    let completeness = [
+        "completeness",
+        "--strict",
+        "--bundle",
+        bundle.to_str().unwrap(),
+    ];
+    for is_flag in [true, false] {
+        // Every module is below the config root, and none below `IX_HOME`.
+        let found = |arguments: &[&str]| run(is_flag, site.home.path(), empty.path(), arguments);
+        let output = found(&audit);
+        assert!(
+            stdout(&output).contains("no evidence is bound to FR-001-AC-1"),
+            "{}",
+            stderr(&output)
+        );
+        assert!(!stderr(&output).contains("requirements-not-recognized"));
+        assert_eq!(found(&doctor).status.code(), Some(0));
+        assert_eq!(found(&completeness).status.code(), Some(0));
+
+        // The other way round, the installed ones are not the ones in use.
+        for arguments in [&audit[..], &doctor] {
+            let output = run(is_flag, empty.path(), site.home.path(), arguments);
+            let errors = stderr(&output);
+            assert_eq!(output.status.code(), Some(1), "{errors}");
+            assert!(errors.contains(CRITERIA), "{errors}");
+            assert!(errors.contains(&ensure_defaults(empty.path())), "{errors}");
+        }
+    }
+}
+
+#[trace("FR-283-AC-14", "FR-212-AC-13")]
+#[test]
+fn a_module_that_cannot_be_read_fails_the_audit_and_the_doctor() {
+    let site = Site::complete().with("spec/NFR-001.md", QUALITY);
+    for command in [
+        &["evidence", "audit", "--strict"][..],
+        &["module", "doctor"],
+    ] {
+        let whole = site.quoin(command);
+        assert_eq!(whole.status.code(), Some(0), "{}", stderr(&whole));
+    }
+    write(&site.folder(CRITERIA), "manifest.yaml", "name: [\n");
+    for command in [
+        &["evidence", "audit", "--strict"][..],
+        &["module", "doctor"],
+    ] {
+        let output = site.quoin(command);
+        let errors = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{errors}");
+        assert!(errors.contains("QM033_MODULE_MISSING"), "{errors}");
+        let folder = site.folder(CRITERIA);
+        assert!(
+            errors.contains(&format!("{} cannot be read as a module", folder.display())),
+            "{errors}"
+        );
+        let remove = errors.find(&format!("`quoin module remove {CRITERIA}"));
+        let install = errors.find("`quoin module ensure-defaults");
+        assert!(remove.is_some() && remove < install, "{errors}");
+    }
+}
+
+/// The kinds of rows that `spec-artifacts-process` reads, and rows of a type that it
+/// does not read. An example in a code block states nothing.
+#[trace("FR-283-AC-11")]
+#[test]
+fn each_kind_of_criterion_counts_and_an_example_does_not() {
+    let site = Site::new(&[TYPES])
+        .with(
+            "spec/FR-001.md",
+            &format!(
+                "{REQUIREMENT}\n```markdown\n| ID | Criteria |\n|----|----------|\n| FR-001-AC-9 | An example. |\n```\n\n## Constraints\n\n| ID | Constraint |\n|----|------------|\n| FR-001-CON-1 | It is small. |\n\n## Configuration Dimensions\n\n| Dimension | Values |\n|-----------|--------|\n| target | linux, wasm |\n| features | default, full |\n"
+            ),
+        )
+        .with("spec/NFR-001.md", MEASURED)
+        .with("spec/US-001.md", &stating("US"));
+    let report = site.json_audit();
+    let found = report["criteriaNotAudited"].as_array().unwrap();
+    let mut ids: Vec<&str> = found
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "FR-001-AC-1",
+            "FR-001-CFG-1",
+            "FR-001-CON-1",
+            "NFR-001-M-1",
+            "US-001-AC-1"
+        ]
+    );
+    let sentence = report["requirementsNotSeen"][0].as_str().unwrap();
+    assert!(sentence.contains("no loaded module recognizes (5): "));
+}
+
+/// A module leaves out a folder for its whole model, or for one section and type.
+#[trace("FR-283-AC-9")]
+#[test]
+fn an_exclusion_hides_only_the_rows_that_it_is_about() {
+    let draft = REQUIREMENT.replace("FR-001", "FR-002");
+    let audit = |from: &str, to: &str| {
+        let site = Site::new(&[TYPES, OWN_TYPE])
+            .with("spec/drafts/FR-002.md", &draft)
+            .with("spec/drafts/CUST-001.md", &stating("CUST"));
+        let manifest = body(OWN_TYPE).replace(from, to);
+        assert_ne!(manifest, body(OWN_TYPE));
+        write(
+            &site.folder(OWN_TYPE),
+            "manifest.yaml",
+            &format!("name: {OWN_TYPE}\n{manifest}"),
+        );
+        site.strict_audit()
+    };
+    let whole = audit(
+        "  trace_targets:\n",
+        "  exclude: [\"spec/drafts/**\"]\n  trace_targets:\n",
+    );
+    assert_eq!(whole.status.code(), Some(0), "{}", stderr(&whole));
+
+    let one = audit(
+        "      id_column: ID\n",
+        "      id_column: ID\n      exclude: [\"spec/drafts/**\"]\n",
+    );
+    let errors = stderr(&one);
+    assert_eq!(one.status.code(), Some(1), "{errors}");
+    assert!(
+        errors.contains("(1): FR-002-AC-1 in spec/drafts/FR-002.md"),
+        "{errors}"
+    );
 }
