@@ -42,7 +42,7 @@ dropped part can be the one that would have failed a check.
   are a repeated key.
 - The same key in two different mappings is not a repetition.
 - The reader SHALL refuse a key whose text does not fit its tag, for example
-  `!!int x`.
+  `!!int x`, and a key that is a sequence or a mapping, also through an alias.
 - The reader SHALL compare keys before a value can be lost. It expands no alias for
   the comparison.
 - For the frontmatter of a document the lines SHALL be those of the document, where
@@ -58,7 +58,7 @@ dropped part can be the one that would have failed a check.
 | FR-291-AC-3 | A mapping with one `<<` is read with `<<` as a key, and nothing is merged. A mapping with two is refused. | Test |
 | FR-291-AC-4 | A document that has the same key in two mappings of a sequence, in a mapping and in the mapping inside it, and as a key and a value gives every one of its values. | Test |
 | FR-291-AC-5 | The readers that refuse aliases or limit the depth refuse a repeated key too. A document that is refused for an alias or its depth has that error, also when it has a repeated key. | Test |
-| FR-291-AC-6 | A key that does not fit its tag is refused, and the keys after it are not read as values. | Test |
+| FR-291-AC-6 | A key that does not fit its tag is refused, and the keys after it are not read as values. A sequence or mapping as a key is refused, written in place and through an alias. | Test |
 | FR-291-AC-7 | A repeated key in the frontmatter of a bundle document, of a measurement plan in the repository, of an earlier revision of a plan and in the workflow file of a release record gives an error with the path of the file and the line in the file. | Test |
 | FR-291-AC-8 | `quoin catalog list` exits non-zero for a module whose manifest repeats a key, prints no catalog and names the manifest. | Test |
 

@@ -32,8 +32,11 @@
 //!
 //! Do not add a second YAML reader to this workspace. Depend on this crate.
 
+mod keys;
+
 use std::borrow::Cow;
 
+use ix_trace_rs::implements;
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Value};
 
@@ -52,6 +55,20 @@ pub enum YamlError {
         /// How many documents the stream actually held.
         found: usize,
     },
+    /// One mapping gives a key more than once.
+    ///
+    /// YAML 1.2 requires unique keys, and the oracle refuses the document too.
+    #[error(
+        "the key {key:?} is given twice in one mapping, on line {first} and again on line {again}"
+    )]
+    RepeatedKey {
+        /// The key, as it would be in the result.
+        key: String,
+        /// The line that gives it first, from 1.
+        first: usize,
+        /// The line that gives it again.
+        again: usize,
+    },
     /// A YAML feature with no JSON counterpart appeared.
     #[error("{0}")]
     Unrepresentable(String),
@@ -65,9 +82,17 @@ pub enum YamlError {
 /// # Errors
 ///
 /// Returns [`YamlError::Scan`] when the input is not well-formed YAML,
-/// [`YamlError::MultipleDocuments`] when it holds more than one document, and
+/// [`YamlError::MultipleDocuments`] when it holds more than one document,
+/// [`YamlError::RepeatedKey`] when a mapping gives a key twice, and
 /// [`YamlError::Unrepresentable`] for a YAML construct JSON cannot hold (an
 /// unresolved alias, or a sequence or mapping used as a mapping key).
+#[implements(
+    "FR-291-AC-1",
+    "FR-291-AC-2",
+    "FR-291-AC-3",
+    "FR-291-AC-4",
+    "FR-291-AC-6"
+)]
 pub fn from_str(yaml: &str) -> Result<Value, YamlError> {
     let mut documents = Yaml::load_from_str(yaml)?;
     if documents.len() > 1 {
@@ -75,10 +100,23 @@ pub fn from_str(yaml: &str) -> Result<Value, YamlError> {
             found: documents.len(),
         });
     }
+    keys::refuse_repeated(yaml)?;
     match documents.pop() {
         None => Ok(Value::Null),
         Some(document) => convert(&document),
     }
+}
+
+/// As [`from_str`], for the text between the `---` lines at the head of a document.
+///
+/// An error then has the line of the document, where the opening `---` is line 1.
+///
+/// # Errors
+///
+/// As [`from_str`].
+#[implements("FR-291-AC-7")]
+pub fn from_frontmatter(block: &str) -> Result<Value, YamlError> {
+    from_str(&format!("\n{block}"))
 }
 
 /// As [`from_str`], for a small file a repository or user controls.
@@ -205,7 +243,9 @@ fn scalar_to_value(scalar: &Scalar<'_>) -> Value {
     reason = "in a test, a panic IS the failure report; the production lints stand"
 )]
 mod tests {
-    use super::{YamlError, from_str, from_str_bounded, from_str_without_aliases};
+    use super::{
+        YamlError, from_frontmatter, from_str, from_str_bounded, from_str_without_aliases,
+    };
     use ix_trace_rs::trace;
     use serde_json::json;
 
@@ -386,6 +426,46 @@ mod tests {
                 "{yaml:?}"
             );
         }
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-6")]
+    #[test]
+    fn tc_2808_007_an_alias_of_no_scalar_is_refused_as_a_key() {
+        for yaml in ["a: &x [1]\n*x : 2\n", "a: &x {b: 1}\n*x : 2\n"] {
+            assert_eq!(
+                refusal(yaml),
+                "an alias of something other than a scalar used as a mapping key",
+                "{yaml:?}"
+            );
+        }
+        for yaml in ["? [1]\n: 2\n", "{a: 1}: 2\n"] {
+            assert_eq!(
+                refusal(yaml),
+                "a sequence or mapping used as a mapping key",
+                "{yaml:?}"
+            );
+        }
+    }
+
+    /// Provenance: PLAT-2808
+    #[trace("FR-291-AC-7")]
+    #[test]
+    fn tc_2808_008_frontmatter_errors_have_the_line_of_the_document() {
+        assert_eq!(
+            from_frontmatter("a: 1\nb: 2").expect("every key once"),
+            json!({"a": 1, "b": 2})
+        );
+        assert_eq!(
+            from_frontmatter("").expect("empty"),
+            serde_json::Value::Null
+        );
+        let error = from_frontmatter("a: 1\na: 2").expect_err("a repeated key");
+        assert_eq!(error.to_string(), repeated("a", 2, 3));
+        let Err(YamlError::Scan(error)) = from_frontmatter("a: 1\nb: 'x") else {
+            panic!("an open quote must be refused");
+        };
+        assert!(error.marker().line() > 1, "{error}");
     }
 
     /// Provenance: PLAT-1536

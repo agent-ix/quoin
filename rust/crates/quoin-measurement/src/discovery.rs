@@ -72,7 +72,8 @@ where
         let Some(block) = frontmatter(&text) else {
             continue;
         };
-        let value = quoin_yaml::from_str(block)?;
+        let value = quoin_yaml::from_frontmatter(block)
+            .map_err(|error| MeasurementError::yaml(&path, &error))?;
         if value.get("type").and_then(Value::as_str) != Some(kind) {
             continue;
         }

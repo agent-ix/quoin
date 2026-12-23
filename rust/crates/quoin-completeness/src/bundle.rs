@@ -193,7 +193,7 @@ fn absorb(read: &mut FrontmatterRead, source: &DocumentSource) {
     let Some((yaml, body)) = split_frontmatter(&source.raw) else {
         return;
     };
-    let parsed: Value = match quoin_yaml::from_str(yaml) {
+    let parsed: Value = match quoin_yaml::from_frontmatter(yaml) {
         Ok(value) => value,
         Err(cause) => {
             // Reported, not skipped silently: a document whose frontmatter does

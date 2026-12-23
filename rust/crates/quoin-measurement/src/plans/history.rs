@@ -43,7 +43,8 @@ pub fn plan_from_text(
     let Some(block) = discovery::frontmatter(text) else {
         return Ok(None);
     };
-    let value = quoin_yaml::from_str(block)?;
+    let value = quoin_yaml::from_frontmatter(block)
+        .map_err(|error| MeasurementError::yaml(path, &error))?;
     if value.get("type").and_then(serde_json::Value::as_str) != Some("MeasurementPlan") {
         return Ok(None);
     }
