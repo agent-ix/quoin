@@ -84,8 +84,11 @@ traversed FR-103 relation and the source location of each reported record.
   its type, where that rule counts it. The rule also covers the
   `scopes_field_lineage` relation of a connection. A record of another type that
   has this relation to a traced field is a `type_mismatch` gap.
-  The rule does not cover `protects`: a control that a trace cannot find is missing from the listed controls and
-  changes no verdict. A destination is then never absent. A mapping that declares no source
+  The rule covers the `protects` relation of a control too: a record of another
+  type that protects a traced record is a `type_mismatch` gap, and a control
+  with a relation or key that cannot be read is a gap by the rule above. Such a
+  gap makes the report partial. It changes no destination, as a control adds no
+  flow. A destination is then never absent. A mapping that declares no source
   or no target can belong to any branch, so it is an incomplete mapping in every
   trace. A proposed or rejected reclassification changes no class, so its
   references are no gap. A connection that scopes a field in such a repository
@@ -133,6 +136,7 @@ unavailable or incomplete snapshots SHALL produce a partial report.
 | FR-269-AC-10 | A misspelled key or relation on a field, a field mapping, a connection, a part, a sink or a reclassification that the trace reads is an `invalid_declaration` gap that names it, and an unreached bound destination is unknown. So is a connection whose `scopes_field_lineage` relation is misspelled. A record of another type with this relation to a traced field is a `type_mismatch` gap. An undeclared key on a mapping that the trace does not reach is no gap. | Test |
 | FR-269-AC-11 | In the published wind farm example, the open window declares the historian and the supplier analytics, and the report is complete. With the supplier mapping cut off inside its frontmatter, or with a misspelled relation in it, the report is partial and the supplier analytics are unknown. | Test |
 | FR-269-AC-12 | A flow repository without an observation, or with one that ended before the instant of the request, makes the report partial, with a gap in `path_gaps` that names it. A destination that the trace reaches and one that it does not reach are both unknown, no access is allowed at either, and the paths stay listed. In the published wind farm example, the records of the open window declare no destination for 11:05. | Test |
+| FR-269-AC-13 | A control whose `protects` relation or entry key is misspelled, or a record of another type that protects a traced record, makes the report partial with a gap in `path_gaps` that names it, and the destinations keep their declarations. A readable control that protects a record outside the trace is no gap. | Test |
 
 ## Dependencies
 

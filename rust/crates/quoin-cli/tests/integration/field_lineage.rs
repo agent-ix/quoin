@@ -264,7 +264,7 @@ fn clinical(coverage: Coverage) -> SnapshotDocuments {
         &mut source,
         "control",
         "MODEL-CONTROL",
-        "safeguards: [encrypt-in-transit]",
+        "option_type: preventive\nsafeguards: [encrypt-in-transit]",
         &[("protects", "MODEL-LINK")],
     );
     source
@@ -1538,4 +1538,74 @@ fn a_trace_declares_nothing_for_a_time_that_its_records_do_not_cover() {
             }
         }
     }
+}
+
+#[test]
+#[trace("FR-269-AC-13")]
+fn field_lineage_names_a_control_whose_protects_cannot_be_read() {
+    let trace_of = |source| lineage(&corpus_with(source, true), &bound_request()).expect("trace");
+    let whole = trace_of(access_fixture(Coverage::Complete));
+    assert_eq!(whole.status, ReportStatus::Complete);
+    assert_eq!(
+        whole.controls[&addr("MODEL-LINK")],
+        [addr("MODEL-CONTROL")]
+    );
+
+    for (before, after, place) in [
+        (
+            "{type: protects",
+            "{type: protect",
+            "relationships: protect",
+        ),
+        ("{type: protects", "{typ: protects", "relationships[0].typ"),
+    ] {
+        let mut source = access_fixture(Coverage::Complete);
+        replace(&mut source, "MODEL-CONTROL", before, after);
+        let report = trace_of(source);
+        let expected = format!("spec/MODEL-CONTROL.md: {place}");
+        assert!(
+            report.path_gaps.iter().any(|gap| {
+                gap.code == GapCode::InvalidDeclaration
+                    && gap.reference.as_deref() == Some(expected.as_str())
+            }),
+            "{expected}: {:#?}",
+            report.path_gaps
+        );
+        assert_eq!(report.status, ReportStatus::Partial, "{expected}");
+        assert_eq!(
+            report.destinations[&addr("EXTRA")].declaration,
+            DeclarationStatus::Absent,
+            "{expected}"
+        );
+    }
+
+    let mut source = access_fixture(Coverage::Complete);
+    record(
+        &mut source,
+        "contol",
+        "SPARE-CONTROL",
+        "",
+        &[("protects", "MODEL-LINK")],
+    );
+    let report = trace_of(source);
+    assert!(
+        report.path_gaps.iter().any(|gap| {
+            gap.code == GapCode::TypeMismatch
+                && gap.reference.as_deref() == Some("spec/SPARE-CONTROL.md: protects")
+        }),
+        "{:#?}",
+        report.path_gaps
+    );
+
+    let mut source = access_fixture(Coverage::Complete);
+    record(&mut source, "connection", "SPARE-LINK", "", &[]);
+    record(
+        &mut source,
+        "control",
+        "SPARE-CONTROL",
+        "option_type: preventive\nsafeguards: [encrypt-in-transit]",
+        &[("protects", "SPARE-LINK")],
+    );
+    let report = trace_of(source);
+    assert!(report.path_gaps.is_empty(), "{:#?}", report.path_gaps);
 }
