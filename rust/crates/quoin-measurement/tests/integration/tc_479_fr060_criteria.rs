@@ -47,10 +47,11 @@ use serde_json::{Value, json};
 use quoin_measurement::intervention::intake::InterventionRefusalCode;
 use quoin_measurement::operational::discharge::{Discharged, operational_discharge};
 use quoin_measurement::operational::intake::{write_operational_pair, write_operational_record};
+use quoin_measurement::operational::integrity::CheckedOperationalRecord;
 use quoin_measurement::operational::lock::LOCK_DIRECTORY_NAME;
 use quoin_measurement::operational::paths::{operational_pairs_root, operational_root};
 use quoin_measurement::operational::read::read_operational_records;
-use quoin_measurement::operational::record::{OperationalEvidenceRecord, OperationalObligation};
+use quoin_measurement::operational::record::OperationalObligation;
 use quoin_measurement::operational::report::{
     OperationalReportEntry, build_operational_report, render_operational_report,
 };
@@ -58,7 +59,7 @@ use quoin_measurement::operational::validate::validate_operational_record;
 use quoin_measurement::report::build::build_measurement_report_from;
 use quoin_measurement::source::{Clock, SystemClock};
 use quoin_measurement::{
-    DiskMeasurement, build_measurement_report, render_measurement_report,
+    DiskMeasurement, MemoryMeasurement, build_measurement_report, render_measurement_report,
     render_measurement_report_json,
 };
 use quoin_store::StoreError;
@@ -137,12 +138,35 @@ fn remove(base: &Value, pointer: &str, key: &str) -> Value {
     out
 }
 
-/// The typed record behind a document the port accepts.
-fn record_of(document: &Value) -> OperationalEvidenceRecord {
-    validate_operational_record(document)
+/// The evidence line of the source that [`confirmed`] gives each record.
+const SOURCE_LINE: &str = "pulled from example release system item run-7 at \
+     2026-08-29T23:12:00Z; sha256 \
+     44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+
+/// The record of `document` as version 2, with one raw-evidence file that has
+/// the digest in its source, so that the projection may make its claim.
+fn confirmed(document: &Value) -> CheckedOperationalRecord {
+    let mut document = document.clone();
+    document["schema_version"] = json!(2);
+    document["raw_evidence"] =
+        json!([{ "path": "raw/run.json", "media_type": "application/json" }]);
+    document["source"] = json!({
+        "system": "example release system",
+        "item_id": "run-7",
+        "pulled_at": "2026-08-29T23:12:00Z",
+        "digest": {
+            "algorithm": "sha256",
+            "value": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        }
+    });
+    let record = validate_operational_record(&document)
         .unwrap_or_else(|error| panic!("the document validates: {error}"))
         .record()
-        .clone()
+        .clone();
+    let source = MemoryMeasurement::new().with_retained_evidence("raw/run.json", "{}");
+    let checked = CheckedOperationalRecord::check(&source, record);
+    assert!(checked.raw_evidence_confirmed(), "{checked:?}");
+    checked
 }
 
 fn obligation_of(document: &Value) -> OperationalObligation {
@@ -934,9 +958,9 @@ fn entry_for<'a>(entries: &'a [OperationalReportEntry], id: &str) -> &'a Operati
 #[test]
 fn tc_479_407_only_available_capabilities_and_met_successes_render_as_claims() {
     let cases = report_cases();
-    let records: Vec<OperationalEvidenceRecord> = cases
+    let records: Vec<CheckedOperationalRecord> = cases
         .iter()
-        .map(|(_, record, _)| record_of(record))
+        .map(|(_, record, _)| confirmed(record))
         .collect();
     let entries = build_operational_report(&records);
     assert_eq!(entries.len(), cases.len());
@@ -945,7 +969,9 @@ fn tc_479_407_only_available_capabilities_and_met_successes_render_as_claims() {
         let id = record["record_id"].as_str().expect("an identity");
         let entry = entry_for(&entries, id);
         assert_eq!(&entry.claims, claims, "{label}: claims");
-        assert_eq!(&entry.evidence, evidence, "{label}: evidence");
+        let mut with_source = evidence.clone();
+        with_source.push(SOURCE_LINE.to_owned());
+        assert_eq!(entry.evidence, with_source, "{label}: evidence");
         assert_eq!(
             &entry.counterevidence, counterevidence,
             "{label}: counterevidence"
@@ -1006,9 +1032,9 @@ fn tc_479_408_no_derived_trust_confidence_or_quality_score() {
 
     let workspace = temporary_repository();
     let root = workspace.path();
-    let records: Vec<OperationalEvidenceRecord> = report_cases()
+    let records: Vec<CheckedOperationalRecord> = report_cases()
         .iter()
-        .map(|(_, record, _)| record_of(record))
+        .map(|(_, record, _)| confirmed(record))
         .collect();
     let report = build_measurement_report_from(
         root,
@@ -1064,15 +1090,15 @@ fn tc_479_408_no_derived_trust_confidence_or_quality_score() {
 fn tc_479_409_re_rendering_is_byte_identical_and_the_two_views_agree() {
     let workspace = temporary_repository();
     let root = workspace.path();
-    let records: Vec<OperationalEvidenceRecord> = report_cases()
+    let records: Vec<CheckedOperationalRecord> = report_cases()
         .iter()
-        .map(|(_, record, _)| record_of(record))
+        .map(|(_, record, _)| confirmed(record))
         .collect();
     let mut reordered = records.clone();
     reordered.reverse();
     assert_ne!(
-        records[0].base().record_id,
-        reordered[0].base().record_id,
+        records[0].record().base().record_id,
+        reordered[0].record().base().record_id,
         "the reordering must actually reorder"
     );
 

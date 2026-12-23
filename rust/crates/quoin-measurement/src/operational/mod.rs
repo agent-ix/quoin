@@ -15,6 +15,9 @@
 //! | `operational.ts:365-421`, `:471-489` | [`clock`] |
 //! | `github-release-operational.ts` | [`github_release`] |
 //!
+//! [`integrity`] has no retained counterpart: it compares a record with its raw
+//! evidence before the report makes a claim (FR-060).
+//!
 //! # One file, nine modules
 //!
 //! `operational.ts` is 531 lines carrying nine unrelated responsibilities, and
@@ -28,6 +31,7 @@ pub mod clock;
 pub mod discharge;
 pub mod github_release;
 pub mod intake;
+pub mod integrity;
 pub mod lock;
 pub mod paths;
 pub mod read;

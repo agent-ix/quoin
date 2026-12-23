@@ -19,6 +19,7 @@ mod tc_1948_observation_interval_intake;
 mod tc_1954_interval_decisions;
 mod tc_2400_population_set;
 mod tc_2500_paired_runs;
+mod tc_2607_raw_evidence_integrity;
 mod tc_3000_proportion_population;
 mod tc_3500_paired_verify;
 mod tc_3600_report_order;
