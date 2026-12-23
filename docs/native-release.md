@@ -85,7 +85,8 @@ grep -E '^ +(url|ref):' default-modules.yaml | paste - - |
 ```
 
 No output means that the defaults are current. For each line that it prints, move
-the `ref` before the release, or say in the release note why it stays. Read what
+the `ref` before the release, or say in the release note why it stays. A `ref` that is
+a commit always moves to the release that contains it. Read what
 the new module version refuses that the old one accepted, and put that in the
 release note. `every_default_module_accepts_its_own_examples` in `make rust-test`
 checks that the set works together.

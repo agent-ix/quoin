@@ -102,7 +102,8 @@ neither an operational permission nor a delegated action.
 ### Decision and coverage
 
 Quoin SHALL retain each distinct candidate path and its disposition.
-Applicable explicit deny takes precedence over competing paths. Otherwise,
+Applicable explicit deny takes precedence over competing paths while the snapshots
+cover the instant of the query. Otherwise,
 an unresolved candidate or a source or traversal gap yields unknown. An
 applicable allow yields allow when those inputs are complete; a complete
 search with no applicable allow yields deny. Listed candidates retain their
@@ -298,17 +299,60 @@ declaration.
 A source that no loaded record names cannot be noticed when it is left out. The
 caller lists every source that belongs to the question.
 
-The same loading and the same rule apply to every query over named snapshots:
+### The age of a snapshot
+
+A snapshot shows its source at the time of the export. A membership can be removed,
+or a deny lifted, one minute later. Quoin SHALL therefore answer from a snapshot
+only for the time that its observation covers.
+
+A member of the request can have an `observation` with two UTC times:
+
+- `observed_at`: when the source was in the state that the records show
+- `fresh_until`: the end of the time for which the producer lets the records count.
+  This instant is no longer covered. It states the maximum age
+
+The names and the rule are those of an entitlement export
+([FR-270](./FR-270-entitlement-snapshots.md)) and of a deployed policy text
+([FR-279](./FR-279-policy-questions-beside-configured-access.md)). Quoin has no
+maximum age of its own: a nightly directory export and a yearly contract age at
+different speeds, and only the producer knows which one it is.
+
+- When the instant of the query lies before `observed_at`, or at or after
+  `fresh_until`, every decision and the absence decision SHALL be unknown. The
+  effective coverage of the member is `stale`, and a `stale_source` gap names the
+  repository and, in `reference`, the revision, both times of the observation and
+  the time in question. An earlier time is not covered either, because the snapshot
+  does not show what was removed before it.
+- When an available member has no `observation`, every decision and the absence
+  decision SHALL be unknown, and a `missing_field` gap names the repository and
+  says that the age of the revision was not checked.
+- An explicit deny is unknown in both cases, and when the request itself states the
+  coverage `stale`. It can have been lifted since. The candidate paths stay in the
+  report with their dispositions.
+- Quoin SHALL refuse an observation that does not end after it starts, or that
+  lacks one of the two times.
+
+The report lists the stated observations in `observations`, by repository, so a
+reader of a complete answer sees the age on which it rests. Quoin takes both times
+from the request and does not check them against the source. An unavailable member
+has no records and needs no observation.
+
+The same loading and the same two rules, for sources that were not read in full and
+for the age of a snapshot, apply to every query over named snapshots:
 this one, [FR-269](./FR-269-field-lineage.md), the approved records of
 [FR-270](./FR-270-entitlement-snapshots.md) and those of
-[FR-279](./FR-279-policy-questions-beside-configured-access.md).
+[FR-279](./FR-279-policy-questions-beside-configured-access.md). The configured
+answer of FR-270 has the observation of each selected export: its `effective_at` and
+its `fresh_until`. Where an approved record gives a group or an asset its tenant,
+the configured answer also takes the observation, and a stated coverage `stale`, of
+that approved member.
 
 ## Outputs
 
 The public evaluator and `quoin effective-access --request <file> --module <root>`
 return the same typed `quoin.effective-access/v1` report. The CLI request
 contains an `evaluation` and a list of named local `members` whose available
-snapshots have explicit roots. Module roots are repeatable. Successful
+snapshots have explicit roots and an `observation`. Module roots are repeatable. Successful
 queries write a JSON report to stdout, including unknown decisions. Invalid
 requests or unavailable policy definitions return an error without a report.
 
@@ -318,9 +362,10 @@ action, and candidate witnesses. Supporting scope, delegation-source and
 approval paths preserve exact Quire occurrence locations. Each participating
 record retains its qualified address, source revision, source file, and the
 fields used in evaluation. Quire gaps and truncation retain their typed
-details. The command adds the top-level member `approval_findings`, an array that is
+details. The top-level member `observations` holds the stated observation of each
+repository. The command adds the top-level member `approval_findings`, an array that is
 empty when there is none. Every other member is as it was, so a reader that does
-not know the new one can ignore it. The report distinguishes a computed declaration decision from any
+not know the new ones can ignore them. The report distinguishes a computed declaration decision from any
 producer-supplied evidence carried by a witness.
 
 ## Acceptance Criteria
@@ -348,6 +393,11 @@ producer-supplied evidence carried by a witness.
 | FR-268-AC-19 | A group whose type no loaded module declares gives `absence` unknown in a query from its member, also when its member entry is misspelled. Two groups that share an id and have a misspelled member entry each give an `invalid_declaration` gap that names the file. A record of an unknown type whose relation leads to no loaded record gives none. One with an unknown relation to an asset gives a gap that names the relation and the missing module, and no gap when the module is loaded. | Test |
 | FR-268-AC-20 | A group with two `relationships` blocks, a grant with `decision: deny` and then `decision: allow`, and an entry with two `type` keys each give `absence` unknown and an `invalid_declaration` gap that says which key stands more than once. The same text in a block value, a comment or the body gives none. | Test |
 | FR-268-AC-21 | `member_of: [DUTY]` on the queried principal, as a key and as a relation, gives `absence` unknown and an `invalid_declaration` gap. The same on a principal that the query does not come to gives none, and neither does `suspended: true` on the queried one. | Test |
+| FR-268-AC-22 | At `observed_at` and one second before `fresh_until` an answer is complete, and the report lists the observation. One second before `observed_at`, at `fresh_until` and later, an allow, an explicit deny and `absence` are unknown, the candidates stay listed, the member is `stale` and the status is partial. A `stale_source` gap names the repository, the revision, both times of the observation and the time in question. | Test |
+| FR-268-AC-23 | A member without an observation makes every decision and `absence` unknown and the status partial, with a `missing_field` gap that names the repository and says that the age was not checked. A second member with an observation has no such gap, and neither has an unavailable member. | Test |
+| FR-268-AC-24 | An observation that ends at or before its start, and one that lacks a time, are refused without a report. | Test |
+| FR-268-AC-25 | In the published wind farm example, the records of the open window, asked for 10:45 or 11:05, allow nothing and exclude nothing. The gap names the snapshot `ACCESS-T7-OPEN`, both times of its observation and the time asked. | Test |
+| FR-268-AC-26 | Approved records without an observation, or with one that does not cover the point, give unknown approved decisions in `quoin entitlement-snapshots` and `quoin policy-analysis access`, and the row of a policy question has `decision_unknown`. The configured answer takes the observation of each export. Where an approved record gives a group or an asset its tenant, an approved member without an observation, with one that does not cover the point, or with a stated coverage `stale`, makes the configured decisions and `absence` unknown too, with a gap that names the member. | Test |
 
 ## Dependencies
 
@@ -365,3 +415,7 @@ producer-supplied evidence carried by a witness.
 > without frontmatter without lowering the coverage. A record with a
 > misspelled key or without a required one was evaluated as if it were whole. A
 > grant that nobody approved, or that its approver receives, was not marked.
+
+> **CR note (PLAT-2968, 2026-12-22):** The request had no place to state when a
+> snapshot was observed, and the report did not say so. The records of a window that
+> had ended at 09:00 gave `absence: deny`, `status: complete` for 11:05.

@@ -213,7 +213,8 @@ index; the files are authoritative.
 - [FR-043](./functional/FR-043-quality-benchmark.md) — run the governed quality benchmark.
 - [FR-044](./functional/FR-044-plan-governed-measurements.md) — retain plan-governed measurements.
 - [FR-210](./functional/FR-210-retained-proof-integrity-statement.md) — retain signed proof integrity statements in independent storage.
-- [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin.
+- [FR-212](./functional/FR-212-module-lag-warning.md) — warn when an installed default module is not at the CLI pin, and fail when one is missing.
+- [FR-283](./functional/FR-283-refuse-a-strict-audit-that-cannot-see-the-requirements.md) — refuse a strict audit that cannot see the requirements.
 - [FR-221](./functional/FR-221-quoin-vulnerability-reporting-policy.md) — document the private vulnerability reporting route for quoin.
 
 **Authorization policy analysis**
@@ -221,6 +222,7 @@ index; the files are authoritative.
 - [FR-275](./functional/FR-275-generate-never-permits-questions-from-authored-policy-mappings.md) — generate stable never-permits questions from authored mappings.
 - [FR-276](./functional/FR-276-record-policy-analysis-results-as-evidence.md) — adapt analyzer question results into Quoin evidence.
 - [FR-279](./functional/FR-279-policy-questions-beside-configured-access.md) — report policy questions beside configured access.
+- [FR-293](./functional/FR-293-compare-reported-actions-with-approved-access.md) — compare reported actions with approved access.
 **Tool verification evidence**
 
 - [FR-235](./functional/FR-235-quoin-selftest.md) — run self-tests against the installed binary.

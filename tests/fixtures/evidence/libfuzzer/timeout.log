@@ -1,0 +1,43 @@
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 7
+INFO: Loaded 1 modules   (380 inline 8-bit counters): 380 [0x6126a0a3b790, 0x6126a0a3b90c), 
+INFO: Loaded 1 PC tables (380 PCs): 380 [0x6126a0a3b910,0x6126a0a3d0d0), 
+INFO: A corpus is not provided, starting from an empty corpus
+#2	INITED cov: 16 ft: 16 corp: 1/1b exec/s: 0 rss: 33Mb
+#7	NEW    cov: 18 ft: 18 corp: 2/4b lim: 4 exec/s: 0 rss: 33Mb L: 3/3 MS: 5 CrossOver-ChangeBit-ChangeByte-ShuffleBytes-InsertByte-
+#441	NEW    cov: 19 ft: 19 corp: 3/12b lim: 8 exec/s: 0 rss: 37Mb L: 8/8 MS: 4 ChangeByte-InsertByte-InsertByte-CrossOver-
+#4294	NEW    cov: 21 ft: 21 corp: 4/20b lim: 16 exec/s: 0 rss: 40Mb L: 8/8 MS: 3 ChangeBit-CrossOver-InsertRepeatedBytes-
+#4305	NEW    cov: 22 ft: 22 corp: 5/25b lim: 16 exec/s: 0 rss: 40Mb L: 5/8 MS: 1 EraseBytes-
+#4356	REDUCE cov: 22 ft: 22 corp: 5/23b lim: 16 exec/s: 0 rss: 40Mb L: 3/8 MS: 1 EraseBytes-
+ALARM: working on the last Unit for 1 seconds
+       and the timeout value is 1 (use -timeout=N to change)
+MS: 5 CopyPart-CopyPart-ChangeByte-EraseBytes-ShuffleBytes-; base unit: 3cb9098bb98bc47de5f8c860c84148e728e55c41
+0x46,0x55,0x46,0xa,0x46,0x50,
+FUF\012FP
+artifact_prefix='./'; Test unit written to ./timeout-00f9ff789761a7b5b736ae7a34e9d29c938d1b77
+Base64: RlVGCkZQ
+==1704926== ERROR: libFuzzer: timeout after 1 seconds
+    #0 0x6126a0881531  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x126531) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #1 0x6126a098c49b  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x23149b) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #2 0x6126a092480d  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1c980d) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #3 0x75d5fc045caf  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x45caf) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #4 0x75d5fc0ac8e1  (/usr/lib/x86_64-linux-gnu/libc.so.6+0xac8e1) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #5 0x75d5fc0a03eb  (/usr/lib/x86_64-linux-gnu/libc.so.6+0xa03eb) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #6 0x75d5fc0f5bf1  (/usr/lib/x86_64-linux-gnu/libc.so.6+0xf5bf1) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #7 0x6126a0a0e556  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x2b3556) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #8 0x6126a08a9698  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14e698) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #9 0x6126a08aae71  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x14fe71) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #10 0x6126a08abaa7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x150aa7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #11 0x6126a08ac43b  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x15143b) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #12 0x6126a08ab2cc  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1502cc) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #13 0x6126a0925012  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1ca012) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #14 0x6126a0934989  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1d9989) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #15 0x6126a093cc44  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1e1c44) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #16 0x6126a09439e7  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1e89e7) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #17 0x6126a08e7b0f  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x18cb0f) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #18 0x6126a08ac4e2  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x1514e2) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+    #19 0x75d5fc02a600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #20 0x75d5fc02a717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)
+    #21 0x6126a07e2624  (/work/target/x86_64-unknown-linux-gnu/release/fuzzlog+0x87624) (BuildId: b7dd764d3686e4a70b7a1ea921f4b1f377705b52)
+
+SUMMARY: libFuzzer: timeout

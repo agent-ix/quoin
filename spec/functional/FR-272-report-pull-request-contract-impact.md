@@ -84,12 +84,28 @@ arguments SHALL yield an error.
 - Quoin SHALL use changed Git paths to select Quire-parsed written artifacts.
   Quoin SHALL use changed line ranges and the Quire FR-099 impact engine to
   collect bound trace ids for changed source symbols. Quoin SHALL resolve
-  criterion ids to their declared owner on the matching revision. Quoin SHALL
+  criterion ids to their declared owner on the matching revision. The ids of a
+  criteria table stand in its column `ID`, or in the first column in which every
+  cell is an id below the id of the requirement. Quoin SHALL
   retain the path, side and reason for each seed, including deleted
   requirements on the base side. Quoin SHALL surface unavailable or unlinked
   inputs as gaps. Quoin SHALL retain the source path, revision and side
   declared by a trace gap. For a gap without a specific source revision,
   Quoin SHALL identify the comparison as the source.
+- Quoin SHALL account for every changed file. Each is one of these:
+  - **analysed:** a written artifact, a contract source of FR-271, or source code
+    that the Quire engine compares;
+  - **a coverage gap** with its path, when Quoin did not read it or does not
+    analyse it. This is the answer for every extension that is not named here,
+    for a file without one, and for a symbolic link or submodule;
+  - **set aside:** a file that can carry neither a contract nor a trace marker.
+    These are images, fonts, audio and video, style sheets, lock files, Markdown,
+    reStructuredText and AsciiDoc text, licence and ignore files, TOML, INI and
+    properties settings, and a JSON or YAML file that Quoin read and that holds no
+    contract. The report names each path, and the summary gives their number. A
+    contract in a format that Quoin does not support is a gap, not such a file
+    (FR-271).
+  Quoin SHALL report complete coverage only when there is no gap.
 - Quoin SHALL use repository-qualified written artifact identities and
   explicit, revision-matched links to find written contracts and services,
   and any linked native records. Quoin SHALL use accepted FR-062 inputs
@@ -125,3 +141,7 @@ form.
 | FR-272-AC-4 | An optional accepted FR-062 input expands the requirement results; unavailable and unlinked evidence remains visible and an unbound artifact with the same name supplies no relationship. A trace gap for a deleted symbol names the base revision and source path, and a changed unsupported Architecture kind produces a coverage gap. | Test |
 | FR-272-AC-5 | The documented GitHub check displays the report as a job summary from the trusted native command and supplies the base, head and author data via GitHub's pull request event. | Inspection |
 | FR-272-AC-6 | A commit that changes only a record of a type outside the analysis, such as a control, reports incomplete coverage and names the record's path, type and side in the JSON report and the Markdown summary. Adding, removing and renaming such a record, and changing a record's type to or from it, name the matching side. An unchanged record of such a type and Markdown without a `type` add no gap. A changed symbolic link or submodule under `spec/` is named too. | Test |
+| FR-272-AC-7 | A change of a file with the extension `.cc`, `.h`, `.hpp`, `.jsx`, `.mjs`, `.kt`, `.rb` or `.swift`, one with an unknown extension, one with none, a changed symbolic link outside `spec/`, and a changed JSON or YAML file that cannot be read each give incomplete coverage and a gap with the path, as `.cpp` and `.ts` do. | Test |
+| FR-272-AC-8 | A change of only an image, a lock file, a README and a settings file gives complete coverage; the JSON report names the four paths in `set_aside` and the Markdown summary gives their number. Without such a file the summary has no line about it and `set_aside` is empty. | Test |
+| FR-272-AC-9 | An operation whose `default` response uses a changed schema is reported as affected. | Test |
+| FR-272-AC-10 | A changed contract in a format or dialect that Quoin does not support gives incomplete coverage and a gap with its path, and is not set aside. A changed symbol that implements a criterion reports its requirement also when the criteria table has another heading than `ID` over the ids. | Test |

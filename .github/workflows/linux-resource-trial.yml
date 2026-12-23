@@ -66,6 +66,8 @@ jobs:
           repository: agent-ix/spec-objects-security
           ref: main
           path: .ci-deps/spec-objects-security
+          # The default manifest pins a commit of this repository, which a test reads.
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out the pinned signature verifier used by FR-153-AC-16 tests
         uses: actions/checkout@v7

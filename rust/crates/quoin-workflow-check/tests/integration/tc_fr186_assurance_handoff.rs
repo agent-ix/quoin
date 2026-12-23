@@ -48,7 +48,7 @@ fn package_files(root: &std::path::Path, relative: &std::path::Path, output: &mu
     }
 }
 
-#[trace("FR-186-AC-9")]
+#[trace("FR-186-AC-9", "FR-030-AC-68")]
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -165,6 +165,13 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
     );
     let failed_run = br#"{"schemaVersion":1,"suite":"SUITE-001","tool":"cargo-nextest 0.9","evidenceKind":"Unit","timestamp":"2026-12-07T12:00:00Z","entries":[{"symbol":"tests::retained_failure","outcome":"fail","traceIds":["FR-186-AC-9"]}]}"#;
     write(&evidence.join("runs/SUITE-001/failed-run.json"), failed_run);
+    // The pinned renderer reads only runs without a source (FR-296).
+    let mut stated: Value = serde_json::from_slice(failed_run).expect("parse run");
+    stated["schemaVersion"] = json!(3);
+    stated["source"] = json!({"state":"not-known","reason":"imported-result"});
+    stated["entries"][0]["foundInSource"] = json!(["FR-186-AC-9"]);
+    let stated = serde_json::to_vec(&stated).expect("serialize run");
+    write(&evidence.join("runs/SUITE-001/stated-run.json"), &stated);
 
     let mut request = json!({
         "protocol":"quoin.release-assurance-handoff-request/v1",
@@ -280,6 +287,19 @@ fn handoff_freezes_release_members_and_preserves_absent_suite_evidence() {
                 .expect("failed suite run bytes")
         )
     );
+    let input = "normal-suite/report-inputs/stated-run.json";
+    let inputs = report["inputs"].as_array().expect("report inputs");
+    assert!(inputs.iter().any(|it| it["path"] == input), "{report}");
+    let evidence_member = |path: &str| fs::read(package.join("evidence").join(path));
+    let bytes = evidence_member(input).expect("report input of the run");
+    let mut expected: Value = serde_json::from_slice(failed_run).expect("parse run");
+    expected["evidenceKind"] = json!("test");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).expect("parse report input"),
+        expected
+    );
+    let original = evidence_member("runs/SUITE-001/stated-run.json").expect("original run");
+    assert_eq!(original, stated);
     let prepare: Value = serde_json::from_slice(&fs::read(prepare_path).expect("prepare request"))
         .expect("parse prepare request");
     assert_eq!(

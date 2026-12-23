@@ -4,4 +4,5 @@
 //! Integration tests for quoin-completeness.
 
 mod tc_445_snapshot_equivalence;
+mod tc_unreadable_module;
 mod tc_vocabulary_assessment;

@@ -163,7 +163,7 @@ pub(crate) fn repeat_an_id(repo: &Path) {
 pub(crate) fn report(repo: &Path) -> String {
     let request = Request {
         scope: ScopeRoot::open(repo).unwrap(),
-        modules: ModuleSelection::ScopeOrAmbient,
+        modules: ModuleSelection::ScopeOrAmbient(None),
     };
     let (report, _) = flow_report::compute(&request).unwrap();
     serde_json::to_string(&report.expect("a flow report")).unwrap()

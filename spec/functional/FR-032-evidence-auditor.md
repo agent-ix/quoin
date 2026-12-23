@@ -47,7 +47,10 @@ grading them the same teaches readers to skim both.
 Criticality can demand two independent methods. Two symbols in **one** suite
 share a harness, a fixture set and a failure mode, so counting them as two would
 let one broken assumption look like corroboration. Independence is measured in
-suites.
+suites, and only a suite in whose newest run a bound test passed is a method that says
+something. A suite whose bound tests were skipped is none, and neither is a scan, which
+exercises nothing. The independence checks of a profile (FR-094) and of a class (FR-160)
+compare the same suites.
 
 ### Method conformance is asked through the catalog
 
@@ -69,19 +72,29 @@ audit tells the two apart without changing what counts as evidence:
   its summary names those sessions (AC-53).
 - Every standing failure in the runs the audit was given is also listed in the
   report's `recordedFailures`, beside whatever the criterion's findings say. A
-  passing clause or suite does not hide the failure of another one. The list is information: it is no
-  finding, it takes no criterion out of the healthy set and it moves no exit
-  code. The one exception is an open monitoring violation, below.
+  passing clause or suite does not hide the failure of another one.
+- While a test that names a criterion has failed last, the criterion is not
+  healthy and `--strict` does not pass: the finding is `stale-evidence` with the
+  cause `failed-run`, also when another test of the criterion passes. A release
+  gate reads the exit status, not a list below the findings (AC-24).
 
 A failure **stands** until a later run of the same suite passes the same symbol.
 Two tests with one name in two files are two tests: when both entries carry a
-path, only a pass at the same path counts. The rule reads outcomes, suites,
+path, only a pass at the same path counts. While the history names several files for
+the name, a pass or a failure without a path matches no other entry, because nobody
+knows whose it is. The rule reads outcomes, suites,
 symbols, paths and run times only, so it is the same for every adapter. A failing
 entry speaks to a criterion through the join that
 recording uses for a passing one: a trace id naming the criterion or a test case
 its row names, or the coverage matrix's symbol for that criterion. A failure that
 names a criterion keeps naming it when the test loses the criterion's tag, gets
 another name or leaves the source.
+
+A test that was renamed or deleted never passes again. Its failure has no effect
+once the source that was read no longer holds it, and is listed with "no longer
+in the source" (AC-61). Only a test that the source held when the failure was
+recorded can be seen to be gone: a result such as a monitored clause or an
+evaluation case names no test of the source, and a later pass is its only end.
 
 The rule needs only the latest failure and the latest pass of each test that has
 failed, so that is all of the run history the audit reads. Its size follows the
@@ -109,6 +122,32 @@ goes through every other check. So a result whose name leads to no test function
 the source can count, and its criterion is still not healthy: the mock inspection
 does not answer for it (FR-032-AC-39).
 
+### A scan alone gives no verdict
+
+A scan record (FR-034) says that a tool looked, and what it found. It holds no test and
+no pass or fail, and the severity words are the tool's own, so the auditor cannot say
+from it that a criterion holds. A clean scan is evidence that the scan ran. A scan with
+findings is no reason to call the criterion healthy. When scans are all the evidence that
+counts for a criterion and no earlier check reported it, the criterion is **not
+evaluated**: the check `scan-result` in `unevaluated` names each scan and how many
+findings it reported, with the tool's severity words. So `--strict` does not pass, with
+or without findings. A recorded test run for the criterion gives the auditor something
+to decide.
+
+A passing test does not answer what a scan found. While the newest scan of a suite that
+is bound to the criterion has an **open** finding, the check `scan-result` stays beside
+whatever the tests say, names the scan and the number of its open findings, and
+`--strict` does not pass. Every finding is open, whatever its severity word, except one
+that the report itself closes: a finding of a penetration test whose retest closed it,
+and a SARIF result that is no problem or was accepted (FR-034-AC-44). A clean scan, or one with closed findings
+only, beside a passing test leaves the verdict to the test.
+
+A scan exercises nothing, so it is no real suite beside a mocked one, and neither is a
+suite whose bound tests did not pass (AC-15).
+
+Every obligation is therefore named by the report: it is in `healthy`, or it has at
+least one finding or not evaluated check. It is never in both and never in neither.
+
 ### A monitoring violation stands until a person closes it
 
 A test that passes after a fix shows that the fix works. A later clean monitoring
@@ -131,18 +170,14 @@ What the store cannot tell, the audit cannot either:
   in one suite: the same symbol fails, then passes. The later pass supersedes the
   failure, so each part of a split log needs its own suite
   ([FR-277](./FR-277-fsl-monitor-run-evidence.md)).
-- **A failing test that was renamed or removed stands** until its run is
-  collected, because its symbol never passes again.
-- **`quoin evidence gc` ends the memory of an earlier run.** It keeps the newest
-  run of each suite and, of the others, only outcome counts, so a failure that
-  stood only in a collected run is no longer named. A monitoring session that
-  decides the state of its suite is not collected (FR-030-AC-51).
-- **A suite holding a run record that cannot be read is left out without a
-  notice.** The store serves neither its newest run nor its history
-  (FR-030-AC-29), so none of its failures is named, and nothing in the output
-  says that the suite was left out. An empty or absent `recordedFailures`
-  therefore does not prove that no failure stands. `quoin matrix` stops on such a
-  record instead. A monitoring session is not left out: FR-280 says when it makes
+- **A test that was renamed or removed cannot be seen to be gone** when the
+  run of its failure does not say that the source held it: a run that a version
+  before 0.54.0 recorded, or one recorded without a walk of the source. Its
+  failure stands until somebody removes that run file.
+- **A suite holding a run record that cannot be read is served without its
+  runs** (FR-030-AC-29), so none of its failures is named. The audit then calls
+  no obligation healthy and names the record (FR-032-AC-62). `quoin matrix` stops
+  on such a record. A monitoring session is not left out: FR-280 says when it makes
   its criterion unhealthy and when it stops the audit.
 - **An entry that names no criterion names none here.** `cargo-mutants` writes
   no criterion id and reports source functions, not tests: its `fail` is a
@@ -233,6 +268,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 - `unbackedTests`: every stored test that the source no longer backs, as `{obligation, suite, symbol, reason, failed, skipped, unread}`, omitted when there is none; `skipped` is present only when it is true: the newest run of the suite reports the test, and only as skipped; `unread` is present only for `source-unreadable` and names the unread files that may hold the criterion's tag, or in which the test was last found, at most ten and then the number left
 - `recordedFailuresOmitted`: the reason code when the run history did not fit the audit request, omitted otherwise
 - `monitoringSessions`: of each suite the newest session by covered period and by timestamp, every session that recorded a violation and every one that is not accepted, with the members that FR-280 states, omitted when the store holds none
+- `monitoringSeries`: for each obligation and suite of sessions, what followed what, what was lost, which versions of the rule judged it and what may be claimed for the whole series, also for a healthy obligation, with the members that FR-280 states, omitted when the store holds no session
 - Under `--strict`, a non-zero exit when any reported finding remains; and, when a class policy sets `gate: true` ([FR-160](./FR-160-per-class-evidence-floors.md)), a non-zero exit when a finding that policy caused remains
 
 ## Behavior
@@ -246,6 +282,13 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
   monitoring sessions is the exception, below.
 - The auditor SHALL treat a symbol the run never reported as vacuous in the
   strongest sense: the binding names evidence the suite did not produce.
+- When one suite of a criterion has no run and another one only skipped its tests, the
+  auditor SHALL report the first finding of its order, which is `stale-evidence`.
+  `quoin matrix` can list both, because it shows what each check found (FR-115).
+- The auditor SHALL read the outcome of a bound test from the results that FR-030,
+  "Which result belongs to a bound test", gives it, in every check: stale and vacuous
+  evidence, reached configurations, class methods and mocked confirmation. The order
+  of the results SHALL NOT change the report.
 - The auditor SHALL set a typed `cause` on every `stale-evidence` finding it
   emits, from the closed set `missing-run` (the bound suite has no recorded run
   in the store's `latest_runs`) and `failed-run` (the suite's newest recorded
@@ -270,8 +313,14 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
   - `stale-evidence` with `cause` `missing-run` for a binding to a suite of
     sessions of which none names the obligation, or that a session made to a suite
     that holds none any more (FR-280-AC-29);
-  - `vacuous-evidence` for a newest session, by covered period or by timestamp,
-    that is not a `pass`, and for a closed violation without a later `pass`.
+  - `stale-evidence` with `cause` `missing-run` for sessions of two subjects in one
+    suite;
+  - `vacuous-evidence` for a change of the rule that no session states, for a newest
+    session, by covered period or by timestamp, that does not support the obligation, is
+    ahead of its record or is behind a hole, and for a closed violation without a later
+    `pass`.
+- For an obligation the sessions of the suite count that name it, and those of which no
+  document confirms the criterion, as FR-280 states.
 - That finding SHALL name the suite, timestamp, outcome and reasons of each
   session that keeps a suite from a good state. An obligation without a binding
   keeps its `undischarged` finding, which SHALL name the same sessions.
@@ -279,7 +328,8 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
   never the newest run.
 - The auditor SHALL treat a `fail` or `error` entry as standing until a run of
   the same suite with a strictly later timestamp passes the same symbol, at the
-  same path when both entries carry one. A pass in the same run, at the same
+  same path when both entries carry one or the history names several files for the
+  symbol. A pass in the same run, at the same
   instant or in another suite does not supersede it.
 - The auditor SHALL list each standing failure once per obligation, suite and
   symbol in `recordedFailures`, with the timestamp and outcome of its latest
@@ -288,9 +338,10 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 - WHEN an obligation has no binding and has a standing failure, the summary of
   its `undischarged` finding SHALL say that it ran and failed and name each
   standing failure's suite, symbol and run.
-- `recordedFailures` and the run history SHALL change no finding's kind or
-  severity, no `healthy` or `unevaluated` entry and no exit code, except for an
-  open monitoring violation, whose effect comes from `monitoringSessions`.
+- WHILE a standing failure of a test that is still in the source names an
+  obligation, the obligation SHALL NOT be `healthy`.
+- WHEN the run history is left out of an audit, the audit SHALL call no
+  obligation `healthy`.
 - The audit's assembly SHALL decide per obligation and entry, after joining them,
   whether FR-030-AC-46 withdraws a failing entry.
 - IF the run history would take the auditor's request over its size limit, THEN
@@ -308,6 +359,12 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 - IF a test bound to an obligation was not inspected by the newest inspection of
   its suite, THEN the auditor SHALL report the obligation's `mocked-confirmation`
   check as not evaluated.
+- WHEN every binding of an obligation is to a suite with a scan and without a run, and
+  no other check stopped the audit of the obligation, the auditor SHALL report the check
+  `scan-result` as not evaluated. The reason SHALL name each suite, its tool, the number
+  of findings and the severity words of the findings.
+- The auditor SHALL name every obligation either in `healthy` or in at least one finding
+  or not evaluated check, and never in both.
 - The auditor SHALL NOT execute any suite, spawn any test runner, or modify the
   store.
 
@@ -326,16 +383,16 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-1 | An obligation whose suite has a recorded run and whose symbols passed produces no finding and is reported healthy, except with a suite of monitoring sessions that is not in a good state (AC-53). | Test |
 | FR-032-AC-2 | Withdrawn (CR note, 2026-10-29): required a high-severity suspect-link finding naming the stamped and current statement hashes. Bindings carry no hash, so the finding is removed. | Withdrawn |
 | FR-032-AC-3 | A binding naming a suite with no recorded run is high severity. Withdrawn: the medium finding for a run behind HEAD; no record carries a commit to compare. | Test |
-| FR-032-AC-4 | Vacuity fires when every bound symbol was skipped or absent from the run, and does not fire when at least one passed, except for a suite of monitoring sessions that is not in a good state (AC-53). | Test |
+| FR-032-AC-4 | Vacuity fires when every bound symbol was skipped or absent from the run, and does not fire when at least one passed, except for a suite of monitoring sessions that is not in a good state (AC-53). The outcome is that of the bound test's own results (AC-54). | Test |
 | FR-032-AC-5 | An obligation with no binding is reported undischarged at medium severity. | Test |
 | FR-032-AC-6 | A non-test-class method discharged by a test run is flagged; a test-class one is not; and with no catalog the question is not asked. | Test |
 | FR-032-AC-7 | A criticality demanding two independent methods is satisfied by two suites and not by two symbols in one, and does not apply below the threshold. | Test |
-| FR-032-AC-8 | Every check folds over **all** of an obligation's bindings: evidence is vacuous only when every symbol in every suite was skipped or absent, except for a suite of monitoring sessions that is not in a good state (AC-53), and multiplicity counts the distinct suites actually bound. | Test |
+| FR-032-AC-8 | Every check folds over **all** of an obligation's bindings: evidence is vacuous only when every symbol in every suite was skipped or absent, except for a suite of monitoring sessions that is not in a good state (AC-53), and multiplicity counts the distinct suites in whose newest run a bound test passed. A second suite in which every bound test was skipped, and a scan, are no second method: the finding is `insufficient-multiplicity`. | Test |
 | FR-032-AC-9 | Method conformance compares the run's declared `evidenceKind` against the kinds the catalog gives the declared method. A run declaring no kind is not judged: an undeclared kind means the question cannot be asked, which is different from the answer being yes. | Test |
 | FR-032-AC-10 | A declared method matching neither a catalog method id nor a catalog class is reported as `unknown-method`, never skipped in silence. | Test |
 | FR-032-AC-12 | The auditor reads the verification catalog from the **same ordered module set** the obligations were derived from. Repeatable `--module` arguments are forwarded individually, in supplied order, to native Quire coverage and the identical array supplies catalog loading; ambient installed modules and module-path settings cannot extend an explicit set. Omitted and single-module selection retain their existing behavior. | Inspection, Test |
 | FR-032-AC-14 | `unknown-method` is evaluated **before** the binding guard — it is a pure statement-vs-catalog comparison needing no evidence — so it fires whatever the evidence state. Precedence: it neither suppresses nor is suppressed by evidence findings; an unbound obligation with an uncatalogued method is reported as **both** `undischarged` and `unknown-method`, while the evidence ladder itself stays one-finding-per-obligation. | Test |
-| FR-032-AC-15 | A `mocked-confirmation` finding reports an obligation discharged **only** by bound test symbols injecting a stand-in whose identifier overlaps the obligation's own statement subject. The join is exact or terminally module-qualified; suite identity alone is insufficient. Reported at `medium`, with source path, line, test symbol and injected identifier, and only when EVERY binding is mocked — one real suite alongside a mocked one is ordinary test design. | Test |
+| FR-032-AC-15 | A `mocked-confirmation` finding reports an obligation discharged **only** by bound test symbols injecting a stand-in whose identifier overlaps the obligation's own statement subject. The join is exact or terminally module-qualified; suite identity alone is insufficient. Reported at `medium`, with source path, line, test symbol and injected identifier, and only when no other suite has a passing bound test without such a stand-in — one real suite alongside a mocked one is ordinary test design. A scan, and a suite whose bound tests were skipped, is no such suite. | Test |
 | FR-032-AC-16 | `quoin evidence inspect-mocks` recognizes narrow explicit stand-in forms in Rust, Python and TypeScript test source and records the completed inspection without running a suite or assigning a verdict. `audit` and `assurance` consume the newest inspection record of each suite. A missing inspection is reported as `not-evaluated`, excluded from the healthy count, and prevents `--strict` from passing; it is never converted into a clean result. Tier 1 executes this store-backed command path for `audit.findings`, binds the symbols observed by the production inspector rather than a suite-wide placeholder, and preserves the finding's locus. | Test |
 | FR-032-AC-17 | A binding whose suite's newest recorded run — the same run the store's `latest_runs` selects (FR-030, newest by timestamp) — reports `fail` or `error` for a bound symbol is `stale-evidence` at high severity, naming the failing suite and symbol. A run that failed the tagged test is stale evidence in its own right, not merely old evidence. | Test |
 | FR-032-AC-18 | A binding whose suite has no recorded run in `latest_runs` yields a `stale-evidence` finding with `cause` `missing-run`. | Test |
@@ -344,14 +401,14 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-21 | A finding of any kind other than `stale-evidence` serializes with no `cause` key, and `cause` changes no `summary` text, severity, finding order or healthy set. | Test |
 | FR-032-AC-22 | An obligation with no binding and no standing failure keeps the `undischarged` summary `no evidence is bound to <id>`, and a report without a standing failure has no `recordedFailures` key, except with a suite of monitoring sessions that is not in a good state (AC-53). | Test |
 | FR-032-AC-23 | An obligation whose recorded runs all failed yields one `undischarged` finding at medium severity whose summary says it ran and failed and names each standing failure's suite, symbol and run timestamp; it is not healthy, and `--strict` still exits non-zero. | Test |
-| FR-032-AC-24 | A standing failure of a symbol the obligation is not bound to, beside a passing symbol it is bound to, in the same run, in an earlier run of the same suite or in another suite, is listed in `recordedFailures` with its obligation, suite, symbol, outcome and run timestamp, while the findings, the healthy set, the unevaluated checks and the `--strict` exit code are those of the same store without the failure. A failure of a bound symbol in its suite's newest run is listed too and stays the `stale-evidence` finding of AC-19. An open monitoring violation is the exception: it takes its criterion out of the healthy set (AC-51). | Test |
-| FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol, in another suite or, when both entries carry a path, at another path leaves it listed. When either entry carries no path, the symbol decides. | Test |
+| FR-032-AC-24 | A standing failure of a test that the obligation is not bound to, beside a passing test that it is bound to, in the same run, in an earlier run of the same suite or in another suite, gives a `stale-evidence` finding with the cause `failed-run` that names the test, takes the obligation out of the healthy set and fails `--strict`; `quoin matrix` does not show the criterion as healthy. The failure is listed in `recordedFailures` with its obligation, suite, symbol, outcome and run timestamp. | Test |
+| FR-032-AC-25 | A failure is no longer listed once a strictly later run of its suite passes its symbol, and is listed again when a run after that fails it. A pass at the same instant, in the same run, of another symbol, in another suite or, when both entries carry a path, at another path leaves it listed. When either entry carries no path, the symbol decides while the passes and failures of the history name at most one file for it; with several files the failure stays listed. The one exception is two files that never had a result in one run, where the file that lost its test is kept: the pass without a path then ends the failure for the criterion, which can read healthy, and the failure stays listed, because the records are the same as for a test that moved from one file to the other. | Test |
 | FR-032-AC-26 | A symbol with several standing failures is listed once per obligation and suite, with the latest of them; `error` is listed rather than `fail` at one instant; and the list is in obligation, suite and symbol order whatever order the runs are supplied in. | Test |
-| FR-032-AC-27 | `quoin evidence audit` prints standing failures in their own section, headed `Recorded failures (no effect on findings or exit code):`, and `--json` carries them as `recordedFailures`; both omit it when there is none. | Test |
-| FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, so the history does not grow with the number of runs; for suites whose runs can all be read, it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
-| FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. A failing entry that carries the criterion id, or a test case its row names, stays named when its test no longer carries the tag or is gone; one that carries neither is named only while the source tag joins it. Supplying the run history changes only `recordedFailures` and the summary of an `undischarged` finding. | Test |
+| FR-032-AC-27 | `quoin evidence audit` prints standing failures in their own section, headed `Recorded failures:`, and `--json` carries them as `recordedFailures`; both omit it when there is none. A failure whose test is gone from the source ends with `(no longer in the source)`, and in the JSON has `no_longer_in_source`. | Test |
+| FR-032-AC-28 | `evidence.audit_inputs` serves, for each suite and each symbol that has failed in it, the latest failure per path and trace-id set and the latest pass per path, and for each path that stood beside another path of the symbol in one run the results of the latest such run, so the history does not grow with the number of runs; for suites whose runs can all be read, it gives the same `recordedFailures` as every run would. A suite holding an unreadable run serves none, as it serves no newest run (FR-030-AC-29). An audit given no run history applies the rule to the newest runs. | Test |
+| FR-032-AC-29 | A failing entry is joined to an obligation by the rule that binds a passing one: trace id, named test case, or coverage-matrix symbol. A failing entry that carries the criterion id, or a test case its row names, or whose test carried the criterion's tag when the failure was recorded (`foundInSource`, FR-030-AC-68) and has not passed since, stays named when its test no longer carries the tag or is gone, so that removing the tag or deleting the test does not end a failure without a word; one that has none of these is named only while the source tag joins it. Supplying the run history changes only `recordedFailures`, the summary of an `undischarged` finding and the criteria of AC-24. | Test |
 | FR-032-AC-30 | For each registered run adapter, a failing result that carries or is given the criterion id is named by the audit; `cargo-mutants` and `sbom` name none, nor does a failing result whose producer wrote no id and whose symbol no source test carries. | Test |
-| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-52), give the findings of an audit without the history, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
+| FR-032-AC-31 | When the run history would take the auditor's request over its size limit, `quoin evidence audit` and `quoin matrix` audit without it instead of refusing: they name no recorded failure but the open monitoring violations, which are not part of the history (AC-52), call no obligation healthy, report each obligation that would be healthy as the check `recorded-failures` under `unevaluated`, so that `--strict` does not pass, and write a `run-history-left-out` diagnostic. The reason code is also in the JSON, as `recordedFailuresOmitted` of the audit and `recorded_failures_omitted` of the matrix, and the text of both commands says that recorded failures are not listed. Both members and both notes are absent when the request fits, so their absence does not say that every suite was read. | Test |
 | FR-032-AC-32 | `quoin evidence audit --json` carries `unbackedTests`, with one entry per test that is withdrawn, not evaluated or kept only because it failed, in obligation, suite and symbol order; the text output has one line for each. Both omit it when there is none. A line names a remedy only where it works: to run the suite again and record it; for a test that the newest run only skipped, a run in which it passes; for `source-unreadable`, to make the named files readable, or to exclude one that holds neither the test nor the tag; or, for a test with the origin `lost` or `lost-tagged`, to record a run without it or to give it the tag and a name that is in the source. | Test |
 | FR-032-AC-33 | A criterion with no counted test and at least one that is not evaluated has one `test-origin` entry in `unevaluated` that names suite, test and reason, no `undischarged` finding unless its monitoring sessions do not support it (AC-51, AC-53), is not healthy, and fails `--strict`. A criterion whose stored tests are all withdrawn has an `undischarged` finding that names each of them. A criterion with one counted test beside such tests is judged as without them. | Test |
 | FR-032-AC-34 | A test that failed in the newest run of its suite stays a `stale-evidence` finding when its tag is removed, it is renamed or it is deleted, also when another suite passes for the same criterion, until the suite is recorded again. | Test |
@@ -373,14 +430,37 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43. It is placed only when at least one of those functions is the only one that some result of the run leads to, whatever the outcome of that result. A result that several test functions fit, or that is `language-not-read` because a file in an unread language can hold its test, does not say which test ran and places nothing; several results of one test function, such as its parameter cases, place what it holds. A function that looks like a test and has no result, such as a pytest fixture `test_press`, a test that a filter left out or the test around a `t.test(…)` that Node reports alone, places nothing. When a stand-in is not placed, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line of the first such stand-in. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside the test functions that place one. | Test |
 | FR-032-AC-51 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
 | FR-032-AC-52 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
-| FR-032-AC-53 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session, and without a binding that one made, gives the same report as before, byte for byte. | Test |
+| FR-032-AC-53 | With a newest session, by covered period or by timestamp, that observed nothing, is incomplete, had nothing that the rule had to check or is behind a hole, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session about another obligation in the suite changes nothing for this one when its document confirms that. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session, and without a binding that one made, gives the same report as before, byte for byte. | Test |
+| FR-032-AC-54 | For two tests of one name in different files of which one carries the criterion, `quoin evidence audit` and `quoin matrix` give the same answer for both orders of the results. The tagged one skipped or absent and the other one passed is `vacuous-evidence`, and `--strict` fails; the tagged one failed is `stale-evidence`; the tagged one passed and the other one skipped, failed or replaced by a stand-in is healthy. | Test |
+| FR-032-AC-55 | When the results do not say which of several tests of a name is the bound one (results without a path, two tests of the name in one file), a pass of one of them does not make the criterion healthy. With a failure among them the finding is `stale-evidence`; when all were skipped it is `vacuous-evidence`; otherwise the check `test-origin` is not evaluated and `--strict` fails. `unbackedTests` lists the test with the reason `several-tests` and `candidates`, the files that hold the name, at most ten and then the number left. The line says to record the run again with the file of each result, or to give each test the criterion's tag or a name of its own. A result that states the criterion decides by itself. The audit says the same of a passing result that no recording bound. | Test |
+| FR-032-AC-56 | A class method (FR-160) is met only by a passing result of the bound test: a skipped bound test beside a passing test of the same name in another file gives `class-method-missing` in both orders of the results. | Test |
 | FR-032-AC-57 | The auditor compares a stand-in with a criterion by the words of both. A name is split at separators, between a small and a capital letter, before the last capital of an acronym that a word follows, and between letters and digits: `HTTPClientMock` is `http`, `client`, `mock`. `MockBrake::new`, `FakePress::new`, `MockEmergencyBrake::new`, `mockBrake`, `BrakeMock` and `mock_brake` each give a `mocked-confirmation` finding for "The emergency brake stops the press.", and `MockClock::new` gives none. A type that names itself a stand-in is also compared without its method, so `MockBrake::default` gives the finding. The words `mock`, `fake`, `stub` and `spy` say nothing of the subject, so a name is also compared without them: `MockBrakeController` and `FakePressDriver` give the finding, and `MockClockController` gives none. A name that matched before without this split still matches. Words are compared as they are written: a plural is another word. | Test |
+| FR-032-AC-58 | Whatever the bindings, runs, scans and inspections of a store, every obligation is either in `healthy` or named by at least one finding or not evaluated check, and never both. | Test |
+| FR-032-AC-59 | A criterion whose only evidence is a scan has one `scan-result` entry in `unevaluated` that names the suite, the tool, the number of findings and their severity words, is not healthy, and fails `quoin evidence audit --strict`. This holds for a scan with an error-level finding, for a clean scan and for a penetration test with an open finding. Beside a passing test in another suite, a clean scan, a penetration test whose findings were all closed by retest and a SARIF scan whose results all passed or are suppressed leave the criterion healthy; a scan with an open finding of any severity keeps the check, which names the scan, and `--strict` fails. | Test |
+| FR-032-AC-60 | After the failing test of AC-24 passes in a later run of its suite, the criterion is healthy again and the failure is not listed. | Test |
+| FR-032-AC-61 | A failing result whose test the source held when it was recorded, and that no file holds after the test was renamed or deleted, is listed as no longer in the source and changes no finding, healthy entry or exit code. While a source file cannot be read, the failure counts. When the test left the file that the result names and another file holds a test of the name, a later pass of the name ends the failure, however many files hold the name. A result whose test was not in the source when it was recorded is never taken for gone. | Test |
+| FR-032-AC-62 | While a run record cannot be read, `quoin evidence audit` calls no obligation healthy: each obligation that would be healthy is reported as the check `recorded-failures` under `unevaluated` with a reason that names the record, so that `--strict` does not pass, and a `run-record-unreadable` diagnostic names it. | Test |
 
 ## Dependencies
 
 - **Upstream**: [FR-030](./FR-030-evidence-store.md) (the store it reads), [FR-031](./FR-031-catalog-driven-advisor.md) (the catalog method conformance is checked against), quire-rs [FR-053](ix://agent-ix/quire-rs/FR-053) (the obligations it compares)
 - **Downstream**: [FR-115](./FR-115-evidence-backed-test-matrix.md) (consumes `cause` verbatim) and [FR-167](ix://agent-ix/dossier/FR-167) (via FR-115); the consuming workflow decides whether a finding blocks; this command reports and, under `--strict` or a class policy's `gate: true`, exits non-zero
 
+> **CR note (PLAT-2543, 2026-12-23):** A criterion read healthy while another test of
+> it had failed last: the failure was only listed. AC-24, AC-27 and AC-31 are rewritten,
+> and AC-60 and AC-61 are new. A project with a known failing second test fails
+> `--strict` from this release on.
+
+> **CR note (PLAT-2599, 2026-12-22):** The audit ended without a word for a criterion
+> that only a scan spoke for, so `--strict` passed although the scan had an error-level
+> finding. AC-58 and AC-59 are new.
+>
+> **CR note (PLAT-2544, 2026-12-22):** The checks read the first result of a name and
+> ignored its file, so a criterion was healthy although its test was skipped and only
+> a test of the same name in another file had passed. AC-54 to AC-56 are new, AC-4
+> says whose outcome counts, and AC-25 keeps a failure that a pass without a path does
+> not surely end.
+>
 > **CR note (PLAT-2586, 2026-12-22):** AC-15 compared `MockBrake` as one word
 > with the words of the criterion, so a test whose only object was
 > `MockBrake::new()` was healthy for a criterion about the brake. AC-57 says how
@@ -426,6 +506,11 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 > add the typed `cause` the auditor now sets. It is a new optional key on the
 > `Finding` JSON, so the canonical bytes of a `stale-evidence` finding change;
 > no other kind's bytes do.
+>
+> **CR note (PLAT-2543, 2026-12-23):** An unreadable run record dropped the
+> failures of its suite without a word, and a test that lost its tag or was
+> deleted took its failure with it. FR-032-AC-29 and FR-032-AC-61 are restated,
+> and FR-032-AC-62 is new.
 >
 > **CR note (PLAT-2525, 2026-12-22):** The audit counts stored tests by the shared
 > rule of FR-030-AC-46 and names those that the source no longer backs.

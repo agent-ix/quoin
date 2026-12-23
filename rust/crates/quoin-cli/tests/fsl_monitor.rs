@@ -32,7 +32,7 @@ use quoin_evidence::adapters::{
     validate_monitor_log,
 };
 use quoin_evidence::monitoring::{
-    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Record, Session, Window,
+    Contracts, Judgement, Limits, Line, Moment, Period, Plan, Record, Session, Window, watches,
 };
 use serde_json::{Value, json};
 
@@ -136,7 +136,10 @@ impl Run {
 
     fn whole_log_passed(&self) -> bool {
         let summary = self.summary();
+        // The kinds that `log` writes for an access.
+        let accesses = self.log.matches(r#""kind":{"integer":"0"}"#).count();
         self.status == 0
+            && accesses > 0
             && summary["refused"] == 0
             && summary["records"] == self.log.lines().count()
             && self
@@ -355,6 +358,45 @@ fn pending_and_incomplete_runs_are_recorded_and_are_no_pass() {
     assert_eq!(response["bound"], json!([]));
 }
 
+/// A log with a window close, with or without an audit: `fsl` exits 0 with
+/// `success`, and `quoin` keeps a skip, binds nothing and exits 1. A log without
+/// events: the shipped rule stays `pending`, which binds nothing too.
+/// Provenance: PLAT-2609
+#[trace("FR-277-AC-9", "FR-277-AC-10")]
+#[test]
+fn a_log_without_an_access_is_no_pass() {
+    let workflow = Workflow::new();
+    let empty = workflow.monitor(&shipped_request(), &log("")).unwrap();
+    assert_eq!(empty.status, 0);
+    assert_eq!(empty.categories(), ["pending"]);
+    assert!(!empty.whole_log_passed());
+    let (response, stored) = workflow.record(&empty, "2026-12-22T00:00:00Z").unwrap();
+    assert_eq!(stored["entries"], json!([]));
+    assert_eq!(response["bound"], json!([]));
+
+    for kinds in ["C", "UC"] {
+        let workflow = Workflow::new();
+        let run = workflow.monitor(&shipped_request(), &log(kinds)).unwrap();
+        assert_eq!(run.status, 0, "{kinds:?}");
+        assert_eq!(run.categories(), ["success"], "{kinds:?}");
+        assert!(!run.whole_log_passed(), "{kinds:?}");
+        let error = workflow.record(&run, "2026-12-22T00:00:00Z").unwrap_err();
+        assert!(error.contains("nothing observed"), "{kinds:?}: {error}");
+        let stored = workflow
+            .evidence()
+            .join("runs/access-log/2026-12-22T00~3A00~3A00Z.json");
+        let stored: Value = serde_json::from_slice(&fs::read(stored).unwrap()).unwrap();
+        assert_eq!(
+            stored["entries"],
+            json!([entry("AccessIsAudited", "skip")]),
+            "{kinds:?}"
+        );
+        let bindings = fs::read(workflow.evidence().join("bindings.json")).unwrap();
+        let bindings: Value = serde_json::from_slice(&bindings).unwrap();
+        assert_eq!(bindings["bindings"], json!([]), "{kinds:?}");
+    }
+}
+
 /// FR-055 case 6: the monitor refuses a line, exits 0 and reports `success`.
 #[trace("FR-277-AC-5", "FR-277-AC-7")]
 #[test]
@@ -501,6 +543,9 @@ fn plan(example: &Example) -> Plan {
     let moment = |text| Moment::parse(text).expect("a real time");
     Plan {
         record: Record::access(),
+        watches: watches(RULE, "AccessIsAudited")
+            .expect("a well-formed line")
+            .expect("a line for the clause"),
         source: example.source.to_owned(),
         asked: example.asked.map(|(start, end)| Period {
             start: moment(start),

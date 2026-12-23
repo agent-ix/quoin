@@ -18,7 +18,7 @@ use crate::common::identity::{RecordId, WireInstant};
 use crate::common::recorded_evidence::RecordedEvidenceReference;
 use crate::operational::integrity::CheckedOperationalRecord;
 use crate::operational::observation::{
-    Observations, Standing, affirms, control, happened_at, state, unreadable,
+    Observations, Standing, affirms, control, doubt, happened_at, state,
 };
 use crate::operational::record::{
     CapabilityStatus, OperationalBase, OperationalControlKind, OperationalEvidenceRecord,
@@ -154,7 +154,7 @@ fn entry_for(
     let mut counterevidence: Vec<String> = Vec::new();
     let mut gaps = base.gaps.clone();
 
-    if let Some(reason) = unreadable(record) {
+    if let Some(reason) = doubt(record) {
         gaps.push(single_line_text(&format!(
             "record {} makes no claim: {reason}",
             base.record_id
@@ -228,6 +228,22 @@ fn origin_lines(base: &OperationalBase) -> Vec<String> {
             source.digest.algorithm,
             source.digest.value
         ));
+        if let Some(coverage) = source.coverage {
+            lines.push(format!("reading coverage {coverage}"));
+        }
+        if let Some(approval) = &source.approval {
+            let effective = approval
+                .effective_on
+                .as_deref()
+                .map_or_else(String::new, |day| {
+                    format!(", effective on {}", single_line_text(day))
+                });
+            lines.push(format!(
+                "source approval {} (stated as {}){effective}",
+                approval.state,
+                single_line_text(&approval.stated_value)
+            ));
+        }
     }
     if let Some(supports) = &base.supports {
         let ids: Vec<&str> = supports.iter().map(RecordId::as_str).collect();
