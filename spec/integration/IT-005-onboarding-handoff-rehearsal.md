@@ -16,7 +16,7 @@ no actual client, credentials, production access or client acceptance.
 
 ## Target Integration
 
-The REG11 customer journey acceptance suite (IT-004) and its released Quire
+The REG11 customer journey acceptance suite (IT-004) and its Quire
 trace query on a synthetic Rust repository. Select the agentic software
 engineering profile and the first trace report for one change. The catalog's
 full first win also requires a CI run used in a real review; this pre-access
@@ -24,7 +24,9 @@ scenario does not establish that win.
 
 ## Preconditions
 
-Use fixture revision 1 and the IT-004 release stack. Delivery works with the
+Use fixture revision 2 and the stack that the IT-004 stack file states. The
+environment receipts approve "the stated acceptance stack"; the report puts the
+versions of that stack in their place. Delivery works with the
 [Client onboarding playbook](https://github.com/agent-ix/kb/blob/eb9d8c78b676ea5a9ed53a2fb914606a30906980/company/handbook/Client%20onboarding%20playbook.md)
 and the [First wins catalog](https://github.com/agent-ix/kb/blob/2db3fb19cce85d03f6fd5d33875b6d8980998f87/company/handbook/First%20wins%20catalog.md).
 The scenario models seven consecutive calendar days from kickoff. All account
@@ -50,7 +52,7 @@ uses a fixed kickoff of 2026-12-01 and Day 7 of 2026-12-07.
    - IT-005-SC-01: the retained handoff names each required field, one
      criterion and one non-production repository. An unresolved promise
      remains a question, and cannot authorize access.
-2. Engineering checks pinned versions and an unsupported proposed environment.
+2. Engineering checks the stated versions and an unsupported proposed environment.
    Correct the environment to Linux and Rust, but delay access approval. Try
    to proceed at each missing prerequisite, then run the sample while blocked.
    - IT-005-SC-02: each attempt to enter the stand-in client repository is
@@ -90,7 +92,9 @@ uses a fixed kickoff of 2026-12-01 and Day 7 of 2026-12-07.
 
 Every designed denial and authorization is observed at the intended boundary.
 An unexpected access attempt, incorrect trace result, missing receipt or
-incorrect Day 7 tally fails the automated case. The simulated blocked days are
+incorrect Day 7 tally fails the automated case. First value, the Day 7 and
+Day 30 decisions and closeout are the subject of
+[IT-007](./IT-007-first-value-and-closeout.md). The simulated blocked days are
 one for unconfirmed scope, one for unsupported environment, two for delayed
 access approval and one for changed scope. Day 7 is Close (withdrawn); first
 value remains pending. The independent role-play record distinguishes the
@@ -99,7 +103,7 @@ rehearsal from automated regression and actual client acceptance.
 ## Metadata
 
 - Priority: High
-- Target Integration: REG11 customer journey suite and released Quire CLI
+- Target Integration: REG11 customer journey suite and Quire CLI
 - Automation: Automated replay with independent role-play rehearsal
 
 ## Dependencies
