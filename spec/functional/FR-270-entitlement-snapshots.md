@@ -100,8 +100,13 @@ source with no eligible observation is unavailable.
   adjustment is unproven.
 - When the export selected for a source at the current point is older than the
   one selected at the previous point, the current point leaves out evidence
-  that the previous point used. Quoin SHALL then report no removal as proven.
-  This happens only if the previous knowledge cutoff is the later one.
+  that the previous point used. Quoin SHALL then report no loss of access as
+  proven, and no omitted row of that source as removed. This happens only if the
+  previous knowledge cutoff is the later one.
+- When an approved group is of the requested tenant at the previous point and of
+  another tenant at the current point, the approved record changed and not the
+  configured access. Quoin SHALL report no loss of access as proven while an
+  active grant still reaches the access through that group.
 
 ## Outputs
 
@@ -138,6 +143,7 @@ closure. Coverage and binding evidence apply to the requested tenant and scope.
 | FR-270-AC-7 | An export that still allows an access is supplied, and the request does not name its source. The request is refused without a report, and the refusal names the export, its authority and its kind. The same holds for an export of a named authority with another kind. With the source named, the same exports give `missing_removal` and no removed access. A source that is named twice is refused. | Test |
 | FR-270-AC-8 | An export of another tenant is refused, also when its authority and kind are one of the sources. The refusal names the export, its source and its tenant. | Test |
 | FR-270-AC-9 | An export that is effective or captured after a point is not selected there and is no error. If the previous point selects a later observation of a source than the current point, an ended allowance and an omitted row are `removal_unproven`, and an approved withdrawal is `withdrawal_unproven`. | Test |
+| FR-270-AC-10 | An approved group moves to another tenant between the points, and its grant is still active in the exports. The lost allowance is `removal_unproven`, and the approved withdrawal is `withdrawal_unproven`. If the group is of the other tenant at both points, a revoked direct grant is `removed`. | Test |
 
 ## Dependencies
 
