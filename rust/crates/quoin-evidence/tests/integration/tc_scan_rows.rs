@@ -16,7 +16,7 @@
 use ix_trace_rs::trace;
 use quoin_evidence::adapters::{
     parse_agent_eval, parse_audit_script, parse_cargo_audit, parse_cargo_deny, parse_cargo_mutants,
-    parse_sarif,
+    parse_entries, parse_sarif,
 };
 use quoin_evidence::types::Finding;
 use serde_json::{Value, json};
@@ -412,6 +412,95 @@ fn an_agent_eval_result_without_an_id_is_refused() {
         let error = parse_agent_eval(&raw(&second)).unwrap_err().to_string();
         assert!(error.contains("result 2"), "{second}: {error}");
     }
+}
+
+/// Derived from a captured report, one change each.
+#[trace("FR-033-AC-25")]
+#[test]
+fn an_agent_eval_report_whose_totals_do_not_match_its_results_is_refused() {
+    let real: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/evidence/agent-eval-real.json"
+    ))
+    .unwrap();
+    let whole = parse_agent_eval(&real.to_string()).unwrap();
+    assert_eq!(whole.unrepresented, None);
+    for (pointer, value, said) in [
+        ("/aggregates/successRate", json!("1/2"), "\"1/2\""),
+        ("/aggregates/successRate", json!("0/1"), "1/1"),
+        ("/ok", json!(false), "`ok: false`"),
+        ("/results/0/passRate", json!("0/0"), "ran 0 times"),
+    ] {
+        let mut report = real.clone();
+        *report.pointer_mut(pointer).unwrap() = value.clone();
+        let error = parse_agent_eval(&report.to_string())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(said), "{pointer} {value}: {error}");
+    }
+    let mut unread = real.clone();
+    unread["results"][0]["passRate"] = json!("most");
+    let result = parse_agent_eval(&unread.to_string()).unwrap();
+    assert_eq!(result.entries[0].score, None);
+    let named = &result.unrepresented.unwrap()[0];
+    assert_eq!(named.symbol, "TC-EV-057");
+    assert!(named.reason.contains("\"most\""), "{}", named.reason);
+}
+
+/// Derived from a captured report.
+#[trace("FR-033-AC-24")]
+#[test]
+fn a_cargo_mutants_report_names_the_mutants_that_no_entry_shows() {
+    let real: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/evidence/cargo-mutants-real.json"
+    ))
+    .unwrap();
+    let named = |report: &Value| {
+        parse_cargo_mutants(&report.to_string())
+            .unwrap()
+            .unrepresented
+            .into_iter()
+            .flatten()
+            .map(|left| format!("{} {}: {}", left.symbol, left.state, left.reason))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(named(&real), [] as [&str; 0]);
+
+    for (member, count) in [("unviable", 1), ("success", 1), ("total_mutants", 13)] {
+        let mut report = real.clone();
+        report[member] = json!(count);
+        let error = parse_cargo_mutants(&report.to_string())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("not complete"), "{member}: {error}");
+    }
+
+    let missed = real["outcomes"][1].clone();
+    let mut report = real.clone();
+    report.as_object_mut().unwrap().remove("end_time");
+    let outcomes = report["outcomes"].as_array_mut().unwrap();
+    for summary in ["Unviable", "Unviable", "Success"] {
+        let mut outcome = missed.clone();
+        outcome["summary"] = json!(summary);
+        outcomes.push(outcome);
+    }
+    outcomes.extend(std::iter::repeat_n(missed, 30));
+    let named = named(&report);
+    assert_eq!(named.len(), 4, "{named:#?}");
+    // The function has three missed mutants in the captured report.
+    assert_eq!(
+        named[0],
+        "src/lib.rs::add more survivors: surviving mutants that the entry does not list: 8"
+    );
+    assert!(named[1].contains("does not state that the run ended"));
+    assert!(named[2].contains("unviable") && named[2].ends_with(": 2"));
+    assert!(named[3].contains("built only") && named[3].ends_with(": 1"));
+
+    let survivors = vec![json!({"line": 1, "mutation": "m"}); 26];
+    let entries = json!({"entries": [
+        {"symbol": "a.rs::f", "outcome": "fail", "survivors": survivors}
+    ]});
+    let left = parse_entries(&entries.to_string()).unwrap().unrepresented;
+    assert!(left.unwrap()[0].reason.ends_with(": 1"));
 }
 
 /// Derived from a captured report, one change each.
