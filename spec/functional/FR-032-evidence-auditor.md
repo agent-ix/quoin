@@ -276,9 +276,10 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 - WHEN a mock inspection runs, the inspector SHALL state for each test of the
   suite's newest recorded run whether it inspected that test, and a reason when
   it did not.
-- IF a stand-in in a read file lies in no test function that the inspector found,
-  THEN the inspector SHALL state each test of that file as not inspected, with
-  the file and the line of the stand-in, also a test that holds one itself.
+- IF a stand-in in a read file lies in no test function that some result of the
+  newest recorded run leads to alone, THEN the inspector SHALL state each test of
+  that file as not inspected, with the file and the line of the first such
+  stand-in, also a test that holds one itself.
 - IF the suite's newest recorded run is not the run that the newest inspection
   names, THEN the auditor SHALL report the suite's tests as not inspected.
 - IF a test bound to an obligation was not inspected by the newest inspection of
@@ -343,7 +344,7 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 | FR-032-AC-47 | A test function whose end cannot be determined is `end-not-found`, and so is a JavaScript or TypeScript test whose title is a string and whose call passes no function literal. The body of a Rust test starts after its parameter list, and a Python test starts at its first decorator. Brackets and quotes in comments, in JavaScript regular expressions, template strings and JSX text, and in every form of Python and Rust string do not end a test. | Test |
 | FR-032-AC-48 | A Rust documentation example recorded as `<path> - <item> (line <n>)`, with or without ` - compile`, ` - compile fail` or ` - should panic` after it, is inspected in the example that opens on that line, with the path matched as in AC-44. It is `no-test-found` when no example opens there. | Test |
 | FR-032-AC-49 | The work to match a run grows with the number of its results plus the number of test functions, not with their product: a result is compared only with test functions that share its name or a word of its title, and with those of the file it names whose title the source does not show. | Test |
-| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43. It is placed only when a result of the run leads to at least one of those functions, whatever the outcome of that result and whether or not it is inspected; a result that several test functions fit leads to each of them. A function that looks like a test and has no result, such as a pytest fixture `test_press`, a test that a filter left out or the test around a `t.test(…)` that Node reports alone, places nothing. When a stand-in is not placed, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line of the first such stand-in. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside every test function that a result leads to. | Test |
+| FR-032-AC-50 | No stand-in is lost. Every stand-in that the search finds in a file that is read is recorded for the test functions around it, as in AC-43. It is placed only when at least one of those functions is the only one that some result of the run leads to, whatever the outcome of that result. A result that several test functions fit, or that is `language-not-read` because a file in an unread language can hold its test, does not say which test ran and places nothing; several results of one test function, such as its parameter cases, place what it holds. A function that looks like a test and has no result, such as a pytest fixture `test_press`, a test that a filter left out or the test around a `t.test(…)` that Node reports alone, places nothing. When a stand-in is not placed, each result of the run that leads to a test or documentation example of that file and would otherwise be inspected is `unplaced-stand-in`, with the file and the line of the first such stand-in. A stand-in of its own is recorded for it as well, but does not answer for the other one. The definition of a stand-in type or function alone is no use of it, and neither is its name in a comment or a string outside the test functions that place one. | Test |
 | FR-032-AC-51 | A bound obligation with an open monitoring violation yields exactly one `stale-evidence` finding, at high severity with `cause` `failed-run`, that names each open session, and is not healthy, also when the newest session of that suite and every other bound suite passed. Without a binding it yields the `undischarged` finding that names the session. A closed violation yields no `stale-evidence`. Until a session of that suite over a later period passes, it yields `vacuous-evidence` that says so; after that, the findings are those of a store without it. | Test |
 | FR-032-AC-52 | `recordedFailures` lists an open monitoring violation, one item for each session, and no closed one, also when the run history was left out. The text report shows it under `Monitoring sessions` and not under the heading of AC-27, which says that its entries have no effect. | Test |
 | FR-032-AC-53 | With a newest session, by covered period or by timestamp, that observed nothing or is incomplete, a bound obligation yields `vacuous-evidence` whose summary names that session, its outcome and its reasons, and is not healthy. This holds when another suite passes its test, and when no session of that suite ever passed. Without a binding it yields `undischarged` with the same facts. With two suites of sessions, one good state does not make up for the other. A session that is not accepted yields `stale-evidence` with `cause` `missing-run`. A store without a monitoring session, and without a binding that one made, gives the same report as before, byte for byte. | Test |
@@ -359,6 +360,12 @@ exempt by a kind: a C test run recorded as `Static` by mistake is still reported
 > suite of sessions of a criterion has to be in a good state, which is the
 > exception AC-1, AC-4, AC-8, AC-22, AC-24 and AC-31 name. AC-51..53 are new. Nothing changes
 > for any other run.
+>
+> **CR note (PLAT-2532, 2026-12-22):** AC-50 let a result that several test
+> functions fit place the stand-ins of each of them. A mock in a pytest fixture
+> then counted as placed when a test elsewhere had the fixture's name, and the
+> test that used the fixture was healthy. Now only a result that leads to one
+> function places a stand-in.
 >
 > **CR note (PLAT-2526, 2026-12-22):** `inspect-mocks` read every Rust, Python and
 > TypeScript file of the repository and never checked that it had read the tests

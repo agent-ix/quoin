@@ -43,7 +43,7 @@ Quoin inspects a test only when the recorded result leads to one test function.
 
 - **Record a run of whole test files.** A stand-in in a test that the run does not
   report, because of a filter for example, leaves the other tests of its file not
-  inspected.
+  inspected. So does one in a test whose result fits several tests by name.
 - **Give `--tool` the name of the test runner**, such as `cargo-nextest 0.9.100`,
   `pytest 8.3.2`, `vitest 3.2.4` or `node 22.22.1`. Quoin then looks only at tests in the runner's
   language. Results of CTest, GoogleTest, Unity and CppUTest are never inspected.
@@ -74,13 +74,13 @@ affected.
 | Message | What to do |
 | --- | --- |
 | Its test is in a language that is not inspected | Quoin has no inspection for C, C++ and other languages. Have a person review the tests for mocks. The check stays not evaluated. |
-| Its test can be in a file whose language is not inspected, but the test is in a file that Quoin reads | Both files hold the name. Record the test runner's name with `--tool`, or the test's file. |
+| Its test can be in a file whose language is not inspected, but the test is in a file that Quoin reads | Both files hold the name, so the test in C, for example, can be the one that ran. If the test that Quoin reads uses a stand-in, the other tests of its file are not inspected either. Record the test runner's name with `--tool`, or the test's file. |
 | The file was not read | Record the path relative to the repository or to the package folder. Quoin does not read the folders `spec`, `vendor`, `dist`, `node_modules`, `target` and `site-packages`. |
 | The path is outside this repository | The results come from another folder or machine. Record them with relative paths. |
 | No test function of this name was found | Check that the run's test names come from this source tree. Quoin does not find tests that a macro generates or that a Python class inherits. For a title that the source does not show, such as `it.each(rows)('%s')` or `it(NAME, ...)`, record the test's file: only the file can lead to such a test. |
-| Several tests have this name | At least one of them uses a stand-in, and Quoin cannot tell which test ran. Record the test's file or its classes, or give the tests different names. |
+| Several tests have this name | At least one of them uses a stand-in, and Quoin cannot tell which test ran. The other tests in the file of that stand-in are not inspected either. Record the test's file, module or class, or give the tests different names. |
 | Where its test ends could not be determined | The body of the test is a function defined elsewhere, or Quoin lost track of a quote or a bracket in that file. Write the body in the call of the test, or have a person review it. |
-| A file uses a stand-in outside every test that the run has a result of | The tests of this file may confirm the stand-in and not the real thing. See [Act on a stand-in outside the tests](#act-on-a-stand-in-outside-the-tests). |
+| A file uses a stand-in that is in no test known to have run | The tests of this file may confirm the stand-in and not the real thing. See [Act on a stand-in outside the tests](#act-on-a-stand-in-outside-the-tests). |
 | The inspection record does not say which tests it read | An earlier version of Quoin wrote the record. Run `quoin evidence inspect-mocks` again. |
 | The inspection does not cover the suite's newest run | The suite ran again after the inspection. Run `quoin evidence inspect-mocks` again. |
 
@@ -90,12 +90,12 @@ each record and refuses a different one at the same time.
 ## Act on a stand-in outside the tests
 
 ```text
-- press::stops: src/press.rs:12 uses a stand-in outside every test that the run has a result of, so this test may confirm the stand-in and not the real thing
+- press::stops: src/press.rs:12 uses a stand-in that is in no test known to have run, so this test may confirm the stand-in and not the real thing
 ```
 
-The stand-in at that line is in no test that the recorded run reports. Any test of
-the file can depend on it, so none of them counts as healthy. Look at the line
-first. It is one of these:
+No result of the recorded run shows that a test around that line ran. Any test of
+the file can depend on the stand-in, so none of them counts as healthy. Look at the
+line first. It is one of these:
 
 - **Set-up code or a helper.** A function named like a test is one of them when it
   has no result of its own, such as a pytest fixture `test_press`, or a test around
@@ -104,6 +104,10 @@ first. It is one of these:
   to another suite, or it is switched off and the runner says nothing of it. Record
   a run of the whole file, then inspect again. A test that the run reports as
   skipped is enough.
+- **A test that shares its name with another one**, such as `test_press` in two
+  files or in a C file, while the result gives only that name. Record the test's
+  file, module or class. If a C file holds the name, record the test's file or the
+  test runner's name with `--tool`.
 - **A test that Quoin did not recognize**, such as one registered through a wrapper
   of `it`, or one with a title that the source does not show. For such a title,
   record the test's file.
@@ -158,10 +162,10 @@ to look for these:
   another file, such as `conftest.py` or `tests/common/mod.rs`, are not followed.
   A stand-in that moves from the test's file to such a file takes the message away
   and leaves the problem.
-- **A stand-in in a namesake.** When a result fits several test functions, Quoin
-  takes each of them for a test of the run. A helper that shares its name with such
-  a test does not make the other tests of its file "not inspected". Record the
-  test's file or its classes, so that the result fits one function.
+- **A fixture or helper with the name of a test that Quoin does not find.** When a
+  Python class inherits `test_press`, for example, and a fixture `test_press` is the
+  only function of that name, Quoin takes the fixture for the test that ran. Record
+  the test's file or its class.
 - **Namesakes under a tool that Quoin does not know.** If a shell script reports a
   test with the name of a Rust function, Quoin inspects the Rust function. Record
   the test runner's name with `--tool`, or the test's file.
