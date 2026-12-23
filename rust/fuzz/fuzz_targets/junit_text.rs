@@ -23,8 +23,7 @@ libfuzzer_sys::fuzz_target!(|text: &str| {
     let cut = mixed % text.len().max(1);
     for tool in ["cargo-nextest 0.9", "pytest 9.2.0"] {
         let checked = junit_scan::check(text, tool, cut);
-        // An open ticket is about this document: its ignored test covers it.
-        if let (true, Some(broken)) = (checked.tickets.is_empty(), checked.broken) {
+        if let Some(broken) = checked.broken {
             panic!("{broken}");
         }
     }

@@ -91,8 +91,6 @@ pub(crate) struct Seen {
     pub(crate) name: String,
     /// The outcomes that its elements and words state.
     stated: Vec<Outcome>,
-    /// The same without the marks of findings F1 and F2 on PLAT-2548.
-    stated_before: Vec<Outcome>,
     has_unknown_word: bool,
     /// A mark that this version does not know and that may state another result.
     has_strange_mark: bool,
@@ -108,25 +106,18 @@ impl Seen {
         Some(worst(&self.stated))
     }
 
-    fn say(&mut self, outcome: Outcome, is_open: bool) {
-        self.stated.push(outcome);
-        if !is_open {
-            self.stated_before.push(outcome);
-        }
-    }
-
     fn new(attributes: &[(&str, String)]) -> Self {
         let mut seen = Self::default();
         for (name, value) in attributes {
             match *name {
                 "name" => seen.name.clone_from(value),
                 "status" | "result" => match of_word(value) {
-                    Some(outcome) => seen.say(outcome, false),
+                    Some(outcome) => seen.stated.push(outcome),
                     None => seen.has_unknown_word = true,
                 },
                 _ if value.trim().eq_ignore_ascii_case("true") => {
                     if let Some(outcome) = of_word(name) {
-                        seen.say(outcome, true);
+                        seen.stated.push(outcome);
                     }
                 }
                 _ => seen.has_strange_mark |= is_strange(name, value.trim()),
@@ -137,13 +128,13 @@ impl Seen {
 
     /// An element in the case; `is_child` when no other element is around it.
     fn element(&mut self, name: &str, is_child: bool) {
-        let (outcome, is_open) = match name {
-            "error" => (Outcome::Error, false),
-            "failure" => (Outcome::Fail, false),
-            "skipped" => (Outcome::Skip, false),
-            "rerunError" => (Outcome::Error, true),
-            "rerunFailure" => (Outcome::Fail, true),
-            "aborted" | "warning" => (Outcome::Skip, true),
+        let outcome = match name {
+            "error" => Outcome::Error,
+            "failure" => Outcome::Fail,
+            "skipped" => Outcome::Skip,
+            "rerunError" => Outcome::Error,
+            "rerunFailure" => Outcome::Fail,
+            "aborted" | "warning" => Outcome::Skip,
             "flakyFailure" | "flakyError" | "system-out" | "system-err" | "properties"
             | "property" => return,
             _ => {
@@ -152,7 +143,7 @@ impl Seen {
             }
         };
         self.is_decided = true;
-        self.say(outcome, is_open);
+        self.stated.push(outcome);
     }
 }
 
@@ -322,12 +313,6 @@ pub(crate) fn check(text: &str, tool: &str, cut: usize) -> Checked {
     };
     checked.has("accepted");
     let seen = scan(text);
-    if seen
-        .iter()
-        .any(|case| worst(&case.stated) != worst(&case.stated_before))
-    {
-        checked.ticket("PLAT-2548", "mark of F1 or F2");
-    }
     let outcomes: Vec<_> = entries.iter().map(|(_, outcome)| Some(*outcome)).collect();
     let stated: Vec<_> = seen.iter().map(Seen::outcome).collect();
     let is_word =
@@ -345,7 +330,6 @@ pub(crate) fn check(text: &str, tool: &str, cut: usize) -> Checked {
     let passes_strangely =
         |case: &Seen| case.has_strange_mark && case.outcome() == Some(Outcome::Pass);
     if !has_warning && outcomes == stated && seen.iter().any(passes_strangely) {
-        checked.ticket("PLAT-2548", "strange mark without a warning");
         checked.broken = Some(format!("a strange mark passes in silence in {text}"));
         return checked;
     }

@@ -94,6 +94,14 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         let pending = result.unrepresented.unwrap_or_default().into_iter();
         (entries.collect(), pending.map(|it| it.symbol).collect())
     });
+    // A log without an access has nothing that a clause could have held over.
+    if is_empty {
+        for (_, outcome) in &mut want.0 {
+            if *outcome == Outcome::Pass {
+                *outcome = Outcome::Skip;
+            }
+        }
+    }
     let document = format!("{output}\nand the log\n{log}");
     checked.compare(&document, &read, is_whole.then_some(&want));
     checked

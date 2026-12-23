@@ -106,12 +106,12 @@ pub(crate) fn check_bindings(bytes: &[u8]) -> Checked {
     let mut must_refuse = false;
     match choices.below(10) {
         8 => {
-            checked.ticket("PLAT-2568", "another version");
+            checked.has("another version");
             graph["schemaVersion"] = json!(choices.pick(&[2, 0, 3, 99]));
             must_refuse = true;
         }
         9 => {
-            checked.ticket("PLAT-2568", "unknown member");
+            checked.has("unknown member");
             graph["later"] = json!(true);
             must_refuse = true;
         }

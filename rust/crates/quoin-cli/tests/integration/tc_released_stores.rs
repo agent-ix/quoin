@@ -125,7 +125,7 @@ fn a_released_store_keeps_its_verdicts() {
     }
 }
 
-#[trace("FR-030-AC-8", "FR-030-AC-12")]
+#[trace("FR-030-AC-8", "FR-030-AC-12", "FR-030-AC-56")]
 #[test]
 fn nothing_in_a_released_store_is_lost_by_recording_and_collecting() {
     for version in VERSIONS {
@@ -175,7 +175,9 @@ fn nothing_in_a_released_store_is_lost_by_recording_and_collecting() {
         after = files(&store);
         assert!(after.contains_key("scans/SCAN/2026-12-20T00~3A00~3A03Z.json"));
         assert!(after.contains_key("runs/UNIT/2026-12-20T00~3A00~3A02Z.json"));
-        assert!(!after.contains_key("runs/UNIT/2026-12-20T00~3A00~3A01Z.json"));
+        // The latest pass of `holds`, which fails in the newest run: the matrix
+        // names it, so it stays too.
+        assert!(after.contains_key("runs/UNIT/2026-12-20T00~3A00~3A01Z.json"));
         assert_eq!(fixture.json()["recordedFailures"], failed(2), "{version}");
     }
 }

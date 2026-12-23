@@ -3,7 +3,7 @@
 //! `CycloneDX`: every component with an identity is in the inventory
 //! (FR-041-AC-1, AC-5, AC-10, AC-12).
 
-use quoin_evidence::adapters::{DeclaredLicence, read_components};
+use quoin_evidence::adapters::{DeclaredLicence, read_inventory};
 use serde_json::{Value, json};
 
 use crate::choices::{Checked, Choices};
@@ -25,9 +25,11 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
     if want.is_empty() {
         checked.has("empty inventory");
     }
-    let read = read_components(&text).map_err(|error| error.to_string());
-    let read = read.map(|components| {
-        let components = components.into_iter().map(|component| {
+    let read = read_inventory(&text).map_err(|error| error.to_string());
+    let read = read.map(|inventory| {
+        // Every component here has a name, and the list claims nothing is missing.
+        assert!(inventory.unidentified.is_empty() && inventory.incomplete.is_empty());
+        let components = inventory.components.into_iter().map(|component| {
             let licences = component.licences.iter();
             let texts = licences.map(|it| DeclaredLicence::text(it).map(str::to_owned));
             (component.symbol, texts.collect())
@@ -86,7 +88,7 @@ fn list(
         if depth < 4 && choices.one_in(4) {
             let inner = list(choices, checked, want, depth + 1);
             if !inner.is_empty() {
-                checked.ticket("PLAT-2559", "nested component");
+                checked.has("nested component");
                 component["components"] = json!(inner);
             }
         }

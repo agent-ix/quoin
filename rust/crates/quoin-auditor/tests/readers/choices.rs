@@ -46,8 +46,6 @@ impl<'a> Choices<'a> {
 /// What a check found.
 #[derive(Debug, Default)]
 pub(crate) struct Checked {
-    /// The open tickets whose defect this document can meet.
-    pub(crate) tickets: BTreeSet<&'static str>,
     /// What the document has, for counting that the inputs reach it.
     pub(crate) has: BTreeSet<&'static str>,
     /// How the reader broke the rule, with the document.
@@ -57,12 +55,6 @@ pub(crate) struct Checked {
 impl Checked {
     pub(crate) fn has(&mut self, what: &'static str) {
         self.has.insert(what);
-    }
-
-    /// The document has something that an open ticket is about.
-    pub(crate) fn ticket(&mut self, ticket: &'static str, what: &'static str) {
-        self.tickets.insert(ticket);
-        self.has(what);
     }
 
     /// Hold what was read against what the document says. `None` is a refusal.

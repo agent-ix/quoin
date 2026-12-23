@@ -4,9 +4,8 @@
 //! refuses it.
 //!
 //! The rules are in the modules, one for each format. A test here fails when a
-//! reader breaks its rule on a document that no open ticket is about. For each
-//! open ticket an ignored test requires the rule on the documents that the
-//! ticket is about; who fixes the ticket removes the `ignore`.
+//! reader breaks its rule on a generated document. The tests at the end require
+//! the rule on the documents of one shape, so that each shape is judged often.
 
 #![allow(
     clippy::expect_used,
@@ -63,10 +62,9 @@ fn run(check: Check, judged: impl Fn(&Checked) -> bool) {
     }
 }
 
-/// The rule holds on every document that no open ticket is about, and the
-/// documents have all of these.
+/// The rule holds on every document, and the documents have all of these.
 fn holds(check: Check, reached: &[&str]) {
-    run(check, |checked| checked.tickets.is_empty());
+    run(check, |_| true);
     let mut runner = TestRunner::deterministic();
     let mut has = BTreeSet::new();
     for _ in 0..2_000 {
@@ -77,11 +75,9 @@ fn holds(check: Check, reached: &[&str]) {
     assert!(missing.is_empty(), "no document has {missing:?}");
 }
 
-/// The rule holds on the documents that have this, and no other ticket's shape.
+/// The rule holds on the documents that have this.
 fn holds_with(check: Check, what: &'static str) {
-    run(check, move |checked| {
-        checked.has.contains(what) && checked.tickets.len() < 2
-    });
+    run(check, move |checked| checked.has.contains(what));
 }
 
 #[trace(
@@ -159,10 +155,13 @@ fn the_reports_of_real_tools_hold_against_the_scan() {
         }
         count += 1;
         let text = std::fs::read_to_string(&path).expect("UTF-8");
+        // Its failure is in a case that no entry could name.
+        let is_refused = path.ends_with("googletest-outside-a-test.xml");
         for part in 0..64 {
             for tool in ["pytest 9.2.0", "another 1.0"] {
                 let checked = junit_scan::check(&text, tool, text.len() * part / 64);
-                assert!(checked.has.contains("accepted"), "{}", path.display());
+                let outcome = if is_refused { "refused" } else { "accepted" };
+                assert!(checked.has.contains(outcome), "{}", path.display());
                 assert_eq!(checked.broken, None, "{}", path.display());
             }
         }
@@ -187,7 +186,7 @@ fn a_junit_report_holds_against_the_scan_of_its_text() {
     holds(check, &["accepted", "refused"]);
 }
 
-macro_rules! open {
+macro_rules! shapes {
     ($($(#[$attribute:meta])* $name:ident: $check:path, $what:literal;)*) => {$(
         $(#[$attribute])*
         #[test]
@@ -197,45 +196,35 @@ macro_rules! open {
     )*};
 }
 
-open! {
+shapes! {
     #[trace("FR-033-AC-20")]
-    #[ignore = "PLAT-2548, findings F1 and F2: such a case is stored as a pass"]
     a_case_that_did_not_run_or_failed_again_is_no_pass: junit::check, "mark of F1 or F2";
 
     #[trace("FR-034-AC-3")]
-    #[ignore = "PLAT-2576: a run that states no results is read as clean"]
     a_run_that_states_no_results_is_refused: sarif::check, "no results stated";
 
     #[trace("FR-034-AC-4")]
-    #[ignore = "PLAT-2576: a result that names its rule by index is lost"]
     a_result_that_names_its_rule_by_index_is_a_finding: sarif::check, "rule by its index";
 
     #[trace("FR-034-AC-4")]
-    #[ignore = "PLAT-2576: a result without a rule is lost"]
     a_result_that_names_no_rule_is_a_finding: sarif::check, "no rule named";
 
     #[trace("FR-034-AC-3")]
-    #[ignore = "PLAT-2597: a scan that says it failed is stored as clean"]
     a_scan_that_says_it_failed_is_refused: sarif::check, "failed run";
 
     #[trace("FR-041-AC-1")]
-    #[ignore = "PLAT-2559: a component inside a component is lost"]
     a_component_inside_a_component_is_in_the_inventory: sbom::check, "nested component";
 
     #[trace("FR-278-AC-2")]
-    #[ignore = "PLAT-2572: a crash that saved no input is stored as clean"]
     a_crash_that_saved_no_input_is_not_clean: fuzz_log::check, "crash without an input";
 
     #[trace("FR-278-AC-2")]
-    #[ignore = "PLAT-2572: a log that lacks its end is stored as clean"]
     a_campaign_whose_end_is_missing_is_not_clean: fuzz_log::check, "log without an end";
 
     #[trace("FR-030-AC-13")]
-    #[ignore = "PLAT-2568: a graph of another version is read as version 1"]
     a_graph_of_another_version_is_refused: own_json::check_bindings, "another version";
 
     #[trace("FR-030-AC-13")]
-    #[ignore = "PLAT-2568: a member that this version does not know is dropped"]
     a_member_that_is_not_known_is_not_dropped: own_json::check_bindings, "unknown member";
 }
 
@@ -278,7 +267,8 @@ fn a_fuzz_campaign_that_crashed_is_never_clean() {
     "FR-277-AC-3",
     "FR-277-AC-4",
     "FR-277-AC-5",
-    "FR-277-AC-8"
+    "FR-277-AC-8",
+    "FR-277-AC-9"
 )]
 #[test]
 fn a_monitor_log_is_read_whole_or_refused() {

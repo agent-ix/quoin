@@ -14,8 +14,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
         [first, rest @ ..] if first % 2 == 1 => own_json::check_entries(rest),
         _ => own_json::check_bindings(bytes),
     };
-    // An open ticket is about this document: its ignored test covers it.
-    if let (true, Some(broken)) = (checked.tickets.is_empty(), checked.broken) {
+    if let Some(broken) = checked.broken {
         panic!("{broken}");
     }
 });

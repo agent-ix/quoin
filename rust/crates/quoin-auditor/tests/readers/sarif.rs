@@ -46,11 +46,11 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         let mut object = json!({ "tool": { "driver": driver } });
         match choices.below(12) {
             11 => {
-                checked.ticket("PLAT-2576", "no results stated");
+                checked.has("no results stated");
                 must_refuse = true;
             }
             10 => {
-                checked.ticket("PLAT-2576", "no results stated");
+                checked.has("no results stated");
                 object["results"] = Value::Null;
                 must_refuse = true;
             }
@@ -59,7 +59,7 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
         match choices.below(8) {
             6 => object["invocations"] = json!([{ "executionSuccessful": true }]),
             7 => {
-                checked.ticket("PLAT-2597", "failed run");
+                checked.has("failed run");
                 object["invocations"] = json!([{ "executionSuccessful": false }]);
                 must_refuse = true;
             }
@@ -100,15 +100,15 @@ fn result(
     match (choices.below(8), listed) {
         (4, _) => (json!({ "rule": { "id": own } }), Some(own)),
         (5, Some(listed)) => {
-            checked.ticket("PLAT-2576", "rule by its index");
+            checked.has("rule by its index");
             (json!({ "ruleIndex": index }), Some(listed))
         }
         (6, Some(listed)) => {
-            checked.ticket("PLAT-2576", "rule by its index");
+            checked.has("rule by its index");
             (json!({ "rule": { "index": index } }), Some(listed))
         }
         (7, _) => {
-            checked.ticket("PLAT-2576", "no rule named");
+            checked.has("no rule named");
             (json!({}), None)
         }
         _ => (json!({ "ruleId": own }), Some(own)),

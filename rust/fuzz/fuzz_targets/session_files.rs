@@ -11,8 +11,7 @@ mod session_files;
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     let checked = session_files::check(bytes);
-    // An open ticket is about this document: its ignored test covers it.
-    if let (true, Some(broken)) = (checked.tickets.is_empty(), checked.broken) {
+    if let Some(broken) = checked.broken {
         panic!("{broken}");
     }
 });

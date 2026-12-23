@@ -28,8 +28,6 @@ struct Mark {
     outcome: Option<Outcome>,
     /// The body shows a failure, also one that the last attempt did not have.
     shows_failure: bool,
-    /// Of findings F1 and F2 on PLAT-2548.
-    is_open: bool,
 }
 
 const fn mark(attributes: &'static str, body: &'static str, outcome: Outcome) -> Mark {
@@ -38,14 +36,6 @@ const fn mark(attributes: &'static str, body: &'static str, outcome: Outcome) ->
         body,
         outcome: Some(outcome),
         shows_failure: matches!(outcome, Outcome::Fail | Outcome::Error),
-        is_open: false,
-    }
-}
-
-const fn open(attributes: &'static str, body: &'static str, outcome: Outcome) -> Mark {
-    Mark {
-        is_open: true,
-        ..mark(attributes, body, outcome)
     }
 }
 
@@ -116,15 +106,15 @@ static MARKS: [Mark; 43] = [
     mark("", "<verdict>bad</verdict>", Outcome::Pass),
     mark(" executed=\"false\"", "", Outcome::Pass),
     mark(" state=\"failed\"", "", Outcome::Pass),
-    open("", "<failure/><rerunError/>", Outcome::Error),
-    open("", "<rerunFailure/>", Outcome::Fail),
-    open("", "<rerunError>again</rerunError>", Outcome::Error),
-    open("", "<warning/>", Outcome::Skip),
-    open("", "<aborted/>", Outcome::Skip),
-    open(" ignored=\"true\"", "", Outcome::Skip),
-    open(" incomplete=\"true\"", "", Outcome::Skip),
-    open(" incomplete=\"true\"", "<failure/>", Outcome::Fail),
-    open(" status=\"purple\"", "<warning/>", Outcome::Skip),
+    mark("", "<failure/><rerunError/>", Outcome::Error),
+    mark("", "<rerunFailure/>", Outcome::Fail),
+    mark("", "<rerunError>again</rerunError>", Outcome::Error),
+    mark("", "<warning/>", Outcome::Skip),
+    mark("", "<aborted/>", Outcome::Skip),
+    mark(" ignored=\"true\"", "", Outcome::Skip),
+    mark(" incomplete=\"true\"", "", Outcome::Skip),
+    mark(" incomplete=\"true\"", "<failure/>", Outcome::Fail),
+    mark(" status=\"purple\"", "<warning/>", Outcome::Skip),
 ];
 
 /// A report, the tool it is recorded under and the cases in it. `None` when it
@@ -333,9 +323,6 @@ impl Writer<'_> {
             self.choices
                 .pick(&[&[], &["FR-1-AC-1"], &["FR-1-AC-1", "FR-1-AC-2"]]);
 
-        if mark.is_open {
-            self.checked.ticket("PLAT-2548", "mark of F1 or F2");
-        }
         let symbol = if is_unnamed {
             self.checked.has("case without a name");
             // No entry could name its failure.

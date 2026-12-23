@@ -9,7 +9,7 @@
 use quoin_evidence::MemoryEvidence;
 use quoin_evidence::adapters::{
     parse_cargo_fuzz, parse_entries, parse_fsl_monitor, parse_libfuzzer, parse_sarif,
-    read_components,
+    read_inventory,
 };
 use quoin_evidence::paths::bindings_path;
 use quoin_evidence::store::read_bindings;
@@ -18,7 +18,7 @@ libfuzzer_sys::fuzz_target!(|input: (u8, &str)| {
     let (reader, text) = input;
     match reader % 6 {
         0 => drop(parse_sarif(text)),
-        1 => drop(read_components(text)),
+        1 => drop(read_inventory(text)),
         2 => {
             drop(parse_cargo_fuzz(text));
             // The log inside a sound envelope.

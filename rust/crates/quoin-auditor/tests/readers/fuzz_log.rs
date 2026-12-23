@@ -8,8 +8,6 @@ use serde_json::json;
 
 use crate::choices::{Checked, Choices};
 
-const TICKET: &str = "PLAT-2572";
-
 pub(crate) fn check(bytes: &[u8]) -> Checked {
     let mut choices = Choices::new(bytes);
     let mut checked = Checked::default();
@@ -66,12 +64,12 @@ pub(crate) fn check(bytes: &[u8]) -> Checked {
             }
         }
         4 => {
-            checked.ticket(TICKET, "crash without an input");
+            checked.has("crash without an input");
             log.push(error.to_owned());
             must_refuse = true;
         }
         _ => {
-            checked.ticket(TICKET, "log without an end");
+            checked.has("log without an end");
             must_refuse = true;
         }
     }
