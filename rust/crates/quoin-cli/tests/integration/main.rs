@@ -49,6 +49,7 @@ mod tc_2533_c_cpp_sources;
 mod tc_2544_same_name;
 mod tc_2565_missing_module;
 mod tc_2599_scan_only;
+mod tc_2920_run_source;
 mod tc_3003_nfr_populations;
 mod tc_3513_paired_verify_command;
 mod tc_961_verify_command;

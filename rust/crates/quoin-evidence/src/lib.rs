@@ -39,6 +39,7 @@ pub mod assurance_records;
 pub mod customer_artifact;
 pub mod error;
 pub mod export;
+pub mod footprints;
 pub mod ids;
 pub mod independence;
 pub mod join;
@@ -61,6 +62,7 @@ pub mod store;
 mod timestamp;
 pub mod trust;
 pub mod types;
+pub mod work_tree;
 
 pub use error::{EvidenceError, EvidenceErrorCode};
 pub use ids::{ObligationId, ProfileId, SuiteId, SymbolId, TrustDecisionId};

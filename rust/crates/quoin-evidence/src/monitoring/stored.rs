@@ -117,6 +117,7 @@ pub fn session_run_with_events(
             config: Some(config),
             ..RunEntry::new(symbol, outcome)
         }],
+        source: None,
     }
 }
 

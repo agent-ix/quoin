@@ -75,6 +75,7 @@ fn run_of(suite: &str, kind: Option<&str>, entries: Vec<RunEntry>) -> RunRecord 
         evidence_kind: kind.map(ToOwned::to_owned),
         timestamp: "2026-09-27T00:00:00Z".to_owned(),
         entries,
+        source: None,
     }
 }
 

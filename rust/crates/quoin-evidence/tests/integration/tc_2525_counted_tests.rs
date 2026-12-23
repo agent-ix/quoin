@@ -103,6 +103,7 @@ fn run(entries: Vec<RunEntry>) -> RunRecord {
         evidence_kind: None,
         timestamp: "2026-01-01T00:00:00Z".to_owned(),
         entries,
+        source: None,
     }
 }
 
@@ -414,6 +415,7 @@ fn request(second: u32, entries: &[(&str, Outcome)]) -> RecordRequest {
                 entry
             })
             .collect(),
+        source: None,
     }
 }
 

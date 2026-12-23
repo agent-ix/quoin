@@ -9,6 +9,7 @@ use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{SuiteId, SymbolId};
+use crate::types::RunSource;
 
 /// The metric name `cargo-mutants` scores are recorded under.
 ///
@@ -182,7 +183,9 @@ impl RunEntry {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[implements("FR-100-CON-1")]
 pub struct RunRecord {
-    /// Always [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
+    /// [`SOURCE_RUN_VERSION`](super::SOURCE_RUN_VERSION) with a `source`,
+    /// [`SESSION_RUN_VERSION`](super::SESSION_RUN_VERSION) for a monitoring session,
+    /// else [`STORE_SCHEMA_VERSION`](super::STORE_SCHEMA_VERSION).
     pub schema_version: u32,
     /// The suite this run covered.
     pub suite: SuiteId,
@@ -199,6 +202,9 @@ pub struct RunRecord {
     pub timestamp: String,
     /// One entry per symbol the producer reported.
     pub entries: Vec<RunEntry>,
+    /// The source that the run covered. Without it nobody knows (FR-296).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<RunSource>,
 }
 
 #[cfg(test)]
