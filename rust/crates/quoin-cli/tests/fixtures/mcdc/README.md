@@ -21,7 +21,7 @@ export_to dose summary-only.json --summary-only
 clang -O0 $B src/dose.c -o nomc && export_to nomc no-mcdc.json
 
 # One file of a program built without MC/DC, and main2.c with it.
-for pair in plain:mixed commented:commented aliased:aliased macros:macros halfmacro:halfmacro; do
+for pair in plain:mixed commented:commented aliased:aliased macros:macros halfmacro:halfmacro tailop:tailop headop:headop nested:nested directive:directive system:system separate:separate; do
   n=${pair%:*}
   clang $B -c "src/$n.c" -o "$n.o"
   clang $B -fcoverage-mcdc -c src/main2.c -o main2.o

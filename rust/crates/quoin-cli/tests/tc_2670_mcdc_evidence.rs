@@ -681,3 +681,62 @@ fn tc_2670_a_decision_of_macro_operands_is_read_in_both_formats() {
         assert_eq!(states(&decisions[0]), ["covered", "covered"]);
     }
 }
+
+/// A program of `main2.c` and the file `name`, which was built without MC/DC.
+fn half_measured(name: &str, source: &str) -> Tree {
+    let tree = Tree::new();
+    tree.write(name, source);
+    tree.write("src/main2.c", MAIN2_C);
+    tree.record_tests(RUN_AT);
+    tree
+}
+
+#[trace("FR-298-AC-2")]
+#[test]
+fn tc_2670_a_compound_condition_of_any_shape_without_mcdc_data_is_refused() {
+    let mut accepted = Vec::new();
+    for (name, source, export) in [
+        (
+            "src/tailop.c",
+            include_str!("fixtures/mcdc/src/tailop.c"),
+            include_str!("fixtures/mcdc/tailop.json"),
+        ),
+        (
+            "src/headop.c",
+            include_str!("fixtures/mcdc/src/headop.c"),
+            include_str!("fixtures/mcdc/headop.json"),
+        ),
+        (
+            "src/nested.c",
+            include_str!("fixtures/mcdc/src/nested.c"),
+            include_str!("fixtures/mcdc/nested.json"),
+        ),
+        (
+            "src/directive.c",
+            include_str!("fixtures/mcdc/src/directive.c"),
+            include_str!("fixtures/mcdc/directive.json"),
+        ),
+        (
+            "src/system.c",
+            include_str!("fixtures/mcdc/src/system.c"),
+            include_str!("fixtures/mcdc/system.json"),
+        ),
+    ] {
+        let tree = half_measured(name, source);
+        let output = tree.record(export, "2026-12-02T00:00:00Z");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = "holds a compound condition without MC/DC data";
+        if output.status.success() || !stderr.contains(reason) {
+            accepted.push((name, stderr.into_owned()));
+        }
+    }
+    assert!(accepted.is_empty(), "{accepted:#?}");
+}
+
+#[trace("FR-298-AC-9")]
+#[test]
+fn tc_2670_decisions_of_one_condition_that_stand_close_together_are_accepted() {
+    let tree = half_measured("src/separate.c", include_str!("fixtures/mcdc/src/separate.c"));
+    let output = tree.record(include_str!("fixtures/mcdc/separate.json"), "2026-12-02T00:00:00Z");
+    assert!(output.status.success(), "{output:?}");
+}
