@@ -12,7 +12,7 @@ use ix_trace_rs::implements;
 use quoin_core::ops::quire::DocumentSnapshotPayload;
 use quoin_core::protocol::{Diagnostic, Response};
 
-use crate::core_runtime::invoke;
+use crate::core_runtime::{config_root, invoke};
 use crate::installed_modules::{InstalledModules, unchecked};
 
 /// Define the completeness command.
@@ -103,9 +103,9 @@ pub fn run(arguments: &ArgMatches) -> Result<Response, String> {
     })
 }
 
-/// The installed modules whose files are gone, and why they could not be checked if
+/// The installed modules that are not there, and why they could not be checked if
 /// so. A vocabulary that such a module declares is missing from the assessment.
-#[implements("FR-283-AC-8")]
+#[implements("FR-283-AC-8", "FR-283-AC-14")]
 fn gone_modules(modules: &[serde_json::Value]) -> (Vec<Diagnostic>, Option<Diagnostic>) {
     let loaded: Vec<String> = modules
         .iter()
@@ -115,7 +115,7 @@ fn gone_modules(modules: &[serde_json::Value]) -> (Vec<Diagnostic>, Option<Diagn
         })
         .collect();
     match InstalledModules::read(invoke) {
-        Ok(installed) => (installed.gone(&loaded), None),
+        Ok(installed) => (installed.not_there(&loaded), None),
         Err(detail) => (Vec::new(), Some(unchecked(&detail))),
     }
 }
@@ -296,8 +296,7 @@ fn default_roots() -> Vec<String> {
                 .map(str::to_owned)
                 .collect()
         });
-    let home = std::env::var_os("IX_HOME")
-        .map(PathBuf::from)
+    let home = config_root()
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".ix")));
     if let Some(home) = home {
         roots.extend(installed_roots(&home));

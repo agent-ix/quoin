@@ -5,6 +5,7 @@
 //! not there (FR-212, FR-283).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use ix_trace_rs::implements;
 use quoin_core::protocol::{Diagnostic, Response};
@@ -12,7 +13,9 @@ use quoin_modules::{
     MarketplaceManifest, MissingModule, ModuleRegistry, ModulesErrorCode, gone_modules,
     uninstalled_defaults,
 };
-use quoin_quire::{ModuleSelection, ScopeRoot};
+use quoin_quire::{ModuleRoot, ModuleSelection, ScopeRoot};
+
+use crate::core_runtime::{config_root, invoke, settings};
 
 /// The manifest of the default modules that this build pins.
 pub const DEFAULT_MODULES: &str = include_str!("../../../../default-modules.yaml");
@@ -54,12 +57,42 @@ impl InstalledModules {
         })
     }
 
-    /// One diagnostic for each recorded module whose files are gone and that is not
-    /// among the `loaded` ones.
+    /// One diagnostic for each recorded module that is not among the `loaded` ones,
+    /// because its files are gone or because they are not readable as a module.
     #[must_use]
-    #[implements("FR-212-AC-9", "FR-212-AC-11", "FR-283-AC-1", "FR-283-AC-8")]
-    pub fn gone(&self, loaded: &[String]) -> Vec<Diagnostic> {
-        missing(gone_modules(&self.manifest, &self.registry), loaded)
+    #[implements(
+        "FR-212-AC-9",
+        "FR-212-AC-11",
+        "FR-212-AC-13",
+        "FR-283-AC-1",
+        "FR-283-AC-8",
+        "FR-283-AC-14"
+    )]
+    pub fn not_there(&self, loaded: &[String]) -> Vec<Diagnostic> {
+        let mut found = missing(gone_modules(&self.manifest, &self.registry), loaded);
+        let recorded = self.registry.plugins.iter();
+        let unread = recorded.filter(|module| {
+            !loaded.iter().any(|name| name == module.name.as_str())
+                && is_unreadable(Path::new(&module.target_path))
+        });
+        found.extend(unread.map(|module| {
+            let is_default = self
+                .manifest
+                .enabled_entries()
+                .any(|entry| entry.name == module.name);
+            let (name, folder) = (module.name.as_str(), &module.target_path);
+            module_missing(
+                name,
+                Some(folder),
+                format!(
+                    "{}module {name} is recorded as installed, but {folder} cannot be read as a module, so nothing that it defines is checked; run {} first, because an install keeps the files that are there, and then {} to install it again",
+                    kind(is_default),
+                    module_command(&format!("remove {name}")),
+                    install_command(is_default),
+                ),
+            )
+        }));
+        found
     }
 
     /// One diagnostic for each enabled default module that is not installed and not
@@ -69,28 +102,81 @@ impl InstalledModules {
     pub fn uninstalled(&self, loaded: &[String]) -> Vec<Diagnostic> {
         missing(uninstalled_defaults(&self.manifest, &self.registry), loaded)
     }
-
-    /// The enabled default modules that are not among the `loaded` ones.
-    #[must_use]
-    pub fn defaults_not_loaded(&self, loaded: &[String]) -> Vec<String> {
-        self.manifest
-            .enabled_entries()
-            .map(|entry| entry.name.to_string())
-            .filter(|name| !loaded.contains(name))
-            .collect()
-    }
 }
 
-/// The names of the modules that the engine finds by itself, or none when it cannot
-/// load them.
-#[must_use]
-pub fn engine_modules() -> Vec<String> {
+/// The enabled default modules that are not among the `loaded` ones.
+///
+/// # Errors
+///
+/// Returns an error if the default manifest cannot be read.
+pub fn defaults_not_loaded(loaded: &[String]) -> Result<Vec<String>, String> {
+    let manifest =
+        MarketplaceManifest::from_yaml(DEFAULT_MODULES).map_err(|error| error.to_string())?;
+    let names = manifest
+        .enabled_entries()
+        .map(|entry| entry.name.to_string());
+    Ok(names.filter(|name| !loaded.contains(name)).collect())
+}
+
+/// The names of the modules that the engine finds by itself.
+///
+/// # Errors
+///
+/// Returns the engine's message if it cannot load them.
+#[implements("FR-212-AC-14")]
+pub fn engine_modules() -> Result<Vec<String>, String> {
     let registry = ScopeRoot::open(".")
-        .and_then(|scope| ModuleSelection::Ambient.resolve(&scope, &mut Vec::new()));
-    registry.map_or_else(
-        |_| Vec::new(),
-        |registry| registry.module_names().map(str::to_owned).collect(),
-    )
+        .and_then(|scope| {
+            ModuleSelection::Ambient(settings().ix_home).resolve(&scope, &mut Vec::new())
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(registry.module_names().map(str::to_owned).collect())
+}
+
+/// A `quoin module` command as a message prints it. It names the config root that this
+/// invocation or `IX_HOME` chose, so it acts on the modules that the message is about.
+#[must_use]
+#[implements("FR-212-AC-14", "FR-283-AC-13")]
+pub fn module_command(arguments: &str) -> String {
+    let Some(root) = config_root() else {
+        return format!("`quoin module {arguments}`");
+    };
+    let root = root.display().to_string();
+    let is_plain = |c: char| c.is_alphanumeric() || "/._-+:@%=,".contains(c);
+    let root = if !root.is_empty() && root.chars().all(is_plain) {
+        root
+    } else {
+        format!("'{}'", root.replace('\'', r"'\''"))
+    };
+    format!("`quoin module {arguments} --config-root {root}`")
+}
+
+/// What is wrong with the installed modules, for a command that stops because the
+/// loaded ones do not fit together: a module can need another one. `None` when
+/// nothing is missing or the install cannot be checked.
+#[implements("FR-283-AC-12", "FR-283-AC-14")]
+pub(crate) fn describe_missing() -> Option<String> {
+    let installed = InstalledModules::read(invoke).ok()?;
+    let loaded = engine_modules().unwrap_or_default();
+    let not_there = installed.not_there(&loaded);
+    let mut lines: Vec<String> = not_there
+        .iter()
+        .map(|found| format!("{}: {}", found.code, found.message))
+        .collect();
+    let absent = uninstalled_defaults(&installed.manifest, &installed.registry);
+    let absent: Vec<&str> = absent
+        .iter()
+        .map(|module| module.name.as_str())
+        .filter(|name| !loaded.iter().any(|loaded| loaded == name))
+        .collect();
+    if !absent.is_empty() {
+        lines.push(format!(
+            "these default modules are not installed, and a loaded module can depend on them: {}; run {} to install them",
+            absent.join(", "),
+            install_command(true)
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// A failed check of the installed modules, for a command that does not fail on
@@ -104,40 +190,94 @@ pub fn unchecked(detail: &str) -> Diagnostic {
     }
 }
 
+/// Whether a folder has a manifest that the engine cannot load.
+fn is_unreadable(folder: &Path) -> bool {
+    folder.join("manifest.yaml").is_file()
+        && ModuleRoot::open(folder)
+            .and_then(|root| {
+                let scope = ScopeRoot::open(folder)?;
+                ModuleSelection::Closed(vec![root]).resolve(&scope, &mut Vec::new())
+            })
+            .is_err()
+}
+
+const fn kind(is_default: bool) -> &'static str {
+    if is_default { "default " } else { "" }
+}
+
+fn install_command(is_default: bool) -> String {
+    if is_default {
+        module_command("ensure-defaults")
+    } else {
+        format!("{} with its source", module_command("install"))
+    }
+}
+
+fn module_missing(name: &str, folder: Option<&str>, message: String) -> Diagnostic {
+    let mut context = BTreeMap::from([("module".to_owned(), name.to_owned())]);
+    if let Some(folder) = folder {
+        context.insert("folder".to_owned(), folder.to_owned());
+    }
+    Diagnostic {
+        code: ModulesErrorCode::ModuleMissing.as_str().to_owned(),
+        message,
+        context,
+    }
+}
+
 fn missing(modules: Vec<MissingModule>, loaded: &[String]) -> Vec<Diagnostic> {
     modules
         .into_iter()
         .filter(|module| !loaded.iter().any(|name| name == module.name.as_str()))
         .map(|module| {
-            let MissingModule {
-                name,
-                recorded_folder,
-                is_default,
-            } = module;
-            let kind = if is_default { "default " } else { "" };
-            let install = if is_default {
-                "`quoin module ensure-defaults`"
-            } else {
-                "`quoin module install` with its source"
-            };
-            let mut context = BTreeMap::from([("module".to_owned(), name.to_string())]);
-            let message = match recorded_folder {
-                Some(folder) => {
-                    let message = format!(
-                        "{kind}module {name} is recorded as installed, but {folder} holds no manifest.yaml, so nothing that it defines is checked; run {install} to install it again, or `quoin module remove {name}` if you do not want it"
-                    );
-                    context.insert("folder".to_owned(), folder);
-                    message
-                }
+            let (name, folder) = (module.name.as_str(), module.recorded_folder.as_deref());
+            let kind = kind(module.is_default);
+            let install = install_command(module.is_default);
+            let message = match folder {
+                Some(folder) => format!(
+                    "{kind}module {name} is recorded as installed, but {folder} holds no manifest.yaml, so nothing that it defines is checked; run {install} to install it again, or {} if you do not want it",
+                    module_command(&format!("remove {name}"))
+                ),
                 None => format!(
-                    "{kind}module {name} is not installed; run {install} to install it. If you removed it on purpose, exit code 1 is expected here; `quoin evidence audit --strict` does not fail because of it, unless no other module recognizes the criteria of your project"
+                    "{kind}module {name} is not installed; run {install} to install it; exit code 1 is expected here when you removed it on purpose, and other modules can depend on it"
                 ),
             };
-            Diagnostic {
-                code: ModulesErrorCode::ModuleMissing.as_str().to_owned(),
-                message,
-                context,
-            }
+            module_missing(name, folder, message)
         })
         .collect()
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    reason = "in a test, a panic IS the failure report"
+)]
+mod tests {
+    use clap::{Arg, Command};
+    use ix_trace_rs::trace;
+
+    use super::module_command;
+    use crate::invocation::{Invocation, with_current};
+
+    #[trace("FR-212-AC-14")]
+    #[test]
+    fn a_printed_command_works_in_a_shell_whatever_the_config_root_is() {
+        for (root, argument) in [
+            ("/srv/ix-1.0", "/srv/ix-1.0"),
+            ("/srv/my ix", "'/srv/my ix'"),
+            ("/srv/it's", r"'/srv/it'\''s'"),
+            ("/srv/$HOME", "'/srv/$HOME'"),
+        ] {
+            let matches = Command::new("quoin")
+                .arg(Arg::new("config_root").long("config-root"))
+                .try_get_matches_from(["quoin", "--config-root", root])
+                .expect("the global grammar parses");
+            with_current(Invocation::from_matches(&matches), || {
+                assert_eq!(
+                    module_command("doctor"),
+                    format!("`quoin module doctor --config-root {argument}`")
+                );
+            });
+        }
+    }
 }

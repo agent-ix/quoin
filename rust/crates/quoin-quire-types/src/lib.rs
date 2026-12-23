@@ -380,6 +380,31 @@ pub struct UnreadableSource {
     pub criteria: Option<BTreeSet<String>>,
 }
 
+/// A criterion that a document states and no loaded module recognizes (FR-283).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct UnrecognizedCriterion {
+    /// The id of the criterion.
+    pub id: String,
+    /// Repo-relative, `/`-separated.
+    pub document: String,
+}
+
+/// What a coverage run recognized of its scope (FR-283).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Recognition {
+    /// The names of the loaded modules.
+    pub modules: Vec<String>,
+    /// Whether the engine found them by itself. Otherwise the caller or the scope
+    /// named them.
+    pub is_ambient: bool,
+    /// The criteria that none of them recognizes, in the order of the documents.
+    pub unrecognized: Vec<UnrecognizedCriterion>,
+}
+
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if hands the predicate a reference"

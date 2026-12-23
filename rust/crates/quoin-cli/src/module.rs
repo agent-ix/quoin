@@ -10,7 +10,9 @@
 use clap::{Arg, ArgMatches, Command};
 use ix_cli_kit::exit::Outcome;
 use ix_trace_rs::implements;
-use quoin_cli_support::installed_modules::{InstalledModules, engine_modules, unchecked};
+use quoin_cli_support::installed_modules::{
+    InstalledModules, engine_modules, module_command, unchecked,
+};
 use quoin_core::protocol::Response;
 
 use crate::core_runtime::invoke;
@@ -92,7 +94,7 @@ pub(crate) fn lag_diagnostics_or_warning(
     check.unwrap_or_else(|detail| vec![unchecked(&detail)])
 }
 
-#[implements("FR-212-AC-1")]
+#[implements("FR-212-AC-1", "FR-212-AC-14")]
 fn lag_warnings(
     manifest: &quoin_modules::MarketplaceManifest,
     registry: &quoin_modules::ModuleRegistry,
@@ -106,7 +108,10 @@ fn lag_warnings(
                 .map_or_else(|| "no recorded ref".to_owned(), str::to_owned);
             let state = match lag.kind {
                 quoin_modules::LagKind::Older => {
-                    format!("is at {installed}, older than the pinned {}", lag.pinned_ref)
+                    format!(
+                        "is at {installed}, older than the pinned {}",
+                        lag.pinned_ref
+                    )
                 }
                 quoin_modules::LagKind::Incomparable => format!(
                     "is at {installed}, not at the pinned release {}",
@@ -118,8 +123,9 @@ fn lag_warnings(
                     .as_str()
                     .to_owned(),
                 message: format!(
-                    "installed module {} {state}; run `quoin module ensure-defaults` to install the pinned release",
-                    lag.name
+                    "installed module {} {state}; run {} to install the pinned release",
+                    lag.name,
+                    module_command("ensure-defaults")
                 ),
                 context: std::collections::BTreeMap::from([
                     ("module".to_owned(), lag.name.to_string()),
@@ -133,23 +139,30 @@ fn lag_warnings(
 
 /// `quoin module doctor` (FR-212): the missing modules, the lag warnings and a
 /// summary line. Only a missing module makes it exit 1.
-#[implements("FR-212-AC-5", "FR-212-AC-9", "FR-212-AC-10", "FR-212-AC-12")]
+#[implements(
+    "FR-212-AC-5",
+    "FR-212-AC-9",
+    "FR-212-AC-10",
+    "FR-212-AC-12",
+    "FR-212-AC-13"
+)]
 fn doctor() -> Result<Response, String> {
     let installed = InstalledModules::read(invoke)?;
-    let find_missing = |loaded: &[String]| {
-        let mut missing = installed.gone(loaded);
-        missing.extend(installed.uninstalled(loaded));
-        missing
+    // The engine may find a module in its search path that the install lacks.
+    let (loaded, failure) = match engine_modules() {
+        Ok(loaded) => (loaded, None),
+        Err(detail) => (Vec::new(), Some(unchecked(&detail))),
     };
-    let mut missing = find_missing(&[]);
-    if !missing.is_empty() {
-        // The engine may still find such a module in its search path.
-        missing = find_missing(&engine_modules());
-    }
+    let mut missing = installed.not_there(&loaded);
+    missing.extend(installed.uninstalled(&loaded));
     let lagging = lag_warnings(&installed.manifest, &installed.registry);
     let mut problems = Vec::new();
     if !missing.is_empty() {
         problems.push(format!("{} module(s) missing", missing.len()));
+    } else if let Some(failure) = failure {
+        // No recorded module is the reason, so it is one that nobody installed.
+        problems.push("the engine cannot load the modules in its search path".to_owned());
+        missing.push(failure);
     }
     if !lagging.is_empty() {
         problems.push(format!(

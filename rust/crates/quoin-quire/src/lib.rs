@@ -65,7 +65,7 @@ pub mod modules;
 pub mod paths;
 pub mod payload;
 pub mod properties;
-pub mod recognition;
+mod recognition;
 pub mod records;
 pub mod schema;
 pub mod systems;

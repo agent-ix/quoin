@@ -1,95 +1,230 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Agent-IX
 
-//! Which modules the engine loaded by itself, and the documents whose criteria
-//! none of them recognized (FR-283).
+//! Which modules a run loaded, and the criteria that the documents state and none
+//! of those modules recognizes (FR-283).
 //!
-//! A report without an obligation has two meanings: the scope states no
-//! criterion, or the module that defines what a criterion is was not loaded. The
-//! engine cannot tell them apart, so a run says here what it saw.
+//! A criterion that no module recognizes gives no obligation, and a report without
+//! an obligation says nothing about it. The engine cannot tell this from a document
+//! without a criterion, so a run says here what it did not recognize.
+
+use std::collections::BTreeSet;
+use std::path::Path;
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ix_trace_rs::implements;
+use quire_rs::traceability::{CombinatorialColumns, ObligationSource, TraceabilityModel};
+use quoin_quire_types::{Recognition, UnrecognizedCriterion};
 
 use crate::coverage::Request;
 
-/// What one run recognized of its scope.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Recognition {
-    /// The names of the loaded modules when the engine found them by itself, and
-    /// `None` when the caller or the scope named them.
-    pub ambient_modules: Option<Vec<String>>,
-    /// The scope-relative documents that state a criterion, when the run derived
-    /// no obligation at all. Empty otherwise.
-    pub unrecognized_documents: Vec<String>,
+const MEASUREMENTS: &str = "Measurement and Evaluation";
+const CONFIGURATIONS: &str = "Configuration Dimensions";
+
+/// A criterion as a document states it.
+struct Stated {
+    criterion: UnrecognizedCriterion,
+    /// Whether a loaded module reads that section of that document type.
+    is_read: bool,
 }
 
-impl Recognition {
-    /// Read both from what the run already loaded.
-    #[implements("FR-283-AC-2", "FR-283-AC-9")]
-    pub(crate) fn of(
-        request: &Request,
-        registry: &quire_rs::Registry,
-        spec: &quire_rs::Spec,
-        obligations: &[quire_rs::Obligation],
-    ) -> Self {
-        let ambient_modules = request
-            .modules
-            .is_ambient(&request.scope)
-            .then(|| registry.module_names().map(str::to_owned).collect());
-        let mut unrecognized_documents = Vec::new();
-        if obligations.is_empty() {
-            let excluded = registry.traceability().and_then(excluded_paths);
-            for document in spec.documents() {
-                let path = request.scope.relativize(&document.path).map_or_else(
-                    |_| document.path.display().to_string(),
-                    |path| path.as_str().to_owned(),
-                );
-                let is_excluded = excluded.as_ref().is_some_and(|set| set.is_match(&path));
-                if !is_excluded && states_a_criterion(&document.id, document.raw()) {
-                    unrecognized_documents.push(path);
-                }
-            }
-            unrecognized_documents.sort();
-        }
-        Self {
-            ambient_modules,
-            unrecognized_documents,
-        }
+/// Read what the loaded modules recognized of the scope.
+#[implements("FR-283-AC-2", "FR-283-AC-9", "FR-283-AC-10", "FR-283-AC-11")]
+pub(crate) fn of(
+    request: &Request,
+    registry: &quire_rs::Registry,
+    spec: &quire_rs::Spec,
+    obligations: &[quire_rs::Obligation],
+) -> Recognition {
+    let model = registry.traceability();
+    let root = request.scope.as_path();
+    let mut stated = authored(request, model, spec);
+    stated.extend(counted(model, spec, root));
+    let mut recognized: BTreeSet<&str> = obligations.iter().map(|row| row.id.as_str()).collect();
+    // A document can name its criterion again in another section.
+    let is_read = stated.iter().filter(|row| row.is_read);
+    recognized.extend(is_read.map(|row| row.criterion.id.as_str()));
+    let mut seen = BTreeSet::new();
+    let mut unrecognized: Vec<UnrecognizedCriterion> = stated
+        .iter()
+        .map(|row| &row.criterion)
+        .filter(|criterion| !recognized.contains(criterion.id.as_str()) && seen.insert(*criterion))
+        .cloned()
+        .collect();
+    unrecognized.sort_by(|left, right| left.document.cmp(&right.document));
+    Recognition {
+        modules: registry.module_names().map(str::to_owned).collect(),
+        is_ambient: request.modules.is_ambient(&request.scope),
+        unrecognized,
     }
 }
 
-/// The document globs that the loaded modules exclude, or `None` when there is
-/// none. The engine validated each glob when it loaded the module.
-fn excluded_paths(model: &quire_rs::traceability::TraceabilityModel) -> Option<GlobSet> {
-    let targets = model.trace_targets.iter().map(|target| &target.exclude);
-    let sources = model.obligations.iter().map(|source| &source.exclude);
+/// The rows that carry an id of their own: acceptance criteria and constraints.
+fn authored(
+    request: &Request,
+    model: Option<&TraceabilityModel>,
+    spec: &quire_rs::Spec,
+) -> Vec<Stated> {
+    let excluded = model.and_then(|model| excluded_documents(&model.exclude));
+    let mut stated = Vec::new();
+    for document in spec.documents() {
+        let has_criterion = ["-AC-", "-CON-"]
+            .iter()
+            .any(|kind| document.raw().contains(&format!("{}{kind}", document.id)));
+        if document.id.is_empty() || !has_criterion {
+            continue;
+        }
+        let path = request.scope.relativize(&document.path).map_or_else(
+            |_| document.path.display().to_string(),
+            |path| path.as_str().to_owned(),
+        );
+        if excluded.as_ref().is_some_and(|set| set.is_match(&path)) {
+            continue;
+        }
+        let body = document.body();
+        let preamble = body.preamble.as_deref().map(|text| ("", text));
+        let sections = quire_rs::sections(body, None).into_iter();
+        let sections = sections.map(|section| (section.heading.as_str(), section.content.as_str()));
+        for (heading, text) in preamble.into_iter().chain(sections) {
+            let is_read = reads(model, document.concept_type(), heading);
+            let tables = quire_rs::parse_tables(&without_code_blocks(text));
+            let rows = tables.iter().flat_map(|table| &table.rows);
+            let ids = rows.filter_map(|row| criterion_id(&document.id, row.first()?));
+            stated.extend(ids.map(|id| Stated {
+                criterion: UnrecognizedCriterion {
+                    id: id.to_owned(),
+                    document: path.clone(),
+                },
+                is_read,
+            }));
+        }
+    }
+    stated
+}
+
+/// The criteria whose ids the engine counts, with the declarations that
+/// `spec-artifacts-process` makes for them. The engine counts here too, so a
+/// criterion has the same id with and without that module.
+fn counted(model: Option<&TraceabilityModel>, spec: &quire_rs::Spec, root: &Path) -> Vec<Stated> {
+    let source = |archetype: &str, section: &str, id_format: &str, column: &str| ObligationSource {
+        name: section.to_owned(),
+        target: None,
+        archetype: Some(archetype.to_owned()),
+        section: Some(section.into()),
+        id_format: Some(id_format.to_owned()),
+        exclude: Vec::new(),
+        statement_column: column.to_owned(),
+        method_column: None,
+        criticality_column: None,
+        criticality_field: None,
+        parameters: std::collections::BTreeMap::new(),
+        combinatorial: None,
+    };
+    let declared = TraceabilityModel {
+        exclude: model.map_or_else(Vec::new, |model| model.exclude.clone()),
+        obligations: vec![
+            source("NFR", MEASUREMENTS, "{document}-M-{row}", "Metric"),
+            ObligationSource {
+                combinatorial: Some(CombinatorialColumns {
+                    dimension_column: "Dimension".to_owned(),
+                    values_column: "Values".to_owned(),
+                    excludes_column: Some("Excludes".to_owned()),
+                    strength: 2,
+                }),
+                ..source("FR", CONFIGURATIONS, "{document}-CFG-{row}", "Dimension")
+            },
+        ],
+        ..TraceabilityModel::default()
+    };
+    let (rows, _) = quire_rs::obligation::derive(spec, root, &declared);
+    let is_read = [("NFR", MEASUREMENTS), ("FR", CONFIGURATIONS)]
+        .map(|(kind, section)| (section, reads(model, Some(kind), section)));
+    rows.into_iter()
+        .map(|row| Stated {
+            is_read: is_read
+                .iter()
+                .any(|(section, is_read)| *section == row.source && *is_read),
+            criterion: UnrecognizedCriterion {
+                id: row.id,
+                document: row.document,
+            },
+        })
+        .collect()
+}
+
+/// Whether a loaded module derives obligations from this section of this document
+/// type. What it leaves out there is its own decision.
+fn reads(model: Option<&TraceabilityModel>, document_type: Option<&str>, heading: &str) -> bool {
+    let (Some(model), Some(document_type)) = (model, document_type) else {
+        return false;
+    };
+    model.obligations.iter().any(|source| {
+        let target = source.target.as_ref().and_then(|name| {
+            let mut targets = model.trace_targets.iter();
+            targets.find(|target| target.name == *name)
+        });
+        let (archetype, section) = target.map_or_else(
+            || (source.archetype.as_deref(), source.section.as_ref()),
+            |target| (Some(target.archetype.as_str()), target.section.as_ref()),
+        );
+        archetype == Some(document_type) && section.is_some_and(|section| section.matches(heading))
+    })
+}
+
+/// The document globs of a model, or `None` when there is none. The engine
+/// validated each glob when it loaded the module.
+fn excluded_documents(patterns: &[String]) -> Option<GlobSet> {
     let mut set = GlobSetBuilder::new();
-    for pattern in [&model.exclude]
-        .into_iter()
-        .chain(targets)
-        .chain(sources)
-        .flatten()
-    {
+    for pattern in patterns {
         set.add(Glob::new(pattern).ok()?);
     }
     set.build().ok()
 }
 
-/// Whether a table row of `text` starts with `<id>-AC-<number>`.
-fn states_a_criterion(id: &str, text: &str) -> bool {
-    let prefix = format!("{id}-AC-");
-    let is_criterion = |cell: &String| {
-        let cell = cell.trim_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '`'));
-        cell.strip_prefix(&prefix)
-            .is_some_and(|number| number.starts_with(|c: char| c.is_ascii_digit()))
-    };
-    !id.is_empty()
-        && text.contains(&prefix)
-        && quire_rs::parse_tables(text)
-            .iter()
-            .flat_map(|table| &table.rows)
-            .any(|row| row.first().is_some_and(is_criterion))
+/// The criterion that a first cell states: `<document>-AC-<number>` or
+/// `<document>-CON-<number>`.
+fn criterion_id<'a>(document: &str, cell: &'a str) -> Option<&'a str> {
+    let id = cell.split_whitespace().next()?;
+    let id = id.trim_matches(|c: char| matches!(c, '*' | '`'));
+    let kind = id.strip_prefix(document)?;
+    let number = kind
+        .strip_prefix("-AC-")
+        .or_else(|| kind.strip_prefix("-CON-"))?;
+    number
+        .starts_with(|c: char| c.is_ascii_digit())
+        .then_some(id)
+}
+
+/// The text with each line of a fenced code block emptied: a table in one is an
+/// example.
+fn without_code_blocks(text: &str) -> String {
+    let mut open: Option<(char, usize)> = None;
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let trimmed = line.trim();
+        let mark = trimmed.chars().next().unwrap_or_default();
+        let rest = trimmed.trim_start_matches(mark);
+        let run = trimmed.len() - rest.len();
+        let is_inside = open.is_some();
+        match open {
+            Some((opening, length)) => {
+                if mark == opening && run >= length && rest.is_empty() {
+                    open = None;
+                }
+            }
+            // With a backtick after it, a run of backticks is code in a sentence.
+            None if run >= 3 && (mark == '~' || (mark == '`' && !rest.contains(mark))) => {
+                open = Some((mark, run));
+            }
+            None => {}
+        }
+        lines.push(if is_inside || open.is_some() {
+            ""
+        } else {
+            line
+        });
+    }
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -99,28 +234,46 @@ fn states_a_criterion(id: &str, text: &str) -> bool {
     reason = "test fixtures may panic, and a panic is the failure report"
 )]
 mod tests {
-    use super::{Recognition, states_a_criterion};
+    use super::{criterion_id, without_code_blocks};
     use crate::coverage::{Request, compute};
     use crate::ids::{ModuleRoot, ScopeRoot};
     use crate::modules::ModuleSelection;
     use ix_trace_rs::trace;
+    use quoin_quire_types::{Recognition, UnrecognizedCriterion};
 
-    const CRITERION: &str = "| ID | Criteria |\n|----|----------|\n| FR-001-AC-1 | It works. |\n";
-
-    #[trace("FR-283-AC-2")]
+    #[trace("FR-283-AC-11")]
     #[test]
-    fn only_a_row_that_starts_with_the_documents_own_id_states_a_criterion() {
-        assert!(states_a_criterion("FR-001", CRITERION));
-        let bold = CRITERION.replace("FR-001-AC-1", "**FR-001-AC-1**");
-        assert!(states_a_criterion("FR-001", &bold));
-        assert!(!states_a_criterion("FR-002", CRITERION));
-        assert!(!states_a_criterion("", CRITERION));
-        assert!(!states_a_criterion("FR-001", "See FR-001-AC-1.\n"));
-        let other = CRITERION.replace("FR-001-AC-1 | It works.", "It works. | FR-001-AC-1");
-        assert!(!states_a_criterion("FR-001", &other));
+    fn a_first_cell_with_the_documents_own_id_states_a_criterion() {
+        for (cell, id) in [
+            ("FR-001-AC-1", Some("FR-001-AC-1")),
+            ("**FR-001-AC-1** (new)", Some("FR-001-AC-1")),
+            ("`FR-001-CON-12`", Some("FR-001-CON-12")),
+            ("FR-001-AC-", None),
+            ("FR-001-VC-1", None),
+            ("FR-0011-AC-1", None),
+            ("FR-002-AC-1", None),
+            ("see FR-001-AC-1", None),
+            ("", None),
+        ] {
+            assert_eq!(criterion_id("FR-001", cell), id, "{cell}");
+        }
     }
 
-    /// A module that loads and has a model, but does not say what a criterion is.
+    #[trace("FR-283-AC-11")]
+    #[test]
+    fn a_code_block_ends_at_a_fence_of_its_own_kind_and_length() {
+        assert_eq!(without_code_blocks("a\n```md\nb\n```\nc"), "a\n\n\n\nc");
+        assert_eq!(
+            without_code_blocks("````\n```\nb\n~~~~\n````\nc"),
+            "\n\n\n\n\nc"
+        );
+        assert_eq!(without_code_blocks("a\n~~~\nb"), "a\n\n");
+        assert_eq!(without_code_blocks("a `b` c\n``d``"), "a `b` c\n``d``");
+        assert_eq!(without_code_blocks("```a``` b\nc"), "```a``` b\nc");
+    }
+
+    /// What a run over one draft and one other document recognizes, with a module
+    /// that says this about its model.
     fn recognition(model: &str) -> Recognition {
         let repo = tempfile::tempdir().expect("a repository");
         let write = |path: &str, text: &str| {
@@ -138,11 +291,10 @@ mod tests {
             ("spec/FR-001.md", "FR-001"),
             ("spec/drafts/FR-002.md", "FR-002"),
         ] {
-            let rows = CRITERION.replace("FR-001", id);
             write(
                 path,
                 &format!(
-                    "---\nid: {id}\ntype: FR\ntitle: F\n---\n\n## Acceptance Criteria\n\n{rows}"
+                    "---\nid: {id}\ntype: FR\ntitle: F\n---\n\n## Acceptance Criteria\n\n| ID | Criteria |\n|----|----------|\n| {id}-AC-1 | It works. |\n\n## Constraints\n\n| ID | Constraint |\n|----|------------|\n| {id}-CON-1 | It is small. |\n"
                 ),
             );
         }
@@ -156,29 +308,41 @@ mod tests {
         outcome.recognition
     }
 
-    #[trace("FR-283-AC-2", "FR-283-AC-9")]
-    #[test]
-    fn a_module_without_obligations_leaves_the_documents_that_it_does_not_exclude() {
-        assert_eq!(
-            recognition(""),
-            Recognition {
-                ambient_modules: None,
-                unrecognized_documents: vec![
-                    "spec/FR-001.md".to_owned(),
-                    "spec/drafts/FR-002.md".to_owned()
-                ],
-            }
-        );
-        assert_eq!(
-            recognition("  exclude:\n    - \"spec/drafts/**\"\n").unrecognized_documents,
-            ["spec/FR-001.md"]
-        );
+    fn partial(unrecognized: &[(&str, &str)]) -> Recognition {
+        let criterion = |(id, document): &(&str, &str)| UnrecognizedCriterion {
+            id: (*id).to_owned(),
+            document: (*document).to_owned(),
+        };
+        Recognition {
+            modules: vec!["partial".to_owned()],
+            is_ambient: false,
+            unrecognized: unrecognized.iter().map(criterion).collect(),
+        }
     }
 
-    #[trace("FR-283-AC-4")]
+    #[trace("FR-283-AC-9", "FR-283-AC-11")]
     #[test]
-    fn nothing_is_left_when_a_criterion_is_recognized() {
-        let model = "  trace_targets:\n    - name: ac\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n  obligations:\n    - name: ac\n      target: ac\n      statement_column: Criteria\n";
-        assert_eq!(recognition(model), Recognition::default());
+    fn what_no_source_reads_is_unrecognized_unless_the_model_excludes_it() {
+        let model = "  trace_targets:\n    - name: ac\n      archetype: FR\n      section: Acceptance Criteria\n      id_column: ID\n      exclude: [\"spec/drafts/**\"]\n  obligations:\n    - name: ac\n      target: ac\n      statement_column: Criteria\n";
+        let main = "spec/FR-001.md";
+        let draft = "spec/drafts/FR-002.md";
+        assert_eq!(
+            recognition(""),
+            partial(&[
+                ("FR-001-AC-1", main),
+                ("FR-001-CON-1", main),
+                ("FR-002-AC-1", draft),
+                ("FR-002-CON-1", draft),
+            ])
+        );
+        // The exclusion is about the criteria of the drafts, not their constraints.
+        assert_eq!(
+            recognition(model),
+            partial(&[("FR-001-CON-1", main), ("FR-002-CON-1", draft)])
+        );
+        assert_eq!(
+            recognition(&format!("  exclude: [\"spec/drafts/**\"]\n{model}")),
+            partial(&[("FR-001-CON-1", main)])
+        );
     }
 }
