@@ -71,6 +71,8 @@ mod tc_module_command;
 #[cfg(unix)]
 mod tc_monitor_command;
 #[cfg(unix)]
+mod tc_monitor_events;
+#[cfg(unix)]
 mod tc_monitor_rule;
 #[cfg(unix)]
 mod tc_monitor_sinks;
@@ -92,5 +94,3 @@ mod tc_shell_contract;
 mod tc_test_result_export;
 mod tc_ver80_differential_report_command;
 mod tc_version_command;
-#[cfg(unix)]
-mod tc_monitor_events;

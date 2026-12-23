@@ -7,7 +7,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ixtrace_rs::implements;
+use ix_trace_rs::implements;
 use serde_json::Value;
 
 use super::codec::{canonical_bytes_of, decode};
@@ -238,7 +238,6 @@ impl Files {
                 self.run_path
             ));
         }
-        events = events.filter(|_| errors.is_empty());
         Ok(StoredSession {
             suite: suite.clone(),
             timestamp: self.timestamp,
