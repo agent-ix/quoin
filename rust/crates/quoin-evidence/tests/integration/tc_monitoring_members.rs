@@ -147,7 +147,8 @@ fn members(ran: &Ran, text: &str, join: bool, about: &About) -> Value {
         let events = first["window"]["events"].as_u64().unwrap();
         let start = number(first).checked_sub(events).filter(|start| *start > 0);
         let received = number(&received[0]);
-        let start = start.map_or(received, |start| start.min(received));
+        // The range of the first window, not an event before it.
+        let start = start.unwrap_or(received);
         span = Some(json!({
             "first_sequence": start,
             "last_sequence": number(last),

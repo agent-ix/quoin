@@ -632,7 +632,10 @@ impl<'c> Session<'c> {
         if self.first_opened.is_none() {
             self.first_opened = Some(stated.opened.clone());
             let first = self.received.first().map_or(number, |(number, _)| *number);
-            self.first_number = Some(start.map_or(first, |start| start.min(first)));
+            // An event before this window is of one whose close was lost. No window of
+            // this session has its number, so a session that ends before it is not
+            // followed: the loss is a hole, and no pause.
+            self.first_number = Some(start.unwrap_or(first));
             if let Some(start) = start.filter(|start| *start < first) {
                 self.gaps.put_first(GapRange {
                     first: start,

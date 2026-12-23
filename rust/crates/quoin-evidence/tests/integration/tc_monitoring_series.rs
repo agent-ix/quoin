@@ -234,6 +234,11 @@ fn tc_2566_030_each_sequence_gives_the_state_that_was_worked_out_by_hand() {
             vec![(1, BehindHole)],
         ),
         (
+            "a lost first window close is no pause",
+            vec![first(Held), session(Held, (13, 15), (15, 20))],
+            vec![(1, BehindHole)],
+        ),
+        (
             "a hole and two that follow each other",
             vec![first(Held), far(Held), further(Held)],
             vec![],

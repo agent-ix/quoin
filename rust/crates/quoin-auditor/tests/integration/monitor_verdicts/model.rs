@@ -268,11 +268,10 @@ pub(crate) fn session(input: &Input) -> Session {
     if let (Some((&first, _)), Some((&last, _))) =
         (received.first_key_value(), received.last_key_value())
     {
-        let first = closes
-            .first()
-            .and_then(|close| close.from)
-            .map_or(first, |from| from.min(first));
-        begins = Some(first);
+        let from = closes.first().and_then(|close| close.from);
+        // "The first number is that of the range of the first window"
+        begins = Some(from.unwrap_or(first));
+        let first = from.map_or(first, |from| from.min(first));
         let mut next = first;
         for &seq in received.keys() {
             if seq > next {
@@ -678,6 +677,65 @@ fn hole(at: usize, suite: &[Record]) -> Hole {
 pub(crate) fn holes(suite: &[Record]) -> BTreeSet<Hole> {
     let behind = (0..suite.len()).filter(|at| is_behind_hole(*at, suite));
     behind.map(|at| hole(at, suite)).collect()
+}
+
+/// "When that number is the last of P, the first window of S opened when the last one of P
+/// closed, or later. A later opening is a pause": the time from the latest of those closes.
+pub(crate) fn pauses(suite: &[Record]) -> BTreeSet<(i64, i64)> {
+    let pause = |(at, session): (usize, &Record)| {
+        let followed = others(at, suite).filter(|other| session.follows(other));
+        let closed = followed.map(|other| other.period.1).max()?;
+        (closed < session.period.0).then_some((closed, session.period.0))
+    };
+    suite.iter().enumerate().filter_map(pause).collect()
+}
+
+/// The parts of `times` that lie outside `part`.
+fn outside(times: Vec<(i64, i64)>, part: (i64, i64)) -> Vec<(i64, i64)> {
+    let split = |(from, to): (i64, i64)| [(from, to.min(part.0)), (from.max(part.1), to)];
+    let parts = times.into_iter().flat_map(split);
+    parts.filter(|(from, to)| from < to).collect()
+}
+
+/// "What is lost is a hole, and the part of an incomplete session that no other session
+/// covers. A pause is not a loss." The holes are [`holes`]; this is the second part, for
+/// a suite whose files are all sound.
+pub(crate) fn unjudged(suite: &[Record]) -> BTreeSet<(i64, i64)> {
+    let from = suite.iter().map(|record| record.period.0).min();
+    let to = suite.iter().map(|record| record.period.1).max();
+    let mut open: Vec<(i64, i64)> = from
+        .zip(to)
+        .filter(|(from, to)| from < to)
+        .into_iter()
+        .collect();
+    for record in suite {
+        let covers = record.numbers().is_some()
+            && record.outcome != Outcome::Incomplete
+            && record.period.0 < record.period.1
+            && record.period.1 <= record.recorded + CLOCK_TOLERANCE;
+        if covers {
+            open = outside(open, record.period);
+        }
+    }
+    for hole in holes(suite) {
+        if hole.between.0 < hole.between.1 {
+            open = outside(open, hole.between);
+        }
+    }
+    for pause in pauses(suite) {
+        open = outside(open, pause);
+    }
+    let incomplete = suite
+        .iter()
+        .filter(|record| record.outcome == Outcome::Incomplete);
+    let within = |record: &Record| {
+        let period = record.period;
+        let parts = open
+            .iter()
+            .map(move |time| (time.0.max(period.0), time.1.min(period.1)));
+        parts.filter(|(from, to)| from < to)
+    };
+    incomplete.flat_map(within).collect()
 }
 
 /// "The state of a suite", over the sessions that count for one criterion: every

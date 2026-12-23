@@ -462,6 +462,59 @@ fn agrees(world: &World) -> TestCaseResult {
                 })
                 .collect();
             prop_assert_eq!(shown, expected, "{} in {}", name, suite.as_str());
+
+            // Pauses and what is lost, where every file is there to say its times.
+            if counted.iter().any(|record| record.files != Files::Sound) {
+                continue;
+            }
+            let mut shown = monitoring.series_of(name);
+            let Some(shown) = shown.find(|series| series.suite == suite.as_str()) else {
+                continue;
+            };
+            let paused: BTreeSet<_> = shown
+                .pauses
+                .iter()
+                .map(|pause| (pause.from.clone(), pause.to.clone()))
+                .collect();
+            let expected: BTreeSet<_> = model::pauses(&counted)
+                .into_iter()
+                .map(|(from, to)| (moment(from), moment(to)))
+                .collect();
+            prop_assert_eq!(paused, expected, "{} in {}", name, suite.as_str());
+            // A hole of which nothing is known also names sessions, after a colon.
+            let stated_lost: BTreeSet<String> = shown
+                .lost
+                .iter()
+                .map(|lost| match lost.split_once(": the session") {
+                    Some((before, _)) => before.to_owned(),
+                    None => lost.clone(),
+                })
+                .collect();
+            let hole = |hole: model::Hole| {
+                let (from, to) = (moment(hole.between.0), moment(hole.between.1));
+                match hole.missing {
+                    Some((first, last)) if from == to => {
+                        format!("events {first} to {last} are in no session, at {from}")
+                    }
+                    Some((first, last)) => {
+                        format!("events {first} to {last} are in no session, {from} to {to}")
+                    }
+                    None if hole.sessions.is_empty() => format!(
+                        "the source began to number again, and nothing says what it sent from {from} to {to}"
+                    ),
+                    None => format!("nothing says what came before {to}"),
+                }
+            };
+            let unjudged = model::unjudged(&counted).into_iter().map(|(from, to)| {
+                let (from, to) = (moment(from), moment(to));
+                format!("no session judged every event from {from} to {to}")
+            });
+            let expected: BTreeSet<String> = model::holes(&counted)
+                .into_iter()
+                .map(hole)
+                .chain(unjudged)
+                .collect();
+            prop_assert_eq!(stated_lost, expected, "{} in {}", name, suite.as_str());
         }
     }
 

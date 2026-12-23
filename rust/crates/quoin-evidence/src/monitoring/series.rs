@@ -163,6 +163,9 @@ pub struct Standing {
     pub replaces: BTreeSet<String>,
     /// The numbers and times of its windows. `None` when it does not say them.
     pub span: Option<Span>,
+    /// The missing numbers that it states below its first number: the close of the
+    /// window that had them was lost.
+    pub lost_before: Option<GapRange>,
     /// When its watched events were.
     pub watched_between: Option<WatchedBetween>,
 }
@@ -578,8 +581,18 @@ fn hole_before(sessions: &[Standing], index: usize) -> Option<Hole> {
             .map(|(_, other)| other)
     };
     let before: Vec<&Standing> = others().filter(|other| other.is_before(span)).collect();
-    if before.is_empty() || others().any(|other| session.follows(other)) {
+    if others().any(|other| session.follows(other)) {
         return None;
+    }
+    if before.is_empty() {
+        // Nothing came before it, and its own document says what it lost.
+        return Some(Hole {
+            kind: HoleKind::EventsMissing,
+            from: span.opened.clone(),
+            to: span.opened.clone(),
+            missing: Some(session.lost_before?),
+            sessions: Vec::new(),
+        });
     }
     let spans = || before.iter().filter_map(|other| other.span.as_ref());
     let closed = |other: &&Span| (other.closed.clone(), other.last);

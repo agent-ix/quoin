@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::monitoring_events::{first_version, placed};
+use crate::monitoring_support::CRITERION;
+use crate::tc_monitoring_series::{lose_a_first_close, lost_first_window};
 
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -1067,6 +1069,21 @@ fn session_result(name: &str, days: (u8, u8), criterion: &str) -> Value {
     members.insert("period".to_owned(), period);
     members.insert("covered_until".to_owned(), json!(at(days.1)));
     placed(result, criterion)
+}
+
+#[trace("FR-280-AC-73")]
+#[test]
+fn tc_2610_021_the_export_warns_of_a_lost_first_close() {
+    let ward = lose_a_first_close();
+    let root = ward.site.home.path();
+    let (subject, output) = (subject_file(root), root.join("statement.json"));
+    let evidence = ward.site.evidence();
+    let provenance = write_provenance(&evidence, &[CRITERION], &[], REVISION);
+    let exported = invoke_with(&subject, &output, &evidence, &provenance);
+    let stderr = String::from_utf8_lossy(&exported.stderr);
+    assert_eq!(exported.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains(&lost_first_window()), "{stderr}");
+    assert!(!stderr.contains("paused"), "{stderr}");
 }
 
 /// Record a session at noon of a day of March, and leave the bindings as they were.

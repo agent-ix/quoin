@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ix_trace_rs::implements;
 use serde::{Deserialize, Serialize};
 
-use super::document::SessionResult;
+use super::document::{GapRange, SessionResult};
 use super::moment::Moment;
 use super::series::{Received, RuleVersion, Standing, Subject, WatchedBetween, digits};
 use super::taken::Followed;
@@ -275,6 +275,14 @@ impl StoredSession {
         // Neither of these says that something was not judged.
         let complete = [Reason::RuleViolated, Reason::NoSubjectEvent];
         let source = result.map(|result| result.source.as_str());
+        let span = followed.and_then(|followed| followed.span.as_ref());
+        let gaps = result.map_or(&[][..], |result| result.gaps.ranges.as_slice());
+        let lost_before = span.zip(gaps.first()).and_then(|(span, gap)| {
+            (gap.last < span.first).then(|| GapRange {
+                first: gap.first,
+                last: span.first.saturating_sub(1),
+            })
+        });
         Standing {
             recorded: Moment::parse(&self.timestamp),
             period: result.map(|result| result.period.clone()),
@@ -312,6 +320,7 @@ impl StoredSession {
                 .map(|digest| digits(digest).to_owned())
                 .collect(),
             span: followed.and_then(|followed| followed.span.clone()),
+            lost_before,
             watched_between: followed.and_then(watched_between),
         }
     }

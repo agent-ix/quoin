@@ -1109,6 +1109,12 @@ fn of_series(series: &[SeriesReport]) -> String {
     text
 }
 
+/// The text of a member, empty when it has none.
+fn member<'a>(value: &'a serde_json::Value, name: &str) -> &'a str {
+    let found = value.get(name).and_then(serde_json::Value::as_str);
+    found.unwrap_or("")
+}
+
 /// `saw_all` says whether the audit saw every criterion that the documents state.
 #[implements(
     "FR-032-AC-27",
@@ -1118,12 +1124,6 @@ fn of_series(series: &[SeriesReport]) -> String {
     "FR-280-AC-66",
     "FR-283-AC-10"
 )]
-/// The text of a member, empty when it has none.
-fn member<'a>(value: &'a serde_json::Value, name: &str) -> &'a str {
-    let found = value.get(name).and_then(serde_json::Value::as_str);
-    found.unwrap_or("")
-}
-
 fn render_text(
     report: &serde_json::Value,
     reported: &serde_json::Value,

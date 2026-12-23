@@ -283,3 +283,68 @@ fn tc_2613_001_a_pass_without_a_watched_event_supports_nothing() {
         .assert_found("pass", &[]);
     ward.assert_healthy();
 }
+
+/// The same loss in the first session of a suite: its own document states the gap 12.
+#[trace("FR-280-AC-73")]
+#[test]
+fn tc_2610_022_a_lost_first_close_of_the_first_session_is_named() {
+    let ward = Ward::new();
+    let whole = Stream::new(10, 2, 15).text();
+    let lines = whole.lines().enumerate().filter(|(at, _)| *at != 2);
+    let cut: Vec<&str> = lines.map(|(_, line)| line).collect();
+    ward.site.tell(&[HOLDS]);
+    ward.site.session(&format!("{}\n", cut.join("\n")), &[]);
+    ward.watch(Stream::new(16, 1, 25), &[])
+        .assert_found("pass", &[]);
+    let audit = ward.assert_healthy();
+    let series = &audit["monitoringSeries"][0];
+    let lost = format!("events 12 to 12 are in no session, at {}", at(20));
+    assert_eq!(series["lost"], json!([lost]), "{series}");
+}
+
+/// The events 1 to 9, then 10 and 11 without the close of their window and the window
+/// after it, then a pass. Nobody judged 10 to 12.
+pub(crate) fn lose_a_first_close() -> Ward {
+    let ward = Ward::new();
+    ward.watch(Stream::new(1, 3, 0), &[])
+        .assert_found("pass", &[]);
+    let whole = Stream::new(10, 2, 15).text();
+    let lines = whole.lines().enumerate().filter(|(at, _)| *at != 2);
+    let cut: Vec<&str> = lines.map(|(_, line)| line).collect();
+    ward.site.tell(&[HOLDS]);
+    ward.site.session(&format!("{}\n", cut.join("\n")), &[]);
+    ward.watch(Stream::new(16, 1, 25), &[])
+        .assert_found("pass", &[]);
+    ward
+}
+
+/// What is lost there.
+pub(crate) fn lost_first_window() -> String {
+    format!(
+        "events 10 to 12 are in no session, {} to {}",
+        at(15),
+        at(20)
+    )
+}
+
+#[trace("FR-280-AC-73")]
+#[test]
+fn tc_2610_020_a_lost_first_close_is_a_loss_and_no_pause() {
+    let ward = lose_a_first_close();
+    let lost = lost_first_window();
+
+    let audit = ward.assert_healthy();
+    let series = &audit["monitoringSeries"][0];
+    assert_eq!(series["lost"], json!([lost]), "{series}");
+    assert_eq!(series.get("pauses"), None, "{series}");
+    let text = ward.text();
+    let first = text.lines().next().unwrap();
+    assert!(!first.contains("nothing to report"), "{first}");
+    assert!(!first.contains("paused"), "{first}");
+    assert!(text.contains(&format!("  - lost: {lost}")), "{text}");
+
+    let (text, json) = ward.matrix();
+    let named = &json["monitoring_lost"];
+    assert_eq!(named[0]["lost"], json!([lost]), "{json}");
+    assert!(text.contains(&lost), "{text}");
+}
